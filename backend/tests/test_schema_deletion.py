@@ -11,6 +11,8 @@ candidate pairs, upload rows and receipts).
 """
 
 import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -98,7 +100,7 @@ def _seed_upload_rows(conn: sqlite3.Connection) -> None:
 
 
 @pytest.fixture
-def fresh(tmp_path):
+def fresh(tmp_path: Path) -> Path:
     """A fresh database holding two users' libraries (users 1 and 2)."""
     path = tmp_path / "database.db"
     make_two_user_database(path)
@@ -117,14 +119,20 @@ def fresh(tmp_path):
 DELETION_OP = "00000000-0000-4000-8000-0000000000d1"
 
 
-def _receipt(conn, owner, operation=DELETION_OP):
+def _receipt(conn: sqlite3.Connection, owner: int, operation: str = DELETION_OP) -> None:
     conn.execute(
         "INSERT INTO operation_receipts VALUES (?, ?, 'track_deletion', ?, 900, ?)",
         (owner, operation, "a" * 64, operation),
     )
 
 
-def _job(conn, owner, operation=DELETION_OP, created_at=900, status="accepted"):
+def _job(
+    conn: sqlite3.Connection,
+    owner: int,
+    operation: str = DELETION_OP,
+    created_at: int = 900,
+    status: str = "accepted",
+) -> None:
     conn.execute(
         "INSERT INTO deletion_jobs (owner_id, operation_uuid, created_at, status) "
         "VALUES (?, ?, ?, ?)",
@@ -132,7 +140,7 @@ def _job(conn, owner, operation=DELETION_OP, created_at=900, status="accepted"):
     )
 
 
-def test_two_users_may_hold_a_job_under_the_same_operation_uuid(fresh):
+def test_two_users_may_hold_a_job_under_the_same_operation_uuid(fresh: Path) -> None:
     conn = connect(fresh)
     try:
         for owner in (1, 2):
@@ -149,7 +157,7 @@ def test_two_users_may_hold_a_job_under_the_same_operation_uuid(fresh):
         conn.close()
 
 
-def test_a_job_needs_its_own_owners_receipt(fresh):
+def test_a_job_needs_its_own_owners_receipt(fresh: Path) -> None:
     conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
@@ -164,7 +172,7 @@ def test_a_job_needs_its_own_owners_receipt(fresh):
 @pytest.mark.parametrize(
     "column,value", [("owner_id", None), ("created_at", None), ("status", None)]
 )
-def test_a_job_requires_its_owner_time_and_status(fresh, column, value):
+def test_a_job_requires_its_owner_time_and_status(fresh: Path, column: str, value: None) -> None:
     conn = connect(fresh)
     try:
         _receipt(conn, 1)
@@ -188,7 +196,7 @@ def test_a_job_requires_its_owner_time_and_status(fresh, column, value):
 @pytest.mark.parametrize(
     "status,ok", [("accepted", True), ("completed", True), ("running", False), ("", False)]
 )
-def test_a_job_status_is_accepted_or_completed(fresh, status, ok):
+def test_a_job_status_is_accepted_or_completed(fresh: Path, status: str, ok: bool) -> None:
     conn = connect(fresh)
     try:
         _receipt(conn, 1)
@@ -201,7 +209,7 @@ def test_a_job_status_is_accepted_or_completed(fresh, status, ok):
         conn.close()
 
 
-def test_the_receipts_page_seeks_through_the_keyset_index(fresh):
+def test_the_receipts_page_seeks_through_the_keyset_index(fresh: Path) -> None:
     """``GET /tracks/deletions`` pages by (created_at, operation_uuid) per owner."""
     conn = sqlite3.connect(fresh)
     try:
@@ -228,17 +236,17 @@ TRACK = "u-sam-1"  # a live track of user 1 in the rich fixture
 
 
 def _item(
-    conn,
-    owner,
-    uuid_id=TRACK,
+    conn: sqlite3.Connection,
+    owner: int,
+    uuid_id: str = TRACK,
     *,
-    position=0,
-    status="pending",
-    operation=DELETION_OP,
-    error_code=None,
-    tombstone_revision=None,
-    base_revision=5,
-):
+    position: int = 0,
+    status: str = "pending",
+    operation: str = DELETION_OP,
+    error_code: str | None = None,
+    tombstone_revision: int | None = None,
+    base_revision: int = 5,
+) -> None:
     conn.execute(
         "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position, "
         "base_revision, status, error_code, tombstone_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -256,7 +264,7 @@ def _item(
 
 
 @pytest.fixture
-def job(fresh):
+def job(fresh: Path) -> Iterator[sqlite3.Connection]:
     """User 1's accepted job (receipt + job row); yields an open connection."""
     conn = connect(fresh)
     _receipt(conn, 1)
@@ -265,7 +273,7 @@ def job(fresh):
     conn.close()
 
 
-def test_a_new_item_is_pending_not_cancelled_and_unleased(job):
+def test_a_new_item_is_pending_not_cancelled_and_unleased(job: sqlite3.Connection) -> None:
     job.execute(
         "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, "
         "position, base_revision) VALUES (1, ?, ?, 0, 5)",
@@ -282,30 +290,34 @@ def test_a_new_item_is_pending_not_cancelled_and_unleased(job):
     "status",
     ["pending", "running", "conflict", "busy"],
 )
-def test_the_non_terminal_and_refusal_outcomes_need_no_extra_field(job, status):
+def test_the_non_terminal_and_refusal_outcomes_need_no_extra_field(
+    job: sqlite3.Connection, status: str
+) -> None:
     _item(job, 1, status=status)
 
 
 @pytest.mark.parametrize("status", ["deleted", "already_deleted"])
-def test_a_deleted_outcome_records_its_tombstone_revision(job, status):
+def test_a_deleted_outcome_records_its_tombstone_revision(
+    job: sqlite3.Connection, status: str
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _item(job, 1, status=status)
     _item(job, 1, status=status, tombstone_revision=11)
 
 
-def test_a_failed_outcome_records_its_error_code(job):
+def test_a_failed_outcome_records_its_error_code(job: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _item(job, 1, status="failed")
     _item(job, 1, status="failed", error_code="not_found")
 
 
 @pytest.mark.parametrize("status", ["done", "cancelled", ""])
-def test_an_unknown_item_status_is_refused(job, status):
+def test_an_unknown_item_status_is_refused(job: sqlite3.Connection, status: str) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _item(job, 1, status=status)
 
 
-def test_an_item_belongs_to_its_owners_job(job):
+def test_an_item_belongs_to_its_owners_job(job: sqlite3.Connection) -> None:
     """The composite key makes an item of another user's job impossible."""
     with pytest.raises(sqlite3.IntegrityError):
         _item(job, 2)  # user 2 has no job under this operation uuid
@@ -313,7 +325,7 @@ def test_an_item_belongs_to_its_owners_job(job):
         _item(job, 1, operation="00000000-0000-4000-8000-0000000000ff")
 
 
-def test_a_target_appears_once_per_job_and_positions_are_distinct(job):
+def test_a_target_appears_once_per_job_and_positions_are_distinct(job: sqlite3.Connection) -> None:
     _item(job, 1, TRACK, position=0)
     with pytest.raises(sqlite3.IntegrityError):
         _item(job, 1, TRACK, position=1)  # the same target twice
@@ -324,12 +336,12 @@ def test_a_target_appears_once_per_job_and_positions_are_distinct(job):
     _item(job, 1, "u-sam-2", position=1)
 
 
-def test_an_unknown_target_uuid_can_be_recorded(job):
+def test_an_unknown_target_uuid_can_be_recorded(job: sqlite3.Connection) -> None:
     """A target the server does not know is a valid item (``failed:not_found``)."""
     _item(job, 1, "no-such-track", status="failed", error_code="not_found")
 
 
-def test_a_job_with_items_cannot_be_deleted_under_them(job):
+def test_a_job_with_items_cannot_be_deleted_under_them(job: sqlite3.Connection) -> None:
     _item(job, 1)
     with pytest.raises(sqlite3.IntegrityError):
         job.execute("DELETE FROM deletion_jobs")
@@ -339,18 +351,18 @@ def test_a_job_with_items_cannot_be_deleted_under_them(job):
 
 
 def _journal(
-    conn,
-    owner,
-    uuid_id=TRACK,
+    conn: sqlite3.Connection,
+    owner: int,
+    uuid_id: str = TRACK,
     *,
-    operation=DELETION_OP,
-    stage="intent",
-    master_missing=0,
-    quarantine="/m/.deleting/1/op/u-sam-1.flac",
-    dev=1,
-    ino=2,
-    size=3,
-):
+    operation: str = DELETION_OP,
+    stage: str = "intent",
+    master_missing: int = 0,
+    quarantine: str = "/m/.deleting/1/op/u-sam-1.flac",
+    dev: int | None = 1,
+    ino: int | None = 2,
+    size: int | None = 3,
+) -> None:
     conn.execute(
         "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id, original_path, "
         "quarantine_path, base_revision, src_dev, src_ino, src_size, "
@@ -360,7 +372,9 @@ def _journal(
     )
 
 
-def test_a_journal_row_round_trips_with_unknown_identity_fields_null(job):
+def test_a_journal_row_round_trips_with_unknown_identity_fields_null(
+    job: sqlite3.Connection,
+) -> None:
     _item(job, 1, status="running")
     _journal(job, 1)
     row = job.execute(
@@ -371,14 +385,14 @@ def test_a_journal_row_round_trips_with_unknown_identity_fields_null(job):
     assert row == ("/m/sam/a.flac", "/m/.deleting/1/op/u-sam-1.flac", 5, 1, 2, 3, None, 0, "intent")
 
 
-def test_the_journal_keeps_no_content_hash(job):
+def test_the_journal_keeps_no_content_hash(job: sqlite3.Connection) -> None:
     # The deletion proves the file by device, inode and size; nothing ever
     # wrote or read a digest.
     columns = {row[1] for row in job.execute("PRAGMA table_info(deletion_journal)")}
     assert "exact_digest" not in columns
 
 
-def test_the_journal_keeps_no_modification_time(job):
+def test_the_journal_keeps_no_modification_time(job: sqlite3.Connection) -> None:
     # The proof is device, inode and size; the modification time is never
     # written or read.
     columns = {row[1] for row in job.execute("PRAGMA table_info(deletion_journal)")}
@@ -386,7 +400,7 @@ def test_the_journal_keeps_no_modification_time(job):
     assert {"src_dev", "src_ino", "src_size"} <= columns
 
 
-def test_a_journal_row_needs_its_owners_job_item(job):
+def test_a_journal_row_needs_its_owners_job_item(job: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1)  # no item yet
     _item(job, 1, status="running")
@@ -394,7 +408,7 @@ def test_a_journal_row_needs_its_owners_job_item(job):
         _journal(job, 2)  # same operation uuid and track, another owner
 
 
-def test_a_track_has_at_most_one_journal_row(job):
+def test_a_track_has_at_most_one_journal_row(job: sqlite3.Connection) -> None:
     _item(job, 1, status="running")
     _journal(job, 1)
     other = "00000000-0000-4000-8000-0000000000d2"
@@ -406,26 +420,28 @@ def test_a_track_has_at_most_one_journal_row(job):
 
 
 @pytest.mark.parametrize("stage", ["intent", "moved", "committed"])
-def test_the_journal_stages(job, stage):
+def test_the_journal_stages(job: sqlite3.Connection, stage: str) -> None:
     _item(job, 1, status="running")
     _journal(job, 1, stage=stage)
 
 
 @pytest.mark.parametrize("stage", ["", "done", "recovery_required"])
-def test_an_unknown_journal_stage_is_refused(job, stage):
+def test_an_unknown_journal_stage_is_refused(job: sqlite3.Connection, stage: str) -> None:
     _item(job, 1, status="running")
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1, stage=stage)
 
 
 @pytest.mark.parametrize("field", ["quarantine", "dev", "ino", "size"])
-def test_a_present_master_records_its_quarantine_path_and_identity(job, field):
+def test_a_present_master_records_its_quarantine_path_and_identity(
+    job: sqlite3.Connection, field: str
+) -> None:
     _item(job, 1, status="running")
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1, **{field: None})
 
 
-def test_a_missing_master_has_no_quarantine_path(job):
+def test_a_missing_master_has_no_quarantine_path(job: sqlite3.Connection) -> None:
     _item(job, 1, status="running")
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1, master_missing=1)
@@ -433,13 +449,13 @@ def test_a_missing_master_has_no_quarantine_path(job):
 
 
 @pytest.mark.parametrize("value", [2, -1])
-def test_master_missing_is_a_flag(job, value):
+def test_master_missing_is_a_flag(job: sqlite3.Connection, value: int) -> None:
     _item(job, 1, status="running")
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1, master_missing=value, quarantine=None)
 
 
-def test_an_item_cannot_be_deleted_under_its_journal(job):
+def test_an_item_cannot_be_deleted_under_its_journal(job: sqlite3.Connection) -> None:
     _item(job, 1, status="running")
     _journal(job, 1)
     with pytest.raises(sqlite3.IntegrityError):
@@ -449,11 +465,11 @@ def test_an_item_cannot_be_deleted_under_its_journal(job):
 # --- a journal row names one of its own owner's tracks (impossible by construction) --
 
 
-def _journal_count(conn):
+def _journal_count(conn: sqlite3.Connection) -> int:
     return conn.execute("SELECT count(*) FROM deletion_journal").fetchone()[0]
 
 
-def test_a_journal_row_for_another_users_track_is_refused(job):
+def test_a_journal_row_for_another_users_track_is_refused(job: sqlite3.Connection) -> None:
     """User 1's job may name Alex's uuid (it answers ``failed:not_found``),
     but it can never mark Alex's track pending deletion."""
     _item(job, 1, "u-alex-1", status="running")
@@ -462,14 +478,14 @@ def test_a_journal_row_for_another_users_track_is_refused(job):
     assert _journal_count(job) == 0
 
 
-def test_a_journal_row_for_an_unknown_uuid_is_refused(job):
+def test_a_journal_row_for_an_unknown_uuid_is_refused(job: sqlite3.Connection) -> None:
     _item(job, 1, "no-such-track", status="running")
     with pytest.raises(sqlite3.IntegrityError):
         _journal(job, 1, "no-such-track")
     assert _journal_count(job) == 0
 
 
-def test_a_journal_row_for_an_already_deleted_track_is_refused(fresh):
+def test_a_journal_row_for_an_already_deleted_track_is_refused(fresh: Path) -> None:
     """The journal is written before the catalog delete; a tombstone alone
     (Alex's "Gone", u-alex-3) never gets one."""
     conn = connect(fresh)
@@ -484,7 +500,9 @@ def test_a_journal_row_for_an_already_deleted_track_is_refused(fresh):
         conn.close()
 
 
-def test_a_journal_row_for_the_owners_own_track_is_accepted_and_outlives_it(job):
+def test_a_journal_row_for_the_owners_own_track_is_accepted_and_outlives_it(
+    job: sqlite3.Connection,
+) -> None:
     _item(job, 1, status="running")
     _journal(job, 1)
     # The catalog delete (step 4) runs while the journal row stays.
@@ -496,7 +514,7 @@ def test_a_journal_row_for_the_owners_own_track_is_accepted_and_outlives_it(job)
     assert _journal_count(job) == 1
 
 
-def test_a_journal_row_cannot_be_moved_to_another_track(job):
+def test_a_journal_row_cannot_be_moved_to_another_track(job: sqlite3.Connection) -> None:
     _item(job, 1, status="running")
     _item(job, 1, "u-sam-2", position=1, status="running")
     _journal(job, 1)
@@ -512,7 +530,7 @@ def test_a_journal_row_cannot_be_moved_to_another_track(job):
 # --- live_tracks ------------------------------------------------------------------------------
 
 
-def test_the_view_hides_a_track_with_a_journal_row(fresh):
+def test_the_view_hides_a_track_with_a_journal_row(fresh: Path) -> None:
     conn = connect(fresh)
     try:
         _receipt(conn, 1)

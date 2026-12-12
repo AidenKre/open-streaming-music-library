@@ -10,6 +10,7 @@ import uuid
 
 from app.models import Track, TrackMetaData
 from app.services.metadata import build_track_metadata
+from tests.rows import must
 from tests.schema_fixtures import open_database
 
 
@@ -44,14 +45,16 @@ def test_ingest_reports_unparseable_duration_as_none():
 
 
 def test_ingest_keeps_known_values():
-    meta = build_track_metadata(
-        _probe(
-            {
-                "codec_name": "flac",
-                "duration": "181.5",
-                "sample_rate": "48000",
-                "channels": 2,
-            }
+    meta = must(
+        build_track_metadata(
+            _probe(
+                {
+                    "codec_name": "flac",
+                    "duration": "181.5",
+                    "sample_rate": "48000",
+                    "channels": 2,
+                }
+            )
         )
     )
     assert meta.duration == 181.5
@@ -91,7 +94,7 @@ def test_add_track_stores_null_and_reads_back_none(tmp_path):
     finally:
         conn.close()
     assert row == (None, None, None)
-    track = db.get_track_by_uuid(uid)
+    track = must(db.get_track_by_uuid(uid))
     assert track.metadata.duration is None
     assert track.metadata.sample_rate_hz is None
     assert track.metadata.channels is None
@@ -119,5 +122,5 @@ def test_api_returns_null_for_unknown_audio_properties(tmp_path, app_client):
 def test_ingest_treats_non_finite_duration_as_unknown():
     # NaN/Infinity are not durations, and are not valid JSON on the wire.
     for raw in ("nan", "inf", "-inf"):
-        meta = build_track_metadata(_probe({"codec_name": "mp3", "duration": raw}))
+        meta = must(build_track_metadata(_probe({"codec_name": "mp3", "duration": raw})))
         assert meta.duration is None, raw

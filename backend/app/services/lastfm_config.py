@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
 
+from app.config import Settings
 from app.core.secret_file import (
     SecretFileUnreadable,
     read_secret_file,
@@ -48,7 +49,9 @@ class LastfmConfig:
     app_name_ignored: bool = False
 
 
-def _whole_seconds(settings, name: str, default: int, low: int, high: int) -> int | LastfmInvalid:
+def _whole_seconds(
+    settings: Settings, name: str, default: int, low: int, high: int
+) -> int | LastfmInvalid:
     text = (getattr(settings, name.lower()) or "").strip()
     if not text:
         return default
@@ -83,7 +86,7 @@ def _check_secret(name: str, value: str) -> str | None:
     return None
 
 
-def _secret(settings, name: str) -> str | LastfmInvalid:
+def _secret(settings: Settings, name: str) -> str | LastfmInvalid:
     plain = getattr(settings, name.lower())
     plain = plain.get_secret_value() if plain is not None else ""
     if not plain.strip():
@@ -108,7 +111,7 @@ def _secret(settings, name: str) -> str | LastfmInvalid:
     return LastfmInvalid(reported, problem) if problem else value
 
 
-def _app_name(settings) -> tuple[str | None, bool]:
+def _app_name(settings: Settings) -> tuple[str | None, bool]:
     """(name, ignored): a bad name is ignored, never fatal."""
     name = (settings.lastfm_app_name or "").strip()
     if not name:
@@ -139,7 +142,7 @@ def _is_loopback_url(url: str) -> bool:
         return False
 
 
-def _api_url(settings) -> tuple[str, bool] | LastfmInvalid:
+def _api_url(settings: Settings) -> tuple[str, bool] | LastfmInvalid:
     url = (settings.osml_insecure_lastfm_api_url or "").strip()
     if not url:
         return DEFAULT_API_URL, False
@@ -151,28 +154,34 @@ def _api_url(settings) -> tuple[str, bool] | LastfmInvalid:
     )
 
 
-def resolve_lastfm_config(settings) -> LastfmConfig | LastfmOff | LastfmInvalid:
+def resolve_lastfm_config(settings: Settings) -> LastfmConfig | LastfmOff | LastfmInvalid:
     switch = (settings.lastfm_enabled or "").strip().lower()
     if switch in _FALSE or not switch:
         return LastfmOff(switch_unparseable=False)
     if switch not in _TRUE:
         return LastfmOff(switch_unparseable=True)
 
-    secrets = [
+    api_key, api_secret, credential_key = (
         _secret(settings, name)
         for name in ("LASTFM_API_KEY", "LASTFM_API_SECRET", "LASTFM_CREDENTIAL_KEY")
-    ]
-    numbers = [
-        _whole_seconds(settings, "LASTFM_SETTLE_DELAY_S", 60, 0, 3600),
-        _whole_seconds(settings, "LASTFM_MIN_REQUEST_GAP_S", 5, 1, 30),
-    ]
+    )
+    settle = _whole_seconds(settings, "LASTFM_SETTLE_DELAY_S", 60, 0, 3600)
+    gap = _whole_seconds(settings, "LASTFM_MIN_REQUEST_GAP_S", 5, 1, 30)
     url = _api_url(settings)
     app_name, app_name_ignored = _app_name(settings)
-    for result in (*secrets, *numbers, url):
-        if isinstance(result, LastfmInvalid):
-            return result
-    api_key, api_secret, credential_key = secrets
-    settle, gap = numbers
+    # The first refused setting, in this order.
+    if isinstance(api_key, LastfmInvalid):
+        return api_key
+    if isinstance(api_secret, LastfmInvalid):
+        return api_secret
+    if isinstance(credential_key, LastfmInvalid):
+        return credential_key
+    if isinstance(settle, LastfmInvalid):
+        return settle
+    if isinstance(gap, LastfmInvalid):
+        return gap
+    if isinstance(url, LastfmInvalid):
+        return url
     return LastfmConfig(
         api_key=SecretStr(api_key),
         api_secret=SecretStr(api_secret),

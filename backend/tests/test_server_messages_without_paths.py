@@ -7,18 +7,23 @@ logged holds no absolute path of the test's folder."""
 
 import ast
 import logging
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.operator_log import operator_logger
+from app.core.owner import Owner
 from app.database import ANY_OWNER
 from app.models import Track, TrackMetaData
 from app.services import file_ops, organizer
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests.app_source import source_and_tree
 from tests.cli_fixtures import add_user, cli_settings, open_server_database
+from tests.conftest import ConfigureApp, VirtualWait
+from tests.observer_stand_in import InertObserver
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 # The one module whose output is printed on purpose.
@@ -36,7 +41,7 @@ def _print_calls(path: Path) -> list[int]:
     ]
 
 
-def test_no_module_but_the_admin_tool_calls_print():
+def test_no_module_but_the_admin_tool_calls_print() -> None:
     found = {
         str(path.relative_to(APP_DIR)): lines
         for path in sorted(APP_DIR.rglob("*.py"))
@@ -45,13 +50,13 @@ def test_no_module_but_the_admin_tool_calls_print():
     assert found == {}
 
 
-def test_the_guard_sees_a_print_call(tmp_path):
+def test_the_guard_sees_a_print_call(tmp_path: Path) -> None:
     sample = tmp_path / "sample.py"
     sample.write_text("def f(x):\n    print(x)\n", encoding="utf-8")
     assert _print_calls(sample) == [2]
 
 
-def _metadata(**fields) -> TrackMetaData:
+def _metadata(**fields: str | float | bool) -> TrackMetaData:
     values = {
         "title": "Hidden Song",
         "artist": "Secret Artist",
@@ -65,7 +70,7 @@ def _metadata(**fields) -> TrackMetaData:
     return TrackMetaData(**values)
 
 
-def test_a_tracks_representation_does_not_name_its_file(tmp_path):
+def test_a_tracks_representation_does_not_name_its_file(tmp_path: Path) -> None:
     track = Track(file_path=tmp_path / "private-folder" / "Hidden Song.flac", metadata=_metadata())
 
     for text in (repr(track), str(track)):
@@ -78,7 +83,9 @@ def test_a_tracks_representation_does_not_name_its_file(tmp_path):
 
 
 @pytest.fixture
-def lines(caplog, capsys, tmp_path):
+def lines(
+    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> Iterator[Callable[[], list[str]]]:
     """The log lines a sample caused; asserts nothing was printed and none of
     them holds an absolute path of the test's folder."""
     caplog.set_level(logging.DEBUG)
@@ -103,7 +110,7 @@ def lines(caplog, capsys, tmp_path):
     operator_logger.setLevel(level)
 
 
-def test_a_track_the_database_cannot_add(tmp_path, lines):
+def test_a_track_the_database_cannot_add(tmp_path: Path, lines: Callable[[], list[str]]) -> None:
     settings = cli_settings(tmp_path)
     db = open_server_database(settings)
     add_user(db, "Sam")
@@ -118,7 +125,7 @@ def test_a_track_the_database_cannot_add(tmp_path, lines):
     assert any("FOREIGN KEY" in line for line in lines())
 
 
-def test_a_move_that_cannot_be_rolled_back(tmp_path, lines):
+def test_a_move_that_cannot_be_rolled_back(tmp_path: Path, lines: Callable[[], list[str]]) -> None:
     placed = tmp_path / "library" / "Secret Artist" / "Hidden Song.flac"
     original = tmp_path / "import" / "Hidden Song.flac"
     for path in (placed, original):
@@ -130,7 +137,9 @@ def test_a_move_that_cannot_be_rolled_back(tmp_path, lines):
     lines()
 
 
-def test_a_cover_art_backfill_that_skips_a_missing_file(tmp_path, lines):
+def test_a_cover_art_backfill_that_skips_a_missing_file(
+    tmp_path: Path, lines: Callable[[], list[str]]
+) -> None:
     missing = Track(
         file_path=tmp_path / "library" / "Hidden Song.flac",
         metadata=_metadata(has_album_art=True),
@@ -138,11 +147,11 @@ def test_a_cover_art_backfill_that_skips_a_missing_file(tmp_path, lines):
     )
 
     class Database:
-        def get_tracks_missing_cover_art(self, *, owner_id):
+        def get_tracks_missing_cover_art(self, *, owner_id: Owner) -> list[Track]:
             assert owner_id is ANY_OWNER
             return [missing]
 
-        def get_deleting_user_ids(self):
+        def get_deleting_user_ids(self) -> set[int]:
             return set()
 
     CoverArtManager(
@@ -152,7 +161,9 @@ def test_a_cover_art_backfill_that_skips_a_missing_file(tmp_path, lines):
     lines()
 
 
-def test_a_stable_check_of_an_import_file(tmp_path, lines, virtual_stability):
+def test_a_stable_check_of_an_import_file(
+    tmp_path: Path, lines: Callable[[], list[str]], virtual_stability: VirtualWait
+) -> None:
     path = tmp_path / "import" / "Hidden Song.flac"
     path.parent.mkdir()
     path.write_bytes(b"audio")
@@ -162,7 +173,9 @@ def test_a_stable_check_of_an_import_file(tmp_path, lines, virtual_stability):
     lines()
 
 
-def test_an_import_file_without_tags(tmp_path, lines, monkeypatch):
+def test_an_import_file_without_tags(
+    tmp_path: Path, lines: Callable[[], list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "import" / "Hidden Song.flac"
     source.parent.mkdir()
     source.write_bytes(b"audio")
@@ -182,8 +195,11 @@ def test_an_import_file_without_tags(tmp_path, lines, monkeypatch):
 
 
 def test_a_server_start_and_stop_log_no_absolute_path_for_the_operator(
-    tmp_path, configure_app, caplog, inert_observer
-):
+    tmp_path: Path,
+    configure_app: ConfigureApp,
+    caplog: pytest.LogCaptureFixture,
+    inert_observer: type[InertObserver],
+) -> None:
     # The operator's lines (the logger uvicorn shows) name no folder of the
     # server's, the data folder and the watched import folder included.
     main = configure_app(env={"ENABLE_FILE_WATCHER": "true"})
@@ -206,7 +222,9 @@ def test_a_server_start_and_stop_log_no_absolute_path_for_the_operator(
 # --- the import lines name a file relative to its import folder -------------------------
 
 
-def test_an_import_file_the_server_cannot_use(tmp_path, lines):
+def test_an_import_file_the_server_cannot_use(
+    tmp_path: Path, lines: Callable[[], list[str]]
+) -> None:
     from app.services.import_archive import ArchiveUnpacker, default_limits
     from app.services.import_outcome import ImportOutcome
     from app.services.ingestion import Ingestor, IngestorContext
@@ -229,7 +247,12 @@ def test_an_import_file_the_server_cannot_use(tmp_path, lines):
     assert any("Album/notes.txt" in m and "user 7" in m for m in messages), messages
 
 
-def test_an_import_that_raises_in_the_watcher(tmp_path, lines, monkeypatch, caplog):
+def test_an_import_that_raises_in_the_watcher(
+    tmp_path: Path,
+    lines: Callable[[], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     import errno
 
     from app.services import file_watcher
@@ -239,7 +262,7 @@ def test_an_import_that_raises_in_the_watcher(tmp_path, lines, monkeypatch, capl
     path.parent.mkdir(parents=True)
     path.write_bytes(b"audio")
 
-    def refuse(p):
+    def refuse(p: Path) -> NoReturn:
         raise PermissionError(errno.EACCES, "Permission denied", str(p))
 
     monkeypatch.setattr(file_watcher, "wait_until_ready", lambda p, **kw: True)

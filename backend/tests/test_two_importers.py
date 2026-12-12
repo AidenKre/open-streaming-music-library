@@ -19,6 +19,7 @@ import pytest
 from app.services import organizer
 from app.services.upload_publish import _FALLBACK_LINES
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_commit_fixtures import FakeArt, accept, journal, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import make_publisher, track_row
 from tests.upload_recovery_fixtures import art_ids, art_manager, png
@@ -128,7 +129,7 @@ def test_two_importers_sharing_art_and_an_album_folder_both_import(db, music, mo
     finals = []
     for commit, content in ((first, b"audio-first"), (second, b"audio-second-one")):
         assert item_row(db, commit)["state"] == "imported"
-        final = Path(track_row(db, commit["track"])["file_path"])
+        final = Path(must(track_row(db, commit["track"]))["file_path"])
         assert final.is_file() and sha(final) == hashlib.sha256(content).hexdigest()
         finals.append(final)
     assert finals[0] != finals[1] and finals[0].parent == finals[1].parent
@@ -173,7 +174,7 @@ def test_two_importers_whose_final_names_collide_never_replace_each_others_file(
     [winner_op] = moved
     winner, loser = (first, second) if winner_op == first["op"] else (second, first)
     final = Path(journal(db, winner)["final_path"])
-    assert track_row(db, winner["track"])["file_path"] == str(final)
+    assert must(track_row(db, winner["track"]))["file_path"] == str(final)
     expected = hashlib.sha256(
         b"audio-first" if winner is first else b"audio-second-one"
     ).hexdigest()
@@ -293,8 +294,8 @@ def test_two_importers_falling_back_at_once_write_the_operator_line_once(
 
     assert importers.outcomes == {0: "imported", 1: "imported"}
     assert (
-        Path(track_row(db, first["track"])["file_path"]).parent
-        != Path(track_row(db, second["track"])["file_path"]).parent
+        Path(must(track_row(db, first["track"]))["file_path"]).parent
+        != Path(must(track_row(db, second["track"]))["file_path"]).parent
     )
     lines = [r for r in caplog.records if r.getMessage() == _FALLBACK_LINES["rename"]]
     assert len(lines) == 1, schedule.events
@@ -400,13 +401,13 @@ def test_art_another_journal_names_survives_the_first_importer_failing(
 
     assert run.first.process_one() in ("failed", "error")
     [art] = art_ids(db)
-    assert run.cover_art.get_album_art(art).is_file()
+    assert must(run.cover_art.get_album_art(art)).is_file()
 
     assert run.publisher(run.second_prepared) == "imported"
     assert run.publish_reads.calls == []  # no second read of the cover from the file
-    assert art_ids(db) == [art] and run.cover_art.get_album_art(art).is_file()
+    assert art_ids(db) == [art] and must(run.cover_art.get_album_art(art)).is_file()
     imported = [c for c in (first, second) if item_row(db, c)["state"] == "imported"]
-    assert [c["op"] for c in imported] == [run.second_prepared["operation_uuid"]]
+    assert [c["op"] for c in imported] == [must(run.second_prepared)["operation_uuid"]]
     assert [r["cover_art_id"] for r in sql(db, "SELECT cover_art_id FROM trackmetadata")] == [art]
 
 

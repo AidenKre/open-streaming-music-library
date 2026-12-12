@@ -27,6 +27,7 @@ from app.services.upload_validation import (
     ValidationInterrupted,
     probe_upload,
 )
+from tests.rows import must
 from tests.tool_call_capture import tool_call
 
 SECRET = "secret-dir-name"
@@ -68,7 +69,7 @@ class FakeRun:
         self.calls.append((cmd, tool_call(run_capture, cmd, **kwargs)))
         if self.raises is not None:
             raise self.raises
-        return self.result
+        return must(self.result)
 
 
 def _ok(payload) -> FakeRun:

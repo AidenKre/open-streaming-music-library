@@ -15,6 +15,7 @@ from pydantic import BaseModel
 import app.database.core as database_core
 from app.core import job_runtime
 from app.core.fast_upload import ExactMatchTags, FastDecision
+from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK
 from app.core.upload_states import (
@@ -231,20 +232,24 @@ class UploadsPart(DatabaseCore):
                     "validating" if outcome == "skip" else "review_ready",
                     detected_metadata,
                     report_json,
-                    None if outcome != "hold" else HoldReason(decision.hold_reason).value,
+                    (
+                        HoldReason(decision.hold_reason).value
+                        if decision is not None and decision.outcome == "hold"
+                        else None
+                    ),
                     now,
                     now,
                     owner,
                     key,
                 ),
             )
-            if outcome == "skip":
+            if decision is not None and decision.outcome == "skip":
                 if not self._end_item_as_duplicate_in(
                     conn,
                     owner_id=owner,
                     item_uuid=key,
                     from_states=("validating",),
-                    track_uuid=decision.track_uuid,
+                    track_uuid=not_none(decision.track_uuid, "a skip's track"),
                     kind="exact",
                     now=now,
                 ):
@@ -351,12 +356,15 @@ class UploadsPart(DatabaseCore):
         its receipt (kind ``upload_auto_commit``), then the one acceptance of a
         commit, with an operation and a track UUID made here."""
         operation, new_track = str(uuid.uuid4()), str(uuid.uuid4())
-        item = self._upload_item_in(conn, owner_id=owner, item_uuid=key)
-        private = conn.execute(
-            "SELECT source_path, detected_metadata FROM upload_items"
-            " WHERE owner_id = ? AND item_uuid = ?",
-            (owner, key),
-        ).fetchone()
+        item = not_none(self._upload_item_in(conn, owner_id=owner, item_uuid=key), "the item")
+        private = not_none(
+            conn.execute(
+                "SELECT source_path, detected_metadata FROM upload_items"
+                " WHERE owner_id = ? AND item_uuid = ?",
+                (owner, key),
+            ).fetchone(),
+            "the item's row",
+        )
         self._with_operation_in(
             conn,
             owner_id=owner,
@@ -456,6 +464,8 @@ class UploadsPart(DatabaseCore):
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(item_uuid)))
         children = None
+        batch = None
+        pending: list[str] = []
         while True:
             with self._connection(commit=True, immediate=True) as conn:
                 if children is None:
@@ -1100,11 +1110,13 @@ class UploadsPart(DatabaseCore):
                     ]
                     cancelled_children = cancel_chunk(conn, row["batch_uuid"], in_flight)
                 cancelled_children += cancel_chunk(conn, row["batch_uuid"], children[:size])
-        for start in range(size, len(children), size):
-            with self._connection(commit=True, immediate=True) as conn:
-                cancelled_children += cancel_chunk(
-                    conn, row["batch_uuid"], children[start : start + size]
-                )
+        if row is not None:
+            for start in range(size, len(children), size):
+                with self._connection(commit=True, immediate=True) as conn:
+                    cancelled_children += cancel_chunk(
+                        conn, row["batch_uuid"], children[start : start + size]
+                    )
+
         return changed, row, sorted(cancelled_children)
 
     @staticmethod
@@ -2393,7 +2405,7 @@ class UploadsPart(DatabaseCore):
         costs: dict | None = None,
         overhead_id: int | None = None,
         overheads: dict | None = None,
-    ) -> set | bool:
+    ) -> set[str] | Literal[False]:
         """Publish one chunk of staged children in one transaction, guarded as
         ``ensure_upload_manifest`` (the set of child uuids it published, or False,
         nothing written, when the guard fails). A child already published is

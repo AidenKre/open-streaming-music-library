@@ -61,11 +61,11 @@ import shutil
 import sqlite3
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 import pytest
 
@@ -100,9 +100,14 @@ from app.services.track_locks import TrackLocks
 from app.services.transcoder import TranscodeResult
 from tests.crash import Crash
 from tests.recovery_steps import in_startup_order
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
+from tests.sqlite_helpers import SqlParams
 from tests.tool_call_capture import bound_to
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_paths, stale_path_rows
+
+if TYPE_CHECKING:
+    from _typeshed import StrOrBytesPath, StrPath
 
 OPERATOR_LOGGER = "uvicorn.error"
 # The start-up recovery steps of main.py this rig runs (``World.start_up``);
@@ -125,7 +130,7 @@ AUDIO = {
     "S": ("aac", 64.0, 16000),  # the other user's track
     "Z": ("aac", 160.0, 24000),  # a file from somewhere else
 }
-_TRANSCODES = {("aac", 192): "A", ("mp3", 128): "M1"}
+_TRANSCODES: dict[tuple[str, int | None], str] = {("aac", 192): "A", ("mp3", 128): "M1"}
 
 
 def master(audio: str, title: str, artist: str) -> bytes:
@@ -161,31 +166,42 @@ def _metadata_of(audio: str, title: str = "leftover", artist: str = "Art") -> Tr
 
 
 @bound_to(metadata.write_metadata_tags)
-def fake_write_metadata_tags(source, dest, tags, **kwargs) -> None:
+def fake_write_metadata_tags(
+    source: Path, dest: Path, tags: Mapping[str, str | None], **kwargs: object
+) -> None:
     """The tag writer: the source's audio, the given tags."""
     audio = audio_of(Path(source).read_bytes())
     Path(dest).write_bytes(master(audio, tags.get("title") or "?", tags.get("artist") or "?"))
 
 
 @bound_to(transcoder.transcode)
-def fake_transcode(source, dest, target_codec, target_bitrate, *args, **kwargs) -> TranscodeResult:
+def fake_transcode(
+    source: Path,
+    dest: Path,
+    target_codec: str,
+    target_bitrate: int | None,
+    *args: object,
+    **kwargs: object,
+) -> TranscodeResult:
     """The encoder: other audio, no tags yet."""
     Path(dest).write_bytes(_TRANSCODES[(target_codec, target_bitrate)].encode() + b"|raw")
     return TranscodeResult(ok=True)
 
 
-def fake_ffprobe(path, *args, **kwargs):
+def fake_ffprobe(path: Path, *args: object, **kwargs: object) -> dict[str, str]:
     inspect.signature(metadata.ffprobe_for_metadata).bind(path, *args, **kwargs)
     return {"fake_audio": audio_of(Path(path).read_bytes())}
 
 
-def fake_build_track_metadata(raw):
+def fake_build_track_metadata(raw: Mapping[str, str]) -> TrackMetaData:
     inspect.signature(metadata.build_track_metadata).bind(raw)
     return _metadata_of(raw["fake_audio"])
 
 
 @bound_to(audio_identity.compute_identity)
-def fake_compute_identity(path, codec_hint=None, **kwargs) -> AudioIdentity:
+def fake_compute_identity(
+    path: Path, codec_hint: str | None = None, **kwargs: object
+) -> AudioIdentity:
     return AudioIdentity(
         exact=_hash_of(audio_of(Path(path).read_bytes())),
         tool_versions="fake-tools",
@@ -193,7 +209,7 @@ def fake_compute_identity(path, codec_hint=None, **kwargs) -> AudioIdentity:
     )
 
 
-def fake_read(path) -> AudioReading:
+def fake_read(path: Path) -> AudioReading:
     """Start-up recovery's reader. ``X`` is a file the probe refuses."""
     audio = audio_of(Path(path).read_bytes())
     if audio == "X":
@@ -353,7 +369,7 @@ class Fault:
 class _Frozen:
     """One thread stopped at its kill point."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.parked = threading.Event()
         self.stopped = threading.Event()
         self.release = threading.Event()
@@ -361,16 +377,15 @@ class _Frozen:
         self.outcome: Any = None
 
 
-# Steps a kill can be placed before by number (``kill_index``): the ones that
-# change the disk or the database. Evictions, wake-ups and log lines change
-# nothing a new process reads.
+# Steps a kill can be placed before by number (``kill_index``): the ones that change the disk or the
+# database. Evictions, wake-ups and log lines change nothing a new process reads.
 _COUNTED = ("db.", "fs.", "ledger.")
 
 
 class Recorder:
     """Writes down every step and applies the faults placed on steps."""
 
-    def __init__(self, world: World):
+    def __init__(self, world: World) -> None:
         self.world = world
         self.steps: list[str] = []  # the current phase
         self.phases: dict[str, list[str]] = {}
@@ -411,9 +426,9 @@ class Recorder:
         *,
         nth: int = 1,
         times: int = 1,
-        error=None,
-        answer=None,
-        then=None,
+        error: BaseException | None = None,
+        answer: object = None,
+        then: Callable[[], None] | None = None,
     ) -> Fault:
         fault = Fault(step, nth, times, kind, error, answer, then)
         self.faults.append(fault)
@@ -435,7 +450,7 @@ class Recorder:
         """Not the server's doing: a test's own change, or a thawed thread."""
         return not self.recording or threading.current_thread() in self._thawed
 
-    def step(self, step: str, perform: Callable[[], Any] = lambda: None):
+    def step[R](self, step: str, perform: Callable[[], R] = lambda: None) -> R:
         """One step: apply its fault or perform it, and write it down."""
         if self._silent():
             return perform()
@@ -479,7 +494,7 @@ class Recorder:
         dies. Returns False when ``run`` ended without reaching a kill."""
         frozen = _Frozen()
 
-        def body():
+        def body() -> None:
             try:
                 frozen.outcome = ("returned", run())
             except Crash:
@@ -513,13 +528,13 @@ class Recorder:
         self._thawed = frozenset(f.thread for f in self._frozen)
         for frozen in self._frozen:
             frozen.release.set()
-            frozen.thread.join(timeout=30)
-            assert not frozen.thread.is_alive()
+            must(frozen.thread).join(timeout=30)
+            assert not must(frozen.thread).is_alive()
         self._frozen = []
 
     # --- the os module ---
 
-    def _ours(self, value) -> str | None:
+    def _ours(self, value: object) -> str | None:
         if not isinstance(value, (str, os.PathLike)):
             return None
         path = os.fspath(value)
@@ -528,12 +543,12 @@ class Recorder:
         music = str(self.world.music)
         return path if path == music or path.startswith(music + os.sep) else None
 
-    def install(self, patch) -> None:
+    def install(self, patch: pytest.MonkeyPatch) -> None:
         for name in _FS_OPERATIONS:
             patch.setattr(os, name, self._fs_call(name, getattr(os, name)))
         real_open, real_close, real_fsync, real_fcntl = os.open, os.close, os.fsync, fcntl.fcntl
 
-        def open_(path, *args, **kwargs):
+        def open_(path: StrOrBytesPath, *args: int, **kwargs: int) -> int:
             fd = real_open(path, *args, **kwargs)
             ours = self._ours(path)
             if ours is not None:
@@ -542,17 +557,17 @@ class Recorder:
                 self._fds.pop(fd, None)
             return fd
 
-        def close(fd):
+        def close(fd: int) -> None:
             self._fds.pop(fd, None)
             return real_close(fd)
 
-        def fsync(fd):
+        def fsync(fd: int) -> None:
             path = self._fds.get(fd)
             if path is None:
                 return real_fsync(fd)
             return self.step(f"fs.flush {self.world.show(path)}")
 
-        def fcntl_(fd, cmd, *args):
+        def fcntl_(fd: int, cmd: int, *args: int) -> int:
             path = self._fds.get(fd)
             if path is None or cmd != getattr(fcntl, "F_FULLFSYNC", object()):
                 return real_fcntl(fd, cmd, *args)
@@ -568,18 +583,18 @@ class Recorder:
         patch.setattr(logger, "level", logging.INFO)
         patch.setattr(logger, "disabled", False)
 
-    def _fs_call(self, name: str, real):
+    def _fs_call(self, name: str, real: Callable[..., object]) -> Callable[..., object]:
         name = "unlink" if name == "remove" else name  # one operation, two names
 
-        def call(*args, **kwargs):
+        # Reason: mixes paths and integer modes positionally; judge reads args[0] as a path
+        def call(*args, **kwargs: object) -> object:  # noqa: ANN002
             paths = [self._ours(a) for a in args[: 2 if name in _TWO_PATHS else 1]]
             if name == "symlink":
                 paths = paths[1:]
             if not any(paths) or self._silent():
                 return real(*args, **kwargs)
-            # Only a change is a step: "make it if it is not there", "remove it
-            # if it is there" and "remove the folder if it is empty" are none
-            # when there is nothing to do.
+            # Only a change is a step: "make it if it is not there", "remove it if it is there" and
+            # "remove the folder if it is empty" are none when there is nothing to do.
             if name == "mkdir" and os.path.lexists(args[0]):
                 return real(*args, **kwargs)
             if name == "unlink" and not os.path.lexists(args[0]):
@@ -588,7 +603,7 @@ class Recorder:
                 return real(*args, **kwargs)
             shown = " -> ".join(self.world.show(p) if p else "<outside>" for p in paths)
 
-            def perform():
+            def perform() -> object:
                 self.world.judge(name, args)
                 return real(*args, **kwargs)
 
@@ -597,7 +612,7 @@ class Recorder:
         return call
 
 
-def _empty_folder(path) -> bool:
+def _empty_folder(path: StrPath) -> bool:
     try:
         return not os.path.islink(path) and not os.listdir(path)
     except OSError:
@@ -605,7 +620,7 @@ def _empty_folder(path) -> bool:
 
 
 class _OperatorLines(logging.Handler):
-    def __init__(self, recorder: Recorder):
+    def __init__(self, recorder: Recorder) -> None:
         super().__init__(level=logging.INFO)
         self._recorder = recorder
 
@@ -620,14 +635,14 @@ class RecordingDatabase:
     """The real ``Database`` with every write a step. A method the rig has not
     classified is refused, so a new write can never go unrecorded."""
 
-    def __init__(self, real: Database, recorder: Recorder):
+    def __init__(self, real: Database, recorder: Recorder) -> None:
         self._real, self._recorder = real, recorder
 
     @property
-    def context(self):
+    def context(self) -> DatabaseContext:
         return self._real.context
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> object:
         attribute = getattr(self._real, name)
         if name.startswith("_") or not callable(attribute):
             return attribute
@@ -639,7 +654,7 @@ class RecordingDatabase:
                 "(add it to DB_READS or DB_WRITES)"
             )
 
-        def call(*args, **kwargs):
+        def call(*args: object, **kwargs: object) -> object:
             step = f"db.{name}"
             if name == "make_durable" and kwargs.get("timeout") == 0:
                 step += "(no wait)"  # asked once, without waiting for a busy database
@@ -652,7 +667,7 @@ class RecordingDatabase:
 
 
 class RecordingCache:
-    def __init__(self, recorder: Recorder, label: str):
+    def __init__(self, recorder: Recorder, label: str) -> None:
         self._recorder, self._label = recorder, label
         self.evicted: list[str] = []
 
@@ -660,19 +675,31 @@ class RecordingCache:
         self._recorder.step(f"{self._label}.evict", lambda: self.evicted.append(uuid_id))
 
 
+class _CheckArgs(TypedDict, total=False):
+    owner_id: int
+    purpose: str
+    nbytes: int
+    counts: int | None
+    credit: int
+
+
+class _ReserveArgs(_CheckArgs, total=False):
+    subject_ref: str | None
+
+
 class RecordingLedger:
     """The real storage ledger; a reservation taken or given back is a step."""
 
-    def __init__(self, real: StorageLedger, recorder: Recorder):
+    def __init__(self, real: StorageLedger, recorder: Recorder) -> None:
         self._real, self._recorder = real, recorder
 
-    def reserve(self, **kwargs) -> int:
+    def reserve(self, **kwargs: Unpack[_ReserveArgs]) -> int:
         return self._recorder.step("ledger.reserve", lambda: self._real.reserve(**kwargs))
 
-    def release(self, reservation_id) -> bool:
+    def release(self, reservation_id: int) -> bool:
         return self._recorder.step("ledger.release", lambda: self._real.release(reservation_id))
 
-    def check(self, **kwargs) -> None:
+    def check(self, **kwargs: Unpack[_CheckArgs]) -> None:
         return self._real.check(**kwargs)
 
     def reconcile(self) -> int:
@@ -683,7 +710,7 @@ class Wakeup:
     """The identity worker's wake-up. Each call writes down whether the track's
     identity row, read by a new connection, was waiting for work at that moment."""
 
-    def __init__(self, world: World):
+    def __init__(self, world: World) -> None:
         self._world = world
         self.saw_pending: list[bool] = []
 
@@ -696,10 +723,10 @@ class Wakeup:
 
 
 class _Coordinator:
-    def __init__(self):
+    def __init__(self) -> None:
         self.submitted: list[tuple] = []
 
-    def submit_conversion(self, fn):
+    def submit_conversion(self, fn: Callable[..., object]) -> None:
         self.submitted.append((fn, (), {}))
 
 
@@ -742,7 +769,7 @@ class World:
     orchestrator: Any = None
     coordinator: Any = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.music = self.tmp / "music"
         self.staging = self.music / ".staging"
         self.database_path = self.tmp / "data" / "db.sqlite"
@@ -762,7 +789,7 @@ class World:
     def root(self) -> Path:
         return self.music / "owner"
 
-    def show(self, path) -> str:
+    def show(self, path: StrPath) -> str:
         """A path by its role."""
         path = Path(path)
         roles = {self.old: "O", self.music: "music", self.root: "root", self.staging: "staging"}
@@ -786,7 +813,7 @@ class World:
     # --- plain SQL ---
 
     @contextmanager
-    def reading(self):
+    def reading(self) -> Iterator[None]:
         """One connection for a run of reads (a check reads a dozen rows; nothing
         of the product runs meanwhile)."""
         if self._reader is not None:
@@ -800,7 +827,7 @@ class World:
             self._reader.close()
             self._reader = None
 
-    def sql(self, statement: str, params=()) -> list[dict]:
+    def sql(self, statement: str, params: SqlParams = ()) -> list[dict]:
         if self._reader is not None:
             return [dict(r) for r in self._reader.execute(statement, params).fetchall()]
         conn = sqlite3.connect(self.database_path)
@@ -875,7 +902,7 @@ class World:
 
     # --- rules checked at the moment of a file operation ---
 
-    def judge(self, name: str, args) -> None:
+    def judge(self, name: str, args: Sequence[StrPath]) -> None:
         """Called just before a real file operation under the music folder. The
         rules are judged against the database as a power cut at this moment
         would leave it (the image kept at the last durable point):
@@ -937,7 +964,7 @@ class World:
             )
 
     def _judge_staged_copy_removed(self, staged: Path) -> None:
-        def audio_at(path) -> str | None:
+        def audio_at(path: StrPath) -> str | None:
             path = Path(path)
             return audio_of(path.read_bytes()) if path.is_file() and not path.is_symlink() else None
 
@@ -962,7 +989,7 @@ class World:
     def bumps(self) -> int:
         """How many times the track's revision was bumped since the world was
         built (no other track's revision ever changes)."""
-        revision = self.track()["revision"]
+        revision = must(self.track())["revision"]
         return 0 if revision == self.revision0 else revision - self.counter0
 
     def snapshot(self) -> dict:
@@ -1043,7 +1070,7 @@ class World:
 
     # --- the operations ---
 
-    def run_writer(self):
+    def run_writer(self) -> tuple[int, bool] | None:
         """The operation under test, as the server runs it."""
         writer = self.writer
         if writer.kind == "edit":
@@ -1088,10 +1115,10 @@ class World:
         for name in in_startup_order(STARTUP_STEPS):
             steps[name]()
 
-    def next_edit(self, fields: dict | None = None):
+    def next_edit(self, fields: dict | None = None) -> int | Exception:
         """The same track's next edit that writes the file (it finishes kept
         rows first). Returns the new revision, or the error it was refused with."""
-        revision = self.track()["revision"]
+        revision = must(self.track())["revision"]
         try:
             with self.locks.lock(self.uuid):
                 return self.editor.apply_edit(
@@ -1104,11 +1131,11 @@ class World:
         except Exception as exc:  # noqa: BLE001 - the refusal is the answer
             return exc
 
-    def next_conversion(self):
+    def next_conversion(self) -> str | Exception:
         """The same track's next conversion request (it finishes kept rows
         first). An accepted job is cancelled at once; returns "accepted" or the
         error it was refused with."""
-        revision = self.track()["revision"]
+        revision = must(self.track())["revision"]
         try:
             job_id = self.orchestrator.enqueue(self.library(), self.uuid, "alac", None, revision)
         except Exception as exc:  # noqa: BLE001 - the refusal is the answer
@@ -1130,7 +1157,7 @@ class World:
     # --- what a test plants ---
 
     @contextmanager
-    def outside(self):
+    def outside(self) -> Iterator[None]:
         """Something other than the server changes the disk: not a step of the
         server and not judged as one."""
         was = self.recorder.recording
@@ -1154,9 +1181,8 @@ class World:
             path.write_bytes(master(audio, "Planted", "Else"))
         track = Track(file_path=path, metadata=_metadata_of(audio, "Planted", "Else"))
         if self.db._real.track_path_in_use(str(path), owner_id=ANY_OWNER):
-            # A second row naming a file a row already names: the state the
-            # unique index refuses. Planted without it, to show what a writer
-            # or recovery does when it meets that state.
+            # A second row naming a file a row already names: the state the unique index refuses.
+            # Planted without it, to show what a writer or recovery does when it meets that state.
             allow_two_tracks_on_one_path(self.database_path)
         assert self.db._real.add_track(track, owner_id=owner or self.owner)
         self.keep_durable_image()
@@ -1276,7 +1302,7 @@ def _build_seed(writer: Writer) -> tuple:
             if writer.kind == "convert":
                 codec, bitrate = writer.target
                 world.job_id = world.orchestrator.enqueue(
-                    world.library(), world.uuid, codec, bitrate, world.track()["revision"]
+                    world.library(), world.uuid, codec, bitrate, must(world.track())["revision"]
                 )
             seed = folder / "seed.sqlite"
             source, target = sqlite3.connect(world.database_path), sqlite3.connect(seed)
@@ -1312,16 +1338,17 @@ def _end_world(world: World) -> None:
         world.db._real.close()
 
 
-def build_world(tmp_path: Path, monkeypatch, writer: Writer, *, cleanup: ExitStack) -> World:
+def build_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: Writer, *, cleanup: ExitStack
+) -> World:
     """A library of two users with the writer's track in its starting state: the
     old master in place, the identity settled, and (a conversion) its job queued.
     Made from the writer's seed world, which is only read. Each process of the
     world holds its database open (``DatabaseCore.hold_open``); ``cleanup`` ends
     the world (``_end_world``), and must be closed before ``monkeypatch`` undoes
     its patches."""
-    # The whole writer (its repr names every field): a variant with another old
-    # file, tags or kind never gets another writer's seed. (Writer is not
-    # hashable: ``fields`` is a dict.)
+    # The whole writer (its repr names every field): a variant with another old file, tags or kind
+    # never gets another writer's seed. (Writer is not hashable: ``fields`` is a dict.)
     key = repr(writer)
     if key not in _SEEDS:
         _SEEDS[key] = _build_seed(writer)
@@ -1347,7 +1374,7 @@ def build_world(tmp_path: Path, monkeypatch, writer: Writer, *, cleanup: ExitSta
     )
     world.owner, world.other, world.uuid = facts["owner"], facts["other"], facts["uuid"]
     world.bystander_uuids, world.job_id = dict(facts["bystander_uuids"]), facts["job_id"]
-    world.revision0 = world.track()["revision"]
+    world.revision0 = must(world.track())["revision"]
     world.counter0 = world.sql("SELECT MAX(revision) AS r FROM tracks")[0]["r"]
     world.identity0 = world.identity()
 
@@ -1367,7 +1394,7 @@ def build_world(tmp_path: Path, monkeypatch, writer: Writer, *, cleanup: ExitSta
 
 
 @pytest.fixture
-def replace_worlds(monkeypatch):
+def replace_worlds(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[Path, Writer], World]]:
     """``build_world`` for one test: a factory taking ``(tmp_path, writer)``.
     Every world it built is ended (``_end_world``) before the test's
     ``monkeypatch`` undoes its patches."""
@@ -1417,7 +1444,7 @@ def check_others_untouched(world: World) -> None:
         assert world.track(uuid_id) == world.bystander_rows[rel], rel
 
 
-def check_safe(world: World, *, titles=()) -> None:
+def check_safe(world: World, *, titles: Iterable[str] = ()) -> None:
     """What holds at every moment, whatever was interrupted: the track has
     exactly one master, a regular file with the old bytes or the new bytes (never
     a mixture or nothing); the catalog describes that file, or a journal row
@@ -1426,7 +1453,7 @@ def check_safe(world: World, *, titles=()) -> None:
         _check_safe(world, titles)
 
 
-def _check_safe(world: World, titles) -> None:
+def _check_safe(world: World, titles: Iterable[str]) -> None:
     writer = world.writer
     track = world.track()
     assert track is not None
@@ -1448,7 +1475,7 @@ def _check_safe(world: World, titles) -> None:
         assert any(r["uuid_id"] == world.uuid for r in world.journal()), (
             "the catalog describes another file and no journal row is left to settle it"
         )
-    identity = world.identity()
+    identity = must(world.identity())
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
     for _level, text in world.recorder.operator_lines:
@@ -1521,7 +1548,7 @@ def _check_final(world: World, expect: Expect) -> None:
     # No folder is left behind for a file that never arrived or has gone.
     assert world.empty_folders() == [], world.empty_folders()
     codec, bitrate, rate = AUDIO[audio]
-    track = world.track()
+    track = must(world.track())
     wanted = {
         "file_path": str(world.music / rel),
         "revision": track["revision"],
@@ -1542,7 +1569,7 @@ def _check_final(world: World, expect: Expect) -> None:
     # The revision moved exactly when the track changed for a client.
     changed = files[rel] != writer.old_bytes or (title, artist) != writer.old_tags
     assert (world.bumps() > 0) == (changed or expect.detour), world.bumps()
-    identity = world.identity()
+    identity = must(world.identity())
     if expect.identity == "kept":
         assert identity == world.identity0, identity
     elif expect.identity == "stale":
@@ -1553,11 +1580,11 @@ def _check_final(world: World, expect: Expect) -> None:
         assert identity["exact_digest"] == digest_of(audio), identity
     if writer.kind == "convert":
         status, text = world.job()
-        assert status == expect.job[0], (status, text)
-        if expect.job[1] is ANY_TEXT:
+        assert status == must(expect.job)[0], (status, text)
+        if must(expect.job)[1] is ANY_TEXT:
             assert text and str(world.tmp) not in text
         else:
-            assert text == expect.job[1], text
+            assert text == must(expect.job)[1], text
         # A job that says done has its file in place; one that does not has the old file.
         assert (status == "done") == new_file, status
         if new_file and expect.title is None:
@@ -1626,7 +1653,10 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
             assert isinstance(answer, PendingRecovery), answer
         else:
             # Accepted, unless the interrupted job itself still counts as active.
-            active = world.writer.kind == "convert" and world.job()[0] in ("queued", "running")
+            active = world.writer.kind == "convert" and must(world.job())[0] in (
+                "queued",
+                "running",
+            )
             assert isinstance(answer, ConversionJobActive) if active else answer == "accepted", (
                 answer
             )
@@ -1721,7 +1751,15 @@ def state_key(world: World) -> str:
 
 
 def each_killed_start(
-    tmp_path: Path, monkeypatch, name: str, prepare, check, safe=True, *, seen=None, expect=None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    prepare: Callable[[World], object],
+    check: Callable[[World], object],
+    safe: bool = True,
+    *,
+    seen: dict[str | None, tuple[Expect | None, int]] | None = None,
+    expect: Expect | None = None,
 ) -> int:
     """The next start killed before its first step, its second, ... each time
     on a fresh world that ``prepare(world)`` brought into the same state; then a

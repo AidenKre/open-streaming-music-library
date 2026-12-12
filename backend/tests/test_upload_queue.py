@@ -22,6 +22,7 @@ from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
 from tests.pool_rig import spy_pool_condition
 from tests.queue_rig import Turns
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 from tests.sqlite_helpers import sql_dicts
 
@@ -435,7 +436,7 @@ def test_a_found_row_is_selected_again_under_the_lock_and_stamped(db):
 
     got, statements = _traced_claim(db, level="interactive", turns=None)
 
-    assert (got["owner_id"], got["item_uuid"]) == (sam, mine)
+    assert (must(got)["owner_id"], must(got)["item_uuid"]) == (sam, mine)
     locked = statements.index("BEGIN IMMEDIATE")
     assert statements.index("BEGIN") < locked
     assert any(s.startswith("SELECT") and mine in s for s in statements[locked:])

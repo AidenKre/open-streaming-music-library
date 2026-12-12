@@ -21,6 +21,7 @@ from typing import Any
 
 from app.core.disk_full import is_disk_full, output_says_disk_full
 from app.core.durable_fs import fsync_file
+from app.core.invariant import not_none
 from app.core.log_text import escape_unprintable
 from app.core.media_types import CODEC_TO_EXT, is_lossless, is_lossy
 from app.core.operator_log import operator_logger
@@ -45,7 +46,7 @@ from app.database.tracks import (
 from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
-from app.services.audio_identity import AudioIdentity, ExactAudioHash
+from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.conversion_texts import TRACK_CHANGED_ERROR
 from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
@@ -78,6 +79,7 @@ from app.services.transcoder import (
     SourceAudioParams,
     transcode,
 )
+from app.services.waiting_work import WaitingWork
 from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns
 
 LOSSY_BITRATE_PRESETS_KBPS: frozenset[int] = frozenset(QUALITY_BITRATES_KBPS.values())
@@ -189,7 +191,7 @@ class TrackFileUnreadable(Exception):
 
     refused: the look was refused by permission (EACCES/EPERM)."""
 
-    def __init__(self, *, refused: bool = False):
+    def __init__(self, *, refused: bool = False) -> None:
         super().__init__()
         self.refused = refused
 
@@ -231,7 +233,7 @@ class ConversionRequestInvalid(ValueError):
     ``job_text`` is the whole sentence a queued job stores when it meets the
     refusal only when it runs (None: the text itself is already one)."""
 
-    def __init__(self, message: str, *, job_text: str | None = None):
+    def __init__(self, message: str, *, job_text: str | None = None) -> None:
         super().__init__(message)
         self.job_text = job_text
 
@@ -257,7 +259,7 @@ class TargetPathTaken(Exception):
     ``taken_by`` is ``TAKEN_BY_FILE`` when a different file is at the path, and
     ``TAKEN_BY_TRACK`` when nothing is there and another track's row names it."""
 
-    def __init__(self, *, taken_by: str):
+    def __init__(self, *, taken_by: str) -> None:
         super().__init__(taken_by)
         self.taken_by = taken_by
 
@@ -270,7 +272,7 @@ class PendingRecovery(Exception):
     that waits for the next start: its job's own ``SWAP_PENDING_ERROR``), else
     None."""
 
-    def __init__(self, *args, message: str | None = None):
+    def __init__(self, *args: object, message: str | None = None) -> None:
         super().__init__(*args)
         self.message = message
 
@@ -279,28 +281,27 @@ class ConversionFailed(Exception):
     """The pipeline itself failed (transcode, tag-bake, verify, or a
     cancellation arriving mid-run) -- distinct from a rejected enqueue()."""
 
-    def __init__(self, *args, retryable: bool = True):
+    def __init__(self, *args: object, retryable: bool = True) -> None:
         super().__init__(*args)
         self.retryable = retryable
 
 
 class _KeptFailure:
-    """A job's failure whose two writes were refused, waiting in the list of
-    waiting work under one key per job (in memory only: a stop forgets it). The
-    list hands it back on its own thread, at its own pace: the same write, bound
-    to 'running' as the first, so a cancel or a stop that moved the row keeps its
-    state. Refused again, it waits again; landed or moved on, its wait ends. No
-    new run of the job."""
+    """A job's failure whose two writes were refused, waiting in the list of waiting work
+    under one key per job (in memory only: a stop forgets it). The list hands it back on its
+    own thread, at its own pace: the same write, bound to 'running' as the first, so a cancel
+    or a stop that moved the row keeps its state. Refused again, it waits again; landed or
+    moved on, its wait ends. No new run of the job."""
 
     def __init__(
         self,
         database: Database,
-        waiting_work: Any,
+        waiting_work: WaitingWork,
         job_id: int,
         owner_id: int,
         text: str,
         retryable: bool,
-    ):
+    ) -> None:
         self._database = database
         self._waiting = waiting_work
         self._job_id = job_id
@@ -399,7 +400,7 @@ def _probe_intrinsic_fields(
             target_codec,
         )
         raise ConversionFailed(CONVERSION_FAILED_ERROR)
-    return metadata.codec, metadata.bitrate_kbps, metadata.sample_rate_hz, metadata.channels
+    return target_codec, metadata.bitrate_kbps, metadata.sample_rate_hz, metadata.channels
 
 
 def _estimate_output_bytes(
@@ -530,7 +531,8 @@ def _validate_request(
         is_lossy(target_codec)
         and source_codec == target_codec
         and source_bitrate is not None
-        and target_bitrate_kbps >= source_bitrate - SAME_FORMAT_BITRATE_TOLERANCE_KBPS
+        and not_none(target_bitrate_kbps, "a lossy target's bitrate")
+        >= source_bitrate - SAME_FORMAT_BITRATE_TOLERANCE_KBPS
     ):
         # Re-encoding a lossy file into its own codec at the same or a
         # higher bitrate only loses quality (e.g. a Retry after the next start
@@ -889,7 +891,7 @@ class ConversionOrchestrator:
             register = pool is not None and not self._on_pool_clock
             if register:
                 self._on_pool_clock = True
-        if register:
+        if register and pool is not None:
             pool.register_worker(self)
 
     def _claim_failed(self, e: Exception) -> None:
@@ -1096,7 +1098,7 @@ class ConversionOrchestrator:
             # Any other fault: the OSError itself, stored and logged.
             # Reason: Re-raises the original OSError itself; a from clause would chain it to its own
             # wrapper.
-            raise e.__cause__  # noqa: B904
+            raise not_none(e.__cause__, "the unreadable master's error")  # noqa: B904
         if not there:
             raise MasterNotFound(uuid_id)
         refused = read_refusal(source)
@@ -1250,7 +1252,7 @@ class ConversionOrchestrator:
             run.committed = True
             self._evict(run.uuid_id)
 
-        def commit():
+        def commit() -> tuple[int, int | None]:
             stat = audio_identity.stat_snapshot(dest)
             return library.complete_conversion_job(
                 run.job_id,
@@ -1277,7 +1279,7 @@ class ConversionOrchestrator:
                 dest=dest,
                 staged=run.tagged_temp,
                 root=root,
-                pending_old_masters=self.pending_old_masters,
+                pending_old_masters=not_none(self.pending_old_masters, "pending_old_masters"),
                 commit=commit,
                 release_staged=release_staged,
                 after_commit=after_commit,
@@ -1611,10 +1613,11 @@ class ConversionOrchestrator:
             ends = audio_identity.audio_end_candidates(source)
             if ends:
                 logger.info("strict decode retried without a trailing tag for %s", uuid_id)
-                for end in ends:
-                    retry = self.check_strict_decode(source, options=options, audio_end=end)
+                retry = self.check_strict_decode(source, options=options, audio_end=ends[0])
+                for end in ends[1:]:
                     if retry != audio_identity.REASON_DECODE_ERROR:
                         break
+                    retry = self.check_strict_decode(source, options=options, audio_end=end)
                 if retry in (
                     None,
                     audio_identity.REASON_DECODE_ERROR,
@@ -1682,11 +1685,10 @@ class ConversionOrchestrator:
             audio_identity.REASON_OUTPUT_ERROR,
         ):
             raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
-        for exact in (source_hash, temp_hash):
-            if not isinstance(exact, ExactAudioHash):
-                reason = "unsupported" if exact.state == "unsupported" else exact.reason
-                logger.warning("conversion audio check unavailable for %s: %s", uuid_id, reason)
-                return False, source_side
+        if not isinstance(source_hash, ExactAudioHash):
+            return self._check_unavailable(uuid_id, source_hash, source_side)
+        if not isinstance(temp_hash, ExactAudioHash):
+            return self._check_unavailable(uuid_id, temp_hash, source_side)
         if not source_side.stored:
             if not self._same_parameters(source_hash, temp_hash):
                 self._skip_check(uuid_id, "parameter change")
@@ -1727,7 +1729,7 @@ class ConversionOrchestrator:
             # Another writer's bump during the re-hash is a track change, never
             # absorbed: the mark must be the only bump (generation + 1).
             self._mark_identity_stale(library, uuid_id, generation)
-            expected = generation + 1
+            expected = not_none(generation, "a stored hash's generation") + 1
             if self._generation(library, uuid_id) != expected:
                 raise ConversionFailed(TRACK_CHANGED_ERROR)
             source_side = replace(source_side, generation=expected)
@@ -1747,7 +1749,15 @@ class ConversionOrchestrator:
             and source.channels == converted.channels
         )
 
-    def _mark_identity_stale(self, library: Library, uuid_id: str, generation: int) -> None:
+    @staticmethod
+    def _check_unavailable(
+        uuid_id: str, exact: ExactUnavailable, source_side: _SourceSide
+    ) -> tuple[bool, _SourceSide | None]:
+        reason = "unsupported" if exact.state == "unsupported" else exact.reason
+        logger.warning("conversion audio check unavailable for %s: %s", uuid_id, reason)
+        return False, source_side
+
+    def _mark_identity_stale(self, library: Library, uuid_id: str, generation: int | None) -> None:
         if self._generation(library, uuid_id) != generation:
             raise ConversionFailed(TRACK_CHANGED_ERROR)
         library.mark_audio_identity_stale(uuid_id, "settle")

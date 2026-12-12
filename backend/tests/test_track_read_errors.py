@@ -38,6 +38,7 @@ from tests.conversion_fixtures import (
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.owned_database import add_test_user
 from tests.replace_matrix_rig import master
+from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track
 
@@ -233,7 +234,7 @@ def test_a_busy_read_at_the_start_of_a_job_is_not_master_not_found(tmp_path, mon
 
     _run_submitted(coordinator)
 
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     assert job["error_text"] not in (
         "The track's file is missing on the server, so it was not converted.",
@@ -268,11 +269,11 @@ def test_a_busy_read_at_the_commit_check_is_not_track_changed(tmp_path, monkeypa
 
     assert armed, "the job never reached the commit check"
     armed.clear()
-    job = db.get_conversion_job(job_id)
+    job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
     assert job["error_text"] != TRACK_CHANGED_ERROR
     assert source.read_bytes() == original
-    assert db.get_track_by_uuid(track.uuid_id).metadata.codec == "flac"
+    assert must(db.get_track_by_uuid(track.uuid_id)).metadata.codec == "flac"
     assert not (_root(tmp_path) / "song.m4a").exists()
     assert db.list_journal_entries() == []
     assert _staging_files(tmp_path) == []

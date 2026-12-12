@@ -8,25 +8,32 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from collections.abc import Callable, Collection, Iterable
+from concurrent.futures import Future
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from typing import IO, Any, NoReturn, Self
 
 import pytest
 from PIL import Image
 
-from app.database.database import Database, DatabaseContext
+from app.database.database import DatabaseContext
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import metadata
-from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+from app.services.cover_art_manager import CoverArtAddResult, CoverArtContext, CoverArtManager
 from app.services.ffmpeg_runner import (
     CaptureOverflow,
     CaptureResult,
     CaptureTimeout,
     FfmpegError,
 )
+from app.services.work_pool import Slot, WorkLevel
+from tests.conftest import ConfigureApp
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 
 EXTRACT = "app.services.cover_art_manager.extract_cover_art_bytes"
 
@@ -37,7 +44,7 @@ def _png() -> bytes:
     return buffer.getvalue()
 
 
-def _setup(tmp_path: Path, name: str = "a.mp3"):
+def _setup(tmp_path: Path, name: str = "a.mp3") -> tuple[OwnedTestDatabase, CoverArtManager, Track]:
     db = OwnedTestDatabase(
         context=DatabaseContext(
             database_path=tmp_path / "database.db",
@@ -59,7 +66,7 @@ def _setup(tmp_path: Path, name: str = "a.mp3"):
     return db, manager, track
 
 
-def _unusable(db: Database, uuid_id: str) -> int:
+def _unusable(db: OwnedTestDatabase, uuid_id: str) -> int:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute(
@@ -69,10 +76,10 @@ def _unusable(db: Database, uuid_id: str) -> int:
         conn.close()
 
 
-def _counting(monkeypatch, answer):
+def _counting(monkeypatch: pytest.MonkeyPatch, answer: bytes | Exception | None) -> list[Path]:
     calls = []
 
-    def fake(path):
+    def fake(path: Path) -> bytes | None:
         calls.append(path)
         if isinstance(answer, Exception):
             raise answer
@@ -82,7 +89,9 @@ def _counting(monkeypatch, answer):
     return calls
 
 
-def test_art_that_is_not_an_image_is_marked_and_not_read_again(tmp_path, monkeypatch):
+def test_art_that_is_not_an_image_is_marked_and_not_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, manager, track = _setup(tmp_path)
     calls = _counting(monkeypatch, b"this is not an image")
 
@@ -94,7 +103,9 @@ def test_art_that_is_not_an_image_is_marked_and_not_read_again(tmp_path, monkeyp
     assert len(calls) == 1
 
 
-def test_art_over_the_size_cap_is_marked_and_not_read_again(tmp_path, monkeypatch):
+def test_art_over_the_size_cap_is_marked_and_not_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, manager, track = _setup(tmp_path)
     calls = _counting(monkeypatch, metadata.CoverArtTooLarge("too large"))
 
@@ -105,7 +116,9 @@ def test_art_over_the_size_cap_is_marked_and_not_read_again(tmp_path, monkeypatc
     assert len(calls) == 1
 
 
-def test_a_clean_run_that_finds_no_picture_is_marked_and_not_read_again(tmp_path, monkeypatch):
+def test_a_clean_run_that_finds_no_picture_is_marked_and_not_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, manager, track = _setup(tmp_path)
     calls = _counting(monkeypatch, b"")
 
@@ -117,11 +130,11 @@ def test_a_clean_run_that_finds_no_picture_is_marked_and_not_read_again(tmp_path
     assert len(calls) == 1
 
 
-def _mark_answering(stored):
+def _mark_answering(stored: bool | None) -> Callable[..., bool]:
     """A ``mark_cover_art_unusable`` that answers ``stored``; None: the
     database refuses the write."""
 
-    def mark(*args, **kwargs):
+    def mark(*args: object, **kwargs: object) -> bool:
         if stored is None:
             raise sqlite3.OperationalError("database or disk is full")
         return stored
@@ -139,8 +152,12 @@ def _mark_answering(stored):
 )
 @pytest.mark.parametrize("stored", [True, None], ids=["mark stored", "mark refused"])
 def test_the_line_says_not_read_again_only_when_the_mark_was_stored(
-    tmp_path, monkeypatch, caplog, answer, stored
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    answer: bytes | Exception,
+    stored: bool | None,
+) -> None:
     db, manager, _track = _setup(tmp_path)
     _counting(monkeypatch, answer)
     monkeypatch.setattr(db, "mark_cover_art_unusable", _mark_answering(stored))
@@ -161,7 +178,9 @@ def test_the_line_says_not_read_again_only_when_the_mark_was_stored(
         assert lines[0].endswith("; read again at the next start")
 
 
-def test_a_failed_or_timed_out_extraction_marks_nothing_and_is_read_again(tmp_path, monkeypatch):
+def test_a_failed_or_timed_out_extraction_marks_nothing_and_is_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, manager, track = _setup(tmp_path)
     calls = _counting(monkeypatch, None)
 
@@ -172,7 +191,9 @@ def test_a_failed_or_timed_out_extraction_marks_nothing_and_is_read_again(tmp_pa
     assert len(calls) == 2
 
 
-def test_an_oserror_for_one_track_does_not_stop_the_backfill(tmp_path, monkeypatch):
+def test_an_oserror_for_one_track_does_not_stop_the_backfill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, manager, _first = _setup(tmp_path)
     second = Track(
         file_path=tmp_path / "b.mp3",
@@ -186,7 +207,7 @@ def test_an_oserror_for_one_track_does_not_stop_the_backfill(tmp_path, monkeypat
     real = manager.add_album_art_with_status
     seen = []
 
-    def fail_for_the_first(image_bytes, *, owner_id):
+    def fail_for_the_first(image_bytes: bytes, *, owner_id: int) -> CoverArtAddResult:
         seen.append(image_bytes)
         if len(seen) == 1:
             raise OSError("disk full")
@@ -202,8 +223,8 @@ def test_an_oserror_for_one_track_does_not_stop_the_backfill(tmp_path, monkeypat
 
 
 def test_the_first_unexpected_error_of_a_pass_logs_a_traceback_and_later_ones_a_line(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     db, manager, _first = _setup(tmp_path)
     second = Track(
         file_path=tmp_path / "b.mp3",
@@ -215,7 +236,7 @@ def test_the_first_unexpected_error_of_a_pass_logs_a_traceback_and_later_ones_a_
     assert db.add_track(second)
     _counting(monkeypatch, _png())
 
-    def boom(image_bytes, *, owner_id):
+    def boom(image_bytes: bytes, *, owner_id: int) -> NoReturn:
         raise TypeError("boom")
 
     monkeypatch.setattr(manager, "add_album_art_with_status", boom)
@@ -239,12 +260,12 @@ def test_the_first_unexpected_error_of_a_pass_logs_a_traceback_and_later_ones_a_
 
 
 def test_a_failed_read_of_the_waiting_tracks_starts_with_nothing_and_says_so(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     db, manager, _track = _setup(tmp_path)
     calls = _counting(monkeypatch, _png())
 
-    def refused(*, owner_id):
+    def refused(*, owner_id: int) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "get_tracks_missing_cover_art", refused)
@@ -258,7 +279,7 @@ def test_a_failed_read_of_the_waiting_tracks_starts_with_nothing_and_says_so(
     assert [t.metadata.cover_art_id for t in db.get_tracks()] == [None]
 
 
-def test_a_missing_file_marks_nothing(tmp_path, monkeypatch):
+def test_a_missing_file_marks_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     db, manager, track = _setup(tmp_path)
     track.file_path.unlink()
     calls = _counting(monkeypatch, b"not an image")
@@ -269,7 +290,9 @@ def test_a_missing_file_marks_nothing(tmp_path, monkeypatch):
     assert _unusable(db, track.uuid_id) == 0
 
 
-def test_a_usable_picture_is_assigned_and_not_marked(tmp_path, monkeypatch):
+def test_a_usable_picture_is_assigned_and_not_marked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, manager, track = _setup(tmp_path)
     _counting(monkeypatch, _png())
 
@@ -279,7 +302,7 @@ def test_a_usable_picture_is_assigned_and_not_marked(tmp_path, monkeypatch):
     assert next(t.metadata.cover_art_id for t in db.get_tracks()) is not None
 
 
-def test_the_mark_changes_only_the_owners_track(tmp_path):
+def test_the_mark_changes_only_the_owners_track(tmp_path: Path) -> None:
     db, _manager, track = _setup(tmp_path)
     from tests.owned_database import add_test_user
 
@@ -291,7 +314,7 @@ def test_the_mark_changes_only_the_owners_track(tmp_path):
     assert _unusable(db, track.uuid_id) == 1
 
 
-def test_a_refresh_for_a_changed_file_makes_its_unusable_art_readable_again(tmp_path):
+def test_a_refresh_for_a_changed_file_makes_its_unusable_art_readable_again(tmp_path: Path) -> None:
     db, _manager, track = _setup(tmp_path)
     owner = db.owner_id
     assert db.mark_cover_art_unusable(track.uuid_id, owner_id=owner) is True
@@ -317,15 +340,21 @@ def test_a_refresh_for_a_changed_file_makes_its_unusable_art_readable_again(tmp_
 
 class TestExtractionAnswers:
     @staticmethod
-    def _runner(monkeypatch, result=None, raises=None):
-        def fake(cmd, **kwargs):
+    def _runner(
+        monkeypatch: pytest.MonkeyPatch,
+        result: CaptureResult | None = None,
+        raises: BaseException | None = None,
+    ) -> None:
+        def fake(cmd: list[str], **kwargs: object) -> CaptureResult | None:
             if raises is not None:
                 raise raises
             return result
 
         monkeypatch.setattr(metadata, "run_capture", fake)
 
-    def test_a_capture_overflow_raises_cover_art_too_large(self, monkeypatch):
+    def test_a_capture_overflow_raises_cover_art_too_large(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         self._runner(monkeypatch, raises=CaptureOverflow("ffmpeg stdout exceeded"))
         try:
             metadata.extract_cover_art_bytes(Path("/fake/file.mp3"))
@@ -333,36 +362,38 @@ class TestExtractionAnswers:
             return
         raise AssertionError("CoverArtTooLarge was not raised")
 
-    def test_a_tool_failure_is_still_none(self, monkeypatch):
+    def test_a_tool_failure_is_still_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._runner(monkeypatch, raises=FfmpegError("ffmpeg not found", category="not found"))
         assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) is None
 
-    def test_an_os_error_is_still_none(self, monkeypatch):
+    def test_an_os_error_is_still_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._runner(monkeypatch, raises=OSError("disk"))
         assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) is None
 
-    def test_a_time_out_is_still_none(self, monkeypatch):
+    def test_a_time_out_is_still_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._runner(monkeypatch, raises=CaptureTimeout("ffmpeg timed out after 30s"))
         assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) is None
 
-    def test_a_non_zero_exit_is_still_none(self, monkeypatch):
+    def test_a_non_zero_exit_is_still_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._runner(monkeypatch, result=CaptureResult(1, b"", ""))
         assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) is None
 
-    def test_a_clean_run_with_no_picture_is_empty_bytes_not_none(self, monkeypatch):
+    def test_a_clean_run_with_no_picture_is_empty_bytes_not_none(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         self._runner(monkeypatch, result=CaptureResult(0, b"", ""))
         assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) == b""
 
 
 class TestTheMarkIsClearedWithTheArt:
-    def _marked_track(self, tmp_path):
+    def _marked_track(self, tmp_path: Path) -> tuple[OwnedTestDatabase, CoverArtManager, Track]:
         db, manager, track = _setup(tmp_path)
         assert db.mark_cover_art_unusable(track.uuid_id, owner_id=db.owner_id)
         assert _unusable(db, track.uuid_id) == 1
         return db, manager, track
 
     @staticmethod
-    def _cover_art_id(db, uuid_id):
+    def _cover_art_id(db: OwnedTestDatabase, uuid_id: str) -> int | None:
         conn = sqlite3.connect(db.context.database_path)
         try:
             return conn.execute(
@@ -371,7 +402,7 @@ class TestTheMarkIsClearedWithTheArt:
         finally:
             conn.close()
 
-    def test_new_art_for_a_marked_track_clears_the_mark(self, tmp_path):
+    def test_new_art_for_a_marked_track_clears_the_mark(self, tmp_path: Path) -> None:
         db, manager, track = self._marked_track(tmp_path)
         art_id = manager.add_album_art(_png(), owner_id=db.owner_id)
 
@@ -381,14 +412,16 @@ class TestTheMarkIsClearedWithTheArt:
         assert self._cover_art_id(db, track.uuid_id) == art_id
 
     def test_a_failure_after_the_update_rolls_the_art_and_the_clear_back(
-        self, tmp_path, monkeypatch
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         db, manager, track = self._marked_track(tmp_path)
         art_id = manager.add_album_art(_png(), owner_id=db.owner_id)
 
         seen_inside = []
 
-        def fail(conn, uuid_id, *args, **kwargs):
+        def fail(
+            conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
+        ) -> NoReturn:
             seen_inside.append(
                 conn.execute(
                     "SELECT cover_art_unusable FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
@@ -404,7 +437,7 @@ class TestTheMarkIsClearedWithTheArt:
         assert _unusable(db, track.uuid_id) == 1
         assert self._cover_art_id(db, track.uuid_id) is None
 
-    def test_a_tag_edit_that_changes_no_art_leaves_the_mark_set(self, tmp_path):
+    def test_a_tag_edit_that_changes_no_art_leaves_the_mark_set(self, tmp_path: Path) -> None:
         db, _manager, track = self._marked_track(tmp_path)
 
         db.apply_track_metadata_edit(
@@ -431,7 +464,7 @@ class TestAFailedWriteForLackOfRoom:
     )
 
     @staticmethod
-    def _image(seed) -> bytes:
+    def _image(seed: object) -> bytes:
         """A picture of its own: noise from a fixed seed, so that no two are
         alike to the perceptual hash either."""
         import random
@@ -444,7 +477,7 @@ class TestAFailedWriteForLackOfRoom:
         return buffer.getvalue()
 
     @staticmethod
-    def _tracks(tmp_path, db, names):
+    def _tracks(tmp_path: Path, db: OwnedTestDatabase, names: Iterable[str]) -> list[Track]:
         tracks = []
         for name in names:
             track = Track(
@@ -463,10 +496,10 @@ class TestAFailedWriteForLackOfRoom:
         return tracks
 
     @staticmethod
-    def _art_by_track(monkeypatch, art):
+    def _art_by_track(monkeypatch: pytest.MonkeyPatch, art: dict[Path, bytes]) -> list[Path]:
         calls = []
 
-        def fake(path):
+        def fake(path: Path) -> bytes:
             calls.append(Path(path))
             return art[Path(path)]
 
@@ -474,7 +507,9 @@ class TestAFailedWriteForLackOfRoom:
         return calls
 
     @staticmethod
-    def _full_disk_on(monkeypatch, failing_writes):
+    def _full_disk_on(
+        monkeypatch: pytest.MonkeyPatch, failing_writes: Collection[int]
+    ) -> list[Path]:
         """The n-th exclusive create of an image succeeds, then its write runs
         out of room half-way (the numbers in ``failing_writes``, from 1)."""
         import errno
@@ -483,21 +518,28 @@ class TestAFailedWriteForLackOfRoom:
         creates = []
 
         class _NoRoom:
-            def __init__(self, f):
+            def __init__(self, f: IO[bytes]) -> None:
                 self._f = f
 
-            def write(self, data):
+            def write(self, data: bytes) -> NoReturn:
                 self._f.write(data[: len(data) // 2])
                 raise OSError(errno.ENOSPC, "No space left on device")
 
-            def __enter__(self):
+            def __enter__(self) -> Self:
                 return self
 
-            def __exit__(self, *exc):
+            def __exit__(self, *exc: object) -> bool:
                 self._f.close()
                 return False
 
-        def fake_open(self, mode="r", *args, **kwargs):
+        def fake_open(
+            self: Path,
+            mode: str = "r",
+            # Reason: forwards the caller's arguments into Path.open's own overloads
+            *args,  # noqa: ANN002
+            # Reason: forwards the caller's arguments into Path.open's own overloads
+            **kwargs,  # noqa: ANN003
+        ) -> IO[Any] | _NoRoom:
             f = real_open(self, mode, *args, **kwargs)
             if mode != "xb":
                 return f
@@ -512,15 +554,15 @@ class TestAFailedWriteForLackOfRoom:
         return creates
 
     @staticmethod
-    def _cover_art_ids(db):
+    def _cover_art_ids(db: OwnedTestDatabase) -> dict[str | None, int | None]:
         return {t.metadata.title: t.metadata.cover_art_id for t in db.get_tracks()}
 
-    def _lines(self, caplog):
+    def _lines(self, caplog: pytest.LogCaptureFixture) -> list[str]:
         return [r.getMessage() for r in caplog.records if self.LINE in r.getMessage()]
 
     def test_a_write_without_room_leaves_no_image_and_marks_nothing(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         db, manager, track = _setup(tmp_path)
         calls = _counting(monkeypatch, _png())
         creates = self._full_disk_on(monkeypatch, {1})
@@ -540,15 +582,17 @@ class TestAFailedWriteForLackOfRoom:
         assert len(calls) == 1
         art_id = self._cover_art_ids(db)["A"]
         assert art_id is not None
-        assert manager.get_album_art(art_id).read_bytes() == _png()
+        assert must(manager.get_album_art(art_id)).read_bytes() == _png()
 
     def test_an_assignment_the_database_refuses_marks_nothing_and_is_read_again(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         db, manager, track = _setup(tmp_path)
         calls = _counting(monkeypatch, _png())
 
-        def refused(conn, uuid_id, *args, **kwargs):
+        def refused(
+            conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
+        ) -> NoReturn:
             raise sqlite3.OperationalError("database or disk is full")
 
         monkeypatch.setattr(db, "_bump_track_revision", refused)
@@ -567,12 +611,12 @@ class TestAFailedWriteForLackOfRoom:
         assert self._cover_art_ids(db)["A"] is not None
 
     def test_one_track_whose_assignment_and_release_are_both_refused_is_counted_once(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         db, manager, track = _setup(tmp_path)
         _counting(monkeypatch, _png())
 
-        def refused(*args, **kwargs):
+        def refused(*args: object, **kwargs: object) -> NoReturn:
             raise sqlite3.OperationalError("database or disk is full")
 
         monkeypatch.setattr(db, "_bump_track_revision", refused)
@@ -588,8 +632,8 @@ class TestAFailedWriteForLackOfRoom:
         assert _unusable(db, track.uuid_id) == 0
 
     def test_the_second_of_three_fails_and_the_third_is_still_handled(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         db, manager, first = _setup(tmp_path)
         tracks = [first, *self._tracks(tmp_path, db, ("b", "c"))]
         calls = self._art_by_track(
@@ -621,7 +665,7 @@ class TestAFailedWriteForLackOfRoom:
         # The third track is handled after the failure: its image is its own
         # file with its own picture, and the pass's one line counts one track.
         third = next(t for t in tracks if t.file_path == calls[2])
-        third_file = manager.get_album_art(ids[third.metadata.title])
+        third_file = must(manager.get_album_art(must(ids[third.metadata.title])))
         assert third_file.name == creates[2].name
         assert third_file.read_bytes() == self._image((200, 200, 10))
         assert self._lines(caplog) == [
@@ -629,7 +673,9 @@ class TestAFailedWriteForLackOfRoom:
             "database refused the write); it is tried again by itself when there is room."
         ]
 
-    def test_one_line_for_the_pass_with_the_count(self, tmp_path, monkeypatch, caplog):
+    def test_one_line_for_the_pass_with_the_count(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         db, manager, _track = _setup(tmp_path)
         tracks = self._tracks(tmp_path, db, ("b", "c", "d"))
         self._art_by_track(
@@ -657,7 +703,9 @@ class TestAFailedWriteForLackOfRoom:
             for t in (_track, *tracks):
                 assert t.uuid_id not in record.getMessage()
 
-    def test_the_singular_form_for_one_track(self, tmp_path, monkeypatch, caplog):
+    def test_the_singular_form_for_one_track(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         _db, manager, _track = _setup(tmp_path)
         _counting(monkeypatch, _png())
         self._full_disk_on(monkeypatch, {1})
@@ -691,7 +739,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         "those still without art are read again at the next start."
     )
 
-    def _world(self, tmp_path, monkeypatch, *, attach=True):
+    def _world(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, attach: bool = True
+    ) -> SimpleNamespace:
         import errno
         import threading
         from types import SimpleNamespace
@@ -719,23 +769,25 @@ class TestTheBackfillWaitsAndIsRunAgain:
             clock=lambda: w.now[0], reader=lambda d: SimpleNamespace(free=w.free[0])
         )
         w.pool = WorkPool(hard_maximum=1, base_budget=1)
-        real_acquire = w.pool.acquire
+        real_acquire: Callable[..., Slot | None] = w.pool.acquire
 
-        def acquire(level, **kwargs):
+        def acquire(
+            level: WorkLevel | Callable[[], WorkLevel | None], **kwargs: object
+        ) -> Slot | None:
             w.asked.append((level, kwargs["source"]))
             return real_acquire(level, **kwargs)
 
         w.pool.acquire = acquire
-        real_submit = w.pool.submit
+        real_submit: Callable[..., Future[object]] = w.pool.submit
         w.jobs = []
 
-        def submit(*args, **kwargs):
+        def submit(*args: object, **kwargs: object) -> Future[object]:
             w.jobs.append(real_submit(*args, **kwargs))
             return w.jobs[-1]
 
         w.pool.submit = submit
 
-        def extract(path):
+        def extract(path: Path) -> bytes:
             held = metadata._tool_options.get().held
             w.extracted.append((Path(path), held, getattr(held, "released", None)))
             w.on_extract()
@@ -744,7 +796,14 @@ class TestTheBackfillWaitsAndIsRunAgain:
         monkeypatch.setattr(EXTRACT, extract)
         real_open = Path.open
 
-        def fake_open(self, mode="r", *args, **kwargs):
+        def fake_open(
+            self: Path,
+            mode: str = "r",
+            # Reason: forwards the caller's arguments into Path.open's own overloads
+            *args,  # noqa: ANN002
+            # Reason: forwards the caller's arguments into Path.open's own overloads
+            **kwargs,  # noqa: ANN003
+        ) -> IO[Any]:
             if mode == "xb" and w.full[0]:
                 raise OSError(errno.ENOSPC, "No space left on device")
             return real_open(self, mode, *args, **kwargs)
@@ -758,15 +817,21 @@ class TestTheBackfillWaitsAndIsRunAgain:
         return w
 
     @staticmethod
-    def _close(w):
+    def _close(w: SimpleNamespace) -> None:
         w.waiting.close()
         w.pool.close()
 
     @staticmethod
-    def _lines(caplog, text):
+    def _lines(caplog: pytest.LogCaptureFixture, text: str) -> list[str]:
         return [r.getMessage() for r in caplog.records if text in r.getMessage()]
 
-    def _owed_at_start_up(self, tmp_path, monkeypatch, caplog, before=lambda w: None):
+    def _owed_at_start_up(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        before: Callable[[SimpleNamespace], None] = lambda w: None,
+    ) -> SimpleNamespace:
         w = self._world(tmp_path, monkeypatch, attach=False)
         w.full[0] = True
         before(w)
@@ -775,15 +840,15 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.attach()
         return w
 
-    def _look(self, w):
+    def _look(self, w: SimpleNamespace) -> None:
         w.now[0] += 600
         w.waiting.pass_due(w.now[0])
         for job in w.jobs:
             job.result(timeout=5)
 
     def test_a_start_up_pass_whose_write_finds_no_room_registers_one_entry(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -804,8 +869,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_with_room_back_the_pass_runs_again_with_a_maintenance_slot_per_track(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.work_pool import WorkLevel
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -833,8 +898,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_tracks_still_failing_wait_again_with_no_second_line(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -852,8 +917,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_stop_between_tracks_ends_the_live_pass_and_takes_no_further_slot(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
@@ -868,8 +933,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_pass_whose_thread_could_not_start_waits_again_and_is_handed_back_later(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from concurrent.futures import Future
 
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
@@ -879,7 +944,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.free[0] = 10**9
             submitted = []
 
-            def could_not_start(*args, **kwargs):
+            def could_not_start(*args: object, **kwargs: object) -> Future[object]:
                 future = Future()
                 future.set_exception(RuntimeError("can't start new thread"))
                 submitted.append(future)
@@ -898,13 +963,17 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_refused_write_waits_on_time_only_and_says_so(self, tmp_path, monkeypatch, caplog):
+    def test_a_refused_write_waits_on_time_only_and_says_so(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._world(tmp_path, monkeypatch)
         try:
 
-            def refused(conn, uuid_id, *args, **kwargs):
+            def refused(
+                conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
+            ) -> NoReturn:
                 raise sqlite3.OperationalError("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
@@ -920,8 +989,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_write_without_room_says_it_is_tried_again_when_there_is_room(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._world(tmp_path, monkeypatch)
         try:
             w.full[0] = True
@@ -934,7 +1003,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def _look_and_settle(self, w):
+    def _look_and_settle(self, w: SimpleNamespace) -> None:
         """A look whose jobs may have raised: waits for them, reads no result."""
         from concurrent.futures import wait
 
@@ -943,8 +1012,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
         wait(w.jobs, timeout=5)
 
     def test_a_failed_read_of_the_owed_tracks_keeps_the_art_waiting(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         import app.database.cover_art as cover_art_part
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
@@ -954,7 +1023,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.full[0] = False
             w.free[0] = 10**9
 
-            def refused(row):
+            def refused(row: object) -> NoReturn:
                 raise sqlite3.OperationalError("database is locked")
 
             monkeypatch.setattr(cover_art_part, "_row_to_track", refused)
@@ -975,15 +1044,15 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_an_unexpected_error_on_one_track_does_not_end_the_live_pass(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
             w.full[0] = False
             w.free[0] = 10**9
 
-            def odd_first():
+            def odd_first() -> None:
                 if len(w.extracted) == 1:
                     raise RuntimeError("an odd picture")
 
@@ -1011,9 +1080,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_live_pass_works_only_on_the_tracks_that_were_owed(
-        self, tmp_path, monkeypatch, caplog
-    ):
-        def no_picture_read_for_the_second(w):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        def no_picture_read_for_the_second(w: SimpleNamespace) -> None:
             w.art[w.tracks[1].file_path] = None  # nobody could look: not owed
 
         w = self._owed_at_start_up(
@@ -1033,8 +1102,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_stop_before_the_write_ends_the_live_pass_quietly(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
@@ -1054,8 +1123,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_reason_changing_from_no_room_to_a_refused_write_gives_one_new_line(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -1063,7 +1132,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.full[0] = False
             w.free[0] = 10**9
 
-            def refused(conn, uuid_id, *args, **kwargs):
+            def refused(
+                conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
+            ) -> NoReturn:
                 raise sqlite3.OperationalError("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
@@ -1082,12 +1153,14 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_refused_write_is_handed_back_with_no_room_question(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._world(tmp_path, monkeypatch)
         try:
 
-            def refused(conn, uuid_id, *args, **kwargs):
+            def refused(
+                conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
+            ) -> NoReturn:
                 raise sqlite3.OperationalError("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
@@ -1102,17 +1175,19 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_track_owed_and_then_failing_unexpectedly_does_not_keep_the_wait(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.full[0] = False
             w.free[0] = 10**9
 
-            def refused(conn, uuid_id, *args, **kwargs):
+            def refused(
+                conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
+            ) -> NoReturn:
                 raise sqlite3.OperationalError("database or disk is full")
 
-            def broken_release(cover_art_id, **kwargs):
+            def broken_release(cover_art_id: int, **kwargs: bool) -> NoReturn:
                 raise RuntimeError("a broken release")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
@@ -1132,8 +1207,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_stop_after_the_image_is_stored_releases_it_and_ends_quietly(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
@@ -1141,7 +1216,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.free[0] = 10**9
             real_add = w.manager.add_album_art_with_status
 
-            def add_then_stop(image_bytes, *, owner_id):
+            def add_then_stop(image_bytes: bytes, *, owner_id: int) -> CoverArtAddResult:
                 result = real_add(image_bytes, owner_id=owner_id)
                 w.stop.set()
                 return result
@@ -1161,8 +1236,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_release_that_fails_after_the_stop_still_ends_quietly(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         import errno
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -1172,12 +1247,12 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.free[0] = 10**9
             real_add = w.manager.add_album_art_with_status
 
-            def add_then_stop(image_bytes, *, owner_id):
+            def add_then_stop(image_bytes: bytes, *, owner_id: int) -> CoverArtAddResult:
                 result = real_add(image_bytes, owner_id=owner_id)
                 w.stop.set()
                 return result
 
-            def broken_release(cover_art_id, **kwargs):
+            def broken_release(cover_art_id: int, **kwargs: bool) -> NoReturn:
                 raise OSError(errno.EIO, "Input/output error")
 
             monkeypatch.setattr(w.manager, "add_album_art_with_status", add_then_stop)
@@ -1193,7 +1268,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_live_pass_writes_its_progress_only_at_debug(self, tmp_path, monkeypatch, caplog):
+    def test_a_live_pass_writes_its_progress_only_at_debug(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.full[0] = False
@@ -1214,15 +1291,15 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_read_that_fails_for_a_reason_other_than_the_database_ends_the_wait_with_one_line(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
             w.full[0] = False
             w.free[0] = 10**9
 
-            def broken():
+            def broken() -> NoReturn:
                 raise RuntimeError("a broken read")
 
             monkeypatch.setattr(w.db, "get_deleting_user_ids", broken)
@@ -1240,15 +1317,15 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_pass_that_fails_when_every_owed_track_got_art_meanwhile_claims_none_remain(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
             w.full[0] = False
             w.free[0] = 10**9
 
-            def broken():
+            def broken() -> NoReturn:
                 # The first read showed the tracks owed; before this one, each got art.
                 for track in w.tracks:
                     art_id = w.manager.add_album_art(w.art[track.file_path], owner_id=w.db.owner_id)
@@ -1269,8 +1346,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_pass_that_fails_after_some_tracks_were_done_gives_no_count(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
         try:
             w.extracted.clear()
@@ -1278,7 +1355,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.free[0] = 10**9
             counting = w.pool.acquire
 
-            def broken_after_the_first(level, **kwargs):
+            def broken_after_the_first(level: WorkLevel, **kwargs: object) -> Slot | None:
                 if len(w.extracted) == 1:
                     raise RuntimeError("a broken pool")
                 return counting(level, **kwargs)
@@ -1296,8 +1373,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_closed_pool_leaves_the_art_waiting_and_writes_nothing(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -1316,10 +1393,11 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             w.waiting.close()
 
-    def test_the_teardown_sees_a_pass_from_its_submission_on(self, tmp_path, monkeypatch, caplog):
-        # The pool starts a granted job's thread before its submit returns: the
-        # pass must already count as running then, or the teardown releases the
-        # instance lock while it still runs.
+    def test_the_teardown_sees_a_pass_from_its_submission_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # The pool starts a granted job's thread before its submit returns: the pass must already
+        # count as running then, or the teardown releases the instance lock while it still runs.
         import threading
         from concurrent.futures import Future
 
@@ -1331,7 +1409,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
         held = Future()
         calls = []
 
-        def held_submission(*args, **kwargs):
+        def held_submission(*args: object, **kwargs: object) -> Future[object]:
             calls.append(args)
             started.set()
             release.wait(timeout=5)
@@ -1364,8 +1442,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
     def test_a_job_the_closed_pool_cancelled_counts_as_done_at_once(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from concurrent.futures import Future, wait
 
         from app.services.cover_art_manager import BACKFILL_WAIT_KEY, _RunningPass
@@ -1375,7 +1453,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
         try:
             w.free[0] = 10**9
 
-            def cancelled(*args, **kwargs):
+            def cancelled(*args: object, **kwargs: object) -> Future[object]:
                 f = Future()
                 f.cancel()
                 return f
@@ -1389,7 +1467,9 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             self._close(w)
 
-    def test_a_submission_that_raises_leaves_no_pass_running(self, tmp_path, monkeypatch, caplog):
+    def test_a_submission_that_raises_leaves_no_pass_running(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from app.services.cover_art_manager import _RunningPass
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
@@ -1397,7 +1477,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
         try:
             w.free[0] = 10**9
 
-            def raises(*args, **kwargs):
+            def raises(*args: object, **kwargs: object) -> NoReturn:
                 raise RuntimeError("the pool refused the job")
 
             w.pool.submit = raises
@@ -1410,7 +1490,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             self._close(w)
 
 
-def test_the_assignment_leaves_a_track_that_got_art_meanwhile_alone(tmp_path):
+def test_the_assignment_leaves_a_track_that_got_art_meanwhile_alone(tmp_path: Path) -> None:
     db, manager, track = _setup(tmp_path)
     first = manager.add_album_art(_png(), owner_id=db.owner_id)
     other = manager.add_album_art(
@@ -1423,7 +1503,9 @@ def test_the_assignment_leaves_a_track_that_got_art_meanwhile_alone(tmp_path):
     assert TestTheMarkIsClearedWithTheArt._cover_art_id(db, track.uuid_id) == first
 
 
-def test_the_assignment_of_an_image_released_meanwhile_writes_nothing(tmp_path, caplog):
+def test_the_assignment_of_an_image_released_meanwhile_writes_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     db, manager, track = _setup(tmp_path)
     art = manager.add_album_art(_png(), owner_id=db.owner_id)
     assert manager.release_if_unreferenced(art)
@@ -1435,12 +1517,14 @@ def test_the_assignment_of_an_image_released_meanwhile_writes_nothing(tmp_path, 
     assert caplog.records == []
 
 
-def test_the_start_up_registers_the_art_its_pass_left_owed(configure_app, monkeypatch):
+def test_the_start_up_registers_the_art_its_pass_left_owed(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from fastapi.testclient import TestClient
 
     from app.services.cover_art_manager import BACKFILL_WAIT_KEY, _Owed
 
-    def leaves_one_owed(self):
+    def leaves_one_owed(self: CoverArtManager) -> None:
         self._settle(_Owed(uuids={"owed"}))
 
     monkeypatch.setattr(CoverArtManager, "backfill_cover_art", leaves_one_owed)
@@ -1448,10 +1532,12 @@ def test_the_start_up_registers_the_art_its_pass_left_owed(configure_app, monkey
         assert list(client.app.state.waiting_work._entries) == [BACKFILL_WAIT_KEY]
 
 
-def test_a_mark_the_database_could_not_store_raises(tmp_path, monkeypatch):
+def test_a_mark_the_database_could_not_store_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db, _manager, track = _setup(tmp_path)
 
-    def refused(*args, **kwargs):
+    def refused(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(db, "_connection", refused)
@@ -1469,12 +1555,15 @@ def test_a_mark_the_database_could_not_store_raises(tmp_path, monkeypatch):
     ids=["over the size cap", "no picture"],
 )
 def test_a_track_that_got_art_meanwhile_gets_no_line_about_a_later_read(
-    tmp_path, monkeypatch, caplog, answer
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    answer: bytes | Exception,
+) -> None:
     db, manager, track = _setup(tmp_path)
     art = manager.add_album_art(TestAFailedWriteForLackOfRoom._image("other"), owner_id=db.owner_id)
 
-    def art_given_meanwhile(path):
+    def art_given_meanwhile(path: Path) -> bytes:
         assert db.update_track_cover_art_id(track.uuid_id, art, owner_id=db.owner_id)
         if isinstance(answer, Exception):
             raise answer
@@ -1491,8 +1580,11 @@ def test_a_track_that_got_art_meanwhile_gets_no_line_about_a_later_read(
 
 @pytest.mark.parametrize("meanwhile", ["the track got art", "the image is gone"])
 def test_an_assignment_declined_by_its_guard_is_no_fault_and_leaves_no_image(
-    tmp_path, monkeypatch, caplog, meanwhile
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    meanwhile: str,
+) -> None:
     db, manager, track = _setup(tmp_path)
     _counting(monkeypatch, _png())
     other = manager.add_album_art(
@@ -1512,7 +1604,7 @@ def test_an_assignment_declined_by_its_guard_is_no_fault_and_leaves_no_image(
     real_update = db.update_track_cover_art_id
     kept = {other}
 
-    def declined(uuid_id, cover_art_id, *, owner_id):
+    def declined(uuid_id: str, cover_art_id: int, *, owner_id: int) -> bool:
         if meanwhile == "the track got art":
             assert real_update(uuid_id, other, owner_id=owner_id)
         else:
@@ -1527,11 +1619,13 @@ def test_an_assignment_declined_by_its_guard_is_no_fault_and_leaves_no_image(
     assert manager._owed is None
     assert db.get_cover_art_file_paths() == {str(manager.get_album_art(i)) for i in kept}
     assert sorted(p.name for p in (tmp_path / "cover_art").iterdir()) == [
-        manager.get_album_art(i).name for i in kept
+        must(manager.get_album_art(i)).name for i in kept
     ]
 
 
-def _journal_naming(db, tmp_path: Path, owner_id: int, cover_art_id: int) -> None:
+def _journal_naming(
+    db: OwnedTestDatabase, tmp_path: Path, owner_id: int, cover_art_id: int
+) -> None:
     """An upload commit journal row of this owner that names the image (no track does)."""
     from tests.identity_worker_fixtures import sql
     from tests.upload_commit_fixtures import accept, ready_item
@@ -1549,8 +1643,8 @@ def _journal_naming(db, tmp_path: Path, owner_id: int, cover_art_id: int) -> Non
 
 @pytest.mark.parametrize("journaled", [True, False])
 def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
-    tmp_path, monkeypatch, journaled
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journaled: bool
+) -> None:
     from tests.owned_database import add_test_user
 
     db, manager, _track = _setup(tmp_path)
@@ -1558,7 +1652,7 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
     _counting(monkeypatch, image)
     alex = add_test_user(db, "alex")
 
-    def declined(uuid_id, cover_art_id, *, owner_id):
+    def declined(uuid_id: str, cover_art_id: int, *, owner_id: int) -> bool:
         # Another owner's upload found the same bytes meanwhile and journaled them.
         if journaled:
             _journal_naming(db, tmp_path, alex, cover_art_id)
@@ -1576,13 +1670,15 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
         assert list((tmp_path / "cover_art").iterdir()) == []
 
 
-def test_a_release_outside_the_backfill_still_removes_an_image_a_journal_names(tmp_path):
+def test_a_release_outside_the_backfill_still_removes_an_image_a_journal_names(
+    tmp_path: Path,
+) -> None:
     from tests.owned_database import add_test_user
 
     db, manager, _track = _setup(tmp_path)
     image = _png()
     cover_art_id = manager.add_album_art(image, owner_id=db.owner_id)
-    path = manager.get_album_art(cover_art_id)
+    path = must(manager.get_album_art(cover_art_id))
     _journal_naming(db, tmp_path, add_test_user(db, "alex"), cover_art_id)
 
     assert manager.release_if_unreferenced(cover_art_id)
@@ -1597,13 +1693,15 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
     writes one line with the count and the kinds of error."""
 
     @staticmethod
-    def _three(tmp_path, monkeypatch, errors):
+    def _three(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, errors: list[Exception | bytes]
+    ) -> tuple[OwnedTestDatabase, CoverArtManager, list[Track]]:
         db, manager, first = _setup(tmp_path)
         tracks = [first, *TestAFailedWriteForLackOfRoom._tracks(tmp_path, db, ("b", "c"))]
         answers = {t.file_path: e for t, e in zip(tracks, errors, strict=False)}
         answers[tracks[2].file_path] = _png()
 
-        def extract(path):
+        def extract(path: Path) -> bytes:
             answer = answers[Path(path)]
             if isinstance(answer, Exception):
                 raise answer
@@ -1613,8 +1711,8 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
         return db, manager, tracks
 
     def test_two_failures_are_counted_with_their_kinds_and_the_third_is_assigned(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         db, manager, tracks = self._three(
             tmp_path, monkeypatch, [RuntimeError("odd"), KeyError("odd")]
         )
@@ -1635,7 +1733,9 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
             for t in tracks:
                 assert t.uuid_id not in record.getMessage()
 
-    def test_the_singular_form_for_one_track(self, tmp_path, monkeypatch, caplog):
+    def test_the_singular_form_for_one_track(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         _db, manager, _tracks = self._three(tmp_path, monkeypatch, [RuntimeError("odd"), _png()])
 
         with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1650,8 +1750,8 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
 
 
 def test_a_backfill_line_names_the_file_inside_the_music_folder_and_its_owner(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     library = tmp_path / "music"
     (library / "someone" / "Artist" / "Album").mkdir(parents=True)
     db = OwnedTestDatabase(
@@ -1695,8 +1795,8 @@ def test_a_backfill_line_names_the_file_inside_the_music_folder_and_its_owner(
 
 
 def test_a_picture_over_the_pixel_limit_is_called_too_large_not_unreadable(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     _db, manager, _track = _setup(tmp_path)
     monkeypatch.setattr("app.services.cover_art_manager.COVER_ART_MAX_PIXELS", 10_000)
     buffer = BytesIO()
@@ -1712,8 +1812,8 @@ def test_a_picture_over_the_pixel_limit_is_called_too_large_not_unreadable(
 
 
 def test_the_name_in_a_line_is_made_even_when_a_path_cannot_be_resolved(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     db, manager, track = _setup(tmp_path)
     owner = db.get_tracks()[0].owner_id
     manager = CoverArtManager(
@@ -1727,7 +1827,7 @@ def test_the_name_in_a_line_is_made_even_when_a_path_cannot_be_resolved(
     track.file_path.unlink()
     real_resolve = type(track.file_path).resolve
 
-    def resolve(self, *args, **kwargs):
+    def resolve(self: Path, *args: bool, **kwargs: bool) -> Path:
         if self == track.file_path:
             raise RuntimeError("Symlink loop")
         return real_resolve(self, *args, **kwargs)
@@ -1742,7 +1842,9 @@ def test_the_name_in_a_line_is_made_even_when_a_path_cannot_be_resolved(
     assert not any("met an unexpected error" in m for m in messages)
 
 
-def test_a_file_name_with_a_newline_cannot_forge_a_line(tmp_path, caplog):
+def test_a_file_name_with_a_newline_cannot_forge_a_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     _db, manager, track = _setup(tmp_path, "a\nInjected line.mp3")
     track.file_path.unlink()
 
@@ -1755,13 +1857,15 @@ def test_a_file_name_with_a_newline_cannot_forge_a_line(tmp_path, caplog):
     assert "\n" not in lines[0]
 
 
-def test_a_release_that_fails_names_the_track_and_no_image_id(tmp_path, monkeypatch, caplog):
+def test_a_release_that_fails_names_the_track_and_no_image_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     db, manager, _track = _setup(tmp_path)
     owner = db.get_tracks()[0].owner_id
     _counting(monkeypatch, _png())
     monkeypatch.setattr(db, "update_track_cover_art_id", lambda *a, **k: False)
 
-    def locked(*args, **kwargs):
+    def locked(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(manager, "release_if_unreferenced", locked)
@@ -1791,8 +1895,12 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(tmp_path, monkeypa
     ids=["mark stored", "mark refused", "track got art meanwhile"],
 )
 def test_the_line_for_art_that_is_not_an_image_says_so_without_a_python_object(
-    tmp_path, monkeypatch, caplog, stored, ending
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    stored: bool | None,
+    ending: str | None,
+) -> None:
     db, manager, _track = _setup(tmp_path)
     _counting(monkeypatch, b"this is not an image")
     monkeypatch.setattr(db, "mark_cover_art_unusable", _mark_answering(stored))

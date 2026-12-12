@@ -1,25 +1,30 @@
 """Deletion rules layer. Routes stay thin; the database only stores."""
 
 import json
+from collections.abc import Iterable
 
-from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES
+from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES, ItemDetailCode
+from app.core.invariant import not_none
 from app.core.keyset_cursor import decode_cursor, page_rows
 from app.core.permission_refusal import report_permission_refusal
 from app.database.operation_receipts import OperationConflict
+from app.library import Library
 from app.models.deletions import (
     DeletionJobItemOut,
     DeletionJobOut,
     DeletionJobPage,
+    DeletionJobRequest,
     DeletionJobSummaryOut,
     DeletionPreviewRequest,
     DeletionPreviewResponse,
     DeletionPreviewTarget,
+    JobStatus,
 )
 from app.services.deletion_errors import deletion_job_not_found, operation_conflict
 from app.services.master_paths import check_master_in_root
 
 
-def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse:
+def preview(library: Library, request: DeletionPreviewRequest) -> DeletionPreviewResponse:
     """Per target, in request order: the caller's current facts and flags, and the
     cause when the system refused a look.
     Another user's track or tombstone reads as unknown. Writes nothing, and the
@@ -57,7 +62,9 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
                 artist=fact["artist"],
                 album=fact["album"],
                 master_exists=master.exists,
-                master_size=master.st.st_size if master.exists else None,
+                master_size=not_none(master.st, "an OK master's stat").st_size
+                if master.exists
+                else None,
                 missing_master=master.exists is False,
                 conflict=fact["revision"] != target.base_revision,
                 busy=fact["busy"],
@@ -76,7 +83,7 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
     return DeletionPreviewResponse(targets=rows)
 
 
-def aggregate_status(statuses) -> str:
+def aggregate_status(statuses: Iterable[str]) -> JobStatus:
     """Job status derived from the target outcomes."""
     statuses = list(statuses)
     if all(s == "pending" for s in statuses):
@@ -89,7 +96,7 @@ def aggregate_status(statuses) -> str:
     return "failed" if not any(done) else "partial"
 
 
-def _details(detail_json) -> list[str]:
+def _details(detail_json: str | None) -> list[ItemDetailCode]:
     try:
         parsed = json.loads(detail_json) if detail_json else []
     except ValueError:
@@ -123,7 +130,9 @@ def job_out(job: dict) -> DeletionJobOut:
     )
 
 
-def create_job(library, request, *, now: int) -> tuple[bool, DeletionJobOut]:
+def create_job(
+    library: Library, request: DeletionJobRequest, *, now: int
+) -> tuple[bool, DeletionJobOut]:
     """Accept the job durably (an exact replay returns the same job). Returns
     (created, job)."""
     try:
@@ -133,7 +142,7 @@ def create_job(library, request, *, now: int) -> tuple[bool, DeletionJobOut]:
     return created, job_out(library.get_deletion_job(str(request.operation_uuid)))
 
 
-def get_job(library, operation_uuid: str) -> DeletionJobOut:
+def get_job(library: Library, operation_uuid: str) -> DeletionJobOut:
     """The caller's own job; an unknown or another user's reads as not found."""
     job = library.get_deletion_job(operation_uuid)
     if job is None:
@@ -142,7 +151,7 @@ def get_job(library, operation_uuid: str) -> DeletionJobOut:
 
 
 def list_jobs(
-    library, after: str | None, limit: int, *, unfinished: bool = False
+    library: Library, after: str | None, limit: int, *, unfinished: bool = False
 ) -> DeletionJobPage:
     cursor = None if after is None else decode_cursor(after, ("int", "uuid"))
     rows = library.list_deletion_jobs(after=cursor, limit=limit + 1, unfinished=unfinished)

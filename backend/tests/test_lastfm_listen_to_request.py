@@ -9,7 +9,11 @@ The two halves are otherwise tested only against each test's idea of the
 other (the outbox tests read the stored payload, the sender tests seed their
 own rows). Nothing here opens a socket; every value is made up."""
 
+from collections.abc import Iterable
+from pathlib import Path
 from urllib.parse import parse_qsl
+
+import httpx
 
 from app.services.lastfm_now_playing import NowPlayingNotices
 from app.services.lastfm_sender import ScrobbleSender
@@ -18,41 +22,46 @@ from tests.lastfm_fake import ok_now_playing, ok_scrobbles, scrobble_result
 from tests.lastfm_outbox_helpers import listen, outbox, outbox_rig, post
 from tests.lastfm_routes import (
     BASE,
+    OpenAppClient,
+    Rig,
     admin_id,
     second_user,
     seed_connection,
 )
 from tests.lastfm_sender_rig import SETTLE_S, WallClock, add_track
+from tests.rows import must
 
 ADMIN_KEY = "made-up-session-key-of-the-admin"
 BEA_KEY = "made-up-session-key-of-bea"
 
 
-def _form(request) -> dict:
+def _form(request: httpx.Request) -> dict:
     return dict(
         parse_qsl(request.content.decode("utf-8"), keep_blank_values=True, strict_parsing=True)
     )
 
 
-def _scrobble_answer(request):
+def _scrobble_answer(request: httpx.Request) -> httpx.Response:
     """An "accepted" answer naming the one row the request carried."""
     return ok_scrobbles(1, 0, [scrobble_result(int(_form(request)["timestamp[0]"]))])
 
 
-def _sender(rig, *, wall_ms: int) -> ScrobbleSender:
+def _sender(rig: Rig, *, wall_ms: int) -> ScrobbleSender:
     """A sender over the app's own database, Last.fm state, client, gate and notices."""
+    notices = rig.accounts.notices
+    assert isinstance(notices, NowPlayingNotices)
     return ScrobbleSender(
         rig.db,
         rig.state,
-        client=rig.accounts.client,
-        gate=rig.accounts.gate,
-        notices=rig.accounts.notices,
+        client=must(rig.accounts.client),
+        gate=must(rig.accounts.gate),
+        notices=notices,
         settle_delay_s=SETTLE_S,
         now_ms=WallClock(wall_ms),
     )
 
 
-def _two_connected_users(rig):
+def _two_connected_users(rig: Rig) -> tuple[int, int, dict]:
     # The sender listens to the holder's own notices, as at startup.
     rig.accounts.notices = NowPlayingNotices(clock=rig.gate_clock)
     admin = admin_id(rig)
@@ -62,14 +71,16 @@ def _two_connected_users(rig):
     return admin, bea, bea_headers
 
 
-def _by_key(requests) -> dict:
+def _by_key(requests: Iterable[httpx.Request]) -> dict[str, dict]:
     forms = [_form(request) for request in requests]
     by_key = {form["sk"]: form for form in forms}
     assert len(by_key) == len(forms), "each request carries a different user's key"
     return by_key
 
 
-def test_two_users_listens_reach_only_their_own_session_keys(lastfm_app_client, tmp_path):
+def test_two_users_listens_reach_only_their_own_session_keys(
+    lastfm_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with outbox_rig(lastfm_app_client) as rig:
         admin, bea, bea_headers = _two_connected_users(rig)
         admin_track = add_track(
@@ -131,7 +142,9 @@ def test_two_users_listens_reach_only_their_own_session_keys(lastfm_app_client, 
         assert [rows[o]["status"] for o in (admin, bea)] == ["sent", "sent"]
 
 
-def test_two_users_now_playing_reaches_only_their_own_session_keys(lastfm_app_client, tmp_path):
+def test_two_users_now_playing_reaches_only_their_own_session_keys(
+    lastfm_app_client: OpenAppClient, tmp_path: Path
+) -> None:
     with outbox_rig(lastfm_app_client) as rig:
         admin, bea, bea_headers = _two_connected_users(rig)
         admin_track = add_track(

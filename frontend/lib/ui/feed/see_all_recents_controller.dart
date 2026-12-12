@@ -140,7 +140,7 @@ class SeeAllRecentsController
   }
 
   void _watchLoaded(int generation, HistorySnapshotToken token) {
-    _watch?.cancel();
+    unawaited(_watch?.cancel());
     late final StreamSubscription<List<ResolvedRecent>> sub;
     final refs = [for (final r in _rows!) r.ref];
     sub = _pager.watchLoaded(token, refs).listen((rows) {
@@ -159,7 +159,7 @@ class SeeAllRecentsController
 
   @override
   void cancelLoaded() {
-    _watch?.cancel();
+    unawaited(_watch?.cancel());
     _watch = null;
   }
 
