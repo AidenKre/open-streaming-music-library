@@ -34,7 +34,7 @@ def commit_journal_fields(
     row: dict,
     *,
     owner_id: int,
-    uploads_root,
+    uploads_root: Path,
     operation_uuid: str,
     edits: dict,
     write_tags: bool,

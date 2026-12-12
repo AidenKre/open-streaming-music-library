@@ -22,6 +22,7 @@ from app.services.audio_identity import (
     FingerprintIdentity,
     compute_identity,
 )
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import UploadValidationWorker, probe_upload, upload_check_level
 from tests.identity_worker_fixtures import sql
@@ -237,7 +238,7 @@ class FakeCompute:
         )
 
 
-class FakeRegistry:
+class FakeRegistry(FfmpegProcessRegistry):
     def __init__(self):
         self.killed: list[Any] = []
 

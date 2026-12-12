@@ -624,7 +624,7 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": first_artist}, track.revision, WriteMode.db_and_master
     )
-    first = Path(db.get_track_file_path(track.uuid_id))
+    first = Path(must(db.get_track_file_path(track.uuid_id)))
     rev = must(db.get_track_by_uuid(track.uuid_id)).revision
     _locked_once(monkeypatch, db)
     _editor(library).apply_edit(

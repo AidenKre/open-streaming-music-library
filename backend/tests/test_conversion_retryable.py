@@ -26,6 +26,7 @@ from app.services.conversion import (
 )
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.transcoder import TranscodeResult, transcode
+from app.services.waiting_work import WaitingWork
 from tests.conversion_fixtures import (
     _add_track,
     _lib,
@@ -420,7 +421,7 @@ def test_a_kept_failure_writes_its_flag(tmp_path):
     ann = user(db, "ann")
     job_id = job(db, ann, status="running")
     forgotten = []
-    waiting = type("W", (), {"forget": lambda self, key: forgotten.append(key)})()
+    waiting = type("W", (WaitingWork,), {"forget": lambda self, key: forgotten.append(key)})()
 
     _KeptFailure(db, waiting, job_id, ann, "x", False)()
 

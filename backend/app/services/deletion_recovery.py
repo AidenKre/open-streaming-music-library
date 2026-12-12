@@ -5,13 +5,16 @@ import logging
 import os
 import stat
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir
 from app.core.operator_log import operator_logger
+from app.database.database import Database
 from app.library import library_root
 from app.services import file_ops
-from app.services.deletion_worker import _EXTENSION, DeletionExecutor
+from app.services.deletion_worker import _EXTENSION, ArtRelease, DeletionExecutor
+from app.services.encoded_cache import TrackCaches
 from app.services.master_paths import (
     MasterState,
     check_master_path,
@@ -22,11 +25,12 @@ from app.services.master_paths import (
     quarantine_state,
 )
 from app.services.startup_recovery import StartupStep
+from app.services.track_locks import TrackLocks
 
 logger = logging.getLogger(__name__)
 
 
-def reclaim_deletion_items(database, *, boot_id: str) -> int:
+def reclaim_deletion_items(database: Database, *, boot_id: str) -> int:
     """Requeue interrupted deletion targets left by an older process; returns
     the count. Journal-backed items are left for journal recovery."""
     count = database.reclaim_deletion_items(boot_id=boot_id)
@@ -35,14 +39,14 @@ def reclaim_deletion_items(database, *, boot_id: str) -> int:
     return count
 
 
-def _is_real_dir(path) -> bool:
+def _is_real_dir(path: Path) -> bool:
     try:
         return stat.S_ISDIR(os.lstat(path).st_mode)
     except OSError:
         return False
 
 
-def _real_dir_or_absent(path) -> bool:
+def _real_dir_or_absent(path: Path) -> bool:
     """A real directory (lstat, so never a symlink) or not there at all; any
     other answer, including an unreadable one, is not trusted."""
     try:
@@ -53,7 +57,7 @@ def _real_dir_or_absent(path) -> bool:
         return False
 
 
-def quarantine_trusted(music_library_dir, row) -> bool:
+def quarantine_trusted(music_library_dir: Path, row: dict) -> bool:
     """True only when the journaled quarantine path is exactly
     ``.deleting/<owner>/<operation>/<uuid><ext>`` under real directories."""
     raw = row["quarantine_path"]
@@ -85,7 +89,7 @@ def quarantine_trusted(music_library_dir, row) -> bool:
 _CLEAR, _KEEP = "clear", "keep"
 
 
-def _verdict(database, row, user, music_library_dir) -> str:
+def _verdict(database: Database, row: dict, user: dict, music_library_dir: Path) -> str:
     owner, uuid_id = row["owner_id"], row["uuid_id"]
     facts = database.read_deletion_target(uuid_id, owner_id=owner)
     if not (
@@ -128,7 +132,7 @@ def _verdict(database, row, user, music_library_dir) -> str:
         if database.track_path_in_use(row["original_path"], owner_id=owner, exclude_uuid=uuid_id):
             return _KEEP
 
-        def in_use(path):
+        def in_use(path: Path) -> bool:
             return database.track_path_in_use(str(path), owner_id=owner, exclude_uuid=uuid_id)
 
         if put_back_file(original, quarantine, prove_identity=identity, in_use=in_use):
@@ -149,7 +153,13 @@ def _verdict(database, row, user, music_library_dir) -> str:
 
 
 def settle_uncommitted_journal(
-    database, row, *, music_library_dir, track_locks, lock_timeout_s: float = 0, held=False
+    database: Database,
+    row: dict,
+    *,
+    music_library_dir: Path,
+    track_locks: TrackLocks,
+    lock_timeout_s: float = 0,
+    held: bool = False,
 ) -> bool:
     """The one verdict for an uncommitted (intent/moved) journal row, used at
     startup and at runtime. True when the journal was cleared. Exceptions
@@ -177,7 +187,12 @@ def settle_uncommitted_journal(
 
 
 def reconcile_deletion_journals(
-    database, *, music_library_dir, track_locks, boot_id: str, log_kept: bool = True
+    database: Database,
+    *,
+    music_library_dir: Path,
+    track_locks: TrackLocks,
+    boot_id: str,
+    log_kept: bool = True,
 ) -> None:
     """Resolve every uncommitted deletion journal left by an old process.
 
@@ -217,7 +232,14 @@ def reconcile_deletion_journals(
         )
 
 
-def put_back_unrecorded(database, path, *, music_library_dir, track_locks, journaled_uuids) -> bool:
+def put_back_unrecorded(
+    database: Database,
+    path: str | Path,
+    *,
+    music_library_dir: Path,
+    track_locks: TrackLocks,
+    journaled_uuids: Collection[str],
+) -> bool:
     """Put a holding file that no journal row names back at its track's place
     True only when it was put back; any doubt returns False
     and touches nothing."""
@@ -271,7 +293,7 @@ def put_back_unrecorded(database, path, *, music_library_dir, track_locks, journ
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
             return False
 
-        def in_use(p):
+        def in_use(p: Path) -> bool:
             return database.track_path_in_use(str(p), owner_id=owner, exclude_uuid=uuid_id)
 
         if in_use(original):
@@ -292,12 +314,14 @@ class DeletionJanitor:
     prove to be their live track's missing master; any other such file is
     reported and kept (never deleted)."""
 
-    def __init__(self, database, *, executor, music_library_dir):
+    def __init__(
+        self, database: Database, *, executor: DeletionExecutor, music_library_dir: Path
+    ) -> None:
         self._database = database
         self._executor = executor
         self._music_library_dir = music_library_dir
 
-    def _cleanup_ready(self, row, user) -> bool:
+    def _cleanup_ready(self, row: dict, user: dict) -> bool:
         owner, uuid_id = row["owner_id"], row["uuid_id"]
         facts = self._database.read_deletion_target(uuid_id, owner_id=owner)
         if facts["state"] != "tombstone":
@@ -444,8 +468,15 @@ class DeletionJanitor:
 
 
 def startup_steps(
-    database, *, music_library_dir, track_locks, cover_art, cache, default_cache, boot_id
-):
+    database: Database,
+    *,
+    music_library_dir: Path,
+    track_locks: TrackLocks,
+    cover_art: ArtRelease,
+    cache: TrackCaches,
+    default_cache: TrackCaches | None,
+    boot_id: str,
+) -> tuple[StartupStep, ...]:
     """The three non-fatal startup steps, in registry order: deletion journal,
     deletion jobs, deletion janitor. Functions are looked up at call time."""
 

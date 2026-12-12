@@ -6,10 +6,14 @@ import logging
 import os
 import stat
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
+from app.database import Database
 from app.services import audio_identity, metadata, organizer, upload_placement
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.identity_reasons import is_content_failure, is_stored_data_failure
@@ -22,7 +26,32 @@ from app.services.upload_receipt import (
     remove_verified,
 )
 
+if TYPE_CHECKING:
+    from app.services.cover_art_manager import CoverArtAddResult
+
 log = logging.getLogger(__name__)
+
+type _Exact = audio_identity.ExactAudioHash | audio_identity.ExactUnavailable
+type _ComputeExact = Callable[..., _Exact]
+type _ExtractArt = Callable[..., bytes | None]
+
+
+class CoverArt(Protocol):
+    """What upload recovery and publishing ask of the cover art manager."""
+
+    def add_album_art_with_status(
+        self, image_bytes: bytes, /, *, owner_id: int
+    ) -> "CoverArtAddResult": ...
+    def release_if_unreferenced(self, cover_art_id: int, /) -> bool: ...
+    def release_for_commit(
+        self, cover_art_id: int, /, *, owner_id: int, operation_uuid: str
+    ) -> bool: ...
+
+
+class _Publisher(Protocol):
+    def __call__(self, prepared: dict, /) -> str: ...
+    def fail_recovered(self, prepared: dict, /) -> str: ...
+
 
 # What the publisher's answer means for the user's file, in the operator's words.
 _OUTCOME_WORDS = {
@@ -35,12 +64,12 @@ _OUTCOME_WORDS = {
 _ERRNO_BY_NAME = {name: code for code, name in errno.errorcode.items()}
 
 
-def _errno_words(reason):
+def _errno_words(reason: str | None) -> str | None:
     """An errno name (``EACCES``) as the system's own text,
     ``file_changed`` in words; any other reason as it is."""
     if reason == "file_changed":
         return "its library file changed during the check"
-    code = _ERRNO_BY_NAME.get(reason)
+    code = None if reason is None else _ERRNO_BY_NAME.get(reason)
     return os.strerror(code) if code is not None else reason
 
 
@@ -52,14 +81,14 @@ def _failure_words(e: Exception) -> str:
 
 
 def reconcile_upload_commits(
-    database,
+    database: Database,
     *,
-    publisher,
-    uploads_root,
-    music_library_dir,
-    cover_art,
-    compute_exact=None,
-    extract_art=None,
+    publisher: _Publisher,
+    uploads_root: Path,
+    music_library_dir: Path,
+    cover_art: CoverArt,
+    compute_exact: _ComputeExact | None = None,
+    extract_art: _ExtractArt | None = None,
 ) -> int:
     """Startup: resume every ``prepared`` or ``moved`` commit journal a dead
     process left, across owners, through the publisher. ``committing`` journals
@@ -150,7 +179,13 @@ def reconcile_upload_commits(
 
 
 def clean_finished_journal(
-    database, row: dict, *, uploads_root, music_library_dir, cover_art, clock=time.time
+    database: Database,
+    row: dict,
+    *,
+    uploads_root: Path,
+    music_library_dir: Path,
+    cover_art: CoverArt | None,
+    clock: Callable[[], float] = time.time,
 ) -> bool:
     """Finish what a finished (imported, duplicate_conflict, failed) commit journal
     left behind, then delete the journal row (the receipt stays). Every removal
@@ -180,7 +215,7 @@ def clean_finished_journal(
         clean = _release_source(database, row, stage, files, clock)
         if clean and row["cover_art_created"] == 1 and row["cover_art_id"] is not None:
             # Art the published track uses is refused; a rerun that found none leaks it.
-            cover_art.release_if_unreferenced(row["cover_art_id"])
+            not_none(cover_art, "the cover art").release_if_unreferenced(row["cover_art_id"])
     # What is left lies in the library: a folder the server refuses keeps the row.
     try:
         root = upload_placement.owner_library_root(music_library_dir, database.get_user(owner))
@@ -190,7 +225,8 @@ def clean_finished_journal(
     if state != "imported":
         clean = _remove_placed_final(database, row, root, files)
         if row["cover_art_created"] == 1 and row["cover_art_id"] is not None:
-            cover_art.release_if_unreferenced(row["cover_art_id"])  # refusing is final
+            # refusing is final
+            not_none(cover_art, "the cover art").release_if_unreferenced(row["cover_art_id"])
     # A fallback's leftovers (temp, then placement record) go before the row.
     if not clean or not upload_placement.clear_leftovers(
         row, uploads_root=uploads_root, library_root=root
@@ -201,7 +237,9 @@ def clean_finished_journal(
     )
 
 
-def _release_source(database, row: dict, stage: Path, files, clock) -> bool:
+def _release_source(
+    database: Database, row: dict, stage: Path, files: ReceiptFiles, clock: Callable[[], float]
+) -> bool:
     """The staged source goes only while the imported item still records it."""
     owner = row["owner_id"]
     recorded = database.get_upload_item_source_path(row["item_uuid"], owner_id=owner)
@@ -227,7 +265,7 @@ def _release_source(database, row: dict, stage: Path, files, clock) -> bool:
     return released is not None  # None: the file is still there
 
 
-def _remove_placed_final(database, row: dict, root: Path, files) -> bool:
+def _remove_placed_final(database: Database, row: dict, root: Path, files: ReceiptFiles) -> bool:
     """``final_path`` is set only when this operation placed it; it goes unless a
     track of any owner names it. ``root`` is the owner's library root."""
     if not row.get("final_path"):
@@ -242,7 +280,9 @@ def _remove_placed_final(database, row: dict, root: Path, files) -> bool:
     return True
 
 
-def _valid(database, row: dict, compute_exact) -> tuple[bool | None, str | None]:
+def _valid(
+    database: Database, row: dict, compute_exact: _ComputeExact
+) -> tuple[bool | None, str | None]:
     """``(verdict, reason)``. The file the publisher would publish (work when
     prepared, final when moved) is a non-empty regular file and, with a current
     verified digest, still hashes to it. False: missing, empty, not regular, or a
@@ -281,7 +321,7 @@ def _valid(database, row: dict, compute_exact) -> tuple[bool | None, str | None]
         return None, _failure_words(e)
 
 
-def _stored_facts(row: dict, checked: bool):
+def _stored_facts(row: dict, checked: bool) -> tuple[str, _Exact | None]:
     """The journal's own stored data: ``(codec, expected digest or None)``."""
     codec = json.loads(row["final_metadata"])["codec"]
     if not isinstance(codec, str):
@@ -293,7 +333,11 @@ _DIGEST_CHECKED = ("verified", "computed", "changed")
 
 
 def _digest_verdict(
-    compute_exact, path, codec, expected, demuxer
+    compute_exact: _ComputeExact,
+    path: Path,
+    codec: str,
+    expected: _Exact | None,
+    demuxer: str | None,
 ) -> tuple[bool, None] | tuple[None, str]:
     """Decode ``path`` (low priority, the item's demuxer forced when known) and
     compare with the stored exact hash: ``(verdict, reason)`` as in ``_valid``.
@@ -321,13 +365,17 @@ class _AudioProof:
     proved the final. Built only when the stored digest describes the work file
     (checked, current, usable) and the item's demuxer is known."""
 
-    def __init__(self, compute_exact, codec, expected, demuxer):
+    def __init__(
+        self, compute_exact: _ComputeExact, codec: str, expected: _Exact, demuxer: str
+    ) -> None:
         self._args = (codec, expected, demuxer)
         self._compute_exact = compute_exact
         self.matched = False
 
     @classmethod
-    def for_row(cls, database, row: dict, compute_exact):
+    def for_row(
+        cls, database: Database, row: dict, compute_exact: _ComputeExact
+    ) -> "_AudioProof | None":
         if (
             row["state"] != "prepared"
             or row["digest_check"] not in _DIGEST_CHECKED
@@ -356,7 +404,9 @@ class _AudioProof:
         return answer[0]
 
 
-def _adopt_art(database, row: dict, uploads_root, cover_art, extract_art) -> None:
+def _adopt_art(
+    database: Database, row: dict, uploads_root: Path, cover_art: CoverArt, extract_art: _ExtractArt
+) -> None:
     """A crash after the art was registered and before it was journaled: resolve
     it again from the work copy; it is this operation's only when nothing else
     references it (the database checks that in the journaling transaction)."""
@@ -398,7 +448,14 @@ def _adopt_art(database, row: dict, uploads_root, cover_art, extract_art) -> Non
         raise
 
 
-def advance_if_placed(database, row: dict, *, uploads_root, music_library_dir, audio=None) -> dict:
+def advance_if_placed(
+    database: Database,
+    row: dict,
+    *,
+    uploads_root: Path,
+    music_library_dir: Path,
+    audio: Callable[[Path], bool] | None = None,
+) -> dict:
     """A ``prepared`` journal whose final name is already this operation's file
     (crash after the placement: the work file's own link, a moved or copied
     file its placement record proves, or, at startup only (``audio`` given,

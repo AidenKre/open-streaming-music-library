@@ -44,7 +44,7 @@ class LastfmGate:
         gap_s: float,
         clock: Callable[[], float] = time.monotonic,
         wait: Callable[[threading.Condition, float | None], None] = _condition_wait,
-    ):
+    ) -> None:
         self._state = state
         self._gap_s = gap_s
         self._clock = clock

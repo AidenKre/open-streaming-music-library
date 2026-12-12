@@ -30,6 +30,11 @@ from tests.recovery_steps import capture_steps, named
 from tests.schema_fixtures import INIT_SQL
 
 
+class _NoArt:
+    def release_if_unreferenced(self, cover_art_id: int) -> bool:
+        raise AssertionError("no cover art is released here")
+
+
 def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(configure_app, monkeypatch):
     main = configure_app()
     captured = capture_steps(main, monkeypatch)
@@ -66,7 +71,7 @@ def test_the_factory_gives_the_three_steps_in_order(tmp_path):
         database,
         music_library_dir=tmp_path / "music",
         track_locks=TrackLocks(),
-        cover_art=None,
+        cover_art=_NoArt(),
         cache=SpyCache(),
         default_cache=SpyCache(),
         boot_id="boot",
@@ -150,7 +155,7 @@ def _plant_crashed_deletion(db_path, owner, root, music):
         database,
         music_library_dir=music,
         track_locks=TrackLocks(),
-        cover_art=None,
+        cover_art=_NoArt(),
         cache=SpyCache(),
         default_cache=SpyCache(),
         boot_id="dead-boot",

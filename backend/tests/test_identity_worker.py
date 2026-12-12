@@ -472,8 +472,11 @@ def test_a_track_deleted_mid_compute_is_dropped_quietly(db, music):
     assert must(identity(db, other))["exact_state"] == "current"
 
 
-class _ReconcileDatabase:
+class _ReconcileDatabase(Database):
     """A database stand-in: the insert of missing rows raises, every other call answers 0."""
+
+    def __init__(self) -> None:
+        pass
 
     def insert_missing_identity_rows(self, **kwargs):
         raise sqlite3.OperationalError("database is locked")

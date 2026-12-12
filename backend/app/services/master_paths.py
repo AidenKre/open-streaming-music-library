@@ -11,6 +11,7 @@ quarantined file to its original path without replacing anything.
 import contextlib
 import os
 import stat
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -23,13 +24,13 @@ from app.services import file_ops
 from app.services.path_sanitize import PathEscapesRoot, assert_within
 
 
-def quarantine_base(music_library_dir) -> Path:
+def quarantine_base(music_library_dir: str | Path) -> Path:
     """The folder that holds every user's deletion quarantine: ``.deleting``
     under the music folder."""
     return Path(music_library_dir) / DELETING
 
 
-def quarantine_dir(music_library_dir, owner) -> Path:
+def quarantine_dir(music_library_dir: str | Path, owner: int) -> Path:
     """One user's deletion quarantine, ``.deleting/<owner id>``: a deletion
     moves a master to ``<operation uuid>/<track uuid><ext>`` below it."""
     return quarantine_base(music_library_dir) / str(owner)
@@ -68,7 +69,9 @@ class MasterVerdict:
 _REJECTED = MasterVerdict(MasterState.REJECTED)
 
 
-def check_master_path(music_library_dir, user, file_path) -> MasterVerdict:
+def check_master_path(
+    music_library_dir: str | Path, user: dict | None, file_path: str | Path
+) -> MasterVerdict:
     """Judge a stored master path without touching anything. A symlink or
     non-regular file on the way is rejected; an unknown error is never "missing"."""
     if user is None:
@@ -80,7 +83,7 @@ def check_master_path(music_library_dir, user, file_path) -> MasterVerdict:
     return replace(check_master_in_root(root, file_path), root=root)
 
 
-def check_master_in_root(root, file_path) -> MasterVerdict:
+def check_master_in_root(root: str | Path | None, file_path: str | Path) -> MasterVerdict:
     """The one master-present judgement (worker, recovery, preview, duplicates)
     against the owner's library root; same answers as ``check_master_path``. A
     rejection by permission names the look that was refused, taken from that
@@ -129,7 +132,7 @@ def check_master_in_root(root, file_path) -> MasterVerdict:
     return MasterVerdict(MasterState.OK, st)
 
 
-def is_journaled_file(path, identity) -> bool:
+def is_journaled_file(path: str | Path, identity: Sequence[int]) -> bool:
     """True only when ``path`` is, by lstat, the regular file the journal
     names. Any error is "not the same": unknown is never proof."""
     try:
@@ -139,7 +142,7 @@ def is_journaled_file(path, identity) -> bool:
     return stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino, st.st_size) == tuple(identity[:3])
 
 
-def quarantine_state(quarantine, identity) -> str:
+def quarantine_state(quarantine: str | Path, identity: Sequence[int]) -> str:
     """ "free", "ours", "other" (proven a different file) or "unknown"."""
     try:
         st = os.lstat(quarantine)
@@ -152,7 +155,13 @@ def quarantine_state(quarantine, identity) -> str:
     return "other"
 
 
-def put_back_file(original, quarantine, *, prove_identity, in_use=None) -> bool:
+def put_back_file(
+    original: Path,
+    quarantine: Path,
+    *,
+    prove_identity: Sequence[int] | None,
+    in_use: Callable[[Path], bool] | None = None,
+) -> bool:
     """Put the quarantined file back at ``original`` without replacing anything:
     a hard link (then the quarantine name is removed), or, on a filesystem that
     refuses hard links, a rename (never a copy: a quarantine on another
@@ -171,7 +180,9 @@ def put_back_file(original, quarantine, *, prove_identity, in_use=None) -> bool:
         return False
     before_rename = []
 
-    def remember_quarantine(_mode):  # rename only: allow_copy=False raises before a copy
+    def remember_quarantine(
+        _mode: str,
+    ) -> None:  # rename only: allow_copy=False raises before a copy
         before_rename.append(os.lstat(quarantine))
 
     # The original is our own track's master, so no other track check applies;

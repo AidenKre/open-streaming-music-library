@@ -12,10 +12,11 @@ import math
 import sqlite3
 import struct
 import urllib.parse
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from app.config import Settings
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
 from app.core.upload_states import STAGED_MATCH_STATES
@@ -60,7 +61,7 @@ class MatcherParams:
     duration_tolerance_frac: float
 
     @classmethod
-    def from_settings(cls, settings) -> MatcherParams:
+    def from_settings(cls, settings: Settings) -> MatcherParams:
         return cls(
             max_offset=settings.fp_max_offset,
             min_overlap=settings.fp_min_overlap,
@@ -73,12 +74,12 @@ class MatcherParams:
         )
 
 
-def _unique_coarse_keys(items) -> int:
+def _unique_coarse_keys(items: Sequence[int]) -> int:
     shift = 32 - COARSE_KEY_BITS
     return len({item >> shift for item in items})
 
 
-def _penalty_diversity(items) -> float:
+def _penalty_diversity(items: Sequence[int]) -> float:
     return min(
         1.0,
         (_unique_coarse_keys(items) + COMPARE2_DIVERSITY_SMOOTHING) / len(items)
@@ -86,7 +87,7 @@ def _penalty_diversity(items) -> float:
     )
 
 
-def coarse_diversity(items) -> float | None:
+def coarse_diversity(items: Sequence[int]) -> float | None:
     """Fraction of unique top-14-bit keys among the uint32 items.
 
     Returns None for an empty fingerprint (unknown, never 0). The
@@ -108,12 +109,12 @@ class FingerprintComparison:
     items_compared: int
 
 
-def _implied_offset(duration_a_s, duration_b_s) -> int | None:
+def _implied_offset(duration_a_s: float | None, duration_b_s: float | None) -> int | None:
     """Offset the length difference implies (b longer -> positive), or None if unknown."""
-    for d in (duration_a_s, duration_b_s):
-        if d is None or not math.isfinite(d) or d <= 0:
-            return None
-    return round((duration_b_s - duration_a_s) * FP_ITEMS_PER_SECOND)
+    a, b = duration_a_s, duration_b_s
+    if a is None or b is None or not (math.isfinite(a) and math.isfinite(b) and a > 0 and b > 0):
+        return None
+    return round((b - a) * FP_ITEMS_PER_SECOND)
 
 
 def _search_offsets(max_offset: int, implied: int | None) -> list[int]:
@@ -136,7 +137,7 @@ class PreparedFingerprint:
     diversity: float | None  # compare2 penalty diversity; None for an empty print
 
 
-def prepare_fingerprint(items) -> PreparedFingerprint:
+def prepare_fingerprint(items: Iterable[int]) -> PreparedFingerprint:
     items = tuple(items)
     return PreparedFingerprint(
         items=items,
@@ -146,12 +147,12 @@ def prepare_fingerprint(items) -> PreparedFingerprint:
 
 
 def compare_fingerprints(
-    a,
-    b,
+    a: PreparedFingerprint | Sequence[int],
+    b: bytes | Sequence[int],
     params: MatcherParams,
     *,
-    duration_a_s=None,
-    duration_b_s=None,
+    duration_a_s: float | None = None,
+    duration_b_s: float | None = None,
     below: float | None = None,
 ) -> FingerprintComparison | None:
     """Best alignment of two uint32 fingerprints by minimum bit error rate.
@@ -351,7 +352,7 @@ class DuplicateReport:
     fingerprint: LayerCoverage
     matches: tuple[DuplicateMatch, ...]
 
-    def no_duplicates_found(self, *, layers) -> bool:
+    def no_duplicates_found(self, *, layers: Iterable[str]) -> bool:
         """The one rule: may a consumer say "no duplicates found"?
 
         True only when ``matches`` is empty and, for every named layer
@@ -380,7 +381,7 @@ class DuplicateReport:
 
 
 def coverage(
-    conn, identity: AudioIdentity, owner_id: int, exclude: frozenset[str]
+    conn: sqlite3.Connection, identity: AudioIdentity, owner_id: int, exclude: frozenset[str]
 ) -> tuple[LayerCoverage, LayerCoverage]:
     """Per-layer coverage of the owner's live tracks (minus ``exclude``), one query.
 
@@ -441,7 +442,7 @@ def _compare_prints(
     prepared: PreparedFingerprint,
     algorithm: str | None,
     duration_s: float,
-    items,
+    items: bytes | Sequence[int],
     params: MatcherParams,
 ) -> tuple[FingerprintBand, float] | None:
     """THE fingerprint match rule: same algorithm, inside the window, comparable, banded.
@@ -467,7 +468,7 @@ def _compare_prints(
 
 
 def _fingerprint_matches(
-    conn,
+    conn: sqlite3.Connection,
     subject: FingerprintIdentity | FingerprintUnavailable | None,
     owner: int,
     exclude: frozenset[str],
@@ -587,7 +588,7 @@ def fingerprint_matches(
     return _fingerprint_matches(conn, subject_print, owner, exclude, waiting, params)
 
 
-def _rank_key(m: DuplicateMatch):
+def _rank_key(m: DuplicateMatch) -> tuple[int, float, bool, str]:
     ref = m.subject
     is_staged = isinstance(ref, StagedRef)
     return (
@@ -598,7 +599,7 @@ def _rank_key(m: DuplicateMatch):
     )
 
 
-def _fingerprint_state(fp) -> str:
+def _fingerprint_state(fp: FingerprintIdentity | FingerprintUnavailable | None) -> str:
     if fp is None:
         return "unavailable"
     if isinstance(fp, FingerprintUnavailable):
@@ -607,7 +608,7 @@ def _fingerprint_state(fp) -> str:
 
 
 def exact_library_matches(
-    conn, exact: ExactAudioHash, owner_id: int, exclude: frozenset[str]
+    conn: sqlite3.Connection, exact: ExactAudioHash, owner_id: int, exclude: frozenset[str]
 ) -> tuple[str, ...]:
     """The owner's live track uuids whose exact hash matches ``exact``.
 
@@ -648,7 +649,7 @@ _STAGED_EXACT_SQL = (
 
 
 def exact_staged_matches(
-    conn, exact: ExactAudioHash, owner_id: int, exclude_item: str | None
+    conn: sqlite3.Connection, exact: ExactAudioHash, owner_id: int, exclude_item: str | None
 ) -> tuple[str, ...]:
     """The owner's item uuids in the waiting states whose exact hash matches.
 
@@ -669,7 +670,7 @@ def exact_staged_matches(
 
 
 def exact_upload_matches(
-    conn, identity: AudioIdentity, owner_id: int, item_uuid: str
+    conn: sqlite3.Connection, identity: AudioIdentity, owner_id: int, item_uuid: str
 ) -> list[DuplicateMatch]:
     """An upload item's exact matches: the owner's library tracks, then the
     other waiting items."""
@@ -702,7 +703,7 @@ def merge_duplicate_report(
 
 
 def find_matches(
-    conn,
+    conn: sqlite3.Connection,
     identity: AudioIdentity,
     *,
     owner_id: int,
@@ -741,7 +742,7 @@ def find_matches(
 
 
 def find_duplicates(
-    conn,
+    conn: sqlite3.Connection,
     identity: AudioIdentity,
     *,
     owner_id: int,

@@ -208,7 +208,13 @@ class _PriorityPool:
         for t in self._threads:
             t.start()
 
-    def submit(self, fn: Callable, *args: Any, priority: int = PRIORITY_LOW, **kwargs: Any) -> None:
+    def submit(
+        self,
+        fn: Callable[..., object],
+        *args: object,
+        priority: int = PRIORITY_LOW,
+        **kwargs: object,
+    ) -> None:
         with self._seq_lock:
             seq = self._seq
             self._seq += 1

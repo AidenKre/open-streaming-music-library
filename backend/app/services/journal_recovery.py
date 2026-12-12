@@ -31,6 +31,7 @@ import os
 import re
 import stat
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Optional, TypeGuard
 
@@ -41,7 +42,9 @@ from app.database import ANY_OWNER
 from app.database.database import Database
 from app.library import Library, library_root
 from app.services.file_ops import flush_move, prune_empty_dirs
+from app.services.identity_wakeup import Notifier
 from app.services.path_sanitize import assert_within
+from app.services.track_locks import TrackLocks
 
 # These functions log under track_editor.py's logger name.
 logger = logging.getLogger("app.services.track_editor")
@@ -51,8 +54,8 @@ def finish_track_journal_rows(
     library: Library,
     uuid_id: str,
     music_library_dir: Path,
-    identity_signal,
-    pending_old_masters,
+    identity_signal: Notifier | None,
+    pending_old_masters: "PendingOldMasters | None",
 ) -> None:
     """Finish this track's kept journal rows at runtime (``reconcile_one``).
     The caller holds the track lock; a row that cannot finish stays."""
@@ -93,7 +96,7 @@ def reconcile_one(
     database: Database,
     entry: dict,
     music_library_dir: Path,
-    identity_signal=None,
+    identity_signal: Notifier | None = None,
     *,
     pending_old_masters: Optional["PendingOldMasters"] = None,
 ) -> None:
@@ -131,7 +134,12 @@ def reconcile_one(
         database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"])
 
 
-def row_root(database: Database, entry: dict, music_library_dir: Path, check=assert_within) -> Path:
+def row_root(
+    database: Database,
+    entry: dict,
+    music_library_dir: Path,
+    check: Callable[[str, Path], None] = assert_within,
+) -> Path:
     """The row owner's library root, after ``check`` shows that every path of the
     row lies inside it (the staged copy inside the staging dir); before any disk
     touch. Startup checks the entries themselves (``assert_name_within``): it
@@ -145,7 +153,7 @@ def row_root(database: Database, entry: dict, music_library_dir: Path, check=ass
     return root
 
 
-def mark_identity_stale(database: Database, entry: dict, identity_signal) -> None:
+def mark_identity_stale(database: Database, entry: dict, identity_signal: Notifier | None) -> None:
     """Mark by the journal intent (convert -> every layer, else tag_write), in the
     row owner's own short txn, then wake the worker if a row was marked."""
     reason = "conversion" if entry["intent"] == "convert" else "tag_write"
@@ -165,7 +173,7 @@ class PendingOldMasters:
         self._lock = threading.Lock()
         self._files: dict[tuple, tuple] = {}
 
-    def remember(self, entry: dict, path) -> None:
+    def remember(self, entry: dict, path: str | Path) -> None:
         identity = file_identity(path)
         if identity is not None:
             with self._lock:
@@ -175,7 +183,7 @@ class PendingOldMasters:
         with self._lock:
             return _row_key(entry) in self._files
 
-    def is_same_file(self, entry: dict, path) -> bool:
+    def is_same_file(self, entry: dict, path: str | Path) -> bool:
         with self._lock:
             identity = self._files.get(_row_key(entry))
         return identity is not None and file_identity(path) == identity
@@ -185,7 +193,7 @@ class PendingOldMasters:
             self._files.pop(_row_key(entry), None)
 
 
-def file_identity(path, *, follow: bool = False) -> tuple | None:
+def file_identity(path: str | Path, *, follow: bool = False) -> tuple | None:
     """A regular file's or a symbolic link's own (lstat) device, inode, size,
     mtime, ctime; None otherwise. Removing a link removes only its name.
     ``follow``: those of the file the path reads as (a link's target) instead."""
@@ -252,7 +260,7 @@ def _reconcile_relocate(
     database: Database,
     entry: dict,
     root: Path,
-    identity_signal=None,
+    identity_signal: Notifier | None = None,
     *,
     pending_old_masters: Optional["PendingOldMasters"] = None,
 ) -> None:
@@ -342,7 +350,9 @@ def is_current_master(path: str, current: str | None) -> bool:
         return False
 
 
-def _reconcile_inplace(database: Database, entry: dict, identity_signal=None) -> None:
+def _reconcile_inplace(
+    database: Database, entry: dict, identity_signal: Notifier | None = None
+) -> None:
     old_path, temp_path = entry["old_path"], entry["temp_path"]
     convert = entry["intent"] == "convert"
     if _swap_job_failed(database, entry):
@@ -433,13 +443,13 @@ def swap_waits_for_start(library: Library, uuid_id: str) -> bool:
 
 
 def finish_kept_journal_rows(
-    database,
-    music_library_dir,
-    track_locks,
-    identity_signal=None,
+    database: Database,
+    music_library_dir: Path,
+    track_locks: TrackLocks,
+    identity_signal: Notifier | None = None,
     *,
-    reported=None,
-    pending_old_masters=None,
+    reported: set[tuple] | None = None,
+    pending_old_masters: PendingOldMasters | None = None,
 ) -> int:
     """Finish journal rows kept after a failed identity mark, in a running server.
 

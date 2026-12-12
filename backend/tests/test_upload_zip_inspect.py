@@ -8,6 +8,7 @@ ratio 100:1. Adversarial archives are tiny and scratch-owned; lowered quotas
 test the boundaries."""
 
 import errno
+import io
 import os
 import stat
 import struct
@@ -413,22 +414,18 @@ def test_huge_non_audio_member_is_not_rejected(tmp_path):
 # --- a read error that can pass is not a refusal --------------------------
 
 
-class _ReadFailsOnce:
+class _ReadFailsOnce(io.BufferedReader):
     """An open archive whose first read fails with ``err``."""
 
     def __init__(self, path, err):
-        # Reason: the wrapper stays open for the call under test
-        self._f = open(path, "rb")  # noqa: SIM115
+        super().__init__(io.FileIO(path, "rb"))
         self._err = err
 
-    def read(self, *args):
+    def read(self, size: int | None = -1, /) -> bytes:
         if self._err is not None:
             err, self._err = self._err, None
             raise OSError(err, os.strerror(err))
-        return self._f.read(*args)
-
-    def __getattr__(self, name):
-        return getattr(self._f, name)
+        return super().read(size)
 
 
 @pytest.mark.parametrize("err", [errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN])

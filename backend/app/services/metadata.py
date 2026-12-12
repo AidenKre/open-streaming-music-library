@@ -1,6 +1,7 @@
 import json
 import logging
 import math
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
@@ -160,7 +161,7 @@ _raise_if_unavailable: ContextVar[bool] = ContextVar("raise_if_unavailable", def
 
 
 @contextmanager
-def probe_unavailable_raises():
+def probe_unavailable_raises() -> Iterator[None]:
     """Within this block ffprobe_for_metadata (so get_track_metadata) raises
     ProbeUnavailable when ffprobe cannot start, instead of returning None:
     environmental, not the file's own refusal."""
@@ -186,7 +187,7 @@ def _merged(outer: ToolOptions, inner: ToolOptions) -> ToolOptions:
 
 
 @contextmanager
-def tool_options(options: ToolOptions):
+def tool_options(options: ToolOptions) -> Iterator[None]:
     """Within this block the probes below (ffprobe_for_metadata, the ingest
     quick check, extract_cover_art_bytes) run with ``options``: their ``held``,
     their kill registry (closing it at shutdown ends a probe without waiting
@@ -201,7 +202,7 @@ def tool_options(options: ToolOptions):
 
 
 @contextmanager
-def probe_registration():
+def probe_registration() -> Iterator[ToolOptions]:
     """The ``ToolOptions`` for one probe's ``run_capture``: the value set by
     ``tool_options`` under a fresh job id, forgotten afterwards; ``NO_OPTIONS``
     outside such a block."""

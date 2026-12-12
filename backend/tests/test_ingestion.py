@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ from tests.archive_builders import rar4 as _rar4
 from tests.archive_builders import rar5 as _rar5
 from tests.archive_builders import rar_vint as _rar_vint
 from tests.conftest import acquire_on_own_thread
+from tests.rows import must
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 from tests.upload_zip_fixtures import tiny_limits
 
@@ -1864,15 +1866,13 @@ class TestTheCompletenessCheckIsBounded:
         data = info.tobuf(format=tarfile.USTAR_FORMAT) + bytes(size) + bytes(-size % 512)
         return data + (bytes(1024) if end_marker else b"")
 
-    class _Counting:
+    class _Counting(io.BytesIO):
         def __init__(self, data: bytes):
-            import io
-
-            self._f = io.BytesIO(data)
+            super().__init__(data)
             self.read_bytes = 0
 
-        def read(self, n=-1):
-            block = self._f.read(n)
+        def read(self, n: int | None = -1, /) -> bytes:
+            block = super().read(n)
             self.read_bytes += len(block)
             return block
 
@@ -2871,7 +2871,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         fd = os.open(folder, os.O_RDONLY)
         token = file_ops.opened_source.set(
             file_ops.OpenedSource(
-                music_path, fd, "song.flac", file_identity("song.flac", dir_fd=fd)
+                music_path, fd, "song.flac", must(file_identity("song.flac", dir_fd=fd))
             )
         )
 

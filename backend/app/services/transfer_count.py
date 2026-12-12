@@ -4,7 +4,7 @@ import threading
 
 
 class TransferSlot:
-    def __init__(self, count: "TransferCount", session_hash: str):
+    def __init__(self, count: "TransferCount", session_hash: str) -> None:
         self._count = count
         self.session_hash = session_hash
         self._released = False
@@ -20,7 +20,7 @@ class TransferCount:
     per user. Thread-safe (one lock) because requests may run on different
     event loops."""
 
-    def __init__(self, per_sign_in: int):
+    def __init__(self, per_sign_in: int) -> None:
         self._per_sign_in = per_sign_in
         self._by_sign_in: dict[str, int] = {}
         self._lock = threading.Lock()

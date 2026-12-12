@@ -37,10 +37,9 @@ def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(db, root, tmp_p
 def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(tmp_path, monkeypatch):
     """Three archives meet a busy database: the oldest kept entry gives way, and its
     files go with it, since a cancel would no longer find them."""
-    from types import SimpleNamespace
-
     import pytest
 
+    from app.core.job_runtime import CancelToken
     from app.services import upload_zip
     from tests.identity_worker_fixtures import make_db
     from tests.upload_validation_fixtures import BOOT, item_row
@@ -60,7 +59,7 @@ def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(tmp_
 
     monkeypatch.setattr(db, "finish_upload_expansion", always_busy)
     expander = make_expander(db, root, tmp_path)
-    token = SimpleNamespace(cancelled=False)
+    token = CancelToken()
     staged_by_archive = []
     for archive in archives:
         before = files_under(root)

@@ -1,5 +1,5 @@
 import threading
-from collections.abc import Hashable
+from collections.abc import Hashable, Iterator
 from contextlib import contextmanager
 from typing import TypeVar
 
@@ -14,7 +14,7 @@ class KeyedLocks[K: Hashable]:
     Shared by the per-uuid edit locks and the encoder coordinator's per
     ``(uuid, quality)`` encode locks."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._locks: dict[K, threading.Lock] = {}
         self._guard = threading.Lock()
 
@@ -27,7 +27,7 @@ class KeyedLocks[K: Hashable]:
             return lock
 
     @contextmanager
-    def lock(self, key: K):
+    def lock(self, key: K) -> Iterator[None]:
         """Hold the per-key lock for the duration of the ``with`` block."""
         with self.lock_for(key):
             yield

@@ -42,7 +42,7 @@ class Sink:
         return sum(map(len, self.blocks))
 
 
-def _run(src, sink=None, **kw):
+def _run(src, sink=None, between=None, **kw):
     args = {
         "compressed_bytes": BIG,
         "member_cap": BIG,
@@ -51,7 +51,7 @@ def _run(src, sink=None, **kw):
         "chunk_size": 4,
     }
     args.update(kw)
-    return copy_member(src, sink or Sink(), **args)
+    return copy_member(src, sink or Sink(), between=between, **args)
 
 
 def _fails(code, src, **kw):

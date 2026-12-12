@@ -15,7 +15,9 @@ import logging
 import os
 import re
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -29,11 +31,12 @@ from app.services.import_archive import (
     ArchiveWriteFailed,
     sweep_workspace,
 )
-from app.services.storage_ledger import IMPORT_UNPACK
-from app.services.upload_zip import ArchivePlan, Member
+from app.services.storage_ledger import IMPORT_UNPACK, StorageLedger
+from app.services.upload_zip import ArchiveLimits, ArchivePlan, Member
 from tests.archive_builders import rar4, rar5, write_rar, write_tar
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_zip_fixtures import (
     Entry,
     build_zip,
@@ -51,7 +54,15 @@ def owner(db):
     return add_test_user(db, "sam")
 
 
-def _unpacker(db, tmp_path, owner, *, free=10**12, limits=None, ledger="real"):
+def _unpacker(
+    db,
+    tmp_path,
+    owner,
+    *,
+    free=10**12,
+    limits: ArchiveLimits | Callable[[], ArchiveLimits] | None = None,
+    ledger: StorageLedger | Literal["real"] | None = "real",
+):
     lim = limits or tiny_limits()
     return ArchiveUnpacker(
         owner_id=owner,
@@ -670,7 +681,7 @@ def test_r1_10_a_failed_release_does_not_replace_the_outcome(db, tmp_path, owner
     def release(reservation_id):
         raise RuntimeError("database is locked")
 
-    unpacker._ledger.release = release
+    must(unpacker._ledger).release = release
     with (
         caplog.at_level(logging.INFO),
         unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked,
