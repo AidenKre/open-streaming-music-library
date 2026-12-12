@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from typing import NoReturn, TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
@@ -24,40 +26,49 @@ from app.services.transcoder import (
 from tests.tool_call_capture import tool_call
 
 
+class _TranscodeOptions(TypedDict, total=False):
+    source_params: SourceAudioParams
+    strip_video: bool
+
+
 class _FakeProc:
-    def __init__(self, returncode, stderr=b"", output_path=None):
+    def __init__(
+        self, returncode: int, stderr: bytes = b"", output_path: Path | None = None
+    ) -> None:
         self.returncode = returncode
         self._stderr = stderr
         self._output_path = output_path
         self.pid = 4242
 
-    def communicate(self, timeout=None):
+    def communicate(self, timeout: object | None = None) -> tuple[bytes, bytes]:
         if self._output_path is not None:
             self._output_path.write_bytes(b"fake-audio")
         return (b"", self._stderr)
 
-    def kill(self):
+    def kill(self) -> None:
         pass
 
 
-def _fake_ffmpeg_success(cmd, **kwargs):
+def _fake_ffmpeg_success(cmd: list[str], **kwargs: object) -> _FakeProc:
     return _FakeProc(returncode=0, output_path=Path(cmd[-1]))
 
 
-def _fake_ffmpeg_failure(cmd, **kwargs):
+def _fake_ffmpeg_failure(cmd: object, **kwargs: object) -> _FakeProc:
     return _FakeProc(returncode=1, stderr=b"boom")
 
 
 class TestTranscode:
-    def test_transcode__unsupported_codec__raises_value_error(self, tmp_path):
+    def test_transcode__unsupported_codec__raises_value_error(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             transcode(tmp_path / "src.flac", tmp_path / "dst.ogg", "vorbis")
 
-    def test_transcode__lossy_codec_missing_bitrate__raises_value_error(self, tmp_path):
+    def test_transcode__lossy_codec_missing_bitrate__raises_value_error(
+        self, tmp_path: Path
+    ) -> None:
         with pytest.raises(ValueError):
             transcode(tmp_path / "src.flac", tmp_path / "dst.mp3", "mp3")
 
-    def test_transcode__lossless_codec_no_bitrate__does_not_raise(self, tmp_path):
+    def test_transcode__lossless_codec_no_bitrate__does_not_raise(self, tmp_path: Path) -> None:
         source = tmp_path / "src.wav"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.flac"
@@ -66,7 +77,7 @@ class TestTranscode:
         assert result == TranscodeResult(ok=True)
         assert dest.exists()
 
-    def test_transcode__success__renames_temp_onto_dest(self, tmp_path):
+    def test_transcode__success__renames_temp_onto_dest(self, tmp_path: Path) -> None:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.m4a"
@@ -76,7 +87,7 @@ class TestTranscode:
         assert dest.exists()
         assert not dest.with_suffix(dest.suffix + ".partial").exists()
 
-    def test_transcode__ffmpeg_failure__returns_not_ok_with_stderr(self, tmp_path):
+    def test_transcode__ffmpeg_failure__returns_not_ok_with_stderr(self, tmp_path: Path) -> None:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.mp3"
@@ -85,7 +96,7 @@ class TestTranscode:
         assert result.ok is False
         assert "boom" in result.stderr
 
-    def test_transcode__strip_video_true__adds_vn_flag(self, tmp_path):
+    def test_transcode__strip_video_true__adds_vn_flag(self, tmp_path: Path) -> None:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.m4a"
@@ -96,7 +107,7 @@ class TestTranscode:
         cmd = run.call_args[0][0]
         assert "-vn" in cmd
 
-    def test_transcode__strip_video_false__omits_vn_flag(self, tmp_path):
+    def test_transcode__strip_video_false__omits_vn_flag(self, tmp_path: Path) -> None:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.m4a"
@@ -108,7 +119,12 @@ class TestTranscode:
         assert "-vn" not in cmd
 
     @staticmethod
-    def _cmd_for(tmp_path, codec, bitrate=None, **kwargs):
+    def _cmd_for(
+        tmp_path: Path,
+        codec: str,
+        bitrate: int | None = None,
+        **kwargs: Unpack[_TranscodeOptions],
+    ) -> list[str]:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / f"dst.{ {'aac': 'm4a', 'alac': 'm4a'}.get(codec, codec) }"
@@ -119,11 +135,13 @@ class TestTranscode:
         return run.call_args[0][0]
 
     @staticmethod
-    def _flag_value(cmd, flag):
+    def _flag_value(cmd: list[str], flag: str) -> str:
         assert cmd.count(flag) == 1, cmd
         return cmd[cmd.index(flag) + 1]
 
-    def test_transcode__source_params__mirrors_sample_fmt_rate_channels(self, tmp_path):
+    def test_transcode__source_params__mirrors_sample_fmt_rate_channels(
+        self, tmp_path: Path
+    ) -> None:
         params = SourceAudioParams(bits_per_sample=24, sample_rate_hz=48000, channels=2)
         cmd = self._cmd_for(tmp_path, "flac", source_params=params)
         assert self._flag_value(cmd, "-sample_fmt") == "s32"
@@ -143,8 +161,8 @@ class TestTranscode:
         ],
     )
     def test_transcode__lossless_target__bits_map_to_encoder_sample_fmt(
-        self, tmp_path, codec, bits, expected
-    ):
+        self, tmp_path: Path, codec: str, bits: int, expected: str
+    ) -> None:
         params = SourceAudioParams(bits_per_sample=bits, sample_rate_hz=96000, channels=2)
         cmd = self._cmd_for(tmp_path, codec, source_params=params)
         assert self._flag_value(cmd, "-sample_fmt") == expected
@@ -153,14 +171,16 @@ class TestTranscode:
         assert cmd[-1].endswith(".partial")
 
     @pytest.mark.parametrize("codec,bitrate", [("aac", 256), ("mp3", 320)])
-    def test_transcode__lossy_target__never_gets_sample_fmt(self, tmp_path, codec, bitrate):
+    def test_transcode__lossy_target__never_gets_sample_fmt(
+        self, tmp_path: Path, codec: str, bitrate: int
+    ) -> None:
         params = SourceAudioParams(bits_per_sample=24, sample_rate_hz=44100, channels=2)
         cmd = self._cmd_for(tmp_path, codec, bitrate, source_params=params)
         assert "-sample_fmt" not in cmd
         assert self._flag_value(cmd, "-ar") == "44100"
 
     @pytest.mark.parametrize("codec", ["flac", "alac"])
-    def test_transcode__unknown_bits__no_sample_fmt(self, tmp_path, codec):
+    def test_transcode__unknown_bits__no_sample_fmt(self, tmp_path: Path, codec: str) -> None:
         params = SourceAudioParams(bits_per_sample=None, sample_rate_hz=44100, channels=1)
         cmd = self._cmd_for(tmp_path, codec, source_params=params)
         assert "-sample_fmt" not in cmd
@@ -176,8 +196,8 @@ class TestTranscode:
         ],
     )
     def test_transcode__conversion_keeps_art__per_codec_art_flags(
-        self, tmp_path, codec, bitrate, art_flags
-    ):
+        self, tmp_path: Path, codec: str, bitrate: int | None, art_flags: list[str]
+    ) -> None:
         cmd = self._cmd_for(tmp_path, codec, bitrate, strip_video=False)
         assert "-vn" not in cmd
         start = cmd.index("-c:v")
@@ -193,14 +213,16 @@ class TestTranscode:
             ("mp3", 320),
         ],
     )
-    def test_transcode__streaming_strips_video__no_art_flags(self, tmp_path, codec, bitrate):
+    def test_transcode__streaming_strips_video__no_art_flags(
+        self, tmp_path: Path, codec: str, bitrate: int | None
+    ) -> None:
         cmd = self._cmd_for(tmp_path, codec, bitrate, strip_video=True)
         assert cmd.count("-vn") == 1
         assert "-c:v" not in cmd
         assert "-disposition:v:0" not in cmd
         assert "-id3v2_version" not in cmd
 
-    def test_transcode__no_source_params__omits_mirrored_flags(self, tmp_path):
+    def test_transcode__no_source_params__omits_mirrored_flags(self, tmp_path: Path) -> None:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.flac"
@@ -215,7 +237,7 @@ class TestTranscode:
 
 
 class TestTranscodeToAacM4a:
-    def test_transcode_to_aac_m4a__delegates_to_transcode(self, tmp_path):
+    def test_transcode_to_aac_m4a__delegates_to_transcode(self, tmp_path: Path) -> None:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.m4a"
@@ -247,7 +269,7 @@ class TestTranscodeToAacM4a:
         ]
         assert dest.exists()
 
-    def test_transcode_to_aac_m4a__ffmpeg_failure__returns_false(self, tmp_path):
+    def test_transcode_to_aac_m4a__ffmpeg_failure__returns_false(self, tmp_path: Path) -> None:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / "dst.m4a"
@@ -265,7 +287,7 @@ class TestProbeAvailableEncoders:
         b" A..... libmp3lame           MP3 (MPEG audio layer 3)\n"
     )
 
-    def test_probe_available_encoders__full_output__returns_matching_codecs(self):
+    def test_probe_available_encoders__full_output__returns_matching_codecs(self) -> None:
         with patch("app.services.transcoder.run_capture") as run:
             run.return_value = CaptureResult(returncode=0, stdout=self._SAMPLE_STDOUT, stderr="")
             available = probe_available_encoders()
@@ -273,7 +295,7 @@ class TestProbeAvailableEncoders:
         assert run.call_args.kwargs["max_stdout_bytes"] == 1024 * 1024
         assert run.call_args.kwargs["options"].held is ToolLane.STARTUP
 
-    def test_probe_available_encoders__missing_encoder__excluded_from_result(self):
+    def test_probe_available_encoders__missing_encoder__excluded_from_result(self) -> None:
         stdout_without_mp3 = b" A..... aac    AAC\n A..... flac   FLAC\n"
         with patch("app.services.transcoder.run_capture") as run:
             run.return_value = CaptureResult(returncode=0, stdout=stdout_without_mp3, stderr="")
@@ -281,28 +303,28 @@ class TestProbeAvailableEncoders:
         assert available == frozenset({"aac", "flac"})
         assert "mp3" not in available
 
-    def test_probe_available_encoders__ffmpeg_not_found__returns_empty(self):
+    def test_probe_available_encoders__ffmpeg_not_found__returns_empty(self) -> None:
         with patch(
             "app.services.transcoder.run_capture",
             side_effect=FfmpegError("ffmpeg not found", category=NOT_FOUND),
         ):
             assert probe_available_encoders() == frozenset()
 
-    def test_probe_available_encoders__ffmpeg_timeout__returns_empty(self):
+    def test_probe_available_encoders__ffmpeg_timeout__returns_empty(self) -> None:
         with patch(
             "app.services.transcoder.run_capture",
             side_effect=CaptureTimeout("ffmpeg timed out after 10s"),
         ):
             assert probe_available_encoders() == frozenset()
 
-    def test_probe_available_encoders__too_much_output__returns_empty(self):
+    def test_probe_available_encoders__too_much_output__returns_empty(self) -> None:
         with patch(
             "app.services.transcoder.run_capture",
             side_effect=CaptureOverflow("ffmpeg stdout exceeded 1048576 bytes"),
         ):
             assert probe_available_encoders() == frozenset()
 
-    def test_probe_available_encoders__nonzero_exit__returns_empty(self):
+    def test_probe_available_encoders__nonzero_exit__returns_empty(self) -> None:
         with patch("app.services.transcoder.run_capture") as run:
             run.return_value = CaptureResult(returncode=1, stdout=b"", stderr="")
             assert probe_available_encoders() == frozenset()
@@ -313,7 +335,7 @@ class TestProbeAvailableEncoders:
         "another format is off until ffmpeg works and the server is restarted."
     )
 
-    def _operator_warnings(self, caplog):
+    def _operator_warnings(self, caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
         return [r for r in caplog.records if r.name == "uvicorn.error" and r.levelname == "WARNING"]
 
     @pytest.mark.parametrize(
@@ -330,7 +352,9 @@ class TestProbeAvailableEncoders:
         ],
         ids=["ffmpeg_error", "os_error", "exit_1", "listing_without_the_four"],
     )
-    def test_a_failed_probe_writes_one_operator_warning(self, outcome, caplog):
+    def test_a_failed_probe_writes_one_operator_warning(
+        self, outcome: FfmpegError | OSError | CaptureResult, caplog: pytest.LogCaptureFixture
+    ) -> None:
         with patch("app.services.transcoder.run_capture") as run:
             if isinstance(outcome, Exception):
                 run.side_effect = outcome
@@ -342,7 +366,9 @@ class TestProbeAvailableEncoders:
         assert [w.getMessage() for w in warnings] == [self._NONE_FOUND_WARNING]
         assert "/secret" not in caplog.text
 
-    def test_a_probe_that_finds_aac_writes_no_operator_warning(self, caplog):
+    def test_a_probe_that_finds_aac_writes_no_operator_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         with patch("app.services.transcoder.run_capture") as run:
             run.return_value = CaptureResult(
                 returncode=0, stdout=b" A..... aac    AAC\n", stderr=""
@@ -362,39 +388,43 @@ class TestTranscodeFailureLog:
     LOGGER = "app.services.transcoder"
 
     @pytest.fixture(autouse=True)
-    def _fresh_failure_memory(self, monkeypatch):
+    def _fresh_failure_memory(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import app.services.transcoder as transcoder
 
         monkeypatch.setattr(transcoder, "_failures_warned", set())
 
-    def _fail(self, monkeypatch, source):
+    def _fail(self, monkeypatch: pytest.MonkeyPatch, source: object) -> str:
         import app.services.transcoder as transcoder
         from app.services.ffmpeg_runner import FfmpegError
 
         stderr = f"{source}: Invalid data; TITLE=Secret Song"
 
-        def failing_run(cmd, out, **kwargs):
+        def failing_run(cmd: list[str], out: Path, **kwargs: object) -> NoReturn:
             tool_call(run_ffmpeg, cmd, out, **kwargs)
             raise FfmpegError(f"ffmpeg exited 1: {stderr}", stderr)
 
         monkeypatch.setattr(transcoder, "run_ffmpeg", failing_run)
         return stderr
 
-    def _succeed(self, monkeypatch):
+    def _succeed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import app.services.transcoder as transcoder
 
-        def succeeding_run(cmd, out, **kwargs):
+        def succeeding_run(cmd: list[str], out: Path, **kwargs: object) -> None:
             tool_call(run_ffmpeg, cmd, out, **kwargs)
             Path(out).write_bytes(b"x")
 
         monkeypatch.setattr(transcoder, "run_ffmpeg", succeeding_run)
 
-    def _lines(self, caplog):
+    def _lines(self, caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
         return [(r.levelname, r.getMessage()) for r in caplog.records if r.name == self.LOGGER]
 
     def test_a_failed_transcode_logs_its_codec_and_error_type_only(
-        self, tmp_path, monkeypatch, caplog, capsys
-    ):
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
         source = tmp_path / "Artist" / "Secret Song.flac"
         source.parent.mkdir()
         source.write_bytes(b"audio")
@@ -408,8 +438,8 @@ class TestTranscodeFailureLog:
         assert capsys.readouterr().out == ""  # no print
 
     def test_failures_of_one_kind_warn_once_until_a_transcode_succeeds(
-        self, tmp_path, monkeypatch, caplog
-    ):
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         source = tmp_path / "song.flac"
         source.write_bytes(b"audio")
 

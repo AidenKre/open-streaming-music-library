@@ -6,6 +6,8 @@ toward the owner's limit, and the commit itself is admitted against the
 free-disk floor only, so a limit filled by received files does not refuse an
 import."""
 
+from pathlib import Path
+
 import pytest
 
 from app.core.storage_limit import StorageLimitKind
@@ -14,8 +16,10 @@ from app.services.storage_ledger import (
     UPLOAD_SOURCE,
     UPLOAD_WORK_RESERVE,
     InsufficientStorage,
+    StorageLedger,
 )
-from app.services.upload_commit import IMPORT_TAG_WRITE_HEADROOM_BYTES
+from app.services.upload_commit import IMPORT_TAG_WRITE_HEADROOM_BYTES, UploadCommitWorker
+from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import (
     accept,
@@ -30,12 +34,14 @@ from tests.upload_validation_fixtures import item_row
 SIZE = 100
 
 
-def _limit(db, owner_id, nbytes) -> None:
+def _limit(db: OwnedTestDatabase, owner_id: int, nbytes: int) -> None:
     """The user's own storage limit."""
     db.set_storage_limit(StorageLimitKind.BYTES, nbytes, owner_id=owner_id)
 
 
-def _received(db, music, n, *, owner_id=None, first=0) -> list[dict]:
+def _received(
+    db: OwnedTestDatabase, music: Path, n: int, *, owner_id: int | None = None, first: int = 0
+) -> list[dict]:
     """``n`` received files of SIZE bytes each (distinct content), counted as upload_source."""
     return [
         ready_item(
@@ -45,23 +51,25 @@ def _received(db, music, n, *, owner_id=None, first=0) -> list[dict]:
     ]
 
 
-def _next_receipt_refused(ledger, owner_id) -> str:
+def _next_receipt_refused(ledger: StorageLedger, owner_id: int) -> str:
     with pytest.raises(InsufficientStorage) as refused:
         ledger.check(owner_id=owner_id, purpose=UPLOAD_RECEIVE, nbytes=SIZE)
     return refused.value.code
 
 
-def _next_receipt_refused_by(ledger, owner_id, nbytes) -> str:
+def _next_receipt_refused_by(ledger: StorageLedger, owner_id: int, nbytes: int) -> str:
     with pytest.raises(InsufficientStorage) as refused:
         ledger.check(owner_id=owner_id, purpose=UPLOAD_RECEIVE, nbytes=nbytes)
     return refused.value.code
 
 
-def _worker(db, music, ledger):
+def _worker(db: OwnedTestDatabase, music: Path, ledger: StorageLedger) -> UploadCommitWorker:
     return make_commit_worker(db, music, ledger=ledger, after_prepared=make_publisher(db, music))
 
 
-def test_a_full_storage_limit_still_lets_a_received_file_be_imported(db, music):
+def test_a_full_storage_limit_still_lets_a_received_file_be_imported(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     _limit(db, db.owner_id, 3 * SIZE + SIZE // 2)
     ledger = make_ledger(db, music)
     staged = _received(db, music, 3)
@@ -77,7 +85,9 @@ def test_a_full_storage_limit_still_lets_a_received_file_be_imported(db, music):
     assert db.owner_usage(owner_id=db.owner_id, default_limit_bytes=None).counted == 2 * SIZE
 
 
-def test_two_users_who_each_fill_their_own_limit_can_each_import(db, music):
+def test_two_users_who_each_fill_their_own_limit_can_each_import(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     sam = add_test_user(db, "sam")
     for owner in (db.owner_id, sam):
         _limit(db, owner, 2 * SIZE)
@@ -94,7 +104,9 @@ def test_two_users_who_each_fill_their_own_limit_can_each_import(db, music):
     assert [item_row(db, c)["state"] for c in commits] == ["imported", "imported"]
 
 
-def test_the_disk_floor_still_refuses_a_commit_with_its_fixed_text(db, music):
+def test_the_disk_floor_still_refuses_a_commit_with_its_fixed_text(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _received(db, music, 1)[0])
     ledger = make_ledger(db, music, free=SIZE - 1)  # floor 0: one byte short of the work copy
 
@@ -112,7 +124,9 @@ def test_the_disk_floor_still_refuses_a_commit_with_its_fixed_text(db, music):
     assert commit["source"].read_bytes() == commit["content"]
 
 
-def test_the_disk_check_still_reserves_the_worst_case_tag_output(db, music):
+def test_the_disk_check_still_reserves_the_worst_case_tag_output(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, _received(db, music, 1)[0], edits={"title": "New"}, write_tags=True)
     ledger = make_ledger(
         db, music, free=SIZE + IMPORT_TAG_WRITE_HEADROOM_BYTES
@@ -123,7 +137,9 @@ def test_the_disk_check_still_reserves_the_worst_case_tag_output(db, music):
     assert item_row(db, commit)["error_code"] == "insufficient_storage"
 
 
-def test_the_work_copy_never_counts_against_new_receipts(db, music):
+def test_the_work_copy_never_counts_against_new_receipts(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     _limit(db, db.owner_id, 2 * SIZE)
     ledger = make_ledger(db, music)
     commit = accept(db, _received(db, music, 1)[0])
@@ -139,7 +155,9 @@ def test_the_work_copy_never_counts_against_new_receipts(db, music):
     assert _next_receipt_refused_by(ledger, db.owner_id, SIZE + 1) == "storage_limit_exceeded"
 
 
-def test_only_the_commit_reservation_is_admitted_without_the_limit_check(db, music):
+def test_only_the_commit_reservation_is_admitted_without_the_limit_check(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     """The ledger rule itself: the commit's work reservation counts no bytes for
     the owner and is never refused for the limit; a receipt still is."""
     _limit(db, db.owner_id, SIZE)

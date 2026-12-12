@@ -8,6 +8,8 @@ No sleeps: every wait ends on an event; joins are bounded."""
 
 import logging
 import threading
+from collections.abc import Callable, Hashable, Sequence
+from typing import NoReturn
 
 import pytest
 
@@ -21,17 +23,23 @@ class Steps(WorkerThread):
 
     thread_name = "test-worker"
 
-    def __init__(self, body=None, *, first_wait_s=None, kill_registry=None):
+    def __init__(
+        self,
+        body: Callable[[], float | None] | None = None,
+        *,
+        first_wait_s: float | None = None,
+        kill_registry: "KillRegistry | None" = None,
+    ) -> None:
         super().__init__(kill_registry=kill_registry)
-        self.body = body or (lambda: 3600)
+        self.body: Callable[[], float | None] = body or (lambda: 3600)
         self.steps = 0
         self.stepped = threading.Event()
         self._first = first_wait_s
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return self._first
 
-    def run_step(self):
+    def run_step(self) -> float | None:
         self.steps += 1
         try:
             return self.body()
@@ -39,14 +47,14 @@ class Steps(WorkerThread):
             self.stepped.set()
 
 
-def _threads(name):
+def _threads(name: str) -> list[threading.Thread]:
     return [t for t in threading.enumerate() if t.name == name and t.is_alive()]
 
 
 # ── start ───────────────────────────────────────────────────────────────────
 
 
-def test_start_runs_one_named_daemon_thread_and_a_second_start_starts_no_other():
+def test_start_runs_one_named_daemon_thread_and_a_second_start_starts_no_other() -> None:
     worker = Steps()
     worker.start()
     try:
@@ -60,10 +68,12 @@ def test_start_runs_one_named_daemon_thread_and_a_second_start_starts_no_other()
         assert worker.stop(timeout=WAIT_S)
 
 
-def test_a_failed_thread_start_leaves_a_worker_that_is_not_alive_and_joins_at_once(monkeypatch):
+def test_a_failed_thread_start_leaves_a_worker_that_is_not_alive_and_joins_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     worker = Steps()
 
-    def failing_start(self):
+    def failing_start(self: threading.Thread) -> NoReturn:
         raise RuntimeError("no thread")
 
     monkeypatch.setattr(threading.Thread, "start", failing_start)
@@ -76,7 +86,7 @@ def test_a_failed_thread_start_leaves_a_worker_that_is_not_alive_and_joins_at_on
     assert worker.done.done()
 
 
-def test_a_worker_never_started_is_done_once_joined_or_stopped():
+def test_a_worker_never_started_is_done_once_joined_or_stopped() -> None:
     joined, stopped = Steps(), Steps()
 
     assert not joined.is_alive() and not joined.done.done()
@@ -90,7 +100,7 @@ def test_a_worker_never_started_is_done_once_joined_or_stopped():
 # ── stop, join, is_alive ────────────────────────────────────────────────────
 
 
-def test_stop_ends_a_waiting_worker_and_joins_it():
+def test_stop_ends_a_waiting_worker_and_joins_it() -> None:
     worker = Steps(lambda: 3600)  # waits an hour after its step
     worker.start()
     assert worker.stepped.wait(WAIT_S)
@@ -103,10 +113,10 @@ def test_stop_ends_a_waiting_worker_and_joins_it():
     assert worker.steps == 1
 
 
-def test_done_is_resolved_only_when_the_thread_has_ended():
+def test_done_is_resolved_only_when_the_thread_has_ended() -> None:
     entered, release = threading.Event(), threading.Event()
 
-    def busy():
+    def busy() -> int:
         entered.set()
         release.wait(WAIT_S)
         return 3600
@@ -128,33 +138,33 @@ def test_done_is_resolved_only_when_the_thread_has_ended():
 class KillRegistry:
     """Records kills; a killed job's process returns at once."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.killed = []
         self.events = {}
 
-    def run(self, job_id):
+    def run(self, job_id: Hashable) -> threading.Event:
         self.events[job_id] = threading.Event()
         return self.events[job_id]
 
-    def kill(self, job_id):
+    def kill(self, job_id: Hashable) -> None:
         self.killed.append(job_id)
         if job_id in self.events:
             self.events[job_id].set()
 
 
-def test_a_stop_during_a_process_step_kills_that_step_and_the_step_knows():
+def test_a_stop_during_a_process_step_kills_that_step_and_the_step_knows() -> None:
     registry = KillRegistry()
     started = threading.Event()
     seen = {}
 
-    def process(job_id):
+    def process(job_id: Hashable) -> bool:
         done = registry.run(job_id)
         started.set()
         return done.wait(WAIT_S)
 
     worker = Steps(kill_registry=registry)
 
-    def body():
+    def body() -> int:
         seen["killed"] = worker._process_step(process, job_id=("test", 1))
         seen["stop_hit_step"] = worker._stop_hit_step
         return 3600
@@ -170,7 +180,7 @@ def test_a_stop_during_a_process_step_kills_that_step_and_the_step_knows():
     assert worker._current_job is None
 
 
-def test_a_stop_outside_a_process_step_kills_nothing():
+def test_a_stop_outside_a_process_step_kills_nothing() -> None:
     registry = KillRegistry()
     worker = Steps(lambda: 3600, kill_registry=registry)
     worker.start()
@@ -182,12 +192,12 @@ def test_a_stop_outside_a_process_step_kills_nothing():
     assert worker._stop_hit_step is False
 
 
-def test_the_process_step_takes_its_job_id_by_keyword_too():
+def test_the_process_step_takes_its_job_id_by_keyword_too() -> None:
     registry = KillRegistry()
     worker = Steps(kill_registry=registry)
     seen = []
 
-    def process(path, *, job_id):
+    def process(path: str, *, job_id: object) -> str:
         seen.append(worker._current_job)
         return path
 
@@ -199,10 +209,10 @@ def test_the_process_step_takes_its_job_id_by_keyword_too():
 # ── wake-up and waits ───────────────────────────────────────────────────────
 
 
-def test_wake_ends_the_wait_and_runs_the_next_step_at_once():
+def test_wake_ends_the_wait_and_runs_the_next_step_at_once() -> None:
     second = threading.Event()
 
-    def body():
+    def body() -> int:
         if worker.steps == 2:
             second.set()
         return 3600
@@ -218,15 +228,15 @@ def test_wake_ends_the_wait_and_runs_the_next_step_at_once():
     assert worker.steps == 2
 
 
-def test_a_step_that_asks_for_no_wait_is_followed_by_the_next_at_once():
+def test_a_step_that_asks_for_no_wait_is_followed_by_the_next_at_once() -> None:
     waits = []
 
     class Recording(Steps):
-        def _wait(self, timeout):
+        def _wait(self, timeout: float | None) -> None:
             waits.append(timeout)
             self.request_stop()
 
-    def body():
+    def body() -> int | None:
         return None if worker.steps < 3 else 42
 
     worker = Recording(body)
@@ -236,7 +246,7 @@ def test_a_step_that_asks_for_no_wait_is_followed_by_the_next_at_once():
     assert waits == [42]
 
 
-def test_a_first_wait_comes_before_the_first_step():
+def test_a_first_wait_comes_before_the_first_step() -> None:
     worker = Steps(first_wait_s=3600)
     worker.start()
 
@@ -244,14 +254,14 @@ def test_a_first_wait_comes_before_the_first_step():
     assert worker.steps == 0
 
 
-def test_a_stop_during_a_step_ends_the_loop_without_another_wait():
+def test_a_stop_during_a_step_ends_the_loop_without_another_wait() -> None:
     waits = []
 
     class Recording(Steps):
-        def _wait(self, timeout):
+        def _wait(self, timeout: float | None) -> None:
             waits.append(timeout)
 
-    def body():
+    def body() -> int:
         worker.request_stop()
         return 5
 
@@ -265,8 +275,10 @@ def test_a_stop_during_a_step_ends_the_loop_without_another_wait():
 # ── a crash in the loop ─────────────────────────────────────────────────────
 
 
-def test_a_crash_in_the_loop_is_reported_and_the_worker_is_not_alive(caplog):
-    def body():
+def test_a_crash_in_the_loop_is_reported_and_the_worker_is_not_alive(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def body() -> NoReturn:
         raise ValueError("secret /path/in/message")
 
     worker = Steps(body)
@@ -290,11 +302,11 @@ def test_a_crash_in_the_loop_is_reported_and_the_worker_is_not_alive(caplog):
 class Polling(PollingWorkerThread):
     thread_name = "test-polling-worker"
 
-    def __init__(self, outcomes, *, idle_poll_s):
+    def __init__(self, outcomes: Sequence[str], *, idle_poll_s: float) -> None:
         super().__init__(idle_poll_s=idle_poll_s)
         self.outcomes = list(outcomes)
 
-    def process_one(self):
+    def process_one(self) -> str:
         return self.outcomes.pop(0)
 
 
@@ -308,17 +320,19 @@ class Polling(PollingWorkerThread):
         ("failed", None),
     ],
 )
-def test_a_polling_worker_waits_its_poll_only_after_idle_or_error(outcome, wait):
+def test_a_polling_worker_waits_its_poll_only_after_idle_or_error(
+    outcome: str, wait: int | None
+) -> None:
     worker = Polling([outcome], idle_poll_s=7)
 
     assert worker.run_step() == wait
 
 
-def test_a_polling_worker_runs_until_idle_then_waits_its_poll():
+def test_a_polling_worker_runs_until_idle_then_waits_its_poll() -> None:
     waits = []
 
     class Recording(Polling):
-        def _wait(self, timeout):
+        def _wait(self, timeout: float | None) -> None:
             waits.append(timeout)
             self.request_stop()
 

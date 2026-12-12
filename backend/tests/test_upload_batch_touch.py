@@ -11,6 +11,8 @@ seeded value; each case then runs one writer at ``NOW``."""
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -18,17 +20,19 @@ from app.core.storage_purposes import UPLOAD_RECEIVE, UPLOAD_SOURCE
 from app.library import Library
 from app.models.uploads import CommitRequest, ResolveDuplicateOperation, ResolveDuplicateRequest
 from app.services import upload_commit
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import accept, journal, library_root
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
 from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, detected, stage_item
 
 SEEDED = 100
+_Case = Callable[[OwnedTestDatabase, Path], tuple[dict, str]]
 NOW = 1_700_000_000
 REPORT = '{"v":1,"status":"failed","exact":null,"fingerprint":null,"matches":[]}'
 
 
-def _item(db, music, state, **columns):
+def _item(db: OwnedTestDatabase, music: Path, state: str, **columns: object) -> dict:
     """A staged item in ``state`` (and its batch at ``SEEDED``), the given columns set."""
     # A failed row needs its error in the same write.
     seeded = "validating" if state == "failed" else state
@@ -49,7 +53,7 @@ def _item(db, music, state, **columns):
     return staged
 
 
-def _batch_updated_at(db, staged) -> int:
+def _batch_updated_at(db: OwnedTestDatabase, staged: dict) -> int:
     [row] = sql(
         db,
         "SELECT updated_at FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
@@ -58,7 +62,7 @@ def _batch_updated_at(db, staged) -> int:
     return row["updated_at"]
 
 
-def _state(db, staged) -> str:
+def _state(db: OwnedTestDatabase, staged: dict) -> str:
     [row] = sql(
         db,
         "SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
@@ -67,7 +71,7 @@ def _state(db, staged) -> str:
     return row["state"]
 
 
-def _source_reservation(db, staged) -> int:
+def _source_reservation(db: OwnedTestDatabase, staged: dict) -> int:
     [row] = sql(
         db,
         "SELECT id FROM storage_reservations WHERE owner_id = ? AND subject_ref = ?",
@@ -76,14 +80,14 @@ def _source_reservation(db, staged) -> int:
     return row["id"]
 
 
-def _sha(staged) -> str:
+def _sha(staged: dict) -> str:
     return hashlib.sha256(staged["source"].read_bytes()).hexdigest()
 
 
 # ── the validation worker ────────────────────────────────────────────────────
 
 
-def _finish_validation(db, music):
+def _finish_validation(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "validating", lease_boot_id=BOOT)
     assert db.finish_upload_validation(
         owner_id=s["owner_id"],
@@ -99,7 +103,7 @@ def _finish_validation(db, music):
     return s, "review_ready"
 
 
-def _fail_validation(db, music):
+def _fail_validation(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "validating", lease_boot_id=BOOT)
     assert (
         db.fail_upload_validation(
@@ -117,7 +121,7 @@ def _fail_validation(db, music):
     return s, "failed"
 
 
-def _finish_expansion(db, music):
+def _finish_expansion(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "validating", lease_boot_id=BOOT, kind="zip")
     assert (
         db.finish_upload_expansion(
@@ -138,7 +142,7 @@ def _finish_expansion(db, music):
 # ── a transfer ───────────────────────────────────────────────────────────────
 
 
-def _begin_receipt(db, music):
+def _begin_receipt(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "allocated", source_path=None, received_bytes=0, received_sha256=None)
     assert db.begin_upload_receipt(
         s["item_uuid"], owner_id=s["owner_id"], boot_id=BOOT, part_path="part", now=NOW
@@ -146,7 +150,7 @@ def _begin_receipt(db, music):
     return s, "receiving"
 
 
-def _complete_receipt(db, music):
+def _complete_receipt(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "receiving", lease_boot_id=BOOT, part_path="part", source_path=None)
     assert db.complete_upload_receipt(
         s["item_uuid"],
@@ -163,8 +167,8 @@ def _complete_receipt(db, music):
     return s, "validating"
 
 
-def _end_receipt(to_state):
-    def run(db, music):
+def _end_receipt(to_state: str) -> _Case:
+    def run(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
         s = _item(db, music, "receiving", lease_boot_id=BOOT, part_path="part", source_path=None)
         assert db.end_upload_receipt(
             s["item_uuid"],
@@ -182,7 +186,7 @@ def _end_receipt(to_state):
     return run
 
 
-def _advance_dead_receipt(db, music):
+def _advance_dead_receipt(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "receiving", lease_boot_id=DEAD_BOOT, part_path="part", source_path=None)
     assert db.advance_dead_upload_receipt(
         owner_id=s["owner_id"],
@@ -198,7 +202,7 @@ def _advance_dead_receipt(db, music):
     return s, "validating"
 
 
-def _return_dead_receipt(db, music):
+def _return_dead_receipt(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "receiving", lease_boot_id=DEAD_BOOT, part_path="part", source_path=None)
     assert db.return_dead_upload_receipt(
         owner_id=s["owner_id"],
@@ -212,7 +216,7 @@ def _return_dead_receipt(db, music):
     return s, "allocated"
 
 
-def _fail_dead_receipt(db, music):
+def _fail_dead_receipt(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "receiving", lease_boot_id=DEAD_BOOT, part_path="part", source_path=None)
     assert db.fail_dead_upload_receipt(
         owner_id=s["owner_id"],
@@ -228,8 +232,8 @@ def _fail_dead_receipt(db, music):
 # ── the user's actions ───────────────────────────────────────────────────────
 
 
-def _cancel(from_state):
-    def run(db, music):
+def _cancel(from_state: str) -> _Case:
+    def run(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
         columns = {"lease_boot_id": BOOT} if from_state in ("receiving", "validating") else {}
         s = _item(db, music, from_state, **columns)
         changed, _row, _children = db.cancel_upload_item(
@@ -241,8 +245,8 @@ def _cancel(from_state):
     return run
 
 
-def _retry(from_state, *, source_present, to_state):
-    def run(db, music):
+def _retry(from_state: str, *, source_present: bool, to_state: str) -> _Case:
+    def run(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
         columns = {"error_retryable": 1} if from_state == "failed" else {}
         s = _item(db, music, from_state, **columns)
         outcome, _row = db.retry_upload_item(
@@ -261,7 +265,7 @@ def _retry(from_state, *, source_present, to_state):
     return run
 
 
-def _accept_commit(db, music):
+def _accept_commit(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     s = _item(db, music, "review_ready")
     request = CommitRequest.model_validate(
         {
@@ -283,8 +287,8 @@ def _accept_commit(db, music):
     return s, "committing"
 
 
-def _resolve(from_state):
-    def run(db, music):
+def _resolve(from_state: str) -> _Case:
+    def run(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
         s = _item(db, music, from_state)
         track = library_track(db, music, owner_id=s["owner_id"])
         request = ResolveDuplicateRequest(
@@ -308,8 +312,8 @@ def _resolve(from_state):
 # ── the janitor ──────────────────────────────────────────────────────────────
 
 
-def _expire(from_state):
-    def run(db, music):
+def _expire(from_state: str) -> _Case:
+    def run(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
         columns = {"source_path": None} if from_state == "allocated" else {}
         s = _item(db, music, from_state, progress_at=1, **columns)
         assert db.expire_upload_item(
@@ -327,13 +331,13 @@ def _expire(from_state):
 # ── the commit worker and the publisher ──────────────────────────────────────
 
 
-def _committing(db, music):
+def _committing(db: OwnedTestDatabase, music: Path) -> dict:
     s = _item(db, music, "review_ready")
     return accept(db, s, lease=BOOT)
 
 
-def _fail_commit(item_state):
-    def run(db, music):
+def _fail_commit(item_state: str) -> _Case:
+    def run(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
         c = _committing(db, music)
         assert db.fail_upload_commit(
             owner_id=c["owner_id"],
@@ -350,12 +354,12 @@ def _fail_commit(item_state):
     return run
 
 
-def _prepared(db, music):
+def _prepared(db: OwnedTestDatabase, music: Path) -> dict:
     s = _item(db, music, "review_ready")
     return prepared_commit(db, music, staged=s)
 
 
-def _record_conflict(db, music):
+def _record_conflict(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     c = _prepared(db, music)
     assert db.record_upload_commit_conflict(
         owner_id=c["owner_id"], operation_uuid=c["op"], track_uuids=[str(uuid.uuid4())], now=NOW
@@ -363,7 +367,7 @@ def _record_conflict(db, music):
     return c, "duplicate_conflict"
 
 
-def _fail_publish(db, music):
+def _fail_publish(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     c = _prepared(db, music)
     assert db.fail_upload_publish(
         owner_id=c["owner_id"],
@@ -375,7 +379,7 @@ def _fail_publish(db, music):
     return c, "review_ready"
 
 
-def _publish(db, music):
+def _publish(db: OwnedTestDatabase, music: Path) -> tuple[dict, str]:
     c = _prepared(db, music)
     final = library_root(db, music, c["owner_id"]) / f"{c['track']}.flac"
     sql(
@@ -432,7 +436,9 @@ CASES = {
 
 
 @pytest.mark.parametrize("case", list(CASES))
-def test_every_item_transition_moves_its_batch(db, music, case):
+def test_every_item_transition_moves_its_batch(
+    db: OwnedTestDatabase, music: Path, case: str
+) -> None:
     staged, to_state = CASES[case](db, music)
     assert _state(db, staged) == to_state
     assert _batch_updated_at(db, staged) == NOW, case

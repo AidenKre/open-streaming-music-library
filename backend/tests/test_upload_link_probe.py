@@ -7,17 +7,21 @@ It never refuses the start and never changes ``/app/info``."""
 import errno
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
 from app.library import library_root
 from app.services import organizer
 from app.services.upload_publish import probe_library_links
+from tests.conftest import OpenAppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 
 
-def _roots(db, music):
+def _roots(db: OwnedTestDatabase, music: Path) -> dict[int, Path]:
     return {u["id"]: library_root(music, u) for u in db.list_users()}
 
 
@@ -25,7 +29,9 @@ def _files(root: Path) -> set:
     return set(root.rglob("*")) if root.exists() else set()
 
 
-def test_a_library_that_takes_links_logs_nothing_and_leaves_nothing(db, music, caplog):
+def test_a_library_that_takes_links_logs_nothing_and_leaves_nothing(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     add_test_user(db, "sam")
     roots = _roots(db, music)
     for root in roots.values():
@@ -40,14 +46,21 @@ def test_a_library_that_takes_links_logs_nothing_and_leaves_nothing(db, music, c
     assert [r for r in caplog.records if r.name == "uvicorn.error"] == []
 
 
-def test_a_root_that_refuses_links_is_named_once_and_left_clean(db, music, monkeypatch, caplog):
+def test_a_root_that_refuses_links_is_named_once_and_left_clean(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     sam = add_test_user(db, "sam")
     roots = _roots(db, music)
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
-    real_link = os.link
+    real_link: Callable[..., None] = os.link
 
-    def link(src, dst, *args, **kwargs):
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         if Path(dst).is_relative_to(roots[sam]):
             raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
         return real_link(src, dst, *args, **kwargs)
@@ -69,14 +82,19 @@ def test_a_root_that_refuses_links_is_named_once_and_left_clean(db, music, monke
 
 
 def test_a_root_that_does_not_exist_yet_is_probed_at_the_music_library_and_left_clean(
-    db, music, monkeypatch, caplog
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """The root is not made; the probe links at the top of the music library
     instead and leaves nothing there or in ``.uploads``."""
     made = []
-    real_link = os.link
+    real_link: Callable[..., None] = os.link
 
-    def link(src, dst, *args, **kwargs):
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         made.append(Path(dst))
         return real_link(src, dst, *args, **kwargs)
 
@@ -93,9 +111,11 @@ def test_a_root_that_does_not_exist_yet_is_probed_at_the_music_library_and_left_
 
 
 def test_the_server_starts_and_warns_when_the_library_takes_no_links(
-    open_app_client, monkeypatch, caplog
-):
-    def refuse(src, dst, *args, **kwargs):
+    open_app_client: OpenAppClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(errno.EPERM, os.strerror(errno.EPERM))
 
     with caplog.at_level("WARNING", logger="uvicorn.error"):
@@ -110,13 +130,13 @@ def test_the_server_starts_and_warns_when_the_library_takes_no_links(
 # ── leftovers, the walk above the library, errno wording ─────────────────────
 
 
-def _probe(db, music, uploads=None):
+def _probe(db: OwnedTestDatabase, music: Path, uploads: Path | None = None) -> list[int]:
     return probe_library_links(
         db, uploads_root=uploads or music / ".uploads", music_library_dir=music
     )
 
 
-def _leftover(music, root, name=None):
+def _leftover(music: Path, root: Path, name: str | None = None) -> tuple[Path, Path]:
     """What a kill between the probe's link and its unlink leaves: the scratch in
     ``.uploads`` and its own hard link, under one name, in the probed folder."""
     name = name or f".link-probe-{uuid.uuid4().hex}"
@@ -126,7 +146,9 @@ def _leftover(music, root, name=None):
     return scratch, root / name
 
 
-def test_a_probe_killed_after_its_link_is_swept_by_the_next_start(db, music):
+def test_a_probe_killed_after_its_link_is_swept_by_the_next_start(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     add_test_user(db, "sam")
     roots = _roots(db, music)
     for root in roots.values():
@@ -148,7 +170,9 @@ def test_a_probe_killed_after_its_link_is_swept_by_the_next_start(db, music):
     assert {r: _files(r) for r in before} == before
 
 
-def test_the_sweep_removes_only_names_proven_to_be_its_own(db, music):
+def test_the_sweep_removes_only_names_proven_to_be_its_own(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     roots = _roots(db, music)
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
@@ -167,15 +191,17 @@ def test_the_sweep_removes_only_names_proven_to_be_its_own(db, music):
     assert not (music / ".uploads" / name).exists()
 
 
-def test_a_library_name_that_could_not_be_removed_keeps_its_proof(db, music, monkeypatch):
+def test_a_library_name_that_could_not_be_removed_keeps_its_proof(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The scratch goes only once the library name is gone, so the next start
     can still prove the leftover is its own."""
     roots = _roots(db, music)
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
-    real_unlink = os.unlink  # Path.unlink goes through os.unlink too
+    real_unlink: Callable[..., None] = os.unlink  # Path.unlink goes through os.unlink too
 
-    def unlink(path, *args, **kwargs):
+    def unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         path = Path(path)
         if path.parent != music / ".uploads" and path.name.startswith(".link-probe-"):
             raise PermissionError(errno.EACCES, "denied")
@@ -194,16 +220,20 @@ def test_a_library_name_that_could_not_be_removed_keeps_its_proof(db, music, mon
     assert not list((music / ".uploads").glob(".link-probe-*"))
 
 
-def test_the_probe_never_writes_above_the_music_library(db, tmp_path, monkeypatch):
+def test_the_probe_never_writes_above_the_music_library(
+    db: OwnedTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A library root that does not exist is probed at the music library at
     most, never at a folder above it."""
     music = tmp_path / "library" / "music"  # not made yet
     uploads = tmp_path / "uploads"
     uploads.mkdir()
     made = []
-    real_link = os.link
+    real_link: Callable[..., None] = os.link
 
-    def link(src, dst, *args, **kwargs):
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         made.append(Path(dst))
         return real_link(src, dst, *args, **kwargs)
 
@@ -216,13 +246,16 @@ def test_the_probe_never_writes_above_the_music_library(db, tmp_path, monkeypatc
 
 
 def test_a_link_refused_for_another_reason_is_not_called_unsupported(
-    db, music, monkeypatch, caplog
-):
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     roots = _roots(db, music)
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
 
-    def refuse(src, dst, *args, **kwargs):
+    def refuse(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(errno.EACCES, os.strerror(errno.EACCES))
 
     monkeypatch.setattr(organizer.os, "link", refuse)
@@ -235,7 +268,7 @@ def test_a_link_refused_for_another_reason_is_not_called_unsupported(
 
 
 @pytest.mark.requires_chmod_denial
-def test_a_twin_that_cannot_be_examined_keeps_its_proof(db, music):
+def test_a_twin_that_cannot_be_examined_keeps_its_proof(db: OwnedTestDatabase, music: Path) -> None:
     """A library folder the server cannot search proves
     nothing; the scratch (the only proof) stays until the twin is proven gone."""
     roots = _roots(db, music)
@@ -255,7 +288,9 @@ def test_a_twin_that_cannot_be_examined_keeps_its_proof(db, music):
     assert not scratch.exists() and not twin.exists()
 
 
-def test_one_users_unusable_root_does_not_stop_the_sweep_for_the_others(db, music, tmp_path):
+def test_one_users_unusable_root_does_not_stop_the_sweep_for_the_others(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path
+) -> None:
     """A root that cannot be used (here a link out of the
     library) is skipped alone; proven twins elsewhere still go, and a scratch
     stays while a folder it might have a twin in could not be looked at."""

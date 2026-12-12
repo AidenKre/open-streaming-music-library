@@ -7,10 +7,13 @@ the operation's durable record (its receipt replays 200). Crash seam:
 ``after_source_removed``."""
 
 import os
+from pathlib import Path
 
 import pytest
 
 from app.services.upload_publish import SimulatedCrash
+from app.services.upload_receipt import ReceiptFiles
+from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_commit_fixtures import (
     accept,
     journal,
@@ -22,7 +25,7 @@ from tests.upload_publish_fixtures import RecordingSeam, make_publisher
 from tests.upload_validation_fixtures import item_row
 
 
-def _source_rows(db, commit):
+def _source_rows(db: OwnedTestDatabase, commit: dict) -> list[dict]:
     return [
         r
         for r in reservations(db, commit["owner_id"])
@@ -30,13 +33,13 @@ def _source_rows(db, commit):
     ]
 
 
-def _run(db, music, **kwargs):
+def _run(db: OwnedTestDatabase, music: Path, **kwargs: object) -> object:
     return make_commit_worker(
         db, music, after_prepared=make_publisher(db, music, **kwargs)
     ).process_one()
 
 
-def test_an_import_gives_the_staged_source_back(db, music):
+def test_an_import_gives_the_staged_source_back(db: OwnedTestDatabase, music: Path) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
 
     assert _run(db, music) == "imported"
@@ -51,13 +54,15 @@ def test_an_import_gives_the_staged_source_back(db, music):
     assert os.path.isfile(journal(db, commit)["final_path"])
 
 
-def test_a_source_that_cannot_be_removed_stays_counted(db, music, monkeypatch):
+def test_a_source_that_cannot_be_removed_stays_counted(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     from app.services import upload_publish
 
     real = upload_publish.remove_verified
 
-    def keep_source(files, path):
+    def keep_source(files: ReceiptFiles, path: Path) -> bool:
         if str(path) == str(commit["source"]):
             return False
         return real(files, path)
@@ -71,7 +76,9 @@ def test_a_source_that_cannot_be_removed_stays_counted(db, music, monkeypatch):
     assert len(_source_rows(db, commit)) == 1
 
 
-def test_a_source_path_outside_the_owners_stage_is_never_removed(db, music, monkeypatch, tmp_path):
+def test_a_source_path_outside_the_owners_stage_is_never_removed(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """A prepared journal whose source path is not in the owner's stage: the
     import still lands, the file there is never removed, nothing is released."""
     from app.services.upload_publish import UploadPublisher
@@ -81,7 +88,7 @@ def test_a_source_path_outside_the_owners_stage_is_never_removed(db, music, monk
     foreign.write_bytes(b"not ours")
     real = UploadPublisher._remove_source
 
-    def tampered(self, prepared):
+    def tampered(self: UploadPublisher, prepared: dict) -> None:
         return real(self, {**dict(prepared), "source_path": str(foreign)})
 
     monkeypatch.setattr(UploadPublisher, "_remove_source", tampered)
@@ -93,7 +100,9 @@ def test_a_source_path_outside_the_owners_stage_is_never_removed(db, music, monk
     assert len(_source_rows(db, commit)) == 1
 
 
-def test_a_crash_after_the_source_removal_leaves_the_row_for_recovery(db, music):
+def test_a_crash_after_the_source_removal_leaves_the_row_for_recovery(
+    db: OwnedTestDatabase, music: Path
+) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     seam = RecordingSeam(crash_at="after_source_removed")
 
@@ -107,7 +116,7 @@ def test_a_crash_after_the_source_removal_leaves_the_row_for_recovery(db, music)
     assert seam.points[-2:] == ["after_insert_commit", "after_source_removed"]
 
 
-def test_a_conflict_keeps_the_source(db, music):
+def test_a_conflict_keeps_the_source(db: OwnedTestDatabase, music: Path) -> None:
     from tests.upload_publish_fixtures import library_track
 
     commit = accept(db, ready_item(db, music / ".uploads"))

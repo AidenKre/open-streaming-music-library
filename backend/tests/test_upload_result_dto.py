@@ -10,6 +10,7 @@ import json
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
@@ -21,7 +22,7 @@ UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 
 
 class Env(UploadApi):
-    def item(self, state="review_ready", **columns):
+    def item(self, state: str = "review_ready", **columns: object) -> dict:
         staged = stage_item(self.db, self.root, owner_id=self.admin, state="review_ready")
         if state != "review_ready" or columns:
             names = ["state", *columns]
@@ -34,7 +35,7 @@ class Env(UploadApi):
             )
         return staged
 
-    def track(self, title="Airbag", owner_id=None):
+    def track(self, title: str = "Airbag", owner_id: int | None = None) -> str:
         track = add_track(
             self.db, self.root.parent / f"{uuid.uuid4()}.flac", owner_id=owner_id or self.admin
         )
@@ -49,11 +50,11 @@ class Env(UploadApi):
 
 
 @pytest.fixture
-def env(client):
+def env(client: TestClient) -> Env:
     return Env(client)
 
 
-def entry(track_uuid, *, available, summary):
+def entry(track_uuid: str, *, available: bool, summary: object) -> dict[str, object]:
     return {
         "subject_kind": "library_track",
         "track_uuid": track_uuid,
@@ -67,7 +68,7 @@ def entry(track_uuid, *, available, summary):
     }
 
 
-def test_an_imported_item_carries_its_result_track_and_revision(env):
+def test_an_imported_item_carries_its_result_track_and_revision(env: Env) -> None:
     track = env.track()
     staged = env.item("imported", result_track_uuid=track, result_revision=7)
 
@@ -78,7 +79,7 @@ def test_an_imported_item_carries_its_result_track_and_revision(env):
     assert (body["duplicate_kind"], body["conflict_matches"]) == (None, None)
 
 
-def test_a_duplicate_item_carries_the_chosen_track_and_kind(env):
+def test_a_duplicate_item_carries_the_chosen_track_and_kind(env: Env) -> None:
     track = env.track()
     staged = env.item("duplicate", result_track_uuid=track, duplicate_kind="fingerprint")
 
@@ -89,7 +90,7 @@ def test_a_duplicate_item_carries_the_chosen_track_and_kind(env):
     assert (body["result_revision"], body["conflict_matches"]) == (None, None)
 
 
-def test_a_duplicate_conflict_lists_its_retained_matches_in_stored_order(env):
+def test_a_duplicate_conflict_lists_its_retained_matches_in_stored_order(env: Env) -> None:
     own = env.track("Airbag")
     gone = str(uuid.uuid4())
     staged = env.item("duplicate_conflict", conflict_track_uuids=json.dumps([own, gone]))
@@ -119,7 +120,7 @@ def test_a_duplicate_conflict_lists_its_retained_matches_in_stored_order(env):
     )
 
 
-def test_a_conflict_match_the_caller_cannot_see_reads_unavailable(env):
+def test_a_conflict_match_the_caller_cannot_see_reads_unavailable(env: Env) -> None:
     other = add_test_user(env.db, "bob")
     theirs = env.track("Secret", owner_id=other)
     staged = env.item("duplicate_conflict", conflict_track_uuids=json.dumps([theirs]))
@@ -130,7 +131,7 @@ def test_a_conflict_match_the_caller_cannot_see_reads_unavailable(env):
     assert "Secret" not in json.dumps(body)
 
 
-def test_a_fresh_item_has_all_four_fields_null(env):
+def test_a_fresh_item_has_all_four_fields_null(env: Env) -> None:
     staged = env.item("allocated")
 
     body = env.get(staged)
@@ -138,7 +139,7 @@ def test_a_fresh_item_has_all_four_fields_null(env):
     assert {k: body[k] for k in NEW_FIELDS} == dict.fromkeys(NEW_FIELDS)
 
 
-def test_the_items_page_carries_the_same_fields(env):
+def test_the_items_page_carries_the_same_fields(env: Env) -> None:
     own = env.track()
     staged = env.item("duplicate_conflict", conflict_track_uuids=json.dumps([own]))
 

@@ -4,6 +4,7 @@ write again."""
 
 import hashlib
 
+from tests.conftest import AppClient
 from tests.sqlite_helpers import sql_rows
 from tests.upload_test_fixtures import (
     NOW,
@@ -30,7 +31,9 @@ def _one_item_request() -> dict:
     }
 
 
-def test_an_allocation_stores_the_pinned_time_and_the_api_names_that_clients_owner_and_root(client):
+def test_an_allocation_stores_the_pinned_time_and_the_api_names_that_clients_owner_and_root(
+    client: AppClient,
+) -> None:
     api = UploadApi(client)
 
     response = client.post("/tracks/uploads", json=_one_item_request())
@@ -44,7 +47,7 @@ def test_an_allocation_stores_the_pinned_time_and_the_api_names_that_clients_own
     assert api.root.is_dir()
 
 
-def test_a_staged_item_is_the_admins_and_can_be_read_back(client):
+def test_a_staged_item_is_the_admins_and_can_be_read_back(client: AppClient) -> None:
     api = UploadApi(client)
 
     staged = api.stage()
@@ -55,14 +58,16 @@ def test_a_staged_item_is_the_admins_and_can_be_read_back(client):
     ) == [(api.admin,)]
 
 
-def test_the_second_user_is_not_the_admin_and_holds_a_session_of_their_own(client):
+def test_the_second_user_is_not_the_admin_and_holds_a_session_of_their_own(
+    client: AppClient,
+) -> None:
     sam, headers = second_user(client)
 
     assert sam != client.app.state.admin_user_id
     assert client.get("/tracks/uploads", headers=headers).status_code == 200
 
 
-def test_each_wakes_counts_its_own_wake_ups():
+def test_each_wakes_counts_its_own_wake_ups() -> None:
     first, second = Wakes(), Wakes()
 
     first.wake()

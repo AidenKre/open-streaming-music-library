@@ -10,31 +10,34 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.services.upload_errors import UploadError, upload_slots_busy
 from app.services.upload_limits import effective_upload_limits
+from tests.conftest import OpenAppClient
 
 GiB = 1024**3
 
 
-def _settings(**overrides) -> Settings:
+def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)
 
 
-def _effective(**overrides) -> dict:
+def _effective(**overrides: object) -> dict:
     return effective_upload_limits(_settings(**overrides)).model_dump()
 
 
 @pytest.fixture(autouse=True)
-def _no_upload_env(monkeypatch):
+def _no_upload_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("UPLOAD_MAX_RECEIVES_PER_DEVICE",):
         monkeypatch.delenv(name, raising=False)
 
 
-def test_the_per_sign_in_setting_defaults_to_four_receives():
+def test_the_per_sign_in_setting_defaults_to_four_receives() -> None:
     settings = _settings()
 
     assert settings.upload_max_receives_per_device == 4
 
 
-def test_the_per_sign_in_setting_is_read_from_the_environment(monkeypatch):
+def test_the_per_sign_in_setting_is_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("UPLOAD_MAX_RECEIVES_PER_DEVICE", "2")
 
     settings = _settings()
@@ -42,7 +45,7 @@ def test_the_per_sign_in_setting_is_read_from_the_environment(monkeypatch):
     assert settings.upload_max_receives_per_device == 2
 
 
-def test_the_per_sign_in_limit_must_be_at_least_one():
+def test_the_per_sign_in_limit_must_be_at_least_one() -> None:
     with pytest.raises(ValidationError) as caught:
         _settings(upload_max_receives_per_device=0)
     [error] = caught.value.errors()
@@ -52,7 +55,9 @@ def test_the_per_sign_in_limit_must_be_at_least_one():
     )
 
 
-def test_the_receipt_runtime_counts_per_sign_in_with_the_setting(open_app_client):
+def test_the_receipt_runtime_counts_per_sign_in_with_the_setting(
+    open_app_client: OpenAppClient,
+) -> None:
     with open_app_client(env={"UPLOAD_MAX_RECEIVES_PER_DEVICE": "2"}) as client:
         slots = client.app.state.upload_receipt.slots
 
@@ -62,7 +67,7 @@ def test_the_receipt_runtime_counts_per_sign_in_with_the_setting(open_app_client
         assert slots.try_acquire("b" * 64) is not None
 
 
-def test_the_effective_per_sign_in_defaults():
+def test_the_effective_per_sign_in_defaults() -> None:
     limits = _effective()
 
     assert limits["receives_per_device"] == 4
@@ -71,13 +76,13 @@ def test_the_effective_per_sign_in_defaults():
     assert (limits["max_batch_bytes"], limits["max_file_bytes"]) == (2 * GiB, None)
 
 
-def test_the_effective_count_per_sign_in_is_the_setting():
+def test_the_effective_count_per_sign_in_is_the_setting() -> None:
     limits = _effective(upload_max_receives_per_device=7)
 
     assert limits["receives_per_device"] == 7
 
 
-def test_the_byte_caps_follow_their_own_settings_and_not_a_quota():
+def test_the_byte_caps_follow_their_own_settings_and_not_a_quota() -> None:
     limits = _effective(upload_max_batch_bytes=800, upload_max_file_bytes=900)
 
     # A batch is its own setting and a file limit is passed through.
@@ -89,7 +94,7 @@ def test_the_byte_caps_follow_their_own_settings_and_not_a_quota():
     assert not {"staged_quota_bytes", "user_staged_quota_bytes"} & set(limits)
 
 
-def test_app_info_advertises_the_transfers_per_device(open_app_client):
+def test_app_info_advertises_the_transfers_per_device(open_app_client: OpenAppClient) -> None:
     with open_app_client(env={"UPLOAD_MAX_RECEIVES_PER_DEVICE": "3"}) as client:
         limits = client.get("/app/info").json()["uploads"]["limits"]
 
@@ -101,7 +106,7 @@ def test_app_info_advertises_the_transfers_per_device(open_app_client):
 # ── 503 upload_slots_busy ───────────────────────────────────────────────────
 
 
-def test_slots_busy_is_a_retryable_503_with_retry_after():
+def test_slots_busy_is_a_retryable_503_with_retry_after() -> None:
     error = upload_slots_busy(retry_after_s=7)
 
     assert isinstance(error, UploadError)
@@ -118,16 +123,16 @@ def test_slots_busy_is_a_retryable_503_with_retry_after():
 
 
 @pytest.mark.parametrize("bad", [0, -1])
-def test_slots_busy_needs_a_positive_delay(bad):
+def test_slots_busy_needs_a_positive_delay(bad: int) -> None:
     with pytest.raises(ValueError):
         upload_slots_busy(retry_after_s=bad)
 
 
-def test_slots_busy_reaches_the_client_as_an_sc22_envelope_with_the_header():
+def test_slots_busy_reaches_the_client_as_an_sc22_envelope_with_the_header() -> None:
     app = FastAPI()
 
     @app.put("/probe")
-    def probe():
+    def probe() -> None:
         raise upload_slots_busy(retry_after_s=3).to_http()
 
     response = TestClient(app).put("/probe")

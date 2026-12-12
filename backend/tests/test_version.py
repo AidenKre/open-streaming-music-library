@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 
 
-def test_the_version_constant_equals_the_project_version():
+def test_the_version_constant_equals_the_project_version() -> None:
     from app.version import OSML_VERSION
 
     pyproject = tomllib.loads(

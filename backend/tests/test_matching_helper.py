@@ -368,7 +368,7 @@ def test_a_request_through_the_helper_gives_the_matches_of_the_finder_in_this_pr
     path = str(db.context.database_path)
     try:
         expected = fingerprint_matches(
-            path, db.owner_id, subject().fingerprint, EXPLICIT, frozenset(), staged[0]
+            path, db.owner_id, _a_print(), EXPLICIT, frozenset(), staged[0]
         )
     finally:
         _close_helper_connection()
@@ -395,9 +395,7 @@ def test_a_request_without_waiting_prints_gives_the_library_matches_only(
     staged = [waiting_print(db, tmp_path, noisy(BASE, bits)) for bits in (0, 2)]
     path = str(db.context.database_path)
     try:
-        expected = fingerprint_matches(
-            path, db.owner_id, subject().fingerprint, EXPLICIT, frozenset(), None
-        )
+        expected = fingerprint_matches(path, db.owner_id, _a_print(), EXPLICIT, frozenset(), None)
     finally:
         _close_helper_connection()
     token = MatcherToken()

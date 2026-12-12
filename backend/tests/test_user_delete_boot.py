@@ -9,6 +9,10 @@ import-users, the same directories ``cli_settings`` uses.
 import logging
 import shutil
 import threading
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,12 +21,15 @@ from app.services import audio_identity, ingestion, user_delete
 from app.services.file_watcher import ImportFolderLook
 from app.services.user_delete import DeletePaths, run_user_delete
 from tests.cli_fixtures import sql
+from tests.conftest import ConfigureApp, VirtualWait
 from tests.crash import Crash
-from tests.user_delete_world import exists
+from tests.observer_stand_in import InertObserver
+from tests.rows import must
+from tests.user_delete_world import World, exists
 
 
 @pytest.fixture(autouse=True)
-def tool_versions_known(monkeypatch):
+def tool_versions_known(monkeypatch: pytest.MonkeyPatch) -> None:
     """No start of this module runs ffmpeg for its version: it is already known
     (every ``configure_app`` below also answers no encoder)."""
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 7.1")
@@ -33,23 +40,27 @@ class DropChecks:
     one byte is no music), so nothing is imported, and says when Alex's drop has
     been offered."""
 
-    def __init__(self):
-        self.offered = []
+    def __init__(self) -> None:
+        self.offered: list[Path] = []
         self.alex_arrived = threading.Event()
 
-    def __call__(self, file_path, timeout=None):
+    def __call__(self, file_path: Path, timeout: object | None = None) -> bool:
         self.offered.append(file_path)
         if file_path.parent.name == "Alex":
             self.alex_arrived.set()
         return False
 
     @property
-    def folders_and_names(self):
+    def folders_and_names(self) -> list[tuple[str, str]]:
         return [(path.parent.name, path.name) for path in self.offered]
 
 
 @pytest.fixture
-def watching(monkeypatch, inert_observer, virtual_stability):
+def watching(
+    monkeypatch: pytest.MonkeyPatch,
+    inert_observer: type[InertObserver],
+    virtual_stability: VirtualWait,
+) -> DropChecks:
     """Both watchers start for real over an inert observer and a virtual stability
     wait; the startup scans are real; the periodic look waits on its
     stop alone. Returns the fresh record of the quick check."""
@@ -59,7 +70,7 @@ def watching(monkeypatch, inert_observer, virtual_stability):
     return checks
 
 
-def _no_watcher_thread_left(main):
+def _no_watcher_thread_left(main: ModuleType) -> None:
     """The lifespan's shutdown drains both watchers'
     executors, so no ingest thread outlives the app (or its instance lock)."""
     for name in ("file_watcher", "user_file_watcher"):
@@ -67,10 +78,10 @@ def _no_watcher_thread_left(main):
         assert [t for t in watcher.executor._threads if t.is_alive()] == [], name
 
 
-def _crash_after(world, monkeypatch, step):
-    original = list(user_delete.STEPS)
+def _crash_after(world: World, monkeypatch: pytest.MonkeyPatch, step: int) -> None:
+    original: list[Callable[..., object]] = list(user_delete.STEPS)
 
-    def crashing(*args, **kwargs):
+    def crashing(*args: object, **kwargs: object) -> NoReturn:
         original[step - 1](*args, **kwargs)
         raise Crash()
 
@@ -84,10 +95,13 @@ def _crash_after(world, monkeypatch, step):
 
 @pytest.mark.parametrize("step", [1, 2, 3, 4])
 def test_a_boot_finishes_a_delete_interrupted_after_any_step(
-    user_delete_world, configure_app, monkeypatch, step
-):
+    user_delete_world: World,
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    step: int,
+) -> None:
     _crash_after(user_delete_world, monkeypatch, step)
-    assert user_delete_world.db.get_user(user_delete_world.sam)["deleting_at"] is not None
+    assert must(user_delete_world.db.get_user(user_delete_world.sam))["deleting_at"] is not None
 
     main = configure_app(encoders=())
     with TestClient(main.app):
@@ -112,8 +126,8 @@ def test_a_boot_finishes_a_delete_interrupted_after_any_step(
 
 
 def test_the_boot_resume_runs_right_after_bootstrap_and_before_the_reconciles(
-    user_delete_world, configure_app, monkeypatch
-):
+    user_delete_world: World, configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _crash_after(user_delete_world, monkeypatch, 1)
     main = configure_app(encoders=())
     calls = []
@@ -121,15 +135,15 @@ def test_the_boot_resume_runs_right_after_bootstrap_and_before_the_reconciles(
     real_bootstrap = main.bootstrap_master_admin
     real_reconcile = main.reconcile_journal
 
-    def bootstrap(*args, **kwargs):
+    def bootstrap(*args: object, **kwargs: object) -> int:
         calls.append("bootstrap")
         return real_bootstrap(*args, **kwargs)
 
-    def resume(*args, **kwargs):
+    def resume(*args: object, **kwargs: object) -> None:
         calls.append("resume")
         return real_resume(*args, **kwargs)
 
-    def reconcile(*args, **kwargs):
+    def reconcile(*args: object, **kwargs: object) -> None:
         calls.append(("reconcile", user_delete_world.db.get_user(user_delete_world.sam) is None))
         return real_reconcile(*args, **kwargs)
 
@@ -143,7 +157,9 @@ def test_the_boot_resume_runs_right_after_bootstrap_and_before_the_reconciles(
     assert calls == ["bootstrap", "resume", ("reconcile", True)]
 
 
-def test_a_boot_with_nothing_to_resume_changes_nothing(user_delete_world, configure_app):
+def test_a_boot_with_nothing_to_resume_changes_nothing(
+    user_delete_world: World, configure_app: ConfigureApp
+) -> None:
     main = configure_app(encoders=())
     with TestClient(main.app):
         pass
@@ -153,8 +169,11 @@ def test_a_boot_with_nothing_to_resume_changes_nothing(user_delete_world, config
 
 
 def test_a_resume_refused_by_the_guards_is_logged_and_the_boot_continues(
-    user_delete_world, configure_app, monkeypatch, caplog
-):
+    user_delete_world: World,
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     _crash_after(user_delete_world, monkeypatch, 1)
     shutil.rmtree(user_delete_world.files["sam_music"])
     user_delete_world.files["sam_music"].symlink_to(
@@ -166,14 +185,17 @@ def test_a_resume_refused_by_the_guards_is_logged_and_the_boot_continues(
     with TestClient(main.app) as client:
         assert client.get("/app/info").status_code == 200
 
-    assert user_delete_world.db.get_user(user_delete_world.sam)["deleting_at"] is not None
+    assert must(user_delete_world.db.get_user(user_delete_world.sam))["deleting_at"] is not None
     assert user_delete_world.files["alex_master"].exists()
     assert "Sam" in caplog.text and "delete" in caplog.text.lower()
 
 
 def test_a_refused_resume_does_not_recreate_or_scan_the_users_import_folder(
-    user_delete_world, configure_app, monkeypatch, watching
-):
+    user_delete_world: World,
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    watching: DropChecks,
+) -> None:
     """A user left ``deleting`` by a refused resume gets no import
     folder recreated and none of their drops imported at startup."""
     _crash_after(user_delete_world, monkeypatch, 1)
@@ -197,8 +219,11 @@ def test_a_refused_resume_does_not_recreate_or_scan_the_users_import_folder(
 
 
 def test_a_resumed_delete_is_finished_before_the_import_folders_and_scans(
-    user_delete_world, configure_app, monkeypatch, watching
-):
+    user_delete_world: World,
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    watching: DropChecks,
+) -> None:
     """The boot resume runs before startup creates import folders and scans
     them, so the deleted user's folder is neither recreated nor scanned."""
     _crash_after(user_delete_world, monkeypatch, 1)  # Sam's import folder still holds a drop
@@ -206,7 +231,7 @@ def test_a_resumed_delete_is_finished_before_the_import_folders_and_scans(
     folders_seen = []
     real_ensure = main.ensure_user_import_folders
 
-    def ensure(root, users):
+    def ensure(root: Path, users: list[dict]) -> list[dict]:
         folders_seen.extend(u["library_folder"] for u in users)
         return real_ensure(root, users)
 

@@ -3,7 +3,12 @@ system error, never with a path (the person's answer is unchanged)."""
 
 import errno
 import logging
+from pathlib import Path
+from typing import NoReturn
 
+import pytest
+
+from tests.conftest import AppClient
 from tests.test_upload_receipt_api import (
     DATA,
     FaultyFiles,
@@ -17,7 +22,7 @@ from tests.upload_stream import put
 OPERATOR = "uvicorn.error"
 
 
-def _lines(caplog):
+def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -27,7 +32,9 @@ def _lines(caplog):
     ]
 
 
-def test_a_failed_write_step_logs_one_line_per_step_and_error_until_restart(client, caplog):
+def test_a_failed_write_step_logs_one_line_per_step_and_error_until_restart(
+    client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     _batch, [it] = allocate(client, DATA)
     runtime(client).files = FaultyFiles("open_part", OSError(errno.EROFS, "ro"))
 
@@ -44,7 +51,9 @@ def test_a_failed_write_step_logs_one_line_per_step_and_error_until_restart(clie
     ]
 
 
-def test_another_step_or_error_logs_its_own_line_and_no_line_has_a_path(client, caplog):
+def test_another_step_or_error_logs_its_own_line_and_no_line_has_a_path(
+    client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     _batch, [it] = allocate(client, DATA)
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
@@ -64,7 +73,9 @@ def test_another_step_or_error_logs_its_own_line_and_no_line_has_a_path(client, 
     assert all("/" not in line and ".uploads" not in line for line in lines)
 
 
-def test_a_permission_error_logs_no_line(client, caplog):
+def test_a_permission_error_logs_no_line(
+    client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     _batch, [it] = allocate(client, DATA)
     runtime(client).files = FaultyFiles("open_part", PermissionError(errno.EACCES, "denied"))
 
@@ -74,7 +85,9 @@ def test_a_permission_error_logs_no_line(client, caplog):
     assert _lines(caplog) == []
 
 
-def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(client, caplog):
+def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(
+    client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     _batch, [it] = allocate(client, DATA)
     runtime(client).files = FaultyFiles(
         "open_part", PermissionError(errno.EACCES, "Permission denied")
@@ -97,7 +110,7 @@ def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(
     assert "open the file for writing" in lines[0] and "Permission denied" in lines[0]
 
 
-def _permission_lines(caplog):
+def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -109,16 +122,18 @@ class _UserFolderRefusesFolders(FaultyFiles):
     """The user's uploads folder exists and refuses a folder made in it: the
     batch's folder, as the system's own mkdir names it."""
 
-    def __init__(self):
-        super().__init__(None, None)
+    def __init__(self) -> None:
+        super().__init__("", OSError())
         self.made = []
 
-    def make_dir(self, path):
+    def make_dir(self, path: Path) -> NoReturn:
         self.made.append(path)
         raise PermissionError(errno.EACCES, "Permission denied", str(path.parent))
 
 
-def test_a_user_folder_that_refuses_folders_is_named_once_for_every_file_sent(client, caplog):
+def test_a_user_folder_that_refuses_folders_is_named_once_for_every_file_sent(
+    client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     contents = (DATA, DATA + b" two", DATA + b" three")
     _batch, items = allocate(client, *contents)
     files = _UserFolderRefusesFolders()
@@ -138,7 +153,9 @@ def test_a_user_folder_that_refuses_folders_is_named_once_for_every_file_sent(cl
     ]
 
 
-def test_a_refused_rename_names_the_item_folder_and_the_rename(client, caplog):
+def test_a_refused_rename_names_the_item_folder_and_the_rename(
+    client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
     _batch, [it] = allocate(client, DATA)
     runtime(client).files = FaultyFiles(
         "rename", PermissionError(errno.EACCES, "Permission denied")
@@ -157,7 +174,9 @@ def test_a_refused_rename_names_the_item_folder_and_the_rename(client, caplog):
 # ── a closing write refused by a database error that is neither full nor busy ──
 
 
-def test_a_closing_write_refused_by_a_database_error_is_done_later(client, monkeypatch, caplog):
+def test_a_closing_write_refused_by_a_database_error_is_done_later(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     from tests.test_upload_receipt_api import (
         _closing_write_refused,
         _next_look,
@@ -186,7 +205,9 @@ def test_a_closing_write_refused_by_a_database_error_is_done_later(client, monke
     ]
 
 
-def test_a_release_refused_by_a_database_error_is_done_later(client, monkeypatch, caplog):
+def test_a_release_refused_by_a_database_error_is_done_later(
+    client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     import sqlite3
 
     from tests.test_upload_receipt_api import (
@@ -203,7 +224,7 @@ def test_a_release_refused_by_a_database_error_is_done_later(client, monkeypatch
     real_release = db.release_storage
     broken = [True]
 
-    def release(reservation_id):
+    def release(reservation_id: int) -> bool:
         calls.append("release")
         if broken[0]:
             raise sqlite3.OperationalError("disk I/O error")
@@ -227,8 +248,8 @@ def test_a_release_refused_by_a_database_error_is_done_later(client, monkeypatch
 
 
 def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_space(
-    client, monkeypatch
-):
+    client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import sqlite3
 
     from tests.test_upload_receipt_api import assert_ended_once, spy_slots
@@ -239,7 +260,7 @@ def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_
     ticks = iter(range(0, 10_000, 10))
     monkeypatch.setattr(rt, "monotonic", lambda: float(next(ticks)))
 
-    def full(*args, **kwargs):
+    def full(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(client.app.state.database, "record_upload_progress", full)

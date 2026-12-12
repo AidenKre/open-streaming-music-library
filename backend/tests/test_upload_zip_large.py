@@ -15,8 +15,10 @@ import contextlib
 import errno
 import json
 import sqlite3
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -29,7 +31,9 @@ from app.services.upload_zip import ArchiveLimits, reconcile_expanded_archives
 from app.services.uploads import cancel
 from tests import conftest
 from tests.crash import Crash
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.sqlite_helpers import database_path, trace_connections
 from tests.test_fast_upload_decision import _janitor_pass
 from tests.upload_validation_fixtures import BOOT, item_row, stage_item
@@ -55,31 +59,31 @@ large_archive = pytest.mark.large_archive
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
 class _Item:
     """A collected test as the collection hook sees it: its markers, and what it adds."""
 
-    def __init__(self, *names):
-        self.markers = [getattr(pytest.mark, name).mark for name in names]
-        self.added = []
+    def __init__(self, *names: str) -> None:
+        self.markers: list[pytest.Mark] = [getattr(pytest.mark, name).mark for name in names]
+        self.added: list[pytest.MarkDecorator] = []
 
-    def iter_markers(self):
+    def iter_markers(self) -> Iterator[Any]:
         return iter(self.markers)
 
-    def add_marker(self, marker):
+    def add_marker(self, marker: pytest.MarkDecorator) -> None:
         self.added.append(marker)
 
 
-def _skips(item) -> list[str]:
+def _skips(item: _Item) -> list[str]:
     return [m.kwargs["reason"] for m in item.added if m.name == "skip"]
 
 
 def test_the_large_archive_marker_is_registered_and_skips_unless_the_variable_asks(
-    request, monkeypatch
-):
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert any(line.startswith("large_archive:") for line in request.config.getini("markers"))
     large, ordinary = _Item("large_archive"), _Item("integration")
 
@@ -108,7 +112,7 @@ def chunks_of(count: int, rows: int) -> list[int]:
     return [rows] * (count // rows) + ([count % rows] if count % rows else [])
 
 
-def child_rows(db, staged) -> int:
+def child_rows(db: OwnedTestDatabase, staged: dict) -> int:
     """The archive's child rows (the parent's own row is not one of them)."""
     return sql(
         db,
@@ -117,7 +121,7 @@ def child_rows(db, staged) -> int:
     )[0]["n"]
 
 
-def child_sources(db, staged) -> int:
+def child_sources(db: OwnedTestDatabase, staged: dict) -> int:
     """The archive's children that record a published source."""
     return sql(
         db,
@@ -139,7 +143,7 @@ class Transaction:
     lock_free: bool
 
 
-def lock_is_free(db) -> bool:
+def lock_is_free(db: OwnedTestDatabase) -> bool:
     conn = sqlite3.connect(database_path(db), timeout=0, isolation_level=None)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -152,7 +156,7 @@ def lock_is_free(db) -> bool:
 
 
 @contextlib.contextmanager
-def patched(db, name, value):
+def patched(db: OwnedTestDatabase, name: str, value: object) -> Iterator[None]:
     """Sets one attribute of the database object for the ``with`` block only."""
     missing = object()
     previous = vars(db).get(name, missing)
@@ -167,7 +171,14 @@ def patched(db, name, value):
 
 
 @contextlib.contextmanager
-def transactions(db, name, staged, measure, *, crash_at=None):
+def transactions(
+    db: OwnedTestDatabase,
+    name: str,
+    staged: dict,
+    measure: Callable[[OwnedTestDatabase, dict], int],
+    *,
+    crash_at: int | None = None,
+) -> Iterator[list[Transaction]]:
     """Records each write transaction the method ``name`` opens, in order, as a
     ``Transaction`` (the list is yielded); with ``crash_at``, the process dies as
     that one (0-based) is opened. It only reads, before and after a transaction."""
@@ -176,7 +187,9 @@ def transactions(db, name, staged, measure, *, crash_at=None):
     inside: list[bool] = []
 
     @contextlib.contextmanager
-    def connection(*args, immediate=False, **kwargs):
+    def connection(
+        *args: object, immediate: bool = False, **kwargs: object
+    ) -> Iterator[sqlite3.Connection]:
         if not (inside and immediate):
             with real_connection(*args, immediate=immediate, **kwargs) as conn:
                 yield conn
@@ -197,7 +210,7 @@ def transactions(db, name, staged, measure, *, crash_at=None):
                 )
             )
 
-    def call(*args, **kwargs):
+    def call(*args: object, **kwargs: object) -> object:
         inside.append(True)
         try:
             return real_method(*args, **kwargs)
@@ -208,14 +221,21 @@ def transactions(db, name, staged, measure, *, crash_at=None):
         yield seen
 
 
-def expand(db, root, tmp_path, count: int = ENTRIES, *, staged=None) -> dict:
+def expand(
+    db: OwnedTestDatabase,
+    root: Path,
+    tmp_path: Path,
+    count: int = ENTRIES,
+    *,
+    staged: dict | None = None,
+) -> dict:
     staged = staged or stage_zip(db, root, tmp_path, tiny_entries(count))
     expander = make_expander(db, root, tmp_path, archive_limits=LIMITS, chunk_size=1024 * 1024)
     assert zip_worker(db, root, tmp_path, expander=expander).process_one() == "expanded"
     return staged
 
 
-def unpack_and_publish(db, root, tmp_path, count):
+def unpack_and_publish(db: OwnedTestDatabase, root: Path, tmp_path: Path, count: int) -> None:
     staged = expand(db, root, tmp_path, count)
 
     row = item_row(db, staged)
@@ -239,22 +259,29 @@ def unpack_and_publish(db, root, tmp_path, count):
 
 @large_archive
 def test_a_zip_of_100000_tiny_entries_is_unpacked_and_published_one_folder_per_child(
-    db, root, tmp_path
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     unpack_and_publish(db, root, tmp_path, ENTRIES)
 
 
 def test_a_zip_of_five_chunks_is_unpacked_and_published_one_folder_per_child(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     unpack_and_publish(db, root, tmp_path, five_chunks(small_chunks))
 
 
-def test_a_chunk_is_a_thousand_rows_unless_a_test_sets_it_smaller():
+def test_a_chunk_is_a_thousand_rows_unless_a_test_sets_it_smaller() -> None:
     assert core.ROWS_PER_TRANSACTION == 1_000
 
 
-def assert_written_in_chunks(db, staged, manifest, published, count: int, rows: int) -> None:
+def assert_written_in_chunks(
+    db: OwnedTestDatabase,
+    staged: dict,
+    manifest: list[Transaction],
+    published: list[Transaction],
+    count: int,
+    rows: int,
+) -> None:
     """The manifest and the publication each ran one transaction per chunk, none
     over ``rows`` child rows, the parent changing only with the last of each, and
     every one had let go of the write lock when it ended."""
@@ -270,7 +297,9 @@ def assert_written_in_chunks(db, staged, manifest, published, count: int, rows: 
     assert len(children_of(db, staged)) == count
 
 
-def expand_in_chunks(db, root, tmp_path, count: int, rows: int) -> None:
+def expand_in_chunks(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, count: int, rows: int
+) -> None:
     staged = stage_zip(db, root, tmp_path, tiny_entries(count))
     with (
         transactions(db, "ensure_upload_manifest", staged, child_rows) as manifest,
@@ -283,14 +312,14 @@ def expand_in_chunks(db, root, tmp_path, count: int, rows: int) -> None:
 @large_archive
 # Reason: the test name alone is over the line limit
 def test_the_manifest_and_the_publication_of_100000_entries_each_hold_the_lock_for_one_chunk_at_a_time(  # noqa: E501
-    db, root, tmp_path
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     expand_in_chunks(db, root, tmp_path, ENTRIES, core.ROWS_PER_TRANSACTION)
 
 
 def test_the_manifest_and_the_publication_of_five_chunks_are_written_one_chunk_per_transaction(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     expand_in_chunks(db, root, tmp_path, five_chunks(small_chunks), small_chunks)
 
 
@@ -302,11 +331,11 @@ def limits(count: int) -> ArchiveLimits:
     return ArchiveLimits(max_archive_entries=count, max_compression_ratio=100)
 
 
-def broken_files():
+def broken_files() -> FailingFiles:
     return FailingFiles("write_block", OSError(errno.EIO, "I/O error"), nth=1)
 
 
-def assert_cleaned_up(db, root, staged) -> None:
+def assert_cleaned_up(db: OwnedTestDatabase, root: Path, staged: dict) -> None:
     """The check failed: no child row, no reservation but the ZIP's own source,
     no file but the ZIP."""
     assert item_row(db, staged)["state"] == "failed"
@@ -317,7 +346,7 @@ def assert_cleaned_up(db, root, staged) -> None:
     assert files_under(root) == {staged["source"]}
 
 
-def fail_cleanup(db, root, tmp_path, count: int, rows: int) -> None:
+def fail_cleanup(db: OwnedTestDatabase, root: Path, tmp_path: Path, count: int, rows: int) -> None:
     """A check that fails with every child still unstaged: its deletion of the
     ``count`` children is one transaction per chunk, the last with the failure,
     and the parent's manifest is marked incomplete from the first."""
@@ -335,19 +364,21 @@ def fail_cleanup(db, root, tmp_path, count: int, rows: int) -> None:
 
 
 def test_a_failed_check_of_a_zip_of_five_chunks_deletes_its_children_one_chunk_per_transaction(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     fail_cleanup(db, root, tmp_path, five_chunks(small_chunks), small_chunks)
 
 
 @large_archive
 def test_each_transaction_of_a_failed_check_s_clean_up_of_100000_entries_deletes_one_chunk(
-    db, root, tmp_path
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     fail_cleanup(db, root, tmp_path, ENTRIES, core.ROWS_PER_TRANSACTION)
 
 
-def rewrite_manifest(db, root, tmp_path, count: int, rows: int) -> None:
+def rewrite_manifest(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, count: int, rows: int
+) -> None:
     """A run stopped before the manifest's last chunk, then the next run writes
     it again from the start: the part-written rows go in chunks."""
     staged = stage_zip(db, root, tmp_path, tiny_entries(count))
@@ -371,21 +402,21 @@ def rewrite_manifest(db, root, tmp_path, count: int, rows: int) -> None:
 
 
 def test_a_manifest_written_again_deletes_the_part_written_rows_one_chunk_per_transaction(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rewrite_manifest(db, root, tmp_path, five_chunks(small_chunks), small_chunks)
 
 
 @large_archive
 def test_each_transaction_of_a_manifest_of_100000_entries_written_again_changes_one_chunk(
-    db, root, tmp_path
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     rewrite_manifest(db, root, tmp_path, ENTRIES, core.ROWS_PER_TRANSACTION)
 
 
 def test_a_crash_between_two_delete_chunks_is_finished_by_the_next_attempt(
-    db, root, tmp_path, small_chunks
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, small_chunks: int
+) -> None:
     rows, count = small_chunks, five_chunks(small_chunks)
     staged = stage_zip(db, root, tmp_path, tiny_entries(count))
     with transactions(db, "fail_upload_validation", staged, child_rows, crash_at=2):
@@ -422,7 +453,7 @@ def test_a_crash_between_two_delete_chunks_is_finished_by_the_next_attempt(
 NOW = 1_700_000_000
 
 
-def traced(monkeypatch) -> list[str]:
+def traced(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Every statement run on a connection opened from here on, in order."""
     statements: list[str] = []
     monkeypatch.setattr(
@@ -431,7 +462,9 @@ def traced(monkeypatch) -> list[str]:
     return statements
 
 
-def set_children(db, uuids, assignments: str, values=()) -> None:
+def set_children(
+    db: OwnedTestDatabase, uuids: list[str], assignments: str, values: Sequence[object] = ()
+) -> None:
     sql(
         db,
         f"UPDATE upload_items SET {assignments} WHERE item_uuid IN (SELECT value "
@@ -441,8 +474,12 @@ def set_children(db, uuids, assignments: str, values=()) -> None:
 
 
 def test_cancelling_an_archive_of_five_chunks_runs_a_bounded_number_of_statements(
-    db, root, tmp_path, monkeypatch, small_chunks
-):
+    db: OwnedTestDatabase,
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    small_chunks: int,
+) -> None:
     rows = small_chunks
     staged = expand(db, root, tmp_path, five_chunks(rows))
     # In the order the cancel chunks them, so that every chunk, the last too,
@@ -467,7 +504,7 @@ def test_cancelling_an_archive_of_five_chunks_runs_a_bounded_number_of_statement
     monkeypatch.undo()
     assert len(statements) <= 40, len(statements)
     assert statements.count("BEGIN IMMEDIATE") == 5  # a chunk of four rows per transaction
-    assert (changed, row["state"]) == (False, "expanded")
+    assert (changed, must(row)["state"]) == (False, "expanded")
     assert cancelled == sorted(leased + ready + failed)
     assert set(kids[-rows:]) & set(cancelled) and set(kids[-rows:]) & set(
         imported
@@ -484,7 +521,9 @@ def test_cancelling_an_archive_of_five_chunks_runs_a_bounded_number_of_statement
         assert after[uid] == before[uid]
 
 
-def test_cancelling_an_archive_leaves_its_childrens_files_to_the_janitor(db, root, tmp_path):
+def test_cancelling_an_archive_leaves_its_childrens_files_to_the_janitor(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = expand(db, root, tmp_path, 5)
     kids = children_of(db, staged)
     sources = {Path(k["source_path"]) for k in kids}
@@ -492,7 +531,7 @@ def test_cancelling_an_archive_leaves_its_childrens_files_to_the_janitor(db, roo
     cancelled_keys = []
 
     class Tokens:
-        def cancel(self, key):
+        def cancel(self, key: object) -> None:
             cancelled_keys.append(key)
 
     out = cancel(
@@ -543,7 +582,9 @@ def test_cancelling_an_archive_leaves_its_childrens_files_to_the_janitor(db, roo
 # gives them back: a cancel that cancelled children wakes it, so a pass runs now.
 
 
-def test_cancelling_an_expanded_archive_wakes_the_janitor_once(db, root, tmp_path):
+def test_cancelling_an_expanded_archive_wakes_the_janitor_once(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = expand(db, root, tmp_path, 5)
     wakes = []
 
@@ -560,7 +601,9 @@ def test_cancelling_an_expanded_archive_wakes_the_janitor_once(db, root, tmp_pat
     assert wakes == [1]
 
 
-def test_cancelling_a_single_file_does_not_wake_the_janitor(db, root):
+def test_cancelling_a_single_file_does_not_wake_the_janitor(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     staged = stage_item(db, root)
     wakes = []
 
@@ -577,7 +620,9 @@ def test_cancelling_a_single_file_does_not_wake_the_janitor(db, root):
     assert wakes == []
 
 
-def test_cancelling_an_archive_with_no_children_yet_does_not_wake_the_janitor(db, root, tmp_path):
+def test_cancelling_an_archive_with_no_children_yet_does_not_wake_the_janitor(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = stage_zip(db, root, tmp_path, tiny_entries(5))
     wakes = []
 
@@ -595,8 +640,8 @@ def test_cancelling_an_archive_with_no_children_yet_does_not_wake_the_janitor(db
 
 
 def test_cancelling_an_archive_whose_children_all_moved_on_does_not_wake_the_janitor(
-    db, root, tmp_path
-):
+    db: OwnedTestDatabase, root: Path, tmp_path: Path
+) -> None:
     staged = expand(db, root, tmp_path, 3)
     set_children(
         db,
@@ -616,7 +661,9 @@ def test_cancelling_an_archive_whose_children_all_moved_on_does_not_wake_the_jan
     assert wakes == []
 
 
-def test_an_items_page_runs_no_count_over_the_batch(db, root, monkeypatch):
+def test_an_items_page_runs_no_count_over_the_batch(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services.uploads import list_items
 
     staged = stage_item(db, root, state="review_ready", progress_at=0)
@@ -630,7 +677,9 @@ def test_an_items_page_runs_no_count_over_the_batch(db, root, monkeypatch):
     assert not [s for s in statements if "GROUP BY" in s.upper()], statements
 
 
-def test_an_items_page_of_an_unknown_or_foreign_batch_is_not_found(db, root):
+def test_an_items_page_of_an_unknown_or_foreign_batch_is_not_found(
+    db: OwnedTestDatabase, root: Path
+) -> None:
     from app.services.uploads import list_items
     from tests.owned_database import add_test_user
 

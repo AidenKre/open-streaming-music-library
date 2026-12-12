@@ -13,25 +13,29 @@ non-fatal and idempotent.
 import hashlib
 import sqlite3
 import uuid
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import bearer, log_in
+from app.database.database import Database
+from app.services.startup_recovery import StartupStep
+from tests.conftest import ConfigureApp, bearer, log_in
 from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import SqlParams, sql_rows
 
 DEAD = "boot-of-a-killed-server"
 
 
-def sha(data):
+def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def uid(n, space=5):
+def uid(n: int, space: int = 5) -> str:
     return str(uuid.UUID(int=(0xC0DE << 96) + (space << 64) + n, version=4))
 
 
@@ -42,17 +46,23 @@ BATCH = uid(0, space=6)
 class Server:
     """Start, stop and restart one app over the same directories."""
 
-    def __init__(self, configure_app, monkeypatch):
+    db_path: Path
+    owner: int
+    root: Path
+    items: list[str]
+    main: ModuleType
+
+    def __init__(self, configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch) -> None:
         self.configure_app = configure_app
         self.monkeypatch = monkeypatch
-        self.captured = []
+        self.captured: list[list[StartupStep]] = []
 
-    def start(self, capture=False):
+    def start(self, capture: bool = False) -> TestClient:
         main = self.configure_app(encoders={"aac"})
         if capture:
             real_run = main.run_startup_recovery
 
-            def capture_run(steps):
+            def capture_run(steps: Sequence[StartupStep]) -> None:
                 self.captured.append(list(steps))
                 return real_run(steps)
 
@@ -62,7 +72,7 @@ class Server:
 
 
 @pytest.fixture
-def world(configure_app, monkeypatch):
+def world(configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch) -> Server:
     """One batch of four allocated items, then the server stops."""
     server = Server(configure_app, monkeypatch)
     with server.start() as client:
@@ -86,7 +96,7 @@ def world(configure_app, monkeypatch):
 
 
 @pytest.fixture(scope="module")
-def allocated_image(tmp_path_factory):
+def allocated_image(tmp_path_factory: pytest.TempPathFactory) -> tuple[bytes, int]:
     """The main file of a database holding the owner's one batch of four
     allocated items, built once (through the database's own allocation) and
     closed, so that the file alone is the whole image."""
@@ -123,7 +133,7 @@ def allocated_image(tmp_path_factory):
 
 
 @pytest.fixture
-def receipt_world(allocated_image, tmp_path):
+def receipt_world(allocated_image: tuple[bytes, int], tmp_path: Path) -> SimpleNamespace:
     """The allocated batch, copied into a database of this test's own, with
     its own uploads folder; no server is started."""
     image, owner = allocated_image
@@ -139,15 +149,22 @@ def receipt_world(allocated_image, tmp_path):
     )
 
 
-def sql(server, statement, params=()):
+def sql(server: SimpleNamespace | Server, statement: str, params: SqlParams = ()) -> list[tuple]:
     return sql_rows(server.db_path, statement, params)
 
 
-def item_dir(server, item_uuid):
+def item_dir(server: SimpleNamespace | Server, item_uuid: str) -> Path:
     return server.root / str(server.owner) / BATCH / item_uuid
 
 
-def died_while_receiving(server, n, *, part=b"", source=None, reservation=True):
+def died_while_receiving(
+    server: SimpleNamespace | Server,
+    n: int,
+    *,
+    part: bytes | None = b"",
+    source: bytes | None = None,
+    reservation: bool = True,
+) -> Path:
     """Leave item n as a killed server would: receiving, leased by a dead
     boot, its part path recorded, the part (and maybe the source) on disk."""
     it = server.items[n]
@@ -174,7 +191,7 @@ def died_while_receiving(server, n, *, part=b"", source=None, reservation=True):
     return part_path
 
 
-def item(server, n):
+def item(server: SimpleNamespace | Server, n: int) -> dict:
     [row] = sql(
         server,
         "SELECT state, error_code, error_retryable, received_bytes, received_sha256, part_path, "
@@ -199,21 +216,23 @@ def item(server, n):
     )
 
 
-def reservations(server):
+def reservations(server: SimpleNamespace | Server) -> list[tuple]:
     return sql(
         server,
         "SELECT purpose, subject_ref, bytes, lease_boot_id FROM storage_reservations ORDER BY id",
     )
 
 
-def files(server):
+def files(server: SimpleNamespace | Server) -> list[str]:
     return sorted(str(p.relative_to(server.root)) for p in server.root.rglob("*") if p.is_file())
 
 
 # ── receiving rows ──────────────────────────────────────────────────────────
 
 
-def test_a_complete_source_left_by_a_dead_transfer_advances_to_validating(receipt_world):
+def test_a_complete_source_left_by_a_dead_transfer_advances_to_validating(
+    receipt_world: SimpleNamespace,
+) -> None:
     died_while_receiving(receipt_world, 0, part=None, source=CONTENTS[0])
 
     reconcile(receipt_world)
@@ -236,7 +255,9 @@ def test_a_complete_source_left_by_a_dead_transfer_advances_to_validating(receip
     ]
 
 
-def test_a_complete_source_whose_reservation_is_gone_gets_its_quota_row_back(receipt_world):
+def test_a_complete_source_whose_reservation_is_gone_gets_its_quota_row_back(
+    receipt_world: SimpleNamespace,
+) -> None:
     died_while_receiving(receipt_world, 0, part=None, source=CONTENTS[0], reservation=False)
 
     reconcile(receipt_world)
@@ -247,7 +268,9 @@ def test_a_complete_source_whose_reservation_is_gone_gets_its_quota_row_back(rec
     ]
 
 
-def test_a_partial_transfer_is_removed_and_the_item_returns_to_allocated(receipt_world):
+def test_a_partial_transfer_is_removed_and_the_item_returns_to_allocated(
+    receipt_world: SimpleNamespace,
+) -> None:
     part = died_while_receiving(receipt_world, 1, part=CONTENTS[1][:7])
 
     reconcile(receipt_world)
@@ -274,7 +297,9 @@ def test_a_partial_transfer_is_removed_and_the_item_returns_to_allocated(receipt
     [b"x" * len(CONTENTS[2]), CONTENTS[2][:-1], CONTENTS[2] + b"!"],
     ids=["same-length-other-bytes", "short", "long"],
 )
-def test_a_source_that_is_not_the_allocated_bytes_is_never_trusted(receipt_world, source):
+def test_a_source_that_is_not_the_allocated_bytes_is_never_trusted(
+    receipt_world: SimpleNamespace, source: bytes
+) -> None:
     died_while_receiving(receipt_world, 2, part=None, source=source)
 
     reconcile(receipt_world)
@@ -289,7 +314,7 @@ def test_a_source_that_is_not_the_allocated_bytes_is_never_trusted(receipt_world
     assert reservations(receipt_world) == []
 
 
-def test_after_a_restart_the_interrupted_item_takes_a_complete_resend(world):
+def test_after_a_restart_the_interrupted_item_takes_a_complete_resend(world: Server) -> None:
     from tests.upload_stream import put
 
     died_while_receiving(world, 1, part=CONTENTS[1][:3])
@@ -305,7 +330,9 @@ def test_after_a_restart_the_interrupted_item_takes_a_complete_resend(world):
 # ── leftovers of a cancel race, and the received files' quota rows ──────────
 
 
-def test_a_cancelled_items_leftover_part_and_source_are_removed(receipt_world):
+def test_a_cancelled_items_leftover_part_and_source_are_removed(
+    receipt_world: SimpleNamespace,
+) -> None:
     """DELETE won while the transfer was finishing and the server then died
     before the transfer's own cleanup: the item is cancelled but still names
     its part."""
@@ -326,7 +353,7 @@ def test_a_cancelled_items_leftover_part_and_source_are_removed(receipt_world):
     assert files(receipt_world) == []
 
 
-def _staged(world, n, *, state, source=True):
+def _staged(world: SimpleNamespace, n: int, *, state: str, source: bool = True) -> None:
     it = world.items[n]
     path = item_dir(world, it) / "source"
     if source:
@@ -346,7 +373,9 @@ def _staged(world, n, *, state, source=True):
     )
 
 
-def test_a_received_files_quota_row_stays_while_its_item_holds_the_source(receipt_world):
+def test_a_received_files_quota_row_stays_while_its_item_holds_the_source(
+    receipt_world: SimpleNamespace,
+) -> None:
     _staged(receipt_world, 0, state="validating")
     _staged(receipt_world, 1, state="failed")
 
@@ -358,7 +387,9 @@ def test_a_received_files_quota_row_stays_while_its_item_holds_the_source(receip
     ]
 
 
-def test_a_quota_row_whose_item_no_longer_holds_its_source_is_released(receipt_world):
+def test_a_quota_row_whose_item_no_longer_holds_its_source_is_released(
+    receipt_world: SimpleNamespace,
+) -> None:
     # A cancelled item's row goes only once its file is gone.
     # The reconcile alone: a whole start also runs the janitor, which removes the
     # expired item's file and releases its row itself.
@@ -383,8 +414,8 @@ def test_a_quota_row_whose_item_no_longer_holds_its_source_is_released(receipt_w
 
 @pytest.mark.parametrize("where", ["outside the uploads tree", "another owner's folder"])
 def test_an_ended_items_source_recorded_outside_its_owners_folder_keeps_no_quota_row(
-    receipt_world, tmp_path, where
-):
+    receipt_world: SimpleNamespace, tmp_path: Path, where: str
+) -> None:
     """An ended item's recorded source is counted only while it is a file in
     the item's own owner's folder, as for an item that still holds it: a path
     anywhere else is not this upload's, and the file there is never touched."""
@@ -411,7 +442,9 @@ def test_an_ended_items_source_recorded_outside_its_owners_folder_keeps_no_quota
     assert elsewhere.read_bytes() == b"keep me"
 
 
-def test_a_recorded_path_outside_the_uploads_tree_is_never_touched(receipt_world, tmp_path):
+def test_a_recorded_path_outside_the_uploads_tree_is_never_touched(
+    receipt_world: SimpleNamespace, tmp_path: Path
+) -> None:
     """A tampered or corrupt row cannot make the reconcile delete elsewhere."""
     outside = tmp_path / "precious.part"
     outside.write_bytes(b"keep me")
@@ -428,7 +461,9 @@ def test_a_recorded_path_outside_the_uploads_tree_is_never_touched(receipt_world
     assert item(receipt_world, 1)["state"] == "allocated"
 
 
-def test_a_recorded_path_in_another_owners_folder_is_never_touched(receipt_world):
+def test_a_recorded_path_in_another_owners_folder_is_never_touched(
+    receipt_world: SimpleNamespace,
+) -> None:
     """A path is trusted only inside its owner's folder: a corrupt row of this
     owner naming a part under another owner's folder never removes that file."""
     theirs = receipt_world.root / str(receipt_world.owner + 1000) / BATCH / "x.part"
@@ -449,7 +484,9 @@ def test_a_recorded_path_in_another_owners_folder_is_never_touched(receipt_world
 # ── the registry step ───────────────────────────────────────────────────────
 
 
-def test_the_receipt_reconcile_is_a_non_fatal_step_right_before_the_reservation_reconcile(world):
+def test_the_receipt_reconcile_is_a_non_fatal_step_right_before_the_reservation_reconcile(
+    world: Server,
+) -> None:
     with world.start(capture=True):
         pass
 
@@ -464,7 +501,7 @@ def test_the_receipt_reconcile_is_a_non_fatal_step_right_before_the_reservation_
     ]
 
 
-def test_the_step_runs_twice_with_the_same_result(world):
+def test_the_step_runs_twice_with_the_same_result(world: Server) -> None:
     died_while_receiving(world, 0, part=None, source=CONTENTS[0])
     died_while_receiving(world, 1, part=CONTENTS[1][:5])
 
@@ -479,10 +516,12 @@ def test_the_step_runs_twice_with_the_same_result(world):
     assert first[0][0]["state"] == "validating" and first[0][1]["state"] == "allocated"
 
 
-def test_a_failing_receipt_reconcile_does_not_stop_startup(world, monkeypatch):
+def test_a_failing_receipt_reconcile_does_not_stop_startup(
+    world: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.services import upload_receipt
 
-    def boom(*args, **kwargs):
+    def boom(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(upload_receipt, "reconcile_upload_receipts", boom)
@@ -497,8 +536,8 @@ import os  # noqa: E402
 
 
 def test_r1_1_a_leftover_that_cannot_be_removed_stays_recorded_for_the_next_start(
-    receipt_world, monkeypatch
-):
+    receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     part = died_while_receiving(receipt_world, 3, part=b"four", reservation=False)
     sql(
         receipt_world,
@@ -516,8 +555,8 @@ def test_r1_1_a_leftover_that_cannot_be_removed_stays_recorded_for_the_next_star
 
 
 def test_r1_1_a_dead_partial_that_cannot_be_removed_fails_the_item_and_stays_recorded(
-    receipt_world, monkeypatch
-):
+    receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     part = died_while_receiving(receipt_world, 1, part=CONTENTS[1][:5])
     with monkeypatch.context() as refused:
         _refuse(refused, part)
@@ -535,7 +574,7 @@ def test_r1_1_a_dead_partial_that_cannot_be_removed_fails_the_item_and_stays_rec
 
 
 @pytest.mark.requires_chmod_denial
-def test_r1_5_an_unreadable_source_is_not_trusted_and_does_not_stall_the_row(world):
+def test_r1_5_an_unreadable_source_is_not_trusted_and_does_not_stall_the_row(world: Server) -> None:
     died_while_receiving(world, 0, part=None, source=CONTENTS[0])
     source = item_dir(world, world.items[0]) / "source"
     os.chmod(source, 0)
@@ -556,7 +595,7 @@ def test_r1_5_an_unreadable_source_is_not_trusted_and_does_not_stall_the_row(wor
 # ── the reconcile alone (no other start-up step runs) ───────────────────────
 
 
-def reconcile(server):
+def reconcile(server: SimpleNamespace) -> int:
     """``reconcile_upload_receipts`` by itself, as a new boot's first start-up
     step runs it: the janitor and the reservation reconcile do not run."""
     from app.services.upload_receipt import reconcile_upload_receipts
@@ -565,8 +604,8 @@ def reconcile(server):
 
 
 def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_quota_row(
-    receipt_world, monkeypatch
-):
+    receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The part goes, but the fixed-name source, which is not the allocated
     bytes, cannot be removed: the item is not returned to ``allocated``; it
     fails recording the source (the file on disk), its ``upload_receive`` row
@@ -579,7 +618,7 @@ def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_q
     source = item_dir(receipt_world, receipt_world.items[2]) / "source"
     real = ReceiptFiles.remove
 
-    def refuse_source(self, path):
+    def refuse_source(self: ReceiptFiles, path: Path) -> None:
         if Path(path) == source:
             raise PermissionError("busy")
         return real(self, path)
@@ -616,14 +655,14 @@ def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_q
 # ── a leftover part stays counted until its file is gone ────────────────────
 
 
-def _database(server):
+def _database(server: SimpleNamespace) -> Database:
     from app.database import Database, DatabaseContext
     from tests.schema_fixtures import INIT_SQL
 
     return Database(DatabaseContext(database_path=Path(server.db_path), init_sql_path=INIT_SQL))
 
 
-def _counted(server):
+def _counted(server: SimpleNamespace) -> tuple[int | None, int]:
     """The owner's ``waiting`` and what the free-disk headroom subtracts."""
 
     database = _database(server)
@@ -632,7 +671,7 @@ def _counted(server):
     return waiting, reserved
 
 
-def _record_leftover(server, n, how):
+def _record_leftover(server: SimpleNamespace, n: int, how: str) -> Path:
     """Item n's transfer died leaving a part that could not be removed, recorded
     through ``how``: the receipt's own end, or the start-up reconcile's."""
     part = died_while_receiving(server, n, part=CONTENTS[n][:4])
@@ -662,12 +701,12 @@ def _record_leftover(server, n, how):
     return part
 
 
-def _refuse(monkeypatch, path):
+def _refuse(monkeypatch: pytest.MonkeyPatch, path: object) -> None:
     from app.services.upload_receipt import ReceiptFiles
 
     real = ReceiptFiles.remove
 
-    def refuse(self, target):
+    def refuse(self: ReceiptFiles, target: Path) -> None:
         if Path(target) == path:
             raise PermissionError("busy")
         return real(self, target)
@@ -677,8 +716,8 @@ def _refuse(monkeypatch, path):
 
 @pytest.mark.parametrize("how", ["end_upload_receipt", "fail_dead_upload_receipt"])
 def test_a_leftover_part_stays_counted_through_two_restarts_until_its_file_is_gone(
-    receipt_world, monkeypatch, how
-):
+    receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
     part = _record_leftover(receipt_world, 1, how)
     held = [("upload_receive", receipt_world.items[1], len(CONTENTS[1]), None)]
     assert reservations(receipt_world) == held
@@ -698,7 +737,9 @@ def test_a_leftover_part_stays_counted_through_two_restarts_until_its_file_is_go
     assert _counted(receipt_world) == (0, 0)
 
 
-def test_when_the_janitor_removes_a_leftover_part_its_reservation_goes_with_the_path(receipt_world):
+def test_when_the_janitor_removes_a_leftover_part_its_reservation_goes_with_the_path(
+    receipt_world: SimpleNamespace,
+) -> None:
     """The item was cancelled while its transfer ended: the receipt's end keeps
     the part it could not remove, the janitor removes it later."""
     from app.services.upload_janitor import UploadJanitor
@@ -740,8 +781,8 @@ def test_when_the_janitor_removes_a_leftover_part_its_reservation_goes_with_the_
 
 
 def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_until_it_is_gone(
-    receipt_world, monkeypatch
-):
+    receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The part was already renamed to the source when the item was cancelled,
     so the receipt cannot commit, and the source cannot be removed: the row
     records the source (the file on disk), and its bytes stay counted until a
@@ -807,12 +848,19 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
 # ── a source that cannot be inspected stays counted ─────────────────────────
 
 
-def _lstat_answering(monkeypatch, path, error):
+def _lstat_answering(
+    monkeypatch: pytest.MonkeyPatch, path: object, error: PermissionError | FileNotFoundError
+) -> None:
     """Every look at ``path`` (``os.lstat`` and ``os.stat``) raises ``error``."""
     for name in ("lstat", "stat"):
         current = getattr(os, name)
 
-        def look(target, *args, _real=current, **kwargs):
+        def look(
+            target: object,
+            *args: object,
+            _real: Callable[..., os.stat_result] = current,
+            **kwargs: object,
+        ) -> os.stat_result:
             if str(target) == str(path):
                 raise error
             return _real(target, *args, **kwargs)
@@ -820,7 +868,9 @@ def _lstat_answering(monkeypatch, path, error):
         monkeypatch.setattr(os, name, look)
 
 
-def test_a_live_items_source_that_cannot_be_inspected_stays_counted(receipt_world, monkeypatch):
+def test_a_live_items_source_that_cannot_be_inspected_stays_counted(
+    receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _staged(receipt_world, 0, state="review_ready")
     source = item_dir(receipt_world, receipt_world.items[0]) / "source"
     _lstat_answering(monkeypatch, source, PermissionError("not readable now"))
@@ -832,7 +882,9 @@ def test_a_live_items_source_that_cannot_be_inspected_stays_counted(receipt_worl
     ]
 
 
-def test_a_live_items_source_that_is_missing_is_released(receipt_world, monkeypatch):
+def test_a_live_items_source_that_is_missing_is_released(
+    receipt_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _staged(receipt_world, 0, state="review_ready")
     source = item_dir(receipt_world, receipt_world.items[0]) / "source"
     _lstat_answering(monkeypatch, source, FileNotFoundError("gone"))
@@ -842,7 +894,9 @@ def test_a_live_items_source_that_is_missing_is_released(receipt_world, monkeypa
     assert reservations(receipt_world) == []
 
 
-def test_a_live_items_source_that_is_not_a_regular_file_is_released(receipt_world):
+def test_a_live_items_source_that_is_not_a_regular_file_is_released(
+    receipt_world: SimpleNamespace,
+) -> None:
     _staged(receipt_world, 0, state="review_ready", source=False)
     source = item_dir(receipt_world, receipt_world.items[0]) / "source"
     source.mkdir(parents=True)

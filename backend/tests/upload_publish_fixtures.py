@@ -10,7 +10,6 @@ from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, identity_to_columns
 from app.services.cover_art_manager import CoverArtManager
 from tests.identity_worker_fixtures import add_track, sql
-from tests.owned_database import OwnedTestDatabase
 from tests.upload_commit_fixtures import NO_ACKS, accept, ready_item, reservations
 from tests.upload_validation_fixtures import (
     StageFields,
@@ -88,7 +87,7 @@ def prepared_commit(
 
 
 def library_track(
-    db: OwnedTestDatabase,
+    db: Database,
     music: Path,
     content: bytes = b"audio-A",
     *,

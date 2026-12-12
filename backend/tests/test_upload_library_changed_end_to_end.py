@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from app.services.upload_recovery import reconcile_upload_commits
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
     FakeCoverArt,
@@ -39,14 +40,14 @@ PERMISSION_SENTENCE = (
 )
 
 
-def _commit_and_run(db, music, content):
+def _commit_and_run(db: OwnedTestDatabase, music: Path, content: bytes) -> tuple[dict, object]:
     """Accept a commit of a new staged file and let the worker run it to its end."""
     commit = accept(db, ready_item(db, music / ".uploads", content=content))
     outcome = make_commit_worker(db, music, after_prepared=make_publisher(db, music)).process_one()
     return commit, outcome
 
 
-def _artist_folder(db, music):
+def _artist_folder(db: OwnedTestDatabase, music: Path) -> tuple[Path, str]:
     """Import one file and return the user's library folder and the artist
     folder its tags put it in (where the next file with the same tags lands)."""
     commit, outcome = _commit_and_run(db, music, b"audio-A")
@@ -57,12 +58,12 @@ def _artist_folder(db, music):
     return root, artist
 
 
-def _refusal(db, commit):
+def _refusal(db: OwnedTestDatabase, commit: dict) -> tuple[object, object, object, object]:
     item = item_row(db, commit)
     return item["state"], item["error_code"], item["error_message"], item["error_retryable"]
 
 
-def _operator_lines(caplog):
+def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -72,8 +73,8 @@ def _operator_lines(caplog):
 
 @pytest.mark.parametrize("where", ["outside the music folder", "inside the library folder"])
 def test_an_artist_folder_replaced_by_a_link_is_refused_for_good_by_the_commit(
-    db, music, tmp_path, caplog, where
-):
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture, where: str
+) -> None:
     root, artist = _artist_folder(db, music)
     target = tmp_path / "outside" if where == "outside the music folder" else root / "Elsewhere"
     (root / artist).rename(target)
@@ -92,14 +93,14 @@ def test_an_artist_folder_replaced_by_a_link_is_refused_for_good_by_the_commit(
 
 
 @pytest.fixture
-def fresh_names(monkeypatch):
+def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
     from app.core import permission_refusal
 
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
-def _permission_lines(caplog):
+def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -109,8 +110,8 @@ def _permission_lines(caplog):
 
 @pytest.mark.requires_chmod_denial
 def test_an_artist_folder_that_cannot_be_examined_says_the_permission_sentence(
-    db, music, caplog, fresh_names
-):
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture, fresh_names: None
+) -> None:
     root, artist = _artist_folder(db, music)
     (root / artist).chmod(0)
     try:
@@ -146,8 +147,8 @@ def test_an_artist_folder_that_cannot_be_examined_says_the_permission_sentence(
 
 
 def test_a_library_folder_linked_outside_the_music_folder_is_refused_for_good_by_the_commit(
-    db, music, tmp_path, caplog
-):
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     root, _artist = _artist_folder(db, music)
     outside = tmp_path / "outside"
     root.rename(outside)
@@ -165,8 +166,8 @@ def test_a_library_folder_linked_outside_the_music_folder_is_refused_for_good_by
 
 
 def test_the_start_up_step_refuses_a_placed_file_behind_a_folder_link_for_good(
-    db, music, tmp_path, caplog
-):
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """A moved journal whose artist folder became a link to an empty folder:
     the start-up check finds no file there, and the failure it records says
     why, for good, instead of "Try again"."""
