@@ -11,6 +11,8 @@ Rows are written with plain SQL (``identity_worker_fixtures``); expected
 matches come from how the rows were built.
 """
 
+from typing import Any, cast
+
 import pytest
 
 from app.database import ANY_OWNER
@@ -189,8 +191,7 @@ def test_the_owner_is_required_and_must_be_a_real_id(db, conn, owner):
 
 def test_owner_is_keyword_only_and_required(db, conn):
     with pytest.raises(TypeError):
-        # Reason: the test calls it without the owner on purpose.
-        find_duplicates(conn, ident(pcm()))  # pyright: ignore[reportCallIssue]
+        cast("Any", find_duplicates)(conn, ident(pcm()))
 
 
 # --- liveness comes only from live_tracks ----------------------------------------------------

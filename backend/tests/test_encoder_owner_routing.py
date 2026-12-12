@@ -5,6 +5,7 @@ quality is the admin's default; everything else goes to the LRU stream cache.
 """
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -25,7 +26,13 @@ def _fake_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
 
 
 def _coordinator(
-    tmp_path, *, owners, default_quality="192", uuids=None, events=None, admin_owner_id=ADMIN
+    tmp_path,
+    *,
+    owners,
+    default_quality="192",
+    uuids=None,
+    events=None,
+    admin_owner_id: int | None = ADMIN,
 ):
     source = tmp_path / "source.mp3"
     source.write_bytes(b"audio" * 100)
@@ -114,7 +121,9 @@ class TestWriteRouting:
         c, _, _ = _coordinator(tmp_path, owners={})
 
         with pytest.raises(TypeError):
-            c.encode_for_stream("a", "192", cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
+            cast("Any", c).encode_for_stream(
+                "a", "192", cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+            )
 
     def test_lookup_stays_owner_free(self, tmp_path):
         """A friend's request still finds an admin pre-warmed entry (the cache

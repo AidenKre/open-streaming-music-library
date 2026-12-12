@@ -11,32 +11,14 @@ from unittest.mock import patch
 import pytest
 from PIL import Image, ImageFile
 
-from app.database.database import Database, DatabaseContext
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
+from tests.cover_art_manager_fixtures import create_database as _create_database
+from tests.cover_art_manager_fixtures import create_manager as _create_manager
 from tests.owned_database import OwnedTestDatabase
 
 
-def _create_database(tmp_path: Path) -> Database:
-    database_path = tmp_path / "database.db"
-    context = DatabaseContext(
-        database_path=database_path,
-        init_sql_path=Path(__file__).parent.parent / "app" / "database" / "init.sql",
-    )
-    db = OwnedTestDatabase(context=context)
-    db.initialize()
-    return db
-
-
-def _create_manager(tmp_path: Path, database: Database | None = None) -> CoverArtManager:
-    if database is None:
-        database = _create_database(tmp_path)
-    cover_art_dir = tmp_path / "cover_art"
-    ctx = CoverArtContext(cover_art_dir=cover_art_dir, database=database)
-    return CoverArtManager(ctx=ctx)
-
-
-def _use_art(database: Database, cover_art_id: int) -> None:
+def _use_art(database: OwnedTestDatabase, cover_art_id: int) -> None:
     """A track of the test owner that uses this art: a near-identical image is
     matched only against art its owner already uses."""
     from app.models.track import Track

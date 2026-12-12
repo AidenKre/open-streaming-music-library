@@ -54,7 +54,7 @@ from tests.conversion_fixtures import (
 from tests.conversion_stand_ins import install_conversion_tools, probe_master, write_master
 from tests.crash import Crash
 from tests.manual_clock import ManualClock
-from tests.owned_database import add_test_user
+from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from tests.tool_call_capture import bound_to, tool_call
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
@@ -92,7 +92,7 @@ def _is_case_insensitive_fs(directory: Path) -> bool:
 # ── orchestrator plumbing ───────────────────────────────────────────────────
 
 
-def _second_owner(db: Database) -> int:
+def _second_owner(db: OwnedTestDatabase) -> int:
     """A user other than the adapter's default owner."""
     with db._connection(commit=True) as conn:
         return conn.execute(
@@ -1429,7 +1429,7 @@ def test_the_source_parameters_come_from_the_probe(answer, source_codec, expecte
     assert conversion_module._source_params_from_probe(answer(), source_codec) == expected
 
 
-def _assert_db_matches_master(db: Database, uuid_id: str) -> dict:
+def _assert_db_matches_master(db: OwnedTestDatabase, uuid_id: str) -> dict:
     updated = db.get_track_by_uuid(uuid_id)
     stream = _audio_stream(probe_master(Path(updated.file_path)))
     assert updated.metadata.codec == stream["codec_name"]

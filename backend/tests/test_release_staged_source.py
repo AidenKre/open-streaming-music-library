@@ -189,7 +189,7 @@ def recorder(monkeypatch):
     return install
 
 
-def assert_site_call(fake, staged, root, *, from_states, module, owner_id="given"):
+def assert_site_call(fake, staged, root, *, from_states, module, owner_id: str | None = "given"):
     assert len(fake.calls) == 1, (
         "the site did not give its source back through release_staged_source"
     )

@@ -11,6 +11,7 @@ A method added later must be classified here; an unclassified one fails.
 import ast
 import inspect
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -583,14 +584,18 @@ def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
         call(owner_db, owner)
 
 
+# Typed Any: the writes below are handed the read-only sentinel on purpose.
+_ANY_OWNER_AS_ANY: Any = ANY_OWNER
+
+
 @pytest.mark.parametrize(
     "call",
     [
-        lambda db: Database.mark_conversion_job_running(db, 1, owner_id=ANY_OWNER),
-        lambda db: Database.mark_conversion_job_failed(db, 1, "x", owner_id=ANY_OWNER),
-        lambda db: Database.mark_conversion_job_cancelled(db, 1, owner_id=ANY_OWNER),
+        lambda db: Database.mark_conversion_job_running(db, 1, owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.mark_conversion_job_failed(db, 1, "x", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.mark_conversion_job_cancelled(db, 1, owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.complete_conversion_job(
-            db, 1, "u", "aac", 1.0, 1, 1, owner_id=ANY_OWNER, file_size=None
+            db, 1, "u", "aac", 1.0, 1, 1, owner_id=_ANY_OWNER_AS_ANY, file_size=None
         ),
         lambda db: Database.undo_inplace_conversion(
             db,
@@ -602,19 +607,21 @@ def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
             bitrate_kbps=1.0,
             sample_rate_hz=1,
             channels=1,
-            owner_id=ANY_OWNER,
+            owner_id=_ANY_OWNER_AS_ANY,
             file_size=None,
         ),
-        lambda db: Database.settle_swapped_conversion_job(db, 1, "u", owner_id=ANY_OWNER),
-        lambda db: Database.bump_track_revision(db, "u", owner_id=ANY_OWNER),
+        lambda db: Database.settle_swapped_conversion_job(db, 1, "u", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.bump_track_revision(db, "u", owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.apply_track_metadata_edit(
-            db, "u", {}, 1, owner_id=ANY_OWNER, file_size=SIZE_UNCHANGED
+            db, "u", {}, 1, owner_id=_ANY_OWNER_AS_ANY, file_size=SIZE_UNCHANGED
         ),
-        lambda db: Database.update_track_cover_art_id(db, "u", 1, owner_id=ANY_OWNER),
-        lambda db: Database.mark_cover_art_unusable(db, "u", owner_id=ANY_OWNER),
-        lambda db: Database.delete_journal_entry(db, 1, owner_id=ANY_OWNER),
-        lambda db: Database.set_user_setting(db, "k", "v", owner_id=ANY_OWNER),
-        lambda db: Database.set_storage_limit(db, StorageLimitKind.NONE, owner_id=ANY_OWNER),
+        lambda db: Database.update_track_cover_art_id(db, "u", 1, owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.mark_cover_art_unusable(db, "u", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.delete_journal_entry(db, 1, owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.set_user_setting(db, "k", "v", owner_id=_ANY_OWNER_AS_ANY),
+        lambda db: Database.set_storage_limit(
+            db, StorageLimitKind.NONE, owner_id=_ANY_OWNER_AS_ANY
+        ),
         lambda db: Database.refresh_track_audio_properties(
             db,
             "u",
@@ -623,7 +630,7 @@ def test_an_owned_insert_needs_a_real_owner(owner_db, call, owner):
             sample_rate_hz=1,
             channels=1,
             duration=1.0,
-            owner_id=ANY_OWNER,
+            owner_id=_ANY_OWNER_AS_ANY,
             file_size=None,
         ),
     ],

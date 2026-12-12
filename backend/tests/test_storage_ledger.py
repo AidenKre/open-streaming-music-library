@@ -394,11 +394,13 @@ def _other_user(db, name="other"):
     conn = sqlite3.connect(db.context.database_path)
     try:
         with conn:
-            return conn.execute(
+            user_id = conn.execute(
                 "INSERT INTO users (username, username_key, password_hash, library_folder, "
                 "created_at) VALUES (?, ?, 'h', ?, 0)",
                 (name, name, name),
             ).lastrowid
+        assert user_id is not None
+        return user_id
     finally:
         conn.close()
 
