@@ -399,7 +399,7 @@
    "PLR0913": 20
   },
   "UploadValidationWorker._run": {
-   "function-lines": 93
+   "function-lines": 92
   }
  },
  "backend/app/services/upload_zip.py": {

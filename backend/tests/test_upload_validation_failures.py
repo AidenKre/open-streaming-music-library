@@ -14,7 +14,8 @@ from typing import NoReturn
 import pytest
 
 from app.services import upload_validation
-from app.services.audio_identity import FingerprintIdentity
+from app.services.audio_identity import AudioIdentity, FingerprintIdentity
+from app.services.duplicate_detection import DuplicateMatch
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed, ValidationInterrupted
@@ -236,6 +237,40 @@ def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(
         "matches": [],
     }
     assert identity_row(db, staged) is not None
+
+
+@pytest.mark.parametrize("busy_lookup", [1, 2], ids=["outside-the-lock", "under-the-lock"])
+def test_a_busy_database_in_the_finder_is_retried_never_reported_as_a_failed_check(
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch, busy_lookup: int
+) -> None:
+    staged = stage_item(db, root)
+    real = upload_validation.exact_upload_matches
+    calls = 0
+
+    def busy_once(
+        conn: sqlite3.Connection, identity: AudioIdentity, owner: int, item: str
+    ) -> list[DuplicateMatch]:
+        nonlocal calls
+        calls += 1
+        if calls == busy_lookup:
+            raise sqlite3.OperationalError("database is locked")
+        return real(conn, identity, owner, item)
+
+    monkeypatch.setattr(upload_validation, "exact_upload_matches", busy_once)
+    worker = make_worker(db, root)
+
+    outcome = worker.process_one()
+
+    row = item_row(db, staged)
+    assert outcome == "busy"
+    assert (row["state"], row["lease_boot_id"], row["error_code"], row["duplicate_report"]) == (
+        "validating",
+        None,
+        None,
+        None,
+    )
+    assert worker.process_one() == "review_ready"
+    assert must(report_of(db, staged))["status"] == "complete"
 
 
 @pytest.mark.parametrize("duration_s", [None, 0.0, -3.0])

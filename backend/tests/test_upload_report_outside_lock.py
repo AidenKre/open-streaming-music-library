@@ -913,6 +913,30 @@ def test_a_request_the_helper_cannot_serve_stores_the_fingerprint_layer_as_faile
     setup.pool.matcher_token.release()
 
 
+def test_a_busy_database_in_the_helper_is_retried_never_stored_as_a_failed_layer(
+    db: OwnedTestDatabase, root: Path
+) -> None:
+    setup = CheckPool(db, hard_maximum=2)
+    busy = MatchingUnavailable("the matching helper request failed")
+    busy.__cause__ = sqlite3.OperationalError("database is locked")
+    helper = _FakeHelper(setup.pool.matcher_token, raises=busy)
+    worker, staged, _exact_copy, _print_copy = _helper_world(db, root, setup, helper)
+    try:
+        assert worker.process_one() == "busy"
+        row = item_row(db, staged)
+        assert (row["state"], row["lease_boot_id"], row["duplicate_report"]) == (
+            "validating",
+            None,
+            None,
+        )
+        helper.raises = None
+        assert worker.process_one() == "review_ready"
+    finally:
+        setup.close()
+
+    assert must(report_of(db, staged))["fingerprint"]["subject_state"] == "current"
+
+
 class _StoppedDuringTheComparison(_FakeHelper):
     """A helper whose request ends because the server stops: the stop is asked
     for first, then the closed helper answers unavailable."""

@@ -582,7 +582,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                     )
                 merged = merge_duplicate_report(report, exact, newer)
             # Reason: The duplicate finder is advisory: the item stays reviewable.
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
+                if is_sqlite_busy(e):
+                    raise
                 log.warning("duplicate finder failed: %s", type(e).__name__)
                 merged = None
             return duplicate_report_to_json(merged)
@@ -697,6 +699,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             # A stop closes the helper: the item is checked again, nothing written.
             if self._stop.is_set() or self._stop_hit_step:
                 raise ValidationInterrupted("stopped during the fingerprint comparison") from e
+            if isinstance(e.__cause__, sqlite3.OperationalError) and is_sqlite_busy(e.__cause__):
+                raise e.__cause__ from None
             return [], True
 
     def _exact_layer_only(self, claimed: dict) -> bool:
@@ -894,10 +898,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             # is queued again; a cancelled one carries no stale lease) through the
             # base's give-back, tried again while the database is busy; with a
             # slot, once it is released.
-            if slot is not None:
-                self._give_back_later = claimed
-            else:
-                self._give_back_until_done(claimed)
+            self._give_back_after(claimed, slot)
         return outcome
 
     def _unfinished(self, token: CancelToken) -> CheckOutcome | None:
@@ -967,10 +968,10 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                         identity,
                         extra_subjects=lambda: _staged_subjects(read_rows()),
                     )
-                except ValidationInterrupted:
-                    raise  # a stop: write nothing
                 # Reason: The duplicate finder is advisory: the item stays reviewable.
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
+                    if isinstance(e, ValidationInterrupted) or is_sqlite_busy(e):
+                        raise  # a stop or a busy database: write nothing
                     log.warning("duplicate finder failed: %s", type(e).__name__)
                     return None
 
@@ -979,7 +980,6 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             )
             if (why := self._unfinished(token)) is not None:
                 return why
-            check = self._check_under_lock(claimed, outside)
             decide, commit_fields = (
                 self._fast_upload(claimed, detected_json, stored)
                 if claimed["auto_import"]
@@ -992,7 +992,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 review_version=claimed["review_version"],
                 detected_metadata=detected_json,
                 identity_columns=columns,
-                check=check,
+                check=self._check_under_lock(claimed, outside),
                 watermark=watermark,
                 now=now,
                 decide=decide,
