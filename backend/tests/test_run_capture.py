@@ -167,7 +167,7 @@ class TestResult:
         assert isinstance(result, CaptureResult)
         assert result.returncode == 3
         assert result.stdout == b"hello"
-        assert "warn" in result.stderr
+        assert result.stderr == "warn"
 
     @pytest.mark.integration
     def test_stdout_is_bytes_exactly_as_written(self) -> None:

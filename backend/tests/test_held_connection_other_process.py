@@ -197,15 +197,18 @@ def test_a_write_from_this_process_leaves_the_log_until_the_holder_closes(
     assert setting_in_the_main_file_alone(db.context.database_path, tmp_path) == "written"
 
 
-@pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
+@pytest.mark.parametrize(
+    ("check", "expected"),
+    [("require_current_schema", None), ("initialize", True)],
+)
 def test_the_schema_check_passes_while_another_process_holds_the_database(
-    db: Database, hold: Callable[..., Holder], check: str
+    db: Database, hold: Callable[..., Holder], check: str, expected: bool | None
 ) -> None:
     hold()
     db.set_setting("probe", "written")  # the log is not empty
     before = _main_file(db)
 
-    assert getattr(db, check)() in (None, True)
+    assert getattr(db, check)() is expected
 
     if check == "require_current_schema":  # the read-only one writes nothing at all
         assert _main_file(db) == before

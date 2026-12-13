@@ -89,4 +89,4 @@ def test_staging_error_maps_a_full_disk_to_the_upload_answer() -> None:
 def test_staging_error_maps_another_oserror_to_a_write_failure() -> None:
     mapped = _staging_error(OSError(errno.EACCES, "Permission denied"))
     assert isinstance(mapped, ValidationFailed)
-    assert mapped.error.code != "insufficient_storage"
+    assert mapped.error.code == "upload_write_failed"

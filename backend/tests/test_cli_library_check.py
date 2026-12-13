@@ -615,7 +615,7 @@ def test_reading_the_track_paths_holds_no_transaction_between_pages(
         add_track(db, settings, sam, title=f"Song {n}", track_number=n)
     from app.database import tracks as tracks_part
 
-    monkeypatch.setattr(tracks_part, "TRACK_PATH_PAGE", 2, raising=False)
+    monkeypatch.setattr(tracks_part, "TRACK_PATH_PAGE", 2)
 
     paths = db.live_track_paths(owner_id=sam)
     first = next(paths)

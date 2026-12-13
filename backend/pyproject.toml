@@ -50,9 +50,12 @@ extend-immutable-calls = ["fastapi.Depends", "app.core.bounded_body.json_body"]
 [tool.ruff.lint.per-file-ignores]
 "app/services/journal_settle.py" = ["E741"]
 "scripts/*.py" = ["T201"]
-"tests/**" = ["S101", "S103", "S104", "S105", "S106", "S108", "S301", "S311", "S603", "S607", "S608"]
+"tests/**" = ["S101", "S103", "S105", "S106", "S108", "S301", "S311", "S603", "S607", "S608"]
+# Reason: the simulator tests pass "0.0.0.0" to check that a non-loopback bind is refused.
+"tests/test_lastfm_simulator.py" = ["S104"]
 "tests/lastfm_simulator.py" = ["T201"]
-"tests/test_lastfm_client_*.py" = ["S324"]
+"tests/test_lastfm_client_request.py" = ["S324"]
+"tests/test_lastfm_client_signing.py" = ["S324"]
 
 [tool.ruff.format]
 quote-style = "double"

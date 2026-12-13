@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 import pytest
+from fastapi import HTTPException
 from httpx import Headers
 
 from app.database.tracks import SIZE_UNCHANGED
@@ -1440,9 +1441,9 @@ class TestStreamRangeEdges:
 
         assert parse_byte_range("bytes=0-1000", 1000) == (0, 999)
         assert parse_byte_range("bytes=990-5000", 1000) == (990, 999)
-        with pytest.raises(Exception) as exc:
+        with pytest.raises(HTTPException) as exc:
             parse_byte_range("bytes=1000-1005", 1000)
-        assert getattr(exc.value, "status_code", None) == 416
+        assert exc.value.status_code == 416
 
 
 class TestStreamErrorsCarryNoPaths:

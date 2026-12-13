@@ -33,7 +33,7 @@ from app.services.audio_identity import (
     compute_identity,
 )
 from app.services.conversion import TRACK_CHANGED_ERROR, ConversionOrchestrator
-from app.services.duplicate_detection import find_duplicates
+from app.services.duplicate_detection import StagedRef, TrackRef, find_duplicates
 from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult
 from tests.crash import Crash
@@ -622,15 +622,15 @@ def test_an_in_place_conversion_whose_identity_write_fails_is_no_exact_copy_of_t
         computed_at=0,
     )
 
-    def exact_copies() -> tuple[list[str], list[str]]:
+    def exact_copies() -> tuple[list[TrackRef | StagedRef], list[str]]:
         with db._connection() as conn:
             report = find_duplicates(conn, original, owner_id=db.owner_id)
             _, refused = Database._exact_library_matches_in(
                 conn, owner_id=db.owner_id, item_uuid="item-1", identity=original, acknowledged={}
             )
-        return [m.subject.uuid_id for m in report.matches if m.kind == "exact"], refused
+        return [m.subject for m in report.matches if m.kind == "exact"], refused
 
-    assert exact_copies() == ([track.uuid_id], [track.uuid_id])
+    assert exact_copies() == ([TrackRef(track.uuid_id)], [track.uuid_id])
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
@@ -1151,7 +1151,7 @@ def test_a_killed_hash_stops_the_job_and_keeps_the_original(
 
     job = must(db.get_conversion_job(job_id))
     assert job["status"] == "failed"
-    assert job["error_text"] != MISMATCH
+    assert job["error_text"] == conversion_module.AUDIO_CHECK_STOPPED_ERROR
     conv._assert_track_untouched(db, track, source, original)
     assert db.list_journal_entries() == []
     assert _identity(db, track.uuid_id) == before

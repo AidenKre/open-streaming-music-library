@@ -46,10 +46,10 @@ def module_app_seed(art_ids: dict[str, int]) -> Callable[[AppClient], None]:
         sam = Library(state.database, add_test_user(state.database, "sam"))
         # Distinct rows inserted directly: solid-colour images would phash-dedupe
         # into one shared row through add_album_art.
-        ids = {}
+        ids: dict[str, int] = {}
         for i, name in enumerate(("mine", "theirs", "shared", "loose")):
             path = art_dir / f"{name}.png"
-            path.write_bytes(png((60 * i, 0, 0)))
+            path.write_bytes(png(f"#{60 * i:02x}0000"))
             ids[name] = state.database.insert_cover_art(
                 sha256=name, phash=f"{i:016x}", phash_prefix=f"{i:02x}", file_path=str(path)
             )

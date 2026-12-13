@@ -32,10 +32,10 @@ def _client(sim: Simulator, **config: object) -> LastfmClient:
     return LastfmClient(make_config(**config), transport=sim.transport())
 
 
-def _connect(sim: Simulator, client: LastfmClient, account: str = "alice") -> str | None:
+def _connect(sim: Simulator, client: LastfmClient, account: str = "alice") -> str:
     token = must(client.get_token().token)
     sim.approve(token, account)
-    return client.get_session(token).session_key
+    return must(client.get_session(token).session_key)
 
 
 def test_the_browser_approval_flow() -> None:
@@ -232,7 +232,7 @@ def test_every_request_is_recorded_with_its_method() -> None:
 def test_the_control_interface_approves_a_token_as_a_plain_function() -> None:
     sim = _sim()
     client = _client(sim)
-    token = client.get_token().token
+    token = must(client.get_token().token)
 
     status, body = sim.handle_control(
         "POST", "/control/approve", urlencode({"token": token, "account": "alice"}).encode()

@@ -123,7 +123,7 @@ def _add(
         ),
     )
     assert library.add_track(track=track)
-    return library.get_track_by_uuid(track.uuid_id)
+    return must(library.get_track_by_uuid(track.uuid_id))
 
 
 def _preview(client: AppClient, *targets: tuple[str, int]) -> httpx.Response:

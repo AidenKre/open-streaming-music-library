@@ -784,7 +784,7 @@ class TestHandledArchiveIsSetAside:
 
         assert (
             self._ingestor(workspace).ingest(archive, imported_dir=folder / ".imported")
-            is not ImportOutcome.IMPORTED
+            is ImportOutcome.REFUSED
         )
 
         assert archive.read_bytes() == b"not a zip"
@@ -803,7 +803,7 @@ class TestHandledArchiveIsSetAside:
                 self._ingestor(workspace, organize).ingest(
                     archive, imported_dir=folder / ".imported"
                 )
-                is not ImportOutcome.IMPORTED
+                is ImportOutcome.MOVE_FAILED
             )
 
         assert archive.exists()
@@ -852,7 +852,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
                 archive, imported_dir=folder / ".imported"
             )
 
-        assert handled is not ImportOutcome.IMPORTED
+        assert handled is failure
         assert archive.read_bytes() == before
         assert not (folder / ".imported").exists()
         assert list(workspace.iterdir()) == []
@@ -1668,7 +1668,7 @@ class TestAFolderSwappedForALinkDuringTheImport:
             )
 
         assert swaps
-        assert outcome in (ImportOutcome.CHANGED, ImportOutcome.NOT_AUDIO)
+        assert outcome is ImportOutcome.CHANGED
         assert theirs.read_bytes() == b"their"
         assert [p for p in library.rglob("*") if p.is_file()] == []
         add.assert_not_called()
@@ -1914,7 +1914,7 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
 
         assert list(other.iterdir()) == []
         assert outcome is ImportOutcome.CHANGED  # the path now leads elsewhere: not tried again
-        assert len(calls) == 1
+        assert len(calls) == 1 and (folder / "a" / "y" / "song.flac").read_bytes() == b"mine!"
 
 
 class TestTheCompletenessCheckIsBounded:

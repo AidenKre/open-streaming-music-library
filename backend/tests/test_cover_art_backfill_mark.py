@@ -1573,7 +1573,7 @@ def test_a_track_that_got_art_meanwhile_gets_no_line_about_a_later_read(
     with caplog.at_level("INFO", logger="uvicorn.error"):
         manager.backfill_cover_art()
 
-    assert [r.getMessage() for r in caplog.records if track.uuid_id in r.getMessage()] == []
+    assert [r.getMessage() for r in caplog.records if '"a.mp3"' in r.getMessage()] == []
     assert TestTheMarkIsClearedWithTheArt._cover_art_id(db, track.uuid_id) == art
     assert _unusable(db, track.uuid_id) == 0
 

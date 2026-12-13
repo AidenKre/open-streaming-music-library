@@ -153,7 +153,7 @@ def test_a_finished_item_holds_no_cancel_token(env: Env) -> None:
 
     env.worker().process_one()
 
-    assert env.tokens.cancel((env.admin, staged["item_uuid"])) is False
+    assert env.tokens.cancel(validation_token_key(env.admin, staged["item_uuid"])) is False
 
 
 def test_a_source_that_cannot_be_removed_on_cancel_stays_recorded_and_counted(

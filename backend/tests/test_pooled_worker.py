@@ -1393,7 +1393,7 @@ def test_owed_work_handed_back_while_a_slot_is_awaited_runs_holding_no_slot(
     assert seen == [(0, 0)]
 
 
-class _RecordingList:
+class _RecordingList(WaitingWork):
     """A fake waiting list that records the keys it is asked to wait on."""
 
     def __init__(self) -> None:

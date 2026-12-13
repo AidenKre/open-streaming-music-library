@@ -128,7 +128,8 @@ def test_a_queued_warm_skips_a_track_pending_deletion(client: AppClient, tmp_pat
 
     assert calls == []
     default = client.app.state.default_cache
-    assert default is None or not default.has(uuid_id, "192")
+    assert default is not None
+    assert not default.has(uuid_id, "192")
 
 
 def test_the_owner_resolved_form_answers_only_for_live_tracks(
@@ -143,7 +144,7 @@ def test_the_owner_resolved_form_answers_only_for_live_tracks(
     admin = client.app.state.admin_user_id
 
     assert track_source.live_track_owner(database, live) == admin
-    assert Path(track_source.live_source_path(database, live)) == live_path
+    assert track_source.live_source_path(database, live) == live_path
     for uuid_id in (pending, gone, "00000000-0000-4000-8000-000000000000"):
         assert track_source.live_track_owner(database, uuid_id) is None
         assert track_source.live_source_path(database, uuid_id) is None

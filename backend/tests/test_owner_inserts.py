@@ -17,8 +17,7 @@ from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
 from app.models.history import HistoryEvent
 from tests.conftest import AppClient
-from tests.database_fixtures import plain_database
-from tests.owned_database import OwnedTestDatabase
+from tests.database_fixtures import make_db, plain_database
 from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track
@@ -45,7 +44,7 @@ def _user(db: Database, name: str) -> int:
 
 def _track(title: str = "Airbag", artist: str = "Radiohead", album: str = "OK Computer") -> Track:
     return Track(
-        file_path=f"/music/{title}.flac",
+        file_path=Path(f"/music/{title}.flac"),
         metadata=TrackMetaData(
             title=title,
             artist=artist,
@@ -133,7 +132,8 @@ def test_an_edit_links_parents_of_the_tracks_own_owner(db: Database) -> None:
     ) == sorted([(sam,), (alex,)])
 
 
-def test_a_tombstone_keeps_the_deleted_tracks_owner(db: OwnedTestDatabase) -> None:
+def test_a_tombstone_keeps_the_deleted_tracks_owner(tmp_path: Path) -> None:
+    db = make_db(tmp_path)
     sam = _user(db, "Sam")
     track = _track()
     assert db.add_track(track, owner_id=sam)

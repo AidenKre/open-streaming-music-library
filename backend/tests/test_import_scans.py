@@ -10,6 +10,7 @@ from watchdog.events import FileCreatedEvent
 
 from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
+from app.services.import_outcome import ImportOutcome
 from tests.conftest import MakeScanWatcher
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
@@ -108,14 +109,14 @@ def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path: Path
 
     root = tmp_path / "import-users"
     ignored, handled = _tree(root, "later/a.mp3", "sam/b.mp3")
-    seen = []
+    seen: list[Path] = []
 
-    def on_file(p: Path) -> bool:
+    def on_file(p: Path) -> ImportOutcome | None:
         seen.append(p)
         if p == handled:
             p.unlink()  # what the organizer's move does
-            return True
-        return False
+            return ImportOutcome.IMPORTED
+        return None
 
     watcher = FileWatcher(
         import_dir=root,

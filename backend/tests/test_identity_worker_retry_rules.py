@@ -212,7 +212,7 @@ def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(
 
     monkeypatch.setattr(db, "update_identity_if_unchanged", update)
     result = worker.process_one()
-    assert result.delay_s >= BUSY_RETRY_S
+    assert result.delay_s == BUSY_RETRY_S
 
     worker.process_one()  # not set aside: the next step takes it again
     assert must(identity(db, uuid_id))["exact_state"] == "current"

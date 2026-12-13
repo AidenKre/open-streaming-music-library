@@ -491,9 +491,8 @@ class Recorder:
     _thawed: frozenset = frozenset()
 
     def run_parked(self, run: Callable[[], Any]) -> bool:
-        """Run ``run`` in a thread of its own until the kill placed on a step
-        freezes it there: nothing of the product unwinds, as when a process
-        dies. Returns False when ``run`` ended without reaching a kill."""
+        """Run ``run`` in a thread until a kill freezes it, as when a process dies; nothing unwinds.
+        Returns False if ``run`` returned without a kill; else re-raises its error."""
         frozen = _Frozen()
 
         def body() -> None:
@@ -510,10 +509,11 @@ class Recorder:
         self._freezing = frozen
         frozen.thread.start()
         assert frozen.stopped.wait(timeout=30), "neither ended nor reached its kill point"
-        self._freezing = None
-        self.last_outcome = frozen.outcome
+        self._freezing, self.last_outcome = None, frozen.outcome
         if not frozen.parked.is_set():
             frozen.thread.join(timeout=30)
+            if frozen.outcome[0] == "raised":
+                raise frozen.outcome[1]
             return False
         self._frozen.append(frozen)
         return True
@@ -521,8 +521,8 @@ class Recorder:
     def run_killed(self, run: Callable[[], Any]) -> None:
         """``run_parked``, for a kill that must be reached."""
         assert self.run_parked(run), (
-            f"ended ({self.last_outcome!r}) without reaching the step of its kill "
-            f"{[(f.step, f.nth) for f in self.faults]}; steps: {self.steps}"
+            f"ended ({self.last_outcome!r}) without reaching "
+            f"the step of its kill {[(f.step, f.nth) for f in self.faults]}; steps: {self.steps}"
         )
 
     def thaw(self) -> None:

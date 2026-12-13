@@ -63,9 +63,11 @@ def two_users(app_client: AppClient, tmp_path: Path) -> TwoUsers:
 def _sam_parent_ids(client: AppClient, uuid_id: str) -> tuple[int, int]:
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:
-        return conn.execute(
+        row = conn.execute(
             "SELECT artist_id, album_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
         ).fetchone()
+        assert row is not None, uuid_id
+        return row
     finally:
         conn.close()
 

@@ -53,7 +53,7 @@ def _assert_no_path_in_output(
     return [r for r in caplog.records if r.name == LOGGER]
 
 
-def _refusing_replace(*paths: object) -> Callable[[Path, str | PathLike[str]], NoReturn]:
+def _refusing_replace() -> Callable[[Path, str | PathLike[str]], NoReturn]:
     """An OSError as the OS raises it: its text names both files."""
 
     def replace(self: Path, target: str | PathLike[str]) -> NoReturn:

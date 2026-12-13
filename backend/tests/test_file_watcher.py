@@ -19,6 +19,7 @@ import pytest
 import app.services.file_watcher as file_watcher
 from app.services.file_watcher import FileWatcher, LookSignature
 from app.services.import_outcome import EntryKey, FileSignature, ImportOutcome
+from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp, VirtualWait, on_own_thread
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
@@ -26,7 +27,7 @@ from tests.rows import must
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 
 if TYPE_CHECKING:
-    from app.services.work_pool import WorkLevel, WorkPool
+    from app.services.work_pool import WorkLevel
 
 # Every pool test runs on one core and on a large server.
 POOL_SIZES = [1, 12]
@@ -880,26 +881,25 @@ class TestALooseFileTakesOneBulkSlot:
         stop = threading.Event()
         asked = []
 
-        class _PoolThatSeesAStop:
-            def acquire(
-                self,
-                level: WorkLevel,
-                *,
-                source: str,
-                should_stop: Callable[[], bool],
-                **kwargs: object,
-            ) -> None:
-                asked.append((level, source))
-                stop.set()
-                assert should_stop()
-                return
+        def acquire(
+            level: WorkLevel,
+            *,
+            source: str,
+            should_stop: Callable[[], bool],
+            **kwargs: object,
+        ) -> None:
+            asked.append((level, source))
+            stop.set()
+            assert should_stop()
 
+        pool = MagicMock(spec=WorkPool)
+        pool.acquire.side_effect = acquire
         on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
         watcher = FileWatcher(
             tmp_path,
             on_file,
             stop_event=stop,
-            pool=_PoolThatSeesAStop(),
+            pool=pool,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
             poll_s=0.2,
@@ -1624,7 +1624,7 @@ class TestAFileThatChangedDuringItsAttemptIsTriedAgain:
         def signature_then_the_copy_resumes(p: Path) -> FileSignature | None:
             looks.append(p)
             seen = real_signature(p)
-            if len(looks) == 2:  # the look after the attempt
+            if len(looks) == 3:  # the look after the attempt
                 with open(p, "ab") as f:
                     f.write(b"more")
                 watcher.on_modified(MagicMock(is_directory=False, src_path=str(p)))
@@ -2269,8 +2269,8 @@ class TestTheRegularLook:
         self._song(watcher, "a/one.flac")
         self._song(watcher, "b/two.flac")
         gone = watcher.import_dir / "gone.flac"  # recorded earlier, and no longer in the folder
-        watcher._taken_up[gone] = (1, 1, 1)
-        watcher._told_unreadable[gone] = object()
+        watcher._taken_up[gone] = LookSignature(1, 1, 1)
+        watcher._told_unreadable[gone] = LookSignature(1, 1, 1)
         offered = []
         watcher._on_event = lambda path, **kwargs: offered.append(path) or False
         real_walk = Path.walk

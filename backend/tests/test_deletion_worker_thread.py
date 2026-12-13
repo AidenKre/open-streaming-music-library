@@ -26,6 +26,7 @@ from app.services.deletion_worker import DeletionWorker, RunResult
 from app.services.worker_thread import PollingWorkerThread
 from tests.conftest import AppClient, ConfigureApp, OpenAppClient
 from tests.deletion_world import accept_job, item
+from tests.rows import must
 
 WAIT_S = 30
 
@@ -108,7 +109,7 @@ def _add(client: AppClient) -> Track:
     db = client.app.state.database
     owner = client.app.state.admin_library.owner_id
     assert db.add_track(track, owner_id=owner)
-    return db.get_track_by_uuid(track.uuid_id, owner_id=owner)
+    return must(db.get_track_by_uuid(track.uuid_id, owner_id=owner))
 
 
 @pytest.fixture

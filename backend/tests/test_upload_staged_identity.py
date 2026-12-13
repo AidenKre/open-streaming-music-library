@@ -90,31 +90,23 @@ def test_a_computed_print_is_stored_with_its_blob() -> None:
 
 
 @pytest.mark.parametrize(
-    "identity, present",
+    "identity",
     [
-        (_identity(fingerprint=PRINT), True),
-        (_identity(exact=ExactUnavailable("failed", "decode_error"), fingerprint=PRINT), True),
-        (_identity(exact=ExactUnavailable("unsupported", None)), False),
-        (
-            _identity(
-                fingerprint=FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())
-            ),
-            True,
+        _identity(fingerprint=PRINT),
+        _identity(exact=ExactUnavailable("failed", "decode_error"), fingerprint=PRINT),
+        _identity(exact=ExactUnavailable("unsupported", None)),
+        _identity(
+            fingerprint=FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())
         ),
-        (
-            _identity(
-                fingerprint=FingerprintIdentity(
-                    "low_information", "fpcalc", "chromaprint-2", 9.0, (5,) * 4
-                )
-            ),
-            True,
+        _identity(
+            fingerprint=FingerprintIdentity(
+                "low_information", "fpcalc", "chromaprint-2", 9.0, (5,) * 4
+            )
         ),
     ],
     ids=["current", "exact-failed", "unsupported", "too-short", "low-information"],
 )
-def test_the_stored_columns_read_back_to_the_same_identity(
-    identity: AudioIdentity, present: bool
-) -> None:
+def test_the_stored_columns_read_back_to_the_same_identity(identity: AudioIdentity) -> None:
     assert staged_identity_from_row(staged_identity_columns(identity)) == identity
 
 
@@ -294,7 +286,7 @@ def test_retrying_a_failed_item_that_holds_the_newest_identity_row_keeps_the_wat
     )
 
     assert outcome == ("validating" if source_present else "allocated")
-    assert db.upload_identity_watermark() >= 100
+    assert db.upload_identity_watermark() == 100
 
 
 def _retryable_failed_item(db: OwnedTestDatabase, music: Path) -> dict:

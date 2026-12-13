@@ -752,7 +752,7 @@ def album_folder_closed_after_prepare() -> Iterator[tuple[Callable[[dict], None]
         folder = Path(prepared["final_path"]).parent
         folder.mkdir(parents=True, exist_ok=True)
         folder.chmod(0)
-        seen.update(final=prepared["final_path"], folder=folder)
+        seen.update(final=Path(prepared["final_path"]), folder=folder)
 
     yield before, seen
     if "folder" in seen:

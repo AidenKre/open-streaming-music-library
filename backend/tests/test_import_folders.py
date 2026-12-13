@@ -175,7 +175,9 @@ def _dispatcher(tmp_path: Path, users: list[dict]) -> ImportDispatcher:
 
     database = _Users()
     return ImportDispatcher(
-        user_import_dir=tmp_path, database=database, make_pipeline=lambda user: (None, None)
+        user_import_dir=tmp_path,
+        database=database,
+        make_pipeline=lambda user: pytest.fail("no pipeline"),
     )
 
 

@@ -202,7 +202,9 @@ def _exact(
 ) -> ExactUnavailable | ExactAudioHash:
     """The exact hash of a marker: the kind as the real one picks it from
     ``codec_hint``, the digest and parameters from the marker's audio ID."""
-    if codec_hint is not None and is_lossless(codec_hint):
+    if codec_hint in audio_identity.FLOAT_PCM_CODECS:
+        kind = audio_identity.KIND_PCM_FLOAT
+    elif codec_hint is not None and is_lossless(codec_hint):
         kind = audio_identity.KIND_PCM
     elif codec_hint is not None and is_lossy(codec_hint):
         kind = audio_identity.KIND_PACKETS
@@ -290,7 +292,13 @@ def _identity(
 def _strict_decode(
     path: Path, *, options: ToolOptions | None = None, audio_end: int | None = None
 ) -> str | None:
-    return None if _read_marker(path) is not None else audio_identity.REASON_DECODE_ERROR
+    if not Path(path).is_file():
+        return REASON_MASTER_MISSING
+    try:
+        marker = _read_marker(path)
+    except OSError as e:
+        return reason_for_capture_exception(e)[0]
+    return None if marker is not None else REASON_DECODE_ERROR
 
 
 def _bound_plain(real: Callable[..., object]) -> BindsTo:

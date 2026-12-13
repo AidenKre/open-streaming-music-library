@@ -25,6 +25,7 @@ from app.services.encoder_coordinator import (
     EncodeCause,
     EncoderCoordinator,
     EncodeResult,
+    PrefetchOutcome,
     SourceUnavailable,
     TranscodeFn,
 )
@@ -568,12 +569,11 @@ class TestEvictionDuringEncode:
             if not holder.get("evicted"):
                 holder["evicted"] = True
                 holder["c"].cache.remove_all_for_uuid("u1")
-                holder["c"]._default_cache_for_test.remove_all_for_uuid("u1")
+                must(default_cache).remove_all_for_uuid("u1")
             return True
 
         c = _make_coordinator(tmp_path, transcode_fn=transcode_fn)
         _, default_cache, _ = c._snapshot_default_state()
-        c._default_cache_for_test = default_cache
         holder["c"] = c
 
         assert (
@@ -1120,7 +1120,7 @@ class TestToolsRunUnderTheirSlotOrLane:
         c.pool = _NoSlotPool()
         c.owner_lookup = lambda _uuid: ADMIN_OWNER
 
-        assert c.enqueue_prefetch("uuid-a", "320") is not None
+        assert c.enqueue_prefetch("uuid-a", "320") is PrefetchOutcome.QUEUED
         c.drain()
 
         assert [o.held for o in probed] == [ToolLane.PLAYBACK]
