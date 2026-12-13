@@ -1660,6 +1660,13 @@ def test_a_refused_swap_that_cannot_be_undone_tells_the_operator_once_naming_the
     assert str(tmp_path) not in line
 
 
+_UNSETTLED_SWAP_LINE = (
+    'conversion of "song.flac" of user {}: the swap of its new file for the old '
+    "one reported an error and the change could not be taken back; the track cannot be "
+    "edited or converted until the server is next started, and the start settles it"
+)
+
+
 def test_an_unsettled_swap_line_says_only_that_the_swap_reported_an_error(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1688,11 +1695,7 @@ def test_an_unsettled_swap_line_says_only_that_the_swap_reported_an_error(
     [record] = [
         r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING
     ]
-    assert record.getMessage() == (
-        f'conversion of "song.flac" of user {db.owner_id}: the swap of its new file for the old '
-        "one reported an error and the change could not be taken back; the track cannot be "
-        "edited or converted until the server is next started, and the start settles it"
-    )
+    assert record.getMessage() == _UNSETTLED_SWAP_LINE.format(db.owner_id)
 
 
 def test_the_unsettled_swap_line_is_written_when_marking_the_job_failed_raises(
@@ -1723,7 +1726,4 @@ def test_the_unsettled_swap_line_is_written_when_marking_the_job_failed_raises(
     [record] = [
         r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING
     ]
-    assert record.getMessage().endswith(
-        "the track cannot be edited or converted until the server is next started, "
-        "and the start settles it"
-    )
+    assert record.getMessage() == _UNSETTLED_SWAP_LINE.format(db.owner_id)

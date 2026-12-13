@@ -453,7 +453,7 @@
  },
  "backend/tests/test_conversion.py": {
   "<file>": {
-   "file-lines": 4059
+   "file-lines": 4056
   }
  },
  "backend/tests/test_conversion_error_paths.py": {
@@ -473,7 +473,7 @@
  },
  "backend/tests/test_database.py": {
   "<file>": {
-   "file-lines": 3647
+   "file-lines": 3645
   }
  },
  "backend/tests/test_file_watcher.py": {
@@ -483,7 +483,7 @@
  },
  "backend/tests/test_ingestion.py": {
   "<file>": {
-   "file-lines": 3552
+   "file-lines": 3551
   }
  },
  "backend/tests/test_master_replace_faults.py": {
@@ -503,7 +503,7 @@
  },
  "backend/tests/test_organizer.py": {
   "<file>": {
-   "file-lines": 2275
+   "file-lines": 2273
   }
  },
  "backend/tests/test_process_starters.py": {

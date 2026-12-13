@@ -179,7 +179,7 @@ def test_a_grant_does_the_same_work_with_1000_and_with_50000_waiting(hard_max: i
     counts = []
     for warmups, acquires in ((990, 5), (48_995, 1_000)):
         pool = _ready_pool(warmups, acquires, hard_max)
-        assert _waiting(pool) in (1_000, 50_000)
+        assert _waiting(pool) == warmups + acquires + 5
         counts.append(_line_events(pool.evaluate))
         assert pool.running == 1  # the tag edit, then the bulk head is refused
     assert counts[0] == counts[1]

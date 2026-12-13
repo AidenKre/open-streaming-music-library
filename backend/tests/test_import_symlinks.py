@@ -654,6 +654,7 @@ def test_the_scan_does_not_walk_into_a_linked_folder(
         threads=8,
         quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
         poll_s=0.2,
+        follow_folder_links=True,
     )
     submitted = []
     monkeypatch.setattr(watcher, "_submit_new", lambda path, **_: submitted.append(path))

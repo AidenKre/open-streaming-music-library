@@ -254,7 +254,7 @@ def test_a_history_route_answers_500_for_a_fault_that_is_not_busy(
     response = getattr(lenient_client, verb)(path, **kwargs)
 
     assert response.status_code == 500
-    assert "history_unavailable" not in response.text
+    assert "database_busy" not in response.text
     assert "Retry-After" not in response.headers
 
 

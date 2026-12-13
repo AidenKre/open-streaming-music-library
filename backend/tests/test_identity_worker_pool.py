@@ -925,7 +925,7 @@ def test_a_track_edited_while_its_step_waits_for_a_slot_is_not_hashed_and_the_ne
             step.join(10)
     assert not step.is_alive()
 
-    assert results[0].uuid_id == edited and results[0].outcome != "written"
+    assert results[0].uuid_id == edited and results[0].outcome == "discarded"
     assert compute.calls == []
     assert must(identity(db, edited))["attempts"] == 1
     assert must(identity(db, edited))["exact_state"] == "pending"
