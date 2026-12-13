@@ -73,7 +73,7 @@
  },
  "backend/app/database/uploads.py": {
   "<file>": {
-   "file-lines": 3113
+   "file-lines": 3111
   },
   "UploadsPart._record_upload_conflict_in": {
    "PLR0913": 8
@@ -202,7 +202,7 @@
   "DeletionExecutor._delete_live": {
    "C901": 18,
    "PLR0915": 62,
-   "function-lines": 119
+   "function-lines": 117
   }
  },
  "backend/app/services/duplicate_detection.py": {
@@ -341,7 +341,7 @@
  },
  "backend/app/services/upload_commit.py": {
   "<file>": {
-   "file-lines": 1224
+   "file-lines": 1223
   },
   "UploadCommitWorker.__init__": {
    "PLR0913": 21
