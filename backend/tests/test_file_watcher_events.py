@@ -602,8 +602,7 @@ class _Outcomes:
 
 @pytest.fixture
 def waiting_rig(
-    # Reason: puts a driven stand-in where the watcher types its own executor
-    make_watcher,  # noqa: ANN001
+    make_watcher: Callable[..., FileWatcher],
     tmp_path: Path,
 ) -> Iterator["_WaitingRig"]:
     """A watcher with its own list on a fake clock and a fake disk; ``at(s)`` runs

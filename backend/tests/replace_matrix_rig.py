@@ -933,18 +933,17 @@ class World:
         for path in {source, victim}:
             if str(path.relative_to(self.music)) in BYSTANDERS:
                 violations.append(f"{name} touches another track's file: {self.show(path)}")
-        in_staging = lambda p: self.staging in p.parents  # noqa: E731
-        appears = not in_staging(victim) and not os.path.lexists(victim)
-        if name != "unlink" and in_staging(source) and appears:
+        appears = self.staging not in victim.parents and not os.path.lexists(victim)
+        if name != "unlink" and self.staging in source.parents and appears:
             owned = str(source) in self.durable["staged"]
             if not owned and not self.recorder.warned():
                 violations.append(
                     f"{self.show(victim)} gets a file from staging before a durable journal row"
                     " names that staged copy"
                 )
-        if name == "unlink" and in_staging(victim) and not self.sweeping:
+        if name == "unlink" and self.staging in victim.parents and not self.sweeping:
             self._judge_staged_copy_removed(victim)
-        if in_staging(victim) or not os.path.lexists(victim):
+        if self.staging in victim.parents or not os.path.lexists(victim):
             return
         named = [r for r in self.durable["tracks"] if r["file_path"] == str(victim)]
         if not named:

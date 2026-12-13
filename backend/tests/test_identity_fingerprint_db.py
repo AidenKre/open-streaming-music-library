@@ -13,6 +13,14 @@ from collections.abc import Callable, Mapping
 
 import pytest
 
+from app.database.database import Database
+from app.services.audio_identity import (
+    KIND_PCM,
+    AudioIdentity,
+    ExactAudioHash,
+    FingerprintIdentity,
+    FingerprintUnavailable,
+)
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_journal, add_track, identity, sql
 from tests.owned_database import add_test_user
@@ -251,15 +259,6 @@ def test_without_a_fingerprint_argument_the_fingerprint_row_is_untouched(
 
 
 # --- the insert primitive stores a carried print ---------------------------------------
-
-from app.database.database import Database  # noqa: E402
-from app.services.audio_identity import (  # noqa: E402
-    KIND_PCM,
-    AudioIdentity,
-    ExactAudioHash,
-    FingerprintIdentity,
-    FingerprintUnavailable,
-)
 
 
 def _staged(fingerprint: FingerprintIdentity | FingerprintUnavailable | None) -> AudioIdentity:

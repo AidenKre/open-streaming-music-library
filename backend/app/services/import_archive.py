@@ -814,8 +814,8 @@ class ArchiveUnpacker:
     def _listed_reads(
         self, source: BinaryIO, plan: ArchivePlan
     ) -> Iterator[tuple[Member, Callable[[int], bytes]]]:
-        """tar / tar.gz / RAR: one pass with the inspection's reader, the
-        wanted entries found by their ordinal."""
+        """tar / tar.gz / RAR: one pass with the inspection's reader. Wanted
+        entries are found by ordinal; an entry's blocks are readable only until the next entry."""
         reader = _reader(source, not_none(_ext(_name(source)), "the archive's extension"))
         wanted = {m.index: m for m in plan.members}
         last = max(wanted)
@@ -826,9 +826,7 @@ class ArchiveUnpacker:
             for index, entry in enumerate(listing):
                 if index in wanted:
                     blocks = entry.get_blocks(self._chunk_size)
-                    # Reason: The consumer reads each entry before the generator moves to the next
-                    # one.
-                    yield wanted[index], lambda _n: next(blocks, b"")  # noqa: B023
+                    yield wanted[index], lambda _n, blocks=blocks: next(blocks, b"")
                 if index >= last:
                     return
 

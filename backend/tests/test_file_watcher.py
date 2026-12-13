@@ -221,8 +221,7 @@ class TestWaitUntilStable:
     def test_wait_until_stable__file_deleted_during_check__returns_none(
         self,
         tmp_path: Path,
-        # Reason: no honest type: the stand-in types timeout int, this passes 0.2
-        virtual_stability,  # noqa: ANN001
+        virtual_stability: VirtualWait,
     ) -> None:
         path = tmp_path / "maybe_deleted.txt"
         path.write_text("content")
@@ -237,7 +236,7 @@ class TestWaitUntilStable:
 
         assert (
             virtual_stability(
-                path, timeout=0.2, interval=0.01, wall_clock=None, during=delete_at_the_first_poll
+                path, timeout=1, interval=0.01, wall_clock=None, during=delete_at_the_first_poll
             )
             is None
         )

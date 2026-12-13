@@ -30,7 +30,14 @@ from app.services import deletion_recovery, organizer
 from app.services.startup_recovery import run_startup_recovery
 from app.services.track_locks import TrackLocks
 from app.services.upload_publish import SimulatedCrash
-from tests.deletion_recovery_helpers import NEW_BOOT, disk, restarted_db, run_until_crash
+from tests.deletion_recovery_helpers import (
+    NEW_BOOT,
+    DatabaseSnapshot,
+    disk,
+    restarted_db,
+    run_until_crash,
+    snapshot_then_crash,
+)
 from tests.deletion_world import (
     World,
     accept_job,
@@ -263,10 +270,6 @@ def test_a_crash_after_the_journal_clear_before_the_outcome_converges(
 # the real startup steps twice. Expected: the master is back at its path with
 # its bytes and inode, the catalog never lost it, and the job then finishes.
 
-from tests.deletion_recovery_helpers import (  # noqa: E402
-    DatabaseSnapshot,
-    snapshot_then_crash,
-)
 
 DURABLE = "durable_point"  # not a seam: the database's make_durable is stopped
 

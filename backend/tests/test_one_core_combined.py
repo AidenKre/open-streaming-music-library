@@ -48,6 +48,7 @@ from app.services.file_watcher import FileWatcher
 from app.services.fingerprinter import Fingerprinter
 from app.services.identity_worker import AudioIdentityWorker, IdentityWorkerShared
 from app.services.import_outcome import ImportOutcome, file_signature
+from app.services.load_probe import LoadProbe
 from app.services.settle_check import SETTLE_WINDOW_S, SettleCheck, make_settle_refresh
 from app.services.track_edit import TrackPatchRequest
 from app.services.track_locks import TrackLocks
@@ -109,13 +110,21 @@ ALL_GRANTS = 60  # the same bound for the case with every kind of work at once
 _Worker = UploadValidationWorker | UploadCommitWorker | AudioIdentityWorker
 
 
+class _PoolOptions(TypedDict, total=False):
+    hard_maximum: int
+    base_budget: int
+    clock: Callable[[], float]
+    stop_poll_s: float
+    load_probe: LoadProbe | None
+    adaptive: bool
+
+
 class _RecordingPool(WorkPool):
     """The work pool; records every request on entry, with the asking thread."""
 
     matcher_token: "_WatchedToken"
 
-    # Reason: the stand-in load probe is not the product's LoadProbe class
-    def __init__(self, events: list[tuple], **kwargs) -> None:  # noqa: ANN003
+    def __init__(self, events: list[tuple], **kwargs: Unpack[_PoolOptions]) -> None:
         super().__init__(**kwargs)
         self._events = events
 

@@ -2555,13 +2555,12 @@ class UploadsPart(DatabaseCore):
         allowed = {"committing", "prepared", "moved"}
         if not states or not set(states) <= allowed:
             raise ValueError("states must be among " + ", ".join(sorted(allowed)))
-        marks = ",".join("?" for _ in states)
         with self._connection() as conn:
             rows = conn.execute(
-                # Reason: Constant SQL and one ? per value; the values are bound.
-                f"SELECT * FROM upload_commit_journal WHERE state IN ({marks})"  # noqa: S608
+                "SELECT * FROM upload_commit_journal"
+                " WHERE state IN (SELECT value FROM json_each(?))"
                 " ORDER BY created_at, operation_uuid",
-                tuple(states),
+                (json.dumps(list(states)),),
             ).fetchall()
         return [dict(row) for row in rows]
 

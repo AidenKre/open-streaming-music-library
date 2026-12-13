@@ -337,7 +337,9 @@ def test_the_final_metadata_and_path_are_nfc(db: OwnedTestDatabase, music: Path)
     import unicodedata
     from pathlib import Path
 
-    nfd = lambda s: unicodedata.normalize("NFD", s)  # noqa: E731
+    def nfd(s: str) -> str:
+        return unicodedata.normalize("NFD", s)
+
     meta = detected(title=nfd("Café"))
     meta["tags"]["artist"] = nfd("Beyoncé")
     meta["tags"]["album"] = nfd("Ágætis")

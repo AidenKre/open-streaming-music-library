@@ -345,8 +345,7 @@ class _ClaimState:
     row: dict | None = None
     reservation_id: int | None = None
     prepared: dict | None = None
-    # Reason: _Art is an immutable named tuple, so one shared default is safe.
-    art: _Art = _Art()  # noqa: RUF009
+    art: _Art = field(default_factory=_Art)
     job_n: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     resume: _ImportKey | None = None
     failure: _ListKey | None = None  # a failure or a lease release handed back

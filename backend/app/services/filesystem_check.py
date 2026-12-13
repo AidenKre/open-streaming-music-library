@@ -4,6 +4,7 @@ directory."""
 import errno
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from app.core.operator_log import operator_logger
@@ -79,8 +80,7 @@ def _warn(
     unknown_root = "The music library of user %s could not be checked for its filesystem (%s)."
     unknown_import = "The import folder of user %s could not be checked for its filesystem (%s)."
     for user in users:
-        # Reason: elsewhere() calls the lambda at once, inside this same iteration.
-        if elsewhere(lambda: library_root(music_library_dir, user), unknown_root, user["id"]):  # noqa: B023
+        if elsewhere(partial(library_root, music_library_dir, user), unknown_root, user["id"]):
             operator_logger.warning(
                 "The music library of user %s is on another filesystem than the music library"
                 " directory: only uploads work there; edits, conversions, deletions and"
@@ -94,8 +94,7 @@ def _warn(
             operator_logger.warning(unknown_import, user["id"], _reason(e))
             folders = []
         for folder in folders:
-            # Reason: elsewhere() calls the lambda at once, inside this same iteration.
-            if elsewhere(lambda: folder, unknown_import, user["id"]):  # noqa: B023
+            if elsewhere(lambda folder=folder: folder, unknown_import, user["id"]):
                 operator_logger.warning(
                     "The import folder of user %s is on another filesystem than the music library"
                     " directory: files dropped there are not imported. This setup is not"

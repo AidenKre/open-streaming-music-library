@@ -18,13 +18,23 @@ from typing import Any, TypedDict, Unpack
 import pytest
 
 from app.core.disk_room import RoomAnswer
+from app.core.storage_purposes import (
+    COUNTED_FOR_OWNER,
+    IMPORT_UNPACK,
+    UPLOAD_RECEIVE,
+    UPLOAD_SOURCE,
+    UPLOAD_WORK,
+    UPLOAD_WORK_RESERVE,
+)
 from app.database import ANY_OWNER
 from app.services.storage_ledger import (
     CONVERSION,
     InsufficientStorage,
     StorageLedger,
 )
+from tests.generated_rows import fill_user
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import set_storage_limit
 
 BOOT = "boot-current"
 
@@ -693,17 +703,6 @@ def test_a_name_outside_the_list_neither_counts_for_the_owner_nor_is_on_disk() -
 
 
 # --- the user's own storage limit at admission ---------------------------------------------
-
-from app.core.storage_purposes import (  # noqa: E402
-    COUNTED_FOR_OWNER,
-    IMPORT_UNPACK,
-    UPLOAD_RECEIVE,
-    UPLOAD_SOURCE,
-    UPLOAD_WORK,
-    UPLOAD_WORK_RESERVE,
-)
-from tests.generated_rows import fill_user  # noqa: E402
-from tests.rows import set_storage_limit  # noqa: E402
 
 
 def _limited(

@@ -20,21 +20,20 @@ from tests.crash import Crash
 from tests.user_delete_world import World, dump, exists
 
 
-def _confirm(answer: str) -> Callable[[str], str]:
-    asked: list[str] = []
-
+def _confirm(answer: str, asked: list[str]) -> Callable[[str], str]:
     def confirm(text: str) -> str:
         asked.append(text)
         return answer
 
-    confirm.asked = asked
     return confirm
 
 
 def _delete(world: World, tmp_path: Path, answer: str = "Sam") -> CliResult:
-    confirm = _confirm(answer)
-    result = run_cli(world.settings, tmp_path, "users", "delete", "Sam", confirm=confirm)
-    result.prompts = confirm.asked
+    asked: list[str] = []
+    result = run_cli(
+        world.settings, tmp_path, "users", "delete", "Sam", confirm=_confirm(answer, asked)
+    )
+    result.prompts = asked
     return result
 
 

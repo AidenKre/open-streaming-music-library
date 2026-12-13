@@ -123,7 +123,9 @@ class Simulator:
     # --- the Last.fm API -----------------------------------------------------
     def _signature(self, form: dict[str, str]) -> str:
         pairs = sorted((k.encode(), v.encode()) for k, v in form.items() if k != "api_sig")
-        return hashlib.md5(b"".join(k + v for k, v in pairs) + self._secret.encode()).hexdigest()  # noqa: S324
+        return hashlib.md5(
+            b"".join(k + v for k, v in pairs) + self._secret.encode(), usedforsecurity=False
+        ).hexdigest()
 
     def handle(self, form: list[tuple[str, str]]) -> tuple[int, bytes]:
         params = dict(form)

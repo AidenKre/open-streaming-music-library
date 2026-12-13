@@ -6,13 +6,14 @@ start-up recovery and the janitor, run twice: the first converges, the second
 finds nothing left to do and changes nothing."""
 
 import itertools
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
 
-from app.services import upload_validation
+from app.services import upload_publish, upload_validation
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
@@ -398,10 +399,6 @@ def test_a_crash_after_the_placed_file_is_removed_before_the_source_goes_back(
 
 
 # ── the skip at import whose clean-up step fails ───────────────────────────
-
-import logging  # noqa: E402
-
-from app.services import upload_publish  # noqa: E402
 
 
 def _janitor(db: OwnedTestDatabase, music: Path) -> None:

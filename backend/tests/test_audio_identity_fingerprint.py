@@ -8,21 +8,42 @@ thresholds written here.
 """
 
 import dataclasses
+import struct
 from pathlib import Path
 
 import pytest
 
 from app.config import settings
+from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
 from app.services import audio_identity
 from app.services.audio_identity import (
+    KIND_PCM,
+    AudioIdentity,
+    ExactAudioHash,
     FingerprintIdentity,
     FingerprintUnavailable,
     compute_fingerprint,
+    compute_identity,
+    identity_from_columns,
+    identity_to_columns,
 )
 from app.services.duplicate_detection import MatcherParams
-from app.services.ffmpeg_runner import NO_OPTIONS, CaptureOverflow, CaptureTimeout, ToolOptions
-from app.services.fingerprinter import FingerprintFailure, RawFingerprint
+from app.services.ffmpeg_runner import (
+    NO_OPTIONS,
+    CaptureOverflow,
+    CaptureResult,
+    CaptureTimeout,
+    FfmpegError,
+    ToolOptions,
+    run_capture,
+)
+from app.services.fingerprinter import (
+    FingerprintFailure,
+    FpcalcFingerprinter,
+    RawFingerprint,
+)
 from app.services.identity_reasons import CaptureFailed
+from tests.tool_call_capture import tool_call
 
 PARAMS = dataclasses.replace(
     MatcherParams.from_settings(settings), min_items=120, min_diversity=0.15
@@ -317,20 +338,6 @@ def test_the_model_module_still_imports_without_the_fingerprinter_first() -> Non
 
 # --- compute_identity gains the fingerprint --------------------------------------------------
 
-import struct  # noqa: E402
-
-from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS  # noqa: E402
-from app.services.audio_identity import (  # noqa: E402
-    KIND_PCM,
-    AudioIdentity,
-    ExactAudioHash,
-    compute_identity,
-    identity_from_columns,
-    identity_to_columns,
-)
-from app.services.ffmpeg_runner import CaptureResult, FfmpegError, run_capture  # noqa: E402
-from app.services.fingerprinter import FpcalcFingerprinter  # noqa: E402
-from tests.tool_call_capture import tool_call  # noqa: E402
 
 EXACT = ExactAudioHash(KIND_PCM, "ab" * 32, 44100, 2, 16)
 

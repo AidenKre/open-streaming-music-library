@@ -18,7 +18,7 @@ from app.services import upload_placement
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
-from tests.upload_commit_fixtures import FakeCoverArt, journal, reservations
+from tests.upload_commit_fixtures import FakeCoverArt, journal, make_commit_worker, reservations
 from tests.upload_publish_fixtures import (
     library_track,
     make_publisher,
@@ -26,7 +26,14 @@ from tests.upload_publish_fixtures import (
     prepared_commit,
     track_row,
 )
-from tests.upload_validation_fixtures import item_row
+from tests.upload_validation_fixtures import (
+    FakeProbe,
+    ProbeKwargs,
+    detected,
+    item_row,
+    make_worker,
+    stage_item,
+)
 
 FINAL = {"v": 1, "title": "Airbag", "artist": "Radiohead", "album": "OK Computer"}
 
@@ -280,15 +287,6 @@ def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(
 
 
 # ── two identical files in one upload, both checked before either imports ──
-
-from tests.upload_commit_fixtures import make_commit_worker  # noqa: E402
-from tests.upload_validation_fixtures import (  # noqa: E402
-    FakeProbe,
-    ProbeKwargs,
-    detected,
-    make_worker,
-    stage_item,
-)
 
 
 def _two_identical_files(db: OwnedTestDatabase, music: Path) -> list[dict]:

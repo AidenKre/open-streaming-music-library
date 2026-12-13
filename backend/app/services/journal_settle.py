@@ -471,11 +471,10 @@ class _Row:
         """The first free, unclaimed target with the staged copy's suffix (the track's own
         path only inside the owner's root), else the row's recovered name."""
         suffix = not_none(self.T, "the staged path").suffix.lower()
-        for target in targets:
-            if target is None:
+        for raw in targets:
+            if raw is None:
                 continue
-            # Reason: Each target is normalised to a Path in place before it is judged.
-            target = Path(target)  # noqa: PLW2901
+            target = Path(raw)
             if str(target) == self.D and not self._inside_root(target):
                 continue
             if (

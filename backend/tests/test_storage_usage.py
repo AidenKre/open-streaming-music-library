@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from app.core.storage_limit import StorageLimitKind
 from app.core.storage_purposes import (
     CONVERSION,
     IMPORT_UNPACK,
@@ -229,8 +230,6 @@ def test_the_owner_usage_needs_an_owner(db: OwnedTestDatabase) -> None:
 
 
 # --- the user's own limit -------------------------------------------------------------------
-
-from app.core.storage_limit import StorageLimitKind  # noqa: E402
 
 
 def test_the_owners_usage_reads_the_users_own_limit(db: OwnedTestDatabase) -> None:

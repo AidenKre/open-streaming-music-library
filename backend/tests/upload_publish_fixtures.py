@@ -2,15 +2,25 @@
 library tracks, all plain SQL (never the code under test)."""
 
 import json
+import sqlite3
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from types import EllipsisType
 from typing import TypedDict, Unpack
 
 from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, identity_to_columns
 from app.services.cover_art_manager import CoverArtManager
+from app.services.upload_publish import SimulatedCrash, UploadPublisher
 from tests.identity_worker_fixtures import add_track, sql
-from tests.upload_commit_fixtures import NO_ACKS, accept, ready_item, reservations
+from tests.upload_commit_fixtures import (
+    NO_ACKS,
+    FakeArt,
+    FakeCoverArt,
+    accept,
+    ready_item,
+    reservations,
+)
 from tests.upload_validation_fixtures import (
     StageFields,
     detected,
@@ -93,8 +103,7 @@ def library_track(
     *,
     owner_id: int | None = None,
     exact_state: str = "current",
-    # Reason: the ellipsis marks an argument the caller left out.
-    digest: str | None = ...,  # pyright: ignore[reportArgumentType]
+    digest: str | EllipsisType | None = ...,
     identity: dict | None = None,
 ) -> str:
     """A library track whose exact identity follows ``content`` (override with
@@ -143,15 +152,6 @@ def import_item(
 
 
 # ---- publisher construction and observation helpers ----
-
-import sqlite3  # noqa: E402
-
-from app.services.upload_publish import SimulatedCrash, UploadPublisher  # noqa: E402
-from tests.upload_commit_fixtures import (  # noqa: E402,F401
-    FakeArt,
-    FakeCoverArt,
-    make_commit_worker,
-)
 
 
 class FakeSignal:
