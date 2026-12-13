@@ -311,6 +311,10 @@ def _item_out_from(row: dict, lookups: _PageLookups) -> UploadItemOut:
         # Reason: Corrupt stored metadata of any shape is shown as none.
         except Exception as exc:  # noqa: BLE001
             logger.warning("stored detected metadata unreadable: %s", type(exc).__name__)
+        else:
+            if not isinstance(detected, dict):
+                logger.warning("stored detected metadata is not an object")
+                detected = None
     return UploadItemOut(
         **{
             key: row[key]
