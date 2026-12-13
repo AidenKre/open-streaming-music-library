@@ -11,7 +11,18 @@ import pytest
 
 from app.database.database import Database
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+from app.services.upload_commit import UploadCommitWorker
+from app.services.upload_publish import SimulatedCrash, UploadPublisher
+from app.services.upload_recovery import _ComputeExact, reconcile_upload_commits
 from tests.identity_worker_fixtures import sql
+from tests.upload_commit_fixtures import (
+    FakeArt,
+    FakeExact,
+    accept,
+    make_commit_worker,
+    make_ledger,
+    ready_item,
+)
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher
 from tests.upload_validation_fixtures import FakeProbe, detected
 
@@ -34,25 +45,6 @@ def art_ids(db: Database) -> list[int]:
 
 # ---- crash and restart helpers (the real worker + publisher, fake tools) ----
 
-
-# Reason: imported with the helpers below, which annotate with it
-from app.services.upload_commit import UploadCommitWorker  # noqa: E402
-
-# Reason: imported with the helpers below, which annotate with it
-from app.services.upload_publish import SimulatedCrash, UploadPublisher  # noqa: E402
-
-# Reason: imported with the helpers below, which call it
-from app.services.upload_recovery import _ComputeExact, reconcile_upload_commits  # noqa: E402
-
-# Reason: this import belongs to the helpers below
-from tests.upload_commit_fixtures import (  # noqa: E402
-    FakeArt,
-    FakeExact,
-    accept,
-    make_commit_worker,
-    make_ledger,
-    ready_item,
-)
 
 WITH_ART = {**detected(), "has_album_art": True}
 _boots = itertools.count(1)

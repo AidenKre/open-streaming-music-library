@@ -104,7 +104,7 @@ def reconcile_upload_commits(
                     cover_art,
                     extract_art or metadata.extract_cover_art_bytes,
                 )
-            # Reason: Failed art recovery is logged; the journal is still resumed below.
+            # Reason: Failed art recovery is logged; the commit worker resumes it.
             except Exception as e:  # noqa: BLE001
                 log.warning("upload commit art recovery failed: %s", type(e).__name__)
     # Read first: a journal this pass fails is cleaned by the next one.
@@ -116,7 +116,7 @@ def reconcile_upload_commits(
         try:
             try:
                 audio = _AudioProof.for_row(database, row, compute)
-            # Reason: An item whose audio cannot be read, such as an unreadable demuxer, is unknown.
+            # Reason: A failed look-up of the item's stored data leaves the audio proof unknown.
             except Exception as e:  # noqa: BLE001
                 audio, valid, why = None, None, _failure_words(e)
             else:

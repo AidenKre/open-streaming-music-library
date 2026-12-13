@@ -341,7 +341,7 @@ class PooledPollingWorker[C](PooledWorker, PollingWorkerThread):
         self._give_back_later = None
         try:
             claim = self.claim(level)
-        # Reason: A busy claim is given back; any other error is the hook's failure.
+        # Reason: A busy claim returns BUSY for retry; other errors are hook failures.
         except Exception as e:  # noqa: BLE001
             if is_sqlite_busy(e):
                 self._busy = True

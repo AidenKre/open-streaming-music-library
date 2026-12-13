@@ -244,7 +244,7 @@ class FakeHelperChild:
             call.func, call.args, call.kwds = pickle.loads(
                 pickle.dumps((func, call.args, call.kwds))
             )
-        # Reason: like the real pool, any failure becomes the answer
+        # Reason: as in the helper, an unpicklable request becomes the answer, raised from get
         except Exception as e:  # noqa: BLE001
             call.failure = e
         child.outstanding += 1

@@ -24,12 +24,12 @@ class ScrobbleOutbox:
         self.now_ms = now_ms
 
     def __call__(self, conn: sqlite3.Connection, new_events: list[dict[str, Any]]) -> None:
-        # Never raises: a raise would roll back the whole batch's rows.
+        # Never raises: a raise would roll back every scrobble this hook queued.
         for event in new_events:
             event_uuid = event.get("event_uuid")
             try:
                 self._queue_one(conn, event)
-            # Reason: A raise here would roll back the whole batch's history rows.
+            # Reason: A raise would roll back every scrobble this hook queued for the batch.
             except Exception as exc:  # noqa: BLE001
                 operator_logger.error(
                     "Last.fm: could not queue the listen %s (%s)",

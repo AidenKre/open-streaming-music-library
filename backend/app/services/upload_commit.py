@@ -864,7 +864,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             self._unusable_named.add(owner_id)
         try:
             folder = not_none(self._database.get_user(owner_id), "the user")["library_folder"]
-        # Reason: A library folder that cannot be read is named by a placeholder.
+        # Reason: A failed owner lookup only names the folder by a placeholder in the log line.
         except Exception:  # noqa: BLE001
             folder = None
         shown = (

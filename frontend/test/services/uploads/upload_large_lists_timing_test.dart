@@ -384,7 +384,7 @@ void main() {
     int maxRows = uploadsListPageSize,
   }) {
     for (final q in queries) {
-      // Reason: rows and timings are the evidence this test reports.
+      // Reason: row counts and query plans are the evidence this test reports.
       // ignore: avoid_print
       print(
         '[$name] ${q.rows} rows  '
@@ -437,7 +437,7 @@ void main() {
       runRows[name] = runs;
       expectPaged(name, queries);
     }
-    // Reason: rows and timings are the evidence this test reports.
+    // Reason: statement counts and run rows are the evidence this test reports.
     // ignore: avoid_print
     print('statements from visible to idle: $counts; runs: $runRows');
     // The scan of upload_runs is allowed only because it does not grow with
@@ -542,7 +542,7 @@ void main() {
       );
       rowsRead[waiting] = queries.fold(0, (sum, q) => sum + q.rows);
     }
-    // Reason: rows and timings are the evidence this test reports.
+    // Reason: the rows read are the evidence this test reports.
     // ignore: avoid_print
     print('[PM2-04] rows read: $rowsRead');
   });

@@ -788,6 +788,6 @@ class EncoderCoordinator:
                 cause=EncodeCause.WARMUP,
                 held=slot,
             )
-        # Reason: One track's failed warm-up encode is only logged; it must not reach the pool.
+        # Reason: No caller reads the warm-up future, so log the failed encode here or it is lost.
         except Exception as e:  # noqa: BLE001
             logger.debug("warm-up encode failed: %s", type(e).__name__)
