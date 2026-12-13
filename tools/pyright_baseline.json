@@ -23,9 +23,6 @@
  "backend/tests/identity_worker_fakes.py": {
   "reportArgumentType": 1
  },
- "backend/tests/lastfm_routes.py": {
-  "reportFunctionMemberAccess": 1
- },
  "backend/tests/lastfm_sender_rig.py": {
   "reportArgumentType": 1
  },
@@ -146,7 +143,6 @@
   "reportArgumentType": 1
  },
  "backend/tests/test_deletion_worker_thread.py": {
-  "reportArgumentType": 3,
   "reportAttributeAccessIssue": 1,
   "reportFunctionMemberAccess": 1
  },
@@ -349,7 +345,7 @@
   "reportArgumentType": 1
  },
  "backend/tests/test_owner_isolation.py": {
-  "reportArgumentType": 6
+  "reportArgumentType": 4
  },
  "backend/tests/test_passwords.py": {
   "reportCallIssue": 1,
@@ -376,7 +372,6 @@
   "reportArgumentType": 1
  },
  "backend/tests/test_run_capture.py": {
-  "reportArgumentType": 2,
   "reportPossiblyUnboundVariable": 4
  },
  "backend/tests/test_schema_deletion.py": {
@@ -566,7 +561,7 @@
   "reportFunctionMemberAccess": 1
  },
  "backend/tests/test_worker_teardown.py": {
-  "reportArgumentType": 2,
+  "reportArgumentType": 1,
   "reportAttributeAccessIssue": 2,
   "reportFunctionMemberAccess": 1
  }

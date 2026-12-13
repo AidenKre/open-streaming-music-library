@@ -277,12 +277,10 @@ async def put_upload_content(
     now: int = Depends(upload_clock),
 ) -> UploadItemOut:
     """The raw body is read here, as a stream, never through a body parameter."""
-    limits = effective_upload_limits(request.app.state.settings)
     with _api_errors():
         row = await receive_content(
             request.app.state.upload_receipt,
             library,
-            limits,
             str(item_uuid),
             _body(request),
             declared_length=request.headers.get("content-length"),

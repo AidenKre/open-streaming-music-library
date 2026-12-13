@@ -36,7 +36,6 @@ from app.core.permission_refusal import (
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import COMPLETED_STATES, ENDED_STATES
 from app.database import Database, DatabaseError
-from app.models.api_return_models import UploadLimitsInfo
 from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import (
     UPLOAD_RECEIVE,
@@ -851,7 +850,6 @@ async def _raise_if_lost(library: _Lib, item_uuid: str, *, always: bool = False)
 async def receive_content(
     runtime: ReceiptRuntime,
     library: _Lib,
-    limits: UploadLimitsInfo,
     item_uuid: str,
     stream: AsyncIterator[bytes],
     *,
@@ -874,14 +872,13 @@ async def receive_content(
             runtime, library, item_uuid, stream, row, session_hash=session_hash, now=now
         )
     return await _receive_allocated(
-        runtime, library, limits, item_uuid, stream, row, session_hash=session_hash, now=now
+        runtime, library, item_uuid, stream, row, session_hash=session_hash, now=now
     )
 
 
 async def _receive_allocated(
     runtime: ReceiptRuntime,
     library: _Lib,
-    limits: UploadLimitsInfo,
     item_uuid: str,
     stream: _Chunks,
     row: dict,

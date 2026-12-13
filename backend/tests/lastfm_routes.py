@@ -148,12 +148,41 @@ def open_rig(
         yield install(client, fake)
 
 
+class _SharedApps:
+    """The apps of ``lastfm_apps``: each is closed with ``module_stack``."""
+
+    def __init__(
+        self, module_stack: contextlib.ExitStack, tmp_path_factory: pytest.TempPathFactory
+    ) -> None:
+        self._module_stack = module_stack
+        self._tmp_path_factory = tmp_path_factory
+        self._apps: dict[str, tuple[SharedApp, contextlib.ExitStack]] = {}
+
+    def __call__(self, server_state: str) -> SharedApp:
+        if server_state not in self._apps:
+            app_stack = contextlib.ExitStack()
+            self._module_stack.callback(app_stack.close)
+            self._apps[server_state] = (
+                start_shared_app(
+                    app_stack,
+                    self._tmp_path_factory.mktemp(f"lastfm-{server_state}"),
+                    env=ENVS[server_state],
+                    encoders=(),
+                ),
+                app_stack,
+            )
+        return self._apps[server_state][0]
+
+    def drop(self, server_state: str) -> None:
+        _app, app_stack = self._apps.pop(server_state)
+        app_stack.close()
+
+
 @pytest.fixture(scope="module")
-# Reason: yields a function with an added drop attribute, which no annotation accepts
-def lastfm_apps(tmp_path_factory: pytest.TempPathFactory):  # noqa: ANN201
-    """``app_for(server_state)``: one started app per server state of ``ENVS``
+def lastfm_apps(tmp_path_factory: pytest.TempPathFactory) -> Iterator[AppsByState]:
+    """``lastfm_apps(server_state)``: one started app per server state of ``ENVS``
     for the module, started the first time a state is asked for; all of them
-    are shut down at the module's end. ``app_for.drop(server_state)`` shuts one
+    are shut down at the module's end. ``lastfm_apps.drop(server_state)`` shuts one
     down at once, so the next ask starts a fresh one.
 
     The lazy start decides what no test checks: a test that reads what an app
@@ -161,29 +190,7 @@ def lastfm_apps(tmp_path_factory: pytest.TempPathFactory):  # noqa: ANN201
     it takes an app of its own (``open_rig``), started after it set its log
     level, so every run of it sees the start-up lines."""
     with contextlib.ExitStack() as module_stack:
-        apps = {}
-
-        def app_for(server_state: str) -> SharedApp:
-            if server_state not in apps:
-                app_stack = contextlib.ExitStack()
-                module_stack.callback(app_stack.close)
-                apps[server_state] = (
-                    start_shared_app(
-                        app_stack,
-                        tmp_path_factory.mktemp(f"lastfm-{server_state}"),
-                        env=ENVS[server_state],
-                        encoders=(),
-                    ),
-                    app_stack,
-                )
-            return apps[server_state][0]
-
-        def drop(server_state: str) -> None:
-            _app, app_stack = apps.pop(server_state)
-            app_stack.close()
-
-        app_for.drop = drop
-        yield app_for
+        yield _SharedApps(module_stack, tmp_path_factory)
 
 
 @contextlib.contextmanager
