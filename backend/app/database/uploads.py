@@ -1078,7 +1078,7 @@ class UploadsPart(DatabaseCore):
             )
 
         def cancel_one(conn: Connection, uuid_: str | uuid.UUID) -> bool:
-            for state in from_states:
+            for state in states:
                 flag = {"cancel_requested": 1} if state in _LEASED_STATES else None
                 if self._transition_upload_item_in(
                     conn,

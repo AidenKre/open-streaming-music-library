@@ -454,6 +454,27 @@ def test_an_item_that_ends_leaves_no_identity_row(db: OwnedTestDatabase, music: 
         assert _identity_rows(db, staged) == [], staged
 
 
+def test_a_cancel_given_a_one_shot_iterator_of_states_still_cancels_the_item(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    staged = _review_item(db, music)
+
+    changed, _, _ = db.cancel_upload_item(
+        staged["item_uuid"],
+        owner_id=staged["owner_id"],
+        from_states=iter(["review_ready"]),
+        now=NOW,
+    )
+
+    assert changed
+    assert (
+        sql(db, "SELECT state FROM upload_items WHERE item_uuid = ?", (staged["item_uuid"],))[0][
+            "state"
+        ]
+        == "cancelled"
+    )
+
+
 def test_the_children_of_a_cancelled_archive_leave_no_identity_row(
     db: OwnedTestDatabase, music: Path
 ) -> None:
