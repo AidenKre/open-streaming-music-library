@@ -255,7 +255,7 @@ def test_startup_with_no_rows_takes_no_durable_point(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db = _db(tmp_path)
-    calls = []
+    calls: list[int] = []
     monkeypatch.setattr(db, "make_durable", lambda *a, **k: calls.append(1) or True)
 
     reconcile_journal(db, tmp_path, read_audio=fake_read)

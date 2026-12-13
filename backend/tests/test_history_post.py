@@ -17,7 +17,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Iterator
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import httpx
 import pytest
@@ -37,7 +37,7 @@ def _counter(client: AppClient) -> int:
     return sql_rows(client, "SELECT value FROM revision_counter WHERE id = 0")[0][0]
 
 
-def _event(**overrides: object) -> dict:
+def _event(**overrides: object) -> dict[str, Any]:
     event = {
         "event_uuid": str(uuid.uuid4()),
         "kind": "play",

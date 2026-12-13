@@ -438,12 +438,12 @@ def table_names(db: Database) -> set[str]:
     }
 
 
-def dump(db: Database) -> dict[str, set]:
+def dump(db: Database) -> dict[str, set[tuple]]:
     """Every row of every ordinary table."""
     return {t: set(sql(db, f'SELECT * FROM "{t}"')) for t in table_names(db) - FTS_TABLES}
 
 
-def user_rows(db: Database, uid: int) -> dict[str, set]:
+def user_rows(db: Database, uid: int) -> dict[str, set[tuple]]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return {
@@ -458,7 +458,7 @@ def fts_matches(db: Database, table: str, token: str) -> set[int]:
     return {r[0] for r in sql(db, f"SELECT rowid FROM {table} WHERE {table} MATCH ?", (token,))}
 
 
-def fts_snapshot(db: Database) -> dict:
+def fts_snapshot(db: Database) -> dict[tuple[str, str], set[int]]:
     return {(t, tok): fts_matches(db, t, tok) for t in sorted(FTS_TABLES) for tok in SAM_TOKENS}
 
 

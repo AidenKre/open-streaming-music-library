@@ -140,7 +140,7 @@ def test_an_internal_dir_on_another_filesystem_refuses_to_start(
 ) -> None:
     real = internal_dirs.filesystem_id
 
-    def fake(path: str | Path) -> int:
+    def fake(path: str | os.PathLike[str]) -> int:
         device = real(path)
         return device + 1 if os.path.basename(os.path.normpath(path)) == ".uploads" else device
 

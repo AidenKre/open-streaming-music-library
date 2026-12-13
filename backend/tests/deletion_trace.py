@@ -34,7 +34,7 @@ import errno
 import logging
 import os
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Self, TypedDict, Unpack
 
@@ -123,7 +123,7 @@ class _RecordingLock:
     def __init__(self, real: threading.Lock, rig: "DeletionRig", uuid_id: str) -> None:
         self._real, self._rig, self._uuid = real, rig, uuid_id
 
-    def acquire(self, *args: bool, **kwargs: float) -> bool:
+    def acquire(self, *args: bool, **kwargs: bool | float) -> bool:
         line = self._rig.begin(
             f"lock({self._rig.show(self._uuid)}).acquire({self._rig.args(args, kwargs)})"
         )
@@ -201,13 +201,13 @@ class DeletionRig:
         self.lines: list[str] = []
         self.faults: dict[tuple[str, str], list[_Fault]] = {}
         self._names: dict[str, str] = {}
-        self._identities: dict[tuple, str] = {}
-        self._seams: dict[str, list] = {}
+        self._identities: dict[tuple[int, int, int], str] = {}
+        self._seams: dict[str, list[Callable[[], object]]] = {}
         self._fds: dict[int, str] = {}
         self._tracks: list[tuple[str, str, int, str]] = []  # uuid, rel, owner, operation
-        self._undo: list = []
+        self._undo: list[tuple[logging.Logger, int, logging.Handler]] = []
         self._inside_put_back = 0
-        self._roots = []
+        self._roots: list[tuple[str, str]] = []
         for root, label in ((world.music, ""), (world.tmp, "<tmp>/")):
             for spelling in dict.fromkeys((os.path.realpath(root), str(root))):
                 self._roots.append((spelling, label))
@@ -345,7 +345,7 @@ class DeletionRig:
         self.lines[line] += f" raises {self._error_name(exc)}"
 
     def recorded(
-        self, label: str, target: Callable[..., object], faults: Iterable[_Fault] = ()
+        self, label: str, target: Callable[..., object], faults: Sequence[_Fault] = ()
     ) -> Callable[..., object]:
         """``target`` wrapped so each call is one line: its arguments, then
         its answer or the error it raised."""

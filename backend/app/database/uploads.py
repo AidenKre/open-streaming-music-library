@@ -7,7 +7,7 @@ core and never another part.
 import json
 import sqlite3
 import uuid
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from sqlite3 import Connection
 from typing import TYPE_CHECKING, Literal, TypeVar
 
@@ -944,7 +944,7 @@ class UploadsPart(DatabaseCore):
             f"SELECT {', '.join(_UPLOAD_ITEM_API_COLUMNS)} FROM upload_items "  # noqa: S608
             "WHERE owner_id = ? AND batch_uuid = ?"
         )
-        params: list = [owner, key]
+        params: list[int | str] = [owner, key]
         if top_level_only:
             sql += " AND parent_item_uuid IS NULL"
         if after is not None:
@@ -1766,7 +1766,7 @@ class UploadsPart(DatabaseCore):
         owner_id: int,
         item_uuid: str,
         identity: "AudioIdentity",
-        acknowledged: dict,
+        acknowledged: dict[str, list[str]],
         exclude: Collection[str] = frozenset(),
     ) -> tuple[list[str], list[str]]:
         """Transaction helper (never opens, commits or closes a connection): the
@@ -1841,7 +1841,7 @@ class UploadsPart(DatabaseCore):
         owner_id: int,
         operation_uuid: str,
         item_uuid: str,
-        track_uuids: Iterable[str],
+        track_uuids: Sequence[str],
         now: int,
         clear_final_path: bool,
         drop_work_reservation: bool,
@@ -1901,7 +1901,7 @@ class UploadsPart(DatabaseCore):
 
     @staticmethod
     def _skip_track_in(
-        conn: Connection, owner: int, operation_uuid: str, track_uuids: Iterable[str]
+        conn: Connection, owner: int, operation_uuid: str, track_uuids: Sequence[str]
     ) -> str | None:
         """The track a server-made commit is skipped as a copy of: the first of
         ``track_uuids`` (finder order), a live track of ``owner``, whose title,
@@ -1949,7 +1949,7 @@ class UploadsPart(DatabaseCore):
         *,
         owner_id: int,
         operation_uuid: str,
-        track_uuids: Iterable[str],
+        track_uuids: Sequence[str],
         now: int,
         placed: bool = False,
     ) -> Literal["duplicate_conflict", "duplicate"] | None:
@@ -2444,14 +2444,14 @@ class UploadsPart(DatabaseCore):
         item_uuid: str,
         boot_id: str,
         review_version: int,
-        staged: list,
+        staged: Sequence[tuple[str, str, int, str]],
         reservation_id: int,
         source_purpose: str,
         now: int,
         last: bool = True,
-        costs: dict | None = None,
+        costs: Mapping[str, int] | None = None,
         overhead_id: int | None = None,
-        overheads: dict | None = None,
+        overheads: Mapping[str, int] | None = None,
     ) -> set[str] | Literal[False]:
         """Publish one chunk of staged children in one transaction, guarded as
         ``ensure_upload_manifest`` (the set of child uuids it published, or False,

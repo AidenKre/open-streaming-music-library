@@ -1,6 +1,7 @@
 import json
 from itertools import count
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -342,10 +343,10 @@ class TestGetTracks:
         assert gettracksresponse.nextCursor is None
 
 
-def _drain_changes(client: AppClient, limit: int = 500) -> list[dict]:
+def _drain_changes(client: AppClient, limit: int = 500) -> list[dict[str, Any]]:
     """Page through /changes from 0 and return all change entries in order."""
     after = 0
-    collected: list[dict] = []
+    collected: list[dict[str, Any]] = []
     while True:
         r = client.get("/changes", params={"after_revision": after, "limit": limit})
         assert r.status_code == 200, r.text

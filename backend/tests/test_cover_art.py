@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.invariant import not_none
 from app.database.database import DatabaseContext
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -42,7 +43,7 @@ def _art_row(db: OwnedTestDatabase) -> int:
             ("a" * 64, "0" * 16, "0000", "x.jpg"),
         )
         conn.commit()
-        return cursor.lastrowid
+        return not_none(cursor.lastrowid, "the cover art's id")
     finally:
         conn.close()
 

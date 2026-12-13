@@ -55,7 +55,7 @@ def _add_track_without_identity(db_path: Path, file_path: Path | str, owner_id: 
     return uuid_id
 
 
-def _identity(db_path: Path, uuid_id: str) -> dict[Any, Any] | None:
+def _identity(db_path: Path, uuid_id: str) -> dict[str, Any] | None:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -130,7 +130,7 @@ def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(
 ) -> None:
     # Journal recovery comes first, so the identity reconcile
     # sees the marks an interrupted edit or conversion leaves.
-    calls = []
+    calls: list[str] = []
     import app.services.conversion as conversion_mod
     import app.services.track_editor as track_editor_mod
 
@@ -188,7 +188,7 @@ class FakeWorker:
     ) -> None:
         self.wakeup, self.registry = wakeup, registry
         self.events: list[str] = []
-        self.done: Future = Future()
+        self.done: Future[None] = Future()
         self.alive = False
         self.join_ends_thread = True
         FakeWorker.instances.append(self)

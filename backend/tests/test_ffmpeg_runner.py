@@ -445,7 +445,7 @@ class _ToolWithChild:
 
 
 def _popen_failing_once_ready(
-    tool: _ToolWithChild, error: BaseException, spawned: list
+    tool: _ToolWithChild, error: BaseException, spawned: list[subprocess.Popen[bytes]]
 ) -> type[subprocess.Popen[bytes]]:
     """A real Popen whose first bounded ``communicate`` raises ``error`` once
     the tool's child exists: a time-out (or another failure while reading the
@@ -474,7 +474,7 @@ class TestRunFfmpegEndsTheWholeGroup:
     def _run(
         self, tmp_path: Path, tool: _ToolWithChild, error: BaseException
     ) -> tuple[object, list[int | None], bool, bool]:
-        spawned: list[subprocess.Popen] = []
+        spawned: list[subprocess.Popen[bytes]] = []
         output = tmp_path / "out.bin"
         outcome = {}
 

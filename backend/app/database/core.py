@@ -36,7 +36,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from sqlite3 import Connection
-from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
@@ -113,9 +112,6 @@ __all__ = [
     "tag_match_key",
     "track_path_values",
 ]
-
-if TYPE_CHECKING:
-    pass
 
 # The rows one write transaction of a long run writes (a ZIP's manifest, its
 # publication, an archive's cancel), so that none holds the write lock long.

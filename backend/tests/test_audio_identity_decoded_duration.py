@@ -213,7 +213,7 @@ class _NoDurationFingerprinter:
     tool_version = "1"
 
     def __init__(self) -> None:
-        self.calls: list[dict] = []
+        self.calls: list[dict[str, int | str | None]] = []
 
     def fingerprint(
         self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS

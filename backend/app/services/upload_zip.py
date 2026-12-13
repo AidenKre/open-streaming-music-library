@@ -925,7 +925,7 @@ def reconcile_expanded_archives(database: Database, uploads_root: Path) -> int:
         # Reason: One archive not released is logged and the start-up pass goes on.
         except Exception as e:  # noqa: BLE001
             log.warning("expanded archive not released: %s", type(e).__name__)
-    batch_folder_exists: dict[tuple, bool] = {}
+    batch_folder_exists: dict[tuple[int, str], bool] = {}
     for row in database.list_ended_upload_children():
         try:
             # The janitor removes a batch's folder once no item of it is live, so a

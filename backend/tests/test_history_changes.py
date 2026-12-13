@@ -14,6 +14,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from typing import Any
 
 import pytest
 
@@ -25,8 +26,8 @@ def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _event(**overrides: object) -> dict:
-    e = {
+def _event(**overrides: object) -> dict[str, object]:
+    e: dict[str, object] = {
         "event_uuid": str(uuid.uuid4()),
         "kind": "clicked",
         "entity_type": "track",
@@ -39,7 +40,7 @@ def _event(**overrides: object) -> dict:
     return e
 
 
-def _post(client: AppClient, events: list[dict]) -> list[dict]:
+def _post(client: AppClient, events: list[dict[str, object]]) -> list[dict[str, object]]:
     res = client.post("/history", content=json.dumps({"events": events}))
     assert res.status_code == 200
     return events
@@ -52,7 +53,7 @@ def _track_mutation(client: AppClient) -> None:
         db._next_revision(conn)
 
 
-def _changes(client: AppClient, **params: int) -> dict:
+def _changes(client: AppClient, **params: int) -> dict[str, Any]:
     res = client.get("/history/changes", params=params)
     assert res.status_code == 200, res.text
     return res.json()

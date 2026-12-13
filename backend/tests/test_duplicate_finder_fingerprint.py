@@ -105,7 +105,7 @@ def find(
     return find_duplicates(conn, identity or subject(), **kwargs)
 
 
-def fp_matches(report: DuplicateReport) -> dict:
+def fp_matches(report: DuplicateReport) -> dict[TrackRef | StagedRef, DuplicateMatch]:
     return {m.subject: m for m in report.matches if m.kind == "fingerprint"}
 
 

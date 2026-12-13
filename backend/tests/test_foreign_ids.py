@@ -319,7 +319,7 @@ class _RecordingCoordinator:
 
     def __init__(self, outcome: PrefetchOutcome) -> None:
         self.outcome = outcome
-        self.enqueued = []
+        self.enqueued: list[str] = []
 
     def enqueue_prefetch(
         self, uuid_id: str, quality: str, source_bitrate_kbps: int | None = None

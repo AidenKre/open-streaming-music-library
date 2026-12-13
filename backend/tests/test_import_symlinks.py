@@ -79,7 +79,10 @@ class Server:
 
 @pytest.fixture
 def server(
-    tmp_path: Path, db: OwnedTestDatabase, mp3_import_probes: ImportProbes, mp3_import_exact: list
+    tmp_path: Path,
+    db: OwnedTestDatabase,
+    mp3_import_probes: ImportProbes,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> Server:
     """Two users and the real import pipeline over real files (marker files, read
     by the tool stand-ins)."""

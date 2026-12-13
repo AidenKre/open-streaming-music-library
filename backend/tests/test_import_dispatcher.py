@@ -35,7 +35,7 @@ class _FakeIngestor:
     def __init__(self, owner_id: int, seen: list[tuple[int, Path]]) -> None:
         self.owner_id = owner_id
         self.seen = seen
-        self.imported_dirs: list = []
+        self.imported_dirs: list[Path | None] = []
 
     def ingest(self, path: Path, *, imported_dir: Path | None = None) -> ImportOutcome:
         self.seen.append((self.owner_id, path))
@@ -185,7 +185,10 @@ def test_a_user_created_after_the_dispatcher_is_mapped(env: _Env) -> None:
 
 
 def test_a_zip_under_sams_folder_lands_only_in_sams_library(
-    tmp_path: Path, db: OwnedTestDatabase, mp3_import_probes: ImportProbes, mp3_import_exact: list
+    tmp_path: Path,
+    db: OwnedTestDatabase,
+    mp3_import_probes: ImportProbes,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> None:
     sam = add_test_user(db, "sam")
     alex = add_test_user(db, "alex")

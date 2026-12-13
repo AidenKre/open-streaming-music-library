@@ -484,7 +484,7 @@ class Ingestor:
         self,
         file_path: Path,
         imported_dir: Path,
-        identity: _Identity,
+        identity: FileIdentity,
         in_library: int,
         other_audio: int,
         planned: int,
@@ -569,7 +569,7 @@ class Ingestor:
             raise ArchiveStopped()
 
     def _delete_archive(
-        self, file_path: Path, import_folder: Path, identity: _Identity, imported: int
+        self, file_path: Path, import_folder: Path, identity: FileIdentity, imported: int
     ) -> ImportOutcome:
         """Removes exactly this one file, and only if it is still the file
         that was imported. A failed removal keeps it: its

@@ -27,7 +27,7 @@ class FakeCommit:
 
     def __init__(self, database: Database, **kwargs: object) -> None:
         self.kwargs = kwargs
-        self.done: Future = Future()
+        self.done: Future[None] = Future()
         self.alive = False
         self.join_ends_thread = True
         FakeCommit.instances.append(self)

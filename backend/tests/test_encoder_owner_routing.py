@@ -11,7 +11,7 @@ import pytest
 
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, PrefetchOutcome
-from app.services.ffmpeg_runner import ToolLane, ToolOptions
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions
 from app.services.work_pool import WorkPool
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must
@@ -20,7 +20,7 @@ ADMIN = 1
 SAM = 2
 
 
-def _fake_transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None) -> bool:
+def _fake_transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(b"encoded" * 10)
     return True
@@ -204,7 +204,7 @@ class TestWorkersPassTheOwner:
     ) -> None:
         """The generation is captured before the source is read; the
         owner (immutable) is resolved before both."""
-        events = []
+        events: list[tuple[str, str]] = []
         c, stream, default = _coordinator(tmp_path, owners={"s": SAM}, events=events)
         for cache in (stream, default):
             real = cache.generation

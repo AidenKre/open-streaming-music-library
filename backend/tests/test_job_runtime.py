@@ -8,6 +8,7 @@ These tests claim rows of a test table.
 
 import threading
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +39,7 @@ def db_path(tmp_path: Path) -> Path:
     return path
 
 
-def _claim_and_commit(path: Path, key: dict, boot_id: str, **kwargs: str) -> bool:
+def _claim_and_commit(path: Path, key: Mapping[str, object], boot_id: str, **kwargs: str) -> bool:
     conn = connect_job_table(path)
     try:
         won = claim(conn, TABLE, key, boot_id=boot_id, **kwargs)

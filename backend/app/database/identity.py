@@ -457,7 +457,7 @@ class IdentityPart(DatabaseCore):
         generation: int,
         exact_state: str,
         fp_state: str,
-        matches: Iterable["DuplicateMatch"],
+        matches: tuple["DuplicateMatch", ...],
         matcher_version: str,
         now: int,
         owner_id: int,

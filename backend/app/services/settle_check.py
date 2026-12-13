@@ -164,9 +164,7 @@ class SettleCheck(WorkerThread):
             else:
                 self._end_wait(uuid_id, signature)
 
-    def _after(
-        self, result: Refresh, entry: _Entry, current: tuple[int, int] | None
-    ) -> _Entry | None:
+    def _after(self, result: Refresh, entry: _Entry, current: tuple[int, int]) -> _Entry | None:
         """``entry`` after a refresh that answered ``result``; None ends it."""
         if result is Refresh.FULL:
             # Nothing was refreshed: keep the scheduled signature so the
@@ -223,7 +221,7 @@ class SettleCheck(WorkerThread):
         self.run_due()
         return self._wait_s()
 
-    def _first_wait_s(self) -> float | None:
+    def _first_wait_s(self) -> float:
         return self._wait_s()
 
     def _wait(self, timeout: float | None) -> None:

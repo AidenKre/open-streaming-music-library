@@ -34,7 +34,7 @@ def _error(response: httpx.Response) -> tuple[int, str]:
     return response.status_code, response.json()["detail"]["error"]
 
 
-def _flags(rig: Rig, owner: int) -> tuple[int, int]:
+def _flags(rig: Rig, owner: int) -> tuple[bool, bool]:
     row = must(connection_row(rig, owner))
     return row["opted_in"], row["needs_reconnect"]
 

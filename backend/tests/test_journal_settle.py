@@ -295,11 +295,11 @@ def run(
     reconcile_conversion_jobs(w.db, w.tmp / ".staging")
 
 
-def _rows(w: World) -> list[tuple]:
+def _rows(w: World) -> list[tuple[int]]:
     return _sql(w, "SELECT id FROM edit_journal")
 
 
-def _sql(w: World, query: str, params: tuple = ()) -> list[tuple]:
+def _sql(w: World, query: str, params: tuple[str, ...] = ()) -> list[tuple]:
     with w.db._connection() as conn:
         return [tuple(r) for r in conn.execute(query, params).fetchall()]
 
@@ -1052,7 +1052,7 @@ def test_f1_a_track_that_moved_on_never_loses_an_older_old_master_by_proof(tmp_p
     assert F_OLD in before_files.values()
 
 
-def _fail(monkeypatch: pytest.MonkeyPatch, db: object, name: str) -> None:
+def _fail(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase, name: str) -> None:
     def boom(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
@@ -1211,7 +1211,9 @@ def test_f6_a_symlink_at_new_path_is_no_proof_that_the_old_master_is_redundant(
         assert not w.paths["O"].exists()  # the same audio as the track's file: rule b
 
 
-def _killed_at(monkeypatch: pytest.MonkeyPatch, db: object, name: str) -> Callable[..., object]:
+def _killed_at(
+    monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase, name: str
+) -> Callable[..., object]:
     real = getattr(db, name)
 
     def kill(*args: object, **kwargs: object) -> NoReturn:

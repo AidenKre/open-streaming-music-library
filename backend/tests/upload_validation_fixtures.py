@@ -11,9 +11,9 @@ import hashlib
 import itertools
 import json
 import uuid as uuid_mod
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Hashable, Iterable, Mapping
 from pathlib import Path
-from typing import Any, Required, TypedDict, Unpack
+from typing import Required, TypedDict, Unpack
 
 from app import config
 from app.config import Settings
@@ -22,15 +22,24 @@ from app.database.database import Database
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
+    ExactUnavailable,
     FingerprintIdentity,
+    FingerprintUnavailable,
     compute_identity,
 )
 from app.services.duplicate_detection import MatcherParams
 from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry, ToolOptions
 from app.services.fingerprinter import Fingerprinter, FingerprintFailure, RawFingerprint
+from app.services.matching_helper import MatchingHelper
 from app.services.storage_ledger import UPLOAD_SOURCE
-from app.services.upload_validation import UploadValidationWorker, probe_upload, upload_check_level
-from app.services.work_pool import UserTurns, WorkLevel, WorkPool
+from app.services.upload_validation import (
+    UploadValidationWorker,
+    ZipHandler,
+    probe_upload,
+    upload_check_level,
+)
+from app.services.waiting_work import WaitingWork
+from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import BOOT, SourcePoolRig
 from tests.tool_call_capture import option_fields, tool_call
@@ -257,8 +266,8 @@ class FakeCompute:
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
-        self.prints: dict[bytes, Any] = {}
-        self.exact: dict[bytes, Any] = {}
+        self.prints: dict[bytes, FingerprintIdentity | FingerprintUnavailable] = {}
+        self.exact: dict[bytes, ExactAudioHash | ExactUnavailable] = {}
         self.raises: BaseException | None = None
         self.mid: Callable[[], object] | None = None
 
@@ -284,9 +293,9 @@ class FakeCompute:
 
 class FakeRegistry(FfmpegProcessRegistry):
     def __init__(self) -> None:
-        self.killed: list[Any] = []
+        self.killed: list[Hashable] = []
 
-    def kill(self, job_id: object) -> bool:
+    def kill(self, job_id: Hashable) -> bool:
         self.killed.append(job_id)
         return True
 
@@ -317,15 +326,15 @@ class CheckerOptions(TypedDict, total=False):
     settings: Settings
     pool: WorkPool | None
     instance: int
-    sources: Mapping[str, object] | None
+    sources: Mapping[str, SourceLevel] | None
     turns: UserTurns | None
-    matching_helper: object
+    matching_helper: MatchingHelper | None
     identity_worker_enabled: bool
-    waiting_work: object
+    waiting_work: WaitingWork | None
 
 
 class WorkerOptions(CheckerOptions, total=False):
-    zip_handler: object
+    zip_handler: ZipHandler | None
 
 
 def make_worker(

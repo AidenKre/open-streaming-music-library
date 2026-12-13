@@ -19,7 +19,6 @@ import shutil
 from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import pytest
 
@@ -106,7 +105,7 @@ def run(
     *extra: str,
     prints: dict[str, tuple[int, ...]] = PRINTS,
     durations: dict[str, float] | None = None,
-) -> tuple[Any, str]:
+) -> tuple[int, str]:
     module = _load()
     root, labels = corpus
     code = module.main(

@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from _typeshed import SupportsLenAndGetItem
 
 
-def holding(world: World) -> dict:
+def holding(world: World) -> dict[str, bytes]:
     return files_under(world.music / ".deleting")
 
 
@@ -83,7 +83,7 @@ def _commit_a_row(world: World) -> None:
         conn.close()
 
 
-def _rows_in_the_main_file_alone(world: World, tmp_path: Path) -> list[Any] | None:
+def _rows_in_the_main_file_alone(world: World, tmp_path: Path) -> list[tuple[str]] | None:
     """Read a copy of the database file without its WAL: what a power cut
     that lost the WAL would leave."""
     copy = tmp_path / "main-file-only.sqlite"

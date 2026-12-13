@@ -123,13 +123,13 @@ def _marker_bytes(audio: str, tags: dict) -> bytes:
     return body + b"\0" * (media.size - len(body))
 
 
-def _write(path: Path | str, audio: str, tags: dict) -> None:
+def _write(path: Path | str, audio: str, tags: dict[str, str | None]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_marker_bytes(audio, tags))
 
 
-def _read_marker(path: Path | str) -> tuple[str, dict] | None:
+def _read_marker(path: Path | str) -> tuple[str, dict[str, str | None]] | None:
     """(audio ID, tags) of a marker file; None for any other bytes. A file that
     cannot be read raises its ``OSError``."""
     data = Path(path).read_bytes()

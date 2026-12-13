@@ -10,6 +10,7 @@ import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from os import PathLike
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -39,7 +40,9 @@ def sql_rows(target: DatabaseTarget, statement: str, params: SqlParams = ()) -> 
         conn.close()
 
 
-def sql_dicts(target: DatabaseTarget, statement: str, params: SqlParams = ()) -> list[dict]:
+def sql_dicts(
+    target: DatabaseTarget, statement: str, params: SqlParams = ()
+) -> list[dict[str, Any]]:
     """Every row as a dict of column name to value."""
     conn = sqlite3.connect(database_path(target))
     conn.row_factory = sqlite3.Row

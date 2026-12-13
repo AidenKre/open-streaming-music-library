@@ -122,7 +122,7 @@ def test_a_current_hash_is_left_alone(client: AppClient) -> None:
 # ── refusals: one code, one verify ──────────────────────────────────────────
 
 
-def _refusal(response: httpx.Response) -> dict:
+def _refusal(response: httpx.Response) -> dict[str, object]:
     assert response.status_code == 401, response.text
     detail = response.json()["detail"]
     assert detail["error"] == "invalid_credentials"

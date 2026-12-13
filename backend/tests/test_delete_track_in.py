@@ -231,7 +231,7 @@ def test_a_failure_inside_after_the_tombstone_raises_and_rolls_back_with_the_cal
     db = library
     before = counter(db)
 
-    def fail(conn: sqlite3.Connection, artist_id: int) -> NoReturn:
+    def fail(conn: sqlite3.Connection, artist_id: int | None) -> NoReturn:
         raise Boom()
 
     monkeypatch.setattr(Database, "_orphan_gc_artist", staticmethod(fail))

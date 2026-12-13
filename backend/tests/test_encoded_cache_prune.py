@@ -45,8 +45,8 @@ def write(path: Path, size: int, mtime: float | None = None) -> Path:
     return path
 
 
-def run(target: Callable[[], object]) -> tuple[threading.Thread, dict]:
-    out: dict = {}
+def run(target: Callable[[], object]) -> tuple[threading.Thread, dict[str, object]]:
+    out: dict[str, object] = {}
 
     def body() -> None:
         try:

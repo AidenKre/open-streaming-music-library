@@ -32,7 +32,7 @@ def make_pipeline(
     music_library_dir: Path,
     workspace_root: Path,
     on_track_added: Callable[[str, int], None] | None = None,
-    on_imported: Callable[[str, int, Path, tuple | None], None] | None = None,
+    on_imported: Callable[[str, int, Path, FileSignature | None], None] | None = None,
     stop_event: threading.Event | None = None,
     fingerprinter_present: bool = False,
     identity_signal: Notifier | None = None,

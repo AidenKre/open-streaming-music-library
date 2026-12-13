@@ -54,7 +54,7 @@ def drain(worker: AudioIdentityWorker, limit: int = 400) -> list[str]:
 
 def pairs(db: OwnedTestDatabase, owner_id: int | None = None) -> dict[tuple[str, str], dict]:
     query = "SELECT * FROM track_duplicate_candidates"
-    params: tuple = ()
+    params: tuple[int, ...] = ()
     if owner_id is not None:
         query += " WHERE owner_id = ?"
         params = (owner_id,)

@@ -40,7 +40,7 @@ class SourcePoolRig[W: PoolWorker]:
         db: Database,
         *,
         source: str,
-        queue_level: Callable,
+        queue_level: Callable[..., str | None],
         make_worker: Callable[..., W],
         hard_maximum: int = 2,
         budget: int | None = None,
@@ -113,8 +113,8 @@ class PoolConditionSpy:
     ) -> None:
         return self._real.__exit__(*exc)
 
-    def acquire(self, *args: bool, **kwargs: bool) -> bool:
-        return self._real.acquire(*args, **kwargs)
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        return self._real.acquire(blocking, timeout)
 
     def release(self) -> None:
         self._real.release()

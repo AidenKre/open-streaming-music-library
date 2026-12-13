@@ -131,7 +131,9 @@ def test_a_refused_link_and_a_failing_rename_keep_the_journal_and_every_file(
     q = _quarantine(world, uuid_id)
     _no_links(monkeypatch)
 
-    def rename(src: Path, dst: Path, *args: object, **kwargs: object) -> None:
+    def rename(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         if Path(src) == q:
             raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
         return _real_rename(src, dst, *args, **kwargs)

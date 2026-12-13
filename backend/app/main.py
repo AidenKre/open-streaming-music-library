@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -221,7 +221,7 @@ def _startup_recovery_steps(
     cover_art: CoverArtManager,
     track_locks: TrackLocks,
     publisher: upload_publish.UploadPublisher,
-    start_up_janitors: list | None = None,
+    start_up_janitors: list[upload_janitor.UploadJanitor] | None = None,
 ) -> list[StartupStep]:
     # A convert journal row outliving a crash means its commit may have landed
     # without the encoded caches being evicted. Read the rows before journal
@@ -678,7 +678,7 @@ def _recover(
     # Recovery runs before any worker starts.
     # Its probes run under the start-up lane (the value lives on this thread and
     # is reset afterwards).
-    start_up_janitors: list = []
+    start_up_janitors: list[upload_janitor.UploadJanitor] = []
     with tool_options(ToolOptions(held=ToolLane.STARTUP)):
         run_startup_recovery(
             _startup_recovery_steps(
@@ -1324,7 +1324,7 @@ def _still_running(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]
     return {worker.done for worker, _ in workers if worker.is_alive()}
 
 
-def _release_instance_lock(instance_lock: InstanceLock, not_done: set) -> None:
+def _release_instance_lock(instance_lock: InstanceLock, not_done: set[Future[Any]]) -> None:
     if not_done:
         _release_lock_when_done(instance_lock, not_done)  # never while one lives
     else:
@@ -1362,7 +1362,7 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
     raised once everything was asked to stop. ``before_lock_release`` runs even
     when a step raised."""
     workers = _background_workers(state)
-    leftover_imports: set = set()
+    leftover_imports: set[Future[Any]] = set()
     errors: list[Exception] = []
 
     def step[**P, R](fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R | None:
@@ -1451,7 +1451,7 @@ def shutdown_event() -> None:
     _teardown(app.state, before_lock_release=uninstall_scrobble_outbox)
 
 
-def _release_lock_when_done(instance_lock: InstanceLock, futures: set) -> None:
+def _release_lock_when_done(instance_lock: InstanceLock, futures: set[Future[Any]]) -> None:
     """Keep the lock while imports or workers outlive the shutdown
     bound; release it once the last of them ends."""
     if len(futures) == 1:

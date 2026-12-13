@@ -331,7 +331,7 @@ def test_it_can_be_closed_from_another_thread(db: Database) -> None:
 # ── the closed template ordinary test databases are copied from ─────────────
 
 
-def _owner_row(database: Database) -> list[tuple]:
+def _owner_row(database: Database) -> list[tuple[int, str]]:
     with database._connection() as conn:
         return [tuple(row) for row in conn.execute("SELECT id, username FROM users")]
 

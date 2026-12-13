@@ -39,7 +39,7 @@ def _move_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 def _assert_refusal(
     result: MoveResult,
-    error: OSError,
+    error: PermissionError,
     source: Path,
     destination: Path,
     caplog: pytest.LogCaptureFixture,
@@ -168,10 +168,10 @@ def test_a_source_the_system_refuses_to_look_at_is_a_refusal_carrying_the_error(
     error = _refused(str(source))
     real_lstat = os.lstat
 
-    def lstat(path: str | os.PathLike[str], *a: int | None, **k: int | None) -> os.stat_result:
+    def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
         if pathlib.Path(path) == source:
             raise error
-        return real_lstat(path, *a, **k)
+        return real_lstat(path, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "lstat", lstat)
 
@@ -192,10 +192,10 @@ def test_a_source_that_cannot_be_looked_at_for_another_reason_is_still_false(
     source, destination = paths
     real_lstat = os.lstat
 
-    def lstat(path: str | os.PathLike[str], *a: int | None, **k: int | None) -> os.stat_result:
+    def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
         if pathlib.Path(path) == source:
             raise OSError(errno.EIO, "Input/output error", str(source))
-        return real_lstat(path, *a, **k)
+        return real_lstat(path, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "lstat", lstat)
 

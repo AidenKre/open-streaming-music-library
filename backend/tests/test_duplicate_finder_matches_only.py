@@ -197,7 +197,7 @@ def test_the_report_still_counts_its_coverage(
     db: OwnedTestDatabase, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     library(db)
-    calls = []
+    calls: list[int] = []
     real = duplicate_detection.coverage
     monkeypatch.setattr(duplicate_detection, "coverage", lambda *a: calls.append(1) or real(*a))
 

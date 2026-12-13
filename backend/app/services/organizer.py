@@ -210,7 +210,7 @@ def _sha256(path: Path) -> str:
 NFC_TEXT_FIELDS = ("title", "artist", "album", "album_artist", "genre", "date")
 
 
-def nfc_text[T](value: T) -> T:
+def nfc_text[T](value: T) -> T | str:
     """``value`` NFC-normalised when it is a string; anything else unchanged."""
     return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 

@@ -316,7 +316,12 @@ def sent(rig: SenderRig) -> list[Sent]:
 
 
 def add_track(
-    rig: DatabaseRig, tmp_path: Path, owner: int, *, duration: float = 284.2, **tags: str | None
+    rig: DatabaseRig,
+    tmp_path: Path,
+    owner: int,
+    *,
+    duration: float | None = 284.2,
+    **tags: str | None,
 ) -> str:
     """A live track of ``owner`` with exactly these four tags (default: a real song)."""
     folder = tmp_path / f"music-{owner}"
@@ -388,7 +393,7 @@ class FakeSender:
         self.database, self.state, self.client, self.gate = database, state, client, gate
         self.settle_delay_s = settle_delay_s
         self.events: list[str] = []
-        self.done: Future = Future()
+        self.done: Future[None] = Future()
         self.alive = False
         self.join_ends_thread = True
         # The sender is handed the accounts' Now Playing notices and listens to them.

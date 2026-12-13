@@ -70,7 +70,7 @@ class ScrobbleSender(WorkerThread):
         self._turns = UserTurns()
         # answered scrobble outcomes whose write failed (not the
         # reconnect mark), per owner, retried oldest first; memory only
-        self._unrecorded: dict[int, list] = {}
+        self._unrecorded: dict[int, list[Callable[[], None]]] = {}
 
     def _record(self, owner: int, write: Callable[[], None]) -> None:
         """Runs a write that records a known answer. A failed write is kept and retried at

@@ -40,7 +40,7 @@ def pair(a: str, b: str) -> tuple[str, ...]:
     return tuple(sorted((a, b)))
 
 
-def rows(db: OwnedTestDatabase) -> dict[tuple[str, str], dict]:
+def rows(db: OwnedTestDatabase) -> dict[tuple[str, ...], dict]:
     return {
         (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
     }

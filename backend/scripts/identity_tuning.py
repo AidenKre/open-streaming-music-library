@@ -132,7 +132,7 @@ def main(argv: Sequence[str] | None = None, *, fingerprinter: Fingerprinter | No
             prints[name] = fp if fp.state == "current" else fp.state
 
     scores: dict[str, list[float]] = {}
-    unscored: dict[str, Counter] = {}
+    unscored: dict[str, Counter[str]] = {}
     results = []  # (label, score or None)
     for a, b, label in pairs:
         pa, pb = prints[a], prints[b]

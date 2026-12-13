@@ -62,7 +62,7 @@ def test_files_dropped_while_the_server_was_down_are_imported_at_startup(
     inert_observer: type[InertObserver],
     no_periodic_look: None,
     mp3_import_probes: ImportProbes,
-    mp3_import_exact: list,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> None:
     from app.library import Library
 
@@ -89,7 +89,7 @@ def test_a_file_that_fails_is_logged_moved_to_imported_and_not_tried_at_the_next
     inert_observer: type[InertObserver],
     no_periodic_look: None,
     mp3_import_probes: ImportProbes,
-    mp3_import_exact: list,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> None:
     bad = tmp_path / "import-users" / "sam" / "broken.mp3"
     with TestClient(configure_app(encoders=()).app) as c:
@@ -194,7 +194,7 @@ def test_admin_tracks_imported_by_the_startup_scan_are_prewarmed(
     inert_observer: type[InertObserver],
     no_periodic_look: None,
     mp3_import_probes: ImportProbes,
-    mp3_import_exact: list,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> None:
     """The startup pre-warm snapshot is
     taken before the scans, yet the admin's tracks they import are warmed at

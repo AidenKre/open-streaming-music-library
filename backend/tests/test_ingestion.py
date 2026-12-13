@@ -12,7 +12,7 @@ import zipfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, ClassVar, Self
+from typing import TYPE_CHECKING, BinaryIO, ClassVar, Self
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -28,7 +28,7 @@ from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent
 from app.services.upload_zip import ArchiveLimits, ArchivePlan
-from app.services.work_pool import Slot, WorkPool
+from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.archive_builders import Members
 from tests.archive_builders import rar4 as _rar4
 from tests.archive_builders import rar5 as _rar5
@@ -41,7 +41,7 @@ from tests.tool_stand_ins import CaptureRunner
 from tests.upload_zip_fixtures import tiny_limits
 
 if TYPE_CHECKING:
-    from _typeshed import StrOrBytesPath, StrPath
+    from _typeshed import StrOrBytesPath
 
     from tests.name_clash_rig import Rig
 
@@ -950,7 +950,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
 
     @pytest.mark.parametrize("error", [FileNotFoundError, PermissionError, BlockingIOError])
     def test_ffprobe_that_cannot_run_keeps_the_archive(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, error: type[Exception]
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, error: type[OSError]
     ) -> None:
         folder = tmp_path / "import"
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a"})
@@ -1031,7 +1031,7 @@ class TestAnArchiveThatChangesIsNotSetAside:
         real_inspect: Callable[..., ArchivePlan] = import_archive.inspect
 
         def inspect_while_the_copy_goes_on(
-            source: str | os.PathLike[str], limits: ArchiveLimits, **kw: object
+            source: str | os.PathLike[str] | BinaryIO, limits: ArchiveLimits, **kw: object
         ) -> ArchivePlan:
             plan = real_inspect(source, limits, **kw)
             with open(archive, "ab") as f:  # the writer appends the rest
@@ -2090,9 +2090,9 @@ class TestTheIngestProbesAreBounded:
             ffmpeg_runner.os, "killpg", lambda pid, sig: kills.append((pid, sig))
         )
 
-        def run(cmd: list[str], **kwargs: ToolOptions) -> CaptureResult:
+        def run(cmd: list[str], **kwargs: object) -> CaptureResult:
             options = kwargs["options"]
-            assert options.registry is registry
+            assert isinstance(options, ToolOptions) and options.registry is registry
             assert options.job_id is not None
             child = types.SimpleNamespace(pid=48151)
             try:
@@ -2246,24 +2246,27 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         assert self.unpack_slots.held == 0
 
     def _reweighs(self) -> list[int]:
-        from app.services import work_pool
-
         asked = []
-        real: Callable[..., bool] = work_pool.Slot.reweigh
+        real = Slot.reweigh
 
-        def reweigh(slot: Slot, slots: int, **kwargs: object) -> bool:
+        def reweigh(
+            slot: Slot,
+            slots: int,
+            *,
+            should_stop: Callable[[], bool],
+            between: Callable[[Callable[[], bool]], bool] | None = None,
+            level: WorkLevel | None = None,
+        ) -> bool:
             asked.append(slots)
-            return real(slot, slots, **kwargs)
+            return real(slot, slots, should_stop=should_stop, between=between, level=level)
 
-        self.monkeypatch.setattr(work_pool.Slot, "reweigh", reweigh)
+        self.monkeypatch.setattr(Slot, "reweigh", reweigh)
         return asked
 
     @pytest.mark.parametrize("hard_max", POOL_SIZES)
     def test_the_unpack_slot_comes_first_and_the_pool_slot_lasts_to_the_last_member(
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
-        from app.services.work_pool import WorkPool
-
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
         seen = []
 
@@ -2298,8 +2301,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     def test_a_third_archive_holds_no_pool_slot_while_both_unpack_slots_are_taken(
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
-        from app.services.work_pool import WorkPool
-
         pool = WorkPool(
             hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock(), stop_poll_s=0.01
         )
@@ -2387,8 +2388,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
     def test_a_stop_between_members_leaves_the_archive_and_the_next_attempt_unpacks_it_again(
         self, db: OwnedTestDatabase, tmp_path: Path, hard_max: int
     ) -> None:
-        from app.services.work_pool import WorkPool
-
         pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
         stop = []
         inspected = []
@@ -3241,10 +3240,10 @@ class TestAnArchiveMemberIsOnDiskBeforeTheArchiveGoes:
             events.append(("add_track", Path(track.file_path).name))
             return real_add_track(track, *args, **kwargs)
 
-        def unlink(path: StrPath, *args: int, **kwargs: int | None) -> None:
+        def unlink(path: StrOrBytesPath, **kwargs: int | None) -> None:
             if str(path).endswith("a.zip"):
-                events.append(("unlink", Path(path).name))
-            return real_unlink(path, *args, **kwargs)
+                events.append(("unlink", Path(os.fsdecode(path)).name))
+            return real_unlink(path, **kwargs)
 
         monkeypatch.setattr(durable_fs, "fsync_file", fsync_file)
         monkeypatch.setattr(file_ops, "fsync_dir", fsync_dir)

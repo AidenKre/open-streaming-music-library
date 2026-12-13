@@ -683,7 +683,7 @@ class TestSourceChangedDuringEncode:
                     os.utime(src, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
             return True
 
-        holder: dict = {}
+        holder: dict[str, bool] = {}
         c = _make_coordinator(tmp_path, transcode_fn=transcode_fn)
         _, default_cache, _ = c._snapshot_default_state()
 
@@ -1190,7 +1190,7 @@ class TestWarmUpThroughThePool:
 
         assert c.set_default_quality("192") is True
 
-        assert _waiting(c.pool, "warmup") == 3
+        assert _waiting(must(c.pool), "warmup") == 3
         assert transcoded == []
         held.release(finished=True)
         assert must(c.pool).wait_idle(10)
@@ -1355,7 +1355,7 @@ class TestStopKillsTheScratchTranscode:
             return False
 
         c = _make_coordinator(tmp_path, workers=1, transcode_fn=transcode)
-        results: list = []
+        results: list[EncodeResult | None] = []
 
         def stream(uuid_id: str) -> None:
             results.append(

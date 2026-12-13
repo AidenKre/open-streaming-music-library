@@ -26,7 +26,7 @@ def get_history_changes(
 def post_history(
     library: Library = Depends(current_library),
     body: PostHistoryRequest = Depends(json_body(PostHistoryRequest, 256 * 1024)),
-) -> dict:
+) -> dict[str, list[str]]:
     try:
         acknowledged = library.insert_history_events(body.events)
     except HistoryEventConflict as exc:

@@ -158,7 +158,9 @@ def test_a_master_outside_the_library_stays_path_rejected(
     assert _lines(caplog) == []
 
 
-def _move_answers(monkeypatch: pytest.MonkeyPatch, answer: Callable[[Path, Path], object]) -> None:
+def _move_answers(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[Path, Path], MoveResult]
+) -> None:
     """``file_ops.move_file`` as the deletion worker calls it, answering ``answer``
     (called with the source and the destination) in place of the real move."""
     from app.services import deletion_worker
@@ -283,14 +285,12 @@ def _script_lstat(
     real = os.lstat
     remaining = list(answers)
 
-    def lstat(
-        path: str | os.PathLike[str], *args: int | None, **kwargs: int | None
-    ) -> os.stat_result:
+    def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
         if str(path) == target and remaining:
             answer = remaining.pop(0)
             if answer is not None:
                 raise answer
-        return real(path, *args, **kwargs)
+        return real(path, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "lstat", lstat)
     return remaining
@@ -407,12 +407,10 @@ def _refuse_the_moves_own_look(
     real_move = deletion_worker.file_ops.move_file
     inside: list[bool] = []
 
-    def lstat(
-        path: str | os.PathLike[str], *args: int | None, **kwargs: int | None
-    ) -> os.stat_result:
+    def lstat(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
         if inside and str(path) == master:
             raise error
-        return real_lstat(path, *args, **kwargs)
+        return real_lstat(path, dir_fd=dir_fd)
 
     def move_file(source: Path, destination: Path) -> MoveResult:
         inside.append(True)

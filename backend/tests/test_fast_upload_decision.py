@@ -32,7 +32,7 @@ def match(
 def decide(
     *,
     exact_matches: Iterable[ExactMatchTags] = (),
-    tags: Mapping[str, object] | None = TAGS,
+    tags: Mapping[str, str | None] | None = TAGS,
     exact_state: str = "current",
     report_ok: bool = True,
     extension: str | None = "flac",

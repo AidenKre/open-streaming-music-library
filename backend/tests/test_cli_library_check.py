@@ -865,10 +865,10 @@ def test_a_folder_name_that_is_not_text_cannot_be_a_tracks_folder(
     odd = _put(_folder(settings, "Sam") / "Odd" / "inside.txt").parent
     real = Database.track_identities_in_folder
 
-    def lookup(self: Database, folder: str, **kwargs: Owner) -> list[dict]:
+    def lookup(self: Database, folder: str, *, owner_id: Owner) -> list[dict]:
         if folder == str(odd):
             "\udcff".encode("utf-8")  # what SQLite meets for such a name
-        return real(self, folder, **kwargs)
+        return real(self, folder, owner_id=owner_id)
 
     monkeypatch.setattr(Database, "track_identities_in_folder", lookup)
 

@@ -63,7 +63,7 @@ def prepared_commit(
     music: Path,
     staged: dict | None = None,
     *,
-    acks: str | dict | None = None,
+    acks: str | dict[str, Iterable[str]] | None = None,
     identity: AudioIdentity | None = None,
     content: bytes = b"audio-A",
     state: str = "prepared",
@@ -128,7 +128,7 @@ def import_item(
     *,
     owner_id: int | None = None,
     state: str = "imported",
-    acks_for: tuple = (),
+    acks_for: tuple[str, ...] = (),
 ) -> dict:
     """Another upload item that published ``track_uuid`` (or, with another
     ``state``, one that did not); ``acks_for`` are item uuids its persisted
@@ -160,7 +160,7 @@ class FakeSignal:
     def __init__(self, probe: Callable[[], object] | None = None) -> None:
         self.notifies = 0
         self.probe = probe
-        self.observed: list = []
+        self.observed: list[object] = []
 
     def notify(self) -> None:
         self.notifies += 1

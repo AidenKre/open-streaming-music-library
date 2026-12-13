@@ -101,8 +101,8 @@ class LastfmAccounts:
         self.now_ms = now_ms
         self.notices = notices
         self._lock = threading.Lock()
-        self._disconnects: dict = {}  # owner -> disconnects so far
-        self._completing: set = set()  # owners with a complete in flight
+        self._disconnects: dict[int, int] = {}  # owner -> disconnects so far
+        self._completing: set[int] = set()  # owners with a complete in flight
 
     def status(self, library: Library) -> dict:
         now = self.now_ms()

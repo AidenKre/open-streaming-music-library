@@ -24,7 +24,7 @@ SET_PATH = "file_path = ?, file_path_fold = ?, file_folder_fold = ?"
 UNIQUE_PATH_INDEX = "idx_tracks_file_path_fold"
 
 
-def path_values(path: str | PathLike[str]) -> tuple:
+def path_values(path: str | PathLike[str]) -> tuple[str, str, str]:
     """The values of ``PATH_COLUMNS`` for ``path``."""
     return track_path_values(path)
 

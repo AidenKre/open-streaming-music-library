@@ -139,7 +139,7 @@ def _assert_idle(db: OwnedTestDatabase, step: StepResult) -> None:
     assert all("pending" not in row.values() for row in rows), rows
 
 
-def _pairs(db: OwnedTestDatabase, names: dict[str, str]) -> dict[frozenset[str], tuple]:
+def _pairs(db: OwnedTestDatabase, names: dict[str, str]) -> dict[frozenset[str], tuple[str, int]]:
     rows = sql(db, "SELECT * FROM track_duplicate_candidates")
     return {
         frozenset({names[r["uuid_a"]], names[r["uuid_b"]]}): (r["kind"], r["band_rank"])

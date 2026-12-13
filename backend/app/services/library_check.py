@@ -358,7 +358,11 @@ def _walk(
 
 
 def _unused_or_recent(
-    entry: os.DirEntry[str], path: Path, theirs: set, now: float, findings: _Findings
+    entry: os.DirEntry[str],
+    path: Path,
+    theirs: set[tuple[int, int] | str],
+    now: float,
+    findings: _Findings,
 ) -> None:
     try:  # one lstat, only for a file about to be listed
         status = entry.stat(follow_symlinks=False)
@@ -374,7 +378,9 @@ def _unused_or_recent(
             findings.add("unused", path)
 
 
-def _summary(name: str, counts: dict, make_unused: bool, behind: int, outside: int) -> str:
+def _summary(
+    name: str, counts: dict[str, int], make_unused: bool, behind: int, outside: int
+) -> str:
     return (
         f"{name}: files no track uses: "
         f"{counts['unused'] if make_unused else 'not checked'}; "
@@ -412,7 +418,7 @@ def _folder_state(folder: Path) -> str:
     return "dir" if stat.S_ISDIR(status.st_mode) else "missing"
 
 
-def _named(db: Database, directory: Path, owner_id: int) -> set:
+def _named(db: Database, directory: Path, owner_id: int) -> set[str]:
     """The folded paths of the tracks in ``directory``."""
     try:
         rows = db.track_identities_in_folder(str(directory), owner_id=owner_id)

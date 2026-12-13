@@ -287,7 +287,7 @@ def test_a_failure_before_commit_leaves_neither_the_track_nor_its_identity(
     def insert_then_crash(
         conn: sqlite3.Connection,
         uuid_id: str,
-        identity: AudioIdentity,
+        identity: AudioIdentity | None,
         *,
         fingerprinter_present: bool,
         stat: tuple[int, int, int] | None = None,
@@ -315,7 +315,7 @@ def test_the_identity_is_written_last_in_the_insert_transaction(
     def spy(
         conn: sqlite3.Connection,
         uuid_id: str,
-        identity: AudioIdentity,
+        identity: AudioIdentity | None,
         **kwargs: Unpack[_InsertKeywords],
     ) -> None:
         seen.append(

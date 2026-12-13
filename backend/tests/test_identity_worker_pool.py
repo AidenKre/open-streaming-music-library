@@ -297,9 +297,9 @@ class _RecordingPool(WorkPool):
     def __init__(self, shared: IdentityWorkerShared, **kwargs: Unpack[_PoolOptions]) -> None:
         super().__init__(**kwargs)
         self.shared = shared
-        self.asked = []
+        self.asked: list[tuple[WorkLevel | Callable[[], WorkLevel | None], str, int]] = []
         self.granted = []
-        self.locked_on_entry = []
+        self.locked_on_entry: list[bool] = []
 
     def acquire(
         self,
@@ -397,7 +397,7 @@ class _VersionLookup:
     whether their slot was still held then."""
 
     def __init__(self) -> None:
-        self.calls = []
+        self.calls: list[tuple[ToolOptions, bool]] = []
 
     def __call__(self, options: ToolOptions) -> str:
         self.calls.append((options, options.held is not None and not options.held.released))
@@ -1029,7 +1029,7 @@ class _FakeHelper:
     ) -> None:
         self.raises = raises
         self.answers = answers
-        self.requests = []
+        self.requests: list[_MatchRequest] = []
 
     def match(self, **request: Unpack[_MatchRequest]) -> list[DuplicateMatch]:
         self.requests.append(request)

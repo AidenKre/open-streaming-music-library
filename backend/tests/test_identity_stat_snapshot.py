@@ -34,7 +34,7 @@ from tests.test_identity_writers import _current
 STAT = ("stat_size", "stat_mtime_ns", "stat_inode")
 
 
-def _snapshot(row: dict) -> tuple:
+def _snapshot(row: dict) -> tuple[int | None, int | None, int | None]:
     return tuple(row[k] for k in STAT)
 
 

@@ -74,7 +74,7 @@ SWAP_UNPROVEN_TEXT = (
 SWAP_TEXT_RETRYABLE = {TRACK_CHANGED_TEXT: True, SWAP_LOST_TEXT: True, SWAP_UNPROVEN_TEXT: False}
 # The probe of a swap that happened earlier: bitrates are compared within this.
 _SWAP_BITRATE_TOLERANCE_KBPS = 0.5
-
+type ReadAudio = Callable[[Path], AudioReading]
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +134,7 @@ def settle_journal_row(
     entry: dict,
     root: Path,
     identity_signal: Notifier | None,
-    read_audio: Callable,
+    read_audio: Callable[[Path], AudioReading],
     cover_art: CoverArtManager | None = None,
 ) -> None:
     """Settle one row at startup. ``root`` is the row owner's library root, every
@@ -151,7 +151,7 @@ def settle_journal_row(
 
 
 class _Row:
-    def __init__(self, database: Database, entry: dict, root: Path, read_audio: Callable) -> None:
+    def __init__(self, database: Database, entry: dict, root: Path, read_audio: ReadAudio) -> None:
         self.db = database
         self.entry = entry
         self.root = root

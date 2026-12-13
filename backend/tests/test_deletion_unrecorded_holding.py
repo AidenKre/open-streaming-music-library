@@ -349,7 +349,7 @@ def test_the_put_back_link_is_synced_before_the_holding_name_goes(
     uuid_id = add_master(world, "A/x.flac")
     master = path_of(world, uuid_id)
     held, data, ino = hold(world, uuid_id)
-    events = []
+    events: list[tuple[str, Path]] = []
     real_sync, real_unlink = master_paths.fsync_dir, os.unlink
 
     def sync(directory: Path) -> None:

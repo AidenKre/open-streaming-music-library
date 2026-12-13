@@ -32,7 +32,7 @@ from tests.deletion_world import (
 from tests.rows import must
 
 
-def job_status(world: World, op: str, owner: int | None = None) -> object:
+def job_status(world: World, op: str, owner: int | None = None) -> str:
     owner = world.owner if owner is None else owner
     return sql(
         world,

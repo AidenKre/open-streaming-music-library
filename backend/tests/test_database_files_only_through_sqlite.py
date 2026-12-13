@@ -390,7 +390,7 @@ def copies(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     made: list[str] = []
     real = shutil.copyfile
 
-    def copyfile(src: str | Path, dst: str | Path, *args: object, **kwargs: bool) -> object:
+    def copyfile(src: str | Path, dst: str | Path, *args: object, **kwargs: bool) -> str | Path:
         made.append(Path(src).name)
         return real(src, dst, *args, **kwargs)
 
@@ -476,7 +476,7 @@ def test_the_server_checks_the_schema_before_it_holds_its_connection(
     """At start-up the check (which may copy the files) runs first, with no
     connection of the process open; nothing checks again once it holds."""
     main = configure_app()
-    order = []
+    order: list[str] = []
     real_check, real_hold = Database._existing_schema_version, Database.hold_open
 
     def check(self: Database) -> int | None:

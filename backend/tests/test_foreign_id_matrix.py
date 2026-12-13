@@ -251,14 +251,14 @@ class World:
         self.sam_batch, self.sam_item = _allocate(self.sam, "5a")
         self.my_batch, self.my_item = _allocate(self.alex, "a1")
 
-    def rows(self, sql: str, params: tuple[object, ...] = ()) -> list[Any]:
+    def rows(self, sql: str, params: tuple[object, ...] = ()) -> list[tuple[Any, ...]]:
         conn = sqlite3.connect(self.db.context.database_path)
         try:
             return conn.execute(sql, params).fetchall()
         finally:
             conn.close()
 
-    def one(self, sql: str, params: tuple[object, ...] = ()) -> tuple:
+    def one(self, sql: str, params: tuple[object, ...] = ()) -> tuple[Any, ...]:
         [row] = self.rows(sql, params)
         return row
 

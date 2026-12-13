@@ -158,7 +158,7 @@ class FakeAsyncResult:
         self._outcome = NoAnswer() if call.child.exitcode is not None else outcome
         self._answer = None
 
-    def get(self, timeout: float | None = None) -> object:
+    def get(self, timeout: float) -> object:
         call, clock = self._call, self._factory.clock
         call.budgets.append(timeout)
         if self._answer is not None:
@@ -208,7 +208,7 @@ class FakeHelperChild:
         self,
         factory: "FakeMatchingPoolFactory",
         *,
-        initializer: Callable[[], object] | None,
+        initializer: Callable[[], object],
         child: FakeChild,
     ) -> None:
         self._factory = factory
@@ -216,9 +216,8 @@ class FakeHelperChild:
         self.child = child
         self.pid = child.pid
         self.calls: list[FakeCall] = []
-        if initializer is not None:
-            # A spawned child receives its initializer pickled.
-            _in_child(child, pickle.loads(pickle.dumps(initializer)), (), {})
+        # A spawned child receives its initializer pickled.
+        _in_child(child, pickle.loads(pickle.dumps(initializer)), (), {})
 
     @property
     def exitcode(self) -> int | None:
@@ -319,9 +318,7 @@ class FakeMatchingPoolFactory:
         self.contexts.append(method)
         return types.SimpleNamespace()
 
-    def _child(
-        self, ctx: SimpleNamespace, initializer: Callable[[], object] | None
-    ) -> FakeHelperChild:
+    def _child(self, ctx: SimpleNamespace, initializer: Callable[[], object]) -> FakeHelperChild:
         self.attempts.append(len(self.unreaped()))
         if self.before_build is not None:
             self.before_build()

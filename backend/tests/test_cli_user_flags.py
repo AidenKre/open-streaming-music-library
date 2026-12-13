@@ -5,7 +5,6 @@ These commands run while the server runs: short WAL transactions, no flock.
 """
 
 import logging
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -31,7 +30,7 @@ def db(cli_admin_db: Database) -> Database:
     return cli_admin_db
 
 
-def _user(db: Database, name: str) -> tuple:
+def _user(db: Database, name: str) -> tuple[int, str, int | None, int | None]:
     rows = sql(
         db,
         "SELECT id, password_hash, disabled_at, deleting_at FROM users WHERE username = ?",
@@ -46,16 +45,20 @@ def _live_sessions(db: Database, uid: int) -> int:
     )[0][0]
 
 
-def _prompts(*answers: str) -> Callable[[str], str]:
-    asked = []
-    queue = list(answers)
+class _Prompt:
+    """Answers each prompt in turn and records the prompt texts it was asked."""
 
-    def prompt(text: str) -> str:
-        asked.append(text)
-        return queue.pop(0)
+    def __init__(self, answers: tuple[str, ...]) -> None:
+        self.asked: list[str] = []
+        self._queue = list(answers)
 
-    prompt.asked = asked
-    return prompt
+    def __call__(self, text: str) -> str:
+        self.asked.append(text)
+        return self._queue.pop(0)
+
+
+def _prompts(*answers: str) -> _Prompt:
+    return _Prompt(answers)
 
 
 # --- disable / enable --------------------------------------------------------------

@@ -154,7 +154,7 @@ class TestAddAlbumArt:
     ) -> None:
         import PIL.EpsImagePlugin
 
-        calls: list[tuple] = []
+        calls: list[tuple[object, ...]] = []
 
         def recorder(*args: object, **kwargs: object) -> NoReturn:
             calls.append(args)
@@ -1538,13 +1538,13 @@ class TestTheImageIsWrittenWhole:
     @staticmethod
     def _record_the_syncs(
         monkeypatch: pytest.MonkeyPatch, *, file_sync_fails: bool = False
-    ) -> list:
+    ) -> list[tuple[object, ...]]:
         import errno
         import os
 
         from app.services import cover_art_manager
 
-        events: list = []
+        events: list[tuple[object, ...]] = []
 
         def fsync_file(path: Path) -> None:
             events.append(("fsync_file", path.name, path.read_bytes()))
