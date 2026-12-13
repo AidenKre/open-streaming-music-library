@@ -1085,7 +1085,7 @@ def _rar5_is_complete(f: BinaryIO, size: int, should_stop: _Stop, max_headers: i
             return False
         parsed = _rar_vint(head, 4)
         if parsed is None:
-            return True
+            return len(head) == 14  # a short read ran out at EOF: still being copied
         hsize, body_at = parsed
         if hsize > _RAR5_MAX_HEADER:
             return True  # not a valid header: the extractor fails it
