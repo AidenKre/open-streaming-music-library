@@ -1045,11 +1045,12 @@ class TestPlaybackCount:
 # ── The slot or lane the encoder's tools run under ────────────────────────────
 
 
-class _NoSlotPool:
+class _NoSlotPool(WorkPool):
     """A pool that fails the test when a slot is asked for: prefetch and a stream stay outside it
     and only tell it the playback count."""
 
-    playback = 0
+    def __init__(self) -> None:
+        super().__init__(hard_maximum=1, base_budget=1)
 
     def acquire(self, *args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("acquire was called")

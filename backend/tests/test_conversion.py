@@ -78,8 +78,8 @@ def _make_placeholder(path: Path, data: bytes = b"placeholder-not-audio") -> Non
     path.write_bytes(data)
 
 
-def _audio_stream(probe: dict) -> dict:
-    return next(s for s in probe["streams"] if s["codec_type"] == "audio")
+def _audio_stream(probe: dict | None) -> dict:
+    return next(s for s in must(probe)["streams"] if s["codec_type"] == "audio")
 
 
 def _tag(probe: dict, key: str) -> str | None:
@@ -102,10 +102,12 @@ def _is_case_insensitive_fs(directory: Path) -> bool:
 def _second_owner(db: OwnedTestDatabase) -> int:
     """A user other than the adapter's default owner."""
     with db._connection(commit=True) as conn:
-        return conn.execute(
-            "INSERT INTO users (username, username_key, password_hash, library_folder, "
-            "created_at) VALUES ('other', 'other', 'h', 'other', 0)"
-        ).lastrowid
+        return must(
+            conn.execute(
+                "INSERT INTO users (username, username_key, password_hash, library_folder, "
+                "created_at) VALUES ('other', 'other', 'h', 'other', 0)"
+            ).lastrowid
+        )
 
 
 # ── enqueue() validation (no ffmpeg) ────────────────────────────────────────
@@ -628,9 +630,7 @@ class TestResumeQueued:
         assert [fn for fn, _, _ in coordinator.submitted] == [orch._claim_and_run]
         assert must(db.get_conversion_job(kept))["status"] == "queued"
 
-    def test_resume_queued__resumed_job_runs_and_validates(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_resume_queued__resumed_job_runs_and_validates(self, tmp_path: Path) -> None:
         # A queued job resubmitted after a restart re-runs every enqueue check:
         # here its master vanished while the server was down.
         db, orch, coordinator = _make_orchestrator(tmp_path)
@@ -1819,16 +1819,16 @@ class TestCancelThenRepostOverlap:
             src: Path,
             dest: Path,
             *args: object,
-            # Reason: keyword values differ in type; the fake reads options.job_id
-            **kwargs,  # noqa: ANN003
+            options: ToolOptions,
+            **kwargs: object,
         ) -> TranscodeResult:
-            jid = kwargs["options"].job_id
+            jid = must(options.job_id)
             dests[jid] = dest
             if jid == job_a:
                 a_entered.set()
                 if not release_a.wait(timeout=_WAIT_S):
                     a_wait_timed_out.append(True)
-            return real_transcode(src, dest, *args, **kwargs)
+            return real_transcode(src, dest, *args, options=options, **kwargs)
 
         monkeypatch.setattr(conversion_module, "transcode", gated_transcode)
 

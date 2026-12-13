@@ -608,9 +608,9 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
 
     conv._run_submitted(coordinator)
 
-    # A busy database is not a full disk: the error still leaves the settle (it is
-    # logged as a failed job), but the commit already happened, so the job stays
-    # done with its new values, and the journal row is kept for the next start.
+    # A busy database is not a full disk: settle_old_master only logs the busy error
+    # ("journal row kept"), the commit already happened, so the job stays done with
+    # its new values, and the journal row is kept for the next start.
     job = must(db.get_conversion_job(job_id))
     assert job["status"] == "done", job
     assert job["error_text"] is None
