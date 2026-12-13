@@ -15,6 +15,7 @@ from typing import BinaryIO, NoReturn
 import pytest
 
 from app.core.api_errors import database_busy_error
+from app.database.database import Database
 from app.models import Track, TrackMetaData
 from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
@@ -80,7 +81,7 @@ def _add(
     return track.uuid_id, path
 
 
-def _unknown_body(uuid_id: str, client: AppClient) -> dict:
+def _unknown_body(uuid_id: str, client: AppClient) -> dict[str, str]:
     """The exact 404 an unknown uuid answers, re-keyed to ``uuid_id``."""
     r = client.get(f"/tracks/{UNKNOWN}/stream")
     assert r.status_code == 404
@@ -543,7 +544,7 @@ def test_a_database_error_in_the_post_open_re_read_closes_the_file(
     real = type(database).is_pending_deletion
     broken = {"on": False}
 
-    def flaky(self: object, *args: object, **kwargs: object) -> bool:
+    def flaky(self: Database, *args: object, **kwargs: object) -> bool:
         if broken["on"]:
             raise sqlite3.OperationalError("database is locked")
         return real(self, *args, **kwargs)
@@ -577,7 +578,7 @@ def test_an_open_error_on_a_track_marked_meanwhile_answers_410(
 ) -> None:
     uuid_id, _ = _add(client, tmp_path)
 
-    def failing(path: object) -> NoReturn:
+    def failing(path: Path) -> NoReturn:
         mark_pending_deletion(_db_path(client), uuid_id)  # the deletion began
         raise error
 
@@ -778,7 +779,7 @@ def test_an_open_error_on_a_track_tombstoned_meanwhile_answers_like_an_unknown_o
 ) -> None:
     uuid_id, _ = _add(client, tmp_path)
 
-    def failing(path: object) -> NoReturn:
+    def failing(path: Path) -> NoReturn:
         delete_track(client.app.state.admin_library, uuid_id)  # the deletion committed
         raise PermissionError(13, "Permission denied")
 

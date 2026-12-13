@@ -92,7 +92,7 @@ def _read(db: OwnedTestDatabase, query: str, params: tuple[str, ...] = ()) -> li
         conn.close()
 
 
-def _terms(db: OwnedTestDatabase, table: str) -> dict[Any, tuple[Any, Any]]:
+def _terms(db: OwnedTestDatabase, table: str) -> dict[str, tuple[int, int]]:
     """{term: (rows holding it, occurrences)} straight from the FTS index."""
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -105,7 +105,7 @@ def _terms(db: OwnedTestDatabase, table: str) -> dict[Any, tuple[Any, Any]]:
         conn.close()
 
 
-def _row_ids(db: OwnedTestDatabase, table: str) -> list[Any]:
+def _row_ids(db: OwnedTestDatabase, table: str) -> list[int]:
     return sorted(rowid for (rowid,) in _read(db, f"SELECT rowid FROM {table}"))
 
 

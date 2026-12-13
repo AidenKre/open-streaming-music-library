@@ -455,7 +455,7 @@ def _library_copy_of(db: OwnedTestDatabase, owner: int, content: bytes) -> str:
 
 def _finish_work(
     db: OwnedTestDatabase, root: Path, traced: list[list[str]], owner: int
-) -> tuple[list[str], list[list[str]], list[tuple]]:
+) -> tuple[list[str], list[list[str]], list[tuple[str, str]]]:
     """Check one item of ``owner`` (an exact copy in the library and in the waiting
     items) and give what ran inside the finish's write transaction: its statements
     with the values left out, the query plan of each, and the matches the stored
@@ -763,8 +763,8 @@ class _FakeHelper:
         self._token = token
         self.found = list(found)
         self.raises = raises
-        self.requests = []
-        self.token_held = []
+        self.requests: list[dict[str, object]] = []
+        self.token_held: list[bool] = []
 
     def match(self, **request: object) -> list[DuplicateMatch]:
         self.requests.append(request)

@@ -173,7 +173,7 @@ def failing_ffmpeg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNam
     text = f"{source}: Invalid data found when processing input (title=Secret Title)"
     calls = []
 
-    def run_ffmpeg_failing(cmd: list[str], output_path: object, **kwargs: object) -> NoReturn:
+    def run_ffmpeg_failing(cmd: list[str], output_path: Path, **kwargs: object) -> NoReturn:
         calls.append(list(cmd))
         raise FfmpegError(text, text, category="exit 1")
 

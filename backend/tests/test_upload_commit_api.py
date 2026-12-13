@@ -74,7 +74,7 @@ class Env(UploadApi):
             ), data
         return self.client.post(f"/tracks/uploads/items/{item}/commit", json=data), data
 
-    def journals(self, owner: object | None = None) -> list[dict]:
+    def journals(self, owner: int | None = None) -> list[dict]:
         if owner is None:
             return sql(
                 self.db, "SELECT * FROM upload_commit_journal ORDER BY created_at, operation_uuid"
@@ -409,7 +409,7 @@ def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env
 
     assert (a.status_code, b.status_code) == (202, 202), a.text
 
-    def strip(item: dict) -> dict:
+    def strip(item: dict[str, object]) -> dict[str, object]:
         return {
             k: v
             for k, v in item.items()

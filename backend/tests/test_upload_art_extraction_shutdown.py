@@ -45,10 +45,10 @@ class _ToolRecorder:
     and answers the 16x16 picture, or a killed exit when the run's registry is closed."""
 
     def __init__(self) -> None:
-        self.calls = []
+        self.calls: list[dict] = []
 
     def __call__(
-        self, cmd: object, *, timeout_s: object, max_stdout_bytes: object, options: ToolOptions
+        self, cmd: list[str], *, timeout_s: float, max_stdout_bytes: int, options: ToolOptions
     ) -> CaptureResult:
         self.calls.append({"cmd": cmd, "options": options})
         if options.registry is not None and options.registry.closed:

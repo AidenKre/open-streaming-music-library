@@ -717,7 +717,7 @@ def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_betwe
 
     real: Callable[..., AbstractContextManager[sqlite3.Connection]] = db._connection
     writes: list[bool] = []
-    seen: dict = {}
+    seen: dict[str, object] = {}
 
     @contextmanager
     def counting(

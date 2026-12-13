@@ -8,7 +8,6 @@ users' libraries in plain SQL (users 1 and 2).
 
 import sqlite3
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -398,7 +397,7 @@ def test_counters_flags_and_times_are_well_formed(
 # tests/test_lastfm_outbox_plans.py, on the SQL the product runs.
 
 
-def _index_columns(path: Path, name: str) -> list[Any]:
+def _index_columns(path: Path, name: str) -> list[str]:
     conn = sqlite3.connect(path)
     try:
         return [r[2] for r in conn.execute(f"PRAGMA index_info('{name}')")]

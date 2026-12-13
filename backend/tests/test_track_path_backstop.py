@@ -16,7 +16,7 @@ in ``tests/test_journal_settle.py``.
 """
 
 from pathlib import Path
-from typing import TypedDict, Unpack
+from typing import Literal, TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
@@ -60,7 +60,9 @@ def _another_writer_commits_after_the_read(
     return planted
 
 
-def _import(rig: Rig, source: Path, how: str) -> ImportOutcome:
+def _import(
+    rig: Rig, source: Path, how: Literal["a loose file", "an archive's member"]
+) -> ImportOutcome:
     if how == "a loose file":
         return rig.organize(source)
     with (  # an archive's member reaches the same organizer through the ingestor
@@ -74,7 +76,10 @@ def _import(rig: Rig, source: Path, how: str) -> ImportOutcome:
 @pytest.mark.parametrize("how", ["a loose file", "an archive's member"])
 @pytest.mark.parametrize("name", ["song.flac", "SONG.flac"])
 def test_an_import_whose_row_the_database_refuses_gets_a_numbered_name(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch, how: str, name: str
+    rig: Rig,
+    monkeypatch: pytest.MonkeyPatch,
+    how: Literal["a loose file", "an archive's member"],
+    name: str,
 ) -> None:
     """The name was free when it was chosen; the row is refused. The file is
     taken back out of the library and the name chosen again: the numbered

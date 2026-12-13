@@ -19,6 +19,7 @@ import pytest
 from app.services import audio_identity, metadata
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.cover_art_manager import CoverArtAddResult
+from app.services.ffmpeg_runner import ToolOptions
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.tool_call_capture import bound_to
@@ -123,7 +124,9 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
     commands, readbacks, exact_calls = [], [], []
 
     @bound_to(metadata.run_ffmpeg)
-    def run_ffmpeg(cmd: list[str], output_path: Path, timeout: object, *, options: object) -> None:
+    def run_ffmpeg(
+        cmd: list[str], output_path: Path, timeout: float, *, options: ToolOptions
+    ) -> None:
         commands.append(cmd)
         source = Path(cmd[cmd.index("-i") + 1])
         assert source == commit["source"]
@@ -138,7 +141,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
                     master["tags"].pop(key, None)
         output_path.write_text(json.dumps(master), encoding="utf-8")
 
-    def ffprobe_readback(path: Path, input_format: object | None = None) -> dict:
+    def ffprobe_readback(path: Path, input_format: str | None = None) -> dict:
         readbacks.append(path)
         return {
             "streams": [{"codec_type": "audio", "codec_name": "flac"}],
@@ -146,7 +149,9 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
         }
 
     @bound_to(audio_identity.compute_exact)
-    def compute_exact(path: Path, codec_hint: object, *, options: object) -> ExactAudioHash:
+    def compute_exact(
+        path: Path, codec_hint: str | None, *, options: ToolOptions
+    ) -> ExactAudioHash:
         exact_calls.append(path)
         return exact_by_audio[read_master(path)["audio"]]
 

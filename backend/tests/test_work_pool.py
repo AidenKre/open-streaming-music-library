@@ -5,7 +5,7 @@ import time
 import tokenize
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn, Self
+from typing import NoReturn, Self, cast
 
 import pytest
 
@@ -1120,12 +1120,13 @@ def test_refresh_does_not_raise_when_wake_raises(
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_level_given_by_value_is_granted_and_an_unknown_value_raises(hard_max: int) -> None:
     pool = _pool(hard_max)
-    slot = pool.acquire("bulk", source="upload_check", should_stop=_never)
+    # Deliberately passes a raw value through the value path.
+    slot = pool.acquire(cast(WorkLevel, "bulk"), source="upload_check", should_stop=_never)
     assert slot is not None
     assert slot.level is WorkLevel.BULK
     slot.release()
     with pytest.raises(ValueError):
-        pool.acquire("nonsense", source="upload_check", should_stop=_never)
+        pool.acquire(cast(WorkLevel, "nonsense"), source="upload_check", should_stop=_never)
     assert _waiting(pool) == 0
     assert pool.running == 0
     after = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never)

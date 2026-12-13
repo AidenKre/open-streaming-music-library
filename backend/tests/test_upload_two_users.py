@@ -139,7 +139,7 @@ def pair_db(tmp_path: Path) -> _PairDb:
     return db, root, mine, theirs
 
 
-def _probe_failing_for(path: object, error: UploadError) -> FakeProbe:
+def _probe_failing_for(path: Path, error: UploadError) -> FakeProbe:
     class PathProbe(FakeProbe):
         def __call__(self, p: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
             tool_call(probe_upload, p, **kwargs)

@@ -89,7 +89,7 @@ class _CompleteArgs(TypedDict):
 def allocate(
     client: AppClient,
     *contents: bytes,
-    headers: dict | None = None,
+    headers: dict[str, str] | None = None,
     batch: str | None = None,
     space: int = 7,
 ) -> tuple[str, list[str]]:
@@ -284,7 +284,7 @@ def test_two_items_of_one_batch_get_their_own_sources(client: AppClient) -> None
 # ── who may send, and when ─────────────────────────────────────────────
 
 
-def _second_user(client: AppClient) -> tuple[int, dict]:
+def _second_user(client: AppClient) -> tuple[int, dict[str, str]]:
     from tests.auth_helpers import create_session
     from tests.conftest import bearer
     from tests.owned_database import add_test_user
@@ -517,9 +517,7 @@ def test_unknown_free_space_is_a_retryable_507_that_says_unknown(client: AppClie
     assert slots.calls == [[True]]
 
 
-def _staged_row(
-    client: AppClient, owner_id: object, nbytes: int, subject: str = "elsewhere"
-) -> None:
+def _staged_row(client: AppClient, owner_id: int, nbytes: int, subject: str = "elsewhere") -> None:
     sql_exec(
         client,
         "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, "
@@ -534,7 +532,7 @@ def _own_limit(client: AppClient, owner_id: int, value: int) -> None:
     client.app.state.database.set_storage_limit(StorageLimitKind.BYTES, value, owner_id=owner_id)
 
 
-def _track_without_size(client: AppClient, owner_id: object) -> None:
+def _track_without_size(client: AppClient, owner_id: int) -> None:
     sql_exec(
         client,
         "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, "
@@ -543,7 +541,7 @@ def _track_without_size(client: AppClient, owner_id: object) -> None:
     )
 
 
-def _receive_rows(client: AppClient, item_uuid: object) -> int:
+def _receive_rows(client: AppClient, item_uuid: str) -> int:
     return sql_rows(
         client, "SELECT COUNT(*) FROM storage_reservations WHERE subject_ref = ?", (item_uuid,)
     )[0][0]
@@ -575,7 +573,7 @@ def test_content_past_the_users_own_limit_is_a_final_413_before_reading(client: 
     assert places_held(runtime(client).slots) == 0
 
 
-def _announced_bytes(client: AppClient, owner_id: object) -> int:
+def _announced_bytes(client: AppClient, owner_id: int) -> int:
     [(total,)] = sql_rows(
         client,
         "SELECT COALESCE(SUM(expected_bytes), 0) FROM upload_items "
@@ -1450,7 +1448,7 @@ def _received(client: AppClient, contents: bytes = DATA) -> tuple[str, tuple]:
     return it, snap
 
 
-def _unchanged(client: AppClient, it: str, snap: object) -> None:
+def _unchanged(client: AppClient, it: str, snap: tuple) -> None:
     [now] = sql_rows(client, "SELECT * FROM upload_items WHERE item_uuid = ?", (it,))
     assert now == snap
     owner = client.app.state.admin_user_id
@@ -2104,7 +2102,9 @@ def _another_transfer_holds(client: AppClient, item_uuid: str) -> None:
 
 
 @pytest.mark.parametrize("room", ["disk", "limit"])
-def test_overlapping_request_near_limit_is_409_not_507(client: AppClient, room: str) -> None:
+def test_overlapping_request_near_limit_is_409_not_507(
+    client: AppClient, room: Literal["disk", "limit"]
+) -> None:
     _batch, [it] = allocate(client, DATA)
     owner = client.app.state.admin_user_id
     rt = runtime(client)
@@ -2675,7 +2675,7 @@ def test_overlapping_attempts_of_one_item_write_each_reason_once_until_the_last_
 
 @pytest.mark.parametrize("claim", ["busy", "lost"])
 def test_a_hold_whose_claim_was_refused_and_whose_release_was_refused_is_released_later(
-    client: AppClient, monkeypatch: pytest.MonkeyPatch, claim: str
+    client: AppClient, monkeypatch: pytest.MonkeyPatch, claim: Literal["busy", "lost"]
 ) -> None:
     _batch, [it] = allocate(client, DATA)
     _full, clock, waiting, calls = _closing_write_refused(client, monkeypatch)

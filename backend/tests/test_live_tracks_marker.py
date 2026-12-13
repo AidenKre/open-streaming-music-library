@@ -95,7 +95,7 @@ def test_the_view_keeps_its_columns_and_hides_a_pending_track(db: OwnedTestDatab
     keep = track(db, "keep")
     gone = track(db, "gone")
 
-    def view() -> list[tuple]:
+    def view() -> list[tuple[object, ...]]:
         rows = sql(db, "SELECT * FROM live_tracks ORDER BY file_path")
         return [tuple(r.values()) for r in rows]
 

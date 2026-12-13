@@ -35,7 +35,7 @@ def pair(db: OwnedTestDatabase, music: Path) -> list[dict]:
     ]
 
 
-def _set(db: OwnedTestDatabase, staged: dict, state: object, **fields: object) -> None:
+def _set(db: OwnedTestDatabase, staged: dict, state: str, **fields: object) -> None:
     extra = "".join(f", {k} = ?" for k in fields)
     sql(
         db,
@@ -49,13 +49,13 @@ def _both(db: OwnedTestDatabase, pair: list[dict], state: str, **fields: object)
         _set(db, staged, state, **fields)
 
 
-def _cancel(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
+def _cancel(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
     return db.cancel_upload_item(
         ITEM, owner_id=mine["owner_id"], from_states=["review_ready"], now=NOW
     )[0]
 
 
-def _transition(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
+def _transition(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
     # The central compare-and-swap itself, as every public transition calls it.
     with db._connection(commit=True, immediate=True) as conn:
         return db._transition_upload_item_in(
@@ -69,13 +69,13 @@ def _transition(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
         )
 
 
-def _expire(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
+def _expire(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
     return db.expire_upload_item(
         ITEM, owner_id=mine["owner_id"], from_state="review_ready", progress_before=NOW * 2, now=NOW
     )
 
 
-def _retry(db: OwnedTestDatabase, music: object, mine: dict) -> bool:
+def _retry(db: OwnedTestDatabase, music: Path, mine: dict) -> bool:
     return (
         db.retry_upload_item(
             ITEM,

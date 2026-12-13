@@ -7,7 +7,6 @@ hard delete follows.
 """
 
 import sqlite3
-from typing import Any
 
 import pytest
 
@@ -20,7 +19,7 @@ def conn(schema_conn: sqlite3.Connection) -> sqlite3.Connection:
     return schema_conn
 
 
-def _tables(conn: sqlite3.Connection) -> set[Any]:
+def _tables(conn: sqlite3.Connection) -> set[str]:
     return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 

@@ -5,10 +5,12 @@ in its file step, before the rows go, follows no symlink and never touches
 another user's stage or ``.uploads`` itself."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import NoReturn
 
 import pytest
 
+from app.database import Database
 from app.services import user_delete
 from app.services.user_delete import DeletePaths, DeleteRefused, run_user_delete
 from tests.cli_fixtures import sql
@@ -16,7 +18,7 @@ from tests.crash import Crash
 from tests.user_delete_world import World
 
 
-def stage(world: World, uid: int, name: str) -> dict:
+def stage(world: World, uid: int, name: str) -> dict[str, Path]:
     root = world.settings.music_library_dir / ".uploads" / str(uid)
     item = root / "batch" / "item"
     item.mkdir(parents=True, exist_ok=True)
@@ -58,7 +60,7 @@ def test_the_stage_goes_in_the_file_step_before_the_rows(
     sam = stage(user_delete_world, user_delete_world.sam, "sam")
     original: list[Callable[..., None]] = list(user_delete.STEPS)
 
-    def crash_after_files(*args: object, **kwargs: object) -> NoReturn:
+    def crash_after_files(*args: *tuple[Database, dict, DeletePaths], **kwargs: object) -> NoReturn:
         original[1](*args, **kwargs)
         raise Crash()
 

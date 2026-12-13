@@ -6,7 +6,7 @@ there."""
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import NoReturn
 
 import pytest
 
@@ -95,7 +95,7 @@ def lookups(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     return seen
 
 
-def plan_of(db: OwnedTestDatabase, statement: str) -> list[Any]:
+def plan_of(db: OwnedTestDatabase, statement: str) -> list[str]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + statement)]

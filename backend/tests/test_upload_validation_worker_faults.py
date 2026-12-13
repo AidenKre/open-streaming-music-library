@@ -150,10 +150,10 @@ def test_a_process_killed_from_outside_fails_the_item_retryably(env: Env) -> Non
 def test_a_stop_between_the_process_steps_writes_nothing(env: Env) -> None:
     staged = env.stage()
     worker = env.worker()
-    real_step: Callable[..., AudioIdentity] = worker._process_step
+    real_step: Callable[..., object] = worker._process_step
     steps = []
 
-    def step(fn: Callable[..., AudioIdentity], *args: object, **kwargs: object) -> AudioIdentity:
+    def step(fn: Callable[..., object], *args: object, **kwargs: object) -> object:
         steps.append(fn)
         if len(steps) == 2:
             worker.request_stop()  # lands while no job is published

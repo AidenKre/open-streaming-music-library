@@ -2,7 +2,6 @@
 collection hook skips the tests carrying them when the tool is absent."""
 
 from collections.abc import Callable, Iterable, Iterator
-from typing import Any
 
 import pytest
 
@@ -18,7 +17,7 @@ class _FakeItem:
         self._names = marker_names
         self.added: list[pytest.MarkDecorator] = []
 
-    def iter_markers(self, name: str | None = None) -> Iterator[Any]:
+    def iter_markers(self, name: str | None = None) -> Iterator[pytest.Mark]:
         for n in self._names:
             if name is None or n == name:
                 yield getattr(pytest.mark, n).mark

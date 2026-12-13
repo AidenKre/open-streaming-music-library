@@ -54,7 +54,9 @@ def env(client: TestClient) -> Env:
     return Env(client)
 
 
-def entry(track_uuid: str, *, available: bool, summary: object) -> dict[str, object]:
+def entry(
+    track_uuid: str, *, available: bool, summary: dict[str, object] | None
+) -> dict[str, object]:
     return {
         "subject_kind": "library_track",
         "track_uuid": track_uuid,

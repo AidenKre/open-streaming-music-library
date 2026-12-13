@@ -191,7 +191,7 @@ def died_while_receiving(
     return part_path
 
 
-def item(server: SimpleNamespace | Server, n: int) -> dict:
+def item(server: SimpleNamespace | Server, n: int) -> dict[str, str | int | None]:
     [row] = sql(
         server,
         "SELECT state, error_code, error_retryable, received_bytes, received_sha256, part_path, "
@@ -701,7 +701,7 @@ def _record_leftover(server: SimpleNamespace, n: int, how: str) -> Path:
     return part
 
 
-def _refuse(monkeypatch: pytest.MonkeyPatch, path: object) -> None:
+def _refuse(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
     from app.services.upload_receipt import ReceiptFiles
 
     real = ReceiptFiles.remove
@@ -849,7 +849,7 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
 
 
 def _lstat_answering(
-    monkeypatch: pytest.MonkeyPatch, path: object, error: PermissionError | FileNotFoundError
+    monkeypatch: pytest.MonkeyPatch, path: Path, error: PermissionError | FileNotFoundError
 ) -> None:
     """Every look at ``path`` (``os.lstat`` and ``os.stat``) raises ``error``."""
     for name in ("lstat", "stat"):

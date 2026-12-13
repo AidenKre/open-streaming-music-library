@@ -15,16 +15,18 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as wait_for
 from pathlib import Path
-from typing import NoReturn, TypedDict, Unpack
+from typing import NoReturn
 
 import httpx
 import pytest
 
 from app.database import RevisionConflict, TrackNotFound, TrackPendingDeletion
+from app.library import Library
 from app.models import Track
 from app.routers import tracks as tracks_router
 from app.services import track_editor as track_editor_module
 from app.services.storage_ledger import InsufficientStorage
+from app.services.track_edit import WriteMode
 from app.services.track_edit_errors import TagEditDiskFull
 from app.services.track_editor import NameInUse, TrackEditor
 from app.services.work_pool import Slot, WorkLevel, WorkPool
@@ -35,10 +37,6 @@ from tests.rows import MARKER, library_track, must
 from tests.upload_commit_fixtures import FakeTagWriter
 
 ANSWER_KEYS_FILE = Path(__file__).parent / "contracts" / "answer_keys.json"
-
-
-class _ApplyOptions(TypedDict, total=False):
-    slot: Slot | None
 
 
 BUSY_BODY = {
@@ -136,12 +134,19 @@ def test_an_edit_at_budget_zero_runs(
         editor = client.app.state.track_editor
         real_apply = editor.apply_edit
 
-        def apply_edit(*args: object, **kwargs: Unpack[_ApplyOptions]) -> tuple[int, bool]:
-            slot = kwargs.get("slot")
+        def apply_edit(
+            library: Library,
+            uuid_id: str,
+            fields: dict,
+            base_revision: int | None,
+            write_mode: WriteMode,
+            *,
+            slot: Slot | None = None,
+        ) -> tuple[int, bool]:
             seen["slot"] = slot
             seen["level"] = None if slot is None else slot.level
             seen["budget"] = pool.budget
-            return real_apply(*args, **kwargs)
+            return real_apply(library, uuid_id, fields, base_revision, write_mode, slot=slot)
 
         monkeypatch.setattr(editor, "apply_edit", apply_edit)
 

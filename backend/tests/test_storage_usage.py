@@ -1,7 +1,6 @@
 """The storage-usage tests: the shared builder of generated rows first."""
 
 import sqlite3
-from typing import Any
 
 import pytest
 
@@ -22,7 +21,7 @@ from tests.owned_database import add_test_user
 from tests.rows import must, set_storage_limit
 
 
-def _counts(db: OwnedTestDatabase, owner_id: int) -> dict[str, Any]:
+def _counts(db: OwnedTestDatabase, owner_id: int) -> dict[str, int]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         tracks = conn.execute(

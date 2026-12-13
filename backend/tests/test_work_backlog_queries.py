@@ -5,6 +5,7 @@ asserted to use its index."""
 import sqlite3
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -39,7 +40,7 @@ def run(
     args: Sequence[object] = (),
     *,
     conn: sqlite3.Connection | None = None,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """One statement with owner foreign keys enforced: on its own connection, committed and
     closed, or on the caller's ``conn``, which the caller commits and closes."""
     owned = conn is None

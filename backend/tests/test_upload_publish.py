@@ -10,7 +10,7 @@ import os
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn, TypedDict
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -32,6 +32,7 @@ from tests.upload_commit_fixtures import (
 )
 from tests.upload_publish_fixtures import (
     FakeSignal,
+    PublisherOptions,
     RecordingSeam,
     identity_of,
     item_state_via_new_connection,
@@ -57,7 +58,7 @@ def _publish(
     ready: dict[str, AudioIdentity] | None = None,
     publisher: UploadPublisher | None = None,
     worker: _WorkerOptions | None = None,
-    **publisher_kwargs: object,
+    **publisher_kwargs: Unpack[PublisherOptions],
 ) -> tuple[dict, object]:
     """Accept an item and run the real commit worker with the publisher."""
     staged = ready_item(db, music / ".uploads", **(ready or {}))

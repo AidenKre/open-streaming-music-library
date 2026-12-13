@@ -53,9 +53,9 @@ class FakeDisk:
 
     def __init__(self, free: int) -> None:
         self.free = free
-        self.paths = []
-        self.error = None
-        self.on_read = None
+        self.paths: list[Path] = []
+        self.error: BaseException | None = None
+        self.on_read: Callable[[], None] | None = None
 
     def __call__(self, path: Path) -> SimpleNamespace:
         self.paths.append(path)

@@ -145,14 +145,14 @@ class RecordingLevel(SourceLevel):
         super().refresh()
 
 
-def claims_of(db: OwnedTestDatabase) -> list:
+def claims_of(db: OwnedTestDatabase) -> list[str | None]:
     """Records the level of every claim, then claims for real."""
     real: Callable[..., dict | None] = db.claim_upload_validation
-    levels: list = []
+    levels: list[str | None] = []
 
-    def claim(**kwargs: object) -> dict | None:
-        levels.append(kwargs.get("level"))
-        return real(**kwargs)
+    def claim(*, level: str | None = None, **kwargs: object) -> dict | None:
+        levels.append(level)
+        return real(level=level, **kwargs)
 
     db.claim_upload_validation = claim
     return levels
@@ -419,9 +419,9 @@ def test_the_app_runs_its_checkers_on_one_shared_source_and_turns(
 # ── a busy database ──────────────────────────────────────────────────────
 
 
-def recorded_waits(worker: _WorkerRig) -> list:
+def recorded_waits(worker: _WorkerRig) -> list[float | None]:
     """The worker's waits, recorded instead of waited."""
-    waits: list = []
+    waits: list[float | None] = []
     worker._wait = waits.append
     return waits
 
@@ -675,11 +675,16 @@ def test_a_checkers_own_refresh_after_a_step_does_not_end_its_next_wait(
 # ── a wide decode re-weighs after the probe ──────────────────────────────
 
 
-def watch_reweigh(pool: WorkPool, on_wait: Callable[[], object] | None = None) -> dict:
+class _Reweighs(TypedDict):
+    weights: list[tuple[int, int]]
+    running_while_waiting: list[int]
+
+
+def watch_reweigh(pool: WorkPool, on_wait: Callable[[], object] | None = None) -> _Reweighs:
     """Records every re-weigh (the slots held, the slots asked) and the slots
     the pool holds the first time the re-weigh waits; ``on_wait`` runs then."""
     real = pool._reweigh
-    seen = {"weights": [], "running_while_waiting": []}
+    seen: _Reweighs = {"weights": [], "running_while_waiting": []}
 
     def reweigh(
         slot: Slot,
@@ -703,10 +708,10 @@ def watch_reweigh(pool: WorkPool, on_wait: Callable[[], object] | None = None) -
     return seen
 
 
-def claimed_items(db: OwnedTestDatabase) -> list:
+def claimed_items(db: OwnedTestDatabase) -> list[str | None]:
     """Records the item every claim returned, then hands it on."""
     real: Callable[..., dict | None] = db.claim_upload_validation
-    items: list = []
+    items: list[str | None] = []
 
     def claim(**kwargs: object) -> dict | None:
         found = real(**kwargs)
@@ -896,10 +901,10 @@ class RecordingToken:
     slot the taking worker held; ``on_take`` runs before the take waits."""
 
     def __init__(
-        self, real: MatcherToken, events: list, worker_of: Callable[[], UploadValidationWorker]
+        self, real: MatcherToken, events: list[str], worker_of: Callable[[], UploadValidationWorker]
     ) -> None:
         self._real, self.events, self._worker_of = real, events, worker_of
-        self.held_at_take: list = []
+        self.held_at_take: list[int | None] = []
         self.on_take: Callable[[], object] | None = None
 
     def take(self, should_stop: Callable[[], bool]) -> bool:
@@ -921,7 +926,7 @@ def recorded_token(
     monkeypatch: pytest.MonkeyPatch,
     worker_of: Callable[[], UploadValidationWorker],
 ) -> RecordingToken:
-    events: list = []
+    events: list[str] = []
     real_matches: Callable[..., list[DuplicateMatch]] = upload_validation._fingerprint_matches
 
     def fingerprint_layer(*args: object, **kwargs: object) -> list[DuplicateMatch]:

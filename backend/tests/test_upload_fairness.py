@@ -19,7 +19,7 @@ def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)
 
 
-def _effective(**overrides: object) -> dict:
+def _effective(**overrides: object) -> dict[str, int | None]:
     return effective_upload_limits(_settings(**overrides)).model_dump()
 
 

@@ -1,7 +1,7 @@
 import json
 import os
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import pytest
 
@@ -43,7 +43,7 @@ def _marker(path: Path) -> bytes:
     return data
 
 
-def _probe_answer(**tags: object) -> CaptureResult:
+def _probe_answer(**tags: str | None) -> CaptureResult:
     """The recorded ffprobe answer with its format tags set to ``tags`` (None
     leaves the tag out)."""
     answer = json.loads(json.dumps(PROBE_JSON))
@@ -61,7 +61,7 @@ class _TagTools:
     raises ``fail``); ``probe``, a ``CaptureRunner``, answers ffprobe."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.writes: list[dict] = []
+        self.writes: list[dict[str, Any]] = []
         self.fail: BaseException | None = None
         self.probe = CaptureRunner({"ffprobe": _probe_answer()})
         monkeypatch.setattr(metadata_mod, "run_ffmpeg", self._run_ffmpeg)
@@ -99,11 +99,11 @@ def _not_audio(path: Path) -> FfmpegError:
     return FfmpegError(f"ffmpeg exited 183: {stderr}", stderr, category="exit 183")
 
 
-def _has(cmd: list[str], *args: object) -> bool:
+def _has(cmd: list[str], *args: str) -> bool:
     return any(cmd[i : i + len(args)] == list(args) for i in range(len(cmd)))
 
 
-def _assert_remux(write: dict, source: Path, dest: Path) -> None:
+def _assert_remux(write: dict[str, Any], source: Path, dest: Path) -> None:
     """One stream-copying remux from ``source`` to ``dest``, every stream and tag kept."""
     cmd = write["cmd"]
     assert cmd[cmd.index("-i") + 1] == str(source)
@@ -111,12 +111,12 @@ def _assert_remux(write: dict, source: Path, dest: Path) -> None:
     assert _has(cmd, "-map", "0") and _has(cmd, "-c", "copy") and _has(cmd, "-map_metadata", "0")
 
 
-def _metadata_args(write: dict) -> list[str]:
+def _metadata_args(write: dict[str, Any]) -> list[str]:
     cmd = write["cmd"]
     return [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"]
 
 
-def _tags_written(writer: FakeTagWriter, source: Path, staging: Path) -> dict:
+def _tags_written(writer: FakeTagWriter, source: Path, staging: Path) -> dict[str, str | None]:
     """The tags of the one tag write, which read ``source`` and wrote into ``staging``."""
     [call] = writer.calls
     assert call["source"] == source
@@ -258,7 +258,7 @@ def test_is_wav() -> None:
 
 
 class TestTrackEditorMaster:
-    def _editor(self, db: object, library: Path) -> TrackEditor:
+    def _editor(self, db: OwnedTestDatabase, library: Path) -> TrackEditor:
         return TrackEditor(library, library / ".staging")
 
     def test_inplace_rewrites_tags_same_path(
@@ -281,7 +281,7 @@ class TestTrackEditorMaster:
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert audio.read_bytes() == marker + RETAGGED
 
-    def _recorded_holds(self, tag_tools: _TagTools) -> dict[str, list]:
+    def _recorded_holds(self, tag_tools: _TagTools) -> dict[str, list[object]]:
         """The ``held`` every tag-write run_ffmpeg and every probe's run_capture
         started with, as the stand-in runners recorded them."""
         return {
@@ -883,7 +883,7 @@ class TestTrackEditorMaster:
 
 
 class TestTemporalNormalization:
-    def _editor(self, db: object, tmp_path: Path) -> TrackEditor:
+    def _editor(self, db: OwnedTestDatabase, tmp_path: Path) -> TrackEditor:
         return TrackEditor(tmp_path / "music", tmp_path / "music" / ".staging")
 
     def test_editing_date_derives_year(self, tmp_path: Path) -> None:

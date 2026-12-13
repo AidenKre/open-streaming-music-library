@@ -32,11 +32,11 @@ def pair_key(x: str, y: str) -> tuple[str, ...]:
     return tuple(sorted((x, y)))
 
 
-def pair_keys(db: OwnedTestDatabase) -> list[tuple]:
+def pair_keys(db: OwnedTestDatabase) -> list[tuple[str, str]]:
     return [(p["uuid_a"], p["uuid_b"]) for p in pairs(db)]
 
 
-def ack_rows(db: OwnedTestDatabase, commit: dict) -> set:
+def ack_rows(db: OwnedTestDatabase, commit: dict) -> set[tuple[str, str]]:
     return {
         (r["subject_kind"], r["subject_ref"])
         for r in sql(

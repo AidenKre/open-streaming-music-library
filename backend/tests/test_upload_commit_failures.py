@@ -870,7 +870,7 @@ def _unfinished_line(commit: dict) -> str:
 
 
 def _unfinished_import(
-    db: OwnedTestDatabase, music: Path, calls: list
+    db: OwnedTestDatabase, music: Path, calls: list[str]
 ) -> tuple[dict, WaitingWork, UploadCommitWorker]:
     """An import whose first two hand-overs cannot record their outcome; it
     waits on a list with a fake clock."""
@@ -890,7 +890,7 @@ def _unfinished_import(
 def test_an_import_whose_outcome_could_not_be_recorded_waits_on_the_list_and_is_told_once(
     db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    calls: list = []
+    calls: list[str] = []
     commit, waiting, worker = _unfinished_import(db, music, calls)
 
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
@@ -918,7 +918,7 @@ def test_an_import_whose_outcome_could_not_be_recorded_waits_on_the_list_and_is_
 def test_a_stopped_importer_takes_no_unfinished_import_back(
     db: OwnedTestDatabase, music: Path
 ) -> None:
-    calls: list = []
+    calls: list[str] = []
     commit, waiting, worker = _unfinished_import(db, music, calls)
     assert worker.process_one() == "error"
     worker.request_stop()
@@ -1048,11 +1048,11 @@ def _refuse_the_library_folder(root: Path, monkeypatch: pytest.MonkeyPatch) -> N
     refused = {os.fspath(root), os.path.join(os.fspath(root), ".")}
 
     def refuse_the_library_folder(
-        path: str | os.PathLike[str], *args: object, **kwargs: object
+        path: str | os.PathLike[str], *, dir_fd: int | None = None
     ) -> stat_result:
         if os.fspath(path) in refused:
             raise PermissionError(errno.EACCES, "Permission denied")
-        return real_lstat(path, *args, **kwargs)
+        return real_lstat(path, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "lstat", refuse_the_library_folder)
 

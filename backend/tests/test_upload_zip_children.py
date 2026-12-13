@@ -143,7 +143,7 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
     publish: Callable[..., set[str] | Literal[False]] = db.finish_upload_expansion
     calls: list[dict] = []
 
-    def busy_once(**kw: object) -> set[str] | bool:
+    def busy_once(**kw: object) -> set[str] | Literal[False]:
         calls.append(kw)
         if len(calls) == 1:
             raise sqlite3.OperationalError("database is locked")
@@ -170,7 +170,7 @@ def _busy_at_first_publish(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatc
     publish: Callable[..., set[str] | Literal[False]] = db.finish_upload_expansion
     calls: list[dict] = []
 
-    def busy_once(**kw: object) -> set[str] | bool:
+    def busy_once(**kw: object) -> set[str] | Literal[False]:
         calls.append(kw)
         if len(calls) == 1:
             raise _locked()
@@ -343,7 +343,7 @@ def test_busy_at_the_second_chunk_keeps_and_republishes_only_the_second_member(
     publish: Callable[..., set[str] | Literal[False]] = db.finish_upload_expansion
     calls: list[dict] = []
 
-    def busy_at_the_second(**kw: object) -> set[str] | bool:
+    def busy_at_the_second(**kw: object) -> set[str] | Literal[False]:
         calls.append(kw)
         if len(calls) == 2:
             raise _locked()
@@ -388,11 +388,11 @@ class Env(UploadApi):
 
     def child(
         self,
-        state: object,
+        state: str,
         *,
         source: bool = False,
-        error: object | None = None,
-        retryable: object | None = None,
+        error: str | None = None,
+        retryable: int | None = None,
     ) -> str:
         uid = new_uuid()
         path = None
@@ -428,7 +428,7 @@ class Env(UploadApi):
             )
         return uid
 
-    def row(self, uid: object) -> dict:
+    def row(self, uid: str) -> dict:
         return item_row(self.db, {"owner_id": self.owner, "item_uuid": uid})
 
 

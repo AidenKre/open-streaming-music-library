@@ -46,7 +46,7 @@ def parse(data: dict[str, object]) -> CommitRequest:
 
 
 def hashed(data: dict[str, object], item: str = ITEM) -> str:
-    return request_hash(CommitOperation(item_uuid=item, request=parse(data)))
+    return request_hash(CommitOperation(item_uuid=uuid.UUID(item), request=parse(data)))
 
 
 # ── the request model ───────────────────────────────────────────────────────

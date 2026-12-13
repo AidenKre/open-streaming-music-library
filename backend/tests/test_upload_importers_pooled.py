@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.storage_purposes import UPLOAD_WORK
-from app.database import core
+from app.database import Database, core
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.upload_commit import UploadCommitWorker, _KeptImport
@@ -119,7 +119,7 @@ def commit_of(
 class Prepared:
     """Signals each completed prepare write and counts calls for ``all_done``."""
 
-    def __init__(self, db: OwnedTestDatabase, count: int) -> None:
+    def __init__(self, db: Database, count: int) -> None:
         self._db = db
         self._real: Callable[..., dict | None] = db.prepare_upload_commit
         self._count = count
@@ -522,9 +522,9 @@ class HeldLock:
             other.close()
 
 
-def failures_of(db: OwnedTestDatabase) -> list:
+def failures_of(db: OwnedTestDatabase) -> list[str]:
     """Records every failure the commit or the publish writes, then writes it."""
-    written: list = []
+    written: list[str] = []
     for name in ("fail_upload_commit", "fail_upload_publish"):
         real = getattr(db, name)
 
@@ -538,7 +538,7 @@ def failures_of(db: OwnedTestDatabase) -> list:
     return written
 
 
-def waits_of(worker: UploadCommitWorker) -> list:
+def waits_of(worker: UploadCommitWorker) -> list[float | None]:
     """The worker's waits, recorded instead of waited."""
     waited: list[float | None] = []
 
@@ -637,10 +637,10 @@ def unrecorded_import(
     return commit
 
 
-def retries_of(worker: UploadCommitWorker) -> list:
+def retries_of(worker: UploadCommitWorker) -> list[tuple[WorkLevel, int] | None]:
     """The slot each retry of unrecorded outcomes ran under, then the retry."""
     real: Callable[..., str] = worker._retry_unrecorded
-    slots: list = []
+    slots: list[tuple[WorkLevel, int] | None] = []
 
     def retry(**kwargs: object) -> str:
         slots.append((worker.slot.level, worker.slot.count) if worker.slot is not None else None)
@@ -681,16 +681,16 @@ def test_an_unrecorded_outcome_waits_between_its_tries_and_is_never_given_up(
     setup.level.refresh()  # before the importer exists: it is not woken by this one
 
     def publisher(
-        prepared: object,
+        prepared: dict,
     ) -> NoReturn:  # an error that is not a busy database: nothing is recorded
         raise RuntimeError("the publish broke")
 
     now = [float(NOW + 5)]
     worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=publisher)
-    waits = []
+    waits: list[tuple[float | None, bool]] = []
 
     def wait(
-        timeout: object,
+        timeout: float | None,
     ) -> None:  # what the real wait would see at its start; then taken out, as it does
         waits.append((timeout, worker._wake.is_set()))
         worker._wake.clear()
@@ -822,7 +822,7 @@ def test_with_nothing_unrecorded_and_nothing_claimable_no_slot_is_taken(
     asked = []
     real_acquire: Callable[..., Slot | None] = setup.pool.acquire
 
-    def acquire(level: object, **kwargs: object) -> Slot | None:
+    def acquire(level: WorkLevel | Callable[[], WorkLevel | None], **kwargs: object) -> Slot | None:
         asked.append(level() if callable(level) else level)
         return real_acquire(level, **kwargs)
 
@@ -865,7 +865,7 @@ def test_each_importer_retries_only_its_own_unrecorded_outcomes(
     commit = unrecorded_import(db, music, setup, first)
     now[0] += first._idle_poll_s  # its first try is due after one interval
     assert not second.held_work_level()
-    handed: list = []
+    handed: list[dict] = []
     second._hand_over = handed.append
     waits_of(second)
     setup.level.refresh()
@@ -920,7 +920,7 @@ def held_level(
     return setup
 
 
-def server_queue(db: OwnedTestDatabase, music: Path, count: int) -> list:
+def server_queue(db: OwnedTestDatabase, music: Path, count: int) -> list[dict]:
     return [
         commit_of(db, music, bulk=True, content=f"queued-{n}".encode(), meta=LOSSY)
         for n in range(count)
@@ -946,7 +946,7 @@ def continuations_of(worker: UploadCommitWorker) -> list:
     return slots
 
 
-def failed_messages(db: OwnedTestDatabase) -> list:
+def failed_messages(db: OwnedTestDatabase) -> list[dict]:
     return [
         r
         for r in sql(db, "SELECT error_message FROM upload_items")
@@ -1111,7 +1111,7 @@ def test_a_handed_back_import_raises_the_import_source_to_its_level(
     assert continuations == [((mine["owner_id"], mine["op"]), (WorkLevel.INTERACTIVE, 1))]
 
 
-def failing_lookups(db: OwnedTestDatabase) -> list:
+def failing_lookups(db: OwnedTestDatabase) -> list[tuple[object, ...]]:
     """The kept import's lookup raises an error that is not a busy database;
     each call is counted."""
     calls: list = []
@@ -1216,12 +1216,12 @@ class LastingLock:
             self._other.close()
 
 
-def grants_of(pool: WorkPool) -> list:
+def grants_of(pool: WorkPool) -> list[tuple[WorkLevel, int]]:
     """The level and size of every slot the pool grants, then the slot."""
     real: Callable[..., Slot | None] = pool.acquire
-    granted: list = []
+    granted: list[tuple[WorkLevel, int]] = []
 
-    def acquire(level: object, **kwargs: object) -> Slot | None:
+    def acquire(level: WorkLevel | Callable[[], WorkLevel | None], **kwargs: object) -> Slot | None:
         slot = real(level, **kwargs)
         if slot is not None:
             granted.append((slot.level, slot.count))
@@ -1231,11 +1231,11 @@ def grants_of(pool: WorkPool) -> list:
     return granted
 
 
-def generic_retries_of(worker: UploadCommitWorker) -> list:
+def generic_retries_of(worker: UploadCommitWorker) -> list[tuple[WorkLevel, int] | None]:
     """The slot each retry of unrecorded outcomes (not a continued import) ran
     under, then the retry."""
     real: Callable[..., str] = worker._retry_unrecorded
-    slots: list = []
+    slots: list[tuple[WorkLevel, int] | None] = []
 
     def retry(**kwargs: object) -> str:
         if kwargs.get("only") is None:
@@ -1375,7 +1375,7 @@ def test_an_error_that_is_not_busy_still_fails_the_import(
     assert (item["state"], item["error_message"]) == ("review_ready", FAILED_MESSAGE)
 
 
-def attempts_of(db: OwnedTestDatabase, *names: str) -> dict:
+def attempts_of(db: OwnedTestDatabase, *names: str) -> dict[str, int]:
     """Counts every call of the named database methods, then makes the call."""
     counted = dict.fromkeys(names, 0)
     for name in names:
@@ -1398,7 +1398,7 @@ def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the
     setup = pools(db)
     commit = commit_of(db, music, meta=LOSSY)
     setup.level.refresh()
-    locks: list = []
+    locks: list[LastingLock] = []
 
     def broken(
         **kwargs: object,
@@ -1412,9 +1412,9 @@ def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the
     written = failures_of(db)
     now = [float(NOW + 5)]
     worker = setup.worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
-    waited: list = []
+    waited: list[float | None] = []
 
-    def wait(seconds: float) -> None:
+    def wait(seconds: float | None) -> None:
         waited.append(seconds)
         if seconds == BUSY_RETRY_S and len(waited) == 2:  # the lock goes, the retry time passes
             locks[0].free()

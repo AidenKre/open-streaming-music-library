@@ -10,7 +10,7 @@ import signal
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import pytest
 
@@ -44,7 +44,7 @@ def _probe_json(
     *,
     format_name: str = "flac",
     codec: str | None = "flac",
-    duration: str = "12.5",
+    duration: str | None = "12.5",
     tags: dict[str, str] | None = None,
     streams: list[dict[str, str | dict[str, int]]] | None = None,
     bit_rate: str | None = "900000",
@@ -72,7 +72,7 @@ class FakeRun:
         self, *, result: CaptureResult | None = None, raises: BaseException | None = None
     ) -> None:
         self.result, self.raises = result, raises
-        self.calls = []
+        self.calls: list[tuple[list[str], dict[str, Any]]] = []
 
     def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         self.calls.append((cmd, tool_call(run_capture, cmd, **kwargs)))
@@ -81,7 +81,7 @@ class FakeRun:
         return must(self.result)
 
 
-def _ok(payload: object) -> FakeRun:
+def _ok(payload: _ProbeJson) -> FakeRun:
     return FakeRun(result=CaptureResult(0, json.dumps(payload).encode(), ""))
 
 

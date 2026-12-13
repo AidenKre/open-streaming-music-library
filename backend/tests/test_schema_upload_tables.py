@@ -54,14 +54,14 @@ def conn() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
-def _info(conn: sqlite3.Connection, table: str) -> dict[Any, tuple[Any, Any, Any]]:
+def _info(conn: sqlite3.Connection, table: str) -> dict[str, tuple[int, str | None, int]]:
     """name -> (notnull, default, pk position) from PRAGMA table_info."""
     return {
         row[1]: (row[3], row[4], row[5]) for row in conn.execute(f"PRAGMA table_info('{table}')")
     }
 
 
-def _primary_key(conn: sqlite3.Connection, table: str) -> list[Any]:
+def _primary_key(conn: sqlite3.Connection, table: str) -> list[str]:
     info = _info(conn, table)
     return [
         name
@@ -71,11 +71,11 @@ def _primary_key(conn: sqlite3.Connection, table: str) -> list[Any]:
     ]
 
 
-def _index_columns(conn: sqlite3.Connection, index: str) -> list[Any]:
+def _index_columns(conn: sqlite3.Connection, index: str) -> list[str | None]:
     return [row[2] for row in conn.execute(f"PRAGMA index_info('{index}')")]
 
 
-def _indexes(conn: sqlite3.Connection, table: str) -> dict[Any, list[Any]]:
+def _indexes(conn: sqlite3.Connection, table: str) -> dict[str, list[str | None]]:
     return {
         row[1]: _index_columns(conn, row[1])
         for row in conn.execute(f"PRAGMA index_list('{table}')")
@@ -452,7 +452,7 @@ def test_item_constraints_reject_an_impossible_row(
 )
 def test_zip_child_constraints(batches: sqlite3.Connection, overrides: dict[str, _Cell]) -> None:
     _item(batches, SAM, "zip-1", kind="zip")
-    child = {
+    child: dict[str, _Cell] = {
         "parent_item_uuid": "zip-1",
         "member_order_key": "a.flac",
         "expected_bytes": None,
@@ -577,7 +577,7 @@ def _identity_row(
     )
 
 
-def _read_identity(conn: sqlite3.Connection, owner: int, item_uuid: str) -> dict[Any, Any]:
+def _read_identity(conn: sqlite3.Connection, owner: int, item_uuid: str) -> dict[str, Any]:
     conn.row_factory = sqlite3.Row
     try:
         row = conn.execute(

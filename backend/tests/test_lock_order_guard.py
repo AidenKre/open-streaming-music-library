@@ -38,7 +38,7 @@ def _acquire(pool: WorkPool) -> Slot:
 
 def _in_thread(fn: Callable[[], object]) -> None:
     """Run ``fn`` on a thread of its own and wait for it."""
-    errors = []
+    errors: list[BaseException] = []
 
     def run() -> None:
         try:

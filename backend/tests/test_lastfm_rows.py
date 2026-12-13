@@ -47,7 +47,7 @@ def _enc(value: str) -> str:
     return encrypt(CREDENTIAL_KEY, value)
 
 
-def _row(db: OwnedTestDatabase, owner_id: int) -> dict[Any, Any] | None:
+def _row(db: OwnedTestDatabase, owner_id: int) -> dict[str, Any] | None:
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -442,7 +442,7 @@ def _json(text: str) -> str:
     return json.dumps(text)
 
 
-def _outbox(db: OwnedTestDatabase, owner_id: int) -> list[Any]:
+def _outbox(db: OwnedTestDatabase, owner_id: int) -> list[str]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return sorted(
@@ -687,7 +687,7 @@ def test_review_r1_f2_the_summary_is_one_consistent_read(
 # condition is the only owner check on these statements.
 
 
-def _outbox_row(db: OwnedTestDatabase, event: str) -> dict[Any, Any]:
+def _outbox_row(db: OwnedTestDatabase, event: str) -> dict[str, Any]:
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:

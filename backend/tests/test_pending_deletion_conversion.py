@@ -122,7 +122,7 @@ def test_a_deletion_marked_while_the_request_waits_for_the_lock_still_stops_it(
     locks = _SignallingLocks()
     client.app.state.track_locks = locks
     client.app.state.conversion_orchestrator.track_locks = locks
-    result = {}
+    result: dict[str, httpx.Response] = {}
 
     held = locks.lock_for(track.uuid_id)
     held.acquire()

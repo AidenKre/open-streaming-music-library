@@ -310,10 +310,10 @@ class Env(UploadApi):
         assert len(self.kids) == 4
         self.parent = self.staged["item_uuid"]
 
-    def delete(self, uid: object, headers: dict | None = None) -> Response:
+    def delete(self, uid: str, headers: dict[str, str] | None = None) -> Response:
         return self.client.delete(f"/tracks/uploads/items/{uid}", headers=headers)
 
-    def set_state(self, name: object, state: object, **cols: object) -> None:
+    def set_state(self, name: str, state: str, **cols: object) -> None:
         sets = ", ".join(f"{k} = ?" for k in {"state": 0, **cols})
         sql(
             self.db,
@@ -321,10 +321,10 @@ class Env(UploadApi):
             (state, *cols.values(), self.kids[name]["item_uuid"]),
         )
 
-    def source(self, name: object) -> Path:
+    def source(self, name: str) -> Path:
         return Path(self.kids[name]["source_path"])
 
-    def row(self, name: object) -> dict:
+    def row(self, name: str) -> dict:
         return item_row(
             self.db, {"owner_id": self.owner, "item_uuid": self.kids[name]["item_uuid"]}
         )

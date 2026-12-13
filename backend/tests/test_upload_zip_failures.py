@@ -161,7 +161,7 @@ def test_write_failures(
 
 
 def _two_archives(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, second: list[Entry] | dict
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, second: list[Entry]
 ) -> tuple[dict, dict, list[dict], set[Path]]:
     batch = "c3000000-0000-4000-8000-000000000001"
     first = stage_zip(
@@ -171,7 +171,7 @@ def _two_archives(
         [Entry(f"a{i}-secret.flac", bytes([i]) * 100) for i in range(3)],
         batch_uuid=batch,
     )
-    second = stage_zip(db, root, tmp_path, second, batch_uuid=batch)
+    second_item = stage_zip(db, root, tmp_path, second, batch_uuid=batch)
     worker = zip_worker(
         db, root, tmp_path, expander=make_expander(db, root, tmp_path, archive_limits=tiny_limits())
     )
@@ -179,7 +179,7 @@ def _two_archives(
     kids = children_of(db, first)
     files = files_under(root)
     worker.process_one()
-    return first, second, kids, files
+    return first, second_item, kids, files
 
 
 @pytest.mark.parametrize(
@@ -194,15 +194,15 @@ def _two_archives(
     ids=["too-many-entries", "unsafe-path"],
 )
 def test_second_archive_fails_first_untouched(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, second: list[Entry] | dict, code: str
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, second: list[Entry], code: str
 ) -> None:
-    first, second, kids, files_before = _two_archives(db, root, tmp_path, second)
-    row = item_row(db, second)
+    first, second_item, kids, files_before = _two_archives(db, root, tmp_path, second)
+    row = item_row(db, second_item)
     assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", code, 0)
-    assert children_of(db, second) == [] and row["source_path"] is None
+    assert children_of(db, second_item) == [] and row["source_path"] is None
     assert children_of(db, first) == kids
     assert item_row(db, first)["state"] == "expanded"
-    assert files_under(root) == files_before - {second["source"]}
+    assert files_under(root) == files_before - {second_item["source"]}
     assert "/" not in row["error_message"] and "secret" not in row["error_message"]
     assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_expand'") == []
 
@@ -261,8 +261,8 @@ def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
     class BusyFirstRelease(LedgerSpy):
         def __init__(self, ledger: StorageLedger) -> None:
             super().__init__(ledger)
-            self.released: list = []
-            self.made: list = []
+            self.released: list[int] = []
+            self.made: list[int] = []
 
         def reserve(self, **kw: Unpack[ReserveArgs]) -> int:
             made = super().reserve(**kw)

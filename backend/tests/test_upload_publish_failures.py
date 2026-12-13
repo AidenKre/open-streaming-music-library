@@ -52,7 +52,7 @@ def run(
     *,
     art: bytes | None = None,
     cover_art: CoverArtManager | FakeCoverArt | None = None,
-    extract_art: object | None = None,
+    extract_art: Callable[..., object] | None = None,
     seam: Callable[[str], None] | None = None,
 ) -> object:
     """The real commit worker; ``before(prepared)`` runs between preparation and the publisher."""
@@ -521,7 +521,7 @@ def test_the_copy_fallback_closes_its_temp_descriptor_when_the_record_fails(
             opened.append(fd)
         return fd
 
-    def refuse_record(mode: object) -> NoReturn:
+    def refuse_record(mode: str) -> NoReturn:
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
     monkeypatch.setattr(file_ops.os, "open", recording_open)
@@ -594,7 +594,7 @@ def test_a_publish_syncs_only_the_folders_it_made(
         events.append(("moved",))
         return real_moved(**kwargs)
 
-    def seam(name: object) -> None:
+    def seam(name: str) -> None:
         events.append(("seam", name))
 
     def before(prepared: dict) -> None:

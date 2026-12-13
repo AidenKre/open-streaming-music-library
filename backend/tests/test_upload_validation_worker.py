@@ -9,13 +9,13 @@ import json
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Required, TypedDict, Unpack
+from typing import Literal, Required, TypedDict, Unpack
 
 import pytest
 
 from app.core.job_runtime import CancelTokens
 from app.services import import_archive, upload_errors, upload_validation, upload_zip
-from app.services.duplicate_detection import LayerCoverage
+from app.services.duplicate_detection import DuplicateMatch, LayerCoverage
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.import_archive import ArchiveStopped
 from app.services.storage_ledger import UPLOAD_SOURCE
@@ -388,8 +388,8 @@ class Expansion:
     ) -> None:
         self._pool, self._slots = pool, slots
         self.result, self.hold, self.during = result, hold, during
-        self.seen: list = []
-        self.order: list | None = None
+        self.seen: list[tuple[str, int, int, int]] = []
+        self.order: list[str] | None = None
 
     def __call__(self, claimed: dict, *, token: object, stopping: object) -> CheckOutcome:
         running = self._pool.snapshot().running
@@ -417,12 +417,12 @@ def watch_zip_reweigh(
     *,
     after_between: Callable[[bool], object] | None = None,
     on_queued: Callable[[], object] | None = None,
-) -> dict:
+) -> dict[str, list[tuple[WorkLevel, int, WorkLevel | None, bool]]]:
     """Records every re-weigh (the level held, the slots and level asked);
     ``after_between`` runs once ``between`` answered, ``on_queued`` once the
     new request waits in the pool (its second stop check after ``between``)."""
     real: Callable[..., bool] = pool._reweigh
-    seen = {"asked": []}
+    seen: dict[str, list[tuple[WorkLevel, int, WorkLevel | None, bool]]] = {"asked": []}
 
     def reweigh(
         slot: Slot, slots: int, should_stop: Stop, between: Between, level: WorkLevel | None
@@ -590,7 +590,7 @@ def test_a_stop_while_waiting_for_the_pool_slot_releases_the_unpack_slot_taken(
     worker = setup.worker(db, root, zip_handler=expand)
     others, held_after_between = [], []
 
-    def take_the_pool_slot(took: object) -> None:
+    def take_the_pool_slot(took: bool) -> None:
         held_after_between.append((took, slots.held))
         others.append(
             acquire_on_own_thread(
@@ -798,7 +798,7 @@ def test_the_unpack_slot_is_released_on_every_path_of_the_step(
     root: Path,
     slots: CountedSlots,
     zip_pools: Callable[..., ZipPool],
-    result: CheckOutcome | ValidationFailed | str,
+    result: CheckOutcome | ValidationFailed | Literal["stop"],
 ) -> None:
     setup = zip_pools(db)
     stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
@@ -900,7 +900,7 @@ class CountingHelper:
     def __init__(self) -> None:
         self.calls = 0
 
-    def match(self, **kwargs: object) -> list:
+    def match(self, **kwargs: object) -> list[DuplicateMatch]:
         self.calls += 1
         return []
 

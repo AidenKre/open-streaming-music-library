@@ -311,7 +311,7 @@ def _event(**overrides: str | float) -> HistoryEvent:
 
 def _history_uuids(
     library: Library, after: int = 0, limit: int = 100
-) -> tuple[list[Any], Any, Any]:
+) -> tuple[list[str], int, list[dict[str, Any]]]:
     events, latest, _ = library.get_history_changes(after, limit)
     return [e["event_uuid"] for e in events], latest, events
 
@@ -377,7 +377,7 @@ def test_history_hooks_receive_each_new_events_owner(users: Users) -> None:
 # ── conversion jobs ──────────────────────────────────────────────────────────
 
 
-def _jobs(users: Users) -> tuple[Any, Any]:
+def _jobs(users: Users) -> tuple[int, int]:
     sam_job = users.sam.insert_conversion_job(users.tracks["sam"][0], "aac", "m4a", 192)
     alex_job = users.alex.insert_conversion_job(users.tracks["alex"][0], "aac", "m4a", 192)
     return sam_job, alex_job
@@ -466,7 +466,7 @@ def test_resume_resubmits_every_owners_queued_job(users: Users, tmp_path: Path) 
 # ── edit journal ─────────────────────────────────────────────────────────────
 
 
-def _journal(users: Users) -> tuple[Any, Any]:
+def _journal(users: Users) -> tuple[int, int]:
     sam_entry = users.sam.insert_journal_entry("inplace", users.tracks["sam"][0])
     alex_entry = users.alex.insert_journal_entry("inplace", users.tracks["alex"][0])
     return sam_entry, alex_entry

@@ -211,7 +211,7 @@ def schema_conn() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
-def put_item(conn: sqlite3.Connection, state: str, **extra: object) -> object:
+def put_item(conn: sqlite3.Connection, state: str, **extra: object) -> str:
     values = {
         "owner_id": 1,
         "item_uuid": new_uuid(),
@@ -231,7 +231,7 @@ def put_item(conn: sqlite3.Connection, state: str, **extra: object) -> object:
         f"INSERT INTO upload_items ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
         tuple(values.values()),
     )
-    return values["item_uuid"]
+    return str(values["item_uuid"])
 
 
 def test_the_item_state_list_is_the_one_the_tests_walk(schema_conn: sqlite3.Connection) -> None:

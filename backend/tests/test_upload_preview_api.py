@@ -10,6 +10,7 @@ import gc
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -40,8 +41,15 @@ class Env(UploadApi):
         make_worker(self.db, self.root, probe=probe).process_one()
         return staged
 
-    def preview(self, item_uuid: object, **kwargs: object) -> Response:
-        return self.client.get(f"/tracks/uploads/items/{item_uuid}/preview", **kwargs)
+    def preview(
+        self,
+        item_uuid: str,
+        headers: dict[str, str] | None = None,
+        params: dict[str, str] | None = None,
+    ) -> Response:
+        return self.client.get(
+            f"/tracks/uploads/items/{item_uuid}/preview", headers=headers, params=params
+        )
 
 
 @pytest.fixture(scope="module")
@@ -226,14 +234,14 @@ def test_the_file_handle_is_closed_on_every_exit(env: Env, headers: dict[str, st
 
 
 @pytest.fixture
-def tokens(env: Env) -> dict:
+def tokens(env: Env) -> dict[str, Any]:
     assert isinstance(env.client, httpx.Client)
     tokens = log_in(env.client)
     env.client.headers.pop("Authorization")
     return tokens
 
 
-def test_the_media_token_alone_previews_the_owners_item(env: Env, tokens: dict) -> None:
+def test_the_media_token_alone_previews_the_owners_item(env: Env, tokens: dict[str, Any]) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], params={"access_token": tokens["media_token"]})
@@ -242,7 +250,7 @@ def test_the_media_token_alone_previews_the_owners_item(env: Env, tokens: dict) 
 
 
 def test_the_media_token_is_not_accepted_next_to_an_authorization_header(
-    env: Env, tokens: dict
+    env: Env, tokens: dict[str, Any]
 ) -> None:
     staged = env.ready()
 
@@ -255,7 +263,7 @@ def test_the_media_token_is_not_accepted_next_to_an_authorization_header(
     assert response.status_code == 401
 
 
-def test_the_api_token_is_not_a_media_token(env: Env, tokens: dict) -> None:
+def test_the_api_token_is_not_a_media_token(env: Env, tokens: dict[str, Any]) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], params={"access_token": tokens["token"]})
@@ -263,7 +271,7 @@ def test_the_api_token_is_not_a_media_token(env: Env, tokens: dict) -> None:
     assert response.status_code == 401
 
 
-def test_without_any_token_the_preview_needs_auth(env: Env, tokens: dict) -> None:
+def test_without_any_token_the_preview_needs_auth(env: Env, tokens: dict[str, Any]) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"])
@@ -271,7 +279,7 @@ def test_without_any_token_the_preview_needs_auth(env: Env, tokens: dict) -> Non
     assert (response.status_code, response.json()["detail"]["error"]) == (401, "auth_required")
 
 
-def test_another_users_media_token_finds_nothing(env: Env, tokens: dict) -> None:
+def test_another_users_media_token_finds_nothing(env: Env, tokens: dict[str, Any]) -> None:
     from tests.auth_helpers import create_session
 
     staged = env.ready()
@@ -283,7 +291,7 @@ def test_another_users_media_token_finds_nothing(env: Env, tokens: dict) -> None
     assert response.status_code == 404
 
 
-def test_the_bearer_token_still_works(env: Env, tokens: dict) -> None:
+def test_the_bearer_token_still_works(env: Env, tokens: dict[str, Any]) -> None:
     staged = env.ready()
 
     response = env.preview(staged["item_uuid"], headers=bearer(tokens["token"]))

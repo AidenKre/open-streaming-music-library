@@ -302,7 +302,10 @@ def test_after_an_in_place_tag_edit_the_row_holds_the_size_of_the_file_on_disk(
 
 
 def _spy(
-    db: OwnedTestDatabase, name: str, seen: list[dict], before: Callable[[], object] | None = None
+    db: OwnedTestDatabase,
+    name: str,
+    seen: list[dict[str, object]],
+    before: Callable[[], object] | None = None,
 ) -> None:
     real = getattr(db, name)
 
@@ -428,13 +431,11 @@ def _refuse_the_swap(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     real_replace = os.replace
     refused = []
 
-    def replace(
-        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
-    ) -> None:
+    def replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
         if ".tagged." in str(src) and not refused:
             refused.append(os.stat(src).st_size)
             raise OSError("simulated rename failure")
-        return real_replace(src, dst, *args, **kwargs)
+        return real_replace(src, dst)
 
     monkeypatch.setattr(conversion_module.os, "replace", replace)
     return refused

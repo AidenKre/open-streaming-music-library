@@ -28,7 +28,7 @@ def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)
 
 
-def _add_users(conn: sqlite3.Connection, count: int, **columns: int | str | None) -> None:
+def _add_users(conn: sqlite3.Connection, count: int, **columns: int | None) -> None:
     start = conn.execute("SELECT count(*) FROM users").fetchone()[0]
     for i in range(start, start + count):
         conn.execute(

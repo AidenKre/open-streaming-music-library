@@ -4,6 +4,7 @@ import json
 import signal
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -428,7 +429,7 @@ class TestBuildTrackMetadata:
         ],
     )
     def test_build_track_metadata__date_tag_parsing(
-        self, date_val: object, expected_year: int | None
+        self, date_val: str | None, expected_year: int | None
     ) -> None:
         json_data = {
             "streams": [
@@ -462,7 +463,7 @@ class TestBuildTrackMetadata:
         ],
     )
     def test_import_and_edit_give_the_same_year_for_a_date_tag(
-        self, date_val: object, expected_year: int | None
+        self, date_val: str | int | None, expected_year: int | None
     ) -> None:
         from app.database.tracks import normalize_edit_fields
 
@@ -494,7 +495,7 @@ class TestBuildTrackMetadata:
         ],
     )
     def test_build_track_metadata__track_tag_parsing(
-        self, track_val: object, expected_track_number: int | None
+        self, track_val: str | None, expected_track_number: int | None
     ) -> None:
         json_data = {
             "streams": [
@@ -589,7 +590,7 @@ ATTACHED_PICTURE = (Path(__file__).parent / "fixtures" / "attached-picture.jpg")
 
 
 def _killed_when_registered(
-    registry: FfmpegProcessRegistry, calls: list[dict]
+    registry: FfmpegProcessRegistry, calls: list[dict[str, Any]]
 ) -> Callable[..., CaptureResult]:
     """Stands in for ``run_capture`` while ``registry`` is shut down: a run that
     comes registered in it (with a job id of its own) is killed, as the closed
@@ -614,7 +615,7 @@ class TestCoverArtExtractionIsBounded:
         return runner
 
     @staticmethod
-    def _one_frame_of(runner: CaptureRunner, source: Path) -> dict:
+    def _one_frame_of(runner: CaptureRunner, source: Path) -> dict[str, Any]:
         [(cmd, call)] = runner.calls
         assert cmd[cmd.index("-i") - 2 : cmd.index("-i")] == ["-f", "mov"]
         assert cmd[cmd.index("-i") + 1] == str(source)

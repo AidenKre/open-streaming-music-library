@@ -184,8 +184,8 @@ def _a_and_b(db: OwnedTestDatabase, music: Path) -> tuple[dict, dict]:
 def _race(
     db: OwnedTestDatabase,
     music: Path,
-    a: object,
-    b: object,
+    a: dict,
+    b: dict,
     *,
     a_kwargs: _WorkerArgs | None = None,
     b_kwargs: _WorkerArgs | None = None,
@@ -266,9 +266,9 @@ def test_the_loser_keeps_the_winners_shared_art(
     manager_a, manager_b = _managers(db, other, tmp_path)
     image = png()
     a, b = _a_and_b(db, music)
-    b_outcomes = []
+    b_outcomes: list[object] = []
 
-    def seam(name: object) -> None:
+    def seam(name: str) -> None:
         if name == "after_work_unlink":  # A created art X in its prepare; B dedupes onto it
             b_outcomes.append(worker(other, music, cover_art=manager_b, art=image).process_one())
 
@@ -367,7 +367,7 @@ def test_a_final_file_that_a_track_now_names_is_never_removed(
     a, b = _a_and_b(db, music)
     other = add_test_user(db, "bob")
 
-    def claim(name: object) -> None:
+    def claim(name: str) -> None:
         if name == "after_conflict_journal":
             sql(
                 db,

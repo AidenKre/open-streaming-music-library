@@ -6,7 +6,7 @@ import logging
 import types
 import uuid
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import NoReturn
 
 import pytest
 
@@ -38,7 +38,7 @@ def clock() -> ManualClock:
 
 
 @pytest.fixture
-def env(app_client: AppClient, clock: ManualClock) -> tuple[AppClient, Any, Any, Any]:
+def env(app_client: AppClient, clock: ManualClock) -> tuple[AppClient, Database, Path, int]:
     from app.routers.uploads import upload_clock
 
     app_client.app.dependency_overrides[upload_clock] = lambda: clock.now
@@ -70,7 +70,7 @@ def janitor(client: AppClient, root: Path, now: int) -> UploadJanitor:
 
 
 def test_polling_does_not_renew_expiry(
-    env: tuple[AppClient, Any, Any, Any], clock: ManualClock
+    env: tuple[AppClient, Database, Path, int], clock: ManualClock
 ) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
@@ -88,7 +88,7 @@ def test_polling_does_not_renew_expiry(
 
 
 def test_an_accepted_commit_renews_progress(
-    env: tuple[AppClient, Any, Any, Any], clock: ManualClock
+    env: tuple[AppClient, Database, Path, int], clock: ManualClock
 ) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
@@ -111,7 +111,7 @@ def test_an_accepted_commit_renews_progress(
 
 @pytest.mark.parametrize("state", ["duplicate_conflict", "failed"])
 def test_a_retry_renews_progress(
-    env: tuple[AppClient, Any, Any, Any], clock: ManualClock, state: str
+    env: tuple[AppClient, Database, Path, int], clock: ManualClock, state: str
 ) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
@@ -134,7 +134,7 @@ def test_a_retry_renews_progress(
 
 
 def test_a_refused_retry_does_not_renew_progress(
-    env: tuple[AppClient, Any, Any, Any], clock: ManualClock
+    env: tuple[AppClient, Database, Path, int], clock: ManualClock
 ) -> None:
     client, db, root, owner = env
     staged = ready(db, root, owner)
@@ -203,7 +203,7 @@ def operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
-    env: tuple[AppClient, Any, Any, Any],
+    env: tuple[AppClient, Database, Path, int],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -258,7 +258,7 @@ def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
 
 
 def test_the_janitor_line_names_only_the_part_that_is_stuck(
-    env: tuple[AppClient, Any, Any, Any],
+    env: tuple[AppClient, Database, Path, int],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -281,7 +281,7 @@ def test_the_janitor_line_names_only_the_part_that_is_stuck(
 
 
 def test_the_janitor_line_states_the_configured_interval(
-    env: tuple[AppClient, Any, Any, Any],
+    env: tuple[AppClient, Database, Path, int],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:

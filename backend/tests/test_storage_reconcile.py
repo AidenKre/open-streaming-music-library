@@ -10,7 +10,7 @@ orphans counted (more conservative), and the server still starts.
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, NoReturn
+from typing import NoReturn
 
 import pytest
 from fastapi.testclient import TestClient
@@ -37,7 +37,7 @@ def _ledger(db: OwnedTestDatabase, tmp_path: Path, boot_id: str, free: int = 100
     )
 
 
-def _rows(db_path: Path) -> list[Any]:
+def _rows(db_path: Path) -> list[tuple[str | None, str | None]]:
     conn = sqlite3.connect(db_path)
     try:
         return conn.execute(

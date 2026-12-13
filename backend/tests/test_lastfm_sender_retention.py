@@ -127,8 +127,8 @@ def test_the_30_day_edge_is_pinned_to_the_second(rig: SenderRig) -> None:
     assert row(rig, outside) is None
 
 
-def _count_prunes(rig: SenderRig, monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    calls: list[object] = []
+def _count_prunes(rig: SenderRig, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
     real = rig.db.prune_lastfm_outbox
 
     def spy(

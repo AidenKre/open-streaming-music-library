@@ -439,7 +439,7 @@ def cut_then_failed(
     return staged, published
 
 
-def refuse_once(monkeypatch: pytest.MonkeyPatch, target: object) -> list[Path]:
+def refuse_once(monkeypatch: pytest.MonkeyPatch, target: Path) -> list[Path]:
     real, refused = upload_validation.remove_verified, []
 
     def remove(files: ReceiptFiles, path: Path) -> bool:

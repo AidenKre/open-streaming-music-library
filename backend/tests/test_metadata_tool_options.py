@@ -69,7 +69,7 @@ class TestToolOptions:
             with metadata.probe_registration() as first, metadata.probe_registration() as second:
                 assert first.job_id is not second.job_id
 
-            ids: list = []
+            ids: list[object] = []
             lock = threading.Lock()
             barrier = threading.Barrier(4)
 

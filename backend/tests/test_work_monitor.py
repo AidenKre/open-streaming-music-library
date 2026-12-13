@@ -30,7 +30,7 @@ from tests.database_fixtures import plain_database
 from tests.manual_clock import ManualClock
 from tests.rows import must
 
-type _BacklogLog = Callable[[object], list[str]]
+type _BacklogLog = Callable[[str], list[str]]
 
 THRESHOLDS = BacklogThresholds(interactive_age_s=900, bulk_age_s=86_400, maintenance_age_s=604_800)
 HOUR = 3600
@@ -74,9 +74,9 @@ class FakePool:
         self.hard_maximum = 4
         self.base_budget = self.budget
         self.playback = 0
-        self.other_load = None
-        self.finished = {}
-        self.finished_by_level = {}
+        self.other_load: float | None = None
+        self.finished: dict[str, int] = {}
+        self.finished_by_level: dict[str, int] = {}
         self.seconds_at_zero = 0.0
 
     def snapshot(self) -> PoolSnapshot:
@@ -108,11 +108,11 @@ class Backlog:
     """Chosen answers for the database's three counting queries."""
 
     def __init__(self, db: Database) -> None:
-        self.check: dict[str, tuple[int, float | None]] = {
+        self.check: dict[str, tuple[int, int | None]] = {
             "interactive": (0, None),
             "bulk": (0, None),
         }
-        self.imports: tuple[int, float | None] = (0, None)
+        self.imports: tuple[int, int | None] = (0, None)
         self.identity = {"pending": 0, "exact": 0, "fingerprint": 0, "match": 0}
         db.upload_check_backlog = lambda now, boot_id: self.check
         db.upload_import_backlog = lambda now, boot_id: self.imports
@@ -500,7 +500,7 @@ DAY = 24 * HOUR
 def backlog_log(caplog: pytest.LogCaptureFixture) -> _BacklogLog:
     caplog.set_level(logging.INFO, logger="uvicorn.error")
 
-    def lines(level: object) -> list[str]:
+    def lines(level: str) -> list[str]:
         return [
             r.getMessage()
             for r in caplog.records
@@ -699,7 +699,7 @@ def test_not_shrinking_does_not_fire_when_a_zero_fell_between_two_samples(
     clock = ManualClock(now=1_000_000)
     monitor = make_monitor(db, FakePool(), clock)
 
-    def zero_for_a_minute(hour: object) -> None:
+    def zero_for_a_minute(hour: int) -> None:
         if hour == 10:
             monitor.run_step()
             clock.now += 60

@@ -37,7 +37,7 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def tracks_named(db: Database, track_uuid: str, path: str) -> list:
+def tracks_named(db: Database, track_uuid: str, path: str) -> list[dict]:
     return sql(
         db, "SELECT uuid_id FROM tracks WHERE uuid_id = ? OR file_path = ?", (track_uuid, path)
     )

@@ -40,12 +40,13 @@ def _setup(tmp_path: Path) -> tuple[sqlite3.Connection, list[tuple[int, str]]]:
     return conn, [(ids[t.uuid_id], t.uuid_id) for t in tracks]
 
 
-def _bare_track(conn: sqlite3.Connection, owner_id: int, name: str) -> tuple[int | None, str]:
+def _bare_track(conn: sqlite3.Connection, owner_id: int, name: str) -> tuple[int, str]:
     cursor = conn.execute(
         "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, owner_id) "
         "VALUES (?, ?, ?, ?, ?)",
         (f"uuid-{name}", f"/x/{name}.mp3", f"/x/{name}.mp3", "/x", owner_id),
     )
+    assert cursor.lastrowid is not None
     return cursor.lastrowid, f"uuid-{name}"
 
 

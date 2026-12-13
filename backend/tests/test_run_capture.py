@@ -37,7 +37,7 @@ from app.services.ffmpeg_runner import (
 from tests.process_state import pid_alive, process_state
 
 PY = sys.executable
-_real_popen: Callable[..., subprocess.Popen[str]] = subprocess.Popen
+_real_popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen
 _real_run: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run
 
 
@@ -51,7 +51,7 @@ def popen_spy(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     while still starting the real process."""
     calls: list[dict[str, Any]] = []
 
-    def spy(cmd: Sequence[str], **kwargs: object) -> subprocess.Popen[str]:
+    def spy(cmd: Sequence[str], **kwargs: object) -> subprocess.Popen[bytes]:
         proc = _real_popen(cmd, **kwargs)
         calls.append({"cmd": list(cmd), "kwargs": kwargs, "proc": proc})
         return proc
@@ -329,7 +329,7 @@ class TestRegistry:
         ],
     )
     def test_discarded_after_a_failed_run_too(
-        self, code: str, error: type[Exception], request: pytest.FixtureRequest
+        self, code: str, error: type[FfmpegError], request: pytest.FixtureRequest
     ) -> None:
         registry = FfmpegProcessRegistry()
         if error is CaptureTimeout:

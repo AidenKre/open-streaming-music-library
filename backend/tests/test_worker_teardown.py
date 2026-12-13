@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import NoReturn
+from typing import NoReturn, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -156,7 +156,7 @@ class RecordingWorker:
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         self.args = args
-        self.done: Future = Future()
+        self.done: Future[None] = Future()
         self.alive = False
         self.join_ends_thread = True
         if self.name in self.recorder.workers:  # a second instance of one kind
@@ -402,7 +402,7 @@ def test_start_up_sweep_names_the_encoder_scratch_folder(
     """A scratch transcode left running by a stop or a crash writes under the
     encoder's scratch folder, not an internal dir: the one sweep names it too."""
     main = configure_app(env=ALL_ON)
-    swept: list[tuple] = []
+    swept: list[tuple[Path, ...]] = []
     monkeypatch.setattr(main, "kill_orphaned_ffmpeg", lambda *dirs: swept.append(dirs) or [])
 
     with TestClient(main.app):
@@ -760,14 +760,14 @@ def test_the_instance_lock_is_kept_while_a_settle_refresh_still_runs(
     path = tmp_path / "settling.flac"
     path.write_bytes(b"partial")
 
-    def gated_wait(self: settle_check_mod.SettleCheck, timeout: object) -> None:
+    def gated_wait(self: settle_check_mod.SettleCheck, timeout: float | None) -> None:
         # The check's wait between steps ends only when the test opens the gate.
         step_gate.wait()
         step_gate.clear()
 
     monkeypatch.setattr(settle_check_mod.SettleCheck, "_wait", gated_wait)
 
-    def held_refresh(uuid_id: object, owner_id: object, file_path: object) -> Refresh:
+    def held_refresh(uuid_id: str, owner_id: int, file_path: Path) -> Refresh:
         started.set()
         release.wait(10)
         return settle_check_mod.Refresh.DONE
@@ -1133,7 +1133,7 @@ def test_a_failing_start_of_the_second_instance_still_lets_the_teardown_stop_the
 
     state = State({"identity_worker": None})
 
-    def build(instance: object) -> RecordingWorker:
+    def build(instance: int) -> RecordingWorker:
         worker = _worker_class(recorder, f"instance {instance}")()
         if instance == 1:
 
@@ -1179,7 +1179,9 @@ def test_after_an_observer_used_up_the_deadline_the_ingest_drain_waits_what_is_l
     running_ingest = Future()  # never finishes: the ingest is still running
     drain_waits = []
 
-    def fake_wait(pending: Iterable[Future], timeout: float | None = None) -> tuple[set, set]:
+    def fake_wait(
+        pending: Iterable[Future], timeout: float | None = None
+    ) -> tuple[set[Future], set[Future]]:
         drain_waits.append(timeout)
         return set(), set(pending)
 
@@ -1226,7 +1228,7 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(
         @staticmethod
         def _kill_locked(proc: subprocess.Popen) -> bool:
             # The kill lands; the checker reads it before shutdown goes on.
-            proc.killed.set()
+            cast(Tool, proc).killed.set()
             checked.wait(10)
             return True
 
@@ -1343,10 +1345,10 @@ def test_one_failing_requeue_at_the_stop_does_not_leave_the_next_job_running(
     error = sqlite3.OperationalError("database is locked")
     seen = {}
 
-    def requeue(job_id: int, **kwargs: object) -> bool:
+    def requeue(job_id: int, *, owner_id: int) -> bool:
         if job_id == first:
             raise error
-        return real_requeue(job_id, **kwargs)
+        return real_requeue(job_id, owner_id=owner_id)
 
     def close() -> None:
         seen.update({j: library.get_conversion_job(j)["status"] for j in (first, second)})
@@ -1379,7 +1381,7 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
     entered, release, lock_released = threading.Event(), threading.Event(), threading.Event()
     registries = []
 
-    def blocking_extract(path: object, input_format: object | None = None) -> None:
+    def blocking_extract(path: Path, input_format: str | None = None) -> None:
         registries.append(metadata._tool_options.get().registry)
         entered.set()
         release.wait(10)
