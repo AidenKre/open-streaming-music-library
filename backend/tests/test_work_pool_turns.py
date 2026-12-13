@@ -151,11 +151,12 @@ def _line_events(call: Callable[[], object]) -> int:
             count += 1
         return tracer
 
+    previous = sys.gettrace()  # coverage's, which later tests in this process need
     sys.settrace(tracer)
     try:
         call()
     finally:
-        sys.settrace(None)
+        sys.settrace(previous)
     return count
 
 
