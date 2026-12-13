@@ -298,7 +298,7 @@ class _RecordingPool(WorkPool):
         super().__init__(**kwargs)
         self.shared = shared
         self.asked: list[tuple[WorkLevel | Callable[[], WorkLevel | None], str, int]] = []
-        self.granted = []
+        self.granted: list[Slot | None] = []
         self.locked_on_entry: list[bool] = []
 
     def acquire(
@@ -343,7 +343,7 @@ def test_an_exact_step_holds_a_slot_as_wide_as_its_codec_needs(
     assert running == [slots]
     slot = pool.granted[0]
     assert compute.calls[0]["held"] is slot
-    assert slot.released and pool.running == 0
+    assert must(slot).released and pool.running == 0
     assert pool.locked_on_entry == [False]
 
 
@@ -375,7 +375,7 @@ def test_a_fingerprint_step_holds_one_slot(db: OwnedTestDatabase, tmp_path: Path
     assert running == [1]
     slot = pool.granted[0]
     assert fp.calls[0]["held"] is slot
-    assert slot.released and pool.running == 0
+    assert must(slot).released and pool.running == 0
     assert pool.locked_on_entry == [False]
 
 
@@ -387,7 +387,7 @@ def test_a_step_that_raises_releases_its_slot(db: OwnedTestDatabase, tmp_path: P
 
     worker.process_one()
 
-    assert len(pool.granted) == 1 and pool.granted[0].released
+    assert len(pool.granted) == 1 and must(pool.granted[0]).released
     assert pool.running == 0
     assert must(identity(db, uuid_id))["attempts"] == 1
 
@@ -454,7 +454,7 @@ def test_a_write_outside_a_slot_reads_the_cache_and_starts_no_process(
     assert row["attempts"] == 1
     assert row["tool_versions"] == cached
     assert lookup.calls == [] and started == []
-    assert pool.granted[0].released
+    assert must(pool.granted[0]).released
 
 
 # --- the match step and the matcher token -------------------------------------------------
@@ -613,7 +613,7 @@ def test_with_the_token_taken_a_match_step_gives_back_its_slot_and_hashes_instea
         (WorkLevel.MAINTENANCE, "identity", 1),
         (WorkLevel.MAINTENANCE, "identity", WIDE_DECODE_SLOTS),
     ]
-    assert all(slot.released for slot in pool.granted) and pool.running == 0
+    assert all(must(slot).released for slot in pool.granted) and pool.running == 0
     assert pool.matcher_token.tried == [True, False]
     assert picks[1] == ("exact", "fingerprint")
     assert worker.shared.in_flight == set()
@@ -823,7 +823,7 @@ def test_at_one_slot_there_is_one_identity_instance_and_its_step_hands_the_slot_
         (WorkLevel.BULK, "upload_check", 1),
     ]
     assert order == ["identity", "bulk"]
-    assert pool.granted[0].released
+    assert must(pool.granted[0]).released
     assert pool.running == 1 and not bulk["slot"].released
     bulk["slot"].release()
 
@@ -929,7 +929,7 @@ def test_a_track_edited_while_its_step_waits_for_a_slot_is_not_hashed_and_the_ne
     assert compute.calls == []
     assert must(identity(db, edited))["attempts"] == 1
     assert must(identity(db, edited))["exact_state"] == "pending"
-    assert pool.granted[0].released and pool.running == 0
+    assert must(pool.granted[0]).released and pool.running == 0
     assert pool.snapshot().finished.get("identity", 0) == 0
     assert shared.in_flight == set()
 

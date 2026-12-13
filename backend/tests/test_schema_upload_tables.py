@@ -613,8 +613,9 @@ def items(batches: sqlite3.Connection) -> sqlite3.Connection:
 def test_the_staged_identity_columns_are_the_sc25_serializer_columns(
     conn: sqlite3.Connection,
 ) -> None:
-    """The column set comes from ``audio_identity`` (no hand-copied
-    list that can drift); a column added to the serializer must appear here."""
+    """The identity and fingerprint columns come from ``app.database.core``
+    (no hand-copied list that can drift); the owner, item and failure columns are
+    listed here, so a column added to the serializer must appear here."""
     expected = (
         {"owner_id", "item_uuid", "fp_failure_reason"}
         | set(IDENTITY_COLUMNS)

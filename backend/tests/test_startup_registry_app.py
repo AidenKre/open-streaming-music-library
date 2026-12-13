@@ -59,8 +59,7 @@ def spied(
     return main, calls
 
 
-# Reason: the test name alone is over the line limit
-def test_the_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(  # noqa: E501
+def test_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(
     spied: tuple[ModuleType, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     main, calls = spied

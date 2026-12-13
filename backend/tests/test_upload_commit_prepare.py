@@ -335,7 +335,6 @@ def test_the_final_metadata_and_path_are_nfc(db: OwnedTestDatabase, music: Path)
     NFC-normalised before the final path is computed, so the upload lands in
     the same artist folder and row as an NFC spelling."""
     import unicodedata
-    from pathlib import Path
 
     def nfd(s: str) -> str:
         return unicodedata.normalize("NFD", s)

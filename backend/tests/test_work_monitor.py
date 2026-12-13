@@ -99,6 +99,7 @@ class FakeWatcher:
     def __init__(self, count: int = 0, oldest: float | None = None) -> None:
         self.count = count
         self.oldest = oldest
+        self.path: str | None = None
 
     def waiting_count(self) -> tuple[int, float | None]:
         return self.count, self.oldest

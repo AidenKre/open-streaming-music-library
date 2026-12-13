@@ -290,20 +290,17 @@
   "reportCallIssue": 1,
   "reportFunctionMemberAccess": 4
  },
- "backend/tests/test_internal_dirs.py": {
-  "reportArgumentType": 1
- },
  "backend/tests/test_jobs_api.py": {
   "reportArgumentType": 1
  },
  "backend/tests/test_journal_recovery_ownership.py": {
-  "reportArgumentType": 5
+  "reportArgumentType": 1
  },
  "backend/tests/test_lastfm_client_limits.py": {
   "reportArgumentType": 1
  },
  "backend/tests/test_lastfm_config.py": {
-  "reportAttributeAccessIssue": 30,
+  "reportAttributeAccessIssue": 16,
   "reportCallIssue": 2
  },
  "backend/tests/test_lastfm_errors.py": {
@@ -346,8 +343,7 @@
   "reportArgumentType": 1
  },
  "backend/tests/test_organizer.py": {
-  "reportArgumentType": 1,
-  "reportIncompatibleMethodOverride": 1
+  "reportArgumentType": 1
  },
  "backend/tests/test_owner_inserts.py": {
   "reportArgumentType": 1
@@ -389,9 +385,6 @@
  "backend/tests/test_server_messages_without_paths.py": {
   "reportArgumentType": 1
  },
- "backend/tests/test_settle_check.py": {
-  "reportArgumentType": 1
- },
  "backend/tests/test_shutdown_imports.py": {
   "reportAttributeAccessIssue": 1,
   "reportFunctionMemberAccess": 1
@@ -429,8 +422,7 @@
  },
  "backend/tests/test_table_rebuild.py": {
   "reportArgumentType": 3,
-  "reportAttributeAccessIssue": 1,
-  "reportOperatorIssue": 10
+  "reportAttributeAccessIssue": 1
  },
  "backend/tests/test_tool_call_capture.py": {
   "reportArgumentType": 4
@@ -493,7 +485,7 @@
   "reportFunctionMemberAccess": 3
  },
  "backend/tests/test_upload_janitor_app.py": {
-  "reportAttributeAccessIssue": 15,
+  "reportAttributeAccessIssue": 9,
   "reportFunctionMemberAccess": 9
  },
  "backend/tests/test_upload_limits.py": {
@@ -560,15 +552,11 @@
  },
  "backend/tests/test_work_monitor.py": {
   "reportArgumentType": 2,
-  "reportAttributeAccessIssue": 1,
   "reportCallIssue": 2
  },
  "backend/tests/test_work_pool.py": {
   "reportArgumentType": 1,
   "reportAttributeAccessIssue": 3
- },
- "backend/tests/test_work_pool_clock.py": {
-  "reportArgumentType": 5
  },
  "backend/tests/test_work_pool_turns.py": {
   "reportAttributeAccessIssue": 1

@@ -3,11 +3,14 @@ scenario each file under the uploads root is the recorded source_path of some
 row, or does not exist."""
 
 import errno
+import shutil
+import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import NoReturn
+from unittest.mock import patch
 
 import pytest
 
@@ -23,7 +26,8 @@ from tests.conftest import ConfigureApp
 from tests.crash import Crash
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
-from tests.upload_validation_fixtures import item_row, source_rows
+from tests.sqlite_helpers import trace_connections
+from tests.upload_validation_fixtures import item_row, source_rows, stage_item
 from tests.upload_zip_fixtures import (
     BOOT2,
     CallbackFiles,
@@ -629,13 +633,6 @@ def test_a_child_whose_two_removals_fail_goes_with_its_batch_folder(
 
 
 # ── start-up cleanup follows what is left, not the retained history ────────
-
-import shutil  # noqa: E402
-import sqlite3  # noqa: E402
-from unittest.mock import patch  # noqa: E402
-
-from tests.sqlite_helpers import trace_connections  # noqa: E402
-from tests.upload_validation_fixtures import stage_item  # noqa: E402
 
 
 def _cancelled_child_with_no_source(

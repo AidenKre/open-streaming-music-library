@@ -77,10 +77,6 @@ def _record(commit: dict) -> Path:
     return Path(str(commit["work"]) + ".place")
 
 
-def _final(db: OwnedTestDatabase, commit: dict) -> Path:
-    return Path(journal(db, commit)["final_path"])
-
-
 # ── the import goes through on a library without hard links ─────────────────
 
 

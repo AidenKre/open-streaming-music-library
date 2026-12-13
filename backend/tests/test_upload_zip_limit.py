@@ -91,7 +91,7 @@ def test_a_zip_that_does_not_fit_fails_before_its_manifest(
     spy = run(db, root, tmp_path, staged)
 
     [reserved] = spy.reserves
-    assert (reserved["counts"], reserved["credit"]) == (UNPACKED, source_bytes)
+    assert (reserved.get("counts"), reserved.get("credit")) == (UNPACKED, source_bytes)
     row = item_row(db, staged)
     assert (row["state"], row["error_code"], row["error_retryable"]) == (
         "failed",
