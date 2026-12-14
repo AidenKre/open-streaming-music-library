@@ -151,11 +151,12 @@ def _line_events(call: Callable[[], object]) -> int:
             count += 1
         return tracer
 
+    previous = sys.gettrace()  # coverage's, which later tests in this process need
     sys.settrace(tracer)
     try:
         call()
     finally:
-        sys.settrace(None)
+        sys.settrace(previous)
     return count
 
 
@@ -841,6 +842,34 @@ def test_a_job_whose_thread_cannot_start_fails_its_future_and_frees_its_slot(
         == "next"
     )
     assert pool.running == before
+
+
+def test_a_job_cancelled_before_its_failed_start_does_not_stop_the_other_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pool = _pool(12, budget=0)
+    real_start = threading.Thread.start
+    error = RuntimeError("can't start new thread")
+    futures = [
+        pool.submit(WorkLevel.BULK, lambda slot: "first", source="warmup"),
+        pool.submit(WorkLevel.BULK, lambda slot: "second", source="warmup"),
+    ]
+    failed = []
+
+    def start(thread: threading.Thread) -> None:
+        if thread.name.startswith("work-pool-") and not failed:
+            failed.append(thread)
+            # The caller cancels the granted job while its thread is not yet started.
+            assert futures[0].cancel()
+            raise error
+        real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    # Both are granted by the budget change; the first start fails after its cancel.
+    pool.set_budget(2)
+    assert futures[0].cancelled()
+    assert futures[1].result(timeout=5) == "second"
+    _wait_until(lambda: pool.running == 0)
 
 
 # The SystemExit is raised again in the job's own thread, as it should be.

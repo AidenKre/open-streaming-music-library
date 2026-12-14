@@ -468,9 +468,8 @@ class WorkPool:
         return future
 
     def _start_granted(self) -> None:
-        """Start, outside the pool's lock and in grant order, the threads of the
-        submitted jobs granted so far. A start that fails frees the job's slot
-        and fails its future; the other starts go on."""
+        """Start the granted jobs' threads, outside the pool's lock and in grant order. A
+        failed start frees the job's slot and fails its future; the other starts go on."""
         while True:
             with self._cond:
                 if not self._to_start:
@@ -489,7 +488,8 @@ class WorkPool:
                     "work pool: a %s job could not be started (%s)", slot.source, type(e).__name__
                 )
                 slot.release()
-                future.set_exception(e)
+                if not future.done():
+                    future.set_exception(e)
 
     def _run_job(
         self, slot: Slot, fn: Callable[..., object], args: tuple, future: Future[object]
