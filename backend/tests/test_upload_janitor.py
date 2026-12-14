@@ -268,6 +268,23 @@ def test_a_part_that_cannot_be_removed_stays_recorded_while_the_source_still_goe
     assert sources(db, staged) == []
 
 
+def test_a_removed_part_is_not_counted_as_stuck(db: OwnedTestDatabase, music: Path) -> None:
+    staged = staged_in(db, music, "cancelled", progress_at=NOW)
+    part = staged["source"].parent / "leftover.part"
+    part.write_bytes(b"part")
+    sql(
+        db,
+        "UPDATE upload_items SET part_path = ? WHERE item_uuid = ?",
+        (str(part), staged["item_uuid"]),
+    )
+    run = janitor(db, music)
+
+    run.run_once()
+
+    assert not part.exists() and item_row(db, staged)["part_path"] is None
+    assert run._stuck_files == 0
+
+
 def test_a_leftover_part_the_janitor_cannot_remove_keeps_its_reservation(
     db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

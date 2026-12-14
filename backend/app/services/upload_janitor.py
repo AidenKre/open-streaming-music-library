@@ -310,8 +310,9 @@ class UploadJanitor:
         if failure is not None:
             raise failure
 
-    def _release_part(self, row: dict) -> None:
+    def _release_part(self, row: dict) -> bool:
         self._database.clear_upload_part(owner_id=row["owner_id"], item_uuid=row["item_uuid"])
+        return True
 
     def _remove_empty_folders(self, now: int) -> None:
         """Reads only the ended items updated since the previous pass began, less the margin
