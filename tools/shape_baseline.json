@@ -281,7 +281,7 @@
  },
  "backend/app/services/ingestion.py": {
   "<file>": {
-   "file-lines": 1156
+   "file-lines": 1039
   }
  },
  "backend/app/services/journal_settle.py": {
