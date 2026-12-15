@@ -30,7 +30,6 @@ from app.services.ffmpeg_runner import (
     CaptureTimeout,
     FfmpegError,
     FfmpegProcessRegistry,
-    KillableProcess,
     ToolOptions,
     run_capture,
     run_ffmpeg,
@@ -304,7 +303,7 @@ class TestRegistry:
         seen = {}
         real_register = registry.register
 
-        def register(job_id: Hashable, proc: KillableProcess) -> None:
+        def register(job_id: Hashable, proc: subprocess.Popen) -> None:
             seen["job_id"] = job_id
             seen["proc"] = proc
             real_register(job_id, proc)
@@ -361,7 +360,7 @@ class TestRegistry:
         registered = threading.Event()
         real_register = registry.register
 
-        def register(job_id: Hashable, proc: KillableProcess) -> None:
+        def register(job_id: Hashable, proc: subprocess.Popen) -> None:
             real_register(job_id, proc)
             registered.set()
 

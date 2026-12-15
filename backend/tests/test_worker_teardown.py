@@ -30,6 +30,7 @@ sender is a fake and the client is never used.
 
 import logging
 import sqlite3
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -1213,7 +1214,7 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(
     when shutdown starts: its tool is killed only after it was asked to stop,
     so the kill reads as a stop and its item is given back, not failed."""
     import app.main as main
-    from app.services.ffmpeg_runner import FfmpegProcessRegistry, KillableProcess
+    from app.services.ffmpeg_runner import FfmpegProcessRegistry
     from app.services.upload_validation import ValidationInterrupted
     from tests.upload_validation_fixtures import item_row, make_worker, stage_item
 
@@ -1225,7 +1226,7 @@ def test_a_checker_inside_a_tool_call_at_shutdown_gives_its_item_back(
 
     class Registry(FfmpegProcessRegistry):
         @staticmethod
-        def _kill_locked(proc: KillableProcess) -> bool:
+        def _kill_locked(proc: subprocess.Popen) -> bool:
             # The kill lands; the checker reads it before shutdown goes on.
             cast(Tool, proc).killed.set()
             checked.wait(10)
