@@ -151,17 +151,20 @@ def test_a_quarantine_file_that_is_not_ours_is_never_unlinked(world: World) -> N
     uuid_id = add_master(world, "A/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     stranger = world.tmp / "stranger.flac"
+    planted: list[int] = []
 
     def seam(name: str) -> None:
         if name == "after_evict":
             q = Path(must(journal(world, uuid_id))["quarantine_path"])
             # Same size, and written while q exists, so it has another inode.
             stranger.write_bytes(b"master A/a.flac")
+            planted.append(stranger.stat().st_ino)
             os.replace(stranger, q)
 
     make_executor(world, seam=seam).run_one()
 
     j = _assert_cleanup_pending(world, op, uuid_id)
+    assert [Path(j["quarantine_path"]).stat().st_ino] == planted
     assert Path(j["quarantine_path"]).read_bytes() == b"master A/a.flac"
 
 

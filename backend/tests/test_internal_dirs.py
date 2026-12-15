@@ -49,9 +49,8 @@ def test_a_refusal_is_a_runtime_error() -> None:
 
 
 def test_startup_creates_every_internal_dir(app_client: AppClient, tmp_path: Path) -> None:
-    assert (tmp_path / "music" / ".staging").is_dir()
-    assert (tmp_path / "music" / ".uploads").is_dir()
-    assert (tmp_path / "music" / ".deleting").is_dir()
+    for directory in dirs_of(tmp_path / "music"):
+        assert directory.is_dir()
 
 
 def test_a_restart_keeps_existing_internal_dirs_and_their_contents(

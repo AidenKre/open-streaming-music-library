@@ -244,7 +244,7 @@ def test_the_item_state_list_is_the_one_the_tests_walk(schema_conn: sqlite3.Conn
 def test_a_hold_reason_outside_review_is_refused(
     schema_conn: sqlite3.Connection, state: str
 ) -> None:
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlite3.IntegrityError, match="hold_reason IS NULL OR state"):
         put_item(schema_conn, state, hold_reason="needs_tags")
 
 

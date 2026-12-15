@@ -956,7 +956,7 @@ class TestAConversionAtBudgetZeroOnOneCore:
             pool.playback_started()
             assert pool.budget == 0
 
-            job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
+            orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
             assert started.wait(10), "a conversion never started at budget 0"
             assert pool.running == 1
 
@@ -967,7 +967,6 @@ class TestAConversionAtBudgetZeroOnOneCore:
             assert events[0][1:] == (0, WorkLevel.INTERACTIVE)
 
             finish.set()
-            _wait_for_condition(lambda: must(db.get_conversion_job(job_id))["status"] != "queued")
             _wait_for_condition(lambda: pool.running == 0)
             # The conversion is over, but playback still holds the budget at 0.
             assert [e[0] for e in events] == ["conversion started", "conversion ended"]
@@ -1581,7 +1580,7 @@ class TestRealConversionMatrix:
             SourceAudioParams(16, 44100, 2)
         ]
         updated = must(db.get_track_by_uuid(track.uuid_id))
-        assert must(updated.metadata.bitrate_kbps) > 0  # format-level fallback for lossless
+        assert updated.metadata.bitrate_kbps == 1000.0  # format-level fallback for lossless
 
     def test_alac_to_flac__keeps_24_bit(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

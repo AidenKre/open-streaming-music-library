@@ -475,12 +475,8 @@ def _parse_int(value: object) -> int | None:
 def _bitrate_kbps(bit_rate: object) -> float | None:
     """ffprobe's bit_rate (bits/s, usually a string; may be missing or "N/A")
     in kbps, or None when it isn't reported or can't be parsed."""
-    try:
-        # Reason: any value is tried; a TypeError for one float() refuses is caught below.
-        value = float(bit_rate)  # pyright: ignore[reportArgumentType]
-    except (TypeError, ValueError):
-        return None
-    return value / 1000.0 if value >= 0 else None
+    value = _parse_float(bit_rate)
+    return value / 1000.0 if value is not None and value >= 0 else None
 
 
 def _parse_track_number(track_val: object) -> int | None:
