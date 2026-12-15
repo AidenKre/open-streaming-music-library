@@ -5,7 +5,6 @@ import logging
 import os
 import signal
 import stat
-import struct
 import tarfile
 import threading
 from collections.abc import Callable
@@ -59,6 +58,7 @@ from app.services.metadata import (
     tool_options,
 )
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, cut_to_bytes, utf8_len
+from app.services.rar_complete import rar_is_complete
 from app.services.upload_zip import ArchivePlan
 from app.services.waiting_work import LOOK_INTERVAL_S
 from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, WorkPool, WorkSource, acquire_for
@@ -982,7 +982,7 @@ def archive_is_complete(
                 return _tar_is_complete(f, **bounds)
         if name.endswith(".rar"):
             with open_regular_file(path) as f:
-                return _rar_is_complete(f, should_stop=should_stop, max_headers=max_headers)
+                return rar_is_complete(f, should_stop=should_stop, max_headers=max_headers)
     # Reason: Truncated, corrupt or crafted input: libarchive's own failure decides.
     except Exception:  # noqa: BLE001
         # Truncated/corrupt/crafted input: libarchive's own failure decides.
@@ -1037,120 +1037,3 @@ def _tar_is_complete(
                 return False
             read += got
             skip -= got
-
-
-def _rar_vint(buf: bytes, pos: int) -> tuple[int, int] | None:
-    """(value, next position) of a RAR5 variable-length integer, or None."""
-    value = 0
-    for i in range(10):
-        if pos + i >= len(buf):
-            return None
-        byte = buf[pos + i]
-        value |= (byte & 0x7F) << (7 * i)
-        if not byte & 0x80:
-            return value, pos + i + 1
-    return None
-
-
-_RAR5_MAX_HEADER = 2 * 1024 * 1024  # the format caps a header at 2 MB
-
-
-_RAR_STOP_CHECK_EVERY = 1024  # headers between two asks of should_stop
-
-
-def _rar_is_complete(
-    f: BinaryIO, *, should_stop: _Stop = None, max_headers: int | None = None
-) -> bool:
-    size = os.fstat(f.fileno()).st_size
-    sig = f.read(8)
-    if sig == b"Rar!\x1a\x07\x01\x00":
-        return _rar5_is_complete(f, size, should_stop, max_headers)
-    if sig[:7] == b"Rar!\x1a\x07\x00":
-        return _rar4_is_complete(f, size, should_stop, max_headers)
-    return True
-
-
-def _rar5_is_complete(f: BinaryIO, size: int, should_stop: _Stop, max_headers: int | None) -> bool:
-    pos = 8
-    headers = 0
-    while pos < size:
-        headers += 1
-        if max_headers is not None and headers > max_headers:
-            return True
-        if should_stop is not None and headers % _RAR_STOP_CHECK_EVERY == 0 and should_stop():
-            return False
-        f.seek(pos)
-        head = f.read(4 + 10)
-        if len(head) < 5:
-            return False
-        parsed = _rar_vint(head, 4)
-        if parsed is None:
-            return True
-        hsize, body_at = parsed
-        if hsize > _RAR5_MAX_HEADER:
-            return True  # not a valid header: the extractor fails it
-        f.seek(pos + body_at)
-        body = f.read(hsize)
-        if len(body) < hsize:
-            return False
-        fields = []
-        p = 0
-        for _ in range(2):
-            parsed = _rar_vint(body, p)
-            if parsed is None:
-                return True
-            fields.append(parsed[0])
-            p = parsed[1]
-        kind, flags = fields
-        if kind == 5:
-            return True
-        if flags & 0x0001:
-            parsed = _rar_vint(body, p)
-            if parsed is None:
-                return True
-            p = parsed[1]
-        data = 0
-        if flags & 0x0002:
-            parsed = _rar_vint(body, p)
-            if parsed is None:
-                return True
-            data = parsed[0]
-        pos += body_at + hsize + data
-    return False
-
-
-def _rar4_is_complete(f: BinaryIO, size: int, should_stop: _Stop, max_headers: int | None) -> bool:
-    pos = 7
-    headers = 0
-    while pos < size:
-        headers += 1
-        if max_headers is not None and headers > max_headers:
-            return True
-        if should_stop is not None and headers % _RAR_STOP_CHECK_EVERY == 0 and should_stop():
-            return False
-        f.seek(pos)
-        head = f.read(11)
-        if len(head) < 7:
-            return False
-        _crc, kind, flags, hsize = struct.unpack("<HBHH", head[:7])
-        if hsize < 7:
-            return True
-        if kind == 0x7B:
-            return True
-        add = 0
-        if flags & 0x8000:
-            if hsize < 11:
-                return True
-            if len(head) < 11:
-                return False
-            add = struct.unpack("<I", head[7:11])[0]
-            if kind == 0x74 and flags & 0x0100:
-                if hsize < 36:
-                    return True
-                f.seek(pos + 32)
-                high = f.read(4)
-                if len(high) < 4:
-                    return False
-                add += struct.unpack("<I", high)[0] << 32
-        pos += hsize + add
-    return False
