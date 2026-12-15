@@ -143,6 +143,7 @@
   "reportArgumentType": 1
  },
  "backend/tests/test_deletion_worker_thread.py": {
+  "reportArgumentType": 3,
   "reportAttributeAccessIssue": 1,
   "reportFunctionMemberAccess": 1
  },

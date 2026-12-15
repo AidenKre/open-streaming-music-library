@@ -30,13 +30,13 @@ import json
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Protocol
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database.database import Database
-from app.services.work_pool import PoolSnapshot, failure_line_due
+from app.services.file_watcher import FileWatcher
+from app.services.work_pool import PoolSnapshot, WorkPool, failure_line_due
 from app.services.worker_thread import WorkerThread
 
 MONITOR_INTERVAL_S = 60
@@ -127,14 +127,6 @@ def above_zero_for_a_day(samples: list[dict], key: str, now: int, last_zero_at: 
     return all(sample["waiting"].get(key, 0) > 0 for sample in samples if sample["at"] >= cutoff)
 
 
-class _PoolCounters(Protocol):
-    def snapshot(self) -> PoolSnapshot: ...
-
-
-class _WaitingFiles(Protocol):
-    def waiting_count(self) -> tuple[int, float | None]: ...
-
-
 class WorkMonitor(WorkerThread):
     thread_name = "work-monitor"
 
@@ -142,8 +134,8 @@ class WorkMonitor(WorkerThread):
         self,
         database: Database,
         *,
-        pool: _PoolCounters,
-        watchers: Callable[[], Sequence[_WaitingFiles]],
+        pool: WorkPool,
+        watchers: Callable[[], Sequence[FileWatcher]],
         identity_enabled: bool,
         thresholds: BacklogThresholds,
         boot_id: str,
