@@ -6,14 +6,17 @@ linked ends that pickle what they send, as between two processes; its process
 records what it was given and never runs its target. The test plays the child
 on the child's own copy of its end."""
 
+import logging
 import multiprocessing
 import pickle
 import signal
 import sqlite3
 import threading
+import time
 import types
 from collections import deque
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
@@ -21,13 +24,17 @@ import pytest
 from app.services import matching_helper
 from app.services.matching_helper import (
     _REAP_WAIT_S,
+    MatchingHelper,
     _child_main,
     _ChildFailure,
     _ChildLost,
     _HelperChild,
+    _Reply,
     _Request,
 )
+from app.services.work_pool import MatcherToken
 from tests.fake_matching_pool import GATE_WAIT_S
+from tests.fingerprint_fixtures import EXPLICIT
 from tests.rows import must
 
 
@@ -457,3 +464,40 @@ def test_a_failed_start_closes_both_ends() -> None:
     here, there = ctx.pipes[0]
     assert here.closed
     assert there.closed
+
+
+def test_match_raises_a_busy_database_as_it_is_and_any_other_child_error_as_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    errors = [
+        sqlite3.OperationalError("database is locked"),
+        sqlite3.OperationalError("disk I/O error"),
+    ]
+
+    class _Answers:
+        def apply_async(self, *_: object) -> _Reply[object]:
+            reply: _Reply[object] = _Reply()
+            reply._set("raised", errors.pop(0))
+            return reply
+
+    token = MatcherToken()
+    helper = MatchingHelper(database_path=tmp_path / "x.db", token=token)
+    monkeypatch.setattr(helper, "_ready_child", lambda: (_Answers(), time.monotonic() + 10))
+    request = {
+        "owner_id": 1,
+        "subject_print": None,
+        "params": EXPLICIT,
+        "exclude": frozenset(),
+        "staged": None,
+    }
+
+    assert token.try_take()
+    try:
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+                helper.match(**request)
+            assert caplog.records == []
+            with pytest.raises(matching_helper.MatchingUnavailable):
+                helper.match(**request)
+    finally:
+        token.release()

@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
+from app.core.sqlite_busy import is_sqlite_busy
 from app.services import duplicate_detection
 from app.services.audio_identity import FingerprintIdentity
 from app.services.duplicate_detection import DuplicateMatch, MatcherParams
@@ -357,7 +358,8 @@ class MatchingHelper:
         and, with ``include_waiting``, waiting prints, compared in the child.
         The caller holds the matcher token, so the child never has a second
         request queued behind this one and the time-out counts this request's
-        run alone."""
+        run alone. The child's busy database error is raised as it is; every
+        other failure is ``MatchingUnavailable``."""
         # The token does not record which thread holds it: this catches a
         # caller that took no token at all, not one that relies on another
         # thread's token.
@@ -384,6 +386,9 @@ class MatchingHelper:
                 self._rebuild(child)
             raise
         except Exception as e:
+            # A busy database is the caller's retry, not a failed request.
+            if is_sqlite_busy(e):
+                raise
             # Raised by the child, which is still alive: no rebuild. Its type
             # only, since a database error's text may hold a path.
             log.warning(
