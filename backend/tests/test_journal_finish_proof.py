@@ -16,14 +16,13 @@ unchanged: it still keeps an unproven row for startup. The audio is faked as in
 lives there.
 """
 
-import contextlib
 import logging
 from pathlib import Path
 
 import pytest
 
 from app.models.track import Track
-from app.services.journal_recovery import reconcile_one
+from app.services.journal_recovery import JournalOwnershipUnproven, reconcile_one
 from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_editor import reconcile_journal as _reconcile_journal
 from app.services.track_locks import TrackLocks
@@ -179,7 +178,7 @@ def test_runtime_recovery_never_deletes_the_staged_copy_of_a_move_that_did_not_l
     _journal(db, intent, track, old, new, temp)
     [entry] = db.list_journal_entries()
 
-    with contextlib.suppress(Exception):  # a kept row may be signalled by raising
+    with pytest.raises(JournalOwnershipUnproven):
         reconcile_one(db, entry, tmp_path)
 
     assert temp.read_bytes() == STAGED

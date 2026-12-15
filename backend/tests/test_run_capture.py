@@ -271,7 +271,7 @@ class TestStdoutCap:
         )
         assert result.returncode == 0
         assert result.stdout == b"done"
-        assert 0 < len(result.stderr) <= 256 * 1024
+        assert len(result.stderr) == 64 * 1024
 
 
 @pytest.mark.integration

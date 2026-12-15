@@ -3,8 +3,10 @@ hold for review with a reason, or import at once."""
 
 import hashlib
 import json
+import logging
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
 from typing import NoReturn, Unpack
 
 import pytest
@@ -12,10 +14,43 @@ import pytest
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.upload_states import HoldReason
 from app.database import core
+from app.database.core import _track_search_text
+from app.models.uploads import AllocationRequest
+from app.services import upload_validation
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
-from app.services.upload_validation import UploadValidationWorker, decide_fast_upload
+from app.services.identity_reasons import REASON_INTERNAL_ERROR
+from app.services.storage_ledger import UPLOAD_SOURCE
+from app.services.upload_janitor import UploadJanitor
+from app.services.upload_receipt import ReceiptFiles
+from app.services.upload_validation import (
+    UploadValidationWorker,
+    decide_fast_upload,
+    duplicate_report_to_json,
+    staged_identity_columns,
+)
 from tests.database_fixtures import OwnedTestDatabase
+from tests.fingerprint_fixtures import fp_track, noisy, pin_matcher_settings
+from tests.identity_worker_fixtures import add_track, sql
+from tests.owned_database import add_test_user
+from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
+from tests.upload_validation_fixtures import (
+    BOOT,
+    FINGERPRINTER,
+    VARIED,
+    FakeCompute,
+    FakeProbe,
+    ProbeKwargs,
+    StageFields,
+    detected,
+    exact_for,
+    item_row,
+    make_worker,
+    new_uuid,
+    report_of,
+    stage_item,
+)
+from tests.upload_zip_fixtures import Entry, children_of, stage_zip, zip_worker
 
 TAGS = {"title": "Song", "artist": "Artist", "album": "Album", "album_artist": None}
 
@@ -52,10 +87,6 @@ def hold(reason: HoldReason) -> FastDecision:
 
 def test_everything_in_order_is_committed_at_once() -> None:
     assert decide() == FastDecision("commit")
-
-
-def test_a_possible_duplicate_or_other_matches_do_not_hold_the_file() -> None:
-    assert decide(exact_matches=[]) == FastDecision("commit")
 
 
 def test_same_audio_with_the_same_tags_is_skipped_with_that_track() -> None:
@@ -170,28 +201,6 @@ def test_the_decision_holds_no_state_between_calls() -> None:
 
 # ── the decision written by the check's own transaction ────────────────────
 
-from app.services.identity_reasons import REASON_INTERNAL_ERROR  # noqa: E402
-from app.services.upload_validation import (  # noqa: E402
-    duplicate_report_to_json,
-    staged_identity_columns,
-)
-from tests.identity_worker_fixtures import add_track, sql  # noqa: E402
-from tests.owned_database import add_test_user  # noqa: E402
-from tests.upload_validation_fixtures import (  # noqa: E402
-    BOOT,
-    FakeCompute,
-    FakeProbe,
-    ProbeKwargs,
-    StageFields,
-    detected,
-    exact_for,
-    item_row,
-    make_worker,
-    new_uuid,
-    report_of,
-    stage_item,
-)
-
 
 @pytest.fixture
 def root(uploads_root: "Path") -> "Path":
@@ -301,6 +310,20 @@ def test_a_file_without_a_title_is_held_as_needs_tags(db: OwnedTestDatabase, roo
 
     row = item_row(db, staged)
     assert (row["state"], row["hold_reason"]) == ("review_ready", HoldReason.NEEDS_TAGS.value)
+
+
+def test_a_possible_duplicate_or_other_matches_do_not_hold_the_file(
+    db: OwnedTestDatabase, root: "Path", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pin_matcher_settings(monkeypatch)
+    other = fp_track(db, "near", noisy(VARIED, 5))
+    staged = fast_item(db, root)
+    worker = make_worker(db, root, fingerprinter=FINGERPRINTER, identity_worker_enabled=False)
+
+    assert worker.process_one() == "committing"
+
+    report = json.loads(item_row(db, staged)["duplicate_report"])
+    assert [(m["id"], m["band"]) for m in report["matches"]] == [(other, "possible")]
 
 
 def _no_exact_hash(db: OwnedTestDatabase, root: "Path", staged: dict) -> UploadValidationWorker:
@@ -522,9 +545,6 @@ def test_the_library_tags_are_read_through_an_index(
 
 # ── rule 1 compares only this user's live tracks ───────────────────────────
 
-from app.database.core import _track_search_text  # noqa: E402
-from tests.pending_deletion import mark_pending_deletion  # noqa: E402
-
 
 def _imported_by_rule_4(db: OwnedTestDatabase, root: "Path", staged: dict) -> None:
     assert make_worker(db, root).process_one() == "committing"
@@ -586,13 +606,6 @@ def test_this_users_deleted_track_does_not_skip_the_file(
 
 
 # ── rule 1 gives the skipped file's staged source back ─────────────────────
-
-import logging  # noqa: E402
-
-from app.services import upload_validation  # noqa: E402
-from app.services.storage_ledger import UPLOAD_SOURCE  # noqa: E402
-from app.services.upload_janitor import UploadJanitor  # noqa: E402
-from app.services.upload_receipt import ReceiptFiles  # noqa: E402
 
 
 class _Crash(BaseException):
@@ -712,10 +725,6 @@ def test_a_crash_before_the_release_leaves_the_stage_to_the_janitors_start_up_pa
 
 # ── a ZIP's members are decided one by one; the archive itself is not ──────
 
-from pathlib import Path  # noqa: E402
-
-from tests.upload_zip_fixtures import Entry, children_of, stage_zip, zip_worker  # noqa: E402
-
 
 class _ProbeByContent(FakeProbe):
     """The probe's answer for a member follows its bytes: the untagged member has no title."""
@@ -786,8 +795,6 @@ def test_the_members_of_a_zip_in_a_fast_upload_are_each_decided_and_the_zip_is_n
 
 
 # ── a failed server-made commit goes back to review ───────────────────────────
-
-from app.models.uploads import AllocationRequest  # noqa: E402
 
 
 def _allocated_fast_item(

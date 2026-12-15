@@ -408,10 +408,9 @@ class DeletionExecutor:
                 self._at("after_rename")
                 try:
                     self._database.mark_deletion_moved(**key, now=int(self._clock()))
-                # Reason: The stage update is advisory: recovery reads the files, so any failure is
-                # logged.
+                # Reason: The stage update is advisory: recovery mostly reads the files, so a failed
+                # update is only logged.
                 except Exception as exc:  # noqa: BLE001
-                    # The stage update is advisory: recovery reads the files.
                     logger.warning("deletion stage update failed: %s", type(exc).__name__)
                 self._at("after_moved")
             try:

@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
+from enum import Enum
 from pathlib import Path
+from typing import cast
 
 from app.database.database import DatabaseContext
 from app.library import Library
@@ -14,6 +16,7 @@ from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.conversion import ConversionOrchestrator
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
+from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.storage_ledger import StorageLedger
 from app.services.track_locks import TrackLocks
 from app.services.work_pool import Slot
@@ -22,7 +25,10 @@ from tests.rows import must
 
 _INIT_SQL = Path(__file__).parent.parent / "app" / "database" / "init.sql"
 _ALL_CODECS = frozenset({"aac", "alac", "flac", "mp3"})
-_DEFAULT = object()
+
+
+class _Default(Enum):
+    DEFAULT = 0
 
 
 def _ffmpeg(*args: str) -> None:
@@ -107,14 +113,14 @@ class _FakeCoordinator:
 def _make_orchestrator(
     tmp_path: Path,
     available_encoders: frozenset[str] | None = None,
-    default_cache: EncodedCache | object | None = _DEFAULT,
+    default_cache: EncodedCache | _Default | None = _Default.DEFAULT,
 ) -> tuple[OwnedTestDatabase, ConversionOrchestrator, _FakeCoordinator]:
     db = _db(tmp_path)
     _root(tmp_path).mkdir(exist_ok=True)
     cache = EncodedCache(
         ctx=EncodedCacheContext(cache_dir=tmp_path / "cache", max_size_bytes=10 * 1024 * 1024)
     )
-    if default_cache is _DEFAULT:
+    if default_cache is _Default.DEFAULT:
         default_cache = EncodedCache(
             ctx=EncodedCacheContext(cache_dir=tmp_path / "default_cache", max_size_bytes=0)
         )
@@ -124,7 +130,7 @@ def _make_orchestrator(
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
         track_locks=TrackLocks(),
-        encoder_coordinator=coordinator,
+        encoder_coordinator=cast(EncoderCoordinator, coordinator),
         cache=cache,
         default_cache=default_cache,
         available_encoders=available_encoders or _ALL_CODECS,

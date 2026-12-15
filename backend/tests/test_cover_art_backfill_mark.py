@@ -561,7 +561,7 @@ class TestAFailedWriteForLackOfRoom:
         return [r.getMessage() for r in caplog.records if self.LINE in r.getMessage()]
 
     def test_a_write_without_room_leaves_no_image_and_marks_nothing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         db, manager, track = _setup(tmp_path)
         calls = _counting(monkeypatch, _png())

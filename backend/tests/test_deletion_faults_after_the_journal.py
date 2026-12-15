@@ -22,7 +22,6 @@ from typing import NoReturn, TypedDict, Unpack
 import pytest
 
 from app.services import file_ops
-from app.services.file_ops import MoveResult
 from tests.deletion_world import (
     World,
     accept_job,
@@ -106,15 +105,7 @@ def test_a_rename_that_raises_is_a_failed_rename_with_the_master_intact(
 def test_a_restore_that_raises_keeps_the_journal_and_ends_the_item(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    uuid_id, op, master = _job(world)
-    real_move = file_ops.move_file
-
-    def move(source: Path, destination: Path) -> MoveResult:
-        if Path(destination) == master:  # the move back
-            raise PermissionError(13, "Permission denied")
-        return real_move(source, destination)
-
-    monkeypatch.setattr(file_ops, "move_file", move)
+    uuid_id, op, _master = _job(world)
     monkeypatch.setattr(file_ops, "place_no_replace", _raising_link)
 
     def seam(name: str) -> None:
