@@ -521,7 +521,7 @@ def test_a_full_temporary_folder_while_copying_the_wal_says_to_set_tmpdir(
     path = _wal_without_shm(tmp_path)
     before = _snapshot_all(path)
 
-    def full(src: str, dst: str, *args: object, **kwargs: object) -> NoReturn:
+    def full(src: str | Path, dst: str | Path, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(code, os.strerror(code))
 
     monkeypatch.setattr("app.database.schema.shutil.copyfile", full)
@@ -565,7 +565,7 @@ def test_a_read_error_while_copying_the_wal_keeps_the_back_it_up_sentence(
     temporary folder and not a permission problem; it keeps the back-it-up advice."""
     path = _wal_without_shm(tmp_path)
 
-    def failing_disk(src: str, dst: str, *args: object, **kwargs: object) -> NoReturn:
+    def failing_disk(src: str | Path, dst: str | Path, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(errno.EIO, "Input/output error")
 
     monkeypatch.setattr("app.database.schema.shutil.copyfile", failing_disk)

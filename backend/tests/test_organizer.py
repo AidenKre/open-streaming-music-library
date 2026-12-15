@@ -37,7 +37,7 @@ class _MetaFields(TypedDict, total=False):
     album_artist: str
 
 
-class _ContextOptions(TypedDict, total=False):
+class _CtxOptions(TypedDict, total=False):
     folder_tracks: Callable[[Path], list[dict]]
 
 
@@ -821,13 +821,13 @@ def _files_under(path: Path) -> set[Path]:
 class TestOrganizeFileHostileNames:
     def _organize(
         self, tmp_path: Path, file_name: str, meta: TrackMetaData
-    ) -> tuple[bool, Path, Path, list]:
+    ) -> tuple[bool, Path, Path, list[Track]]:
         music_dir = tmp_path / "music"
         import_dir = tmp_path / "import"
         import_dir.mkdir()
         source = import_dir / file_name
         source.write_bytes(b"audio")
-        added: list = []
+        added: list[Track] = []
         ctx = organizer.OrganizerContext(
             music_library_dir=music_dir,
             should_organize_files=True,
@@ -1360,8 +1360,8 @@ class TestNamesNeverReplaceAFile:
 
         assert dest.is_symlink() and src.read_bytes() == b"A"
 
-    def _organizer(self, tmp_path: Path, **ctx: Unpack[_ContextOptions]) -> tuple[Organizer, list]:
-        released = []
+    def _organizer(self, tmp_path: Path, **ctx: Unpack[_CtxOptions]) -> tuple[Organizer, list[int]]:
+        released: list[int] = []
         org = organizer.Organizer(
             organizer.OrganizerContext(
                 music_library_dir=tmp_path / "music",

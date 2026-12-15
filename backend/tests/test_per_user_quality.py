@@ -31,7 +31,7 @@ def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _register(client: AppClient, username: str) -> tuple[int, dict]:
+def _register(client: AppClient, username: str) -> tuple[int, dict[str, str]]:
     response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
     assert response.status_code == 201, response.text
     body = response.json()

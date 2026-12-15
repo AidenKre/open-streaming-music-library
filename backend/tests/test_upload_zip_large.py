@@ -18,7 +18,6 @@ import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -70,7 +69,7 @@ class _Item:
         self.markers: list[pytest.Mark] = [getattr(pytest.mark, name).mark for name in names]
         self.added: list[pytest.MarkDecorator] = []
 
-    def iter_markers(self) -> Iterator[Any]:
+    def iter_markers(self) -> Iterator[pytest.Mark]:
         return iter(self.markers)
 
     def add_marker(self, marker: pytest.MarkDecorator) -> None:
@@ -188,17 +187,17 @@ def transactions(
 
     @contextlib.contextmanager
     def connection(
-        *args: object, immediate: bool = False, **kwargs: object
+        *, commit: bool = False, timeout: float = 5, immediate: bool = False
     ) -> Iterator[sqlite3.Connection]:
         if not (inside and immediate):
-            with real_connection(*args, immediate=immediate, **kwargs) as conn:
+            with real_connection(commit=commit, timeout=timeout, immediate=immediate) as conn:
                 yield conn
             return
         if crash_at is not None and len(seen) == crash_at:
             raise Crash()
         before = measure(db, staged)
         try:
-            with real_connection(*args, immediate=immediate, **kwargs) as conn:
+            with real_connection(commit=commit, timeout=timeout, immediate=immediate) as conn:
                 yield conn
         finally:
             parent = item_row(db, staged)

@@ -4,7 +4,6 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -102,7 +101,7 @@ def _second_user(db: OwnedTestDatabase) -> int:
         return c.execute("SELECT id FROM users WHERE username_key = 'bob'").fetchone()[0]
 
 
-def _stored(db: OwnedTestDatabase, user_id: int) -> tuple[Any, ...]:
+def _stored(db: OwnedTestDatabase, user_id: int) -> tuple[str, int | None]:
     with db._connection() as c:
         return tuple(
             c.execute(

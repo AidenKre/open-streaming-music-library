@@ -55,7 +55,7 @@ class Env(UploadApi):
         super().__init__(client)
         self.tmp_path = tmp_path
 
-    def track(self, title: object, *, owner_id: int | None = None) -> str:
+    def track(self, title: str, *, owner_id: int | None = None) -> str:
         uuid_id = add_track(
             self.db, self.tmp_path / "music" / f"{new_uuid()}.flac", owner_id=owner_id or self.admin
         )
@@ -69,10 +69,10 @@ class Env(UploadApi):
     def item(
         self,
         *,
-        state: object,
+        state: str,
         owner_id: int | None = None,
         batch_uuid: str | None = None,
-        result_track: object | None = None,
+        result_track: str | None = None,
     ) -> dict:
         staged = stage_item(
             self.db, self.root, owner_id=owner_id or self.admin, batch_uuid=batch_uuid
@@ -160,7 +160,7 @@ class Env(UploadApi):
         return batch
 
     def run_page(
-        self, monkeypatch: pytest.MonkeyPatch, batch: object, limit: int = PAGE
+        self, monkeypatch: pytest.MonkeyPatch, batch: str, limit: int = PAGE
     ) -> tuple[list[dict], list[str]]:
         """The page route's answer and the SELECT statements it ran."""
         statements: list[str] = []

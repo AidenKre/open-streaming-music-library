@@ -35,7 +35,7 @@ class _RecordingConnection(sqlite3.Connection):
     """Records the connection's FK mode at close time (the helper's own,
     dedicated connection is otherwise invisible to the test)."""
 
-    closed_fk_states: ClassVar[list] = []
+    closed_fk_states: ClassVar[list[int]] = []
 
     def __init__(self, database: str, **kwargs: Unpack[_ConnectionOptions]) -> None:
         super().__init__(database, **kwargs)

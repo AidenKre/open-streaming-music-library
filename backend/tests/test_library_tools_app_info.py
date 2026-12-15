@@ -8,7 +8,9 @@ import pytest
 from tests.conftest import AppClient, ConfigureApp, OpenAppClient
 
 
-def _library_tools(open_app_client: OpenAppClient, env: dict[str, str] | None = None) -> dict:
+def _library_tools(
+    open_app_client: OpenAppClient, env: dict[str, str] | None = None
+) -> dict[str, object]:
     with open_app_client(env=env) as client:
         response = client.get("/app/info")
     assert response.status_code == 200, response.text

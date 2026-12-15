@@ -124,7 +124,7 @@ class _UserFolderRefusesFolders(FaultyFiles):
 
     def __init__(self) -> None:
         super().__init__("", OSError())
-        self.made = []
+        self.made: list[Path] = []
 
     def make_dir(self, path: Path) -> NoReturn:
         self.made.append(path)

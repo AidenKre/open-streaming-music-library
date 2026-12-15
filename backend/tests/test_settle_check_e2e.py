@@ -136,7 +136,7 @@ def _cover_art_cmd(path: str, threads: list[str]) -> list[str]:
     ]
 
 
-def _known(path: str | Path, unexpected: list) -> bytes:
+def _known(path: str | Path, unexpected: list[str]) -> bytes:
     """The payload at ``path``; any other content is recorded and fails."""
     content = Path(path).read_bytes()
     if content not in _AUDIO:
@@ -162,7 +162,7 @@ class _AudioProbes(CaptureRunner):
     exact bytes) and the cover-art read (no picture); any other command shape
     is recorded and fails."""
 
-    def __init__(self, unexpected: list) -> None:
+    def __init__(self, unexpected: list[str]) -> None:
         super().__init__({})
         self.unexpected = unexpected
 
@@ -190,7 +190,7 @@ class _AudioProbes(CaptureRunner):
         return super().__call__(cmd, **kwargs)
 
 
-def _exact_stand_in(unexpected: list) -> Callable[..., ExactAudioHash]:
+def _exact_stand_in(unexpected: list[str]) -> Callable[..., ExactAudioHash]:
     def compute_exact(
         path: Path, codec_hint: str | None, *, options: ToolOptions = NO_OPTIONS
     ) -> ExactAudioHash:
@@ -200,7 +200,7 @@ def _exact_stand_in(unexpected: list) -> Callable[..., ExactAudioHash]:
     return compute_exact
 
 
-def _encode_stand_in(unexpected: list) -> TranscodeFn:
+def _encode_stand_in(unexpected: list[str]) -> TranscodeFn:
     """The warm-up's transcode: under a live warm-up slot at the pre-warm's
     bitrate, it writes the duration of the bytes it read as its output."""
 

@@ -6,7 +6,7 @@ import ast
 import hashlib
 import threading
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import NotRequired, TypedDict, Unpack
 
@@ -118,7 +118,7 @@ def test_the_content_route_refreshes_the_check_source_off_the_event_loop(
     from app.routers import uploads as uploads_router
 
     loop_threads, refreshed_on = [], []
-    real_receive: Callable[..., object] = uploads_router.receive_content
+    real_receive: Callable[..., Awaitable[dict]] = uploads_router.receive_content
 
     async def receive_content(*args: *_ReceiveArgs, **kwargs: Unpack[_ReceiveOptions]) -> dict:
         loop_threads.append(threading.get_ident())  # the route's own event loop
@@ -219,7 +219,7 @@ class WorkerRefreshes(SourceLevel):
         self, *args: *tuple[str, Callable[[], WorkLevel | None]], **kwargs: Unpack[_LevelOptions]
     ) -> None:
         super().__init__(*args, **kwargs)
-        self.worker_name = None
+        self.worker_name: str | None = None
         self.by_worker = 0
 
     def refresh(self) -> None:
@@ -255,7 +255,7 @@ def test_a_checker_refreshes_its_source_after_its_finish_and_after_its_fail(
         worker = setup.worker(db, root, probe=FakeProbe(probe_result), idle_poll_s=60)
         level.refresh()
         level.worker_name = worker.thread_name
-        seen_at_acquire: list = []
+        seen_at_acquire: list[int] = []
         second_ask = threading.Event()
         real_acquire: Callable[..., Slot | None] = setup.pool.acquire
 

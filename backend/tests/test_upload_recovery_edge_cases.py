@@ -85,8 +85,8 @@ def test_progress_made_after_the_janitor_listed_an_item_wins(
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=0)
     real: Callable[..., list[dict]] = db.list_expirable_upload_items
 
-    def stale_list(**kwargs: object) -> list[dict]:
-        rows = real(**kwargs)
+    def stale_list(*, progress_before: int) -> list[dict]:
+        rows = real(progress_before=progress_before)
         # The user commits and the commit fails back to review_ready meanwhile.
         sql(
             db,

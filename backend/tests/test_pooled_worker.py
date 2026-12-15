@@ -1135,11 +1135,11 @@ def test_a_claimed_step_that_ends_in_error_waits_before_the_next_claim(hard_maxi
     assert pool.running == 0
 
 
-def _queue_statements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, users: int) -> dict:
+def _queue_statements(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, users: int
+) -> tuple[dict[str, tuple[int, object]], int]:
     """The statements each claim and each level read of the check queue and the import
     queue runs, with ``users`` users of whom only the last has work."""
-    from pathlib import Path
-
     from app.database import core
     from app.database.database import Database, DatabaseContext
     from tests.sqlite_helpers import trace_connections
@@ -1166,7 +1166,7 @@ def _queue_statements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, users:
         "import empty claim": lambda: db.claim_upload_commit(boot_id="this-boot", level="bulk"),
         "import claim": lambda: db.claim_upload_commit(boot_id="this-boot", level="interactive"),
     }
-    counts = {}
+    counts: dict[str, tuple[int, object]] = {}
     for name, call in calls.items():
         statements.clear()
         got = call()

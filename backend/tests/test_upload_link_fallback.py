@@ -255,7 +255,7 @@ def test_a_full_disk_while_placing_answers_insufficient_storage(
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
     library.mkdir(parents=True, exist_ok=True)
-    seam = None
+    seam: Callable[[str], object] | None = None
     if where == "link":
         _refuse(monkeypatch, errno.ENOSPC)
     elif where == "rename":
@@ -264,9 +264,11 @@ def test_a_full_disk_while_placing_answers_insufficient_storage(
     else:
         _refuse(monkeypatch, errno.EXDEV)
 
-        def seam(name: object) -> None:
+        def full_disk_mid_copy(name: object) -> None:
             if name == "mid_copy":
                 _full_disk()
+
+        seam = full_disk_mid_copy
 
     worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music, seam=seam))
 

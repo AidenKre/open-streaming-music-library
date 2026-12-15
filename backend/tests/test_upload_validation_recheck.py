@@ -3,7 +3,7 @@
 import os
 from os import stat_result
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import NoReturn
 
 import pytest
 
@@ -32,7 +32,7 @@ BATCH, ITEM = "c3000000-0000-4000-8000-000000000001", "c3000000-0000-4000-8000-0
 
 
 @pytest.fixture
-def env(app_client: AppClient) -> tuple[AppClient, Any, Any, Any]:
+def env(app_client: AppClient) -> tuple[AppClient, Database, Path, int]:
     db = app_client.app.state.database
     root = app_client.app.state.upload_receipt.uploads_root
     root.mkdir(parents=True, exist_ok=True)
@@ -172,7 +172,7 @@ def _point_at_other_owners_file(db: Database, root: Path, alice: int) -> tuple[i
 
 
 def test_a_row_pointing_into_another_owners_folder_is_never_served(
-    env: tuple[AppClient, Any, Any, Any],
+    env: tuple[AppClient, Database, Path, int],
 ) -> None:
     client, db, root, alice = env
     _, theirs, mine = _point_at_other_owners_file(db, root, alice)
@@ -191,7 +191,7 @@ def test_a_row_pointing_into_another_owners_folder_is_never_served(
 
 
 def test_a_cancel_never_removes_a_file_in_another_owners_folder(
-    env: tuple[AppClient, Any, Any, Any],
+    env: tuple[AppClient, Database, Path, int],
 ) -> None:
     client, db, root, alice = env
     _, theirs, mine = _point_at_other_owners_file(db, root, alice)
@@ -229,7 +229,7 @@ def test_the_worker_never_reads_a_file_in_another_owners_folder(
 
 
 def test_a_retry_never_treats_a_path_outside_its_folder_as_its_source(
-    env: tuple[AppClient, Any, Any, Any], tmp_path: Path
+    env: tuple[AppClient, Database, Path, int], tmp_path: Path
 ) -> None:
     client, db, root, alice = env
     staged = stage_item(db, root, owner_id=alice)

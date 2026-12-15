@@ -44,9 +44,9 @@ class _EnterOptions(TypedDict, total=False):
     cancel: threading.Event | None
 
 
-def _gate_turns(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> list:
+def _gate_turns(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> list[_EnterOptions]:
     """Records every entry into the gate (one entry = one turn)."""
-    turns = []
+    turns: list[_EnterOptions] = []
     gate = must(rig.accounts.gate)
     real_enter = gate.enter
 

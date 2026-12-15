@@ -44,7 +44,7 @@ class DropChecks:
         self.offered: list[Path] = []
         self.alex_arrived = threading.Event()
 
-    def __call__(self, file_path: Path, timeout: object | None = None) -> bool:
+    def __call__(self, file_path: Path, timeout: float | None = None) -> bool:
         self.offered.append(file_path)
         if file_path.parent.name == "Alex":
             self.alex_arrived.set()

@@ -11,7 +11,7 @@ ZIP start-up reconcile) calls it, with its own states, folder and removal."""
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import TypedDict, Unpack
+from typing import Literal, TypedDict, Unpack
 
 import pytest
 
@@ -235,7 +235,7 @@ def assert_site_call(
     *,
     from_states: tuple[str, ...],
     module: ModuleType,
-    owner_id: str | None = "given",
+    owner_id: Literal["given"] | None = "given",
 ) -> dict:
     assert len(fake.calls) == 1, (
         "the site did not give its source back through release_staged_source"

@@ -6,7 +6,7 @@ from typing import NoReturn
 import pytest
 
 from app.services import work_pool, worker_thread
-from app.services.work_pool import TICK_S, SourceLevel, WorkLevel, WorkPool
+from app.services.work_pool import TICK_S, Slot, SourceLevel, WorkLevel, WorkPool
 from app.services.worker_thread import PoolClock, PooledWorker, WorkerThread
 from tests.manual_clock import ManualClock
 from tests.rows import must
@@ -37,7 +37,7 @@ class _Asker:
     def __init__(
         self, pool: WorkPool, level: WorkLevel | Callable[[], WorkLevel | None], source: str
     ) -> None:
-        self.slot = None
+        self.slot: Slot | None = None
         self.answered = threading.Event()
 
         def run() -> None:
@@ -103,7 +103,7 @@ def test_tick_evaluates_even_with_no_source_level_registered() -> None:
         # Granted inside the tick's own evaluation, before any waiter polls again.
         assert pool.running == 2
         assert asker.answered.wait(5.0)
-        assert asker.slot.level is WorkLevel.INTERACTIVE
+        assert must(asker.slot).level is WorkLevel.INTERACTIVE
     finally:
         asker.end()
         holder.release()
@@ -216,7 +216,7 @@ def test_a_raising_on_tick_leaves_the_tick_going_and_its_grant_made(
         # Granted by that tick's own evaluation.
         assert pool.running == 2
         assert asker.answered.wait(5.0)
-        assert asker.slot.level is WorkLevel.INTERACTIVE
+        assert must(asker.slot).level is WorkLevel.INTERACTIVE
     finally:
         asker.end()
         holder.release()

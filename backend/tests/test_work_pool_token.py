@@ -17,7 +17,7 @@ class _Call:
     """Runs one token call on its own thread and keeps its answer."""
 
     def __init__(self, fn: Callable[..., object], **kwargs: object) -> None:
-        self.result = None
+        self.result: object = None
         self.answered = threading.Event()
 
         def run() -> None:
@@ -27,7 +27,7 @@ class _Call:
         self._thread = threading.Thread(target=run, daemon=True)
         self._thread.start()
 
-    def wait(self) -> None:
+    def wait(self) -> object:
         assert self.answered.wait(5.0), "the call did not return"
         self._thread.join(5.0)
         return self.result

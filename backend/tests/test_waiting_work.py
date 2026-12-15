@@ -416,7 +416,7 @@ def test_a_look_that_hangs_holds_neither_the_tick_nor_a_registration(
     entered, release = threading.Event(), threading.Event()
     seen = []
 
-    def hanging(path: object) -> _Usage:
+    def hanging(path: Path) -> _Usage:
         seen.append(threading.current_thread())
         entered.set()
         release.wait(5)
@@ -462,7 +462,7 @@ def test_a_list_whose_look_hangs_at_the_stop_is_left_behind_with_one_line(
 ) -> None:
     entered, release = threading.Event(), threading.Event()
 
-    def hanging(path: object) -> _Usage:
+    def hanging(path: Path) -> _Usage:
         entered.set()
         release.wait(5)
         return _Usage(10**12, 0, 10**9)
@@ -538,7 +538,7 @@ def test_a_failing_room_question_keeps_its_entry_and_the_pass_goes_on(
 def test_the_room_question_is_asked_outside_the_lists_lock(clock: Clock, tmp_path: Path) -> None:
     held = []
 
-    def reader(path: object) -> _Usage:
+    def reader(path: Path) -> _Usage:
         held.append(work._lock.locked())
         return _Usage(10**12, 0, 10**9)
 

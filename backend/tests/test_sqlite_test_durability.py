@@ -105,7 +105,7 @@ class _SettingsAtVacuum(sqlite3.Connection):
 
 def _settings_of_the_purges_compacting_connection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> dict:
+) -> dict[str, int]:
     # The Last.fm purge compacts on a second connection of its own, opened
     # through the product's opener, looked up in its module at call time.
     database = server_database(tmp_path)

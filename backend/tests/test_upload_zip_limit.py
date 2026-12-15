@@ -66,7 +66,7 @@ def run(
     db: OwnedTestDatabase,
     root: Path,
     tmp_path: Path,
-    staged: object,
+    staged: dict,
     *,
     ledger: StorageLedger | None = None,
 ) -> LedgerSpy:

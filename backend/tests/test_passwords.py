@@ -8,6 +8,7 @@ verify alike.
 import threading
 import unicodedata
 from collections.abc import Callable
+from typing import Literal
 
 import pytest
 from argon2 import PasswordHasher
@@ -117,15 +118,19 @@ class _BlockingHasher:
         self.entered = threading.Semaphore(0)
         real_hash, real_verify = PasswordHasher.hash, PasswordHasher.verify
 
-        def blocking_hash(hasher: PasswordHasher, *args: str, **kwargs: int) -> str:
+        def blocking_hash(
+            hasher: PasswordHasher, password: str | bytes, *, salt: bytes | None = None
+        ) -> str:
             self.entered.release()
             assert self.release.wait(5), "gate never released"
-            return real_hash(hasher, *args, **kwargs)
+            return real_hash(hasher, password, salt=salt)
 
-        def blocking_verify(hasher: PasswordHasher, *args: str, **kwargs: int) -> bool:
+        def blocking_verify(
+            hasher: PasswordHasher, hash: str | bytes, password: str | bytes
+        ) -> Literal[True]:
             self.entered.release()
             assert self.release.wait(5), "gate never released"
-            return real_verify(hasher, *args, **kwargs)
+            return real_verify(hasher, hash, password)
 
         monkeypatch.setattr(PasswordHasher, "hash", blocking_hash)
         monkeypatch.setattr(PasswordHasher, "verify", blocking_verify)

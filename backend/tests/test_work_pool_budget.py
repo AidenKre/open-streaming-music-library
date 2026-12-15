@@ -11,6 +11,7 @@ from typing import NoReturn
 import pytest
 
 from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
+from app.services.ffmpeg_runner import ToolOptions
 from app.services.load_probe import LoadProbe
 from app.services.work_pool import Slot, WorkLevel, WorkPool, base_budget, budget_from
 from tests.conftest import ConfigureApp, OpenAppClient
@@ -344,7 +345,7 @@ def test_the_adaptive_setting_off_builds_a_fixed_pool(open_app_client: OpenAppCl
 def _recording_transcode(pool: WorkPool, seen: list[tuple[int, int]]) -> TranscodeFn:
     """A transcode that notes what the pool says while it runs."""
 
-    def transcode(src: object, dst: Path, bitrate: object, options: object | None = None) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None) -> bool:
         seen.append((pool.playback, pool.budget))
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"ENCODED" * 10)

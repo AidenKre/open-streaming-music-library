@@ -10,7 +10,6 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 from argon2 import PasswordHasher
@@ -45,7 +44,7 @@ def _settings(tmp_path: Path, **overrides: object) -> Settings:
     return Settings(_env_file=None, **values)
 
 
-def _user_keys(db: Database) -> list[Any]:
+def _user_keys(db: Database) -> list[str]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return [r[0] for r in conn.execute("SELECT username_key FROM users ORDER BY id")]

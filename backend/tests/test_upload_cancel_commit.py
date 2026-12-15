@@ -16,7 +16,7 @@ class Env(UploadApi):
     def accepted(
         self,
         journal_state: str = "committing",
-        item_state: object | None = None,
+        item_state: str | None = None,
         **item_columns: object,
     ) -> dict:
         """A ready item with an accepted commit, its journal and item put in the given states."""

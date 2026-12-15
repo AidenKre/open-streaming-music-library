@@ -217,7 +217,7 @@ def test_an_undisturbed_run_takes_its_steps_in_this_order(
     check_settled(world, CLEAN_END[name])
 
 
-def _shape(world: World) -> dict:
+def _shape(world: World) -> dict[str, list[str] | str]:
     """A world as its writer finds it, with the music folder's own path taken out."""
     music = str(world.music)
     return {

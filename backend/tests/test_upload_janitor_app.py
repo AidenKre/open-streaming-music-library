@@ -45,7 +45,7 @@ class _JanitorOptions(TypedDict):
 
 
 def _seed_idle_item(
-    db_path: Path, owner: object, item: str = "7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"
+    db_path: Path, owner: int, item: str = "7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"
 ) -> str:
     batch = "8b1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01"
     conn = sqlite3.connect(db_path)

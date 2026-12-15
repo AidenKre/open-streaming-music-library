@@ -185,7 +185,7 @@ def test_the_refusal_is_final_and_names_what_was_found_for_the_operator(
 
 def _refused_publish(
     db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture, commit: dict
-) -> tuple[tuple[object, object], list[str]]:
+) -> tuple[tuple[str | None, int | None], list[str]]:
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         assert make_publisher(db, music)(journal(db, commit)) == "failed"
     item = item_row(db, commit)

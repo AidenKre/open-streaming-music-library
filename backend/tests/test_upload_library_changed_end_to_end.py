@@ -58,7 +58,7 @@ def _artist_folder(db: OwnedTestDatabase, music: Path) -> tuple[Path, str]:
     return root, artist
 
 
-def _refusal(db: OwnedTestDatabase, commit: dict) -> tuple[object, object, object, object]:
+def _refusal(db: OwnedTestDatabase, commit: dict) -> tuple[str, str | None, str | None, int | None]:
     item = item_row(db, commit)
     return item["state"], item["error_code"], item["error_message"], item["error_retryable"]
 

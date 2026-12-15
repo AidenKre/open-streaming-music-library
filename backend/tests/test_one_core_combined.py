@@ -124,7 +124,7 @@ class _RecordingPool(WorkPool):
 
     matcher_token: "_WatchedToken"
 
-    def __init__(self, events: list[tuple], **kwargs: Unpack[_PoolOptions]) -> None:
+    def __init__(self, events: list[tuple[str, ...]], **kwargs: Unpack[_PoolOptions]) -> None:
         super().__init__(**kwargs)
         self._events = events
 
@@ -169,7 +169,7 @@ class _UnpackSlots(threading.BoundedSemaphore):
     """The semaphore of the archive unpack slots; records every slot taken,
     with the taking thread."""
 
-    def __init__(self, value: int, events: list[tuple]) -> None:
+    def __init__(self, value: int, events: list[tuple[str, ...]]) -> None:
         super().__init__(value)
         self._events = events
 
@@ -262,7 +262,7 @@ class OneCore:
         self.music = tmp_path / "music"
         self.uploads_root = self.music / ".uploads"
         self.uploads_root.mkdir(parents=True)
-        self.events: list[tuple] = []  # pool requests and unpack slots, in order
+        self.events: list[tuple[str, ...]] = []  # pool requests and unpack slots, in order
         self.clock = FakeClock(1000.0)
         hard_max = hard_maximum(None, affinity=lambda: {0}, cpu_count=lambda: 1)
         self.pool = _RecordingPool(
@@ -591,7 +591,7 @@ class TagEdit:
         return answer
 
 
-def convert(rig: OneCore, ran: list, gate: threading.Event | None = None) -> None:
+def convert(rig: OneCore, ran: list[tuple], gate: threading.Event | None = None) -> None:
     """One conversion call through the encoder's ``submit_conversion``: it
     records its slot and the budget, then runs until ``gate`` is set."""
 
@@ -710,7 +710,7 @@ class HeldSeen:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.held: list = []
-        self.refused: list = []
+        self.refused: list[ToolOptions] = []
         real = tool_call_capture.option_fields
 
         def fields(options: ToolOptions) -> dict[str, Any]:
@@ -1339,7 +1339,7 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     # Warm-up, a conversion, a tag edit and the settle check.
     coordinator = rig.playback.coordinator
     playback_transcode = coordinator.transcode_fn
-    warmed: list = []
+    warmed: list[Slot] = []
 
     @bound_to(transcoder.transcode_to_aac_m4a)
     def transcode(

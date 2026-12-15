@@ -358,7 +358,7 @@ def _journal(
     operation: str = DELETION_OP,
     stage: str = "intent",
     master_missing: int = 0,
-    quarantine: str = "/m/.deleting/1/op/u-sam-1.flac",
+    quarantine: str | None = "/m/.deleting/1/op/u-sam-1.flac",
     dev: int | None = 1,
     ino: int | None = 2,
     size: int | None = 3,

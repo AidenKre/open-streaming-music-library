@@ -3,7 +3,8 @@ import sys
 import threading
 from collections import deque
 from collections.abc import Callable
-from typing import NoReturn, TypedDict, Unpack
+from types import FrameType
+from typing import TYPE_CHECKING, NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -22,6 +23,9 @@ from tests.test_work_pool import (
     _Waiter,
     _waiting,
 )
+
+if TYPE_CHECKING:
+    from _typeshed import TraceFunction
 
 
 def _enqueue(
@@ -145,7 +149,7 @@ def test_hand_walked_queue_two_with_sources_in_turn(hard_max: int) -> None:
 def _line_events(call: Callable[[], object]) -> int:
     count = 0
 
-    def tracer(frame: object, event: object, arg: object) -> ...:
+    def tracer(frame: FrameType, event: str, arg: object) -> "TraceFunction":
         nonlocal count
         if event == "line":
             count += 1
@@ -373,7 +377,7 @@ def test_grants_happen_while_between_waits(hard_max: int) -> None:
     try:
         _queue(pool, order, waiters, "W", WorkLevel.BULK, "import_folder")
 
-        def between(should_stop: object) -> bool:
+        def between(should_stop: Callable[[], bool]) -> bool:
             _wait_until(lambda: order == ["W"])
             return True
 
@@ -404,7 +408,7 @@ def test_a_reweigh_from_an_interactive_slot_heads_the_level_it_asks_for(hard_max
         _queue(pool, order, waiters, "W1", WorkLevel.BULK, "import_folder")
         _queue(pool, order, waiters, "W2", WorkLevel.BULK, "warmup")
 
-        def between(should_stop: object) -> bool:
+        def between(should_stop: Callable[[], bool]) -> bool:
             _wait_until(lambda: order == ["W1"])
             return True
 
@@ -450,7 +454,7 @@ def test_a_stop_during_between_returns_false_with_nothing_held(hard_max: int) ->
     a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     holder = {}
 
-    def between(should_stop: object) -> bool:
+    def between(should_stop: Callable[[], bool]) -> bool:
         _wait_until(lambda: "reweigh" in holder)
         holder["reweigh"].stop.set()
         return True
@@ -768,7 +772,7 @@ def test_a_raising_submitted_function_frees_its_slot_and_its_future_holds_the_er
     pool = _pool(1, budget=1)
     error = RuntimeError("the conversion broke")
 
-    def job(slot: object) -> NoReturn:
+    def job(slot: Slot) -> NoReturn:
         raise error
 
     future = pool.submit(WorkLevel.INTERACTIVE, job, source="conversion")

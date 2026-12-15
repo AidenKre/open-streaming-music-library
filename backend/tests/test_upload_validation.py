@@ -39,11 +39,11 @@ class FullSlots:
     ``release`` frees one place."""
 
     def __init__(self) -> None:
-        self.calls: list[dict] = []
+        self.calls: list[dict[str, object]] = []
         self.free = 0
         self.on_second_call: Callable[[], object] | None = None
 
-    def acquire(self, blocking: bool = True, timeout: object | None = None) -> bool:
+    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
         self.calls.append({"blocking": blocking, "timeout": timeout})
         if len(self.calls) == 2 and self.on_second_call is not None:
             self.on_second_call()

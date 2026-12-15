@@ -20,7 +20,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import pytest
 
@@ -46,14 +46,18 @@ def _database(path: Path) -> Database:
     return Database(DatabaseContext(database_path=path, init_sql_path=INIT_SQL))
 
 
-def _use_steps(monkeypatch: pytest.MonkeyPatch, latest: int, steps: dict) -> None:
+def _use_steps(
+    monkeypatch: pytest.MonkeyPatch,
+    latest: int,
+    steps: dict[int, Callable[[sqlite3.Connection], None]],
+) -> None:
     """Pretend the server is at schema ``latest`` with these steps."""
     monkeypatch.setattr(Database, "LATEST_SCHEMA_VERSION", latest)
     monkeypatch.setattr(Database, "_schema_steps", lambda self: steps)
 
 
 def _adds_table(
-    name: str, to_version: int, calls: list | None = None
+    name: str, to_version: int, calls: list[str] | None = None
 ) -> Callable[[sqlite3.Connection], None]:
     """A step as a real one would be written: it creates a table, fills it,
     changes an existing row and stamps its version."""
@@ -79,7 +83,7 @@ def _schema(path: Path) -> list:
         conn.close()
 
 
-def _rows(path: Path, tables: list[str] | None = None) -> dict:
+def _rows(path: Path, tables: list[str] | None = None) -> dict[str, list[tuple[Any, ...]]]:
     """Every row of every table (shadow tables and sqlite_sequence included)."""
     conn = sqlite3.connect(path)
     try:
@@ -105,7 +109,7 @@ def _set_user_version(path: Path, version: int) -> None:
         conn.close()
 
 
-def _schema_lines(caplog: pytest.LogCaptureFixture) -> list:
+def _schema_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     """The operator's schema lines logged since the test's last ``caplog.clear()``
     (each test clears at the start of the block it checks, so a line an earlier
     open logged never counts, at whatever level the logger was then)."""

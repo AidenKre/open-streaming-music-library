@@ -21,7 +21,7 @@ def conn(schema_conn: sqlite3.Connection) -> sqlite3.Connection:
     return schema_conn
 
 
-def _columns(conn: sqlite3.Connection, table: str) -> dict[Any, Any]:
+def _columns(conn: sqlite3.Connection, table: str) -> dict[str, tuple[Any, ...]]:
     return {row[1]: row for row in conn.execute(f"PRAGMA table_info({table})")}
 
 

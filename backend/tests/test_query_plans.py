@@ -17,7 +17,6 @@ import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 from app.database import ANY_OWNER
@@ -427,7 +426,7 @@ def test_the_janitors_expiry_read_seeks_the_state_index_on_state_and_progress(
     assert not any("SCAN upload_items" in step for step in plan), plan
 
 
-def _staged_ended_read_plan(db: OwnedTestDatabase, ended: int) -> list[Any]:
+def _staged_ended_read_plan(db: OwnedTestDatabase, ended: int) -> list[str]:
     import uuid
 
     owner = db.owner_id
@@ -725,7 +724,7 @@ def test_reading_a_folders_tracks_probes_the_folder_index(db: OwnedTestDatabase)
 # ── the storage totals are indexed sums, whatever the size of the tables ──
 
 
-def _storage_totals_plans(db: OwnedTestDatabase, owner_id: int) -> list[list[Any]]:
+def _storage_totals_plans(db: OwnedTestDatabase, owner_id: int) -> list[list[str]]:
     """The EXPLAIN QUERY PLAN of every statement ``_storage_totals_in`` runs for the
     owner (the reserved sum, the library sum, the owner's counted sum, the owner's limit)."""
     statements, tracing = _traced(db)

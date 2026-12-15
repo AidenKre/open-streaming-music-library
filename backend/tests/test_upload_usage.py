@@ -4,7 +4,7 @@ files waiting to be checked, read in one snapshot."""
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Unpack
+from typing import Unpack
 
 from app.core.storage_limit import StorageLimitKind
 from app.core.upload_states import tally
@@ -153,7 +153,7 @@ def test_the_answer_reads_the_database_once() -> None:
         calls = 0
 
         def upload_usage_figures(
-            self, *, default_limit_bytes: object
+            self, *, default_limit_bytes: int | None
         ) -> tuple[OwnerUsage, int, int]:
             self.calls += 1
             return (
@@ -183,7 +183,7 @@ def test_the_answer_reads_the_database_once() -> None:
     }
 
 
-def _plans_and_steps(db: OwnedTestDatabase, owner_id: int) -> tuple[list[list[Any]], int]:
+def _plans_and_steps(db: OwnedTestDatabase, owner_id: int) -> tuple[list[list[str]], int]:
     library = Library(db, owner_id)
     statements, tracing = _traced(db)
     with tracing:

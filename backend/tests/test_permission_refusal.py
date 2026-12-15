@@ -241,7 +241,7 @@ def test_folder_entry_refusal_is_the_refusal_or_none(
     real_lstat: Callable[..., os.stat_result] = os.lstat
     fault: dict[str, OSError] = {}
 
-    def lstat(path: Path, *args: object, **kwargs: object) -> os.stat_result:
+    def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
         if os.fspath(path) == probe and "error" in fault:
             raise fault["error"]
         return real_lstat(path, *args, **kwargs)
@@ -356,7 +356,7 @@ def _recording_coordinator(
         started.append(("probe", path))
         return 900
 
-    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions | None = None) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options: ToolOptions) -> bool:
         started.append(("transcode", src))
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"encoded" * 10)
@@ -416,7 +416,7 @@ def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_n
     assert first.transcoded and started == [("transcode", song)]
     from app.services import encoder_coordinator as encoder_module
 
-    looks = []
+    looks: list[Path] = []
     monkeypatch.setattr(encoder_module, "read_refusal", looks.append, raising=False)
 
     with _mode_000(song):

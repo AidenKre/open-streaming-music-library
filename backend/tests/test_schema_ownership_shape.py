@@ -58,7 +58,7 @@ def conn(tmp_path_factory: pytest.TempPathFactory) -> Iterator[sqlite3.Connectio
     conn.close()
 
 
-def _columns(conn: sqlite3.Connection, table: str) -> dict[Any, Any]:
+def _columns(conn: sqlite3.Connection, table: str) -> dict[str, tuple[Any, ...]]:
     return {row[1]: row for row in conn.execute(f"PRAGMA table_info({table})")}
 
 
@@ -183,7 +183,7 @@ def test_a_deleted_tracks_id_is_never_reused(tmp_path: Path) -> None:
         assert db.add_track(track)
         return track.uuid_id
 
-    def ids() -> list[Any]:
+    def ids() -> list[int]:
         conn = sqlite3.connect(db.context.database_path)
         try:
             return [r[0] for r in conn.execute("SELECT id FROM tracks ORDER BY id")]

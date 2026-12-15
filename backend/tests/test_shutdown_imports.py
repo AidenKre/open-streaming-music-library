@@ -113,7 +113,10 @@ def test_a_watcher_built_without_a_shared_flag_has_its_own(tmp_path: Path) -> No
 
 @pytest.fixture
 def env(
-    tmp_path: Path, db: OwnedTestDatabase, mp3_import_probes: ImportProbes, mp3_import_exact: list
+    tmp_path: Path,
+    db: OwnedTestDatabase,
+    mp3_import_probes: ImportProbes,
+    mp3_import_exact: list[tuple[Path, str | None]],
 ) -> tuple[OwnedTestDatabase, CoverArtManager, Path]:
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     return db, manager, tmp_path

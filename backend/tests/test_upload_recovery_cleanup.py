@@ -36,7 +36,7 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def journal_rows(db: Database, commit: dict) -> list:
+def journal_rows(db: Database, commit: dict) -> list[dict]:
     return sql(
         db,
         "SELECT state FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
@@ -48,7 +48,7 @@ def purposes(db: Database, commit: dict) -> list[str]:
     return [r["purpose"] for r in reservations(db, commit["owner_id"])]
 
 
-def receipt_rows(db: Database, commit: dict) -> list:
+def receipt_rows(db: Database, commit: dict) -> list[dict]:
     return sql(
         db,
         "SELECT kind FROM operation_receipts WHERE owner_id = ? AND operation_uuid = ?",

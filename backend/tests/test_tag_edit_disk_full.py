@@ -80,7 +80,7 @@ class _Recorder:
     """Stands in for ``run_ffmpeg``: records every start, writes nothing."""
 
     def __init__(self) -> None:
-        self.starts = []
+        self.starts: list[object] = []
 
     def __call__(self, cmd: object, *args: object, **kwargs: object) -> NoReturn:
         self.starts.append(cmd)
@@ -174,7 +174,7 @@ class _Seen:
 
     def __init__(self, db: OwnedTestDatabase) -> None:
         self.db = db
-        self.rows = []
+        self.rows: list[list[Any]] = []
 
 
 def _fake_stage(seen: _Seen, *, fail: bool = False) -> Callable[..., None]:
@@ -779,7 +779,7 @@ def test_a_release_that_fails_after_a_full_disk_before_the_commit_keeps_the_507(
 def _read_row_fails_once(monkeypatch: pytest.MonkeyPatch) -> None:
     real = TracksPart.get_track_by_uuid
 
-    def read(self: object, *args: object, **kwargs: object) -> NoReturn:
+    def read(self: TracksPart, *args: object, **kwargs: object) -> NoReturn:
         monkeypatch.setattr(TracksPart, "get_track_by_uuid", real)
         raise sqlite3.OperationalError("database or disk is full")
 

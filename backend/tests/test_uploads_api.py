@@ -35,7 +35,7 @@ def item(n: int, size: int = 10, **overrides: object) -> dict:
     return body
 
 
-def batch(items: object, batch_uuid: str | None = None, **extra: object) -> dict:
+def batch(items: list[dict[str, Any]], batch_uuid: str | None = None, **extra: object) -> dict:
     return {"batch_uuid": batch_uuid or uid(0, space=2), "items": items, **extra}
 
 
@@ -717,10 +717,11 @@ FAILED_CHECK = {
     "fingerprint": None,
     "matches": [],
 }
+_Matches = list[dict[str, object]]
 
 
 def _plant_report(
-    client: AppClient, item_uuid: str, matches: object, *, conflicts: list[str] | None = None
+    client: AppClient, item_uuid: str, matches: _Matches, *, conflicts: list[str] | None = None
 ) -> None:
     report = json.dumps(
         {
@@ -748,7 +749,9 @@ def _staged(ref: str) -> dict[str, object]:
     return {"ref": "staged_item", "id": ref, "kind": "exact", "band": "exact", "score": None}
 
 
-def _page_and_statements(client: AppClient, batch_uuid: str) -> tuple[dict[Any, Any], int]:
+def _page_and_statements(
+    client: AppClient, batch_uuid: str
+) -> tuple[dict[str, dict[str, Any]], int]:
     from unittest.mock import patch
 
     seen: list[str] = []
@@ -880,7 +883,7 @@ def test_the_item_error_is_reported_without_internal_fields(client: AppClient) -
     assert "/secret" not in response.text
 
 
-def _not_found(response: Response, code: str) -> dict:
+def _not_found(response: Response, code: str) -> dict[str, Any]:
     assert response.status_code == 404, response.text
     detail = response.json()["detail"]
     assert (detail["error"], detail["retryable"]) == (code, False)
@@ -942,7 +945,9 @@ def make_batches(client: AppClient, keys: list[tuple[int, int]]) -> dict[tuple[i
     return {(at, b): uid(b, space=3) for at, b in keys}
 
 
-def walk(client: AppClient, path: str, key: str, limit: int | None = None) -> list[list[dict]]:
+def walk(
+    client: AppClient, path: str, key: str, limit: int | None = None
+) -> list[list[dict[str, Any]]]:
     pages, after = [], None
     while True:
         # A keyset that repeats rows must fail, never loop forever.
@@ -1273,7 +1278,7 @@ def test_the_items_of_an_unknown_or_foreign_batch_answer_the_same_404(client: Ap
 # ── cancel an unpublished item ────────────────────────────────────────
 
 
-def item_row(client: AppClient, item_uuid: str) -> tuple:
+def item_row(client: AppClient, item_uuid: str) -> tuple[str, int, int, int]:
     [row] = sql_rows(
         client,
         "SELECT state, updated_at, progress_at, cancel_requested FROM upload_items "
@@ -1455,7 +1460,7 @@ def test_an_absent_and_a_null_label_are_the_same_request(
     client: AppClient, first: str | None, again: str | None
 ) -> None:
     # The label has no "clear" meaning, so absent and null retry alike.
-    def body(label: str | None) -> dict:
+    def body(label: str | None) -> dict[str, object]:
         b = batch([item(1)])
         if label != "absent":
             b["label"] = label

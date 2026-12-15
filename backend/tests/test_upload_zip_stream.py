@@ -43,7 +43,7 @@ class Source:
 
 class Sink:
     def __init__(self) -> None:
-        self.blocks = []
+        self.blocks: list[bytes] = []
 
     def __call__(self, block: bytes) -> None:
         self.blocks.append(bytes(block))
@@ -70,7 +70,7 @@ def _run(
     return copy_member(src, sink or Sink(), between=between, **args)
 
 
-def _fails(code: object, src: Callable[[int], bytes], **kw: Unpack[_Caps]) -> Sink:
+def _fails(code: str, src: Callable[[int], bytes], **kw: Unpack[_Caps]) -> Sink:
     sink = Sink()
     with pytest.raises(ValidationFailed) as ei:
         _run(src, sink, **kw)
@@ -136,7 +136,7 @@ def test_boundary_equal_passes(kw: _Caps) -> None:
 def test_read_errors_are_corrupt(exc: BaseException) -> None:
     calls = [0]
 
-    def read(n: object) -> bytes:
+    def read(n: int) -> bytes:
         calls[0] += 1
         if calls[0] > 1:
             raise exc

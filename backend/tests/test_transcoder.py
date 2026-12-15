@@ -40,7 +40,7 @@ class _FakeProc:
         self._output_path = output_path
         self.pid = 4242
 
-    def communicate(self, timeout: object | None = None) -> tuple[bytes, bytes]:
+    def communicate(self, timeout: float | None = None) -> tuple[bytes, bytes]:
         if self._output_path is not None:
             self._output_path.write_bytes(b"fake-audio")
         return (b"", self._stderr)
