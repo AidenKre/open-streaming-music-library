@@ -66,7 +66,7 @@ class Rig:
         # A path here does not hash: the value is the ExactUnavailable reason
         # its decode reports (a (state, reason) tuple for another state), or an
         # exception the compute raises.
-        self.failures: dict[Path, object] = {}
+        self.failures: dict[Path, str | tuple[str, str | None] | BaseException | None] = {}
 
         def fake_compute(path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
             tool_call(compute_identity, path, codec_hint, **kwargs)

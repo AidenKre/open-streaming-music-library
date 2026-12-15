@@ -345,8 +345,6 @@ def test_an_open_exact_pair_survives_an_exact_layer_that_fails(
 
 
 def _unsupported() -> AudioIdentity:
-    from app.services.audio_identity import AudioIdentity
-
     return AudioIdentity(
         exact=ExactUnavailable("unsupported", None), tool_versions=None, computed_at=0
     )

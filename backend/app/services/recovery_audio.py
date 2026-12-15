@@ -4,8 +4,8 @@ what happens to a leftover file recovery cannot prove by the ownership rules."""
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
+from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
@@ -37,8 +37,8 @@ RECOVERY_PROBE_TIMEOUT_S = 30
 @dataclass(frozen=True)
 class AudioReading:
     probe: str
-    metadata: Any | None
-    exact: Any | None
+    metadata: TrackMetaData | None
+    exact: ExactAudioHash | ExactUnavailable | None
 
 
 def read_audio(path: Path) -> AudioReading:

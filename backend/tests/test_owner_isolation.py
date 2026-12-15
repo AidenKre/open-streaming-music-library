@@ -24,6 +24,7 @@ from app.services.history_hooks import register_history_hook, unregister_history
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
+from tests.conversion_fixtures import _a_slot
 from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 from tests.rows import must, track_of
@@ -649,8 +650,8 @@ def test_the_conversion_worker_runs_another_users_job_as_its_owner(
     )
 
     # Two calls claim both users' jobs, users in turn; alex's runs as alex.
-    orchestrator._claim_and_run(object())  # a stand-in slot
-    orchestrator._claim_and_run(object())
+    orchestrator._claim_and_run(_a_slot())
+    orchestrator._claim_and_run(_a_slot())
 
     assert _status(users, alex_job) == "failed"
 
