@@ -917,8 +917,7 @@ def test_a_busy_database_in_the_helper_is_retried_never_stored_as_a_failed_layer
     db: OwnedTestDatabase, root: Path
 ) -> None:
     setup = CheckPool(db, hard_maximum=2)
-    busy = MatchingUnavailable("the matching helper request failed")
-    busy.__cause__ = sqlite3.OperationalError("database is locked")
+    busy = sqlite3.OperationalError("database is locked")
     helper = _FakeHelper(setup.pool.matcher_token, raises=busy)
     worker, staged, _exact_copy, _print_copy = _helper_world(db, root, setup, helper)
     try:
