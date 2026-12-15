@@ -46,7 +46,8 @@ def _warn(
 ) -> None:
     try:
         library_device = device_of(music_library_dir)
-    # Reason: A library folder that cannot be examined for any reason is logged and skipped.
+    # Reason: Without the library device nothing can be compared, so any failure
+    # ends the check with a line, never stops start-up.
     except Exception as e:  # noqa: BLE001
         operator_logger.warning(
             "The music library directory could not be checked for its filesystem (%s).", _reason(e)

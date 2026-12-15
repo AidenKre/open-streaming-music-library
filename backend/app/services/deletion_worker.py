@@ -391,9 +391,8 @@ class DeletionExecutor:
             if not missing:
                 try:
                     move = file_ops.move_file(original, target)
-                # Reason: A raise while moving, such as EACCES on the paths, is a failed move.
+                # Reason: Any unexpected raise from the move is treated as a failed move.
                 except Exception as exc:  # noqa: BLE001
-                    # A raise (e.g. EACCES while looking at the paths) is a failed move.
                     logger.warning("deletion move failed: %s", type(exc).__name__)
                     move = file_ops.MoveResult(moved=False)
                 if not move.moved:

@@ -629,7 +629,7 @@ class ArchiveUnpacker:
         try:
             # Opened once: the copy reads the very file that was inspected. It is opened without
             # following a link, and it must be the file that was looked at first.
-            # Reason: The open file outlives this block: it is used and closed by the caller.
+            # Reason: opened outside with so only open() errors reach the except; with closes it.
             source = open(archive, "rb", buffering=0, opener=open_no_follow)  # noqa: SIM115
         except OSError as exc:
             if exc.errno == errno.ELOOP:  # a link put at the name after the look

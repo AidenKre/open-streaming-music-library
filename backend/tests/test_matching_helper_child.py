@@ -309,7 +309,7 @@ def test_a_child_killed_during_a_request_ends_its_exchange_and_the_reply_is_lost
     assert not must(child._exchange).is_alive()
 
 
-# Reason: the test name alone is over the line limit
+# Reason: the def line of this 94-character test name cannot fit in 100 columns.
 def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_within_the_join_bound() -> (  # noqa: E501
     None
 ):
