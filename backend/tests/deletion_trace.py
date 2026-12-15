@@ -270,7 +270,7 @@ class DeletionRig:
 
     # ── recording ─────────────────────────────────────────────────────────
 
-    def start(self, **executor_overrides: object) -> Self:
+    def start(self) -> Self:
         """Install the recording and build the executor and its worker."""
         assert not self._started
         self._started = True
@@ -307,7 +307,6 @@ class DeletionRig:
             "clock": lambda: NOW + 5,
             "seam": self._seam,
         }
-        kwargs.update(executor_overrides)
         self.executor = DeletionExecutor(self.database, **kwargs)
         self.worker = DeletionWorker(self.executor, idle_poll_s=0)
         return self
@@ -560,7 +559,7 @@ class DeletionRig:
         def call(*args: object, **kwargs: object) -> object:
             for fault in self.faults.get(("os", name), ()):
                 if fault.hits(args, kwargs):
-                    raise fault.error
+                    raise must(fault.error)
             return real(*args, **kwargs)
 
         return call
@@ -591,7 +590,7 @@ class DeletionRig:
             )
             try:
                 if fault is not None:
-                    raise fault.error
+                    raise must(fault.error)
                 return real_fsync(fd)
             except BaseException as exc:
                 self.failed(line, exc)

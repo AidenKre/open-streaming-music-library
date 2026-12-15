@@ -578,8 +578,8 @@ def test_a_busy_commit_whose_journal_clear_is_also_busy_ends_busy_at_the_cap(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The commit answers "database is locked", the file is put back, and
-    clearing the journal is locked too, every time: the keep site carries the
-    busy cause, so the cap ends busy, not failed:internal_error."""
+    the worker's own journal clear is locked too, every time: the keep site
+    carries the busy cause, so the cap ends busy, not failed:internal_error."""
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
 

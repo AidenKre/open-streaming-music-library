@@ -295,7 +295,7 @@ def test_an_unusable_library_folder_is_reported_once_for_each_reason(
             if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
         ]
         assert len(lines) == 1
-        assert not [r for r in caplog.records if "cannot be entered or read" in r.getMessage()]
+        assert [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"] == lines
         caplog.clear()
 
         sam["root"].rename(tmp_path / "moved")

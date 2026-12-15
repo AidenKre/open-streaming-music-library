@@ -70,9 +70,8 @@ _FAILED_UNEXPECTEDLY_LINE = (
 )
 # A live pass that failed outside one track's work: some of the tracks it was
 # owed may have got their art before, so it gives no count.
-_PASS_FAILED_LINE = (
-    # Reason: A log line about a cover art pass; the word pass is not a password.
-    "A pass of cover art for the tracks that were owed failed unexpectedly (%s); "  # noqa: S105
+_LIVE_RUN_FAILED_LINE = (
+    "A pass of cover art for the tracks that were owed failed unexpectedly (%s); "
     "those still without art are read again at the next start."
 )
 # The start-up pass's own: the next start may meet the same error, so it
@@ -722,7 +721,7 @@ class CoverArtManager:
             # A fault outside one track's work would meet the pass again at
             # each hand-back: the wait ends, the tracks are read at the next start.
             waiting.work.forget(BACKFILL_WAIT_KEY)
-            operator_logger.warning(_PASS_FAILED_LINE, type(e).__name__)
+            operator_logger.warning(_LIVE_RUN_FAILED_LINE, type(e).__name__)
 
     def _live_pass(
         self, waiting: _Waiting, should_stop: Callable[[], bool], owed_ids: frozenset[str]

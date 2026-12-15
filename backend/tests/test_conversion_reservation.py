@@ -308,13 +308,20 @@ def _pending_recovery(
 
 
 @pytest.mark.parametrize(
-    "before_run",
-    [_cancel_first, _bump_revision, _remove_master, _squat_target, _pending_recovery],
+    ("before_run", "status"),
+    [
+        (_cancel_first, "cancelled"),
+        (_bump_revision, "failed"),
+        (_remove_master, "failed"),
+        (_squat_target, "failed"),
+        (_pending_recovery, "failed"),
+    ],
 )
 def test_an_exit_before_the_job_starts_its_work_never_holds_or_releases(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     before_run: Callable[[OwnedTestDatabase, ConversionOrchestrator, Track, Path, int], None],
+    status: str,
 ) -> None:
     db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
     before_run(db, orch, track, source, job_id)
@@ -324,7 +331,7 @@ def test_an_exit_before_the_job_starts_its_work_never_holds_or_releases(
 
     conv._run_submitted(coordinator)
 
-    assert must(db.get_conversion_job(job_id))["status"] in ("failed", "cancelled")
+    assert must(db.get_conversion_job(job_id))["status"] == status
     _assert_never_held(spy, db)
 
 
@@ -409,20 +416,27 @@ def _unexpected_error(
 
 
 @pytest.mark.parametrize(
-    "inject",
-    [_transcode_fails, _cancel_mid_transcode, _tag_write_fails, _probe_fails, _unexpected_error],
+    ("inject", "status"),
+    [
+        (_transcode_fails, "failed"),
+        (_cancel_mid_transcode, "cancelled"),
+        (_tag_write_fails, "failed"),
+        (_probe_fails, "failed"),
+        (_unexpected_error, "failed"),
+    ],
 )
 def test_every_failure_after_the_start_releases_the_reservation_exactly_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     inject: Callable[[pytest.MonkeyPatch, ConversionOrchestrator, int], None],
+    status: str,
 ) -> None:
     db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
     inject(monkeypatch, orch, job_id)
 
     conv._run_submitted(coordinator)
 
-    assert must(db.get_conversion_job(job_id))["status"] in ("failed", "cancelled")
+    assert must(db.get_conversion_job(job_id))["status"] == status
     conv._assert_track_untouched(db, track, source, b"fake")
     _assert_held_once_and_released_once(spy, db)
 
