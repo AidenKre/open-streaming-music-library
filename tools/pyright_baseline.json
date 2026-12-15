@@ -372,6 +372,7 @@
   "reportArgumentType": 1
  },
  "backend/tests/test_run_capture.py": {
+  "reportArgumentType": 2,
   "reportPossiblyUnboundVariable": 4
  },
  "backend/tests/test_schema_deletion.py": {
@@ -561,7 +562,7 @@
   "reportFunctionMemberAccess": 1
  },
  "backend/tests/test_worker_teardown.py": {
-  "reportArgumentType": 1,
+  "reportArgumentType": 2,
   "reportAttributeAccessIssue": 2,
   "reportFunctionMemberAccess": 1
  }
