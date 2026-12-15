@@ -73,7 +73,7 @@
  },
  "backend/app/database/uploads.py": {
   "<file>": {
-   "file-lines": 3113
+   "file-lines": 3111
   },
   "UploadsPart._record_upload_conflict_in": {
    "PLR0913": 8
@@ -202,7 +202,7 @@
   "DeletionExecutor._delete_live": {
    "C901": 18,
    "PLR0915": 62,
-   "function-lines": 119
+   "function-lines": 117
   }
  },
  "backend/app/services/duplicate_detection.py": {
@@ -341,7 +341,7 @@
  },
  "backend/app/services/upload_commit.py": {
   "<file>": {
-   "file-lines": 1224
+   "file-lines": 1223
   },
   "UploadCommitWorker.__init__": {
    "PLR0913": 21
@@ -450,7 +450,7 @@
  },
  "backend/tests/test_conversion.py": {
   "<file>": {
-   "file-lines": 4059
+   "file-lines": 4056
   }
  },
  "backend/tests/test_conversion_error_paths.py": {
@@ -470,17 +470,17 @@
  },
  "backend/tests/test_database.py": {
   "<file>": {
-   "file-lines": 3647
+   "file-lines": 3645
   }
  },
  "backend/tests/test_file_watcher.py": {
   "<file>": {
-   "file-lines": 2919
+   "file-lines": 2913
   }
  },
  "backend/tests/test_ingestion.py": {
   "<file>": {
-   "file-lines": 3552
+   "file-lines": 3551
   }
  },
  "backend/tests/test_master_replace_faults.py": {
@@ -490,7 +490,7 @@
  },
  "backend/tests/test_matching_helper.py": {
   "<file>": {
-   "file-lines": 1729
+   "file-lines": 1728
   }
  },
  "backend/tests/test_one_core_combined.py": {
@@ -500,7 +500,7 @@
  },
  "backend/tests/test_organizer.py": {
   "<file>": {
-   "file-lines": 2275
+   "file-lines": 2273
   }
  },
  "backend/tests/test_process_starters.py": {
@@ -532,7 +532,7 @@
  },
  "backend/tests/test_upload_receipt_api.py": {
   "<file>": {
-   "file-lines": 2710
+   "file-lines": 2708
   }
  },
  "frontend/lib/api/api_client.dart": {

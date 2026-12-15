@@ -223,6 +223,23 @@ def _initializer_recording(events: list[object]) -> Callable[[], None]:
 # --- the child's loop ---------------------------------------------------------
 
 
+@pytest.fixture
+def no_real_signal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        matching_helper,
+        "signal",
+        types.SimpleNamespace(
+            signal=lambda signum, handler: None,
+            SIGINT=signal.SIGINT,
+            SIGTERM=signal.SIGTERM,
+            SIG_IGN=signal.SIG_IGN,
+            SIG_DFL=signal.SIG_DFL,
+        ),
+        raising=False,
+    )
+
+
+@pytest.mark.usefixtures("no_real_signal")
 def test_the_child_answers_each_request_in_turn_and_ends_when_the_servers_end_is_gone() -> None:
     events = []
     conn = _ScriptedConnection([(_double, (2,), {}), (_double, (5,), {})], events)
@@ -233,6 +250,7 @@ def test_the_child_answers_each_request_in_turn_and_ends_when_the_servers_end_is
     assert events == ["init", "recv", "recv", "recv"]
 
 
+@pytest.mark.usefixtures("no_real_signal")
 def test_an_exception_raised_by_the_call_crosses_as_itself_and_the_child_goes_on() -> None:
     events = []
     conn = _ScriptedConnection([(_raise_operational, (), {}), (_double, (3,), {})], events)
@@ -247,6 +265,7 @@ def test_an_exception_raised_by_the_call_crosses_as_itself_and_the_child_goes_on
     assert conn.sent[1] == (True, 6)
 
 
+@pytest.mark.usefixtures("no_real_signal")
 def test_an_answer_that_does_not_pickle_crosses_as_its_type_name() -> None:
     events = []
     conn = _ScriptedConnection([(_return_unpicklable, (), {})], events)
@@ -260,6 +279,7 @@ def test_an_answer_that_does_not_pickle_crosses_as_its_type_name() -> None:
     assert failure.name == "function"
 
 
+@pytest.mark.usefixtures("no_real_signal")
 def test_a_child_whose_server_end_is_broken_ends_without_raising() -> None:
     events = []
     conn = _ScriptedConnection(
@@ -336,13 +356,9 @@ def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_wit
 def test_a_request_that_does_not_pickle_is_the_calls_failure_and_the_child_goes_on() -> None:
     _ctx, child, _initializer, _here, _there, process = _start_child()
     unpicklable = lambda: 0  # noqa: E731
-    try:
+    with pytest.raises(Exception) as premise:
         pickle.dumps((_double, (unpicklable,), {}))
-    # Reason: pickling may raise several types; the test keeps which
-    except Exception as e:  # noqa: BLE001
-        pickling_error = type(e)
-    else:  # pragma: no cover - the test's own premise
-        pytest.fail("a lambda pickled")
+    pickling_error = type(premise.value)
 
     reply = child.apply_async(_double, (unpicklable,))
     with pytest.raises(Exception) as info:

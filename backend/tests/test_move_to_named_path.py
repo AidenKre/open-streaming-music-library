@@ -81,8 +81,9 @@ def test_a_conversion_is_not_placed_at_a_path_another_track_came_to_name_while_i
 ) -> None:
     """The path was free when the job started; while it transcoded, another
     track's row came to name it (no file there). The move under the track's
-    lock refuses, like a file on disk at the path: the job fails with "could
-    not place the converted master" and the original stays."""
+    lock refuses, like a file on disk at the path: the job fails with
+    TARGET_TRACK_TAKEN (another track is recorded at that path) and the original
+    stays."""
     world = replace_worlds(tmp_path, WRITERS["W2"])
     transcode: Callable[..., TranscodeResult] = conversion_module.transcode
     planted = []
@@ -116,8 +117,7 @@ def test_a_row_that_takes_the_path_after_the_check_undoes_the_move(
     database refuses the commit (the unique index), and the moving sequence
     undoes what it did: the new copy leaves the library, the journal row goes,
     the staged copy is dropped. The edit raises ``NameInUse`` and the conversion's
-    job fails with the "could not be put in place" sentence: what each answers for
-    another track's path."""
+    job fails with TARGET_TRACK_TAKEN: what each answers for another track's path."""
     world = replace_worlds(tmp_path, WRITERS[name])
     a_path = world.new if spelling == "the same spelling" else _other_case(world.new)
     flush: Callable[..., bool] = master_replace.flush_journal_row

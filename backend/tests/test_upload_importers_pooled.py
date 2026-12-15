@@ -1139,7 +1139,7 @@ def test_a_kept_import_whose_lookup_fails_waits_before_its_next_try(
 
     first = worker.process_one()
     assert len(lookups) == 1
-    assert must(worker._resume_at[key].resume_at) > now[0]  # not due again before an interval
+    assert must(worker._resume_at[key].resume_at) == now[0] + worker._idle_poll_s  # one interval
     second = worker.process_one()
 
     assert len(lookups) == 1  # no second lookup with the clock unmoved

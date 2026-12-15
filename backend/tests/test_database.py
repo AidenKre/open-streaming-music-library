@@ -822,7 +822,7 @@ class TestDatabaseGetTracks:
         for track in expected_tracks:
             assert track.uuid_id in returned_uuids
 
-    def test_get_artists__bad_limit_offset__fails(self, tmp_path: Path) -> None:
+    def test_get_tracks__bad_limit_offset__fails(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
 
@@ -1042,7 +1042,8 @@ class TestDatabaseGetTracks:
         # Even with search parameter on raw artist field, the artist_id filter should work correctly
         main_id = get_artist_id(database, "MainArtist")
         assert main_id is not None
-        results = database.get_tracks(artist_id=main_id)
+        search = [SearchParameter(column="artist", operator="=", value="feat_artist")]
+        results = database.get_tracks(artist_id=main_id, search_parameters=search)
         assert len(results) == 1
 
 
@@ -2420,7 +2421,7 @@ class TestGetSearchResults:
         results = database.get_search_results(
             "Creep Radiohead", return_types=SearchEntityType.TRACKS
         )
-        assert len(results.tracks) >= 1
+        assert len(results.tracks) == 1
         titles = {t.metadata.title for t in results.tracks}
         assert "Creep" in titles
 

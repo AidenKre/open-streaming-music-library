@@ -933,7 +933,7 @@ def test_a_stopped_importer_takes_no_unfinished_import_back(
 # ── a library folder the server cannot use: one operator line per owner ──────
 
 
-def _dangling_library(db: OwnedTestDatabase, music: Path, tmp_path: Path) -> Path:
+def _dangling_library(db: OwnedTestDatabase, music: Path) -> Path:
     """The owner's library folder is a link inside the music folder to nothing."""
     from tests.upload_commit_fixtures import library_root
 
@@ -999,7 +999,7 @@ def _assert_the_permission_sentence(
 def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
     db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    root = _dangling_library(db, music, tmp_path)
+    root = _dangling_library(db, music)
     first = accept(db, _ready(db, music))
     second = accept(db, _ready(db, music))
     worker = make_commit_worker(db, music)
@@ -1027,9 +1027,9 @@ def test_a_dangling_library_folder_is_named_once_per_owner_for_the_operator(
 
 
 def test_a_second_boot_names_the_folder_again(
-    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    _dangling_library(db, music, tmp_path)
+    _dangling_library(db, music)
     accept(db, _ready(db, music))
     accept(db, _ready(db, music))
 
@@ -1180,11 +1180,11 @@ def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
 
 
 def test_two_workers_name_an_unusable_folder_once_per_start(
-    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The upload workers share one record of the owners already named, so a
     start writes one line per owner however many workers meet the folder."""
-    _dangling_library(db, music, tmp_path)
+    _dangling_library(db, music)
     accept(db, _ready(db, music))
     accept(db, _ready(db, music))
     named: set[int] = set()

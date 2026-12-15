@@ -160,11 +160,12 @@ def test_a_settings_dump_shows_no_secret(settings_from_env: SettingsFromEnv) -> 
 
 def _assert_invalid(
     result: LastfmConfig | LastfmOff | LastfmInvalid, setting: str, value: str
-) -> None:
+) -> LastfmInvalid:
     assert isinstance(result, LastfmInvalid), type(result).__name__
     assert result.setting == setting
     for text, where in ((result.problem, "problem"), (repr(result), "repr"), (str(result), "str")):
         assert_no_secret(text, where, secrets=[value, *planted.ALL])
+    return result
 
 
 def _scannable(value: str) -> str:
@@ -306,8 +307,8 @@ def test_both_forms_of_one_secret_name_the_file_setting(
 ) -> None:
     path = _secret_file(tmp_path, name, _SECRETS[name].encode())
     result = resolve_lastfm_config(settings_from_env(valid_env(**{f"{name}_FILE": str(path)})))
-    _assert_invalid(result, f"{name}_FILE", str(path))
-    assert name in result.problem
+    invalid = _assert_invalid(result, f"{name}_FILE", str(path))
+    assert name in invalid.problem
 
 
 @pytest.mark.parametrize("name", list(_SECRETS))
@@ -445,8 +446,8 @@ def test_a_blank_plain_secret_counts_as_not_set(
     settings_from_env: SettingsFromEnv, name: str
 ) -> None:
     result = resolve_lastfm_config(settings_from_env(valid_env(**{name: "   "})))
-    _assert_invalid(result, name, "")
-    assert result.problem == "is not set"
+    invalid = _assert_invalid(result, name, "")
+    assert invalid.problem == "is not set"
 
 
 @pytest.mark.parametrize("name", list(_SECRETS))
@@ -466,8 +467,8 @@ def test_an_unreadable_file_keeps_the_os_reason(
     env = valid_env(LASTFM_API_SECRET_FILE=str(tmp_path / "absent"))
     del env["LASTFM_API_SECRET"]
     result = resolve_lastfm_config(settings_from_env(env))
-    _assert_invalid(result, "LASTFM_API_SECRET_FILE", "")
-    assert "No such file" in result.problem
+    invalid = _assert_invalid(result, "LASTFM_API_SECRET_FILE", "")
+    assert "No such file" in invalid.problem
 
 
 def test_a_non_utf8_file_says_so(settings_from_env: SettingsFromEnv, tmp_path: Path) -> None:
@@ -475,8 +476,8 @@ def test_a_non_utf8_file_says_so(settings_from_env: SettingsFromEnv, tmp_path: P
     env = valid_env(LASTFM_API_SECRET_FILE=str(path))
     del env["LASTFM_API_SECRET"]
     result = resolve_lastfm_config(settings_from_env(env))
-    _assert_invalid(result, "LASTFM_API_SECRET_FILE", "")
-    assert "UTF-8" in result.problem
+    invalid = _assert_invalid(result, "LASTFM_API_SECRET_FILE", "")
+    assert "UTF-8" in invalid.problem
 
 
 @pytest.mark.parametrize(
@@ -512,8 +513,8 @@ def test_a_key_or_secret_that_is_not_utf8_names_the_setting(
     settings_from_env: SettingsFromEnv, name: str, value: str
 ) -> None:
     result = resolve_lastfm_config(settings_from_env(valid_env(**{name: value})))
-    _assert_invalid(result, name, value)
-    assert "UTF-8" in result.problem
+    invalid = _assert_invalid(result, name, value)
+    assert "UTF-8" in invalid.problem
 
 
 # A key or secret with white space at either end could never sign a request
@@ -537,8 +538,8 @@ def test_a_key_or_secret_with_white_space_at_either_end_names_the_setting(
 ) -> None:
     padded = _PADDED[pad](value)
     result = resolve_lastfm_config(settings_from_env(valid_env(**{name: padded})))
-    _assert_invalid(result, name, padded)
-    assert result.problem == "must not start or end with white space"
+    invalid = _assert_invalid(result, name, padded)
+    assert invalid.problem == "must not start or end with white space"
 
 
 @pytest.mark.parametrize("name", ["LASTFM_API_SECRET", "LASTFM_API_KEY"])
@@ -554,8 +555,8 @@ def test_a_secret_file_with_white_space_after_its_line_names_the_file_setting(
     env = valid_env(**{f"{name}_FILE": str(path)})
     del env[name]
     result = resolve_lastfm_config(settings_from_env(env))
-    _assert_invalid(result, f"{name}_FILE", _SECRETS[name])
-    assert result.problem == "must not start or end with white space"
+    invalid = _assert_invalid(result, f"{name}_FILE", _SECRETS[name])
+    assert invalid.problem == "must not start or end with white space"
 
 
 # ── LASTFM_APP_NAME ─────────────────────────────────────────────────────────

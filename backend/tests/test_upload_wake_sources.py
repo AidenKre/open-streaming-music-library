@@ -23,13 +23,17 @@ from app.services.upload_validation import ValidationFailed
 from app.services.work_pool import Slot, SourceLevel, WorkLevel, WorkPool
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
+from tests.identity_worker_fixtures import add_track, sql
 from tests.upload_stream import put
 from tests.upload_test_fixtures import Wakes
 from tests.upload_validation_fixtures import (
     CheckPool,
     FakeProbe,
+    detected,
+    exact_for,
     item_row,
     make_worker,
+    new_uuid,
     stage_item,
 )
 
@@ -350,9 +354,6 @@ def test_nothing_outside_a_checkers_source_calls_a_checkers_wake() -> None:
 
 
 # ── after an automatic commit ────────────────────────────────────────────
-
-from tests.identity_worker_fixtures import add_track, sql  # noqa: E402
-from tests.upload_validation_fixtures import detected, exact_for, new_uuid  # noqa: E402
 
 
 def _same_audio_in_the_library(db: OwnedTestDatabase) -> None:

@@ -575,11 +575,10 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
     def run_step(self) -> None:
         self._step_ran = False
-        wait_s = super().run_step()
+        super().run_step()
         # After a step that claimed a journal, once the slot is released: what is left to import.
         if self._step_ran and self._sources is not None:
             self._refresh_own(self._sources["upload_import"])
-        return wait_s
 
     def run(self, state: _ClaimState, slot: Slot | None) -> str:
         """One claimed import; raises only a busy database error (the base gives
@@ -620,6 +619,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         except Exception as e:
             if self._interrupted():
+                outcome = "interrupted"
                 operator_logger.info(
                     "upload commit step stopped by the shutdown: %s", type(e).__name__
                 )

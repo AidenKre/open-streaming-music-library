@@ -16,10 +16,10 @@ from fastapi.testclient import TestClient
 from app.core import internal_dirs
 from app.core.internal_dirs import INTERNAL_DIRS, InternalDirRefused
 from app.core.internal_dirs import internal_dirs as dirs_of
-from app.core.owner import Owner
 from app.models.track_meta_data import TrackMetaData
 from app.services.import_outcome import ImportOutcome
 from tests.conftest import AppClient, ConfigureApp, OpenAppClient
+from tests.database_fixtures import plain_database
 
 # ── the registry ───────────────────────────────────────────────────────────
 
@@ -49,9 +49,8 @@ def test_a_refusal_is_a_runtime_error() -> None:
 
 
 def test_startup_creates_every_internal_dir(app_client: AppClient, tmp_path: Path) -> None:
-    assert (tmp_path / "music" / ".staging").is_dir()
-    assert (tmp_path / "music" / ".uploads").is_dir()
-    assert (tmp_path / "music" / ".deleting").is_dir()
+    for directory in dirs_of(tmp_path / "music"):
+        assert directory.is_dir()
 
 
 def test_a_restart_keeps_existing_internal_dirs_and_their_contents(
@@ -485,14 +484,7 @@ def test_the_staging_sweep_never_touches_uploads(tmp_path: Path) -> None:
     swept.write_bytes(b"orphan")
     files = _upload_stage_files(music)
 
-    class _NoJobs:
-        def list_conversion_jobs_with_status(self, status: str, *, owner_id: Owner) -> list[dict]:
-            return []
-
-        def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
-            return []
-
-    reconcile_conversion_jobs(_NoJobs(), music / ".staging")
+    reconcile_conversion_jobs(plain_database(tmp_path), music / ".staging")
 
     assert not swept.exists()  # the sweep did run
     assert all(f.read_bytes() == b"staged" for f in files)

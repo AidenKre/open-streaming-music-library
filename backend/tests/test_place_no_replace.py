@@ -96,7 +96,7 @@ def test_the_temp_name_is_hidden_next_to_the_final_name_and_bounded(tmp_path: Pa
     """A fixed-length name, so a final name near the filesystem's
     255-byte limit still has a temp name that fits."""
     final = tmp_path / "Artist" / "song-1234.flac"
-    long_final = tmp_path / "Artist" / (("é" * 120) + "-1234.flac")  # 255 bytes in UTF-8
+    long_final = tmp_path / "Artist" / (("é" * 120) + "-1234.flac")  # 250 bytes in UTF-8
     temp, long_temp = organizer.temp_name_for(final), organizer.temp_name_for(long_final)
 
     assert temp.parent == long_temp.parent == tmp_path / "Artist"

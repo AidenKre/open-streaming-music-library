@@ -21,6 +21,7 @@ from app.database.table_rebuild import (
     RebuildVerificationError,
     rebuild_tables,
 )
+from tests.rows import must
 
 if TYPE_CHECKING:
     from _typeshed import SupportsLenAndGetItem
@@ -97,6 +98,10 @@ def _table_sql(path: Path, name: str) -> str | None:
         conn.close()
 
 
+def _table_ddl(path: Path, name: str) -> str:
+    return must(_table_sql(path, name))
+
+
 def _user_version(path: Path) -> int:
     conn = sqlite3.connect(path)
     try:
@@ -121,7 +126,7 @@ def test_success_rebuilds_preserves_rows_and_sets_version(
 
     assert migrated is True
     assert _user_version(db) == 2
-    assert "AUTOINCREMENT" in _table_sql(db, "parent")
+    assert "AUTOINCREMENT" in _table_ddl(db, "parent")
     conn = sqlite3.connect(db)
     try:
         assert conn.execute("SELECT id, name FROM parent ORDER BY id").fetchall() == [
@@ -134,7 +139,7 @@ def test_success_rebuilds_preserves_rows_and_sets_version(
         ]
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         # The child's FK still points at the (renamed) parent table.
-        assert "REFERENCES parent" in _table_sql(db, "child")
+        assert "REFERENCES parent" in _table_ddl(db, "child")
     finally:
         conn.close()
     # FK enforcement was restored on the helper's dedicated connection.
@@ -181,7 +186,7 @@ def test_backup_is_taken_before_the_rebuild(
     assert backup.exists()
     # The backup is the PRE-rebuild database.
     assert _user_version(backup) == 1
-    assert "AUTOINCREMENT" not in _table_sql(backup, "parent")
+    assert "AUTOINCREMENT" not in _table_ddl(backup, "parent")
     conn = sqlite3.connect(backup)
     try:
         assert conn.execute("SELECT COUNT(*) FROM parent").fetchone()[0] == 2
@@ -248,7 +253,7 @@ def test_failure_rolls_back_ddl_keeps_version_and_restores_fks(
 
     assert _user_version(db) == 1
     # DDL undone: the original table definition and rows are back.
-    assert "AUTOINCREMENT" not in _table_sql(db, "parent")
+    assert "AUTOINCREMENT" not in _table_ddl(db, "parent")
     assert _table_sql(db, "parent_new") is None
     conn = sqlite3.connect(db)
     try:
@@ -283,7 +288,7 @@ def test_foreign_key_violation_aborts_and_rolls_back(
         assert conn.execute("SELECT COUNT(*) FROM child").fetchone()[0] == 2
     finally:
         conn.close()
-    assert "AUTOINCREMENT" not in _table_sql(db, "parent")
+    assert "AUTOINCREMENT" not in _table_ddl(db, "parent")
     assert _RecordingConnection.closed_fk_states == [1]
 
 
@@ -372,7 +377,7 @@ def test_verified_table_losing_a_row_rolls_back(
         )
 
     assert _user_version(db) == 1
-    assert "AUTOINCREMENT" not in _table_sql(db, "parent")
+    assert "AUTOINCREMENT" not in _table_ddl(db, "parent")
     conn = sqlite3.connect(db)
     try:
         assert conn.execute("SELECT id FROM parent ORDER BY id").fetchall() == [(3,), (7,), (9,)]
@@ -464,7 +469,7 @@ def test_version_is_rechecked_inside_the_exclusive_transaction(tmp_path: Path) -
 
     assert migrated is False
     assert called == []
-    assert "AUTOINCREMENT" not in _table_sql(db, "parent")
+    assert "AUTOINCREMENT" not in _table_ddl(db, "parent")
 
 
 # A create-copy-drop-rename of an AUTOINCREMENT table resets its
@@ -602,7 +607,7 @@ def test_an_existing_backup_is_never_written_over(tmp_path: Path) -> None:
     assert calls == []
     assert backup.read_bytes() == b"the copy an earlier rebuild made"
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith("backup")] == ["backup.sqlite"]
-    assert _user_version(db) == 1 and "AUTOINCREMENT" not in _table_sql(db, "parent")
+    assert _user_version(db) == 1 and "AUTOINCREMENT" not in _table_ddl(db, "parent")
 
 
 def test_the_backup_of_an_earlier_rebuild_is_refused_too(tmp_path: Path) -> None:
@@ -677,7 +682,7 @@ def test_after_a_failed_rebuild_the_next_call_is_refused_and_says_what_the_backu
     with pytest.raises(RuntimeError, match="boom"):
         rebuild_tables(db, target_version=2, rebuild=failing, backup_path=backup)
     kept = backup.read_bytes()
-    assert _user_version(backup) == 1 and "AUTOINCREMENT" not in _table_sql(backup, "parent")
+    assert _user_version(backup) == 1 and "AUTOINCREMENT" not in _table_ddl(backup, "parent")
 
     with pytest.raises(RebuildBackupExists) as refused:
         rebuild_tables(
@@ -694,7 +699,7 @@ def test_after_a_failed_rebuild_the_next_call_is_refused_and_says_what_the_backu
     assert str(tmp_path) not in text  # no full path
     assert refused.value.backup_path == backup
     assert backup.read_bytes() == kept
-    assert _user_version(db) == 1 and "AUTOINCREMENT" not in _table_sql(db, "parent")
+    assert _user_version(db) == 1 and "AUTOINCREMENT" not in _table_ddl(db, "parent")
 
 
 def test_a_rebuild_that_succeeded_leaves_its_backup_and_the_same_call_is_not_refused(
