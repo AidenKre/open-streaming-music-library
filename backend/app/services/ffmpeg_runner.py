@@ -28,7 +28,7 @@ from collections.abc import Hashable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from app.core.disk_full import DISK_FULL_CATEGORY, output_says_disk_full
 from app.core.invariant import not_none
@@ -76,14 +76,7 @@ def describe_tool_error(error: BaseException) -> str:
     return f"{name} ({category})" if category else name
 
 
-class KillableProcess(Protocol):
-    @property
-    def pid(self) -> int: ...
-
-    def poll(self) -> int | None: ...
-
-
-def _kill_group(proc: KillableProcess) -> bool:
+def _kill_group(proc: subprocess.Popen) -> bool:
     """SIGKILL the process group: the tool and any process it started. Signalled
     even when the leader has exited: a child that outlived it may still hold the
     pipe, and the group id cannot be reused while a member exists. Returns
@@ -106,7 +99,7 @@ class FfmpegProcessRegistry:
     """
 
     def __init__(self) -> None:
-        self._procs: dict[Any, KillableProcess] = {}
+        self._procs: dict[Any, subprocess.Popen] = {}
         # Jobs killed while no process was registered (between two ffmpeg
         # steps, or before the first one started): any process registered
         # for them later is killed on arrival. Cleared via forget().
@@ -118,7 +111,7 @@ class FfmpegProcessRegistry:
     def closed(self) -> bool:
         return self._closed
 
-    def register(self, job_id: Hashable, proc: KillableProcess) -> None:
+    def register(self, job_id: Hashable, proc: subprocess.Popen) -> None:
         with self._guard:
             self._procs[job_id] = proc
             if self._closed or job_id in self._killed:
@@ -157,7 +150,7 @@ class FfmpegProcessRegistry:
             self._kill_locked(proc)
 
     @staticmethod
-    def _kill_locked(proc: KillableProcess) -> bool:
+    def _kill_locked(proc: subprocess.Popen) -> bool:
         return _kill_group(proc)
 
 
