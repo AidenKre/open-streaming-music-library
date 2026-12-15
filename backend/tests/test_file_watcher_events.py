@@ -91,16 +91,19 @@ class _DrivenExecutor:
         self.pending.append((future, fn, args, kwargs))
         return future
 
-    def run_pending(self) -> None:
+    def run_pending(self) -> list[Future]:
+        ran: list[Future] = []
         while self.pending:
             future, fn, args, kwargs = self.pending.pop(0)
             if not future.set_running_or_notify_cancel():
                 continue
+            ran.append(future)
             try:
                 future.set_result(fn(*args, **kwargs))
             # Reason: the real executor keeps it on the future
             except BaseException as error:  # noqa: BLE001
                 future.set_exception(error)
+        return ran
 
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
         self.closed = True
@@ -115,7 +118,8 @@ def _settle(watcher: FileWatcher) -> None:
     queued in turn (it is recorded before the one that queued it ends); an import
     that raised fails the test here. A driven executor runs them here instead."""
     if isinstance(watcher.executor, _DrivenExecutor):
-        watcher.executor.run_pending()
+        for future in watcher.executor.run_pending():
+            future.result()
         return
     drained: set = set()
     while pending := watcher._futures.copy() - drained:

@@ -15,6 +15,7 @@ from app.database import core
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.upload_validation import UploadValidationWorker, decide_fast_upload
 from tests.database_fixtures import OwnedTestDatabase
+from tests.fingerprint_fixtures import fp_track, noisy, pin_matcher_settings
 from tests.rows import must
 
 TAGS = {"title": "Song", "artist": "Artist", "album": "Album", "album_artist": None}
@@ -52,10 +53,6 @@ def hold(reason: HoldReason) -> FastDecision:
 
 def test_everything_in_order_is_committed_at_once() -> None:
     assert decide() == FastDecision("commit")
-
-
-def test_a_possible_duplicate_or_other_matches_do_not_hold_the_file() -> None:
-    assert decide(exact_matches=[]) == FastDecision("commit")
 
 
 def test_same_audio_with_the_same_tags_is_skipped_with_that_track() -> None:
@@ -179,6 +176,8 @@ from tests.identity_worker_fixtures import add_track, sql  # noqa: E402
 from tests.owned_database import add_test_user  # noqa: E402
 from tests.upload_validation_fixtures import (  # noqa: E402
     BOOT,
+    FINGERPRINTER,
+    VARIED,
     FakeCompute,
     FakeProbe,
     ProbeKwargs,
@@ -301,6 +300,20 @@ def test_a_file_without_a_title_is_held_as_needs_tags(db: OwnedTestDatabase, roo
 
     row = item_row(db, staged)
     assert (row["state"], row["hold_reason"]) == ("review_ready", HoldReason.NEEDS_TAGS.value)
+
+
+def test_a_possible_duplicate_or_other_matches_do_not_hold_the_file(
+    db: OwnedTestDatabase, root: "Path", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pin_matcher_settings(monkeypatch)
+    other = fp_track(db, "near", noisy(VARIED, 5))
+    staged = fast_item(db, root)
+    worker = make_worker(db, root, fingerprinter=FINGERPRINTER, identity_worker_enabled=False)
+
+    assert worker.process_one() == "committing"
+
+    report = json.loads(item_row(db, staged)["duplicate_report"])
+    assert [(m["id"], m["band"]) for m in report["matches"]] == [(other, "possible")]
 
 
 def _no_exact_hash(db: OwnedTestDatabase, root: "Path", staged: dict) -> UploadValidationWorker:

@@ -287,7 +287,8 @@ class ImportDispatcher:
             return None
 
     def dispatch(self, path: Path | str) -> ImportOutcome | None:
-        """What ``ingestor.ingest`` answered, or None for a path ignored here."""
+        """What ``ingestor.ingest`` answered; DATABASE_ERROR when the owner list
+        cannot be read; None for a path ignored here."""
         path = Path(path)
         rel = self._relative(path)
         if rel is None:
