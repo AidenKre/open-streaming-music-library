@@ -158,9 +158,10 @@ class LastfmAccounts:
     def _send[T: TokenAnswer | SessionAnswer](
         self, call: Callable[[], T], still_valid: Callable[[], bool] | None = None
     ) -> T | None:
-        """Runs call() inside the gate and returns its answer; raises only when the
-        gate refused, so nothing was sent. When still_valid() is false once the gate
-        is entered, nothing is sent and None is returned."""
+        """Runs call() inside the gate and returns its answer. Raises LastfmError only
+        when the gate refused, so nothing was sent; an error from call() propagates.
+        When still_valid() is false once the gate is entered, nothing is sent and None
+        is returned."""
         try:
             with not_none(self.gate, GATE).enter(max_wait_s=GATE_WAIT_S) as slot:
                 if still_valid is not None and not still_valid():

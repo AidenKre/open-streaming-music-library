@@ -173,10 +173,8 @@ def test_r1_a_valid_env_app_that_forgot_its_fake_cannot_reach_lastfm(
             clock=gate_clock,
             wait=gate_clock.wait,
         )
-        try:
+        with pytest.raises(conftest.RealNetworkRefused):
             client.post("/settings/integrations/lastfm/connect", json={})
-        except Exception as exc:  # noqa: BLE001 - TestClient re-raises the app's error
-            assert isinstance(exc, conftest.RealNetworkRefused)
 
     assert opened == []
     assert conftest.take_refused_hosts() == ["ws.audioscrobbler.com"]

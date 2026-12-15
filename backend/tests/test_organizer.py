@@ -6,7 +6,8 @@ import os
 import sqlite3
 import stat
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, ClassVar, NoReturn, Self, TypedDict, Unpack
 from unittest.mock import Mock, patch
@@ -42,7 +43,7 @@ class _CtxOptions(TypedDict, total=False):
 
 
 class _WatchedLocks(KeyedLocks[Path]):
-    """``file_ops``' folder locks, watched. ``lock_for`` hands out the real
+    """``file_ops``' folder locks, watched. ``lock`` wraps the real
     per-key lock in a wrapper that records each entry as (thread, lock). On the
     ``contender`` thread the entry first tries the shared lock without blocking:
     ``contended`` records whether that try was refused (False: the lock was
@@ -56,11 +57,10 @@ class _WatchedLocks(KeyedLocks[Path]):
         self.contended: bool | None = None
         self.tried = threading.Event()
 
-    def raw(self, key: Path) -> threading.Lock:
-        return super().lock_for(key)
-
-    def lock_for(self, key: Path) -> _WatchedLock:
-        return _WatchedLock(self, super().lock_for(key))
+    @contextmanager
+    def lock(self, key: Path) -> Iterator[None]:
+        with _WatchedLock(self, self.lock_for(key)):
+            yield
 
 
 class _WatchedLock:
@@ -139,7 +139,7 @@ class TestMoveFile:
         src.write_bytes(b"B")
         dest = dest_parent / "b.mp3"
 
-        lock = watched_locks.raw(file_ops.directory_lock_key(dest_parent))
+        lock = watched_locks.lock_for(file_ops.directory_lock_key(dest_parent))
         lock.acquire()
         results = {}
         t = _contender(watched_locks, lambda: results.update(ok=organizer.move_file(src, dest)))
@@ -164,7 +164,7 @@ class TestMoveFile:
         dest = tmp_path / "music" / "song.mp3"
 
         # Simulates a concurrent move_file already in its critical section.
-        lock = watched_locks.raw(file_ops.directory_lock_key(dest.parent))
+        lock = watched_locks.lock_for(file_ops.directory_lock_key(dest.parent))
         lock.acquire()
         results = {}
         t = _contender(watched_locks, lambda: results.update(a=organizer.move_file(src_a, dest)))
@@ -309,9 +309,7 @@ class TestOrganizer:
             trackmetadata = TrackMetaData()
             get_track_metadata.return_value = trackmetadata
 
-            result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
-
-            assert result is False
+            assert organize.organize(file_path=file_path) is ImportOutcome.FAILS_CHECK
             assert not music_dir.exists()
             assert not Path(music_dir / "file.mp3").exists()
 

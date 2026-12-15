@@ -136,7 +136,7 @@ class TrackTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (trailing != null) trailing!,
+                  ?trailing,
                   if (trailing == null &&
                       (conversionJob?.isActive ?? false)) ...[
                     const SizedBox(width: 8),

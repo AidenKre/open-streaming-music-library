@@ -4,7 +4,7 @@ import subprocess
 import threading
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import NoReturn, Protocol
+from typing import NoReturn, Protocol, cast
 
 import pytest
 
@@ -45,8 +45,7 @@ def shared_held(jobs_app: SharedApp) -> Iterator[HeldClient]:
     """The shared app with its worker held (nothing ever runs on it); afterwards
     the database, the orchestrator's coordinator and encoders and the admin's
     music folder are put back."""
-    # Reason: the held attribute is set and removed only inside this fixture.
-    client: HeldClient = jobs_app.client  # pyright: ignore[reportAssignmentType]
+    client = cast(HeldClient, jobs_app.client)
     orch = client.app.state.conversion_orchestrator
     coordinator, encoders = orch.encoder_coordinator, orch.available_encoders
     try:

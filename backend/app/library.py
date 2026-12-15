@@ -3,9 +3,9 @@
 import functools
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePath, PureWindowsPath
-from typing import Any
+from typing import Any, TypeGuard
 
 from fastapi import HTTPException, Request
 from starlette.datastructures import State
@@ -163,7 +163,7 @@ class Library:
         return bound
 
 
-def is_plain_folder_name(folder: object) -> bool:
+def is_plain_folder_name(folder: object) -> TypeGuard[str]:
     """Whether a stored library folder is one plain path component: a
     non-empty string, not ``.`` or ``..``, with no separator, never absolute."""
     return not (
@@ -176,7 +176,9 @@ def is_plain_folder_name(folder: object) -> bool:
     )
 
 
-def library_root(music_library_dir: str | os.PathLike[str], user: dict | None) -> Path:
+def library_root(
+    music_library_dir: str | os.PathLike[str], user: Mapping[str, object] | None
+) -> Path:
     """The user's library root: music_library_dir / user["library_folder"]."""
     folder = not_none(user, "the user")["library_folder"]
     if not is_plain_folder_name(folder):

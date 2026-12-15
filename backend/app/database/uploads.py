@@ -986,7 +986,7 @@ class UploadsPart(DatabaseCore):
         from_states: Iterable[str],
         to_state: str,
         now: int,
-        fields: dict | None = None,
+        fields: Mapping[str, object] | None = None,
         progress_at_most: int | None = None,
     ) -> bool:
         """THE item compare-and-swap: move an owned item between states only if
@@ -1006,7 +1006,7 @@ class UploadsPart(DatabaseCore):
         key = str(uuid.UUID(str(item_uuid)))
         # Leaving review_ready clears hold_reason; leaving
         # duplicate_conflict clears the conflict list.
-        values = {"hold_reason": None}
+        values: dict[str, object] = {"hold_reason": None}
         if to_state != "duplicate_conflict":
             values["conflict_track_uuids"] = None
         values.update(fields)
@@ -2670,11 +2670,10 @@ class UploadsPart(DatabaseCore):
         return [dict(row) for row in rows]
 
     def list_staged_ended_upload_items(self) -> list[dict]:
-        """Janitor: every owner's item in a state that gives its source back and that
-        still records a source or a part. An item whose file could not be removed keeps
-        its path, so the next call returns it again. Looked up through
-        ``idx_upload_items_ended_staged``, which holds only those rows (the states that give a
-        source back are the ended states)."""
+        """Janitor: every owner's item in an ended state that still records a source or
+        a part. An item whose file could not be removed keeps its path, so the next call
+        returns it again. Looked up through ``idx_upload_items_ended_staged``, which holds
+        only those rows (a ``failed`` item comes here only once the janitor expires it)."""
         with self._connection() as conn:
             rows = conn.execute(
                 # Reason: Constant SQL from module constants only.

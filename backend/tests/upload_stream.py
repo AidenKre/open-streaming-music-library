@@ -98,6 +98,9 @@ async def request(
             if isinstance(step, Gate):
                 step.reached.set()
                 await step.event.wait()
+                if not steps:
+                    sent.reads += 1
+                    return {"type": "http.request", "body": b"", "more_body": False}
                 continue
             if step is DISCONNECT:
                 steps.clear()

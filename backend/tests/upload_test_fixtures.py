@@ -1,9 +1,6 @@
-"""Shared opt-in pytest fixtures for new upload tests (older files still
-define their own copies). A test module imports the ones it uses::
-
-    from tests.upload_test_fixtures import music, uploads_root  # noqa: F401
-
-Nothing here is in ``conftest.py``. The plain helpers stay in the five
+"""Shared pytest fixtures for new upload tests (older files still define their
+own copies). ``conftest.py`` registers this module as a pytest plugin, so its
+fixtures need no import. The plain helpers stay in the five
 ``upload_*_fixtures.py`` modules.
 """
 

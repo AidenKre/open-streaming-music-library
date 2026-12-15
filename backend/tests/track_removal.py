@@ -37,8 +37,8 @@ def tombstone_uuids(
     target: "Library | OwnedTestDatabase", *, owner_id: int | None = None
 ) -> list[str]:
     """The ids of the tracks the owner holds a tombstone for, read with plain
-    SQL (clients learn of a deletion through ``get_changes``; the product has
-    no other reader). ``target`` as for ``delete_track``."""
+    SQL (clients learn of a deletion through ``get_changes``). ``target`` as for
+    ``delete_track``."""
     database, owner_id = _database_and_owner(target, owner_id)
     conn = sqlite3.connect(database.context.database_path)
     try:

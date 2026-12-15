@@ -48,8 +48,8 @@ class JobsApi {
   }) async {
     final query = <String, String>{
       'limit': limit.toString(),
-      if (uuidId != null) 'uuid_id': uuidId,
-      if (status != null) 'status': status,
+      'uuid_id': ?uuidId,
+      'status': ?status,
       if (cursor != null) 'cursor': cursor.toString(),
     };
     final json = await _apiClient.getJson(['jobs'], query: query, retry: retry);

@@ -495,7 +495,12 @@ def test_an_invalid_body_is_a_422_without_echoing_it(
 ) -> None:
     env, staged = must(refused_item.get("env")), must(refused_item.get("staged"))
 
-    response = env.retry(staged, json=body)
+    response = env.retry(
+        staged,
+        content=json.dumps(body),
+        headers={"Content-Type": "application/json"},
+        json=None,
+    )
 
     assert response.status_code == 422
     assert all("input" not in error for error in response.json()["detail"])

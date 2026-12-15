@@ -22,6 +22,7 @@ from app.services import track_editor as track_editor_module
 from app.services.track_edit import WriteMode
 from app.services.work_pool import WorkLevel
 from tests.conftest import AppClient, OpenAppClient
+from tests.conversion_fixtures import _a_slot
 from tests.crash import Crash
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import fake_read, fake_write_metadata_tags, master
@@ -172,7 +173,7 @@ def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_
         with monkeypatch.context() as m:
             m.setattr(Database, "delete_journal_entry", killed)
             with pytest.raises(Crash):
-                orchestrator._claim_and_run(object())  # a stand-in slot
+                orchestrator._claim_and_run(_a_slot())
 
         (entry,) = library.list_journal_entries()
         assert Path(library.get_track_file_path(track.uuid_id)) == dest
