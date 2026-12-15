@@ -2140,7 +2140,7 @@ class TestWorkerBookkeepingFailures:
         try:
             orch._registry.register(7, proc)
             orch.shutdown()
-            assert proc.wait(timeout=5) != 0
+            assert proc.wait(timeout=5) == -9
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -2804,7 +2804,7 @@ class TestSameFileSwapRefused:
         assert sql_rows(db, "SELECT COUNT(*) FROM storage_reservations") == [(0,)]
         # A client that read the committed row reads the track again.
         [committed] = seen
-        assert committed.metadata.bitrate_kbps == pytest.approx(128, abs=8)
+        assert committed.metadata.bitrate_kbps == 128
         assert (
             track.revision < committed.revision < must(db.get_track_by_uuid(track.uuid_id)).revision
         )
@@ -2897,9 +2897,7 @@ class TestSameFileSwapRefused:
 
         job = must(db.get_conversion_job(again))
         assert (job["status"], job["error_text"]) == ("done", None)
-        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == pytest.approx(
-            128, abs=8
-        )
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == 128
         assert db.list_journal_entries() == [] and _staging_files(tmp_path) == []
 
     def test_a_refused_swap_leaves_the_identity_marked_for_a_new_hash(
@@ -3224,7 +3222,7 @@ class TestSameFileSwapRefused:
         # The startup settle: the old path's copy has the track's own audio, so it
         # is removed as redundant; the track's file stays.
         assert other.read_bytes() == original
-        assert not source.exists() or source.read_bytes() == original
+        assert not source.exists()
         job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", TRACK_CHANGED_ERROR)
         assert db.list_journal_entries() == []
@@ -3433,7 +3431,7 @@ class TestSameFileSwapStartupRecheck:
         # The startup settle: the old path's copy has the track's own audio, so it
         # is removed as redundant; the track's file stays.
         assert other.read_bytes() == original
-        assert not source.exists() or source.read_bytes() == original
+        assert not source.exists()
 
     def test_a_lost_staged_file_and_a_missing_master_end_the_job(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

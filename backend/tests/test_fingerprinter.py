@@ -626,15 +626,17 @@ def test_failures_never_leak_the_path_or_tool_output(
     ):
         assert secret not in text
     # The failure is logged once with its fixed reason.
-    assert any(result.reason in r.getMessage() for r in caplog.records)
+    assert sum(result.reason in r.getMessage() for r in caplog.records) == 1
 
 
 def test_a_missing_file_log_has_no_path(
     runner: CaptureRunner, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.DEBUG, logger="app.services.fingerprinter"):
-        _fp().fingerprint(tmp_path / "Private Title.flac")
+        result = _fp().fingerprint(tmp_path / "Private Title.flac")
 
+    assert result == FingerprintFailure(REASON_MASTER_MISSING)
+    assert "reason=master_missing" in caplog.text
     assert "Private Title" not in caplog.text
     assert str(tmp_path) not in caplog.text
 
@@ -1013,7 +1015,7 @@ def test_the_algorithm_is_passed_explicitly_so_the_label_is_a_guarantee(
 
     [(cmd, _)] = runner.calls
     assert cmd[cmd.index("-algorithm") + 1] == "2"
-    assert cmd.index("-algorithm") < len(cmd) - 1  # before the file
+    assert cmd.index("-algorithm") < cmd.index(str(audio_file))
 
 
 def test_fpcalc_found_through_a_relative_path_entry_is_made_absolute(

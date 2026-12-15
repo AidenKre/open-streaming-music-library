@@ -241,7 +241,7 @@ def test_a_stop_while_waiting_for_a_slot_writes_nothing(db: OwnedTestDatabase, m
         db, music, []
     )
     try:
-        before = dict(identity(db, uuid_id))
+        before = must(identity(db, uuid_id))
         clock.advance(2 * 86400)
 
         worker.request_stop()
@@ -252,7 +252,7 @@ def test_a_stop_while_waiting_for_a_slot_writes_nothing(db: OwnedTestDatabase, m
         assert pool.snapshot().budget == 0  # the stop ended the wait, not a grant or a close
         assert outcome[0].outcome == "stopped"
         assert compute.calls == []
-        assert dict(identity(db, uuid_id)) == before
+        assert must(identity(db, uuid_id)) == before
     finally:
         _cleanup(pool, thread)
 

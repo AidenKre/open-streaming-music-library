@@ -382,12 +382,12 @@ class TestFfmpegProcessRegistryRealProcesses:
                 spawned.append(self)
 
             def communicate(
-                self, *args: float | None, **kwargs: float | None
+                self, input: bytes | None = None, timeout: float | None = None
             ) -> tuple[bytes, bytes]:
                 if not RaisingPopen.raised:
                     RaisingPopen.raised = True
                     raise exc_type("interrupted mid-communicate")
-                return super().communicate(*args, **kwargs)
+                return super().communicate(input, timeout)
 
         with (
             patch("app.services.ffmpeg_runner.subprocess.Popen", RaisingPopen),
@@ -459,12 +459,14 @@ def _popen_failing_once_ready(
             super().__init__(*args, **kwargs)
             spawned.append(self)
 
-        def communicate(self, *args: float | None, **kwargs: float | None) -> tuple[bytes, bytes]:
+        def communicate(
+            self, input: bytes | None = None, timeout: float | None = None
+        ) -> tuple[bytes, bytes]:
             if not FailingOnce.failed:
                 FailingOnce.failed = True
                 assert _wait_for(tool.ready), "the fake tool never started its child"
                 raise error
-            return super().communicate(*args, **kwargs)
+            return super().communicate(input, timeout)
 
     return FailingOnce
 

@@ -108,7 +108,7 @@ def _add_http_track(client: AppClient, tmp_path: Path) -> Track:
     owner = client.app.state.admin_library.owner_id
     db = client.app.state.database
     assert db.add_track(track, owner_id=owner)
-    return db.get_track_by_uuid(track.uuid_id, owner_id=owner)
+    return must(db.get_track_by_uuid(track.uuid_id, owner_id=owner))
 
 
 def _below_the_floor(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:

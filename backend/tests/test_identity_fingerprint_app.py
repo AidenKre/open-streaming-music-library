@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.services import audio_identity
 from app.services import fingerprinter as fingerprinter_mod
 from app.services import identity_worker as identity_worker_mod
 from app.services import pipeline as pipeline_mod
@@ -120,7 +121,9 @@ def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipeline
     configure_app: ConfigureApp,
     fake_detect: tuple[FakeFingerprinter, list[Settings]],
     spies: dict[str, list],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 9.0.2")
     found, calls = fake_detect
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is found
@@ -129,8 +132,7 @@ def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipeline
     [kwargs] = spies["reconcile"]
     assert kwargs["fingerprinter_present"] is True
     assert kwargs["fingerprint_algorithm"] == "chromaprint-2"
-    tools = kwargs["tool_versions"]
-    assert tools is None or tools.endswith("; fakeprint 1.6.2")
+    assert kwargs["tool_versions"] == "ffmpeg 9.0.2; fakeprint 1.6.2"
     assert spies["pipeline"] and set(spies["pipeline"]) == {True}
     assert spies["order"][0] == "reconcile"
 

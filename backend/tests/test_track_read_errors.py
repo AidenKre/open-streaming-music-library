@@ -180,7 +180,7 @@ def test_a_locked_database_raises_for_the_any_owner_read_too(
 ) -> None:
     _busy_track_reads(monkeypatch, db_world["database"])
 
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(sqlite3.OperationalError, match="database is locked"):
         db_world["database"].get_track_by_uuid(db_world["mine"].uuid_id, owner_id=ANY_OWNER)
 
 
@@ -222,7 +222,8 @@ def test_get_track_answers_an_error_not_404_when_the_database_is_locked(
 
     response = client.get(f"/tracks/{world['mine'].uuid_id}")
 
-    assert response.status_code >= 500, response.text
+    assert response.status_code == 503, response.text
+    assert response.json() == {"detail": database_busy_error().detail}
 
 
 def test_a_stream_open_answers_an_error_not_404_when_the_database_is_locked(

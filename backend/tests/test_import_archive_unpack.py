@@ -610,7 +610,7 @@ def test_the_sweep_removes_only_the_servers_own_unpack_folders(
     assert (outside / ("unpack-" + "c" * 32) / "keep.flac").read_bytes() == b"keep"
     lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
     assert len(lines) == 1, lines
-    assert "5" in lines[0]  # foreign.txt, old-album, the two symlinks, stray.zip
+    assert "holds 5 entries" in lines[0]  # foreign.txt, old-album, the two symlinks, stray.zip
     assert str(tmp_path) not in lines[0] and "foreign" not in lines[0] and "stray" not in lines[0]
 
 

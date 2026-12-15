@@ -480,9 +480,10 @@ def test_disconnect_is_idempotent_and_works_with_nothing_connected(
     db: OwnedTestDatabase, sam: Library, alex: Library
 ) -> None:
     _bound(alex)
+    alex_before = _row(db, alex.owner_id)
     sam.disconnect_lastfm()
     sam.disconnect_lastfm()
-    assert _row(db, sam.owner_id) is None and _row(db, alex.owner_id) is not None
+    assert _row(db, sam.owner_id) is None and _row(db, alex.owner_id) == alex_before
 
 
 def test_disconnect_removes_outbox_rows_even_without_a_connection_row(

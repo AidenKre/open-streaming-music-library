@@ -187,6 +187,7 @@ def test_pcm_parameters_come_from_the_first_audio_stream(runner: Install, audio_
         )
     )
     result = compute_exact(audio_file, "flac")
+    assert isinstance(result, ExactAudioHash)
     assert (result.sample_rate_hz, result.channels, result.bits_per_sample) == (96000, 6, 24)
     probe_cmd = next(cmd for cmd, _ in fake.calls if cmd[0] == "ffprobe")
     assert "a:0" in probe_cmd  # the same stream the hash maps (0:a:0)

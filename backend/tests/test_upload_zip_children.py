@@ -314,7 +314,7 @@ def test_an_empty_keep_entry_evicts_nothing(
     expander = make_expander(db, root, tmp_path)
     token = CancelToken()
     for archive in (first, second, third):
-        with pytest.raises(Exception, match="database is locked"):
+        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
             expander(item_row(db, archive), token=token, stopping=lambda: False)
 
     assert {key.item_uuid for key in upload_zip.kept_members._archives} == {

@@ -1188,7 +1188,7 @@ def test_after_an_observer_used_up_the_deadline_the_ingest_drain_waits_what_is_l
     monkeypatch.setattr(file_watcher, "wait", fake_wait)
     watcher = file_watcher.FileWatcher(
         tmp_path,
-        lambda path: True,
+        lambda path: None,
         pool=None,
         threads=8,
         quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,

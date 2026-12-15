@@ -236,10 +236,10 @@ def test_the_lock_is_kept_until_an_ingest_that_outlives_the_bound_ends(
 
     monkeypatch.setattr(file_watcher, "wait", recording_wait)
 
-    def slow_ingest(path: Path) -> bool:
+    def slow_ingest(path: Path) -> ImportOutcome:
         started.set()
         assert release.wait(10)
-        return True
+        return ImportOutcome.IMPORTED
 
     try:
         with TestClient(main.app) as client:

@@ -632,7 +632,7 @@ def test_a_ledger_needs_a_boot_id_so_every_reservation_it_takes_is_leased(
 ) -> None:
     """A ledger without a boot id would write unleased rows that
     look durable and that the startup reconcile never releases."""
-    with pytest.raises((TypeError, ValueError)):
+    with pytest.raises(ValueError):
         StorageLedger(
             db,
             path=library_dir,

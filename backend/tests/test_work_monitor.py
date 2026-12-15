@@ -206,7 +206,6 @@ def test_one_measurement_writes_the_sheets_format(db: Database, folder_now: floa
     assert identity["layers"] == {"exact": 4, "fingerprint": 3, "match": 1}
     folder = value["sources"]["import_folder"]["bulk"]
     assert folder["waiting"] == 5
-    assert 299 <= folder["oldest_age_s"] <= 310
     assert folder["oldest_age_s"] == 300
     assert value["warned_at"] == {}
     assert value["identity_zero_at"] is None

@@ -10,7 +10,6 @@ digest of its source.
 from __future__ import annotations
 
 import itertools
-from typing import Any
 
 import pytest
 
@@ -96,19 +95,24 @@ def test_named_spec_pairs_differ(results: Results, a: str, b: str) -> None:
     assert not exact_match(results[a], results[b])
 
 
-def test_padded_copy_reports_its_own_depth_but_the_same_digest(results: dict[str, Any]) -> None:
+def test_padded_copy_reports_its_own_depth_but_the_same_digest(results: Results) -> None:
     sixteen, padded = results["flac16.flac"], results["flac16_padded24.flac"]
+    assert isinstance(sixteen, ExactAudioHash) and isinstance(padded, ExactAudioHash)
     assert (sixteen.bits_per_sample, padded.bits_per_sample) == (16, 24)
     assert sixteen.digest == padded.digest
 
 
-def test_pcm_parameters_are_the_stream_parameters(results: dict[str, Any]) -> None:
+def test_pcm_parameters_are_the_stream_parameters(results: Results) -> None:
     for name in ("flac24.flac", "alac24.m4a", "wav16.wav", "wav_f32.wav"):
-        assert (results[name].sample_rate_hz, results[name].channels) == (44100, 2), name
+        result = results[name]
+        assert isinstance(result, ExactAudioHash), name
+        assert (result.sample_rate_hz, result.channels) == (44100, 2), name
 
 
-def test_float_wav_is_the_float_kind(results: dict[str, Any]) -> None:
-    assert results["wav_f32.wav"].kind == "pcm_float_sha256"
+def test_float_wav_is_the_float_kind(results: Results) -> None:
+    result = results["wav_f32.wav"]
+    assert isinstance(result, ExactAudioHash)
+    assert result.kind == "pcm_float_sha256"
 
 
 def test_opus_is_unsupported(results: Results) -> None:

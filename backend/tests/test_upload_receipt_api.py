@@ -624,7 +624,7 @@ def test_another_users_waiting_bytes_never_refuse_my_content(client: AppClient) 
     sent = put(client, it, [DATA])
 
     assert sent.status == 200, sent.body
-    assert item(client, it)["state"] != "allocated"
+    assert item(client, it)["state"] == "validating"
 
 
 # ── every way a stream can end goes through the one terminal handler ──
@@ -1013,7 +1013,7 @@ def test_progress_is_persisted_at_most_once_per_interval_and_shows_in_the_status
 
     assert [(s["state"], s["received_bytes"]) for s in seen[:1]] == [("receiving", 0)]
     assert seen[1]["state"] == "receiving"
-    assert 8 < seen[1]["received_bytes"] <= 16
+    assert seen[1]["received_bytes"] == 12
     assert results[0].status == 200
     [(progress_at,)] = sql_rows(
         client, "SELECT progress_at FROM upload_items WHERE item_uuid = ?", (it,)
@@ -1895,7 +1895,7 @@ def test_a_busy_database_at_a_progress_write_does_not_end_the_transfer(
 
     sent = put(client, it, [DATA])
 
-    assert len(calls) > 1  # every block's write was tried and skipped
+    assert len(calls) == 5  # every block's write was tried and skipped
     assert sent.status == 200, sent.body
     assert item(client, it)["state"] == "validating"
     assert slots.calls == [[True]]

@@ -91,7 +91,7 @@ def _purge(
         return answer
 
     result = run_cli(settings or world.settings, tmp_path, "lastfm", "purge", confirm=confirm)
-    result.asked = asked
+    result.prompts = asked
     return result
 
 
@@ -150,7 +150,7 @@ def test_the_cli_purge_asks_then_deletes_both_tables_and_vacuums(
     result = _purge(world, tmp_path)
 
     assert result.code == 0, result.err
-    assert len(result.asked) == 1
+    assert len(result.prompts) == 1
     assert [_count(world, t) for t in LASTFM_TABLES] == [0, 0]
     assert _others(world) == before
     assert not _in_files(world, world.session_enc)
@@ -198,7 +198,7 @@ def test_the_cli_purge_refuses_while_the_server_holds_the_flock(
 
     assert result.code == 1
     assert "server" in result.err and "osml.lock" in result.err
-    assert result.asked == []
+    assert result.prompts == []
     assert dump(world.db) == before
 
 

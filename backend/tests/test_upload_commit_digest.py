@@ -514,7 +514,7 @@ def test_a_work_path_outside_the_owners_stage_is_refused_and_never_removed(
     assert outside.read_bytes() == b"not ours"
     assert journal(db, commit)["state"] == "failed"
     # The stage check refuses before any copy is made or compared.
-    assert journal(db, commit)["error_code"] != "upload_digest_mismatch"
+    assert journal(db, commit)["error_code"] == "upload_commit_failed"
     assert exact.calls == []
 
 

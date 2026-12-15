@@ -842,7 +842,7 @@ def test_a_pruned_cache_file_on_a_transcoded_stream_answers_503_not_404(
 
     assert len(calls) == 1 and len(pruned) == 1  # a transcoded open, not the master
     assert r.status_code == 503
-    assert isinstance(r.json()["detail"], str)
+    assert r.json()["detail"] == "The track's file could not be opened right now"
     assert str(tmp_path) not in r.text
     assert master.exists()
     assert client.get(f"/tracks/{uuid_id}").status_code == 200

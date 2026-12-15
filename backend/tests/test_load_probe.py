@@ -175,7 +175,10 @@ def test_a_failing_read_warns_again_after_the_clock_stepped_back(
 
 
 def test_a_missing_load_average_reads_zero() -> None:
-    probe = LoadProbe(loadavg=None, cpu_count=lambda: 4)
+    def loadavg() -> NoReturn:
+        raise OSError("no load average on this system")
+
+    probe = LoadProbe(loadavg=loadavg, cpu_count=lambda: 4)
     assert probe.other_load(0.0, 4) == 0.0
     assert probe.works is False
 

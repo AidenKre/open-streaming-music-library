@@ -1233,6 +1233,7 @@ def recording_scan_watcher() -> Iterator[MakeScanWatcher]:
     end (a hold still closed is opened first)."""
     from app.services import file_watcher
     from app.services.file_watcher import FileWatcher
+    from app.services.import_outcome import ImportOutcome
 
     made: list[tuple[ThreadPoolExecutor, threading.Event | None]] = []
 
@@ -1241,11 +1242,11 @@ def recording_scan_watcher() -> Iterator[MakeScanWatcher]:
     ) -> tuple["FileWatcher", list[Path]]:
         seen: list[Path] = []
 
-        def on_file(path: Path) -> bool:
+        def on_file(path: Path) -> ImportOutcome | None:
             if hold is not None:
                 assert hold.wait(5)
             seen.append(path)
-            return True
+            return ImportOutcome.IMPORTED
 
         watcher = FileWatcher(
             import_dir=root,

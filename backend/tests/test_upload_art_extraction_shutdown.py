@@ -69,13 +69,13 @@ def _assert_one_request(
     [call] = tool.calls
     cmd = call["cmd"]
     assert cmd[cmd.index("-i") + 1] == str(path)
-    assert cmd[cmd.index("-f") + 1] == "mov"  # the demuxer the extraction was asked for
+    assert cmd[cmd.index("-f") + 1] == "flac"  # the demuxer the extraction was asked for
     assert call["options"].registry is registry
     assert call["options"].job_id is not None  # registered, so the close reaches it
 
 
-def _extract(path: Path, **kwargs: object) -> bytes | None:
-    return metadata.extract_cover_art_bytes(path, input_format="mov")
+def _extract(path: Path, input_format: str | None = None) -> bytes | None:
+    return metadata.extract_cover_art_bytes(path, input_format=input_format)
 
 
 def _with_art() -> FakeProbe:
@@ -98,11 +98,11 @@ def _commit_run(
     covers = FakeCoverArt()
     worker = None
 
-    def extract(path: Path, **kwargs: object) -> bytes | None:
+    def extract(path: Path, input_format: str | None = None) -> bytes | None:
         if shutdown:  # the shutdown arrives while the art is being read
             must(worker).request_stop()
             registry.close()
-        return _extract(path, **kwargs)
+        return _extract(path, input_format=input_format)
 
     worker = make_commit_worker(
         db, music, registry=registry, probe=_with_art(), art=extract, cover_art=covers

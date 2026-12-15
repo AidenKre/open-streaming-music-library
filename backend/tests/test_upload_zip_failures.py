@@ -137,7 +137,7 @@ def test_storage_limit(db: OwnedTestDatabase, root: Path, tmp_path: Path) -> Non
     from app.core.storage_limit import StorageLimitKind
 
     staged = stage_zip(db, root, tmp_path, two())
-    staged["source"].stat()
+    assert staged["source"].is_file()
     db.set_storage_limit(StorageLimitKind.BYTES, 100, owner_id=db.owner_id)
     run(db, root, tmp_path, staged=staged)
     expect_failed(db, root, tmp_path, staged, "storage_limit_exceeded", False)

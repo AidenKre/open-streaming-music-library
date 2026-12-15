@@ -1214,7 +1214,11 @@ def test_the_fixed_levels_are_those_written_out_here() -> None:
         if isinstance(definition.level, work_pool.PerRequest)
     ]
     assert per_request == list(_PER_REQUEST)
-    assert all(work_pool.WORK_KINDS[kind].level.reason for kind in _PER_REQUEST)
+    assert all(
+        definition.level.reason
+        for definition in work_pool.WORK_KINDS.values()
+        if isinstance(definition.level, work_pool.PerRequest)
+    )
 
 
 @pytest.mark.parametrize("kind", sorted(_FIXED_LEVELS))
@@ -1296,7 +1300,7 @@ def test_the_kind_layer_refuses_a_wrong_missing_or_unknown_level_or_kind(
     pool.close()
 
 
-def test_a_name_and_the_enum_are_the_same_request() -> None:
+def test_a_name_and_the_enum_are_the_same_request(monkeypatch: pytest.MonkeyPatch) -> None:
     pool = _pool(4)
     asked = []
     real: Callable[..., Slot | None] = pool.acquire
@@ -1305,7 +1309,7 @@ def test_a_name_and_the_enum_are_the_same_request() -> None:
         asked.append((level, type(kwargs["source"]), kwargs))
         return real(level, **kwargs)
 
-    pool.acquire = acquire
+    monkeypatch.setattr(pool, "acquire", acquire)
     for kind in ("tag_edit", work_pool.WorkSource.TAG_EDIT):
         must(work_pool.acquire_for(pool, kind, should_stop=_never, timeout_s=1.0)).release()
     assert asked[0] == asked[1]

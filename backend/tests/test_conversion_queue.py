@@ -102,8 +102,8 @@ def status(db: Database, job_id: int) -> str:
     return run(db, "SELECT status FROM conversion_jobs WHERE id = ?", (job_id,))[0]["status"]
 
 
-def claim(db: Database, turns: UserTurns, **kw: object) -> dict | None:
-    return db.claim_next_conversion(order=turns.order, served=turns.served, now=NOW, **kw)
+def claim(db: Database, turns: UserTurns) -> dict | None:
+    return db.claim_next_conversion(order=turns.order, served=turns.served, now=NOW)
 
 
 def test_users_take_turns_and_each_gets_their_oldest_job_first(db: Database) -> None:

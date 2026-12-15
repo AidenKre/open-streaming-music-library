@@ -288,11 +288,11 @@ def test_an_import_that_raises_is_logged_and_its_path_forgotten(
 ) -> None:
     calls = []
 
-    def on_file(path: Path) -> bool:
+    def on_file(path: Path) -> ImportOutcome:
         calls.append(path)
         if len(calls) == 1:
             raise PermissionError("set-aside refused")
-        return True
+        return ImportOutcome.IMPORTED
 
     watcher = make_watcher(on_file)
     path = _file(watcher.import_dir / "h.zip")
@@ -826,19 +826,20 @@ def test_only_a_lack_of_room_asks_the_room_question_even_when_the_note_has_one(
     make, disk, workspace = waiting_rig
     disk.free[workspace] = 0  # no room at all: a wait that asked would never be fed
 
-    def on_file(path: Path) -> ImportOutcome:
-        on_file.calls.append(path)
-        note = attempt_note.get()
-        note.room = (workspace, 100, 10)  # whatever the attempt noted
-        return outcome if len(on_file.calls) == 1 else ImportOutcome.IMPORTED
+    calls: list[Path] = []
 
-    on_file.calls = []
+    def on_file(path: Path) -> ImportOutcome:
+        calls.append(path)
+        note = attempt_note.get()
+        note.room = RoomNeeded(workspace, 100, 10)  # whatever the attempt noted
+        return outcome if len(calls) == 1 else ImportOutcome.IMPORTED
+
     watcher, at = make(on_file)
     path = _first_attempt(watcher)
 
     at(LOOK_INTERVAL_S)
 
-    assert on_file.calls == [path, path]
+    assert calls == [path, path]
     assert disk.asked == []  # a wait on time only
 
 

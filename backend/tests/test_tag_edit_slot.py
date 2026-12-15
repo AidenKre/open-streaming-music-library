@@ -293,8 +293,8 @@ def test_with_the_watcher_off_the_import_stop_flag_exists_and_ends_a_waiting_edi
 
                 stop.set()
                 spy.wake_all()
-                waiting.result(timeout=5)
-                alive = not waiting.done()
+                done, _ = wait_for([waiting], timeout=5)
+                alive = waiting not in done
                 assert not running.released
                 assert clock.now == 0.0
             finally:
@@ -304,6 +304,7 @@ def test_with_the_watcher_off_the_import_stop_flag_exists_and_ends_a_waiting_edi
                 running.release()
 
     assert not alive
+    waiting.result()
     assert answers[0].status_code == 503
     assert answers[0].json() == BUSY_BODY
 

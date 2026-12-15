@@ -616,15 +616,18 @@ def test_another_owners_library_print_and_waiting_print_are_never_matched(
     db: OwnedTestDatabase, tmp_path: Path, helper_view: HelperView
 ) -> None:
     other_user = add_test_user(db, "other")
-    fp_track(db, "theirs", owner_id=other_user)
-    waiting_print(db, tmp_path, owner_id=other_user)
+    theirs = fp_track(db, "theirs", owner_id=other_user)
+    their_waiting = waiting_print(db, tmp_path, owner_id=other_user)
     mine = fp_track(db, "mine")
     my_waiting = waiting_print(db, tmp_path)
 
     found = helper_view()
 
     assert {m.subject for m in found} == {TrackRef(mine), StagedRef(my_waiting)}
-    assert {m.subject for m in helper_view(owner_id=other_user)} != {m.subject for m in found}
+    assert {m.subject for m in helper_view(owner_id=other_user)} == {
+        TrackRef(theirs),
+        StagedRef(their_waiting),
+    }
     assert len(helper_view(owner_id=other_user)) == 2
 
 

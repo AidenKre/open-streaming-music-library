@@ -47,6 +47,7 @@ from app.services.ffmpeg_runner import (
     CaptureResult,
     CaptureTimeout,
     FfmpegError,
+    FfmpegProcessRegistry,
     ToolOptions,
     run_capture,
     scaled_timeout,
@@ -248,7 +249,7 @@ def test_the_strict_decode_runs_low_priority_on_the_shared_runner_with_strict_fl
     path = _file(tmp_path)
     fake = _FakeCapture(CaptureResult(returncode=0, stdout=b"", stderr=""))
     monkeypatch.setattr(audio_identity, "run_capture", fake)
-    registry = object()
+    registry = FfmpegProcessRegistry()
 
     assert (
         check_strict_decode(

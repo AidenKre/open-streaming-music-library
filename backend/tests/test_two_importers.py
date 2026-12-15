@@ -377,7 +377,7 @@ class ArtNamedElsewhere:
         self.publisher = make_publisher(
             db, music, cover_art=self.cover_art, extract_art=self.publish_reads, seam=publisher_seam
         )
-        self.second_prepared = None
+        self.second_prepared: dict | None = None
         self.other_journal = other_journal
         result = {**detected(), "has_album_art": True}
 
@@ -453,7 +453,7 @@ def test_art_another_journal_names_survives_the_first_importer_failing(
     [art] = art_ids(db)
     assert must(run.cover_art.get_album_art(art)).is_file()
 
-    assert run.publisher(run.second_prepared) == "imported"
+    assert run.publisher(must(run.second_prepared)) == "imported"
     assert run.publish_reads.calls == []  # no second read of the cover from the file
     assert art_ids(db) == [art] and must(run.cover_art.get_album_art(art)).is_file()
     imported = [c for c in (first, second) if item_row(db, c)["state"] == "imported"]

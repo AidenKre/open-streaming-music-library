@@ -158,7 +158,7 @@ def test_a_relocating_tag_edit_records_the_size_of_the_new_file(
     row = _row(db, track.uuid_id)
     assert row["file_path"] != str(audio)
     assert row["file_size"] == os.stat(row["file_path"]).st_size
-    assert row["file_size"] != os.stat(audio).st_size if audio.exists() else True
+    assert not audio.exists()
 
 
 def test_a_database_only_edit_leaves_a_known_size_as_it_was(
