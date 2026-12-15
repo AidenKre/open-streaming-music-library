@@ -10,7 +10,7 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from sqlite3 import Connection
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import Any, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -37,9 +37,6 @@ from app.models.track import Track
 
 # Importers take these two from here.
 __all__ = ["ConversionJobActive", "ConversionJobNotRunning"]
-
-if TYPE_CHECKING:
-    pass
 
 # Track tag fields a user may edit via Get Info / PATCH — derived from the
 # single field-spec table (see app/models/edit_fields.py). Deliberately NOT
@@ -189,7 +186,7 @@ class TracksPart(DatabaseCore):
         self,
         conn: Connection,
         uuid_id: str,
-        fields: dict,
+        fields: dict[str, str | int | None],
         new_file_path: str | None = None,
         file_size: "int | _SizeUnchanged | None" = SIZE_UNCHANGED,
     ) -> int:

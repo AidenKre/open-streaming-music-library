@@ -153,7 +153,7 @@ class StorageRows:
         return cursor.rowcount > 0
 
     @staticmethod
-    def _delete_reservations_in(conn: Connection, *, where: str, args: tuple) -> int:
+    def _delete_reservations_in(conn: Connection, *, where: str, args: tuple[object, ...]) -> int:
         """Delete the reservation rows matching ``where`` inside the caller's transaction;
         the number deleted."""
         # Reason: where is a SQL condition passed by callers in code, not checked here; args are

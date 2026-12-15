@@ -492,7 +492,7 @@ class TestDatabaseDeleteTrack:
         database = set_up_database(database_path)
         database.initialize()
 
-        def execute_query(query: str, params: tuple = ()) -> list[Any]:
+        def execute_query(query: str, params: tuple[str, ...] = ()) -> list[Any]:
             conn = sqlite3.connect(database_path)
             cur = conn.cursor()
             res = cur.execute(query, params)
@@ -602,7 +602,7 @@ class TestDatabaseDeleteTrack:
         track.uuid_id = "compilation_uuid"
         assert database.add_track(track=track)
 
-        def matches(token: str) -> list[Any]:
+        def matches(token: str) -> list[tuple[int]]:
             conn = sqlite3.connect(tmp_path / "database.db")
             try:
                 return conn.execute(
@@ -1088,9 +1088,7 @@ class TestGetTracksCount:
         returned_count = database.get_tracks_count(search_parameters=search_parameters)
         assert returned_count == expected_count
 
-        search_parameters: list[SearchParameter] = [
-            SearchParameter(column="artist", operator="=", value="artist_2")
-        ]
+        search_parameters = [SearchParameter(column="artist", operator="=", value="artist_2")]
 
         returned_count = database.get_tracks_count(search_parameters=search_parameters)
         assert returned_count == expected_count

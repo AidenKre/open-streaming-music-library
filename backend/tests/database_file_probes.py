@@ -67,10 +67,10 @@ def another_process_holds_the_database(database_path: FilePath) -> bool:
         os.close(fd)  # also releases the probe's own lock
 
 
-def file_identities(database_path: FilePath) -> dict:
+def file_identities(database_path: FilePath) -> dict[tuple[int, int], str]:
     """(device, inode) -> name for the database file and the two files SQLite
     keeps beside it, as far as they exist now."""
-    found = {}
+    found: dict[tuple[int, int], str] = {}
     for suffix in ("", "-wal", "-shm"):
         path = Path(str(database_path) + suffix)
         if path.exists():
@@ -79,7 +79,7 @@ def file_identities(database_path: FilePath) -> dict:
     return found
 
 
-def open_in_this_process(identities: dict) -> list[str]:
+def open_in_this_process(identities: dict[tuple[int, int], str]) -> list[str]:
     """The names of those files this process holds an open descriptor on, one
     entry per descriptor."""
     held = []

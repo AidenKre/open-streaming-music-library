@@ -11,7 +11,6 @@ older databases are refused, see test_schema_refusal.py.)
 
 import sqlite3
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -32,7 +31,7 @@ PAYLOAD_COLUMNS = {
 }
 
 
-def _columns(path: Path, table: str) -> dict[Any, tuple[Any, Any, Any]]:
+def _columns(path: Path, table: str) -> dict[str, tuple[str, int, int]]:
     conn = sqlite3.connect(path)
     try:
         return {

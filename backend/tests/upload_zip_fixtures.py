@@ -238,7 +238,7 @@ def zip_worker(
     root: Path,
     tmp_path: Path,
     *,
-    expander: object = None,
+    expander: ZipExpander | None = None,
     **worker_kw: Unpack[ZipWorkerOptions],
 ) -> UploadValidationWorker:
     """An UploadValidationWorker whose zip_handler is ``expander`` (default: make_expander)."""

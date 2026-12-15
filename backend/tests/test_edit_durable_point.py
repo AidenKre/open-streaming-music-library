@@ -372,12 +372,11 @@ def test_an_in_place_conversion_whose_flush_failed_and_whose_replace_is_refused_
     def replace(
         src: str | os.PathLike[str],
         dst: str | os.PathLike[str],
-        *args: int | None,
         **kwargs: int | None,
     ) -> None:
         if ".tagged." in str(src):
             raise OSError("simulated rename failure")
-        return real_replace(src, dst, *args, **kwargs)
+        return real_replace(src, dst, **kwargs)
 
     monkeypatch.setattr(conversion_module.os, "replace", replace)
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "mp3", 128, track.revision)

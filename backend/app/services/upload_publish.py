@@ -660,7 +660,7 @@ def _probe_folders(users: list[dict], music_library_dir: Path) -> tuple[list[Pat
     return folders, complete
 
 
-def _twin_absent(folder: Path, name: str, scratch: Path | None = None) -> bool:
+def _twin_absent(folder: Path, name: str, scratch: Path) -> bool:
     """True when ``folder / name`` is proven not to be ``scratch``'s own link:
     it does not exist, or it was examined and is another file. A folder that
     cannot be searched or read proves nothing."""
@@ -670,7 +670,7 @@ def _twin_absent(folder: Path, name: str, scratch: Path | None = None) -> bool:
         return True
     except OSError:
         return False
-    return scratch is None or not organizer.is_own_hard_link(scratch, folder / name)
+    return not organizer.is_own_hard_link(scratch, folder / name)
 
 
 def _sweep_probe_leftovers(uploads_root: Path, folders: list[Path], complete: bool) -> None:

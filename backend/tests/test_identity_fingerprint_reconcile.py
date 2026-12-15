@@ -16,7 +16,7 @@
 """
 
 from pathlib import Path
-from typing import NoReturn, TypedDict, Unpack
+from typing import NoReturn, Required, TypedDict, Unpack
 
 import pytest
 
@@ -42,7 +42,7 @@ class _Extra(TypedDict, total=False):
 
 
 class _TwiceArgs(_Extra, total=False):
-    present: bool
+    present: Required[bool]
     algorithm: str
     tools: str
 

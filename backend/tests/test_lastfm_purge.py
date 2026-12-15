@@ -77,7 +77,7 @@ def _count(world: World, table: str) -> int:
     return sql(world.db, f'SELECT count(*) FROM "{table}"')[0][0]
 
 
-def _others(world: World) -> dict:
+def _others(world: World) -> dict[str, set]:
     return {t: rows for t, rows in dump(world.db).items() if t not in LASTFM_TABLES}
 
 

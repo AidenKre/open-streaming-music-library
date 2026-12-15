@@ -33,7 +33,7 @@ def _load() -> ModuleType:
 
 
 @pytest.fixture
-def small_run(tmp_path: Path) -> tuple[Any, Any, Path]:
+def small_run(tmp_path: Path) -> tuple[int, dict[str, Any], Path]:
     work = tmp_path / "bench"
     out = tmp_path / "report.json"
     code = _load().main(
@@ -55,7 +55,7 @@ def small_run(tmp_path: Path) -> tuple[Any, Any, Path]:
     return code, json.loads(out.read_text()), work
 
 
-def test_a_small_run_reports_query_latency(small_run: tuple[Any, Any, Path]) -> None:
+def test_a_small_run_reports_query_latency(small_run: tuple[int, dict[str, Any], Path]) -> None:
     code, report, _ = small_run
 
     assert code == 0
@@ -69,7 +69,7 @@ def test_a_small_run_reports_query_latency(small_run: tuple[Any, Any, Path]) -> 
     assert report["machine"]  # the named machine the numbers came from
 
 
-def test_every_planted_duplicate_is_found(small_run: tuple[Any, Any, Path]) -> None:
+def test_every_planted_duplicate_is_found(small_run: tuple[int, dict[str, Any], Path]) -> None:
     _, report, _ = small_run
 
     q = report["query"]
@@ -77,7 +77,7 @@ def test_every_planted_duplicate_is_found(small_run: tuple[Any, Any, Path]) -> N
     assert q["planted_found"] == q["planted_queries"]
 
 
-def test_storage_is_measured(small_run: tuple[Any, Any, Path]) -> None:
+def test_storage_is_measured(small_run: tuple[int, dict[str, Any], Path]) -> None:
     _, report, _ = small_run
 
     s = report["storage"]

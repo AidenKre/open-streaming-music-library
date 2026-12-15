@@ -48,7 +48,7 @@ def track(
 ) -> str:
     if none:
         return add_track(db, f"/m/{name}.flac", owner_id=owner_id, identity={"_none": True})
-    values: dict[str, object] = {"exact_state": exact_state, "fp_state": fp_state}
+    values: dict[str, str | int] = {"exact_state": exact_state, "fp_state": fp_state}
     if digest is not None and exact_state in ("current", "pending"):
         values.update(exact_kind=KIND_PCM, exact_digest=digest, sample_rate_hz=44100, channels=2)
     return add_track(db, f"/m/{name}.flac", owner_id=owner_id, identity=values)

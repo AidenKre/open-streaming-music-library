@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import types
+from collections.abc import Hashable
 from types import SimpleNamespace
 from typing import NoReturn
 
@@ -96,8 +97,8 @@ class _OverdueSelector:
 
     def __init__(self, clock: ManualClock) -> None:
         self._clock = clock
-        self.registered = []
-        self.selects = []
+        self.registered: list[_ScriptedPipe] = []
+        self.selects: list[float | None] = []
         self.closed = False
 
     def register(self, fileobj: _ScriptedPipe, events: int) -> None:
@@ -122,9 +123,9 @@ class _OverdueSelector:
 class _RecordingRegistry(FfmpegProcessRegistry):
     def __init__(self) -> None:
         super().__init__()
-        self.discarded = []
+        self.discarded: list[Hashable] = []
 
-    def discard(self, job_id: object) -> None:
+    def discard(self, job_id: Hashable) -> None:
         self.discarded.append(job_id)
         super().discard(job_id)
 

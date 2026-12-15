@@ -65,7 +65,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, Required, TypedDict, Unpack
 
 import pytest
 
@@ -108,6 +108,8 @@ from tests.track_paths import allow_two_tracks_on_one_path, set_track_paths, sta
 
 if TYPE_CHECKING:
     from _typeshed import StrOrBytesPath, StrPath
+
+    from app.services.work_pool import Slot
 
 OPERATOR_LOGGER = "uvicorn.error"
 # The start-up recovery steps of main.py this rig runs (``World.start_up``);
@@ -548,7 +550,7 @@ class Recorder:
             patch.setattr(os, name, self._fs_call(name, getattr(os, name)))
         real_open, real_close, real_fsync, real_fcntl = os.open, os.close, os.fsync, fcntl.fcntl
 
-        def open_(path: StrOrBytesPath, *args: int, **kwargs: int) -> int:
+        def open_(path: StrOrBytesPath, *args: int, **kwargs: int | None) -> int:
             fd = real_open(path, *args, **kwargs)
             ours = self._ours(path)
             if ours is not None:
@@ -676,9 +678,9 @@ class RecordingCache:
 
 
 class _CheckArgs(TypedDict, total=False):
-    owner_id: int
-    purpose: str
-    nbytes: int
+    owner_id: Required[int]
+    purpose: Required[str]
+    nbytes: Required[int]
     counts: int | None
     credit: int
 
@@ -724,9 +726,9 @@ class Wakeup:
 
 class _Coordinator:
     def __init__(self) -> None:
-        self.submitted: list[tuple] = []
+        self.submitted: list[tuple[Callable[..., object], tuple[()], dict[str, object]]] = []
 
-    def submit_conversion(self, fn: Callable[..., object]) -> None:
+    def submit_conversion(self, fn: Callable[[Slot], None]) -> None:
         self.submitted.append((fn, (), {}))
 
 
@@ -1703,8 +1705,7 @@ def state_key(world: World) -> str:
     s = world.snapshot()
     folders = [str(p.relative_to(world.music)) for p in world.music.rglob("*") if p.is_dir()]
     renames = [(str(world.music), "<music>")]
-    # A uuid has a fixed length, so replacing its full text cannot touch part
-    # of another value.
+    # A uuid has a fixed length, so replacing its full text cannot touch part of another value.
     names = []
     for number, row in enumerate(s["tracks"], start=1):
         renames.append((row["uuid_id"], f"<track-{number}>"))
@@ -1764,8 +1765,7 @@ def each_killed_start(
     on a fresh world that ``prepare(world)`` brought into the same state; then a
     full start and ``check(world)``. Where the killed start stopped,
     ``check_safe`` must hold too (``safe``). Ends with the first start that
-    finishes before reaching the step number. Returns how many starts were
-    killed.
+    finishes before reaching the step number. Returns how many starts were killed.
 
     With ``seen`` given, a state an earlier call already ran (the same
     ``state_key``) must carry the same ``expect`` and is not run again: the

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,7 +36,7 @@ class CaptureRunner:
 
     def __init__(self, answers: dict[str, CaptureResult | BaseException]) -> None:
         self.answers = dict(answers)
-        self.calls: list[tuple[list[str], dict]] = []
+        self.calls: list[tuple[list[str], dict[str, Any]]] = []
 
     def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         self.calls.append((list(cmd), tool_call(run_capture, cmd, **kwargs)))

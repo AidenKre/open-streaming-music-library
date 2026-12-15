@@ -132,7 +132,7 @@ def test_a_file_that_changed_since_it_was_read_is_never_hashed(tmp_path: Path) -
 
 @pytest.mark.parametrize("error", [RuntimeError("boom"), OSError("gone"), MemoryError()])
 def test_a_compute_exception_still_imports_with_no_identity(
-    tmp_path: Path, error: BaseException
+    tmp_path: Path, error: Exception
 ) -> None:
     org, added = _organizer(tmp_path, compute=Recorder(error=error))
 
@@ -180,7 +180,8 @@ class SpyWakeup:
     fresh connection (i.e. committed)."""
 
     def __init__(self, db_path: Path) -> None:
-        self.db_path, self.seen = db_path, []
+        self.db_path = db_path
+        self.seen: list[int] = []
 
     def notify(self) -> None:
         conn = sqlite3.connect(self.db_path)
@@ -264,7 +265,7 @@ def _identity_tools(
     return audio, version
 
 
-def _row(db: OwnedTestDatabase) -> list[dict[Any, Any]]:
+def _row(db: OwnedTestDatabase) -> list[dict[str, Any]]:
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -386,7 +387,7 @@ def test_a_failing_commit_never_signals(
     def crash(
         conn: sqlite3.Connection,
         uuid_id: str,
-        identity: AudioIdentity,
+        identity: AudioIdentity | None,
         *,
         fingerprinter_present: bool,
         stat: tuple[int, int, int] | None = None,

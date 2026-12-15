@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -82,7 +83,7 @@ class ImportProbes:
     """The two ffprobe stand-ins; ``calls`` holds ``(site, command, bound arguments)``."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, list[str], dict]] = []
+        self.calls: list[tuple[str, list[str], dict[str, Any]]] = []
 
     def quick(self, cmd: list[str], **kwargs: object) -> CaptureResult:
         self.calls.append(("ingestion", list(cmd), tool_call(run_capture, cmd, **kwargs)))
@@ -123,10 +124,10 @@ def mp3_import_probes(monkeypatch: pytest.MonkeyPatch) -> ImportProbes:
 
 
 @pytest.fixture
-def mp3_import_exact(monkeypatch: pytest.MonkeyPatch) -> list:
+def mp3_import_exact(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, str | None]]:
     """The exact hash of each title; returns the list of ``(path, codec_hint)`` it was asked for."""
     real = audio_identity.compute_exact
-    asked: list = []
+    asked: list[tuple[Path, str | None]] = []
 
     def compute_exact(
         path: Path, codec_hint: str | None, *, options: ToolOptions = NO_OPTIONS

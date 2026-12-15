@@ -79,7 +79,9 @@ class _DrivenExecutor:
     import that feeds another (a hand-back) is run in the same drain."""
 
     def __init__(self) -> None:
-        self.pending: list[tuple[Future, object, tuple, dict]] = []
+        self.pending: list[
+            tuple[Future, Callable[..., object], tuple[object, ...], dict[str, object]]
+        ] = []
         self.closed = False
 
     def submit(self, fn: Callable[..., object], *args: object, **kwargs: object) -> Future:
@@ -452,6 +454,15 @@ class _ClockedStop(threading.Event):
         return self.is_set()
 
 
+_AttemptResult = tuple[
+    FileWatcher,
+    Path,
+    _Recorder,
+    list[tuple[Callable[..., object], tuple[object, ...]]],
+    _FakeClock,
+]
+
+
 def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, virtual_stability: _VirtualWaitWithReal
 ) -> None:
@@ -466,7 +477,7 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
         last_write: int | None = None,
         then: Callable[[Path, threading.Event], Callable[[], object]] | None = None,
         unreadable: bool = False,
-    ) -> tuple[FileWatcher, Path, _Recorder, list[tuple[Callable[..., object], tuple]], _FakeClock]:
+    ) -> _AttemptResult:
         clock = _FakeClock()
         stop = _ClockedStop(clock)
         on_file = _Recorder()
@@ -495,9 +506,9 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
             )
         queued = []
 
-        def submit(fn: Callable[..., object], *args: object) -> Future:
+        def submit(fn: Callable[..., object], *args: object) -> Future[None]:
             queued.append((fn, args))
-            done = Future()
+            done: Future[None] = Future()
             done.set_result(None)
             return done
 
@@ -565,11 +576,11 @@ class _Disk:
     """Free bytes per directory (an exception is raised); records what was asked."""
 
     def __init__(self) -> None:
-        self.free = {}
-        self.asked = []
+        self.free: dict[Path, int | BaseException] = {}
+        self.asked: list[Path] = []
 
-    def __call__(self, path: str | os.PathLike[str]) -> _Usage:
-        self.asked.append(Path(path))
+    def __call__(self, path: Path) -> _Usage:
+        self.asked.append(path)
         value = self.free[path]
         if isinstance(value, BaseException):
             raise value

@@ -50,7 +50,7 @@ class _CommitArgs(TypedDict):
     now: int
 
 
-def _outcome(world: World, op: str, uuid_id: str) -> tuple[object, object]:
+def _outcome(world: World, op: str, uuid_id: str) -> tuple[str, str | None]:
     it = item(world, op, uuid_id)
     return it["status"], it["error"]
 

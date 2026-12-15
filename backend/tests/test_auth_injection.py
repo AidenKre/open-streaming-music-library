@@ -30,7 +30,7 @@ HOSTILE_USERNAMES = [
 ]
 
 
-def _users(client: AppClient) -> list[object]:
+def _users(client: AppClient) -> list[str]:
     return [r[0] for r in sql_rows(client, "SELECT username FROM users ORDER BY id")]
 
 

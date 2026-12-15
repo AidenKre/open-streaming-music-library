@@ -35,7 +35,7 @@ ADMIN_KEY = "made-up-session-key-of-the-admin"
 BEA_KEY = "made-up-session-key-of-bea"
 
 
-def _form(request: httpx.Request) -> dict:
+def _form(request: httpx.Request) -> dict[str, str]:
     return dict(
         parse_qsl(request.content.decode("utf-8"), keep_blank_values=True, strict_parsing=True)
     )
@@ -61,7 +61,7 @@ def _sender(rig: Rig, *, wall_ms: int) -> ScrobbleSender:
     )
 
 
-def _two_connected_users(rig: Rig) -> tuple[int, int, dict]:
+def _two_connected_users(rig: Rig) -> tuple[int, int, dict[str, str]]:
     # The sender listens to the holder's own notices, as at startup.
     rig.accounts.notices = NowPlayingNotices(clock=rig.gate_clock)
     admin = admin_id(rig)
@@ -71,7 +71,7 @@ def _two_connected_users(rig: Rig) -> tuple[int, int, dict]:
     return admin, bea, bea_headers
 
 
-def _by_key(requests: Iterable[httpx.Request]) -> dict[str, dict]:
+def _by_key(requests: Iterable[httpx.Request]) -> dict[str, dict[str, str]]:
     forms = [_form(request) for request in requests]
     by_key = {form["sk"]: form for form in forms}
     assert len(by_key) == len(forms), "each request carries a different user's key"

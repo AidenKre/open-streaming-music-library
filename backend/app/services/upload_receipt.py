@@ -15,7 +15,7 @@ import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
+from typing import TYPE_CHECKING, BinaryIO, NamedTuple
 
 import anyio
 from anyio import to_thread
@@ -465,7 +465,7 @@ class _Receipt:
         self.part: Path | None = None
         self.source: Path | None = None
         self.source_created = False
-        self.handle: Any = None
+        self.handle: BinaryIO | None = None
         # The file call in progress (None between calls), for the operator's line.
         self.current_step: str | None = None
         self.token_key: tuple[int, str] | None = None

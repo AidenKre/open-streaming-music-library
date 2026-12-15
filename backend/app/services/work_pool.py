@@ -19,7 +19,7 @@ from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from app.services.load_probe import LoadProbe
 
 log = logging.getLogger(__name__)
+_Job = tuple[Callable[..., object], tuple[object, ...], Future[Any]]  # (fn, args, future)
 
 T = TypeVar("T")
 type LevelOf = Callable[[], WorkLevel | None]
@@ -257,7 +258,7 @@ class _Request:
         self.slot: Slot | None = None
         self.withdrawn = False
         self.reweigh_of: Slot | None = None  # the slot a re-weigh asks for again
-        self.job: tuple | None = None  # a submitted job's (fn, args, future), run on a pool thread
+        self.job: _Job | None = None  # a submitted job's (fn, args, future), run on a pool thread
 
 
 class WorkPool:
@@ -313,16 +314,15 @@ class WorkPool:
         self._granted_at: dict[WorkLevel, dict[str, int]] = {level: {} for level in WorkLevel}
         self._grants = 0
         # Per level, the waiting re-weighed requests: each heads its level.
-        self._reweighed: dict[WorkLevel, deque] = {level: deque() for level in WorkLevel}
+        self._reweighed: dict[WorkLevel, deque[_Request]] = {level: deque() for level in WorkLevel}
         # Ageing: when maintenance's present wait without a grant began (None
         # while it has no waiter), whether it is aged, and the background grants
         # since its last grant while aged.
         self._maintenance_since: float | None = None
         self._aged = False
         self._since_turn = 0
-        # Granted submitted jobs whose threads are not started yet: a thread is
-        # never started under the pool's lock.
-        self._to_start: deque = deque()
+        # Granted submitted jobs whose threads are not started yet; never started under the lock.
+        self._to_start: deque[tuple[Slot, _Job]] = deque()
 
     @property
     def budget(self) -> int:
@@ -492,7 +492,7 @@ class WorkPool:
                     future.set_exception(e)
 
     def _run_job(
-        self, slot: Slot, fn: Callable[..., object], args: tuple, future: Future[object]
+        self, slot: Slot, fn: Callable[..., object], args: tuple[object, ...], future: Future[Any]
     ) -> None:
         if not future.set_running_or_notify_cancel():
             slot.release()

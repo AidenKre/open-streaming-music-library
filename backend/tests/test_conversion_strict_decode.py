@@ -19,6 +19,7 @@ import shutil
 import signal
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -63,7 +64,7 @@ from tests.tool_stand_ins import copying_tags
 LOGGER = "app.services.conversion"
 DAMAGED_TEXT = "Conversion stopped: the original has damaged audio, so it was not converted."
 DIGEST = "ab" * 32
-StrictVerdict = Callable[[Path, dict], str | None]
+StrictVerdict = Callable[[Path, dict[str, Any]], str | None]
 
 # Marker media: no tool reads them; the scripted ffmpeg below answers from their bytes.
 # Every FLAC carries ``_flac_header(SECOND)``: one second of audio at 44.1 kHz.
@@ -313,7 +314,7 @@ def test_a_missing_original_is_not_called_damaged(
 OUTPUT = b"converted to "  # the transcode's output marker: these bytes, then the codec
 
 
-def _probe_of(codec: str) -> dict:
+def _probe_of(codec: str) -> dict[str, object]:
     return {
         "streams": [
             {
@@ -328,7 +329,7 @@ def _probe_of(codec: str) -> dict:
     }
 
 
-def _strict_verdict(path: Path, call: dict) -> str | None:
+def _strict_verdict(path: Path, call: dict[str, Any]) -> str | None:
     """The conversion's strict decode, answered from the bytes it is asked to read:
     the whole original, or its first ``audio_end`` bytes."""
     data = Path(path).read_bytes()

@@ -57,7 +57,7 @@ def _fp(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, int, int | None, str 
     return (row["fp_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
-def _stamp(db: OwnedTestDatabase) -> list[dict]:
+def _stamp(db: OwnedTestDatabase) -> list[dict[str, str]]:
     return sql(db, "SELECT key FROM app_settings WHERE key LIKE '%duration%'")
 
 

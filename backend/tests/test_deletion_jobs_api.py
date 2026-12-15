@@ -58,7 +58,7 @@ def _body(
     }
 
 
-def _counts(client: AppClient) -> tuple[object, ...]:
+def _counts(client: AppClient) -> tuple[int, ...]:
     return tuple(
         sql_rows(client, f"SELECT COUNT(*) FROM {t}")[0][0]
         for t in ("operation_receipts", "deletion_jobs", "deletion_job_items")
@@ -92,7 +92,7 @@ class _StoppedWorker:
     def __init__(self) -> None:
         from concurrent.futures import Future
 
-        self.done = Future()
+        self.done: Future[None] = Future()
         self.done.set_result(None)
 
     def request_stop(self) -> None:

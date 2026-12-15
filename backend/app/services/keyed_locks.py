@@ -1,9 +1,6 @@
 import threading
 from collections.abc import Hashable, Iterator
 from contextlib import contextmanager
-from typing import TypeVar
-
-K = TypeVar("K", bound=Hashable)
 
 
 class KeyedLocks[K: Hashable]:

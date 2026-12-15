@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from types import MethodType, SimpleNamespace
-from typing import NoReturn, TypedDict, Unpack
+from typing import Any, NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -1246,7 +1246,7 @@ class TestALastingClaimErrorBacksOff:
 
 def _tool_calls(
     monkeypatch: pytest.MonkeyPatch, orch: ConversionOrchestrator
-) -> list[tuple[str, dict]]:
+) -> list[tuple[str, dict[str, Any]]]:
     """Each media tool call of a conversion, in order, as ``(name, values)``.
 
     Called after ``install_conversion_tools``: each installed stand-in is wrapped.
@@ -1254,7 +1254,7 @@ def _tool_calls(
     options' fields (``held`` among them) for a tool that takes ``options``; for
     the probe, ``held`` is what its run would start under. Each start is checked
     against the tool rule, then the installed stand-in answers."""
-    calls: list[tuple[str, dict]] = []
+    calls: list[tuple[str, dict[str, Any]]] = []
 
     def with_options(
         name: str, real: Callable[..., object], installed: Callable[..., object]
@@ -3802,7 +3802,7 @@ class TestSwapJobTransitions:
     @staticmethod
     def _state(
         db: OwnedTestDatabase, uuid_id: str, job_id: int
-    ) -> tuple[tuple[dict, dict], int, int, tuple[object, object]]:
+    ) -> tuple[tuple[dict, dict], int, int, tuple[str, str | None]]:
         job = must(db.get_conversion_job(job_id))
         return (
             _catalog_row(db, uuid_id),

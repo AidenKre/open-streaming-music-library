@@ -45,7 +45,7 @@ def _db(tmp_path: Path) -> OwnedTestDatabase:
 
 def _add_track(
     db: OwnedTestDatabase,
-    file_path: Path,
+    file_path: Path | str,
     title: str | None,
     artist: str | None,
     album: str | None = None,

@@ -134,7 +134,7 @@ def _tar(path: Path) -> Path:
     return path
 
 
-def _ingestor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, organized: list) -> Ingestor:
+def _ingestor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, organized: list[str]) -> Ingestor:
     # The quick check is ffprobe; it accepts companions, so it says yes to all here.
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     workspace = _mk(tmp_path / "workspace")
@@ -154,7 +154,7 @@ def test_an_archives_companions_and_macosx_folder_are_never_imported(
     """The macOS build of libarchive folds ``__MACOSX/._x`` into ``x``'s
     metadata (a Linux build hands it over), so on macOS only the tar case
     reaches the rule."""
-    organized = []
+    organized: list[str] = []
     ingestor = _ingestor(tmp_path, monkeypatch, organized)
     archive = make(_mk(tmp_path / "import") / f"album{'.zip' if make is _finder_zip else '.tar'}")
 

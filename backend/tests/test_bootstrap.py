@@ -61,7 +61,7 @@ def db(tmp_path: Path) -> Database:
     return plain_database(tmp_path)
 
 
-def _users(db: Database) -> list[dict[Any, Any]]:
+def _users(db: Database) -> list[dict[str, Any]]:
     conn = sqlite3.connect(db.context.database_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -389,7 +389,7 @@ def _add_session(db: Database, token: str, user_id: int, revoked_at: int | None 
         conn.close()
 
 
-def _sessions(db: Database) -> dict[Any, Any]:
+def _sessions(db: Database) -> dict[str, int | None]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return dict(conn.execute("SELECT token_hash, revoked_at FROM auth_sessions"))
@@ -450,7 +450,7 @@ def test_a_weak_parameter_hash_is_rehashed_without_revoking_sessions(
 # ── quality seed ────────────────────────────────────────────────────────────
 
 
-def _admin_quality(db: Database, admin_id: int) -> list[Any]:
+def _admin_quality(db: Database, admin_id: int) -> list[tuple[str]]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return conn.execute(

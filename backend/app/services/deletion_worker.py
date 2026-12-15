@@ -57,7 +57,7 @@ _UNDONE_OUTCOME = {
 }
 
 
-def _key(item: dict) -> tuple:
+def _key(item: dict) -> tuple[int, str, str]:
     return item["owner_id"], item["operation_uuid"], item["uuid_id"]
 
 
@@ -125,7 +125,7 @@ class DeletionExecutor:
         self._identity_signal = identity_signal
         self._releases: dict[tuple, int] = {}
         # key -> (item, the error that led to its failed release)
-        self._unreleased: dict[tuple, tuple[dict, Exception]] = {}
+        self._unreleased: dict[tuple[int, str, str], tuple[dict, Exception]] = {}
         # (job key, cleanup closure) of committed deletions waiting for a durable point.
         self._deferred: list[tuple[tuple, Callable[[], object]]] = []
 

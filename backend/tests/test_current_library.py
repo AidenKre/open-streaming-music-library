@@ -2,7 +2,7 @@
 admin's."""
 
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, Any, NoReturn
 
 import pytest
 from fastapi import Depends, FastAPI, HTTPException
@@ -17,7 +17,7 @@ from tests.conftest import AppClient, bearer
 from tests.sqlite_helpers import sql_rows
 
 
-def _register(client: AppClient, username: str) -> dict:
+def _register(client: AppClient, username: str) -> dict[str, Any]:
     response = client.post(
         "/auth/register", json={"username": username, "password": "correct horse battery"}
     )

@@ -8,7 +8,6 @@ Nothing here is in ``conftest.py``. The plain helpers stay in the five
 """
 
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Protocol, TypedDict, Unpack
 
@@ -17,7 +16,7 @@ import pytest
 
 from tests.auth_helpers import create_session
 from tests.conftest import AppClient as StartedClient
-from tests.conftest import bearer
+from tests.conftest import OpenAppClient, bearer
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import StageOptions, stage_item
@@ -41,9 +40,6 @@ class ApiClient(AppClient, Protocol):
     get: Callable[..., httpx.Response]
     post: Callable[..., httpx.Response]
     delete: Callable[..., httpx.Response]
-
-
-OpenAppClient = Callable[..., AbstractContextManager[StartedClient]]
 
 
 @pytest.fixture

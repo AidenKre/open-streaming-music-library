@@ -566,7 +566,7 @@ class TestWaitingCount:
         """A drop of many files: the monitor's count looks at no waiting path in the folder."""
         watcher = self._watcher(tmp_path, None)
         watcher._waiting.update({tmp_path / f"{i}.flac": (1000.0 + i, None) for i in range(10_000)})
-        looks: list = []
+        looks: list[str | os.PathLike[str]] = []
 
         def counting_lexists(path: str | os.PathLike[str]) -> bool:
             looks.append(path)
@@ -671,7 +671,7 @@ class TestWaitingCount:
         for path in paths:
             path.write_bytes(b"x")
         done = threading.Event()
-        raised: list = []
+        raised: list[Exception] = []
 
         def count_until_done() -> None:
             while not done.is_set():
@@ -1151,7 +1151,7 @@ class TestStopDrainsTheExecutor:
         monkeypatch.setattr(
             file_watcher, "time", SimpleNamespace(monotonic=clock.monotonic, sleep=time.sleep)
         )
-        joins: list = []
+        joins: list[float | None] = []
 
         class StuckObserver:
             def stop(self) -> None:
@@ -1292,7 +1292,7 @@ class TestQuietWindow:
         path.write_bytes(b"x" * 10)
         mtime = path.stat().st_mtime_ns / 1e9
         clock = _FakeClock()
-        looks: list = []
+        looks: list[str | os.PathLike[str]] = []
         real_stat = os.stat
 
         def counting_stat(
@@ -2642,14 +2642,14 @@ class TestTheRegularLook:
 
             @staticmethod
             def stat(
-                path: str | os.PathLike[str], *args: object, **kwargs: object
+                path: str | Path, *, dir_fd: int | None = None, follow_symlinks: bool = True
             ) -> os.stat_result:
                 try:
                     if stat.S_ISLNK(os.lstat(path).st_mode):
                         followed.append(path)
                 except OSError:
                     pass
-                return real_stat(path, *args, **kwargs)
+                return real_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
         with patch.object(file_watcher, "os", FollowRecorder()):
             assert watcher.look_again() == 1

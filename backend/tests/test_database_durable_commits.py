@@ -46,7 +46,7 @@ FORMS = {
 }
 
 
-def _settings(execute: Callable[[str], sqlite3.Cursor]) -> dict:
+def _settings(execute: Callable[[str], sqlite3.Cursor]) -> dict[str, int | str]:
     return {name: execute(f"PRAGMA {name}").fetchone()[0] for name in DURABLE}
 
 
@@ -116,7 +116,7 @@ class _CloseRecorder(sqlite3.Connection):
         return super().close()
 
 
-def _record_closes(monkeypatch: pytest.MonkeyPatch) -> list:
+def _record_closes(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, int | str]]:
     real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
     _CloseRecorder.seen = []
 

@@ -32,10 +32,10 @@ EXPECTED_ORDER = [
 ]
 
 
-def capture_steps(main: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[list]:
+def capture_steps(main: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[list[StartupStep]]:
     """Records the step list of every ``run_startup_recovery`` call of ``main``;
     the steps still run."""
-    captured = []
+    captured: list[list[StartupStep]] = []
     real = main.run_startup_recovery
 
     def capture(steps: Sequence[StartupStep]) -> None:

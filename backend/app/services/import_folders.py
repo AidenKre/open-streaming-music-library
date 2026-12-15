@@ -41,7 +41,7 @@ class _Watcher(Protocol):
     @property
     def executor(self) -> _Executor: ...
 
-    def scan_existing(self, directory: Path | None = None) -> object: ...
+    def scan_existing(self, directory: Path | None = None) -> None: ...
 
 
 def ensure_user_import_folder(user_import_dir: Path, folder: str) -> Path:
@@ -249,9 +249,9 @@ class ImportDispatcher:
         self.make_pipeline = make_pipeline
         self._pipelines: dict[int, tuple[Organizer, Ingestor]] = {}
         self._lock = threading.Lock()
-        self._warned: set[tuple] = set()
+        self._warned: set[tuple[str | int, ...]] = set()
 
-    def _warn_once(self, key: tuple, fmt: str, *args: object) -> None:
+    def _warn_once(self, key: tuple[str | int, ...], fmt: str, *args: object) -> None:
         """One operator WARNING per ``key`` per run (the per-file INFO stays)."""
         with self._lock:
             if key in self._warned or len(self._warned) >= WARNED_FOLDERS_MAX:

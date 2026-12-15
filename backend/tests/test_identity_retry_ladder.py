@@ -55,7 +55,7 @@ def _fp(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, int, int | None, str 
 def _walk_ladder(
     worker: AudioIdentityWorker,
     clock: FakeClock,
-    read: Callable[[str], tuple],
+    read: Callable[[str], tuple[str, int, int | None, str | None]],
     uuid_id: str,
     reason: str,
     final_state: str,

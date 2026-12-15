@@ -10,7 +10,7 @@ import logging
 import os
 import pathlib
 import sqlite3
-from collections.abc import Callable, Hashable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
@@ -907,16 +907,16 @@ class _WaitingList:
     def wait(
         self,
         key: Hashable,
-        version: object,
-        reason: str,
+        version: Hashable,
+        reason: str | Iterable[str] | None,
         hand_back: Callable[[], None],
         room: RoomNeeded | None = None,
-        own: object = None,
+        own: str | tuple[str, ...] | None = None,
     ) -> None:
         self.waits.append(key)
         self.entries[key] = hand_back
 
-    def forget(self, key: Hashable, *version: object) -> None:
+    def forget(self, key: Hashable, version: Hashable = None) -> None:
         self.entries.pop(key, None)
 
     def hand_back(self) -> None:
@@ -1425,7 +1425,7 @@ def test_a_track_file_that_cannot_be_examined_in_a_folder_that_cannot_be_entered
 ) -> None:
     # The folder becomes unusable after the request's own folder check passed.
     root = ana["root"]
-    probed = []
+    probed: list[Path] = []
 
     def unusable(folder: Path) -> PermissionError:
         probed.append(pathlib.Path(folder))
@@ -1496,7 +1496,7 @@ def _no_tool_on(
     monkeypatch: pytest.MonkeyPatch, orch: conv_mod.ConversionOrchestrator | None = None
 ) -> list[str]:
     """Records every tool a conversion would start on the track's file."""
-    started = []
+    started: list[str] = []
 
     def recorder(name: str) -> Callable[..., NoReturn]:
         def record(*args: object, **kwargs: object) -> NoReturn:

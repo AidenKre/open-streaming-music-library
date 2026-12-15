@@ -1207,7 +1207,7 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
 # which error that place carried.
 
 
-def _run_to_the_end(rig: DeletionRig) -> tuple:
+def _run_to_the_end(rig: DeletionRig) -> tuple[str, str | None]:
     rig.start()
     for _ in range(6):
         rig.step()

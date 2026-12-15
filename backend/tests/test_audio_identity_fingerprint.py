@@ -71,7 +71,7 @@ class FakeFingerprinter:
 
     def fingerprint(
         self, path: Path, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS
-    ) -> RawFingerprint | FingerprintFailure | None:
+    ) -> RawFingerprint | FingerprintFailure:
         self.calls.append(
             {
                 "path": path,
@@ -84,14 +84,18 @@ class FakeFingerprinter:
         )
         if self.raises is not None:
             raise self.raises
+        assert self.result is not None, "a fake with neither result nor raises"
         return self.result
 
 
 def _compute(
-    result: RawFingerprint | FingerprintFailure | None, **kwargs: float | None
+    result: RawFingerprint | FingerprintFailure | None,
+    known_duration_s: float | None = None,
 ) -> FingerprintIdentity | FingerprintUnavailable:
     fp = FakeFingerprinter(result)
-    return compute_fingerprint(Path("/m/a.flac"), fp, params=PARAMS, **kwargs)
+    return compute_fingerprint(
+        Path("/m/a.flac"), fp, params=PARAMS, known_duration_s=known_duration_s
+    )
 
 
 # --- classification ------------------------------------------------------------------------

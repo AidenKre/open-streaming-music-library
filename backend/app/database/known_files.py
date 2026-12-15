@@ -64,7 +64,7 @@ def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> d
     return _failed_before(items[0]) if items else None
 
 
-def _failed_before(newest: dict) -> dict | None:
+def _failed_before(newest: sqlite3.Row) -> dict | None:
     """``failed_before`` when the newest item was refused for its content."""
     if (
         newest["state"] == "failed"

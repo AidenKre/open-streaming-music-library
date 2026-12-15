@@ -72,7 +72,7 @@ def _add_track(
     fields.update(meta)
     track = Track(file_path=file_path, metadata=TrackMetaData(**fields))
     assert db.add_track(track)
-    return db.get_track_by_uuid(track.uuid_id)  # fresh revision from the DB
+    return must(db.get_track_by_uuid(track.uuid_id))  # fresh revision from the DB
 
 
 def _root(tmp_path: Path) -> Path:

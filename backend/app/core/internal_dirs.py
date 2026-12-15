@@ -1,7 +1,7 @@
 """Internal directories under MUSIC_LIBRARY_DIR."""
 
 import os
-from collections.abc import Iterable
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Never
 
@@ -64,7 +64,7 @@ def _refuse(message: str) -> Never:
 def ensure_internal_dirs(
     music_library_dir: str | os.PathLike[str],
     *,
-    import_trees: Iterable[str | os.PathLike[str] | tuple[str, str | os.PathLike[str]]],
+    import_trees: Sequence[str | os.PathLike[str] | tuple[str, str | os.PathLike[str]]],
 ) -> tuple[Path, ...]:
     """Validate every existing internal dir, then create the missing ones, so a
     refusal happens before any write. Each import tree is a path or a

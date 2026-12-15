@@ -17,7 +17,7 @@ from watchdog.events import FileSystemEventHandler
 
 class InertObserver:
     def __init__(self, *args: object, **kwargs: object) -> None:
-        self.scheduled: list[tuple] = []
+        self.scheduled: list[tuple[FileSystemEventHandler, str, bool]] = []
         self.alive = False
         self.started = False
         self.stop_requested = False

@@ -2,6 +2,7 @@
 whose encoder pool is held so a job stays queued until a test runs it."""
 
 from collections.abc import Callable, Iterable
+from typing import cast
 
 import httpx
 import pytest
@@ -49,10 +50,10 @@ def _hold_worker(
 
 
 @pytest.fixture
-def held_client(jobs_client: HeldClient) -> HeldClient:
-    held = _hold_worker(jobs_client)
-    jobs_client.held = held
-    return jobs_client
+def held_client(jobs_client: AppClient) -> HeldClient:
+    client = cast(HeldClient, jobs_client)
+    client.held = _hold_worker(jobs_client)
+    return client
 
 
 def _post_job(

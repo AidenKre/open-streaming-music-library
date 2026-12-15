@@ -547,7 +547,9 @@ def _lastfm_purge(db: Database, out: TextIO, err: TextIO, confirm: Callable[[str
     return 0
 
 
-def _library_check(db: Database, settings: Settings, name: str, out: TextIO, err: TextIO) -> int:
+def _library_check(
+    db: Database, settings: Settings, name: str | None, out: TextIO, err: TextIO
+) -> int:
     """Read-only; runs beside the server. Findings are not an error; a user not
     checked in full (not checked, or something unreadable) is: exit 1. It
     never ends in a traceback: Ctrl-C, a database error and an output that
@@ -577,7 +579,7 @@ def _library_check(db: Database, settings: Settings, name: str, out: TextIO, err
 
 
 def _check_users(
-    db: Database, settings: Settings, name: str, out: ReportOutput, err: TextIO
+    db: Database, settings: Settings, name: str | None, out: ReportOutput, err: TextIO
 ) -> int:
     if name is None:
         everyone = db.list_user_folders()

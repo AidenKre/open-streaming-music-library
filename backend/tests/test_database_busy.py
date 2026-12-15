@@ -181,7 +181,7 @@ def test_a_busy_error_from_the_route_behind_the_sign_in_check_still_reaches_the_
     module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fail_with(monkeypatch, "get_artists_count")
-    reached = []
+    reached: list[BaseException] = []
     from app.core import api_errors
 
     real = api_errors.is_sqlite_busy

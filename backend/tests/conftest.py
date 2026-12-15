@@ -56,7 +56,7 @@ import threading
 import traceback
 import weakref
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType, TracebackType
 from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict, Unpack
@@ -1234,7 +1234,7 @@ def recording_scan_watcher() -> Iterator[MakeScanWatcher]:
     from app.services import file_watcher
     from app.services.file_watcher import FileWatcher
 
-    made: list = []
+    made: list[tuple[ThreadPoolExecutor, threading.Event | None]] = []
 
     def make(
         root: Path, *, hold: threading.Event | None = None

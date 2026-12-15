@@ -100,7 +100,7 @@ def test_a_refused_replay_keeps_the_row_and_is_logged_once_over_two_passes(
 
     monkeypatch.setattr(journal_recovery, "replay_staged_copy", refused)
     caplog.set_level("WARNING", logger="app.services.track_editor")
-    reported = set()
+    reported: set[tuple] = set()
 
     for _ in range(2):
         assert finish_kept_journal_rows(db, music, TrackLocks(), reported=reported) == 0

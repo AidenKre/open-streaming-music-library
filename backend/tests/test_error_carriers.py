@@ -11,7 +11,7 @@ The expected values are typed here by hand, not read from the modules.
 """
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from types import ModuleType
 
 import pytest
@@ -29,7 +29,18 @@ def _env(code: str, message: str, retryable: bool, **extra: object) -> dict[str,
     return {"error": code, "message": message, "retryable": retryable, **extra}
 
 
-# (row id, factory name, call, carrier class, status, detail, headers)
+# (row id, factory name, build, status, detail, headers)
+_Row = tuple[
+    str,
+    str | None,
+    Callable[[], ApiError],
+    int,
+    dict[str, object],
+    dict[str, str] | None,
+]
+
+
+# Each row is a _Row.
 UPLOAD_ROWS = [
     (
         "not_cancellable",
@@ -979,7 +990,7 @@ def _factories(module: ModuleType) -> set[str]:
     ids=["upload", "deletion", "lastfm"],
 )
 def test_every_factory_of_each_module_has_a_row(
-    module: ModuleType, rows: list[tuple], others: set[str]
+    module: ModuleType, rows: Sequence[_Row], others: set[str]
 ) -> None:
     covered = {row[1] for row in rows if row[1] is not None}
 

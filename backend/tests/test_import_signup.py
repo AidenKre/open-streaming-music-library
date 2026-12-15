@@ -40,7 +40,7 @@ def _register_and_wait_for_the_scan(
     executor (the later scan of the folder), so the test goes on after it."""
     executor = client.app.state.user_file_watcher.executor
     real_submit = executor.submit
-    handed = []
+    handed: list[Future[object]] = []
 
     def submit(fn: Callable[..., object], *args: object, **kwargs: object) -> Future[object]:
         handed.append(real_submit(fn, *args, **kwargs))
@@ -85,7 +85,7 @@ class _InlineExecutor:
 
     def __init__(self) -> None:
         self.hold = False
-        self.held = []
+        self.held: list[tuple[Callable[..., object], tuple[object, ...]]] = []
 
     def submit(self, fn: Callable[..., object], *args: object) -> None:
         if self.hold:

@@ -27,7 +27,6 @@ from __future__ import annotations
 import shutil
 import sqlite3
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -107,7 +106,9 @@ def _identity(
     )
 
 
-def test_the_prints_are_current_and_carry_the_measured_lengths(prints: dict[str, Any]) -> None:
+def test_the_prints_are_current_and_carry_the_measured_lengths(
+    prints: dict[str, FingerprintIdentity],
+) -> None:
     assert {name: fp.state for name, fp in prints.items()} == dict.fromkeys(prints, "current")
     assert prints["plain"].duration_s == pytest.approx(200.0, abs=0.05)
     assert prints["lead3500"].duration_s == pytest.approx(203.5, abs=0.05)
@@ -149,7 +150,7 @@ def test_copies_with_3_5_to_6_s_more_lead_in_are_suggested_and_7_5_s_is_not_comp
     "name, items", [("lead3500", 28), ("lead4000", 32), ("lead5000", 40), ("lead6000", 48)]
 )
 def test_the_best_alignment_is_where_the_lengths_point(
-    prints: dict[str, Any], name: str, items: int
+    prints: dict[str, FingerprintIdentity], name: str, items: int
 ) -> None:
     plain, copy = prints["plain"], prints[name]
 

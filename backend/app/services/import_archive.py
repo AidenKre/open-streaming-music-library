@@ -149,15 +149,16 @@ def _reader(f: BinaryIO, ext: str) -> _Reader:
 
 @dataclass(frozen=True)
 class _TarWalk:
-    """A .tar.gz's header walk, done by the completeness check and kept for
-    the inspection of the same attempt: ``key`` is the file walked (device,
-    inode, size, mtime_ns, ctime_ns) and the limits; ``error`` what the walk raised."""
+    """A .tar.gz's header walk, kept from the completeness check for this attempt's inspection:
+    ``key`` is the walked file's stat fields and the limits; ``error`` what the walk raised."""
 
-    key: tuple
+    key: tuple[int, int, int, int, int, ArchiveLimits]
     error: Exception | None
 
 
-def _walk_key(st: os.stat_result, limits: ArchiveLimits) -> tuple:
+def _walk_key(
+    st: os.stat_result, limits: ArchiveLimits
+) -> tuple[int, int, int, int, int, ArchiveLimits]:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, limits
 
 
@@ -515,9 +516,8 @@ class ArchiveUnpacker:
         self._ledger = ledger  # None: no reservation (unit tests only)
         self._limits = limits
         self._chunk_size = chunk_size
-        self._refused: dict = {}  # archive path -> (identity, limits, code)
-        # archive path -> _TarWalk, from its completeness check to its inspection
-        self._walks: dict = {}
+        self._refused: dict[Path, tuple[FileIdentity | None, ArchiveLimits, str]] = {}
+        self._walks: dict[Path, _TarWalk] = {}
 
     @property
     def owner_id(self) -> int | None:

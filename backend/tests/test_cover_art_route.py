@@ -121,10 +121,12 @@ class _BusyOn:
         self._conn = conn
         self._fragment = fragment
 
-    def execute(self, sql: str, *args: Sequence[object] | Mapping[str, object]) -> sqlite3.Cursor:
+    def execute(
+        self, sql: str, parameters: Sequence[object] | Mapping[str, object] = (), /
+    ) -> sqlite3.Cursor:
         if self._fragment in sql:
             raise sqlite3.OperationalError("database is locked")
-        return self._conn.execute(sql, *args)
+        return self._conn.execute(sql, parameters)
 
     def __getattr__(self, name: str) -> object:
         return getattr(self._conn, name)

@@ -77,7 +77,7 @@ class RecordingNotices:
 
     attached = True
 
-    def __init__(self, dropped: list, noticed: list) -> None:
+    def __init__(self, dropped: list[int], noticed: list[tuple[int, str]]) -> None:
         self.dropped, self.noticed = dropped, noticed
 
     def put(self, owner_id: int, track_uuid: str) -> None:
@@ -120,8 +120,8 @@ def install(client: AppClient, fake: FakeLastfm | None = None) -> Rig:
     gate_clock = FakeClock()
     cooldown_clock = FakeClock()
     wall = WallClock()
-    dropped: list = []
-    noticed: list = []
+    dropped: list[int] = []
+    noticed: list[tuple[int, str]] = []
     lastfm_client = gate = None
     if config is not None:
         lastfm_client = LastfmClient(config, transport=fake.transport, clock=gate_clock)

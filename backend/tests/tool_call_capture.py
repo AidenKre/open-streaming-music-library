@@ -141,7 +141,7 @@ class ToolCalls:
         return self._labels.get(id(value), "<unnamed>")
 
     @staticmethod
-    def _job(value: object) -> object:
+    def _job(value: object) -> str | int | tuple[object, ...] | None:
         if value is None or isinstance(value, (str, int, tuple)):
             return value
         return "<object>"

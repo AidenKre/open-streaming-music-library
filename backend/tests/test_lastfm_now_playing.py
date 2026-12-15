@@ -31,7 +31,7 @@ from tests.lastfm_sender_rig import (
 SIGNING = {"method", "sk", "api_key", "api_sig"}
 
 
-def track_fields(rig: SenderRig, index: int = -1) -> dict:
+def track_fields(rig: SenderRig, index: int = -1) -> dict[str, str]:
     """The track fields of a captured request (everything but the signing fields)."""
     return {k: v for k, v in rig.fake.form(index) if k not in SIGNING}
 
