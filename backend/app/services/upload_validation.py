@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
@@ -582,7 +583,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                     )
                 merged = merge_duplicate_report(report, exact, newer)
             # Reason: The duplicate finder is advisory: the item stays reviewable.
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
+                if is_sqlite_busy(e):
+                    raise
                 log.warning("duplicate finder failed: %s", type(e).__name__)
                 merged = None
             return duplicate_report_to_json(merged)
@@ -623,18 +626,32 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
 
         return decide, commit_fields
 
+    def _advisory_report(
+        self, claimed: dict, identity: AudioIdentity, conn: sqlite3.Connection, read_rows: _ReadRows
+    ) -> _Outside | None:
+        """``(identity, report)``, or None when the finder failed."""
+        try:
+            return identity, self._outside_report(conn, claimed, identity, read_rows)
+        except ValidationInterrupted:
+            raise  # a stop: write nothing
+        # Reason: The duplicate finder is advisory: the item stays reviewable.
+        except Exception as e:
+            if is_sqlite_busy(e):
+                raise  # a busy database: write nothing
+            log.warning("duplicate finder failed: %s", type(e).__name__)
+            return None
+
     def _outside_report(
         self,
         conn: sqlite3.Connection,
         claimed: dict,
         identity: AudioIdentity,
-        *,
-        extra_subjects: Callable[[], Sequence[StagedIdentity]],
+        read_rows: _ReadRows,
     ) -> DuplicateReport:
         """The duplicate report computed before ``finish_upload_validation``, on
         a read connection: both exact lookups, the fingerprint layer and the
-        coverage counts. ``extra_subjects`` reads the waiting items' identities
-        and is called only by the finder that compares them itself."""
+        coverage counts. ``read_rows`` reads the waiting items and is called
+        only by the finder that compares them itself."""
         owner, item = claimed["owner_id"], claimed["item_uuid"]
         exact = identity.exact
         exact_matches = exact_upload_matches(conn, identity, owner, item)
@@ -655,8 +672,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         unavailable = False
         try:
             if self._matching_helper is None:
+                waiting = _staged_subjects(read_rows())
                 found = _fingerprint_matches(
-                    conn, identity.fingerprint, owner, frozenset(), extra_subjects(), self._params
+                    conn, identity.fingerprint, owner, frozenset(), waiting, self._params
                 )
             else:
                 found, unavailable = self._matches_from_helper(
@@ -894,10 +912,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             # is queued again; a cancelled one carries no stale lease) through the
             # base's give-back, tried again while the database is busy; with a
             # slot, once it is released.
-            if slot is not None:
-                self._give_back_later = claimed
-            else:
-                self._give_back_until_done(claimed)
+            self._give_back_after(claimed, slot)
         return outcome
 
     def _unfinished(self, token: CancelToken) -> CheckOutcome | None:
@@ -958,28 +973,13 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             # An identity that does not read back raises.
             identity = staged_identity_from_row(stored)
 
-            def report(conn: sqlite3.Connection, read_rows: _ReadRows) -> _Outside | None:
-                # (identity, report), or None when the finder failed (advisory).
-                try:
-                    return identity, self._outside_report(
-                        conn,
-                        claimed,
-                        identity,
-                        extra_subjects=lambda: _staged_subjects(read_rows()),
-                    )
-                except ValidationInterrupted:
-                    raise  # a stop: write nothing
-                # Reason: The duplicate finder is advisory: the item stays reviewable.
-                except Exception as e:  # noqa: BLE001
-                    log.warning("duplicate finder failed: %s", type(e).__name__)
-                    return None
-
             outside = self._database.upload_report_read(
-                owner_id=claimed["owner_id"], item_uuid=claimed["item_uuid"], report=report
+                owner_id=claimed["owner_id"],
+                item_uuid=claimed["item_uuid"],
+                report=partial(self._advisory_report, claimed, identity),
             )
             if (why := self._unfinished(token)) is not None:
                 return why
-            check = self._check_under_lock(claimed, outside)
             decide, commit_fields = (
                 self._fast_upload(claimed, detected_json, stored)
                 if claimed["auto_import"]
@@ -992,7 +992,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 review_version=claimed["review_version"],
                 detected_metadata=detected_json,
                 identity_columns=columns,
-                check=check,
+                check=self._check_under_lock(claimed, outside),
                 watermark=watermark,
                 now=now,
                 decide=decide,

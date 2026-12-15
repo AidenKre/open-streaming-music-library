@@ -6,6 +6,7 @@ frees the track; the set-aside map is shared by every instance.
 """
 
 import logging
+import sqlite3
 import threading
 from collections.abc import Callable, Hashable, Iterator, Mapping
 from collections.abc import Set as AbstractSet
@@ -1105,6 +1106,23 @@ def test_a_request_the_helper_cannot_serve_sets_the_row_aside_and_records_no_att
     assert must(worker.pool).running == 0 and worker.shared.in_flight == set()
     assert must(worker.pool).matcher_token.try_take()
     must(worker.pool).matcher_token.release()
+
+
+def test_a_busy_database_in_the_helper_is_a_busy_step_and_sets_no_row_aside(
+    db: OwnedTestDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pin_matcher_settings(monkeypatch)
+    x, y = _print_pair(db, tmp_path)
+    helper = _FakeHelper(raises=sqlite3.OperationalError("database is locked"))
+    worker = make_worker(db, matching_helper=helper)
+
+    result = worker.process_one()
+
+    assert result.outcome == "busy" and result.uuid_id in (x, y)
+    assert worker.shared.deferred == {}
+    assert must(identity(db, result.uuid_id))["match_state"] == "pending"
+    assert pairs(db) == {}
+    assert must(worker.pool).running == 0 and worker.shared.in_flight == set()
 
 
 # Reason: the test name alone is over the line limit
