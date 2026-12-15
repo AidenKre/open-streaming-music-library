@@ -14,7 +14,7 @@ import uuid as uuidlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import pytest
 
@@ -49,16 +49,6 @@ class SpyCache:
         if self.fail:
             raise OSError("cache unavailable")
         self.evicted.append(uuid_id)
-
-
-class JobWorld(Protocol):
-    """What ``sql``, ``one``, ``accept_job`` and ``item`` read from a world."""
-
-    @property
-    def db(self) -> OwnedTestDatabase: ...
-
-    @property
-    def owner(self) -> int: ...
 
 
 @dataclass
@@ -135,7 +125,7 @@ def dump(db: DatabaseCore) -> dict[str, list[tuple]]:
         conn.close()
 
 
-def sql(world: JobWorld, statement: str, params: SqlParams = ()) -> list[tuple]:
+def sql(world: World, statement: str, params: SqlParams = ()) -> list[tuple]:
     conn = sqlite3.connect(world.db.context.database_path)
     try:
         rows = conn.execute(statement, params).fetchall()
@@ -145,7 +135,7 @@ def sql(world: JobWorld, statement: str, params: SqlParams = ()) -> list[tuple]:
         conn.close()
 
 
-def one(world: JobWorld, statement: str, params: SqlParams = ()) -> tuple | None:
+def one(world: World, statement: str, params: SqlParams = ()) -> tuple | None:
     rows = sql(world, statement, params)
     return rows[0] if rows else None
 
@@ -221,7 +211,7 @@ def counter(world: World) -> int:
 
 
 def accept_job(
-    world: JobWorld,
+    world: World,
     *targets: tuple[str, int | None],
     owner: int | None = None,
     op: str | None = None,
@@ -241,7 +231,7 @@ def accept_job(
     return op
 
 
-def item(world: JobWorld, op: str, uuid_id: str, owner: int | None = None) -> dict:
+def item(world: World, op: str, uuid_id: str, owner: int | None = None) -> dict:
     owner = world.owner if owner is None else owner
     row = one(
         world,
