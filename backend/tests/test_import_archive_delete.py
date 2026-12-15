@@ -18,6 +18,7 @@ import pytest
 
 from app.core.disk_blocks import block_size, disk_cost
 from app.database.database import Database
+from app.database.usage_types import StorageTotals
 from app.services import file_watcher, ingestion
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
@@ -670,11 +671,10 @@ class _NoReservations(Database):
     def __init__(self) -> None:
         pass
 
-    # Reason: a stand-in that takes only the keywords it needs.
-    def reserve_storage(  # pyright: ignore[reportIncompatibleMethodOverride]
-        self, *, admit: Callable[[object], object], **kwargs: object
+    def reserve_storage(
+        self, *, admit: Callable[[StorageTotals], None], **kwargs: object
     ) -> NoReturn:
-        admit(type("Totals", (), {"reserved": 0})())
+        admit(StorageTotals(reserved=0, owner=None))
         raise AssertionError("admitted")
 
 

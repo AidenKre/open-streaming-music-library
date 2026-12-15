@@ -69,8 +69,7 @@ def seed_metadata() -> TrackMetaData:
 
 
 def create_track(
-    # Reason: some callers pass str paths that pydantic coerces
-    path,  # noqa: ANN001
+    path: str | Path,
     title: str,
     artist: str | None,
     album_artist: str | None = None,
@@ -82,7 +81,7 @@ def create_track(
     if album_artist:
         metadata.album_artist = album_artist
 
-    return Track(file_path=path, metadata=metadata)
+    return Track(file_path=Path(path), metadata=metadata)
 
 
 def get_artist_id(database: OwnedTestDatabase, name: str) -> int | None:

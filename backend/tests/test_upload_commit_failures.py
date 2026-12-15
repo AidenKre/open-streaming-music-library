@@ -15,19 +15,25 @@ boot claims again and re-runs from the start."""
 
 import copy
 import errno
+import logging
 import os
+import re
+import sqlite3
 from collections.abc import Callable, Iterator
 from os import stat_result
+from pathlib import Path
 from typing import NoReturn
 
 import pytest
 
+from app.core.upload_states import HoldReason
 from app.services import upload_errors
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
+from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
@@ -47,6 +53,7 @@ from tests.upload_commit_fixtures import (
     reservations,
     sha,
 )
+from tests.upload_publish_fixtures import make_publisher, prepared_commit
 from tests.upload_recovery_fixtures import WITH_ART
 from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, item_row
 
@@ -535,11 +542,6 @@ def test_a_staged_file_that_changed_after_it_was_received_names_the_user_to_the_
 
 # ── the reason a failed automatic import is held for review ──────────────────
 
-import re  # noqa: E402
-from pathlib import Path  # noqa: E402
-
-from app.core.upload_states import HoldReason  # noqa: E402
-
 
 def _decided_by(db: OwnedTestDatabase, commit: dict, who: str) -> dict:
     sql(
@@ -617,10 +619,6 @@ def test_no_hold_reason_is_written_out_in_the_server_outside_its_two_homes() -> 
 
 # ── a failure that the full database could not record yet ────────────────────
 
-import logging  # noqa: E402
-import sqlite3  # noqa: E402
-
-from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork  # noqa: E402
 
 UNRECORDED_LINE = (
     "An upload's failed import could not be recorded now (the disk is full); it is "
@@ -862,9 +860,6 @@ def test_a_stopped_worker_takes_no_waiting_record_back(
     assert worker.held_work_level() is None
     assert worker.process_one() == "idle"
     assert item_row(db, commit)["state"] == "committing"
-
-
-from tests.upload_publish_fixtures import make_publisher  # noqa: E402
 
 
 def _unfinished_line(commit: dict) -> str:
@@ -1255,8 +1250,6 @@ def test_an_album_folder_the_server_cannot_enter_gives_the_permission_sentence(
 
 
 # ── an import handed back to the person starts a new retry window ───────────
-
-from tests.upload_publish_fixtures import prepared_commit  # noqa: E402
 
 _DAY = 24 * 3600
 _FAIL_NOW = 1_800_000_000

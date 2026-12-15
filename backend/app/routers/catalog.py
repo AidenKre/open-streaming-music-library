@@ -490,9 +490,8 @@ def search(
     library: Library = Depends(current_library),
 ) -> GetSearchResponse:
     return_types = SearchEntityType(0)
-    for t in types.split(","):
-        # Reason: each name is normalised in place before it is compared.
-        t = t.strip().lower()  # noqa: PLW2901
+    for raw in types.split(","):
+        t = raw.strip().lower()
         if t == "tracks":
             return_types |= SearchEntityType.TRACKS
         elif t == "artists":

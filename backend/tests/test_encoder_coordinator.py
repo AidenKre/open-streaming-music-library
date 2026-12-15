@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NoReturn, TypedDict, Unpack
@@ -24,6 +24,7 @@ from app.services.encoder_coordinator import (
     AllUuidsFn,
     EncodeCause,
     EncoderCoordinator,
+    EncodeResult,
     SourceUnavailable,
     TranscodeFn,
 )
@@ -279,7 +280,7 @@ class TestKeyLockDedup:
             return key_lock(*key)
 
         c._key_lock = counting_key_lock
-        results: list[object | None] = [None] * 8
+        results: list[EncodeResult | None] = [None] * 8
 
         def worker(idx: int) -> None:
             results[idx] = c.encode_for_stream(
@@ -304,11 +305,7 @@ class TestKeyLockDedup:
         assert sum(transcode_calls) == 1
         # Every caller received a usable result pointing at the same file.
         assert all(r is not None for r in results)
-        paths = {
-            # Reason: every result was just asserted not None above.
-            r.path  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
-            for r in results
-        }
+        paths = {must(r).path for r in results}
         assert len(paths) == 1
 
     def test_passthrough_path_returns_correctly(self, tmp_path: Path) -> None:
@@ -1487,12 +1484,9 @@ class TestWarmingWhenTheLibraryCannotBeRead:
         self, db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         import sqlite3
-        from contextlib import contextmanager
 
-        @contextmanager
-        def locked(self: OwnedTestDatabase, **kwargs: object) -> Iterator[None]:
+        def locked(self: OwnedTestDatabase, **kwargs: object) -> NoReturn:
             raise sqlite3.OperationalError("database is locked")
-            yield  # pragma: no cover
 
         monkeypatch.setattr(type(db), "_connection", locked)
 

@@ -30,9 +30,8 @@ from app.services.journal_recovery import (
 )
 
 # The master-path judgements live in master_paths.py, re-exported here.
-from app.services.master_paths import (  # noqa: F401
+from app.services.master_paths import (
     MasterState,
-    check_master_in_root,
     check_master_path,
     is_journaled_file,
     put_back_file,

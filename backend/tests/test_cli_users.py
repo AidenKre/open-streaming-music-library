@@ -19,7 +19,6 @@ from tests.cli_fixtures import (
     add_track,
     add_user,
     cli_settings,
-    cli_test_settings,  # noqa: F401
     database_file,
     open_server_database,
     run_cli,

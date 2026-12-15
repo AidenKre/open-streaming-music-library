@@ -19,7 +19,6 @@ from tests.auth_helpers import create_session
 from tests.cli_fixtures import (
     ADMIN,
     add_user,
-    cli_test_settings,  # noqa: F401
     run_cli,
     sql,
 )

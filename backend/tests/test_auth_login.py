@@ -13,6 +13,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 from argon2 import PasswordHasher, extract_parameters
+from fastapi.routing import APIRoute
 
 from app.config import Settings
 from tests.auth_helpers import sha256_hex
@@ -211,11 +212,9 @@ def test_a_wrong_password_never_appears_in_the_response_or_log(
 # ── bodies ──────────────────────────────────────────────────────────────────
 
 
-def test_the_route_reads_no_pydantic_body_parameter(
-    # Reason: its routes are typed BaseRoute, which declares no dependant
-    client,  # noqa: ANN001
-) -> None:
+def test_the_route_reads_no_pydantic_body_parameter(client: AppClient) -> None:
     [route] = [r for r in client.app.routes if getattr(r, "path", None) == "/auth/login"]
+    assert isinstance(route, APIRoute)
     assert route.dependant.body_params == []
 
 

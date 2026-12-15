@@ -34,7 +34,7 @@ from app.services.ffmpeg_runner import (
     run_capture,
     run_ffmpeg,
 )
-from tests.process_state import expired_capture, pid_alive, process_state  # noqa: F401 (a fixture)
+from tests.process_state import pid_alive, process_state
 
 PY = sys.executable
 _real_popen: Callable[..., subprocess.Popen[str]] = subprocess.Popen

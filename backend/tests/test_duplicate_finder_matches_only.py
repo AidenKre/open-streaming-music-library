@@ -165,9 +165,9 @@ def _reads(
 ) -> _Reads:
     """Counted on the second of two identical calls: the first also pays the
     connection's one-off costs (loading the schema, preparing statements)."""
-    for _ in range(2):
-        with _Reads(conn) as reads:
-            fn(conn, subject, owner_id=owner_id, exclude=exclude, params=EXPLICIT)
+    fn(conn, subject, owner_id=owner_id, exclude=exclude, params=EXPLICIT)
+    with _Reads(conn) as reads:
+        fn(conn, subject, owner_id=owner_id, exclude=exclude, params=EXPLICIT)
     return reads
 
 

@@ -1,14 +1,19 @@
 """Shared setup for the recovery/janitor tests: real cover art (so
 "shared art survives" is checked by the real reference rule) and a PNG."""
 
+import itertools
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 from typing import TypedDict, Unpack
 
+import pytest
+
 from app.database.database import Database
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests.identity_worker_fixtures import sql
+from tests.upload_publish_fixtures import RecordingSeam, make_publisher
+from tests.upload_validation_fixtures import FakeProbe, detected
 
 
 def png(color: str = "red") -> bytes:
@@ -29,9 +34,6 @@ def art_ids(db: Database) -> list[int]:
 
 # ---- crash and restart helpers (the real worker + publisher, fake tools) ----
 
-import itertools  # noqa: E402
-
-import pytest  # noqa: E402
 
 # Reason: imported with the helpers below, which annotate with it
 from app.services.upload_commit import UploadCommitWorker  # noqa: E402
@@ -51,8 +53,6 @@ from tests.upload_commit_fixtures import (  # noqa: E402
     make_ledger,
     ready_item,
 )
-from tests.upload_publish_fixtures import RecordingSeam, make_publisher  # noqa: E402
-from tests.upload_validation_fixtures import FakeProbe, detected  # noqa: E402
 
 WITH_ART = {**detected(), "has_album_art": True}
 _boots = itertools.count(1)

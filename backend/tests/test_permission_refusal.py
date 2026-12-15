@@ -497,7 +497,6 @@ def _owner_with_track(
 ) -> tuple[Library, Track, EncoderCoordinator]:
     import tests.conversion_fixtures as conv
     from app.library import Library
-    from app.services.ffmpeg_runner import ToolLane  # noqa: F401
 
     db = conv._db(tmp_path)
     root = tmp_path / "music" / "u1"

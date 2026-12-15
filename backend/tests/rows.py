@@ -47,8 +47,7 @@ def must[T](value: T | None) -> T:
 
 
 def track_of(
-    # Reason: one caller passes a str; the body needs a Path, so a union does not fit
-    path,  # noqa: ANN001
+    path: Path | str,
     title: str | None = "Airbag",
     *,
     artist: str | None = "Radiohead",
@@ -61,6 +60,7 @@ def track_of(
     The file and its parent folders are created only when ``write`` (the bytes
     of the file) is given.
     """
+    path = Path(path)
     if write is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(write)

@@ -5,6 +5,8 @@ writer "mid-compute" (after the bytes were read, before the result returns).
 """
 
 import hashlib
+import signal
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypedDict, Unpack
@@ -13,10 +15,16 @@ import pytest
 
 from app import config
 from app.database.database import Database
+from app.services import ffmpeg_runner
 from app.services.audio_identity import KIND_PCM, ExactAudioHash, ExactUnavailable
 from app.services.duplicate_detection import MatcherParams
-from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry, ToolOptions
-from app.services.fingerprinter import FingerprintFailure
+from app.services.ffmpeg_runner import (
+    NO_OPTIONS,
+    CaptureResult,
+    FfmpegProcessRegistry,
+    ToolOptions,
+)
+from app.services.fingerprinter import FingerprintFailure, RawFingerprint
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.identity_worker import (
     AudioIdentityWorker,
@@ -26,7 +34,7 @@ from app.services.identity_worker import (
 from app.services.work_pool import WorkPool
 from app.services.worker_thread import WorkerThread
 from tests.manual_clock import ManualClock
-from tests.tool_call_capture import option_fields
+from tests.tool_call_capture import option_fields, tool_call
 
 T0 = 1_800_000_000
 TOOLS = "ffmpeg 9.0.2"
@@ -137,8 +145,6 @@ def make_worker(
 
 # --- a scripted fingerprinter (no fpcalc) -----------------------------------------------
 
-from app.services.fingerprinter import RawFingerprint  # noqa: E402
-
 # 200 items whose top 14 bits all differ (coarse diversity 1.0): 'current'.
 VARIED_ITEMS = tuple(i << 18 for i in range(200))
 # 200 identical items (coarse diversity 0.005): 'low_information'.
@@ -179,13 +185,6 @@ class FakeFingerprinter:
 
 
 # --- A tool run that only a registry kill ends (no process) --------------------------------
-
-import signal  # noqa: E402
-import threading  # noqa: E402
-
-from app.services import ffmpeg_runner  # noqa: E402
-from app.services.ffmpeg_runner import CaptureResult  # noqa: E402
-from tests.tool_call_capture import tool_call  # noqa: E402
 
 
 class FakeChild:

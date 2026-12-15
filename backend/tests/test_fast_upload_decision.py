@@ -1,6 +1,9 @@
 """The server's decision for a file of an Import without review upload: skip,
 hold for review with a reason, or import at once."""
 
+import hashlib
+import json
+import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import NoReturn, Unpack
 
@@ -8,6 +11,8 @@ import pytest
 
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.upload_states import HoldReason
+from app.database import core
+from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.upload_validation import UploadValidationWorker, decide_fast_upload
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
@@ -165,12 +170,6 @@ def test_the_decision_holds_no_state_between_calls() -> None:
 
 # ── the decision written by the check's own transaction ────────────────────
 
-import hashlib  # noqa: E402
-import json  # noqa: E402
-import sqlite3  # noqa: E402
-
-from app.database import core  # noqa: E402
-from app.services.audio_identity import AudioIdentity, ExactUnavailable  # noqa: E402
 from app.services.identity_reasons import REASON_INTERNAL_ERROR  # noqa: E402
 from app.services.upload_validation import (  # noqa: E402
     duplicate_report_to_json,

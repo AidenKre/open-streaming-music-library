@@ -4,6 +4,7 @@ member before anything is extracted; ``copy_member`` streams one member with
 actual byte counters."""
 
 import errno
+import functools
 import hashlib
 import logging
 import os
@@ -883,9 +884,7 @@ class ZipExpander:
                 with zf.open(infos[member.index]) as src:
                     total, digest = copy_declared_member(
                         src.read,
-                        # Reason: copy_declared_member calls write before it returns, in this
-                        # iteration.
-                        lambda b: files.write_block(handle, b),  # noqa: B023
+                        functools.partial(files.write_block, handle),
                         member,
                         reserved=reserved,
                         written=written,

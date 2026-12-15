@@ -3,6 +3,7 @@
 Requests are driven through ``tests.upload_stream`` so each test controls the
 body's chunks, its Content-Length, stalls and disconnects."""
 
+import errno
 import hashlib
 import sqlite3
 import uuid
@@ -11,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, BinaryIO, Literal, NoReturn, Protocol, TypedDict, Unpack, runtime_checkable
 
+import anyio
 import pytest
 from anyio.abc import TaskGroup
 from httpx import Response
@@ -20,6 +22,7 @@ from app.core.job_runtime import CancelToken
 from app.library import Library
 from app.models.uploads import UploadItemOut
 from app.services.storage_ledger import StorageLedger
+from app.services.upload_receipt import ReceiptFiles
 from app.services.waiting_work import WaitingWork
 from tests.conftest import AppClient, OpenAppClient
 from tests.rows import must
@@ -62,7 +65,7 @@ class _Runtime(Protocol):
     slots: _SlotsLike
     ledger: _LedgerLike
     tokens: _TokensLike
-    files: "ReceiptFiles"
+    files: ReceiptFiles
     uploads_root: Path
     sleep: Callable[[float], Awaitable[None]]
     monotonic: Callable[[], float]
@@ -628,11 +631,6 @@ def test_another_users_waiting_bytes_never_refuse_my_content(client: AppClient) 
 
 # ── every way a stream can end goes through the one terminal handler ──
 
-import errno  # noqa: E402
-
-import anyio  # noqa: E402
-
-from app.services.upload_receipt import ReceiptFiles  # noqa: E402
 from tests.upload_stream import DISCONNECT, Gate, content_path, request  # noqa: E402
 
 

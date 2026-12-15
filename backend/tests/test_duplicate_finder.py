@@ -231,11 +231,10 @@ def test_two_users_with_identical_audio_never_see_each_others_tracks(
 def test_the_owner_is_required_and_must_be_a_real_id(
     db: OwnedTestDatabase,
     conn: sqlite3.Connection,
-    # Reason: passes a wrong owner type on purpose to check the refusal
-    owner,  # noqa: ANN001
+    owner: object,
 ) -> None:
     with pytest.raises(TypeError):
-        find_duplicates(conn, ident(pcm()), owner_id=owner)
+        find_duplicates(conn, ident(pcm()), owner_id=cast("Any", owner))
 
 
 def test_owner_is_keyword_only_and_required(

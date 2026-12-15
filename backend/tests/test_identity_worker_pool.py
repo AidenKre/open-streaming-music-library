@@ -6,16 +6,20 @@ frees the track; the set-aside map is shared by every instance.
 """
 
 import logging
+import threading
 from collections.abc import Callable, Hashable, Iterator, Mapping
 from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import NoReturn, NotRequired, TypedDict, Unpack
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.core.owner import ANY_OWNER
-from app.services import audio_identity
+from app.services import audio_identity, duplicate_detection
+from app.services import work_pool as work_pool_mod
 from app.services.audio_identity import ExactUnavailable, FingerprintIdentity
+from app.services.duplicate_detection import DuplicateMatch, MatcherParams, TrackRef
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.fingerprinter import FingerprintFailure
 from app.services.identity_wakeup import IdentityWakeup
@@ -24,9 +28,11 @@ from app.services.identity_worker import (
     AudioIdentityWorker,
     IdentityWorkerShared,
 )
-from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, WorkLevel, WorkPool
+from app.services.matching_helper import MatchingUnavailable
+from app.services.work_pool import WIDE_DECODE_SLOTS, MatcherToken, Slot, WorkLevel, WorkPool
 from tests.conftest import ConfigureApp, OpenAppClient, on_own_thread
 from tests.database_fixtures import make_db
+from tests.fingerprint_fixtures import pin_matcher_settings
 from tests.identity_worker_fakes import (
     FakeClock,
     FakeCompute,
@@ -39,6 +45,7 @@ from tests.identity_worker_fixtures import add_track, identity
 from tests.owned_database import OwnedTestDatabase
 from tests.pool_rig import PoolConditionSpy, spy_pool_condition
 from tests.rows import must
+from tests.test_identity_matching_fingerprint import pairs, printed
 
 
 @pytest.fixture
@@ -452,10 +459,6 @@ def test_a_write_outside_a_slot_reads_the_cache_and_starts_no_process(
 
 # --- the match step and the matcher token -------------------------------------------------
 
-import threading  # noqa: E402
-
-from app.services.work_pool import MatcherToken  # noqa: E402
-
 
 class _RecordingToken(MatcherToken):
     """A matcher token that records its holder, every ``try_take`` and every
@@ -733,10 +736,6 @@ def test_on_one_core_a_checker_and_a_match_step_both_finish(
 
 # --- On one core: one identity instance, and a wide hash under endless bulk work ---
 
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.services import work_pool as work_pool_mod  # noqa: E402
-
 
 def _never() -> bool:
     return False
@@ -1007,12 +1006,6 @@ def test_a_still_due_read_that_raises_leaves_no_slot_and_no_token_taken(
 
 
 # --- the match step compares prints in the helper process -------------------------------------
-
-from app.services import duplicate_detection  # noqa: E402
-from app.services.duplicate_detection import DuplicateMatch, MatcherParams, TrackRef  # noqa: E402
-from app.services.matching_helper import MatchingUnavailable  # noqa: E402
-from tests.fingerprint_fixtures import pin_matcher_settings  # noqa: E402
-from tests.test_identity_matching_fingerprint import pairs, printed  # noqa: E402
 
 
 class _MatchRequest(TypedDict):

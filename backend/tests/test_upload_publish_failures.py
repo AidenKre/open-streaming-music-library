@@ -21,12 +21,13 @@ from typing import NoReturn
 
 import pytest
 
+from app.core.upload_states import HoldReason
 from app.services import audio_identity, file_ops
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
 from tests.database_fixtures import OwnedTestDatabase
-from tests.identity_worker_fixtures import sql
+from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.rows import must
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
@@ -349,9 +350,6 @@ def test_a_crash_after_the_failure_journal_leaves_the_work_file(
 
 
 # ── the reason a failed automatic import is held for review ──────────────────
-
-from app.core.upload_states import HoldReason  # noqa: E402
-from tests.identity_worker_fixtures import add_track  # noqa: E402
 
 
 def _import_without_review(db: OwnedTestDatabase, staged: dict) -> dict:

@@ -1086,7 +1086,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             refused = True
             return False
 
-        stops = lambda: self._reweigh_stops(token)  # noqa: E731
+        stops = functools.partial(self._reweigh_stops, token)
         if slot is not None:
             granted = slot.reweigh(1, should_stop=stops, between=between, level=WorkLevel.BULK)
         else:
