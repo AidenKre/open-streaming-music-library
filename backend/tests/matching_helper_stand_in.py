@@ -13,6 +13,7 @@ import logging
 import os
 import threading
 
+from app.core.sqlite_busy import is_sqlite_busy
 from app.services import duplicate_detection
 from app.services.audio_identity import FingerprintIdentity
 from app.services.duplicate_detection import DuplicateMatch, MatcherParams
@@ -78,6 +79,8 @@ class MatchingHelperStandIn:
                     include_waiting=include_waiting,
                 )
             except Exception as e:
+                if is_sqlite_busy(e):
+                    raise
                 log.warning("matching helper request failed: %s", type(e).__name__)
                 raise MatchingUnavailable("the matching helper request failed") from e
             finally:
