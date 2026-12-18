@@ -1,0 +1,8 @@
+#!/bin/sh
+# The admin tool (python -m app.cli), run as PUID:PGID so it never leaves files owned by root.
+set -eu
+if [ "$(id -u)" = 0 ]; then
+    exec setpriv --reuid="${PUID:-1000}" --regid="${PGID:-1000}" --clear-groups \
+        python -m app.cli "$@"
+fi
+exec python -m app.cli "$@"

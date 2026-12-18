@@ -1,0 +1,8 @@
+# Only what the image needs is sent to the build: never .env, the admin password or server data.
+*
+!pyproject.toml
+!uv.lock
+!app/
+!docker/start.sh
+!docker/osml-admin
+**/__pycache__
