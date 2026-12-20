@@ -1,5 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:file/file.dart';
 import 'package:file/local.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,7 +19,10 @@ String renderFileName({
   required String state,
   required double width,
   required double textScale,
-}) => throw UnimplementedError();
+}) => '${page}_${state}_${_number(width)}w_${_number(textScale)}x.png';
+
+String _number(double value) =>
+    value == value.roundToDouble() ? value.round().toString() : '$value';
 
 /// Pumps [builder] once for every width in [widths] at every scale in
 /// [textScales], each in a new tree [height] logical pixels high, without
@@ -41,4 +50,97 @@ Future<List<String>> captureRenders(
   double pixelRatio = 2,
   Map<String, String>? environment,
   FileSystem fileSystem = const LocalFileSystem(),
-}) => throw UnimplementedError();
+}) async {
+  final env = environment ?? Platform.environment;
+  final folder = env[renderDirVariable];
+  final saving = folder != null && folder.isNotEmpty;
+  if (saving) {
+    await tester.runAsync(_loadFonts);
+    fileSystem.directory(folder).createSync(recursive: true);
+  }
+
+  final originalSize = tester.view.physicalSize;
+  final originalRatio = tester.view.devicePixelRatio;
+  final written = <String>[];
+  try {
+    tester.view.devicePixelRatio = pixelRatio;
+    final boundary = GlobalKey();
+    for (final width in widths) {
+      tester.view.physicalSize = Size(width, height) * pixelRatio;
+      for (final textScale in textScales) {
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        await tester.pumpWidget(
+          KeyedSubtree(
+            key: UniqueKey(),
+            child: RepaintBoundary(
+              key: boundary,
+              child: SizedBox.expand(
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: DefaultTextStyle(
+                    style: TextStyle(fontFamily: saving ? 'Roboto' : null),
+                    child: Builder(builder: builder),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        if (!saving) continue;
+
+        final name = renderFileName(
+          page: page,
+          state: state,
+          width: width,
+          textScale: textScale,
+        );
+        final render =
+            boundary.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final bytes = await tester.runAsync(() async {
+          final image = await render.toImage(pixelRatio: pixelRatio);
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          return data!.buffer.asUint8List();
+        });
+        final path = '$folder/$name';
+        fileSystem.file(path).writeAsBytesSync(bytes!);
+        written.add(path);
+      }
+    }
+  } finally {
+    tester.view.physicalSize = originalSize;
+    tester.view.devicePixelRatio = originalRatio;
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+  }
+  return written;
+}
+
+Future<void> _loadFonts() async {
+  final manifest =
+      jsonDecode(await rootBundle.loadString('FontManifest.json'))
+          as List<dynamic>;
+  for (final entry in manifest) {
+    final family = (entry as Map<String, dynamic>)['family'] as String;
+    final loader = FontLoader(family);
+    for (final font in entry['fonts'] as List<dynamic>) {
+      final asset = (font as Map<String, dynamic>)['asset'] as String;
+      loader.addFont(rootBundle.load(asset));
+    }
+    await loader.load();
+  }
+
+  final roboto = const LocalFileSystem().file(
+    '${_flutterRoot()}/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+  );
+  final robotoLoader = FontLoader('Roboto')
+    ..addFont(roboto.readAsBytes().then(ByteData.sublistView));
+  await robotoLoader.load();
+}
+
+String _flutterRoot() {
+  final root = Platform.environment['FLUTTER_ROOT'];
+  if (root == null || root.isEmpty) {
+    throw StateError('FLUTTER_ROOT is not set; cannot load Roboto');
+  }
+  return root;
+}
