@@ -133,6 +133,10 @@ class _Ledger {
   /// null until the first scan of the index.
   Map<String, int>? _sizes;
 
+  /// Each picture's file path by the name the index gives it, so that a pass
+  /// asks the file system only about pictures it has not met.
+  final _paths = <String, String>{};
+
   /// The sum of [_sizes]. It only decides whether a pass runs; a pass rescans
   /// and sets it exactly.
   int _total = 0;
@@ -203,31 +207,37 @@ class _Ledger {
   }
 
   /// Lists every picture, least recently used first, and resets [_sizes] and
-  /// [_total]. A picture whose size is already known is not stat'd again.
+  /// [_total]. A picture already met is not looked up on disk again.
   Future<List<_Entry>> _rescan() async {
     final known = _sizes ?? const <String, int>{};
     final objects = (await _cache.config.repo.getAllObjects()).toList()
       ..sort((a, b) => _touched(a).compareTo(_touched(b)));
-    final files = await Future.wait([
-      for (final object in objects)
-        _cache.config.fileSystem.createFile(object.relativePath),
+    final paths = await Future.wait([
+      for (final object in objects) _pathOf(object.relativePath),
     ]);
     final bytes = await Future.wait([
-      for (final file in files) _bytesOf(file, known),
+      for (var i = 0; i < objects.length; i++)
+        _bytesOf(objects[i].relativePath, paths[i], known),
     ]);
     final entries = [
       for (var i = 0; i < objects.length; i++)
-        (object: objects[i], path: files[i].path, bytes: bytes[i]),
+        (object: objects[i], path: paths[i], bytes: bytes[i]),
     ];
     _sizes = {for (final entry in entries) entry.path: entry.bytes};
     _total = entries.fold(0, (sum, entry) => sum + entry.bytes);
     return entries;
   }
 
-  static Future<int> _bytesOf(File file, Map<String, int> known) {
-    final bytes = known[file.path];
-    return bytes != null ? Future.value(bytes) : _lengthOf(file);
-  }
+  Future<String> _pathOf(String name) async =>
+      _paths[name] ??= (await _cache.config.fileSystem.createFile(name)).path;
+
+  Future<int> _bytesOf(
+    String name,
+    String path,
+    Map<String, int> known,
+  ) async =>
+      known[path] ??
+      await _lengthOf(await _cache.config.fileSystem.createFile(name));
 
   static DateTime _touched(CacheObject object) =>
       object.touched ?? DateTime.fromMillisecondsSinceEpoch(0);
