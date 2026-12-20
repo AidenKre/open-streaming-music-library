@@ -1,7 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/collection_ordering.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/settings_service.dart';
 
 /// Every library action a surface offers on a [LibraryScope]: the
 /// one controller behind TrackTile, LibraryCard and their pages' row taps.
@@ -62,43 +69,159 @@ class LibraryActions implements LibraryActionControls {
 
   final Ref _ref;
 
-  Never _unimplemented() => throw UnimplementedError('LibraryActions $_ref');
+  // Offline, or the server check failed: the one rule
+  // every play path reads, so only members that can play now are queued.
+  Future<List<TrackUI>> _members(LibraryScope scope) => _ref
+      .read(browseRepositoryProvider)
+      .getTracksForScope(
+        scope,
+        offline: _ref.read(streamsUnavailableProvider)(),
+      );
+
+  // Download and Delete act on the whole collection, offline or not: Delete
+  // must reach damaged files and fence queued downloads of every member, and
+  // Download fetches the missing members.
+  Future<List<TrackUI>> _allMembers(LibraryScope scope) => _ref
+      .read(browseRepositoryProvider)
+      .getTracksForScope(scope, offline: false);
 
   @override
-  Future<PlaybackOutcome> playNext(LibraryScope scope) => _unimplemented();
+  Future<PlaybackOutcome> playNext(LibraryScope scope) =>
+      _enqueue(scope, EnqueuePosition.next);
 
   @override
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope) => _unimplemented();
+  Future<PlaybackOutcome> addToQueue(LibraryScope scope) =>
+      _enqueue(scope, EnqueuePosition.end);
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) => _unimplemented();
+  Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
+    collection,
+    (uuids, intent) => PlayCollection(
+      collection,
+      uuids,
+      shuffle: ShuffleStart.canonical,
+      intent: intent,
+    ),
+  );
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) => _unimplemented();
+  Future<PlaybackOutcome> shuffle(LibraryScope collection) => _submitMembers(
+    collection,
+    (uuids, intent) => PlayCollection(
+      collection,
+      uuids,
+      shuffle: ShuffleStart.random,
+      intent: intent,
+    ),
+  );
+
+  Future<PlaybackOutcome> _enqueue(
+    LibraryScope scope,
+    EnqueuePosition position,
+  ) => _submitMembers(
+    scope,
+    (uuids, intent) => Enqueue(uuids, position, intent: intent),
+  );
+
+  /// The shared pipeline: membership, then the server binding, then one
+  /// submit. An ended session or an empty membership is [RejectedEmpty]
+  /// without submitting (an empty request would still admit a revision and
+  /// supersede an in-flight one). A throw from the membership or binding
+  /// read is [Failed]; the submit reports its own outcomes.
+  Future<PlaybackOutcome> _submitMembers(
+    LibraryScope scope,
+    PlaybackRequest Function(List<String> uuids, HistoryIntent? intent) build,
+  ) async {
+    final List<TrackUI> tracks;
+    final ServerBindingRecord? binding;
+    try {
+      tracks = await _members(scope);
+      if (!_ref.mounted || tracks.isEmpty) return const RejectedEmpty();
+      binding = await _ref.read(serverBindingRepositoryProvider).current();
+    } catch (error) {
+      return Failed(error);
+    }
+    if (!_ref.mounted) return const RejectedEmpty();
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          build([
+            for (final t in tracks) t.uuidId,
+          ], HistoryIntent.forScope(scope, binding)),
+        );
+  }
 
   @override
   Future<PlaybackOutcome> playFromList(
     List<TrackUI> tracks,
     int startIndex, {
     required String source,
-  }) => _unimplemented();
+  }) async {
+    // A stale tap (the list changed under it) has nothing to start.
+    if (startIndex < 0 || startIndex >= tracks.length) {
+      return const RejectedEmpty();
+    }
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          PlayList(
+            [for (final t in tracks) t.uuidId],
+            startIndex,
+            ListSource(source),
+            intent: HistoryIntent.track(tracks[startIndex].uuidId),
+          ),
+        );
+  }
 
   @override
   Future<PlaybackOutcome> playQuery(
     TrackUI track, {
     AlbumScope? album,
     required bool downloadedOnly,
-  }) => _unimplemented();
+  }) {
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          PlayQuery(
+            source: BrowseSource(
+              browseQueueSource(album),
+              artistId: album?.artistId,
+              albumId: album?.albumId,
+            ),
+            currentUuid: track.uuidId,
+            order: CollectionOrdering.tracksFor(album),
+            downloadedOnly: downloadedOnly,
+            intent: HistoryIntent.track(track.uuidId),
+          ),
+        );
+  }
 
   @override
-  Future<void> download(LibraryScope scope) => _unimplemented();
+  Future<void> download(LibraryScope scope) async {
+    final tracks = await _allMembers(scope);
+    if (!_ref.mounted || tracks.isEmpty) return;
+    await _ref
+        .read(downloadManagerProvider)
+        .enqueueTracks(tracks, quality: _ref.read(downloadQualityProvider));
+  }
 
   @override
-  Future<void> downloadAtQuality(LibraryScope scope, String quality) =>
-      _unimplemented();
+  Future<void> downloadAtQuality(LibraryScope scope, String quality) async {
+    final tracks = await _allMembers(scope);
+    if (!_ref.mounted || tracks.isEmpty) return;
+    await _ref
+        .read(downloadManagerProvider)
+        .enqueueTracksAtQuality(tracks, quality: quality);
+  }
 
   @override
-  Future<void> deleteDownloads(LibraryScope scope) => _unimplemented();
+  Future<void> deleteDownloads(LibraryScope scope) async {
+    final tracks = await _allMembers(scope);
+    if (!_ref.mounted || tracks.isEmpty) return;
+    await _ref
+        .read(downloadManagerProvider)
+        .deleteDownloadsForUuids(tracks.map((t) => t.uuidId));
+  }
 }
 
 /// The queue source of a track tapped in the recents surfaces.
@@ -107,7 +230,7 @@ const recentsQueueSource = 'recents';
 extension RecentTrackPlay on LibraryActionControls {
   /// A recent track tap: a new single-track queue and one track click.
   Future<PlaybackOutcome> playRecentTrack(TrackUI track) =>
-      throw UnimplementedError();
+      playFromList([track], 0, source: recentsQueueSource);
 }
 
 /// The queue source of a track tapped on the statistics screens.
@@ -116,7 +239,7 @@ const listeningStatsQueueSource = 'listening_stats';
 extension StatsTrackPlay on LibraryActionControls {
   /// A statistics track tap: a new single-track queue and one track click.
   Future<PlaybackOutcome> playStatsTrack(TrackUI track) =>
-      throw UnimplementedError();
+      playFromList([track], 0, source: listeningStatsQueueSource);
 }
 
 /// Shown when nothing in a collection plays on this device offline (the
@@ -125,13 +248,19 @@ const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
 
 /// The one outcome to user-facing text mapping for playback requests; null
 /// when there is nothing to say.
-String? playbackOutcomeMessage(PlaybackOutcome outcome) =>
-    throw UnimplementedError();
+String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
+  Accepted() || Superseded() => null,
+  RejectedEmpty() => 'Nothing to play here right now.',
+  RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
+  Failed() => "Couldn't start playback.",
+};
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known
 /// to fix, so no "Try again."
-String downloadFailedMessage(LibraryScope scope) => throw UnimplementedError();
+String downloadFailedMessage(LibraryScope scope) => scope is TrackScope
+    ? "Couldn't queue the download."
+    : "Couldn't queue the downloads.";
 
 /// Shown when no re-download could be queued: a damaged or out-of-date
 /// download's re-download, or the library menu's damaged re-download.
@@ -140,16 +269,28 @@ const redownloadFailedMessage = "Couldn't queue re-download.";
 /// The message after a damaged or out-of-date re-download: null when every
 /// track was queued, [redownloadFailedMessage] when none was, else how many
 /// of them could not be.
-String? redownloadResultMessage(({int failed, int total}) r) =>
-    throw UnimplementedError();
+String? redownloadResultMessage(({int failed, int total}) r) => r.failed == 0
+    ? null
+    : r.failed == r.total
+    ? redownloadFailedMessage
+    : "Couldn't queue re-download for ${r.failed} of ${r.total} "
+          'tracks.';
 
 /// Shown when a library menu's Delete download(s) did not finish.
-String deleteDownloadsFailedMessage(LibraryScope scope) =>
-    throw UnimplementedError();
+String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
+    ? "Couldn't delete the download."
+    : "Couldn't delete the downloads.";
 
 /// Awaits a library menu's Download or Delete: null when it went through
 /// (downloads show their progress elsewhere), else [failure].
 Future<String?> downloadActionMessage(
   Future<void> Function() action,
   String failure,
-) => throw UnimplementedError();
+) async {
+  try {
+    await action();
+    return null;
+  } catch (_) {
+    return failure;
+  }
+}
