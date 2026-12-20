@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/shell_tab.dart';
 import 'package:riverpod/riverpod.dart';
+
+/// The shell's tabs, in the order the bottom navigation lists them.
+enum ShellTab { home, library, search, queue }
 
 /// Where the user is, as plain data: the shown tab, the pages of every tab
 /// and how far each page is scrolled.

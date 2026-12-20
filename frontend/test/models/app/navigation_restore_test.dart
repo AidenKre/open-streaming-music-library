@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/shell_tab.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 
 import 'navigation_harness.dart';

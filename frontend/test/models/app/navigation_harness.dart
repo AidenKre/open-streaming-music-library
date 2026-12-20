@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/app/shell_tab.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// A stand-in for the shell: it builds the current tab's root and pages from
