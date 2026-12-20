@@ -8,7 +8,8 @@ import 'dart:io';
 enum LayeringRule {
   /// Covers every file under `features/` that is not a view-model file. Its
   /// in-app targets are only `models/`, `ui/design/`, `ui/common/` and
-  /// `features/`.
+  /// `features/`. That includes another feature's `<g>_viewmodel.dart`, for its
+  /// interfaces and state providers; [publicFiles] bounds what else of it.
   views,
 
   /// Covers the view-model files. No target under `ui/`, not `main.dart`, and
