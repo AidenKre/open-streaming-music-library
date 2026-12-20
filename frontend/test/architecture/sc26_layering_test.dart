@@ -37,7 +37,8 @@ void main() {
   test('model code never imports ui/', () {
     final offenders = [
       for (final file in _modelFiles())
-        if (!_mayImportUi.containsKey(_libPath(file)))
+        if (!_mayImportUi.containsKey(_libPath(file)) &&
+            !_isDebugScenarioCode(_libPath(file)))
           for (final target in _targets(_libPath(file), _source(file)))
             if (target.startsWith('ui/')) '${file.path}: $target',
     ];
@@ -167,6 +168,12 @@ Iterable<File> _modelFiles() =>
 const _mayImportUi = {
   'main.dart': 'the composition root: it starts the app with its root views',
 };
+
+/// The debug-only scenario code opens real pages over fake data. No other
+/// file imports it (scenario_isolation_test.dart), so it opens no path from
+/// model code to ui/.
+bool _isDebugScenarioCode(String path) =>
+    path == 'scenario_main.dart' || path.startsWith('scenarios/');
 
 /// The things a "never names X" check lists still exist in lib/ (a renamed
 /// one would let the check pass without checking anything): a provider is
