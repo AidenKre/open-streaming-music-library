@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// About 150 MB.
 const int coverCacheLimitBytes = 150 * 1000 * 1000;
 
 /// The app's `Config.maxNrOfCacheObjects`: the limit is on bytes, so the count
@@ -61,16 +60,6 @@ abstract interface class CoverCache {
 /// used pictures go first, their files included; reading a picture (a fetch
 /// served from disk, [getFileFromCache]) is a use. Entries of earlier runs
 /// count. Size and limit hold once the event queue has drained after a call.
-///
-///
-/// What the inherited [CacheManager] does not do:
-/// - [CacheManager.emptyCache] leaves the files on disk, so it must delete them
-///   here: it is what [clear] and the app's reset rely on.
-/// - A download and [putFile] reach [Config.repo] only after their future has
-///   completed.
-/// - [CacheObject.length] is null after [putFile]: the file has the size.
-/// - `touched` in the repo moves only on a read that goes to the repo
-///   (`ignoreMemCache`), not on a memory hit.
 class CoverDiskCache extends CacheManager implements CoverCache {
   CoverDiskCache(super.config, {this.limitBytes = coverCacheLimitBytes});
 
@@ -78,13 +67,7 @@ class CoverDiskCache extends CacheManager implements CoverCache {
   final int limitBytes;
 
   @override
-  Future<int> sizeInBytes() async {
-    var total = 0;
-    for (final entry in await _entries()) {
-      total += entry.bytes;
-    }
-    return total;
-  }
+  Future<int> sizeInBytes() async => _total(await _entries());
 
   @override
   Future<void> clear() => emptyCache();
@@ -149,6 +132,10 @@ class CoverDiskCache extends CacheManager implements CoverCache {
   static DateTime _touched(CacheObject object) =>
       object.touched ?? DateTime.fromMillisecondsSinceEpoch(0);
 
+  static int _total(List<({CacheObject object, int bytes})> entries) =>
+      entries.fold(0, (total, entry) => total + entry.bytes);
+
+  /// From the file: [CacheObject.length] is null after [putFile].
   Future<int> _bytesOf(CacheObject object) async {
     final file = await config.fileSystem.createFile(object.relativePath);
     return await file.exists() ? await file.length() : 0;
@@ -167,10 +154,7 @@ class CoverDiskCache extends CacheManager implements CoverCache {
   Future<void> _evict() async {
     await Future<void>.delayed(Duration.zero);
     final entries = await _entries();
-    var total = 0;
-    for (final entry in entries) {
-      total += entry.bytes;
-    }
+    var total = _total(entries);
     for (final entry in entries) {
       if (total <= limitBytes) return;
       await _drop(entry.object);

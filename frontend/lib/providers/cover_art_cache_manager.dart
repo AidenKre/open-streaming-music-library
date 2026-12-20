@@ -17,10 +17,12 @@ import 'package:frontend/services/local_resettable.dart';
 final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
 
 /// The disk cache as Settings sees it (size, Clear); null when there is none.
-final coverCacheProvider = Provider<CoverCache?>((ref) {
-  final cache = ref.watch(coverArtDiskCacheProvider);
-  return cache is CoverCache ? cache as CoverCache : null;
-});
+final coverCacheProvider = Provider<CoverCache?>(
+  (ref) => switch (ref.watch(coverArtDiskCacheProvider)) {
+    final CoverCache cache => cache,
+    _ => null,
+  },
+);
 
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it
@@ -145,10 +147,9 @@ class CoverArtCacheManager implements LocalResettable {
     return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, provider);
   }
 
-  /// Prefetches cover art so it is ready when the UI or audio service needs it.
+  /// Prefetches original cover art into the disk cache.
   ///
-  /// Called from grid item builders, so it runs on every rebuild: it must be
-  /// cheap for art that's already here and must never throw. Locally
+  /// Cheap for art that's already here, and never throws. Locally
   /// downloaded art is skipped; `getSingleFile` serves a still-valid cached
   /// copy without touching the network (`downloadFile` always re-downloads).
   /// Fire-and-forget and best-effort, so a failed fetch (offline, server
