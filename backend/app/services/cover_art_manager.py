@@ -330,7 +330,7 @@ class CoverArtManager:
         if size not in THUMBNAIL_SIZES:
             raise ValueError(f"thumbnail size {size} is not offered")
         original = self.get_album_art(cover_art_id)
-        if original is None or not original.is_file():
+        if original is None:
             return None
         target = thumbnail_path(original, size)
         with self._lock:
