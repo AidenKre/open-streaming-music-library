@@ -409,7 +409,69 @@ class TracksPart(DatabaseCore):
         ``TrackNotFound`` / ``TrackPendingDeletion`` for a listed track,
         ``BatchRevisionConflict``, ``BatchTargetNotFound``,
         ``BatchTargetMismatch``, and ``EmptyTrackEdit`` from the edit itself."""
-        raise NotImplementedError
+        import json
+
+        from app.database.operation_receipts import Replay
+
+        owner = _require_owner(owner_id)
+        fields = normalize_edit_fields(request.edit_fields())
+        batch = str(request.batch_id)
+        with self._connection(commit=True, timeout=timeout, immediate=True) as conn:
+            outcome = self._with_operation_in(
+                conn,
+                owner_id=owner,
+                operation_uuid=batch,
+                kind="track_batch_edit",
+                request_model=request.receipt_model(),
+                now=now,
+            )
+            if isinstance(outcome, Replay):
+                return json.loads(not_none(outcome.result_ref, "the batch edit's result"))
+            uuids = self._checked_batch_in(conn, request, owner)
+            revisions = {u: self._update_track_metadata(conn, u, fields) for u in uuids}
+            self._set_operation_result_in(
+                conn, owner_id=owner, operation_uuid=batch, result_ref=json.dumps(revisions)
+            )
+            return revisions
+
+    @staticmethod
+    def _checked_batch_in(
+        conn: Connection, request: "TrackBatchEditRequest", owner_id: int
+    ) -> list[str]:
+        """The uuids a batch edit changes, ordered. Writes nothing; raises for a
+        batch that cannot be saved whole."""
+        from app.database.errors import TrackPendingDeletion
+
+        listed = {str(t.uuid_id): t.base_revision for t in request.tracks}
+        stored = {}
+        for uuid_id in sorted(listed):
+            row = conn.execute(
+                "SELECT t.revision, l.id AS live FROM tracks t "
+                "LEFT JOIN live_tracks l ON l.id = t.id WHERE t.uuid_id = ? AND t.owner_id = ?",
+                (uuid_id, owner_id),
+            ).fetchone()
+            if row is None:
+                raise TrackNotFound(uuid_id)
+            if row["live"] is None:
+                raise TrackPendingDeletion(uuid_id)
+            stored[uuid_id] = row["revision"]
+        # The id that was not given is NULL, which matches no track.
+        target = dict(
+            conn.execute(
+                "SELECT t.uuid_id, t.revision FROM live_tracks l "
+                "JOIN tracks t ON t.id = l.id JOIN trackmetadata m ON m.uuid_id = t.uuid_id "
+                "WHERE l.owner_id = ? AND (m.album_id = ? OR m.artist_id = ?)",
+                (owner_id, request.album_id, request.artist_id),
+            )
+        )
+        conflicts = [(u, r) for u, r in sorted((target | stored).items()) if listed.get(u) != r]
+        if conflicts:
+            raise BatchRevisionConflict(conflicts)
+        if not target:
+            raise BatchTargetNotFound("album" if request.album_id is not None else "artist")
+        if not listed.keys() <= target.keys():
+            raise BatchTargetMismatch()
+        return sorted(target)
 
     # ── Edit journal (crash-safety for master-file writes) ──────────────────
 

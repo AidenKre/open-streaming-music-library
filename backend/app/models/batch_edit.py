@@ -40,12 +40,16 @@ class TrackBatchEditRequest(EditableFields):
 
     @model_validator(mode="after")
     def _valid_batch(self) -> Self:
-        raise NotImplementedError
+        if (self.album_id is None) == (self.artist_id is None):
+            raise ValueError("give exactly one of album_id and artist_id")
+        if len({t.uuid_id for t in self.tracks}) != len(self.tracks):
+            raise ValueError("a track is listed twice")
+        return self
 
     def receipt_model(self) -> BaseModel:
         """The hashed request: every target id, base revision and edited field,
         the same for any order of ``tracks``."""
-        raise NotImplementedError
+        return self.model_copy(update={"tracks": sorted(self.tracks, key=lambda t: str(t.uuid_id))})
 
 
 class BatchEditedTrack(BaseModel):

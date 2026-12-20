@@ -1,5 +1,6 @@
 import logging
 import os
+import time
 import unicodedata
 import uuid
 from pathlib import Path
@@ -23,7 +24,7 @@ from app.database.tracks import (
     normalize_edit_fields,
 )
 from app.library import Library
-from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
+from app.models.batch_edit import BatchEditedTrack, BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import snapshot_size, stat_snapshot
@@ -185,7 +186,14 @@ class TrackEditor:
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
         No file is read or written. The caller holds every listed track's
         lock."""
-        raise NotImplementedError
+        revisions = library.apply_batch_metadata_edit(request, now=int(time.time()))
+        return BatchEditResponse(
+            batch_id=str(request.batch_id),
+            tracks=[
+                BatchEditedTrack(uuid_id=uuid_id, revision=revision)
+                for uuid_id, revision in sorted(revisions.items())
+            ],
+        )
 
     def _without_master(
         self,
