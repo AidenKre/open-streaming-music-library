@@ -17,16 +17,13 @@ final class NavigationState {
     this.rootOffsets = const {},
   });
 
-  /// The shown tab.
   final ShellTab tab;
 
   /// The pages above each tab's root, bottom first.
   final Map<ShellTab, List<Destination>> stacks;
 
-  /// The scroll offset of each scrolled destination.
   final Map<Destination, double> offsets;
 
-  /// The scroll offset of each scrolled tab root.
   final Map<ShellTab, double> rootOffsets;
 
   /// The pages above [tab]'s root, bottom first. The list cannot be changed,
@@ -38,10 +35,8 @@ final class NavigationState {
   /// not built.
   List<Destination> get pages => stackOf(tab);
 
-  /// Where [destination]'s page was left.
   double offsetOf(Destination destination) => offsets[destination] ?? 0;
 
-  /// Where [tab]'s root was left.
   double rootOffsetOf(ShellTab tab) => rootOffsets[tab] ?? 0;
 }
 
@@ -85,8 +80,7 @@ class Navigation extends Notifier<NavigationState>
   @override
   void open(Destination destination, {ShellTab? tab}) {
     final target = tab ?? state.tab;
-    final stacks = Map.of(state.stacks);
-    stacks[target] = List.unmodifiable([...state.stackOf(target), destination]);
+    final stacks = _withStack(target, [...state.stackOf(target), destination]);
     _replace(tab: target, stacks: stacks);
   }
 
@@ -94,8 +88,7 @@ class Navigation extends Notifier<NavigationState>
   bool pop() {
     final stack = state.pages;
     if (stack.isEmpty) return false;
-    final stacks = Map.of(state.stacks);
-    stacks[state.tab] = List.unmodifiable(stack.sublist(0, stack.length - 1));
+    final stacks = _withStack(state.tab, stack.sublist(0, stack.length - 1));
     final offsets = Map.of(state.offsets);
     if (!_isOpen(stack.last, stacks)) offsets.remove(stack.last);
     _replace(stacks: stacks, offsets: offsets);
@@ -112,6 +105,11 @@ class Navigation extends Notifier<NavigationState>
   void setRootScrollOffset(ShellTab tab, double offset) {
     _replace(rootOffsets: {...state.rootOffsets, tab: offset});
   }
+
+  Map<ShellTab, List<Destination>> _withStack(
+    ShellTab tab,
+    List<Destination> stack,
+  ) => {...state.stacks, tab: List.unmodifiable(stack)};
 
   void _replace({
     ShellTab? tab,
