@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/activity/activity_registration.dart';
 import 'package:riverpod/riverpod.dart';
@@ -23,11 +24,16 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
   @override
   List<ActivityItem> build() {
     for (final source in ref.watch(activitySourcesProvider)) {
-      ref.listen(source, (_, _) {
-        state = _merge(state, _reports());
-      });
+      ref.listen(source, (_, _) => _update());
     }
     return _merge(const [], _reports());
+  }
+
+  /// Assigns only when the merged list differs, so watchers of an unchanged
+  /// feed do not rebuild on every progress tick.
+  void _update() {
+    final next = _merge(state, _reports());
+    if (!listEquals(next, state)) state = next;
   }
 
   List<ActivityItem> _reports() => [

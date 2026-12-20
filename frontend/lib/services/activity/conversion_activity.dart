@@ -10,7 +10,9 @@ import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 /// - Queued or running jobs: id `conversion:active`, info,
 ///   "Converting 1 track" / "Converting 3 tracks".
 /// - Failed jobs: id `conversion:failed`, error,
-///   "1 conversion failed" / "3 conversions failed".
+///   "1 conversion failed" / "3 conversions failed". The id is fixed, so
+///   closing its banner also hides the banner of any failure that comes
+///   later, until no failed job is left. This is the intended behaviour.
 final conversionActivityProvider = Provider<List<ActivityItem>>((ref) {
   final jobs = ref.watch(conversionJobsProvider);
   final active = jobs.where((job) => job.isActive).length;
