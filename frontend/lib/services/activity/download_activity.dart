@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
-import 'package:frontend/services/activity/activity_rebuild.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
 
@@ -16,23 +15,21 @@ import 'package:frontend/services/download_providers.dart';
 /// - Failed jobs: id `download:failed`, error,
 ///   "1 download failed" / "3 downloads failed", no progress.
 final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
-  final manager = ref.watch(downloadManagerProvider);
-  rebuildOnChange(ref, manager);
-  final jobs = manager.state.jobs;
-  final active = [
+  final jobs = ref.watch(downloadManagerListenableProvider).state.jobs;
+  final pending = [
     for (final job in jobs)
       if (job.isQueued || job.isActive) job,
   ];
   final failed = jobs.where((job) => job.isFailed).length;
   return [
-    if (active.isNotEmpty)
+    if (pending.isNotEmpty)
       ActivityItem(
         id: 'download:active',
         kind: ActivityKind.download,
         severity: ActivitySeverity.info,
-        title: 'Downloading ${countText(active.length, '1 track', 'tracks')}',
+        title: 'Downloading ${countText(pending.length, '1 track', 'tracks')}',
         destination: const OpenDownloads(),
-        progress: _activeProgress(active),
+        progress: _pendingProgress(pending),
       ),
     if (failed > 0)
       ActivityItem(
@@ -45,9 +42,9 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   ];
 });
 
-double? _activeProgress(List<DownloadJob> active) {
-  if (active.length != 1) return null;
-  final status = active.single.status;
+double? _pendingProgress(List<DownloadJob> pending) {
+  if (pending.length != 1) return null;
+  final status = pending.single.status;
   if (status is! Active || status.progress <= 0) return null;
   return status.progress;
 }
