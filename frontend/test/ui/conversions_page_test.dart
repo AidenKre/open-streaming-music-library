@@ -194,7 +194,7 @@ ConversionJob _job({
   'target_bitrate': targetBitrate,
   'status': status,
   'error_text': errorText,
-  if (retryable != null) 'retryable': retryable,
+  'retryable': ?retryable,
   'created_at': 1000,
   'updated_at': 1000,
 });

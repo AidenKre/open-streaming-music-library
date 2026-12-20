@@ -164,7 +164,7 @@ void main() {
         localResettablesProvider.overrideWithValue([
           _Wipe(),
           store,
-          if (sessionLog != null) sessionLog,
+          ?sessionLog,
         ]),
         onSessionChangedProvider.overrideWithValue(
           () async => _events.add('onSessionChanged'),
