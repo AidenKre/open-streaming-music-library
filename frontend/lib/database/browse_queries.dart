@@ -56,9 +56,8 @@ mixin _BrowseQueries on _$AppDatabase {
     }
 
     if (limit != null || offset > 0) {
-      // SQLite reads a negative LIMIT as "no limit".
       sql += ' LIMIT ? OFFSET ?';
-      vars.addAll([Variable.withInt(limit ?? -1), Variable.withInt(offset)]);
+      vars.addAll(_pageVariables(limit, offset));
     }
 
     return (sql, vars);
@@ -165,8 +164,7 @@ mixin _BrowseQueries on _$AppDatabase {
       vars.addAll([pattern, pattern]);
     }
 
-    // SQLite reads a negative LIMIT as "no limit".
-    vars.addAll([Variable.withInt(limit ?? -1), Variable.withInt(offset)]);
+    vars.addAll(_pageVariables(limit, offset));
 
     return customSelect(
       'SELECT $trackSelectColumns '
@@ -198,13 +196,7 @@ mixin _BrowseQueries on _$AppDatabase {
       'album_id',
       orderBy: [
         if (newestFirst) 'added_at DESC',
-        for (final o in orderBy)
-          _projectedOrderTerm(
-            o.column,
-            isAscending: o.isAscending,
-            isText: albumTextColumns.contains(o.column),
-            nullsLast: o.nullsLast,
-          ),
+        for (final o in orderBy) _albumOrderTerm(o, '"${o.column}"'),
       ],
       limit: limit,
       offset: offset,
@@ -224,12 +216,7 @@ mixin _BrowseQueries on _$AppDatabase {
       'artist_id',
       orderBy: [
         if (newestFirst) 'added_at DESC',
-        for (final o in orderBy)
-          _projectedOrderTerm(
-            o.column,
-            isAscending: o.isAscending,
-            isText: artistTextColumns.contains(o.column),
-          ),
+        ...orderBy.map(_artistOrderTerm),
       ],
       limit: limit,
       offset: offset,
@@ -255,7 +242,7 @@ mixin _BrowseQueries on _$AppDatabase {
       'GROUP BY tm.$column) AS newest ON newest.owner = listed.id '
       'ORDER BY ${orderBy.join(', ')} '
       'LIMIT ? OFFSET ?',
-      variables: [Variable.withInt(limit ?? -1), Variable.withInt(offset)],
+      variables: _pageVariables(limit, offset),
       readsFrom: readsFrom,
     ).watch();
   }
@@ -383,16 +370,7 @@ mixin _BrowseQueries on _$AppDatabase {
     }
 
     if (orderBy.isNotEmpty) {
-      final orderParts = <String>[];
-      for (final o in orderBy) {
-        final col = o.column;
-        final dir = o.isAscending ? 'ASC' : 'DESC';
-        final collate = artistTextColumns.contains(col)
-            ? ' COLLATE NOCASE'
-            : '';
-        orderParts.add('"$col"$collate $dir');
-      }
-      query += ' ORDER BY ${orderParts.join(', ')}';
+      query += ' ORDER BY ${orderBy.map(_artistOrderTerm).join(', ')}';
     } else {
       query += ' ORDER BY name COLLATE NOCASE ASC';
     }
@@ -433,18 +411,10 @@ mixin _BrowseQueries on _$AppDatabase {
     }
 
     if (orderBy.isNotEmpty) {
-      final orderParts = <String>[];
-      for (final o in orderBy) {
-        final col = o.column;
-        final colRef = _albumColRef(col);
-        final dir = o.isAscending ? 'ASC' : 'DESC';
-        final collate = albumTextColumns.contains(col) ? ' COLLATE NOCASE' : '';
-        if (o.nullsLast) {
-          orderParts.add('$colRef IS NULL ASC');
-        }
-        orderParts.add('$colRef$collate $dir');
-      }
-      sql += ' ORDER BY ${orderParts.join(', ')}';
+      final terms = orderBy.map(
+        (o) => _albumOrderTerm(o, _albumColRef(o.column)),
+      );
+      sql += ' ORDER BY ${terms.join(', ')}';
     }
 
     if (limit != null) {
