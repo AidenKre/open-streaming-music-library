@@ -1,6 +1,7 @@
 import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
-import 'package:frontend/services/external_browser.dart';
+import 'package:frontend/models/lastfm_authorization_url.dart';
+import 'package:frontend/services/lastfm/lastfm_links.dart';
 
 const _account = 'listener_01';
 const _connectionId = 'c0ffee00-0000-4000-8000-000000000001';
@@ -67,7 +68,19 @@ class ScenarioLastfmApi implements LastfmApi {
 }
 
 /// Says every link opened, and opens none.
-class ScenarioBrowser implements ExternalBrowser {
+class ScenarioLastfmLinks implements LastfmLinks {
   @override
-  Future<bool> open(Uri uri) async => true;
+  Future<bool> openCredit() async => true;
+
+  @override
+  Future<bool> openTerms() async => true;
+
+  @override
+  Future<bool> openPrivacy() async => true;
+
+  @override
+  Future<bool> openProfile(String accountName) async => true;
+
+  @override
+  Future<bool> openAuthorization(LastfmAuthorizationUrl url) async => true;
 }
