@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 
 /// The collection detail page's input: Play and Shuffle
 /// for one album or artist, with the busy state that blocks duplicate

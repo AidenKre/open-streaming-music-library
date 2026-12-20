@@ -1,0 +1,235 @@
+import 'dart:ui' show Rect;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_selection.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+
+import '../../helpers/lib_sources.dart';
+
+// Nothing below is const: a canonical instance would equal itself by identity.
+
+/// One destination type: [make] builds a new, equal value on every call, and
+/// every entry of [others] differs from it in one field.
+typedef _Case = ({Destination Function() make, List<Destination> others});
+
+_Case _plain(Destination Function() make) => (make: make, others: []);
+
+TrackScope _track(String uuid) => TrackScope(
+  TrackUI(
+    uuidId: uuid,
+    createdAt: 1,
+    lastUpdated: 1,
+    duration: null,
+    bitrateKbps: null,
+    sampleRateHz: null,
+    channels: null,
+    hasAlbumArt: false,
+  ),
+);
+
+AlbumScope _album({int artistId = 1, int albumId = 2}) =>
+    AlbumScope(artistId: artistId, albumId: albumId);
+
+DeletionRequest _deletion({
+  String uuid = 'a',
+  int? revision = 3,
+  String line = 'flac',
+}) => DeletionRequest(
+  [
+    SelectedTrack(uuid: uuid, baseRevision: revision),
+    SelectedTrack(uuid: 'z', baseRevision: null),
+  ],
+  details: {
+    'z': [line],
+  },
+);
+
+OpenUploadReview _review({
+  String batch = 'b1',
+  String? runId = 'r1',
+  String? startAt = 'i1',
+  List<String> more = const ['b2', 'b3'],
+}) => OpenUploadReview(
+  batchUuid: batch,
+  runId: runId,
+  startAt: startAt,
+  moreBatches: List.of(more),
+);
+
+OpenItemMenu _menu(ItemMenuSubject subject, [double left = 0]) =>
+    OpenItemMenu(subject, Rect.fromLTWH(left, 10, 200, 48));
+
+final List<_Case> _cases = [
+  (
+    make: () => OpenLibrary(
+      tab: LibraryTab.albums,
+      downloadedOnly: true,
+      pick: PickPurpose.convert,
+    ),
+    others: [
+      OpenLibrary(
+        tab: LibraryTab.tracks,
+        downloadedOnly: true,
+        pick: PickPurpose.convert,
+      ),
+      OpenLibrary(tab: LibraryTab.albums, pick: PickPurpose.convert),
+      OpenLibrary(
+        tab: LibraryTab.albums,
+        downloadedOnly: true,
+        pick: PickPurpose.download,
+      ),
+      OpenLibrary(tab: LibraryTab.albums, downloadedOnly: true),
+    ],
+  ),
+  (
+    make: () => OpenAlbum(_album()),
+    others: [OpenAlbum(_album(albumId: 9)), OpenAlbum(_album(artistId: 9))],
+  ),
+  (
+    make: () => OpenArtist(ArtistScope(artistId: 4)),
+    others: [OpenArtist(ArtistScope(artistId: 5))],
+  ),
+  _plain(OpenRecentlyPlayed.new),
+  _plain(OpenRecentlyAdded.new),
+  _plain(OpenSearch.new),
+  (
+    make: () => OpenSeeAll(SearchSeeAll(MediaKind.albums, query: 'q')),
+    others: [
+      OpenSeeAll(SearchSeeAll(MediaKind.tracks, query: 'q')),
+      OpenSeeAll(SearchSeeAll(MediaKind.albums, query: 'r')),
+      OpenSeeAll(RecentlyPlayedSeeAll(MediaKind.albums)),
+      OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),
+      OpenSeeAll(
+        SearchSeeAll(MediaKind.albums, query: 'q'),
+        downloadedOnly: true,
+      ),
+    ],
+  ),
+  (
+    make: () => OpenGetInfo(_track('a')),
+    others: [OpenGetInfo(_track('b')), OpenGetInfo(_album())],
+  ),
+  _plain(OpenEditConflict.new),
+  _plain(OpenPlayer.new),
+  _plain(OpenQueue.new),
+  _plain(OpenSettings.new),
+  _plain(OpenSyncDiagnostics.new),
+  _plain(OpenIntegrations.new),
+  _plain(OpenUploads.new),
+  (
+    make: () => OpenUploadChildren(batchUuid: 'b', itemUuid: 'i'),
+    others: [
+      OpenUploadChildren(batchUuid: 'c', itemUuid: 'i'),
+      OpenUploadChildren(batchUuid: 'b', itemUuid: 'j'),
+    ],
+  ),
+  (
+    make: _review,
+    others: [
+      _review(batch: 'b9'),
+      _review(runId: null),
+      _review(startAt: null),
+      _review(more: ['b3', 'b2']),
+      _review(more: ['b2']),
+    ],
+  ),
+  _plain(OpenManageLibrary.new),
+  (
+    make: () => OpenDeletionReview(_deletion()),
+    others: [
+      OpenDeletionReview(_deletion(uuid: 'b')),
+      OpenDeletionReview(_deletion(revision: null)),
+      OpenDeletionReview(_deletion(line: 'mp3')),
+    ],
+  ),
+  _plain(OpenDeletionJobs.new),
+  _plain(OpenDuplicates.new),
+  _plain(OpenDownloads.new),
+  _plain(OpenConversions.new),
+  (
+    make: () => OpenConvert(_album()),
+    others: [OpenConvert(ArtistScope(artistId: 1))],
+  ),
+  _plain(OpenStats.new),
+  (
+    make: () => OpenRanking(RankingKind.artists),
+    others: [OpenRanking(RankingKind.albums)],
+  ),
+  _plain(OpenChangeServer.new),
+  (
+    make: () => _menu(LibraryItemSubject(_track('a'))),
+    others: [
+      _menu(LibraryItemSubject(_track('b'))),
+      _menu(LibraryItemSubject(_track('a')), 1),
+      _menu(QueueEntrySubject(entryId: 1, scope: _track('a'))),
+    ],
+  ),
+  (
+    make: () => OpenExternalLink(Uri.parse('https://example.org/terms')),
+    others: [OpenExternalLink(Uri.parse('https://example.org/privacy'))],
+  ),
+];
+
+void _expectSameValue(Object a, Object b) {
+  expect(identical(a, b), isFalse, reason: '$a');
+  expect(a == b, isTrue, reason: '${a.runtimeType}');
+  expect(b == a, isTrue, reason: '${a.runtimeType}');
+  expect(a.hashCode, b.hashCode, reason: '${a.runtimeType}');
+}
+
+void main() {
+  test('every destination type is plain value-equal data', () {
+    final declared = {
+      for (final entry in libSources().entries)
+        if (entry.key.startsWith('models/app/'))
+          for (final match in RegExp(
+            r'class\s+(\w+)\s+extends\s+Destination\b',
+          ).allMatches(entry.value))
+            match.group(1)!,
+    };
+    final sampled = {for (final c in _cases) '${c.make().runtimeType}'};
+    expect(sampled, declared);
+
+    for (final (index, c) in _cases.indexed) {
+      final value = c.make();
+      // A payload-free const constructor still makes a new object here.
+      _expectSameValue(value, c.make());
+      for (final other in c.others) {
+        expect(value == other, isFalse, reason: '${value.runtimeType}');
+      }
+      for (final (otherIndex, different) in _cases.indexed) {
+        if (otherIndex == index) continue;
+        expect(value == different.make(), isFalse, reason: '$index');
+      }
+    }
+  });
+
+  test('a queue row menu differs by its queue entry', () {
+    ItemMenuSubject entry(int id) =>
+        QueueEntrySubject(entryId: id, scope: _track('a'));
+
+    _expectSameValue(entry(7), entry(7));
+    expect(entry(7) == entry(8), isFalse);
+    expect(entry(7) == LibraryItemSubject(_track('a')), isFalse);
+    expect(entry(7).scope, _track('a'));
+  });
+
+  test('a deletion request keeps its own copy of what it was given', () {
+    final tracks = [SelectedTrack(uuid: 'a', baseRevision: null)];
+    final details = {
+      'a': ['flac'],
+    };
+    final request = DeletionRequest(tracks, details: details);
+
+    tracks.clear();
+    details.clear();
+
+    expect(request.tracks.single.uuid, 'a');
+    expect(request.tracks.single.baseRevision, isNull);
+    expect(request.details['a'], ['flac']);
+    expect(request.tracks.clear, throwsUnsupportedError);
+  });
+}

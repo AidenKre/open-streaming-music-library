@@ -8,8 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/collection_detail_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 
 import 'fake_library_actions.dart';
 
