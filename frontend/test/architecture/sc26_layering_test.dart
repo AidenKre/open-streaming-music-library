@@ -29,6 +29,25 @@ void main() {
     expect(offenders, isEmpty);
   });
 
+  _modelCodeTests();
+
+  test('the session controller does no I/O of its own', () {
+    final source = libSources()['ui/session_controller.dart']!;
+    const names = [
+      'AuthApi(',
+      'credentialStoreProvider',
+      'sharedPreferencesProvider',
+      'apiClientProvider',
+      'serverBindingRepositoryProvider',
+    ];
+    _expectNamedThingsExist(names);
+    for (final forbidden in names) {
+      expect(source.contains(forbidden), isFalse, reason: forbidden);
+    }
+  });
+}
+
+void _modelCodeTests() {
   // Every import and export form (package or relative, single or
   // double quotes), through the same directive parser as the view checks.
   // Every file under lib/ outside lib/ui/ and lib/features/ is model
@@ -119,21 +138,6 @@ void main() {
     expect(scanned, expected);
     // Files in nested folders, so the walk itself is not shallow.
     expect(expected.where((p) => p.split('/').length > 2), isNotEmpty);
-  });
-
-  test('the session controller does no I/O of its own', () {
-    final source = libSources()['ui/session_controller.dart']!;
-    const names = [
-      'AuthApi(',
-      'credentialStoreProvider',
-      'sharedPreferencesProvider',
-      'apiClientProvider',
-      'serverBindingRepositoryProvider',
-    ];
-    _expectNamedThingsExist(names);
-    for (final forbidden in names) {
-      expect(source.contains(forbidden), isFalse, reason: forbidden);
-    }
   });
 }
 

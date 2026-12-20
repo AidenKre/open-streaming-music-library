@@ -14,25 +14,36 @@ const _viewModel = 'features/album/viewmodel/album_view_model.dart';
 const _nestedViewModel = 'features/album/viewmodel/parts/state.dart';
 const _loose = 'features/album/helpers.dart';
 
+late Directory _lib;
+
+void write(String path, [List<String> directives = const []]) {
+  File('${_lib.path}/$path')
+    ..createSync(recursive: true)
+    ..writeAsStringSync('${directives.join('\n')}\n');
+}
+
+/// A file at [path] importing each of [targets] (lib-relative).
+void importing(String path, List<String> targets) =>
+    write(path, [for (final t in targets) "import 'package:frontend/$t';"]);
+
+List<LayeringViolation> offences(String file, List<String> targets) => [
+  for (final target in targets) (file: file, target: target),
+];
+
 void main() {
-  late Directory lib;
-  setUp(() => lib = Directory.systemTemp.createTempSync('layering'));
-  tearDown(() => lib.deleteSync(recursive: true));
+  setUp(() => _lib = Directory.systemTemp.createTempSync('layering'));
+  tearDown(() => _lib.deleteSync(recursive: true));
 
-  void write(String path, [List<String> directives = const []]) {
-    File('${lib.path}/$path')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('${directives.join('\n')}\n');
-  }
+  _viewsGroup();
+  _viewModelsGroup();
+  _designGroup();
+  _publicFilesGroup();
+  _shellGroup();
+  _emptyTreeTest();
+  _libGroup();
+}
 
-  /// A file at [path] importing each of [targets] (lib-relative).
-  void importing(String path, List<String> targets) =>
-      write(path, [for (final t in targets) "import 'package:frontend/$t';"]);
-
-  List<LayeringViolation> offences(String file, List<String> targets) => [
-    for (final target in targets) (file: file, target: target),
-  ];
-
+void _viewsGroup() {
   group('views', () {
     const forbidden = [
       'providers/a.dart',
@@ -52,7 +63,7 @@ void main() {
         importing(file, forbidden);
       }
 
-      final scan = scanLayering(LayeringRule.views, lib);
+      final scan = scanLayering(LayeringRule.views, _lib);
 
       expect(
         scan.violations,
@@ -74,7 +85,7 @@ void main() {
       ]);
 
       expect(
-        scanLayering(LayeringRule.views, lib).violations,
+        scanLayering(LayeringRule.views, _lib).violations,
         unorderedEquals(
           offences(_page, [
             'providers/a.dart',
@@ -106,13 +117,15 @@ void main() {
       importing(_viewModel, ['providers/a.dart']);
       importing('features/album/view/x.g.dart', ['providers/a.dart']);
 
-      final scan = scanLayering(LayeringRule.views, lib);
+      final scan = scanLayering(LayeringRule.views, _lib);
 
       expect(scan.violations, isEmpty);
       expect(scan.files, [_page]);
     });
   });
+}
 
+void _viewModelsGroup() {
   group('view models', () {
     const forbidden = [
       'ui/design/box.dart',
@@ -133,7 +146,7 @@ void main() {
         importing(file, forbidden);
       }
 
-      final scan = scanLayering(LayeringRule.viewModels, lib);
+      final scan = scanLayering(LayeringRule.viewModels, _lib);
 
       expect(
         scan.violations,
@@ -161,13 +174,15 @@ void main() {
       ]);
       importing(_page, ['ui/design/box.dart']);
 
-      final scan = scanLayering(LayeringRule.viewModels, lib);
+      final scan = scanLayering(LayeringRule.viewModels, _lib);
 
       expect(scan.violations, isEmpty);
       expect(scan.files, [_viewModel]);
     });
   });
+}
 
+void _designGroup() {
   group('design', () {
     const tokens = 'ui/design/tokens.dart';
     const rain = 'ui/design/effects/rain.dart';
@@ -184,7 +199,7 @@ void main() {
       importing(tokens, forbidden);
       importing(rain, forbidden);
 
-      final scan = scanLayering(LayeringRule.design, lib);
+      final scan = scanLayering(LayeringRule.design, _lib);
 
       expect(
         scan.violations,
@@ -205,13 +220,15 @@ void main() {
       ]);
       importing('ui/common/row.dart', ['models/ui/track_ui.dart']);
 
-      final scan = scanLayering(LayeringRule.design, lib);
+      final scan = scanLayering(LayeringRule.design, _lib);
 
       expect(scan.violations, isEmpty);
       expect(scan.files, [rain]);
     });
   });
+}
 
+void _publicFilesGroup() {
   group('public files', () {
     const forbidden = [
       'features/search/view/search_page.dart',
@@ -227,7 +244,7 @@ void main() {
         importing(file, forbidden);
       }
 
-      final scan = scanLayering(LayeringRule.publicFiles, lib);
+      final scan = scanLayering(LayeringRule.publicFiles, _lib);
 
       expect(
         scan.violations,
@@ -248,13 +265,15 @@ void main() {
       ]);
       importing('ui/shell/app.dart', [forbidden.first]);
 
-      final scan = scanLayering(LayeringRule.publicFiles, lib);
+      final scan = scanLayering(LayeringRule.publicFiles, _lib);
 
       expect(scan.violations, isEmpty);
       expect(scan.files, [_page]);
     });
   });
+}
 
+void _shellGroup() {
   group('shell', () {
     const files = [_page, _public, _viewModel, _publicViewModel, _loose];
     const forbidden = ['ui/shell/app_shell.dart', 'ui/shell/frame/bar.dart'];
@@ -264,7 +283,7 @@ void main() {
         importing(file, forbidden);
       }
 
-      final scan = scanLayering(LayeringRule.shell, lib);
+      final scan = scanLayering(LayeringRule.shell, _lib);
 
       expect(
         scan.violations,
@@ -280,23 +299,27 @@ void main() {
       importing('main.dart', forbidden);
       importing('ui/shell/app.dart', forbidden);
 
-      final scan = scanLayering(LayeringRule.shell, lib);
+      final scan = scanLayering(LayeringRule.shell, _lib);
 
       expect(scan.violations, isEmpty);
       expect(scan.files, [_page]);
     });
   });
+}
 
+void _emptyTreeTest() {
   test('a tree without features/ or ui/design scans as empty', () {
     importing('models/a.dart', ['providers/a.dart']);
 
     for (final rule in LayeringRule.values) {
-      final scan = scanLayering(rule, lib);
+      final scan = scanLayering(rule, _lib);
       expect(scan.files, isEmpty, reason: rule.name);
       expect(scan.violations, isEmpty, reason: rule.name);
     }
   });
+}
 
+void _libGroup() {
   group('lib/', () {
     for (final rule in LayeringRule.values) {
       test('passes the ${rule.name} rule', () {
