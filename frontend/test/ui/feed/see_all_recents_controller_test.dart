@@ -25,11 +25,11 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 import 'package:frontend/ui/home/home_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';

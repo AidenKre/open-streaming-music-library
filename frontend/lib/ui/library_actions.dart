@@ -8,57 +8,12 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart'
+    show LibraryActionControls;
 import 'package:frontend/services/settings_service.dart';
 
-/// Every library action a surface offers on a [LibraryScope]: the
-/// one controller behind TrackTile, LibraryCard and their pages' row taps.
-///
-/// Stateless and navigation-free (navigation is the view's, via
-/// `library_routes.dart`; busy state belongs to the page controller that
-/// shows it). Each method resolves membership through the model
-/// (`BrowseRepository.getTracksForScope`, passing only whether streams are
-/// unavailable now: offline, or the server check failed) and submits typed
-/// requests to `PlaybackRequests.submit`, whose outcome it returns. Play and
-/// Shuffle replace the queue with an album or artist; Play Next and Add to
-/// Queue enqueue any scope.
-abstract interface class LibraryActionControls {
-  Future<PlaybackOutcome> playNext(LibraryScope scope);
-
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope);
-
-  /// Replace the queue with an album or artist [collection], in its
-  /// canonical order (shuffle off for the new session).
-  Future<PlaybackOutcome> play(LibraryScope collection);
-
-  /// Replace the queue with [collection] from a random member, followed by a
-  /// random permutation of the rest.
-  Future<PlaybackOutcome> shuffle(LibraryScope collection);
-
-  /// Play an explicit ordered list (e.g. search results) from
-  /// [startIndex].
-  Future<PlaybackOutcome> playFromList(
-    List<TrackUI> tracks,
-    int startIndex, {
-    required String source,
-  });
-
-  /// A browse row tap: play [album]'s list (or, null, the library's) from
-  /// [track], in the list's [CollectionOrdering], keeping the list's
-  /// [downloadedOnly] filter so the queue is what the list shows.
-  Future<PlaybackOutcome> playQuery(
-    TrackUI track, {
-    AlbumScope? album,
-    required bool downloadedOnly,
-  });
-
-  /// Download the scope's missing tracks at the default download quality.
-  Future<void> download(LibraryScope scope);
-
-  Future<void> downloadAtQuality(LibraryScope scope, String quality);
-
-  /// Delete the scope's local downloads (never anything on the server).
-  Future<void> deleteDownloads(LibraryScope scope);
-}
+export 'package:frontend/services/library_actions.dart'
+    show LibraryActionControls;
 
 final libraryActionsProvider = Provider<LibraryActionControls>(
   LibraryActions.new,
