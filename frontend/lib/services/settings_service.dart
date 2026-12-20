@@ -15,6 +15,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Whether a stream quality change is persistent or session-only.
 enum QualityChangeKind { full, temporary }
 
+/// Which of the two colour sets the app draws.
+enum AppThemeChoice { dark, light }
+
+/// How album covers are drawn inside the app; the system's playback artwork
+/// stays the original picture whatever is chosen.
+enum CoverStyle { mutedColors, themeInks, unmutedColors, plain }
+
 /// User-tweakable settings backed by `SharedPreferences`.
 ///
 /// Two presets are tracked: the quality used when streaming a track from the
@@ -47,11 +54,29 @@ class AppSettings {
   /// [notifyStaleDownloads].
   final bool importWithoutReview;
 
+  final AppThemeChoice theme;
+
+  /// The user's rain switch. Reduce motion and battery saver also keep rain
+  /// off, without changing this value.
+  final bool rain;
+
+  /// The user's own switch; the operating system's setting is not folded in.
+  final bool reduceMotion;
+
+  final bool batterySaver;
+
+  final CoverStyle coverStyle;
+
   const AppSettings({
     required this.persistedStreamQuality,
     required this.downloadQuality,
     this.notifyStaleDownloads = true,
     this.importWithoutReview = false,
+    this.theme = AppThemeChoice.dark,
+    this.rain = true,
+    this.reduceMotion = false,
+    this.batterySaver = false,
+    this.coverStyle = CoverStyle.mutedColors,
     this.temporaryStreamQuality,
     this.streamQualityChangeKind,
   });
@@ -64,6 +89,11 @@ class AppSettings {
     String? downloadQuality,
     bool? notifyStaleDownloads,
     bool? importWithoutReview,
+    AppThemeChoice? theme,
+    bool? rain,
+    bool? reduceMotion,
+    bool? batterySaver,
+    CoverStyle? coverStyle,
     String? temporaryStreamQuality,
     QualityChangeKind? streamQualityChangeKind,
     bool clearTemporary = false,
@@ -75,6 +105,11 @@ class AppSettings {
       downloadQuality: downloadQuality ?? this.downloadQuality,
       notifyStaleDownloads: notifyStaleDownloads ?? this.notifyStaleDownloads,
       importWithoutReview: importWithoutReview ?? this.importWithoutReview,
+      theme: theme ?? this.theme,
+      rain: rain ?? this.rain,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
+      batterySaver: batterySaver ?? this.batterySaver,
+      coverStyle: coverStyle ?? this.coverStyle,
       temporaryStreamQuality: clearTemporary
           ? null
           : (temporaryStreamQuality ?? this.temporaryStreamQuality),
@@ -92,6 +127,11 @@ class AppSettings {
       other.downloadQuality == downloadQuality &&
       other.notifyStaleDownloads == notifyStaleDownloads &&
       other.importWithoutReview == importWithoutReview &&
+      other.theme == theme &&
+      other.rain == rain &&
+      other.reduceMotion == reduceMotion &&
+      other.batterySaver == batterySaver &&
+      other.coverStyle == coverStyle &&
       other.streamQualityChangeKind == streamQualityChangeKind;
 
   @override
@@ -101,6 +141,11 @@ class AppSettings {
     downloadQuality,
     notifyStaleDownloads,
     importWithoutReview,
+    theme,
+    rain,
+    reduceMotion,
+    batterySaver,
+    coverStyle,
     streamQualityChangeKind,
   );
 }
@@ -110,6 +155,11 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   static const _downloadQualityKey = 'settings.downloadQuality';
   static const _notifyStaleDownloadsKey = 'settings.notifyStaleDownloads';
   static const _importWithoutReviewKey = 'uploads.import_without_review';
+  static const _themeKey = 'settings.theme';
+  static const _rainKey = 'settings.rain';
+  static const _reduceMotionKey = 'settings.reduceMotion';
+  static const _batterySaverKey = 'settings.batterySaver';
+  static const _coverStyleKey = 'settings.coverStyle';
   static const _defaultQuality = originalQuality;
 
   /// Hard cap on a single backend-sync attempt. The reconciliation runs
@@ -192,6 +242,15 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       downloadQuality: isValidQuality(download) ? download! : _defaultQuality,
       notifyStaleDownloads: prefs.getBool(_notifyStaleDownloadsKey) ?? true,
       importWithoutReview: prefs.getBool(_importWithoutReviewKey) ?? false,
+      theme:
+          AppThemeChoice.values.asNameMap()[prefs.getString(_themeKey)] ??
+          AppThemeChoice.dark,
+      rain: prefs.getBool(_rainKey) ?? true,
+      reduceMotion: prefs.getBool(_reduceMotionKey) ?? false,
+      batterySaver: prefs.getBool(_batterySaverKey) ?? false,
+      coverStyle:
+          CoverStyle.values.asNameMap()[prefs.getString(_coverStyleKey)] ??
+          CoverStyle.mutedColors,
     );
   }
 
@@ -339,6 +398,38 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     final prefs = await ref.read(sharedPreferencesProvider.future);
     await prefs.setBool(_importWithoutReviewKey, value);
     state = AsyncData(_current.copyWith(importWithoutReview: value));
+  }
+
+  // The look and effects settings are stored on this device only.
+
+  Future<void> setTheme(AppThemeChoice theme) async {
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setString(_themeKey, theme.name);
+    state = AsyncData(_current.copyWith(theme: theme));
+  }
+
+  Future<void> setRain(bool value) async {
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setBool(_rainKey, value);
+    state = AsyncData(_current.copyWith(rain: value));
+  }
+
+  Future<void> setReduceMotion(bool value) async {
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setBool(_reduceMotionKey, value);
+    state = AsyncData(_current.copyWith(reduceMotion: value));
+  }
+
+  Future<void> setBatterySaver(bool value) async {
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setBool(_batterySaverKey, value);
+    state = AsyncData(_current.copyWith(batterySaver: value));
+  }
+
+  Future<void> setCoverStyle(CoverStyle style) async {
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setString(_coverStyleKey, style.name);
+    state = AsyncData(_current.copyWith(coverStyle: style));
   }
 }
 
