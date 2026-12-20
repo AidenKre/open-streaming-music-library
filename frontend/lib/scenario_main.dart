@@ -2,8 +2,9 @@
 //   flutter build apk --debug -t lib/scenario_main.dart
 //   adb shell am start -W -S -n com.example.frontend/.MainActivity \
 //       --es route <scenario name>
-// The name arrives as the initial route: audio_service starts its cached engine
-// without the launch arguments.
+// The name arrives as the initial route, so `--esa dart_entrypoint_args` does
+// not work: audio_service starts its cached engine without the launch arguments
+// and `args` is empty.
 import 'package:flutter/widgets.dart';
 
 import 'package:frontend/scenarios/all_scenarios.dart';
