@@ -22,7 +22,7 @@ def batch_edit_tracks(
 ) -> BatchEditResponse:
     """Apply one edit to every track of one album or one artist, all or nothing.
     Holds the lock of every listed track that is the caller's, taken in uuid
-    order, around ``TrackEditor.apply_batch_edit``.
+    order within ``TAG_EDIT_SLOT_WAIT_S``, around ``TrackEditor.apply_batch_edit``.
 
     Errors, each saving nothing:
 
@@ -37,7 +37,10 @@ def batch_edit_tracks(
     - 422: a listed track is not under the target, or the edit would leave a
       track with no title, artist, album or album artist;
     - 413: the body is over ``BATCH_EDIT_BODY_LIMIT`` (about 3,500 tracks), so
-      a larger target cannot be batch edited."""
+      a larger target cannot be batch edited;
+    - 503 ``server_busy`` (retryable): a listed track's lock was not free in
+      time."""
+    import time
     from contextlib import ExitStack
 
     from fastapi import HTTPException
@@ -51,15 +54,21 @@ def batch_edit_tracks(
         TrackPendingDeletion,
     )
     from app.database.operation_receipts import OperationConflict
+    from app.routers.tracks import TAG_EDIT_SLOT_WAIT_S
     from app.services.deletion_errors import operation_conflict, track_pending_deletion_error
-    from app.services.track_edit_errors import EMPTY_EDIT_DETAIL
+    from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, server_busy
 
     with ExitStack() as locks:
         # A foreign or unknown uuid must neither wait on nor create a track lock.
         owned = library.filter_owned_track_uuids([str(t.uuid_id) for t in request.tracks])
-        # One order for every batch, so that two of them cannot deadlock.
+        # One order for every batch, so that two of them cannot deadlock, and one
+        # deadline: a busy track never keeps the others locked for long.
+        deadline = time.monotonic() + TAG_EDIT_SLOT_WAIT_S
         for uuid_id in sorted(owned):
-            locks.enter_context(http_request.app.state.track_locks.lock(uuid_id))
+            lock = http_request.app.state.track_locks.lock_for(uuid_id)
+            if not lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+                raise server_busy().to_http()
+            locks.callback(lock.release)
         try:
             return http_request.app.state.track_editor.apply_batch_edit(library, request)
         except TrackNotFound as err:
