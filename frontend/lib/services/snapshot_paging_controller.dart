@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 
-typedef _RetryAction = void Function();
-
 /// The lifecycle shared by the two "See all" pages (the statistics ranking
 /// and Recently played): keyset pages of one history snapshot, one
 /// request at a time, a freshness watch on the snapshot, Retry for a failed
@@ -36,7 +34,7 @@ abstract class SnapshotPagingController<R, K> extends ChangeNotifier {
   bool _inFlight = false;
   bool _expired = false;
   SnapshotStaleness _notice = SnapshotStaleness.fresh;
-  _RetryAction? _retry;
+  VoidCallback? _retry;
 
   /// Another page can be loaded.
   bool get hasMore => _hasMore;
