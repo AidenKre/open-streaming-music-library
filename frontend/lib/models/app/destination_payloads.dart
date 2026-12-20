@@ -21,28 +21,26 @@ sealed class SeeAllKind {
   const SeeAllKind(this.media);
 
   final MediaKind media;
+
+  /// What two kinds of one type are compared by.
+  Object get _fields => media;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SeeAllKind &&
+      other.runtimeType == runtimeType &&
+      other._fields == _fields;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, _fields);
 }
 
 final class RecentlyPlayedSeeAll extends SeeAllKind {
   const RecentlyPlayedSeeAll(super.media);
-
-  @override
-  bool operator ==(Object other) =>
-      other is RecentlyPlayedSeeAll && other.media == media;
-
-  @override
-  int get hashCode => Object.hash(RecentlyPlayedSeeAll, media);
 }
 
 final class RecentlyAddedSeeAll extends SeeAllKind {
   const RecentlyAddedSeeAll(super.media);
-
-  @override
-  bool operator ==(Object other) =>
-      other is RecentlyAddedSeeAll && other.media == media;
-
-  @override
-  int get hashCode => Object.hash(RecentlyAddedSeeAll, media);
 }
 
 final class SearchSeeAll extends SeeAllKind {
@@ -51,11 +49,7 @@ final class SearchSeeAll extends SeeAllKind {
   final String query;
 
   @override
-  bool operator ==(Object other) =>
-      other is SearchSeeAll && other.media == media && other.query == query;
-
-  @override
-  int get hashCode => Object.hash(SearchSeeAll, media, query);
+  Object get _fields => (media, query);
 }
 
 /// What the item menu was opened on.
