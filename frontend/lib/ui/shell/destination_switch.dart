@@ -5,7 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/external_browser.dart';
 import 'package:frontend/ui/convert_flow.dart';
@@ -19,6 +23,7 @@ import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
+import 'package:frontend/ui/widgets/track_tile.dart';
 
 /// Opens [destination]: the one place a destination turns into a route. An
 /// unbuilt feature opens its old page; its piece swaps in its own `open...()`.
@@ -164,12 +169,13 @@ void _openItemMenu(BuildContext context, WidgetRef ref, LibraryScope scope) {
     ArtistScope() => OpenArtist(scope),
     TrackScope() || TracksScope() => null,
   };
+  // Live: an album's or artist's download counts may still be loading.
   unawaited(
-    showLibraryActionMenu(
+    showLiveLibraryActionMenu(
       context,
-      buildLibraryActionMenu(
+      (menu) => buildLibraryActionMenu(
         scope,
-        ref.read(playbackAvailabilityProvider(scope)),
+        menu.watch(playbackAvailabilityProvider(scope)),
         actions: ref.read(libraryActionsProvider),
         onOpenDetail: detail == null
             ? null
@@ -177,7 +183,39 @@ void _openItemMenu(BuildContext context, WidgetRef ref, LibraryScope scope) {
         onGetInfo: scope is TrackScope
             ? () => openTrackInfo(context, scope.track)
             : null,
+        extraActions: scope is TrackScope
+            ? _conversionEntries(context, ref, menu, scope.track)
+            : const [],
       ),
     ),
+  );
+}
+
+/// The track list's conversion rows, by its rules. [menu] is the sheet's ref;
+/// the flows run on [ref] and above the shell, which outlive it.
+List<LibraryMenuEntry> _conversionEntries(
+  BuildContext context,
+  WidgetRef ref,
+  WidgetRef menu,
+  TrackUI track,
+) {
+  final job = menu
+      .watch(conversionJobsProvider)
+      .where((j) => j.uuidId == track.uuidId && j.isActive)
+      .firstOrNull;
+  final convertible = canConvertTrack(
+    isOffline: menu.watch(offlineModeProvider),
+    appInfo: menu.watch(appInfoProvider).value,
+    codec: track.codec,
+  );
+  BuildContext above() => SessionHost.sheetContext(context);
+  return conversionMenuEntries(
+    conversionJob: job,
+    onConvert: convertible
+        ? () => unawaited(startConversion(above(), ref, track.uuidId))
+        : null,
+    onCancelConvert: job == null
+        ? null
+        : () => unawaited(cancelConversion(above(), ref, job.jobId)),
   );
 }

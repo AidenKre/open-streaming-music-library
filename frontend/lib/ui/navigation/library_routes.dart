@@ -71,7 +71,7 @@ void openSearchPage(BuildContext context) {
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           appBar: AppBar(title: const Text('Search')),
-          body: const SearchPage(),
+          body: const SearchPage(underAppBar: true),
         ),
       ),
     ),

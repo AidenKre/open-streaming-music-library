@@ -27,7 +27,10 @@ import 'package:frontend/ui/widgets/search_status.dart';
 /// focus survive scrolling. The field never autofocuses: the shell calls
 /// [SearchPageState.focusSearchField] when Search is visible at its root.
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.underAppBar = false});
+
+  /// Pushed under a back bar, which already covers the shell's top inset.
+  final bool underAppBar;
 
   /// Results fetched per type.
   static const cap = 100;
@@ -134,7 +137,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
     final insets = ShellChromeInsets.of(context);
     return Scaffold(
       body: Padding(
-        padding: EdgeInsets.only(top: insets.top),
+        padding: EdgeInsets.only(top: widget.underAppBar ? 0 : insets.top),
         // Side safe areas (landscape notches); top/bottom are the chrome's.
         child: SafeArea(
           top: false,
