@@ -19,6 +19,9 @@ abstract interface class ActivityFeedCommands {
 ///   Otherwise it stays, [ActivityItem.cleared], with no progress.
 /// - A cleared item that is reported again is no longer cleared. One that
 ///   had left comes back as a new item, its banner not dismissed.
+/// - A dismissed item whose report is more severe than before shows its
+///   banner again: the user has not seen the new condition. An equal or
+///   lower severity keeps the dismissal.
 class ActivityFeed extends Notifier<List<ActivityItem>>
     implements ActivityFeedCommands {
   @override
@@ -64,8 +67,13 @@ List<ActivityItem> _merge(
   for (final old in previous) {
     final report = reported.remove(old.id);
     if (report != null) {
+      final risen = report.severity.index > old.severity.index;
       merged.add(
-        _flagged(report, cleared: false, dismissed: old.dismissedFromBanner),
+        _flagged(
+          report,
+          cleared: false,
+          dismissed: old.dismissedFromBanner && !risen,
+        ),
       );
     } else if (!old.dismissedFromBanner) {
       merged.add(_flagged(old, cleared: true, dismissed: false));
