@@ -1,10 +1,24 @@
 """The batch edit: one album or one artist, in one database save."""
 
-from fastapi import APIRouter, Depends, Request
+import time
+from contextlib import ExitStack
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.bounded_body import json_body
+from app.database import (
+    BatchRevisionConflict,
+    BatchTargetMismatch,
+    BatchTargetNotFound,
+    EmptyTrackEdit,
+    TrackNotFound,
+    TrackPendingDeletion,
+)
+from app.database.operation_receipts import OperationConflict
 from app.library import Library, current_library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
+from app.services.deletion_errors import operation_conflict, track_pending_deletion_error
+from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, server_busy
 
 # A batch lists every track of its target (about 75 bytes each).
 BATCH_EDIT_BODY_LIMIT = 256 * 1024
@@ -40,23 +54,8 @@ def batch_edit_tracks(
       a larger target cannot be batch edited;
     - 503 ``server_busy`` (retryable): a listed track's lock was not free in
       time."""
-    import time
-    from contextlib import ExitStack
-
-    from fastapi import HTTPException
-
-    from app.database import (
-        BatchRevisionConflict,
-        BatchTargetMismatch,
-        BatchTargetNotFound,
-        EmptyTrackEdit,
-        TrackNotFound,
-        TrackPendingDeletion,
-    )
-    from app.database.operation_receipts import OperationConflict
+    # routers/tracks.py imports this module to include its router.
     from app.routers.tracks import TAG_EDIT_SLOT_WAIT_S
-    from app.services.deletion_errors import operation_conflict, track_pending_deletion_error
-    from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, server_busy
 
     with ExitStack() as locks:
         # A foreign or unknown uuid must neither wait on nor create a track lock.
