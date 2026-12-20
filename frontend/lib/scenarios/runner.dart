@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,9 @@ import 'package:frontend/scenarios/scenario.dart';
 
 /// How long the screen stays still after each `SCENARIO_SHOT` line.
 const scenarioHold = Duration(seconds: 2);
+
+// A screen that never stops animating, such as a spinner, is captured anyway.
+const _settleCap = Duration(seconds: 2);
 
 /// The scenario name in the launch arguments. Throws [FormatException] unless
 /// [args] holds exactly one name that is not blank.
@@ -34,13 +39,19 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
-    home: screen.home,
+    // On a phone the initial route is the scenario name, not a page, and
+    // Flutter refuses `home` beside onGenerateInitialRoutes.
+    routes: {Navigator.defaultRouteName: (_) => screen.home},
+    onGenerateInitialRoutes: (_) => [
+      MaterialPageRoute<void>(builder: (_) => screen.home),
+    ],
   ),
 );
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
-/// steps in order. For each step: await `run`, wait until a frame has drawn
-/// the result, `print` the shot line, then wait [scenarioHold]. The run ends
+/// steps in order. For each step: await `run`, wait until the result is drawn
+/// and its animations have ended, `print` the shot line, then wait
+/// [scenarioHold]. The run ends
 /// with exactly one of [scenarioDoneLine] or one failed line, and nothing
 /// after it.
 ///
@@ -101,8 +112,17 @@ Future<void> _play(
 }
 
 Future<void> _drawn(List<String> errors) async {
-  await WidgetsBinding.instance.endOfFrame;
-  _check(errors);
+  final binding = WidgetsBinding.instance;
+  var capped = false;
+  final cap = Timer(_settleCap, () => capped = true);
+  try {
+    do {
+      await binding.endOfFrame;
+      _check(errors);
+    } while (binding.hasScheduledFrame && !capped);
+  } finally {
+    cap.cancel();
+  }
 }
 
 void _check(List<String> errors) {
