@@ -16,9 +16,9 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/ui/library_actions.dart';
 
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;

@@ -20,6 +20,14 @@ from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
 from app.database.database import Database
 from app.models.track import Track
+from app.services.cover_art_thumbnails import (
+    THUMBNAIL_SIZES,
+    ThumbnailMaker,
+    remove_with_thumbnails,
+)
+from app.services.cover_art_thumbnails import (
+    thumbnail_path as thumbnail_path,
+)
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.metadata import (
     COVER_ART_MAX_PIXELS,
@@ -149,7 +157,7 @@ _PARTIAL_SUFFIX = ".partial"
 _OWN_TEMPORARY = re.compile(
     r"^\.[0-9a-f]{64}("
     + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values())
-    + r")"
+    + r"|_[0-9]+\.jpg)"
     + re.escape(_PARTIAL_SUFFIX)
     + "$"
 )
@@ -208,6 +216,7 @@ class CoverArtManager:
                     missing_ok=True
                 )  # Never read as an image; the next write of its name removes it.
         self._lock = Lock()
+        self._thumbnails = ThumbnailMaker(self._lock)
         # The list of waiting work and the pool, once given; what a pass before
         # them left owed.
         self._waiting: _Waiting | None = None
@@ -312,6 +321,19 @@ class CoverArtManager:
             return None
         return row.file_path
 
+    def get_thumbnail(self, cover_art_id: int, size: int) -> Path | None:
+        """A thumbnail of this cover art at ``size`` on its longer side, made on the
+        first request and kept beside the picture. None when the row or file is gone,
+        or the picture cannot be decoded. The picture's own path when the disk has
+        no room to keep the thumbnail.
+        Raises ValueError for a size not in ``THUMBNAIL_SIZES``."""
+        if size not in THUMBNAIL_SIZES:
+            raise ValueError(f"thumbnail size {size} is not offered")
+        original = self.get_album_art(cover_art_id)
+        if original is None:
+            return None
+        return self._thumbnails.get(original, size, write=_write_whole)
+
     def release_if_unreferenced(self, cover_art_id: int, *, keep_journaled: bool = False) -> bool:
         """Remove the row and file only when no track references them. The file
         is removed inside the row's delete transaction, before the commit: a
@@ -326,7 +348,7 @@ class CoverArtManager:
             return self.ctx.database.delete_cover_art(
                 cover_art_id,
                 owner_id=ANY_OWNER,
-                remove_file=lambda: row.file_path.unlink(missing_ok=True),
+                remove_file=lambda: remove_with_thumbnails(row.file_path),
                 keep_if_journaled="any" if keep_journaled else None,
             )
 
@@ -343,7 +365,7 @@ class CoverArtManager:
             return self.ctx.database.delete_cover_art(
                 cover_art_id,
                 owner_id=ANY_OWNER,
-                remove_file=lambda: row.file_path.unlink(missing_ok=True),
+                remove_file=lambda: remove_with_thumbnails(row.file_path),
                 keep_if_journaled=(owner_id, operation_uuid),
             )
 
