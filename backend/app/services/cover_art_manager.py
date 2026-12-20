@@ -319,25 +319,26 @@ class CoverArtManager:
         return row.file_path
 
     def get_thumbnail(self, cover_art_id: int, size: int) -> Path | None:
-        """The thumbnail of this cover art, produced at ``thumbnail_path`` on the
-        first request and served from there afterwards. It keeps the picture's
-        aspect ratio with its longer side ``size`` pixels, never enlarged, and is
-        never there partly written. None when the row or its file is gone.
-        Releasing the art removes its thumbnails with it.
-
-        Raises ValueError for a size not in ``THUMBNAIL_SIZES``.
-        """
+        """A thumbnail of this cover art at ``size`` on its longer side, made on the
+        first request and kept beside the picture. None when the row or file is gone.
+        Raises ValueError for a size not in ``THUMBNAIL_SIZES``."""
         if size not in THUMBNAIL_SIZES:
             raise ValueError(f"thumbnail size {size} is not offered")
         original = self.get_album_art(cover_art_id)
         if original is None:
             return None
         target = thumbnail_path(original, size)
+        if target.is_file():
+            return target
+        try:
+            picture = thumbnail_bytes(original, size)
+        except FileNotFoundError:
+            return None
         with self._lock:
             if not original.is_file():
                 return None
             if not target.is_file():
-                _write_whole(target, thumbnail_bytes(original, size))
+                _write_whole(target, picture)
         return target
 
     def release_if_unreferenced(self, cover_art_id: int, *, keep_journaled: bool = False) -> bool:
