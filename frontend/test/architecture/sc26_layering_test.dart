@@ -1,6 +1,6 @@
 // Strict MVC, enforced on the source: views observe model state and
 // send input to their feature controller; they never drive model notifiers
-// themselves. Model code never imports ui/.
+// themselves. Model code never imports ui/ or features/.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -31,17 +31,35 @@ void main() {
 
   // Every import and export form (package or relative, single or
   // double quotes), through the same directive parser as the view checks.
-  // Every file under lib/ outside lib/ui/ is model
+  // Every file under lib/ outside lib/ui/ and lib/features/ is model
   // code, found on disk (a new folder is scanned without being listed);
   // only the deliberate exceptions are named.
   test('model code never imports ui/', () {
     final offenders = [
-      for (final file in _modelFiles())
+      for (final file in _modelCode())
         if (!_mayImportUi.containsKey(_libPath(file)))
           for (final target in _targets(_libPath(file), _source(file)))
             if (target.startsWith('ui/')) '${file.path}: $target',
     ];
     expect(offenders, isEmpty);
+  });
+
+  test('model code never imports features/', () {
+    final offenders = [
+      for (final file in _modelCode())
+        for (final target in _targets(_libPath(file), _source(file)))
+          if (target.startsWith('features/')) '${file.path}: $target',
+    ];
+    expect(offenders, isEmpty);
+  });
+
+  test('feature files are not model code', () {
+    expect(_isFeature('features/album/album.dart'), isTrue);
+    expect(_isFeature('models/app/toast.dart'), isFalse);
+    expect(
+      _targets('providers/x.dart', "import '../features/album/album.dart';"),
+      ['features/album/album.dart'],
+    );
   });
 
   test('the ui/ import exceptions exist and still import ui/', () {
@@ -161,6 +179,13 @@ String _source(File f) => libSources()[_libPath(f)]!;
 /// Every Dart file under lib/ that is not under lib/ui/: the model side.
 Iterable<File> _modelFiles() =>
     _dartFiles('lib').where((f) => !_libPath(f).startsWith('ui/'));
+
+bool _isFeature(String path) => path.startsWith('features/');
+
+/// The model files whose imports are judged: a feature's views import ui/, so
+/// features/ is held by layering_rules_test.dart instead.
+Iterable<File> _modelCode() =>
+    _modelFiles().where((f) => !_isFeature(_libPath(f)));
 
 /// Model-side files that may import ui/, with the reason. Each must exist
 /// and still import ui/ (tested), so the list cannot go stale.
