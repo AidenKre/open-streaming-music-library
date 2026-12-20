@@ -17,9 +17,10 @@ import 'package:frontend/services/local_resettable.dart';
 final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
 
 /// The disk cache as Settings sees it (size, Clear); null when there is none.
-final coverCacheProvider = Provider<CoverCache?>(
-  (ref) => throw UnimplementedError(),
-);
+final coverCacheProvider = Provider<CoverCache?>((ref) {
+  final cache = ref.watch(coverArtDiskCacheProvider);
+  return cache is CoverCache ? cache as CoverCache : null;
+});
 
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it
@@ -100,8 +101,12 @@ class CoverArtCacheManager implements LocalResettable {
     throw StateError('cover art not available without the token');
   }
 
-  String _url(int coverArtId) =>
-      _api?.coverArtUrl(coverArtId) ?? '/cover_art/$coverArtId';
+  /// The URL and cache key of a picture of the cover (the plain style); a
+  /// thumbnail's URL carries its size.
+  String _url(int coverArtId, {CoverSize? size}) => coverCacheKey(
+    _api?.coverArtUrl(coverArtId) ?? '/cover_art/$coverArtId',
+    size: size,
+  );
 
   /// Returns an [ImageProvider] backed by the disk cache.
   ///
@@ -132,8 +137,7 @@ class CoverArtCacheManager implements LocalResettable {
         FileImage(local.fileFor(coverArtId)),
       );
     }
-    if (size != null) throw UnimplementedError();
-    final url = _url(coverArtId);
+    final url = _url(coverArtId, size: size);
     final cache = _cache;
     final ImageProvider provider = cache == null
         ? NetworkImage(url)

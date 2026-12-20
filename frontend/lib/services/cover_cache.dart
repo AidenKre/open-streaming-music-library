@@ -26,7 +26,10 @@ enum CoverSize {
 
   /// The thumbnail for a cover drawn [physicalPixels] wide: [small] up to its
   /// own width, else [large]. An unknown (null) width gets [large].
-  static CoverSize forWidth(int? physicalPixels) => throw UnimplementedError();
+  static CoverSize forWidth(int? physicalPixels) =>
+      physicalPixels != null && physicalPixels <= CoverSize.small.pixels
+      ? CoverSize.small
+      : CoverSize.large;
 }
 
 /// The disk-cache key of a picture of the cover at [url] (the URL without a
@@ -37,7 +40,10 @@ String coverCacheKey(
   String url, {
   CoverSize? size,
   CoverStyle style = CoverStyle.plain,
-}) => throw UnimplementedError();
+}) {
+  final sized = size == null ? url : '$url?size=${size.pixels}';
+  return style == CoverStyle.plain ? sized : '$sized#${style.name}';
+}
 
 /// The covers kept on disk, at most [limitBytes] of them.
 abstract interface class CoverCache {
@@ -72,23 +78,35 @@ class CoverDiskCache extends CacheManager implements CoverCache {
   final int limitBytes;
 
   @override
-  Future<int> sizeInBytes() => throw UnimplementedError();
+  Future<int> sizeInBytes() async {
+    var total = 0;
+    for (final entry in await _entries()) {
+      total += entry.bytes;
+    }
+    return total;
+  }
 
   @override
-  Future<void> clear() => throw UnimplementedError();
+  Future<void> clear() => emptyCache();
 
   @override
   Future<File> getSingleFile(
     String url, {
     String? key,
     Map<String, String>? headers,
-  }) => throw UnimplementedError();
+  }) async {
+    final file = await super.getSingleFile(url, key: key, headers: headers);
+    await _evict();
+    return file;
+  }
 
+  /// Always reads the index, so a read counts as a use even for a picture the
+  /// memory cache holds.
   @override
   Future<FileInfo?> getFileFromCache(
     String key, {
     bool ignoreMemCache = false,
-  }) => throw UnimplementedError();
+  }) => super.getFileFromCache(key, ignoreMemCache: true);
 
   @override
   Future<File> putFile(
@@ -98,8 +116,65 @@ class CoverDiskCache extends CacheManager implements CoverCache {
     String? eTag,
     Duration maxAge = const Duration(days: 30),
     String fileExtension = 'file',
-  }) => throw UnimplementedError();
+  }) async {
+    final file = await super.putFile(
+      url,
+      fileBytes,
+      key: key,
+      eTag: eTag,
+      maxAge: maxAge,
+      fileExtension: fileExtension,
+    );
+    await _evict();
+    return file;
+  }
 
   @override
-  Future<void> emptyCache() => throw UnimplementedError();
+  Future<void> emptyCache() async {
+    for (final object in await config.repo.getAllObjects()) {
+      await _drop(object);
+    }
+  }
+
+  /// Least recently used first, with the bytes each picture's file takes.
+  Future<List<({CacheObject object, int bytes})>> _entries() async {
+    final objects = (await config.repo.getAllObjects()).toList()
+      ..sort((a, b) => _touched(a).compareTo(_touched(b)));
+    return [
+      for (final object in objects)
+        (object: object, bytes: await _bytesOf(object)),
+    ];
+  }
+
+  static DateTime _touched(CacheObject object) =>
+      object.touched ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<int> _bytesOf(CacheObject object) async {
+    final file = await config.fileSystem.createFile(object.relativePath);
+    return await file.exists() ? await file.length() : 0;
+  }
+
+  /// The inherited store deletes files from the real disk, not from this
+  /// cache's file system, so the file is deleted here.
+  Future<void> _drop(CacheObject object) async {
+    final file = await config.fileSystem.createFile(object.relativePath);
+    if (await file.exists()) await file.delete();
+    await store.removeCachedFile(object);
+  }
+
+  /// The index is written after the store's future completes, so the first
+  /// turn of the event queue lets that land before the entries are counted.
+  Future<void> _evict() async {
+    await Future<void>.delayed(Duration.zero);
+    final entries = await _entries();
+    var total = 0;
+    for (final entry in entries) {
+      total += entry.bytes;
+    }
+    for (final entry in entries) {
+      if (total <= limitBytes) return;
+      await _drop(entry.object);
+      total -= entry.bytes;
+    }
+  }
 }

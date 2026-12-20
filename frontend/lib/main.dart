@@ -18,6 +18,7 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
@@ -41,10 +42,11 @@ Future<void> main() async {
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();
-  final coverArtDiskCache = CacheManager(
+  final coverArtDiskCache = CoverDiskCache(
     Config(
       DefaultCacheManager.key,
       fileService: HttpFileService(httpClient: scopeTokenRoute.client),
+      maxNrOfCacheObjects: coverCacheMaxFiles,
     ),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
