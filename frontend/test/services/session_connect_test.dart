@@ -44,7 +44,7 @@ void main() {
     Object? auth = const {'version': 1, 'signup_enabled': true},
   }) => {
     if (instanceId != null) 'server': {'instance_id': instanceId},
-    if (auth != null) 'auth': auth,
+    'auth': ?auth,
   };
 
   setUp(() {

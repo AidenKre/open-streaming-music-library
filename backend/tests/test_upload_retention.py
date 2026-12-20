@@ -86,7 +86,7 @@ def ended_item(
     return staged
 
 
-def batch_rows(db: OwnedTestDatabase, staged: dict) -> list:
+def batch_rows(db: OwnedTestDatabase, staged: dict) -> list[dict]:
     return sql(
         db,
         "SELECT batch_uuid FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
@@ -406,7 +406,7 @@ def _review_item(db: OwnedTestDatabase, music: Path) -> dict:
 
 
 def _end_through_the_transition(
-    db: OwnedTestDatabase, staged: dict, state: str, fields: dict
+    db: OwnedTestDatabase, staged: dict, state: str, fields: dict[str, object]
 ) -> None:
     with db._connection(commit=True, immediate=True) as conn:
         assert db._transition_upload_item_in(

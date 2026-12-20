@@ -32,8 +32,6 @@ stops it before every step):
 
 A same-path replace (an edit or a conversion that keeps the path) is not here:
 each caller does its own.
-
-``track_editor.py`` also exports ``flush_journal_row`` and ``settle_old_master``.
 """
 
 import logging

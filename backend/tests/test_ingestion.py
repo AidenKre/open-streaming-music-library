@@ -883,7 +883,7 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
             )
 
         assert organized == ["a.mp3", "b.mp3", "c.mp3"]
-        assert not outcome.belongs_to_file and outcome is not ImportOutcome.IMPORTED
+        assert outcome is ImportOutcome.MOVE_FAILED
         assert archive.read_bytes() == before
         assert not (folder / ".imported").exists()
         assert list(workspace.iterdir()) == []

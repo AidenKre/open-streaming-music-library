@@ -134,8 +134,7 @@ _NOT_A_LIMIT = (
     "Not a storage limit: '{value}'. Give a size such as 200G or 750M, none, or default. "
     "Nothing was changed."
 )
-# Reason: a message about the password prompt, not a password.
-_NO_PASSWORD = "No answer was read at the prompt; the password was not changed."  # noqa: S105
+_NO_ANSWER = "No answer was read at the prompt; the password was not changed."
 
 
 def _ask(ask: Callable[[str], str], text: str) -> str | None:
@@ -244,7 +243,7 @@ def _stored_work_status(db: Database, err: TextIO) -> tuple[dict | None, bool]:
         if value["v"] != STATUS_VERSION:
             return None, True
         int(value["taken_at"])
-        if not isinstance(value["sources"], dict):  # identity is absent while its worker is off
+        if not isinstance(value["sources"], dict):
             return None, True
     except (ValueError, KeyError, TypeError):
         return None, True
@@ -392,8 +391,6 @@ def main(
 def _load_settings(err: TextIO) -> Settings | None:
     """The server's settings, or None after one line naming each refused one."""
     from pydantic import ValidationError
-
-    from app.config import Settings
 
     try:
         return Settings()
@@ -652,7 +649,7 @@ def _run(
         password = _ask(prompt, "New password: ")
         repeated = None if password is None else _ask(prompt, "Repeat new password: ")
         if password is None or repeated is None:
-            print(_NO_PASSWORD, file=err)
+            print(_NO_ANSWER, file=err)
             return 1
         if password != repeated:
             print("Passwords do not match", file=err)

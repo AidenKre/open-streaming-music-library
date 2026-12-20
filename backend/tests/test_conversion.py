@@ -48,6 +48,7 @@ from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
 from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns, WorkLevel, WorkPool
 from tests.conversion_fixtures import (
+    _a_slot,
     _add_track,
     _assert_track_untouched,
     _FakeCoordinator,
@@ -78,8 +79,8 @@ def _make_placeholder(path: Path, data: bytes = b"placeholder-not-audio") -> Non
     path.write_bytes(data)
 
 
-def _audio_stream(probe: dict) -> dict:
-    return next(s for s in probe["streams"] if s["codec_type"] == "audio")
+def _audio_stream(probe: dict | None) -> dict:
+    return next(s for s in must(probe)["streams"] if s["codec_type"] == "audio")
 
 
 def _tag(probe: dict, key: str) -> str | None:
@@ -102,10 +103,12 @@ def _is_case_insensitive_fs(directory: Path) -> bool:
 def _second_owner(db: OwnedTestDatabase) -> int:
     """A user other than the adapter's default owner."""
     with db._connection(commit=True) as conn:
-        return conn.execute(
-            "INSERT INTO users (username, username_key, password_hash, library_folder, "
-            "created_at) VALUES ('other', 'other', 'h', 'other', 0)"
-        ).lastrowid
+        return must(
+            conn.execute(
+                "INSERT INTO users (username, username_key, password_hash, library_folder, "
+                "created_at) VALUES ('other', 'other', 'h', 'other', 0)"
+            ).lastrowid
+        )
 
 
 # ── enqueue() validation (no ffmpeg) ────────────────────────────────────────
@@ -628,9 +631,7 @@ class TestResumeQueued:
         assert [fn for fn, _, _ in coordinator.submitted] == [orch._claim_and_run]
         assert must(db.get_conversion_job(kept))["status"] == "queued"
 
-    def test_resume_queued__resumed_job_runs_and_validates(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_resume_queued__resumed_job_runs_and_validates(self, tmp_path: Path) -> None:
         # A queued job resubmitted after a restart re-runs every enqueue check:
         # here its master vanished while the server was down.
         db, orch, coordinator = _make_orchestrator(tmp_path)
@@ -833,11 +834,6 @@ class TestClaimWhenGranted:
 # ── a claim that fails is tried again (real pool, injected clock) ───────────
 
 
-def _a_slot() -> Slot:
-    """A real grant on a pool of its own, for a call that only passes the slot along."""
-    return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.BULK, "stand-in", 1)
-
-
 def _on_a_real_pool(
     # Reason: a namespace stands in for its typed encoder coordinator
     orch,  # noqa: ANN001
@@ -956,7 +952,7 @@ class TestAConversionAtBudgetZeroOnOneCore:
             pool.playback_started()
             assert pool.budget == 0
 
-            job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
+            orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
             assert started.wait(10), "a conversion never started at budget 0"
             assert pool.running == 1
 
@@ -967,7 +963,6 @@ class TestAConversionAtBudgetZeroOnOneCore:
             assert events[0][1:] == (0, WorkLevel.INTERACTIVE)
 
             finish.set()
-            _wait_for_condition(lambda: must(db.get_conversion_job(job_id))["status"] != "queued")
             _wait_for_condition(lambda: pool.running == 0)
             # The conversion is over, but playback still holds the budget at 0.
             assert [e[0] for e in events] == ["conversion started", "conversion ended"]
@@ -1581,7 +1576,7 @@ class TestRealConversionMatrix:
             SourceAudioParams(16, 44100, 2)
         ]
         updated = must(db.get_track_by_uuid(track.uuid_id))
-        assert must(updated.metadata.bitrate_kbps) > 0  # format-level fallback for lossless
+        assert updated.metadata.bitrate_kbps == 1000.0  # format-level fallback for lossless
 
     def test_alac_to_flac__keeps_24_bit(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1820,16 +1815,16 @@ class TestCancelThenRepostOverlap:
             src: Path,
             dest: Path,
             *args: object,
-            # Reason: keyword values differ in type; the fake reads options.job_id
-            **kwargs,  # noqa: ANN003
+            options: ToolOptions,
+            **kwargs: object,
         ) -> TranscodeResult:
-            jid = kwargs["options"].job_id
+            jid = must(options.job_id)
             dests[jid] = dest
             if jid == job_a:
                 a_entered.set()
                 if not release_a.wait(timeout=_WAIT_S):
                     a_wait_timed_out.append(True)
-            return real_transcode(src, dest, *args, **kwargs)
+            return real_transcode(src, dest, *args, options=options, **kwargs)
 
         monkeypatch.setattr(conversion_module, "transcode", gated_transcode)
 
@@ -3636,8 +3631,7 @@ class TestAlreadyInTheTargetFormat:
         self,
         tmp_path: Path,
         codec: str,
-        # Reason: the shared helper's bitrate type omits the unknown None
-        bitrate,  # noqa: ANN001
+        bitrate: float | None,
     ) -> tuple[OwnedTestDatabase, ConversionOrchestrator, Track]:
         db, orch, _ = _make_orchestrator(tmp_path)
         ext = {"mp3": "mp3", "aac": "m4a", "flac": "flac", "alac": "m4a"}[codec]

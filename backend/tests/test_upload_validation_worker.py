@@ -253,8 +253,6 @@ def test_the_claim_stamps_this_process_while_the_item_is_worked_on(
 def test_an_item_of_another_owner_is_validated_as_that_owners(
     db: OwnedTestDatabase, root: Path
 ) -> None:
-    from tests.owned_database import add_test_user
-
     sam = add_test_user(db, "sam")
     staged = stage_item(db, root, owner_id=sam)
 

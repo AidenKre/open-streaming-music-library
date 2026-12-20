@@ -28,7 +28,10 @@ from app.models import TrackMetaData
 from app.models.track import Track
 from app.services.audio_identity import AudioIdentity
 from app.services.conversion import ConversionOrchestrator
+from app.services.deletion_worker import DeletionExecutor
+from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.recovery_audio import PROBE_OK, AudioReading
+from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import finish_kept_journal_rows, reconcile_journal
 from app.services.track_locks import TrackLocks
 from tests.conversion_fixtures import _FakeCoordinator
@@ -825,21 +828,31 @@ def _a_tag_edit(
     return raised.value
 
 
+class _NoArt:
+    def release_if_unreferenced(self, cover_art_id: int, /) -> bool:
+        return False
+
+
+class _NoCache:
+    def remove_all_for_uuid(self, uuid_id: str, /) -> None:
+        return None
+
+
 def _a_conversion_start(
     db: OwnedTestDatabase, track: Track, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Exception:
-    from app.services.conversion import ConversionOrchestrator
-
     orchestrator = ConversionOrchestrator(
         database=db,
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
         track_locks=TrackLocks(),
         encoder_coordinator=conv._FakeCoordinator(),
-        cache=None,
+        cache=EncodedCache(EncodedCacheContext(cache_dir=tmp_path / "cache", max_size_bytes=10**9)),
         default_cache=None,
         available_encoders=frozenset({"aac", "alac", "flac"}),
-        storage_ledger=None,
+        storage_ledger=StorageLedger(
+            db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
+        ),
     )
     revision = must(db.get_track_by_uuid(track.uuid_id)).revision
     with pytest.raises(Exception) as raised:
@@ -850,14 +863,12 @@ def _a_conversion_start(
 def _a_deletion(
     db: OwnedTestDatabase, track: Track, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> dict:
-    from app.services.deletion_worker import DeletionExecutor
-
     executor = DeletionExecutor(
         db,
         music_library_dir=tmp_path,
         track_locks=TrackLocks(),
-        cover_art=None,
-        cache=None,
+        cover_art=_NoArt(),
+        cache=_NoCache(),
         default_cache=None,
         boot_id="test-boot",
     )

@@ -41,12 +41,10 @@ from app.services.journal_recovery import (  # noqa: F401
     reached_durable_point,
 )
 from app.services.journal_settle import reconcile_journal  # noqa: F401
-from app.services.master_replace import (  # noqa: F401
+from app.services.master_replace import (
     MoveRefused,
-    flush_journal_row,
     move_to_new_path,
     report_move_refusal,
-    settle_old_master,
 )
 from app.services.metadata import TagWriteError, build_ffmpeg_tags, is_wav, write_metadata_tags
 from app.services.organizer import flush_move, sanitized_destination_path

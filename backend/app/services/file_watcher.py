@@ -5,7 +5,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from time import time as _wall_clock  # bound at import: a test may replace this module's `time`
 from typing import NamedTuple, TypedDict, TypeGuard
@@ -143,7 +143,7 @@ class FileWatcher(FileSystemEventHandler):
         # Track already-seen paths to avoid double-processing duplicate FS events.
         self.processed: set[Path] = set()
         self._stopping = stop_event or threading.Event()
-        self._futures: set = set()
+        self._futures: set[Future[bool]] = set()
         self._submit_lock = threading.Lock()
         # path -> signature of a file an attempt left in the folder unchanged
         self._left_behind: dict[Path, FileSignature] = {}
@@ -441,7 +441,7 @@ class FileWatcher(FileSystemEventHandler):
             self.observer = observer
             operator_logger.info("File watcher started")
 
-    def stop_file_watcher(self, timeout: float = 30.0) -> set:
+    def stop_file_watcher(self, timeout: float = 30.0) -> set[Future[bool]]:
         return stop_watchers([self], timeout)
 
     def handle_new_file(self, path: Path) -> ImportOutcome | None:
@@ -857,7 +857,7 @@ class ImportFolderLook(WorkerThread):
         return self._interval_s
 
 
-def stop_watchers(watchers: Sequence[FileWatcher], timeout: float = 30.0) -> set:
+def stop_watchers(watchers: Sequence[FileWatcher], timeout: float = 30.0) -> set[Future[bool]]:
     """Stop watchers together: all stop accepting work first, then all running
     ingests are drained against one deadline. Returns the ingests still running."""
     deadline = time.monotonic() + timeout
@@ -875,7 +875,7 @@ def stop_watchers(watchers: Sequence[FileWatcher], timeout: float = 30.0) -> set
             operator_logger.info("File watcher stopped")
         watcher.executor.shutdown(wait=False, cancel_futures=True)
     pending = {f for w in watchers for f in list(w._futures) if not f.done()}
-    not_done: set = set()
+    not_done: set[Future[bool]] = set()
     if pending:
         logger.info("File watcher waiting for %d running ingest(s)", len(pending))
         _, not_done = wait(pending, timeout=max(0.0, deadline - time.monotonic()))

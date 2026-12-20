@@ -42,7 +42,7 @@ class DeletePaths:
     staging_dir: Path
     uploads_dir: Path
     deleting_dir: Path
-    cache_dirs: tuple
+    cache_dirs: tuple[Path, Path]
     cover_art_dir: Path
 
     @classmethod

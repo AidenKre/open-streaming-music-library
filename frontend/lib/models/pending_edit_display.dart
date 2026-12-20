@@ -18,10 +18,7 @@ String pendingEditsSummary({
 /// The server's sentences of the edits that wait on its admin, each once, in
 /// the order they first appear.
 List<String> waitingEditSentences(Iterable<String?> reasons) => [
-  ...{
-    for (final reason in reasons)
-      if (reason != null) reason,
-  },
+  ...{for (final reason in reasons) ?reason},
 ];
 
 /// The name a person reads for the track of an unsent edit: the track on this

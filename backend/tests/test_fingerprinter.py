@@ -588,7 +588,7 @@ def test_a_duration_that_is_negative_or_not_a_finite_number_is_an_output_error(
 
 
 def _failure_cases() -> list[CaptureResult | BaseException]:
-    """(runner result or error) pairs covering every failure branch."""
+    """Runner results or errors, covering every failure branch."""
     return [
         CaptureResult(2, b"", SECRET_STDERR),
         CaptureResult(2, b"", "ERROR: Empty fingerprint\n"),
