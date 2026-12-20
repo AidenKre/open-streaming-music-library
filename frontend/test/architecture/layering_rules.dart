@@ -14,7 +14,8 @@ enum LayeringRule {
 
   /// Covers the view-model files. No target under `ui/`, not `main.dart`, and
   /// under `features/` only its own view-model files and another feature's
-  /// `<g>_viewmodel.dart`.
+  /// `<g>_viewmodel.dart`. It exports only view-model files and `models/`, so
+  /// that importing one never hands a view the layers below.
   viewModels,
 
   /// Covers `ui/design/`. Its in-app targets are only `ui/design/`.
@@ -56,8 +57,11 @@ LayeringScan scanLayering(LayeringRule rule, Directory lib) {
         continue;
       }
       files.add(path);
-      for (final target in _targets(path, file.readAsStringSync())) {
-        if (!_allows(rule, path, target)) {
+      for (final (:target, :export) in _targets(
+        path,
+        file.readAsStringSync(),
+      )) {
+        if (!_allows(rule, path, target, export: export)) {
           violations.add((file: path, target: target));
         }
       }
@@ -80,7 +84,12 @@ bool _covers(LayeringRule rule, String path) => switch (rule) {
 String? _featureOf(String path) =>
     RegExp(r'^features/([^/]+)/').firstMatch(path)?.group(1);
 
-bool _allows(LayeringRule rule, String file, String target) {
+bool _allows(
+  LayeringRule rule,
+  String file,
+  String target, {
+  required bool export,
+}) {
   final feature = _featureOf(target);
   final ownFeature = feature != null && feature == _featureOf(file);
   final publicViewModel =
@@ -93,9 +102,12 @@ bool _allows(LayeringRule rule, String file, String target) {
       'features/',
     ].any(target.startsWith),
     LayeringRule.viewModels =>
-      target.startsWith('features/')
-          ? publicViewModel || ownFeature && _viewModelFile.hasMatch(target)
-          : !target.startsWith('ui/') && target != 'main.dart',
+      (!export ||
+              _viewModelFile.hasMatch(target) ||
+              target.startsWith('models/')) &&
+          (target.startsWith('features/')
+              ? publicViewModel || ownFeature && _viewModelFile.hasMatch(target)
+              : !target.startsWith('ui/') && target != 'main.dart'),
     LayeringRule.design => target.startsWith('ui/design/'),
     LayeringRule.publicFiles =>
       feature == null ||
@@ -111,7 +123,7 @@ final _stringOrComment = RegExp(
   r'''('[^'\n]*'|"[^"\n]*")|//[^\n]*|/\*[\s\S]*?\*/''',
 );
 final _directive = RegExp(
-  r'''^\s*(?:import|export)\s+(['"][^;]*);''',
+  r'''^\s*(import|export)\s+(['"][^;]*);''',
   multiLine: true,
 );
 // The `== 'value'` of a condition, which is a string but not a URI.
@@ -120,17 +132,22 @@ final _quoted = RegExp(r'''['"]([^'"]+)['"]''');
 
 /// The lib-relative targets of the imports and exports in [source], a file at
 /// lib-relative [path]; `dart:` and other packages are dropped.
-Iterable<String> _targets(String path, String source) sync* {
+Iterable<({String target, bool export})> _targets(
+  String path,
+  String source,
+) sync* {
   const own = 'package:frontend/';
   final code = source.replaceAllMapped(_stringOrComment, (m) => m[1] ?? ' ');
   for (final directive in _directive.allMatches(code)) {
-    final body = directive[1]!.replaceAll(_conditionValue, '');
+    final export = directive[1] == 'export';
+    final body = directive[2]!.replaceAll(_conditionValue, '');
     for (final match in _quoted.allMatches(body)) {
       final uri = match[1]!;
       if (uri.startsWith(own)) {
-        yield uri.substring(own.length);
+        yield (target: uri.substring(own.length), export: export);
       } else if (!uri.contains(':')) {
-        yield Uri.parse('/$path').resolve(uri).path.substring(1);
+        final target = Uri.parse('/$path').resolve(uri).path.substring(1);
+        yield (target: target, export: export);
       }
     }
   }
