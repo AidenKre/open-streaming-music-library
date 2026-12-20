@@ -91,25 +91,41 @@ class Navigation extends Notifier<NavigationState>
     final stacks = _withStack(state.tab, stack.sublist(0, stack.length - 1));
     final offsets = Map.of(state.offsets);
     if (!_isOpen(stack.last, stacks)) offsets.remove(stack.last);
-    _replace(stacks: stacks, offsets: offsets);
+    _replace(
+      stacks: stacks,
+      offsets: Map<Destination, double>.unmodifiable(offsets),
+    );
     return true;
   }
 
   @override
   void setScrollOffset(Destination destination, double offset) {
     if (!_isOpen(destination, state.stacks)) return;
-    _replace(offsets: {...state.offsets, destination: offset});
+    _replace(
+      offsets: Map<Destination, double>.unmodifiable({
+        ...state.offsets,
+        destination: offset,
+      }),
+    );
   }
 
   @override
   void setRootScrollOffset(ShellTab tab, double offset) {
-    _replace(rootOffsets: {...state.rootOffsets, tab: offset});
+    _replace(
+      rootOffsets: Map<ShellTab, double>.unmodifiable({
+        ...state.rootOffsets,
+        tab: offset,
+      }),
+    );
   }
 
   Map<ShellTab, List<Destination>> _withStack(
     ShellTab tab,
     List<Destination> stack,
-  ) => {...state.stacks, tab: List.unmodifiable(stack)};
+  ) => Map<ShellTab, List<Destination>>.unmodifiable({
+    ...state.stacks,
+    tab: List<Destination>.unmodifiable(stack),
+  });
 
   void _replace({
     ShellTab? tab,
