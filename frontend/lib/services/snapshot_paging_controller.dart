@@ -34,7 +34,7 @@ abstract class SnapshotPagingController<R, K> extends ChangeNotifier {
   bool _inFlight = false;
   bool _expired = false;
   SnapshotStaleness _notice = SnapshotStaleness.fresh;
-  void Function()? _retry;
+  VoidCallback? _retry;
 
   /// Another page can be loaded.
   bool get hasMore => _hasMore;

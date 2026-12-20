@@ -56,7 +56,8 @@ void _modelCodeTests() {
   test('model code never imports ui/', () {
     final offenders = [
       for (final file in _modelCode())
-        if (!_mayImportUi.containsKey(_libPath(file)))
+        if (!_mayImportUi.containsKey(_libPath(file)) &&
+            !_isDebugScenarioCode(_libPath(file)))
           for (final target in _targets(_libPath(file), _source(file)))
             if (target.startsWith('ui/')) '${file.path}: $target',
     ];
@@ -148,11 +149,8 @@ void _modelCodeTests() {
 // references to model providers, not only on import strings.
 // ---------------------------------------------------------------------------
 
-/// A controller by file-and-role rule: `*_controller.dart`, or a file
-/// whose class implements a controller interface (`…Controls`).
-bool _isController(File file) =>
-    file.path.endsWith('_controller.dart') ||
-    RegExp(r'implements\s+\w*Controls\b').hasMatch(_source(file));
+/// A controller by file-name rule: `*_controller.dart`.
+bool _isController(File file) => file.path.endsWith('_controller.dart');
 
 Iterable<File> _views() => _dartFiles('lib/ui').where((f) => !_isController(f));
 
@@ -196,6 +194,12 @@ Iterable<File> _modelCode() =>
 const _mayImportUi = {
   'main.dart': 'the composition root: it starts the app with its root views',
 };
+
+/// The debug-only scenario code opens real pages over fake data. No other
+/// file imports it (scenario_isolation_test.dart), so it opens no path from
+/// model code to ui/.
+bool _isDebugScenarioCode(String path) =>
+    path == 'scenario_main.dart' || path.startsWith('scenarios/');
 
 /// The things a "never names X" check lists still exist in lib/ (a renamed
 /// one would let the check pass without checking anything): a provider is
@@ -305,7 +309,6 @@ import 'dart:io';
     final views = _views().map(_libPath).toSet();
     expect(views, containsAll(['ui/startup_gate.dart', 'ui/login_page.dart']));
     expect(views, isNot(contains('ui/session_controller.dart')));
-    expect(views, isNot(contains('ui/library_actions.dart')));
   });
 
   test('no view names a model-command provider or the rebuild hook', () {
