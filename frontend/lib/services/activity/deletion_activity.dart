@@ -1,5 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/activity/activity_item.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/count_text.dart';
+import 'package:frontend/services/activity/activity_rebuild.dart';
+import 'package:frontend/services/deletion/delete_job.dart';
+import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 
 /// One item per delete job of `DeleteJobsManager.jobs`, live; none for a
 /// completed job.
@@ -18,6 +23,70 @@ import 'package:frontend/models/activity/activity_item.dart';
 /// Progress, for accepted and running only: the share of items that are
 /// neither pending, running nor unrecognized; null without items. Null in
 /// every other phase.
-final deletionActivityProvider = Provider<List<ActivityItem>>(
-  (ref) => throw UnimplementedError(),
-);
+final deletionActivityProvider = Provider<List<ActivityItem>>((ref) {
+  final manager = ref.watch(deleteJobsManagerProvider);
+  rebuildOnChange(ref, manager.jobs);
+  return [
+    for (final job in manager.jobs.value.values)
+      if (_grade(job.phase) case (final severity, final text)?)
+        _itemFor(job, severity, text),
+  ];
+});
+
+/// The severity and the title of a job in [phase]; null for a completed job,
+/// which has no item.
+(ActivitySeverity, String)? _grade(DeleteJobPhase phase) => switch (phase) {
+  DeleteJobPhase.submitting ||
+  DeleteJobPhase.accepted ||
+  DeleteJobPhase.running => (ActivitySeverity.info, 'Deleting {tracks}'),
+  DeleteJobPhase.unconfirmed => (
+    ActivitySeverity.warning,
+    'Checking on a deletion of {tracks}',
+  ),
+  DeleteJobPhase.unknown => (
+    ActivitySeverity.warning,
+    'Result unknown for a deletion of {tracks}',
+  ),
+  DeleteJobPhase.partial => (
+    ActivitySeverity.warning,
+    'Some of {tracks} were not deleted',
+  ),
+  DeleteJobPhase.rejected || DeleteJobPhase.failed => (
+    ActivitySeverity.error,
+    'Could not delete {tracks}',
+  ),
+  DeleteJobPhase.completed => null,
+};
+
+ActivityItem _itemFor(DeleteJob job, ActivitySeverity severity, String text) =>
+    ActivityItem(
+      id: 'deletion:${job.operationUuid}',
+      kind: ActivityKind.deletion,
+      severity: severity,
+      title: text.replaceFirst('{tracks}', _tracks(job)),
+      destination: const OpenDeletionJobs(),
+      progress: _progress(job),
+    );
+
+String _tracks(DeleteJob job) {
+  final count = job.targets.isNotEmpty ? job.targets.length : job.items.length;
+  return count == 0 ? 'tracks' : countText(count, '1 track', 'tracks');
+}
+
+/// The share of items that are neither pending, running nor unrecognized,
+/// while accepted or running; null without items.
+double? _progress(DeleteJob job) {
+  final running =
+      job.phase == DeleteJobPhase.accepted ||
+      job.phase == DeleteJobPhase.running;
+  if (!running || job.items.isEmpty) return null;
+  final finished = job.items
+      .where(
+        (item) =>
+            item.status != DeleteItemStatus.pending &&
+            item.status != DeleteItemStatus.running &&
+            item.status != DeleteItemStatus.unrecognized,
+      )
+      .length;
+  return finished / job.items.length;
+}
