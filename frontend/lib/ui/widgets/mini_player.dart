@@ -28,9 +28,7 @@ class MiniPlayer extends ConsumerWidget {
         : 0.0;
 
     return GestureDetector(
-      onTap: () {
-        showFullPlayer(context);
-      },
+      onTap: () => showFullPlayer(context),
       // At least 64 pt, growing with the text scale rather than overflowing;
       // on narrow widths the secondary shuffle/repeat buttons give way (both
       // stay in the full player).
