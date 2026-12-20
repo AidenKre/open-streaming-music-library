@@ -414,7 +414,10 @@ def test_a_failing_fingerprint_transition_never_stops_startup(
 
     monkeypatch.setattr(db, "set_fingerprint_availability", boom)
     monkeypatch.setattr(db, "requeue_fingerprint_algorithm", boom)
+    caplog.set_level("WARNING", logger="app.services.identity_worker")
     _reconcile(db, present=True)  # does not raise
+    assert "fingerprint availability failed: RuntimeError" in caplog.text
+    assert "re-queueing fingerprints failed: RuntimeError" in caplog.text
     assert identity(db, uuid_id) is not None  # the other parts still ran
 
 

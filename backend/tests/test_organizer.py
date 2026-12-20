@@ -309,9 +309,7 @@ class TestOrganizer:
             trackmetadata = TrackMetaData()
             get_track_metadata.return_value = trackmetadata
 
-            result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
-
-            assert result is False
+            assert organize.organize(file_path=file_path) is ImportOutcome.FAILS_CHECK
             assert not music_dir.exists()
             assert not Path(music_dir / "file.mp3").exists()
 

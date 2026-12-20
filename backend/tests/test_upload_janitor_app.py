@@ -287,7 +287,7 @@ def test_done_resolves_only_when_the_thread_has_ended() -> None:
 
     janitor.release.set()
     thread.done.result(timeout=5)
-    assert not thread.is_alive()
+    assert thread.join(timeout=5)
 
 
 def test_a_never_started_thread_is_done() -> None:

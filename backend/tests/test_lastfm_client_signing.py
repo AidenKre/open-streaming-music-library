@@ -72,7 +72,7 @@ def _rows() -> list[dict[str, Any]]:
 
 def test_a_batch_of_twelve_tricky_rows_is_signed_over_the_decoded_body() -> None:
     rows = _rows()
-    assert len(rows) > 10
+    assert len(rows) == 12
     fake = FakeLastfm(ok_scrobbles(len(rows), 0, [scrobble_result(r["timestamp"]) for r in rows]))
 
     _client(fake).scrobble(planted.SESSION_KEY, rows)
