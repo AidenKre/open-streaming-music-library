@@ -20,6 +20,12 @@ backend/**/*.db-wal
 backend/**/*.db-shm
 backend/**/osml.lock
 
+# Docker: settings, the admin password and the files folder (backend/docker/)
+backend/docker/.env
+backend/docker/admin-password
+backend/docker/osml-files/
+backend/docker/osml-data.tar.gz
+
 # Flutter/Dart
 frontend/.dart_tool/
 frontend/.packages

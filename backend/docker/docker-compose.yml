@@ -1,0 +1,46 @@
+# Start with `docker compose up -d` from this folder. Settings go in .env (see .env.example).
+name: osml
+
+services:
+  osml:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: osml-server
+    init: true
+    # Restarts after a crash or a reboot. Remove this line to turn that off.
+    restart: unless-stopped
+    stop_grace_period: 75s
+    env_file: .env
+    environment:
+      OSML_FILES: /osml-files
+      MUSIC_LIBRARY_DIR: /osml-files/music
+      IMPORT_DIR: /osml-files/import
+      USER_IMPORT_DIR: /osml-files/import-users
+      APP_DATA_DIR: /data
+      OSML_ADMIN_PASSWORD_FILE: /run/secrets/admin-password
+    secrets:
+      - admin-password
+    volumes:
+      - ${OSML_FILES_DIR:-./osml-files}:/osml-files
+      - data:/data
+    ports:
+      - "${OSML_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+secrets:
+  admin-password:
+    file: ./admin-password
+
+volumes:
+  data:
