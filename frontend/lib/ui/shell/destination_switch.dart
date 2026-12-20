@@ -51,14 +51,10 @@ Future<void> openDestination(
       await _openScope(context, ref, album);
     case OpenArtist(:final artist):
       await _openScope(context, ref, artist);
-    case OpenGetInfo(subject: TrackScope(:final track)):
-      openTrackInfo(context, track);
-    case OpenGetInfo(subject: final scope):
-      await _openScope(context, ref, scope);
-    case OpenConvert(scope: TrackScope(:final track)):
-      unawaited(startConversion(above(), ref, track.uuidId));
+    case OpenGetInfo(:final subject):
+      await _openInfo(context, ref, subject);
     case OpenConvert(:final scope):
-      await _openScope(context, ref, scope);
+      await _openConvert(context, ref, scope);
     case OpenRecentlyPlayed():
       openSeeAllRecents(context, initialDownloaded: false);
     case OpenSeeAll(kind: RecentlyPlayedSeeAll(), :final downloadedOnly):
@@ -110,6 +106,31 @@ BrowseDestination _libraryPage(OpenLibrary library) => switch (library) {
     BrowseDestination.albums,
   OpenLibrary(tab: LibraryTab.tracks) => BrowseDestination.tracks,
 };
+
+Future<void> _openInfo(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryScope scope,
+) async {
+  if (scope case TrackScope(:final track)) {
+    openTrackInfo(context, track);
+  } else {
+    await _openScope(context, ref, scope);
+  }
+}
+
+Future<void> _openConvert(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryScope scope,
+) async {
+  if (scope case TrackScope(:final track)) {
+    final above = SessionHost.sheetContext(context);
+    unawaited(startConversion(above, ref, track.uuidId));
+  } else {
+    await _openScope(context, ref, scope);
+  }
+}
 
 /// The old page showing [scope]; loose tracks are in the track list.
 Future<void> _openScope(
