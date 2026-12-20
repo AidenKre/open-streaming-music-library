@@ -17,6 +17,9 @@ from app.core.deletion_states import (
 )
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
+
+# Importers take TrackPendingDeletion from here.
+from app.database.errors import TrackPendingDeletion as TrackPendingDeletion
 from app.database.operation_receipts import Replay as OpReplay
 from app.models.deletions import DeletionJobRequest
 
@@ -24,16 +27,6 @@ from app.models.deletions import DeletionJobRequest
 class DeletionRecheckFailed(Exception):
     """The owner's track no longer matches what the deletion worker journaled
     (gone, another revision or another path); nothing was changed."""
-
-
-class TrackPendingDeletion(Exception):
-    """A mutator met the pending-deletion marker (a ``deletion_journal`` row)
-    under the track lock. Retryable: a rolled-back deletion leaves a healthy
-    track."""
-
-    def __init__(self, uuid_id: str) -> None:
-        self.uuid_id = uuid_id
-        super().__init__(f"track {uuid_id} is pending deletion")
 
 
 class DeletionPart(DatabaseCore):

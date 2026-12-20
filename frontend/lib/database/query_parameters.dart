@@ -136,6 +136,38 @@ String trackOrderClause(List<OrderParameter> orderBy) {
       .join(', ');
 }
 
+/// One ORDER BY term of an album or artist list, over the SQL reference [ref].
+String _orderTerm(
+  String ref, {
+  required bool isAscending,
+  required bool isText,
+  bool nullsLast = false,
+}) {
+  final nulls = nullsLast ? '$ref IS NULL, ' : '';
+  final collate = isText ? ' COLLATE NOCASE' : '';
+  return '$nulls$ref$collate ${isAscending ? 'ASC' : 'DESC'}';
+}
+
+String _albumOrderTerm(AlbumOrderParameter o, String ref) => _orderTerm(
+  ref,
+  isAscending: o.isAscending,
+  isText: albumTextColumns.contains(o.column),
+  nullsLast: o.nullsLast,
+);
+
+String _artistOrderTerm(ArtistOrderParameter o) => _orderTerm(
+  '"${o.column}"',
+  isAscending: o.isAscending,
+  isText: artistTextColumns.contains(o.column),
+);
+
+/// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as
+/// "no limit".
+List<Variable> _pageVariables(int? limit, int offset) => [
+  Variable.withInt(limit ?? -1),
+  Variable.withInt(offset),
+];
+
 Variable _variableFrom(Object value) {
   if (value is String) return Variable.withString(value);
   if (value is int) return Variable.withInt(value);
