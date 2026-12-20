@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/get_info_page.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 

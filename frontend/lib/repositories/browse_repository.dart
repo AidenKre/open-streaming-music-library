@@ -8,6 +8,22 @@ import 'package:frontend/repositories/collection_ordering.dart';
 /// Entity kinds a [BrowseRepository.search] can be asked for.
 enum SearchType { artists, albums, tracks }
 
+/// The orders of [BrowseRepository.watchSingles]. Text compares ignoring case,
+/// an unknown value sorts after every known one, and the last tie-break is the
+/// track's uuid, so pages of one order neither overlap nor skip.
+enum SinglesSort {
+  title,
+
+  /// By the track's artist, then title.
+  artist,
+
+  /// By year, oldest first, then title.
+  year,
+
+  /// By the time the track was added, newest first.
+  recentlyAdded,
+}
+
 /// What a search answers: at most the requested number of rows per kind, and
 /// per kind whether MORE matches exist than the rows returned (the
 /// `more…` flags). The flags travel with the rows they describe.
@@ -78,6 +94,44 @@ class BrowseRepository {
           downloadedOnly: _gridDownloadedOnly(downloadedOnly, offline),
         )
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
+  }
+
+  // ── Singles ─────────────────────────────────────────────────────────────
+
+  /// Live list of singles: one row per track of an album whose
+  /// [AlbumUI.isSingleGrouping] is true.
+  ///
+  /// [artistId] keeps one artist's singles. [query], trimmed, keeps those
+  /// whose title or artist contains it, with `%` and `_` taken literally; null
+  /// or blank keeps all. The page is cut after both filters and the sort:
+  /// [offset] rows are skipped, then at most [limit] returned (null: all the
+  /// rest).
+  ///
+  /// Case is ignored for ASCII letters only and accents are not folded:
+  /// 'émile' does not find 'Émile', nor 'beyonce' 'Beyoncé'. [search] finds
+  /// both; this difference is accepted for singles.
+  Stream<List<TrackUI>> watchSingles({
+    int? artistId,
+    String? query,
+    SinglesSort sort = SinglesSort.title,
+    int? limit,
+    int offset = 0,
+  }) {
+    return _db
+        .watchSingles(
+          orderBy: switch (sort) {
+            SinglesSort.title => CollectionOrdering.singlesByTitle,
+            SinglesSort.artist => CollectionOrdering.singlesByArtist,
+            SinglesSort.year => CollectionOrdering.singlesByYear,
+            SinglesSort.recentlyAdded =>
+              CollectionOrdering.singlesByRecentlyAdded,
+          },
+          artistId: artistId,
+          query: query,
+          limit: limit,
+          offset: offset,
+        )
+        .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
   }
 
   // ── Tracks ──────────────────────────────────────────────────────────────
