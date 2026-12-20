@@ -21,11 +21,10 @@ List<String> _offenders(Map<String, String> sources) => [
 ];
 
 void main() {
-  test('the service reads the platform once, to pass it on', () {
+  test('only the service reads the platform in new code', () {
+    // It reads it once, to pass it on.
     expect(_readsIn(libSources()[_service]!), ['defaultTargetPlatform']);
-  });
-
-  test('a platform read in new code is found', () {
+    // A read anywhere in new code would be found.
     expect(
       _offenders({
         'features/a/view/a.dart': 'final web = kIsWeb;',
@@ -36,9 +35,6 @@ void main() {
       }),
       ['features/a/view/a.dart', 'ui/common/c.dart', 'ui/shell/d.dart'],
     );
-  });
-
-  test('no new code reads the platform', () {
     expect(_offenders(libSources()), isEmpty);
   });
 }
