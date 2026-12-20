@@ -34,7 +34,6 @@ Capabilities capabilitiesFor(TargetPlatform platform) {
   );
 }
 
-/// The answers for the device the app runs on.
 final capabilitiesProvider = Provider<Capabilities>(
   (ref) => capabilitiesFor(defaultTargetPlatform),
 );
