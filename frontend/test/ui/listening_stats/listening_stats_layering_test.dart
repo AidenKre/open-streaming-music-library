@@ -55,7 +55,7 @@ final _forbiddenForViews = [
   RegExp(r'^package:frontend/repositories/'),
   RegExp(r'^package:frontend/api/'),
   RegExp(r'^package:frontend/playback/'),
-  RegExp(r'^package:frontend/ui/library_actions'),
+  RegExp(r'^package:frontend/services/library_actions'),
 ];
 
 void main() {
@@ -133,7 +133,7 @@ void main() {
               i != 'package:frontend/repositories/listening_rank_pagers.dart' &&
               // A track tap goes through the one library-actions controller,
               // whose outcome type lives with the playback request types.
-              i != 'package:frontend/ui/library_actions.dart' &&
+              i != 'package:frontend/services/library_actions.dart' &&
               i != 'package:frontend/playback/playback_requests.dart')
             i,
       ];

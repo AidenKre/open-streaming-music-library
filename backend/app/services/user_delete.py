@@ -21,6 +21,7 @@ from app.database.table_registry import delete_order
 from app.library import library_root
 from app.library_folders import matching_import_dirs
 from app.services.cover_art_manager import _FORMAT_TO_EXT
+from app.services.cover_art_thumbnails import THUMBNAIL_SIZES, thumbnail_path
 from app.services.path_sanitize import PathEscapesRoot
 
 # Roots the server records at startup so `users delete` can refuse to run
@@ -178,14 +179,21 @@ def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
 
 
 _ART_NAME = re.compile(
-    r"^[0-9a-f]{64}(" + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values()) + ")$"
+    r"^[0-9a-f]{64}("
+    + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values())
+    + "".join(rf"|_{size}\.jpg" for size in THUMBNAIL_SIZES)
+    + ")$"
 )
 
 
 def sweep_art_files(db: Database, user: dict, paths: DeletePaths) -> None:
     if not paths.cover_art_dir.is_dir():
         return
-    referenced = {Path(p).name for p in db.get_cover_art_file_paths()}
+    referenced = {
+        path.name
+        for art in map(Path, db.get_cover_art_file_paths())
+        for path in (art, *(thumbnail_path(art, size) for size in THUMBNAIL_SIZES))
+    }
     for entry in paths.cover_art_dir.iterdir():
         if entry.is_symlink() or not entry.is_file():
             continue
