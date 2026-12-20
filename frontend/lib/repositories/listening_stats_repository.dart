@@ -188,8 +188,10 @@ class ListeningStatsRepository {
     ];
   }
 
-  /// The counted listens of a local range, one row per instant, ascending.
-  /// Empty when the plan has no bucket.
+  /// The counted listens of a local range, one row per quarter hour of UTC,
+  /// ascending: every zone offset in use puts local midnights and hours on
+  /// quarter-hour boundaries, so no row straddles two days or buckets. Empty
+  /// when the plan has no bucket.
   Future<List<({int instant, double secs})>> _secondsByInstant(
     List<Variable> vars,
     StatsBucketPlan plan,
@@ -197,10 +199,11 @@ class ListeningStatsRepository {
     if (plan.spans.isEmpty) return const [];
     final rows = await _db
         .customSelect(
-          'SELECT occurred_at AS instant, SUM(seconds_played) AS secs '
+          'SELECT (occurred_at / 900000) * 900000 AS instant, '
+          'SUM(seconds_played) AS secs '
           'FROM history_events '
           'WHERE $_baseFilter AND $_inRange AND occurred_at >= ?6 '
-          'GROUP BY instant ORDER BY instant',
+          'GROUP BY occurred_at / 900000 ORDER BY instant',
           variables: [...vars, Variable.withInt(plan.spans.first.startUtcMs)],
           readsFrom: {_db.historyEvents},
         )
