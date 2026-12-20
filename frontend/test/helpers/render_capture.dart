@@ -61,14 +61,16 @@ Future<List<String>> captureRenders(
 
   final originalSize = tester.view.physicalSize;
   final originalRatio = tester.view.devicePixelRatio;
+  final originalShadows = debugDisableShadows;
   final written = <String>[];
   try {
     tester.view.devicePixelRatio = pixelRatio;
-    final boundary = GlobalKey();
+    if (saving) debugDisableShadows = false;
     for (final width in widths) {
       tester.view.physicalSize = Size(width, height) * pixelRatio;
       for (final textScale in textScales) {
         tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        final boundary = GlobalKey();
         await tester.pumpWidget(
           KeyedSubtree(
             key: UniqueKey(),
@@ -110,6 +112,7 @@ Future<List<String>> captureRenders(
   } finally {
     tester.view.physicalSize = originalSize;
     tester.view.devicePixelRatio = originalRatio;
+    debugDisableShadows = originalShadows;
     tester.platformDispatcher.clearTextScaleFactorTestValue();
   }
   return written;
@@ -129,11 +132,13 @@ Future<void> _loadFonts() async {
     await loader.load();
   }
 
-  final roboto = const LocalFileSystem().file(
-    '${_flutterRoot()}/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
-  );
-  final robotoLoader = FontLoader('Roboto')
-    ..addFont(roboto.readAsBytes().then(ByteData.sublistView));
+  final robotoLoader = FontLoader('Roboto');
+  for (final face in ['Regular', 'Medium', 'Bold']) {
+    final file = const LocalFileSystem().file(
+      '${_flutterRoot()}/bin/cache/artifacts/material_fonts/Roboto-$face.ttf',
+    );
+    robotoLoader.addFont(file.readAsBytes().then(ByteData.sublistView));
+  }
   await robotoLoader.load();
 }
 
