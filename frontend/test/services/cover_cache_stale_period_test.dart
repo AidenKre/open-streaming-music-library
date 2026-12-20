@@ -1,7 +1,7 @@
 // The library's stale cleanup must never reach the cover cache: it would
 // leave files behind that the size and Clear cannot see.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/cover_cache_stale_period.dart';
+import 'package:frontend/services/cover_cache.dart';
 
 import '../helpers/lib_sources.dart';
 

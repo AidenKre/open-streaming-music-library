@@ -8,6 +8,11 @@ import 'package:frontend/services/settings_service.dart';
 
 const int coverCacheLimitBytes = 150 * 1000 * 1000;
 
+/// The library's own cleanup drops index rows unused for this long, but
+/// leaves their files on disk where the size and Clear cannot see them. So
+/// it is set out of reach: [CoverDiskCache] alone removes pictures.
+const Duration coverCacheStalePeriod = Duration(days: 36500);
+
 /// The app's `Config.maxNrOfCacheObjects`: the limit is on bytes, so the count
 /// (200 by default) must be out of reach.
 const int coverCacheMaxFiles = 1 << 20;
