@@ -245,16 +245,20 @@ def get_cover_art(
             raise HTTPException(status_code=422, detail="Unsupported thumbnail size") from exc
         if thumbnail is None:
             raise HTTPException(status_code=404, detail="Cover art not found")
-        return FileResponse(
-            thumbnail,
-            media_type="image/jpeg",
-            headers={"Cache-Control": "private, max-age=31536000, immutable"},
-        )
+        if thumbnail != path:
+            return FileResponse(
+                thumbnail,
+                media_type="image/jpeg",
+                headers={"Cache-Control": "private, max-age=31536000, immutable"},
+            )
     media_type = _IMAGE_MIME.get(path.suffix.lower(), "image/jpeg")
     return FileResponse(
         path,
         media_type=media_type,
-        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+        # The full picture standing in for a thumbnail must not be kept as one.
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable" if size is None else "no-store"
+        },
     )
 
 
