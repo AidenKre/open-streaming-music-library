@@ -54,6 +54,20 @@ class LastfmLinks {
   }
 
   Future<bool> openAuthorization(LastfmAuthorizationUrl url) => _open(url.uri);
+
+  /// Opens [uri] when it is one of the links built here or an accepted
+  /// authorization URL; false, opening nothing, for any other address.
+  Future<bool> openLink(Uri uri) async =>
+      _isLastfmLink(uri) && await _open(uri);
+
+  static bool _isLastfmLink(Uri uri) {
+    if ([lastfmCreditUri, lastfmTermsUri, lastfmPrivacyUri].contains(uri)) {
+      return true;
+    }
+    if (LastfmAuthorizationUrl.tryParse(uri.toString()) != null) return true;
+    final path = uri.pathSegments;
+    return path.length == 2 && uri == lastfmProfileUri(path[1]);
+  }
 }
 
 final lastfmLinksProvider = Provider<LastfmLinks>(

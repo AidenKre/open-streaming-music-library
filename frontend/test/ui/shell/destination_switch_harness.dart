@@ -17,7 +17,7 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/external_browser.dart';
 import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/edit_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
 import 'package:frontend/ui/session/session_host.dart';
@@ -48,7 +48,7 @@ final song = TrackUI(
 );
 final songScope = TrackScope(song);
 final songsScope = TracksScope([song]);
-final link = Uri.parse('https://example.com/terms');
+final link = Uri.parse('https://www.last.fm/legal/terms');
 final deletion = DeletionRequest(
   const [SelectedTrack(uuid: 'u1', baseRevision: 3)],
   details: const {

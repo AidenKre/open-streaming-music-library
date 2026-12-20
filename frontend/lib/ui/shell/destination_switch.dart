@@ -11,13 +11,11 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/services/external_browser.dart';
+import 'package:frontend/services/lastfm/lastfm_links.dart';
 import 'package:frontend/ui/convert_flow.dart';
-import 'package:frontend/ui/library_actions.dart';
-import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
-import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
+import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/ui/manage_library/open_deletion_review.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
-import 'package:frontend/ui/selection/track_selection_controller.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
@@ -82,7 +80,7 @@ Future<void> openDestination(
     case OpenManageLibrary() || OpenDeletionJobs():
       session(SessionDestination.manageLibrary);
     case OpenDeletionReview(:final request):
-      _reviewDeletion(above(), ref, request);
+      openDeletionReview(above(), ref, request);
     case OpenDuplicates():
       session(SessionDestination.duplicates);
     case OpenDownloads():
@@ -92,7 +90,7 @@ Future<void> openDestination(
     case OpenItemMenu(:final subject):
       _openItemMenu(context, ref, subject.scope);
     case OpenExternalLink(:final uri):
-      unawaited(ref.read(externalBrowserProvider).open(uri));
+      unawaited(ref.read(lastfmLinksProvider).openLink(uri));
   }
 }
 
@@ -161,28 +159,6 @@ UploadReviewPage _uploadReview(OpenUploadReview review) => UploadReviewPage(
   startAt: review.startAt,
   moreBatches: review.moreBatches,
 );
-
-/// A review of just [request]'s tracks, alive as long as its sheet.
-void _reviewDeletion(
-  BuildContext context,
-  WidgetRef ref,
-  DeletionRequest request,
-) {
-  final selection = ref.read(trackSelectionControllerFactoryProvider)();
-  for (final track in request.tracks) {
-    selection.select(track.uuid, baseRevision: track.baseRevision);
-  }
-  final review = ref.read(deletionReviewControllerFactoryProvider)(selection);
-  unawaited(review.requestPreview());
-  unawaited(
-    showDeletionReview(context, review, details: request.details).whenComplete(
-      () {
-        review.dispose();
-        selection.dispose();
-      },
-    ),
-  );
-}
 
 void _openItemMenu(BuildContext context, WidgetRef ref, LibraryScope scope) {
   final detail = switch (scope) {

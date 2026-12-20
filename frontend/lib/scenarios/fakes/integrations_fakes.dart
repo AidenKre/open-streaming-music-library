@@ -83,4 +83,7 @@ class ScenarioLastfmLinks implements LastfmLinks {
 
   @override
   Future<bool> openAuthorization(LastfmAuthorizationUrl url) async => true;
+
+  @override
+  Future<bool> openLink(Uri uri) async => true;
 }

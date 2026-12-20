@@ -145,5 +145,12 @@ void _flows() {
       expect(h.top(h.session).isFirst, isTrue);
       await teardownTree(tester);
     });
+
+    testWidgets('an address outside Last.fm opens nothing', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      await h.open(OpenExternalLink(Uri.parse('https://example.com/terms')));
+      expect(h.browser.opened, isEmpty);
+      await teardownTree(tester);
+    });
   });
 }
