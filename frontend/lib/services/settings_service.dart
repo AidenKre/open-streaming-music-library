@@ -15,6 +15,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Whether a stream quality change is persistent or session-only.
 enum QualityChangeKind { full, temporary }
 
+/// Which of the two colour sets the app draws.
+enum AppThemeChoice { dark, light }
+
+/// How album covers are drawn inside the app; the system's playback artwork
+/// stays the original picture whatever is chosen.
+enum CoverStyle { mutedColors, themeInks, unmutedColors, plain }
+
 /// User-tweakable settings backed by `SharedPreferences`.
 ///
 /// Two presets are tracked: the quality used when streaming a track from the
@@ -47,11 +54,29 @@ class AppSettings {
   /// [notifyStaleDownloads].
   final bool importWithoutReview;
 
+  final AppThemeChoice theme;
+
+  /// The user's rain switch. Reduce motion and battery saver also keep rain
+  /// off, without changing this value.
+  final bool rain;
+
+  /// The user's own switch; the operating system's setting is not folded in.
+  final bool reduceMotion;
+
+  final bool batterySaver;
+
+  final CoverStyle coverStyle;
+
   const AppSettings({
     required this.persistedStreamQuality,
     required this.downloadQuality,
     this.notifyStaleDownloads = true,
     this.importWithoutReview = false,
+    this.theme = AppThemeChoice.dark,
+    this.rain = true,
+    this.reduceMotion = false,
+    this.batterySaver = false,
+    this.coverStyle = CoverStyle.mutedColors,
     this.temporaryStreamQuality,
     this.streamQualityChangeKind,
   });
@@ -64,6 +89,11 @@ class AppSettings {
     String? downloadQuality,
     bool? notifyStaleDownloads,
     bool? importWithoutReview,
+    AppThemeChoice? theme,
+    bool? rain,
+    bool? reduceMotion,
+    bool? batterySaver,
+    CoverStyle? coverStyle,
     String? temporaryStreamQuality,
     QualityChangeKind? streamQualityChangeKind,
     bool clearTemporary = false,
@@ -339,6 +369,29 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     final prefs = await ref.read(sharedPreferencesProvider.future);
     await prefs.setBool(_importWithoutReviewKey, value);
     state = AsyncData(_current.copyWith(importWithoutReview: value));
+  }
+
+  // The look and effects settings are stored on this device only, under
+  // `settings.<field name>`; the two enums as their value's `name`.
+
+  Future<void> setTheme(AppThemeChoice theme) async {
+    throw UnimplementedError();
+  }
+
+  Future<void> setRain(bool value) async {
+    throw UnimplementedError();
+  }
+
+  Future<void> setReduceMotion(bool value) async {
+    throw UnimplementedError();
+  }
+
+  Future<void> setBatterySaver(bool value) async {
+    throw UnimplementedError();
+  }
+
+  Future<void> setCoverStyle(CoverStyle style) async {
+    throw UnimplementedError();
   }
 }
 
