@@ -27,12 +27,12 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
   throw FormatException("No scenario is called '$name'. Known: $known");
 }
 
-/// [screen] under its overrides, themed like the app, without a debug banner.
+/// [screen] under its overrides, with the same theme as main.dart and no debug
+/// banner.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: screen.overrides,
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
-    // The same theme as main.dart.
     theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
     home: screen.home,
   ),

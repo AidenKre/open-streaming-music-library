@@ -9,10 +9,8 @@ import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 
 /// `integrations_connect`: the Integrations page with its real controller,
-/// from not connected to scrobbling. Steps as (label, action):
-/// ("Not connected", "open"), ("Waiting for approval", "connect"),
-/// ("Ready to opt in", "finish"), ("Scrobbling", "enable").
-/// The system browser is faked too, so connecting shows no error.
+/// from not connected to scrobbling. The system browser is faked too, so
+/// connecting shows no error.
 List<Scenario> integrationsScenarios() => const [
   Scenario(name: 'integrations_connect', open: _connect),
 ];
