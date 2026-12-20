@@ -23,6 +23,9 @@ const trackSelectColumns =
 const usableDownloadPredicate =
     '(t.file_path IS NOT NULL AND t.damaged_file_path IS NULL)';
 
+/// SQL form of `AlbumUI.isSingleGrouping`, over an `albums` row aliased `a`.
+const singleGroupingPredicate = '(a.is_single_grouping = 1)';
+
 /// SQL form of the stale-download rule, over a `tracks` row aliased `t`: the
 /// track has a downloaded file, its revision moved past the one the file is
 /// current as of, and the user hasn't dismissed this particular change.

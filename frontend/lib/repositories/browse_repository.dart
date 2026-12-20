@@ -114,7 +114,20 @@ class BrowseRepository {
     int? limit,
     int offset = 0,
   }) {
-    throw UnimplementedError();
+    return _db
+        .watchSingles(
+          orderBy: switch (sort) {
+            SinglesSort.title => CollectionOrdering.singlesByTitle,
+            SinglesSort.artist => CollectionOrdering.singlesByArtist,
+            SinglesSort.year => CollectionOrdering.singlesByYear,
+            SinglesSort.recentlyAdded => CollectionOrdering.singlesByAdded,
+          },
+          artistId: artistId,
+          query: query,
+          limit: limit,
+          offset: offset,
+        )
+        .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
   }
 
   // ── Tracks ──────────────────────────────────────────────────────────────

@@ -26,6 +26,30 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
+  /// Singles by title (case-insensitive, unknown last), then uuid.
+  static final List<OrderParameter> singlesByTitle = [
+    OrderParameter(column: 'title', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'uuid_id'),
+  ];
+
+  /// Singles by the track's artist (unknown last), then [singlesByTitle].
+  static final List<OrderParameter> singlesByArtist = [
+    OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
+    ...singlesByTitle,
+  ];
+
+  /// Singles by year, oldest first (unknown last), then [singlesByTitle].
+  static final List<OrderParameter> singlesByYear = [
+    OrderParameter(column: 'year', nullsLast: true),
+    ...singlesByTitle,
+  ];
+
+  /// Singles by the time they were added, newest first, then uuid.
+  static final List<OrderParameter> singlesByAdded = [
+    OrderParameter(column: 'created_at', isAscending: false),
+    OrderParameter(column: 'uuid_id'),
+  ];
+
   /// An artist's album grid: year newest first (unknown last), Singles
   /// grouping last, name (case-insensitive), album id.
   static final List<AlbumOrderParameter> artistAlbums = [
