@@ -23,6 +23,9 @@ from .database import (
 )
 from .deletion import TrackPendingDeletion
 from .tracks import (
+    BatchRevisionConflict,
+    BatchTargetMismatch,
+    BatchTargetNotFound,
     ConversionJobActive,
     EmptyTrackEdit,
     RevisionConflict,
@@ -35,6 +38,9 @@ __all__ = [
     "AlbumRowFilterParameter",
     "ArtistOrderParameter",
     "ArtistRowFilterParameter",
+    "BatchRevisionConflict",
+    "BatchTargetMismatch",
+    "BatchTargetNotFound",
     "ConversionJobActive",
     "Database",
     "DatabaseConstraintError",

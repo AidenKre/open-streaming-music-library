@@ -17,6 +17,7 @@ from app.database import (
 )
 from app.library import Library, current_library, permission_folder_error
 from app.models import ClientTrack, PatchTrackResponse
+from app.routers.batch_edit import router as batch_edit_router
 from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.metadata import TagWriteError
@@ -40,6 +41,7 @@ from app.services.track_locks import TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 router = APIRouter()
+router.include_router(batch_edit_router)
 
 # Longest wait of a tag edit that rewrites the file for its pool slot, below the
 # app's own time limit per attempt (10 s); then the edit answers server_busy.

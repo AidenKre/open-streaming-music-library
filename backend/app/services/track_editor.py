@@ -23,6 +23,7 @@ from app.database.tracks import (
     normalize_edit_fields,
 )
 from app.library import Library
+from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import snapshot_size, stat_snapshot
@@ -176,6 +177,15 @@ class TrackEditor:
             return self._without_master(library, uuid_id, fields, base_revision, slot)
 
         return self._apply_with_master(library, uuid_id, fields, base_revision, track, source, slot)
+
+    def apply_batch_edit(
+        self, library: Library, request: TrackBatchEditRequest
+    ) -> BatchEditResponse:
+        """One database-only edit on every track of one album or artist
+        (``Database.apply_batch_metadata_edit``, whose errors it lets through).
+        No file is read or written. The caller holds every listed track's
+        lock."""
+        raise NotImplementedError
 
     def _without_master(
         self,

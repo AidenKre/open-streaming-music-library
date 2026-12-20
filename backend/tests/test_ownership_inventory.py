@@ -43,6 +43,7 @@ OWNED = {
     "get_tracks_count",
     "get_track_by_uuid",
     "apply_track_metadata_edit",
+    "apply_batch_metadata_edit",
     "get_track_file_path",
     "get_track_file",
     # Journal recovery: is a path some track's master (ANY_OWNER from recovery).
@@ -623,6 +624,9 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         lambda db: Database.apply_track_metadata_edit(
             db, "u", {}, 1, owner_id=_ANY_OWNER_AS_ANY, file_size=SIZE_UNCHANGED
         ),
+        lambda db: Database.apply_batch_metadata_edit(
+            db, _ANY_OWNER_AS_ANY, owner_id=_ANY_OWNER_AS_ANY, now=0
+        ),
         lambda db: Database.update_track_cover_art_id(db, "u", 1, owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.mark_cover_art_unusable(db, "u", owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.delete_journal_entry(db, 1, owner_id=_ANY_OWNER_AS_ANY),
@@ -651,6 +655,7 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         "settle_swap",
         "bump_revision",
         "edit",
+        "batch_edit",
         "update_cover_art",
         "mark_cover_art_unusable",
         "delete_journal_entry",

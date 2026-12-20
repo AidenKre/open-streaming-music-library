@@ -10,7 +10,7 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from sqlite3 import Connection
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -34,6 +34,9 @@ from app.database.track_writes import (
 )
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track import Track
+
+if TYPE_CHECKING:
+    from app.models.batch_edit import TrackBatchEditRequest
 
 # Importers take these two from here.
 __all__ = ["ConversionJobActive", "ConversionJobNotRunning"]
@@ -80,6 +83,28 @@ class RevisionConflict(Exception):
         super().__init__(
             f"revision conflict on {uuid_id}: base={base_revision} current={current_revision}"
         )
+
+
+class BatchRevisionConflict(Exception):
+    """Tracks of a batch edit whose base revision is not the stored one, as
+    ``(uuid_id, current_revision)`` ordered by uuid. A track of the target that
+    the batch does not list counts: its base is unknown."""
+
+    def __init__(self, conflicts: list[tuple[str, int]]) -> None:
+        self.conflicts = conflicts
+        super().__init__(f"revision conflict on {len(conflicts)} tracks")
+
+
+class BatchTargetNotFound(Exception):
+    """The owner has no live track under the batch edit's album or artist."""
+
+    def __init__(self, entity: Literal["album", "artist"]) -> None:
+        self.entity = entity
+        super().__init__(f"{entity} not found")
+
+
+class BatchTargetMismatch(Exception):
+    """A batch edit lists a track that is not under its album or artist."""
 
 
 # Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019").
@@ -363,6 +388,28 @@ class TracksPart(DatabaseCore):
                 conn, "inplace", uuid_id, old_path, None, temp_path, owner_id=owner_id
             )
             return EditApplied(revision, entry)
+
+    def apply_batch_metadata_edit(
+        self,
+        request: "TrackBatchEditRequest",
+        *,
+        owner_id: int,
+        now: int,
+        timeout: float = 5,
+    ) -> dict[str, int]:
+        """One edit on every live track of one album or artist, in one
+        ``BEGIN IMMEDIATE`` transaction: every check comes before any write, and
+        any error rolls back everything, the receipt included. Returns each
+        changed track's new revision by uuid.
+
+        The receipt (kind ``track_batch_edit``, operation uuid = the batch id,
+        the result stored in ``result_ref``) is read first: a replay returns the
+        stored result, also when the target is gone by then; another request
+        under the id raises ``OperationConflict``. Then, in this order:
+        ``TrackNotFound`` / ``TrackPendingDeletion`` for a listed track,
+        ``BatchRevisionConflict``, ``BatchTargetNotFound``,
+        ``BatchTargetMismatch``, and ``EmptyTrackEdit`` from the edit itself."""
+        raise NotImplementedError
 
     # ── Edit journal (crash-safety for master-file writes) ──────────────────
 
