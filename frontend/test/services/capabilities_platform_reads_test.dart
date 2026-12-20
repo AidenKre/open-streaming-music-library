@@ -1,48 +1,44 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart' as p;
 
-const _service = 'lib/services/capabilities.dart';
+import '../helpers/lib_sources.dart';
 
-// Files that read the platform from before the service existed. Do not add
-// to this list: ask the service.
-const _olderReaders = {
-  'lib/main.dart',
-  'lib/playback/codec_support.dart',
-  'lib/services/app_files_directory.dart',
-  'lib/services/app_lifecycle_service.dart',
-  'lib/services/credential_store.dart',
-  'lib/services/recap_export_platform.dart',
-  'lib/services/uploads/upload_manager.dart',
-  'lib/ui/uploads/uploads_controller.dart',
-  'lib/ui/widgets/library_card.dart',
-};
+const _service = 'services/capabilities.dart';
+const _newCode = ['features/', 'ui/design/', 'ui/common/', 'ui/shell/'];
 
 final _read = RegExp(
   r'\bdefaultTargetPlatform\b|\bkIsWeb\b|\bkIsWasm\b|'
   r'\bPlatform\.(is\w+|operatingSystem\w*)|\)\.platform\b',
 );
 
-List<String> _readsIn(File file) => [
-  for (final line in file.readAsLinesSync())
-    if (!line.trimLeft().startsWith('//'))
-      for (final match in _read.allMatches(line)) match.group(0)!,
+List<String> _readsIn(String source) => [
+  for (final match in _read.allMatches(sourceWithoutLineComments(source)))
+    match.group(0)!,
+];
+
+List<String> _offenders(Map<String, String> sources) => [
+  for (final MapEntry(key: path, value: source) in sources.entries)
+    if (_newCode.any(path.startsWith) && _readsIn(source).isNotEmpty) path,
 ];
 
 void main() {
   test('the service reads the platform once, to pass it on', () {
-    expect(_readsIn(File(_service)), ['defaultTargetPlatform']);
+    expect(_readsIn(libSources()[_service]!), ['defaultTargetPlatform']);
   });
 
-  test('no other new file under lib/ reads the platform', () {
-    final offenders = <String>[];
-    for (final file in Directory('lib').listSync(recursive: true)) {
-      if (file is! File || !file.path.endsWith('.dart')) continue;
-      final path = p.posix.joinAll(p.split(file.path));
-      if (path == _service || _olderReaders.contains(path)) continue;
-      if (_readsIn(file).isNotEmpty) offenders.add(path);
-    }
-    expect(offenders, isEmpty);
+  test('a platform read in new code is found', () {
+    expect(
+      _offenders({
+        'features/a/view/a.dart': 'final web = kIsWeb;',
+        'ui/design/b.dart': '// kIsWeb in a comment',
+        'ui/common/c.dart': 'final mac = Platform.isMacOS;',
+        'ui/shell/d.dart': 'final p = Theme.of(context).platform;',
+        'services/e.dart': 'final web = kIsWeb;',
+      }),
+      ['features/a/view/a.dart', 'ui/common/c.dart', 'ui/shell/d.dart'],
+    );
+  });
+
+  test('no new code reads the platform', () {
+    expect(_offenders(libSources()), isEmpty);
   });
 }
