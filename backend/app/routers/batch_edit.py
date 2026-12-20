@@ -40,7 +40,6 @@ def batch_edit_tracks(
 
     from fastapi import HTTPException
 
-    from app.core.api_errors import api_error
     from app.database import (
         BatchRevisionConflict,
         BatchTargetMismatch,
@@ -50,7 +49,8 @@ def batch_edit_tracks(
         TrackPendingDeletion,
     )
     from app.database.operation_receipts import OperationConflict
-    from app.services.deletion_errors import track_pending_deletion_error
+    from app.services.deletion_errors import operation_conflict, track_pending_deletion_error
+    from app.services.track_edit_errors import EMPTY_EDIT_DETAIL
 
     with ExitStack() as locks:
         # One order for every batch, so that two of them cannot deadlock.
@@ -71,18 +71,10 @@ def batch_edit_tracks(
                 status_code=409, detail={"error": "revision_conflict", "conflicts": conflicts}
             ) from err
         except OperationConflict as err:
-            raise api_error(
-                409,
-                "operation_conflict",
-                "This operation ID was already used for a different request.",
-                retryable=False,
-            ) from err
+            raise operation_conflict().to_http() from err
         except BatchTargetMismatch as err:
             raise HTTPException(
                 status_code=422, detail="A listed track is not under the edited album or artist"
             ) from err
         except EmptyTrackEdit as err:
-            raise HTTPException(
-                status_code=422,
-                detail="Edit would leave the track with no title, artist, album, or album artist",
-            ) from err
+            raise HTTPException(status_code=422, detail=EMPTY_EDIT_DETAIL) from err

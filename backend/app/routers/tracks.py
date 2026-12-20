@@ -24,6 +24,7 @@ from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_edit import TrackPatchRequest, WriteMode
 from app.services.track_edit_errors import (
+    EMPTY_EDIT_DETAIL,
     TagEditDiskFull,
     name_in_use,
     server_busy,
@@ -167,10 +168,7 @@ def patch_track(
                 },
             ) from e
         except EmptyTrackEdit as err:
-            raise HTTPException(
-                status_code=422,
-                detail="Edit would leave the track with no title, artist, album, or album artist",
-            ) from err
+            raise HTTPException(status_code=422, detail=EMPTY_EDIT_DETAIL) from err
         except NameInUse as err:
             raise name_in_use().to_http() from err
         except InsufficientStorage as e:
