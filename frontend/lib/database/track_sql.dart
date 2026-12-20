@@ -24,6 +24,8 @@ const usableDownloadPredicate =
     '(t.file_path IS NOT NULL AND t.damaged_file_path IS NULL)';
 
 /// SQL form of `AlbumUI.isSingleGrouping`, over an `albums` row aliased `a`.
+/// The track count plays no part: a named album with one track is not a single,
+/// even when it is a single tagged with its own album name.
 const singleGroupingPredicate = '(a.is_single_grouping = 1)';
 
 /// SQL form of the stale-download rule, over a `tracks` row aliased `t`: the

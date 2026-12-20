@@ -134,7 +134,8 @@ mixin _BrowseQueries on _$AppDatabase {
   }
 
   /// Reactive page of the tracks whose album is a single grouping. A non-blank
-  /// [query] keeps titles or artists containing it.
+  /// [query] keeps titles or artists containing it. LIKE ignores case for ASCII
+  /// letters only and folds no accents, unlike the FTS search.
   Stream<List<QueryRow>> watchSingles({
     required List<OrderParameter> orderBy,
     int? artistId,
