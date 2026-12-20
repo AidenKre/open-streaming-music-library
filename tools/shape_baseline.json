@@ -367,16 +367,10 @@
  },
  "backend/app/services/upload_receipt.py": {
   "<file>": {
-   "file-lines": 1193
+   "file-lines": 1190
   },
   "_LateEnd.__init__": {
    "PLR0913": 9
-  },
-  "_receive_allocated": {
-   "PLR0913": 8
-  },
-  "receive_content": {
-   "PLR0913": 8
   },
   "reconcile_upload_receipts": {
    "C901": 16,
@@ -450,7 +444,7 @@
  },
  "backend/tests/test_conversion.py": {
   "<file>": {
-   "file-lines": 4056
+   "file-lines": 4051
   }
  },
  "backend/tests/test_conversion_error_paths.py": {

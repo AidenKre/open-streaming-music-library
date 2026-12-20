@@ -8,7 +8,7 @@
   "reportReturnType": 1
  },
  "backend/tests/conftest.py": {
-  "reportArgumentType": 3,
+  "reportArgumentType": 2,
   "reportAttributeAccessIssue": 1,
   "reportFunctionMemberAccess": 1,
   "reportGeneralTypeIssues": 1
@@ -22,9 +22,6 @@
  },
  "backend/tests/identity_worker_fakes.py": {
   "reportArgumentType": 1
- },
- "backend/tests/lastfm_routes.py": {
-  "reportFunctionMemberAccess": 1
  },
  "backend/tests/lastfm_sender_rig.py": {
   "reportArgumentType": 1
@@ -59,7 +56,7 @@
   "reportArgumentType": 1
  },
  "backend/tests/test_audio_identity.py": {
-  "reportAttributeAccessIssue": 12
+  "reportAttributeAccessIssue": 9
  },
  "backend/tests/test_audio_identity_decoded_duration.py": {
   "reportAttributeAccessIssue": 2
@@ -96,9 +93,6 @@
   "reportArgumentType": 4,
   "reportAttributeAccessIssue": 1
  },
- "backend/tests/test_conversion_strict_decode.py": {
-  "reportArgumentType": 1
- },
  "backend/tests/test_cover_art_backfill_mark.py": {
   "reportArgumentType": 1,
   "reportAttributeAccessIssue": 1,
@@ -109,9 +103,6 @@
   "reportAttributeAccessIssue": 1
  },
  "backend/tests/test_cover_art_per_owner.py": {
-  "reportArgumentType": 1
- },
- "backend/tests/test_cover_art_route.py": {
   "reportArgumentType": 1
  },
  "backend/tests/test_database.py": {
@@ -214,9 +205,6 @@
   "reportAttributeAccessIssue": 6,
   "reportFunctionMemberAccess": 6
  },
- "backend/tests/test_identity_conversion.py": {
-  "reportAttributeAccessIssue": 1
- },
  "backend/tests/test_identity_fingerprint_app.py": {
   "reportAttributeAccessIssue": 7,
   "reportFunctionMemberAccess": 7
@@ -272,12 +260,6 @@
  "backend/tests/test_import_dispatcher.py": {
   "reportArgumentType": 1
  },
- "backend/tests/test_import_folders.py": {
-  "reportArgumentType": 1
- },
- "backend/tests/test_import_scans.py": {
-  "reportArgumentType": 1
- },
  "backend/tests/test_import_startup.py": {
   "reportAttributeAccessIssue": 20,
   "reportFunctionMemberAccess": 20
@@ -306,17 +288,11 @@
  "backend/tests/test_lastfm_errors.py": {
   "reportArgumentType": 4
  },
- "backend/tests/test_lastfm_purge.py": {
-  "reportAttributeAccessIssue": 3
- },
- "backend/tests/test_lastfm_simulator.py": {
-  "reportArgumentType": 14
- },
  "backend/tests/test_lastfm_state.py": {
   "reportCallIssue": 1
  },
  "backend/tests/test_load_probe.py": {
-  "reportArgumentType": 2,
+  "reportArgumentType": 1,
   "reportAttributeAccessIssue": 1
  },
  "backend/tests/test_main.py": {
@@ -345,11 +321,8 @@
  "backend/tests/test_organizer.py": {
   "reportArgumentType": 1
  },
- "backend/tests/test_owner_inserts.py": {
-  "reportArgumentType": 1
- },
  "backend/tests/test_owner_isolation.py": {
-  "reportArgumentType": 6
+  "reportArgumentType": 4
  },
  "backend/tests/test_passwords.py": {
   "reportCallIssue": 1,
@@ -364,7 +337,7 @@
   "reportFunctionMemberAccess": 1
  },
  "backend/tests/test_pooled_worker.py": {
-  "reportAttributeAccessIssue": 4
+  "reportAttributeAccessIssue": 2
  },
  "backend/tests/test_principal.py": {
   "reportArgumentType": 2
@@ -448,14 +421,10 @@
   "reportAttributeAccessIssue": 2,
   "reportFunctionMemberAccess": 2
  },
- "backend/tests/test_track_source_background.py": {
-  "reportArgumentType": 2
- },
  "backend/tests/test_track_source_liveness.py": {
   "reportArgumentType": 4
  },
  "backend/tests/test_two_importers.py": {
-  "reportArgumentType": 1,
   "reportAttributeAccessIssue": 1,
   "reportPossiblyUnboundVariable": 1
  },
@@ -502,9 +471,6 @@
  "backend/tests/test_upload_publish_app.py": {
   "reportAttributeAccessIssue": 1,
   "reportFunctionMemberAccess": 1
- },
- "backend/tests/test_upload_publish_keep_both.py": {
-  "reportArgumentType": 1
  },
  "backend/tests/test_upload_publish_once.py": {
   "reportAttributeAccessIssue": 2,
@@ -555,8 +521,7 @@
   "reportCallIssue": 2
  },
  "backend/tests/test_work_pool.py": {
-  "reportArgumentType": 1,
-  "reportAttributeAccessIssue": 3
+  "reportAttributeAccessIssue": 1
  },
  "backend/tests/test_work_pool_turns.py": {
   "reportAttributeAccessIssue": 1
@@ -566,7 +531,7 @@
   "reportFunctionMemberAccess": 1
  },
  "backend/tests/test_worker_teardown.py": {
-  "reportArgumentType": 2,
+  "reportArgumentType": 1,
   "reportAttributeAccessIssue": 2,
   "reportFunctionMemberAccess": 1
  }

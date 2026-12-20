@@ -15,7 +15,6 @@ from httpx import Response
 from starlette.datastructures import State
 
 from app.library import Library
-from app.models.api_return_models import UploadLimitsInfo
 from app.routers.uploads import refresh_upload_sources
 from app.services.upload_errors import probe_timeout
 from app.services.upload_receipt import ReceiptRuntime
@@ -202,7 +201,7 @@ def test_the_commit_route_refreshes_the_import_source_once_it_is_registered(
 # ── the checkers ─────────────────────────────────────────────────────────
 
 
-_ReceiveArgs = tuple[ReceiptRuntime, Library, UploadLimitsInfo, str, AsyncIterator[bytes]]
+_ReceiveArgs = tuple[ReceiptRuntime, Library, str, AsyncIterator[bytes]]
 
 
 class _ReceiveOptions(TypedDict):

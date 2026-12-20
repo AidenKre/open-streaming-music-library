@@ -48,6 +48,7 @@ from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
 from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns, WorkLevel, WorkPool
 from tests.conversion_fixtures import (
+    _a_slot,
     _add_track,
     _assert_track_untouched,
     _FakeCoordinator,
@@ -831,11 +832,6 @@ class TestClaimWhenGranted:
 
 
 # ── a claim that fails is tried again (real pool, injected clock) ───────────
-
-
-def _a_slot() -> Slot:
-    """A real grant on a pool of its own, for a call that only passes the slot along."""
-    return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.BULK, "stand-in", 1)
 
 
 def _on_a_real_pool(
@@ -3635,8 +3631,7 @@ class TestAlreadyInTheTargetFormat:
         self,
         tmp_path: Path,
         codec: str,
-        # Reason: the shared helper's bitrate type omits the unknown None
-        bitrate,  # noqa: ANN001
+        bitrate: float | None,
     ) -> tuple[OwnedTestDatabase, ConversionOrchestrator, Track]:
         db, orch, _ = _make_orchestrator(tmp_path)
         ext = {"mp3": "mp3", "aac": "m4a", "flac": "flac", "alac": "m4a"}[codec]

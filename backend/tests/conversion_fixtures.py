@@ -19,7 +19,7 @@ from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.storage_ledger import StorageLedger
 from app.services.track_locks import TrackLocks
-from app.services.work_pool import Slot
+from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 
@@ -61,7 +61,7 @@ def _add_track(
     db: OwnedTestDatabase,
     file_path: Path,
     codec: str = "flac",
-    bitrate_kbps: float = 1000.0,
+    bitrate_kbps: float | None = 1000.0,
     title: str = "T",
     artist: str = "Art",
     **meta: str | float | None,
@@ -91,6 +91,11 @@ def _lib(orch: ConversionOrchestrator) -> Library:
     db = orch.database
     assert isinstance(db, OwnedTestDatabase)
     return Library(db, db.owner_id, root=_root(orch.music_library_dir))
+
+
+def _a_slot() -> Slot:
+    """A real grant on a pool of its own, for a call that only passes the slot along."""
+    return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.BULK, "stand-in", 1)
 
 
 class _FakeSlot:
