@@ -136,6 +136,18 @@ String trackOrderClause(List<OrderParameter> orderBy) {
       .join(', ');
 }
 
+/// One ORDER BY term over the output columns of a wrapped projection.
+String _projectedOrderTerm(
+  String column, {
+  required bool isAscending,
+  required bool isText,
+  bool nullsLast = false,
+}) {
+  final nulls = nullsLast ? '"$column" IS NULL, ' : '';
+  final collate = isText ? ' COLLATE NOCASE' : '';
+  return '$nulls"$column"$collate ${isAscending ? 'ASC' : 'DESC'}';
+}
+
 Variable _variableFrom(Object value) {
   if (value is String) return Variable.withString(value);
   if (value is int) return Variable.withInt(value);

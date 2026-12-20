@@ -26,7 +26,8 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Singles by title (case-insensitive, unknown last), then uuid.
+  /// Singles by title (case-insensitive, unknown last), then uuid. This and the
+  /// other singles orders also sort the recently added tracks.
   static final List<OrderParameter> singlesByTitle = [
     OrderParameter(column: 'title', caseInsensitive: true, nullsLast: true),
     OrderParameter(column: 'uuid_id'),
@@ -59,6 +60,26 @@ abstract final class CollectionOrdering {
     AlbumOrderParameter(column: 'id'),
   ];
 
+  /// The recently added albums by title (case-insensitive, unknown last), then
+  /// album id.
+  static final List<AlbumOrderParameter> albumsByTitle = [
+    AlbumOrderParameter(column: 'name', nullsLast: true),
+    AlbumOrderParameter(column: 'id'),
+  ];
+
+  /// The recently added albums by artist name, then [albumsByTitle].
+  static final List<AlbumOrderParameter> albumsByArtist = [
+    AlbumOrderParameter(column: 'artist'),
+    ...albumsByTitle,
+  ];
+
+  /// The recently added albums by year, oldest first (unknown last), then
+  /// [albumsByTitle].
+  static final List<AlbumOrderParameter> albumsByYear = [
+    AlbumOrderParameter(column: 'year', nullsLast: true),
+    ...albumsByTitle,
+  ];
+
   /// Every album: by artist name, then each artist's grid order.
   static final List<AlbumOrderParameter> allAlbums = [
     AlbumOrderParameter(column: 'artist'),
@@ -68,6 +89,12 @@ abstract final class CollectionOrdering {
   /// The artist list: by name (case-insensitive).
   static final List<ArtistOrderParameter> artists = [
     ArtistOrderParameter(column: 'name'),
+  ];
+
+  /// The recently added artists by name, then artist id.
+  static final List<ArtistOrderParameter> artistsByName = [
+    ...artists,
+    ArtistOrderParameter(column: 'id'),
   ];
 
   /// Album order for an album grid: one artist's, or (null) every album.

@@ -9,6 +9,7 @@ mixin _BrowseQueries on _$AppDatabase {
     int? artistId,
     int? albumId,
     int? limit,
+    int offset = 0,
     bool downloadedOnly = false,
   }) {
     if (albumId != null && artistId == null) {
@@ -54,9 +55,10 @@ mixin _BrowseQueries on _$AppDatabase {
       sql += ' ORDER BY ${trackOrderClause(orderBy)}';
     }
 
-    if (limit != null) {
-      sql += ' LIMIT ?';
-      vars.add(Variable.withInt(limit));
+    if (limit != null || offset > 0) {
+      // SQLite reads a negative LIMIT as "no limit".
+      sql += ' LIMIT ? OFFSET ?';
+      vars.addAll([Variable.withInt(limit ?? -1), Variable.withInt(offset)]);
     }
 
     return (sql, vars);
@@ -85,13 +87,15 @@ mixin _BrowseQueries on _$AppDatabase {
     ).get();
   }
 
-  /// Reactive window of the first [limit] tracks in display order. Re-emits on
-  /// any write to the read tables, so edits/sync reflect without a refresh.
+  /// Reactive window of [limit] tracks in display order, after [offset].
+  /// Re-emits on any write to the read tables, so edits/sync reflect without a
+  /// refresh.
   Stream<List<QueryRow>> watchTracks({
     List<OrderParameter> orderBy = const [],
     int? artistId,
     int? albumId,
     int? limit,
+    int offset = 0,
     bool downloadedOnly = false,
   }) {
     final (sql, vars) = _buildTrackQuery(
@@ -99,6 +103,7 @@ mixin _BrowseQueries on _$AppDatabase {
       artistId: artistId,
       albumId: albumId,
       limit: limit,
+      offset: offset,
       downloadedOnly: downloadedOnly,
     );
     return customSelect(
@@ -173,6 +178,85 @@ mixin _BrowseQueries on _$AppDatabase {
       'LIMIT ? OFFSET ?',
       variables: vars,
       readsFrom: {trackmetadata, tracks, albums},
+    ).watch();
+  }
+
+  // ── Recently added ────────────────────────────────────────────────────
+
+  /// Reactive page of the albums that have a track, single groupings left out.
+  /// [newestFirst] puts the latest `added_at` (see [_watchByNewestTrack])
+  /// ahead of [orderBy].
+  Stream<List<QueryRow>> watchAlbumsByAdded({
+    required List<AlbumOrderParameter> orderBy,
+    required bool newestFirst,
+    int? limit,
+    int offset = 0,
+  }) {
+    return _watchByNewestTrack(
+      '${_albumProjection(downloadedOnly: false)} '
+          'WHERE NOT $singleGroupingPredicate',
+      'album_id',
+      orderBy: [
+        if (newestFirst) 'added_at DESC',
+        for (final o in orderBy)
+          _projectedOrderTerm(
+            o.column,
+            isAscending: o.isAscending,
+            isText: albumTextColumns.contains(o.column),
+            nullsLast: o.nullsLast,
+          ),
+      ],
+      limit: limit,
+      offset: offset,
+      readsFrom: {albums, artists, trackmetadata, tracks},
+    );
+  }
+
+  /// The artists' form of [watchAlbumsByAdded].
+  Stream<List<QueryRow>> watchArtistsByAdded({
+    required List<ArtistOrderParameter> orderBy,
+    required bool newestFirst,
+    int? limit,
+    int offset = 0,
+  }) {
+    return _watchByNewestTrack(
+      _artistProjection(downloadedOnly: false),
+      'artist_id',
+      orderBy: [
+        if (newestFirst) 'added_at DESC',
+        for (final o in orderBy)
+          _projectedOrderTerm(
+            o.column,
+            isAscending: o.isAscending,
+            isText: artistTextColumns.contains(o.column),
+          ),
+      ],
+      limit: limit,
+      offset: offset,
+      readsFrom: {artists, trackmetadata, tracks},
+    );
+  }
+
+  /// The [projection] rows that have a track, each with `added_at`: the newest
+  /// `created_at` among the tracks whose `trackmetadata.[column]` is its id.
+  Stream<List<QueryRow>> _watchByNewestTrack(
+    String projection,
+    String column, {
+    required List<String> orderBy,
+    required int? limit,
+    required int offset,
+    required Set<TableInfo<Table, Object?>> readsFrom,
+  }) {
+    return customSelect(
+      'SELECT listed.*, newest.added_at FROM ($projection) AS listed '
+      'INNER JOIN (SELECT tm.$column AS owner, MAX(t.created_at) AS added_at '
+      'FROM trackmetadata AS tm '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'GROUP BY tm.$column) AS newest ON newest.owner = listed.id '
+      'ORDER BY ${orderBy.join(', ')} '
+      'LIMIT ? OFFSET ?',
+      variables: [Variable.withInt(limit ?? -1), Variable.withInt(offset)],
+      readsFrom: readsFrom,
     ).watch();
   }
 
