@@ -20,6 +20,12 @@ from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
 from app.database.database import Database
 from app.models.track import Track
+from app.services.cover_art_thumbnails import (
+    THUMBNAIL_SIZES,
+    remove_with_thumbnails,
+    thumbnail_bytes,
+    thumbnail_path,
+)
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.metadata import (
     COVER_ART_MAX_PIXELS,
@@ -38,16 +44,6 @@ _FORMAT_TO_EXT = {
     "BMP": ".bmp",
     "TIFF": ".tiff",
 }
-
-
-# The thumbnail sizes a client may ask for: pixels along the longer side.
-THUMBNAIL_SIZES = (128, 512)
-
-
-def thumbnail_path(original: Path, size: int) -> Path:
-    """Where the thumbnail of the cover art kept at ``original`` is kept: beside
-    it, under its name and the size, always a JPEG."""
-    return original.with_name(f"{original.stem}_{size}.jpg")
 
 
 @dataclass(frozen=True)
@@ -159,7 +155,7 @@ _PARTIAL_SUFFIX = ".partial"
 _OWN_TEMPORARY = re.compile(
     r"^\.[0-9a-f]{64}("
     + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values())
-    + r")"
+    + r"|_[0-9]+\.jpg)"
     + re.escape(_PARTIAL_SUFFIX)
     + "$"
 )
@@ -331,7 +327,18 @@ class CoverArtManager:
 
         Raises ValueError for a size not in ``THUMBNAIL_SIZES``.
         """
-        raise NotImplementedError
+        if size not in THUMBNAIL_SIZES:
+            raise ValueError(f"thumbnail size {size} is not offered")
+        original = self.get_album_art(cover_art_id)
+        if original is None or not original.is_file():
+            return None
+        target = thumbnail_path(original, size)
+        with self._lock:
+            if not original.is_file():
+                return None
+            if not target.is_file():
+                _write_whole(target, thumbnail_bytes(original, size))
+        return target
 
     def release_if_unreferenced(self, cover_art_id: int, *, keep_journaled: bool = False) -> bool:
         """Remove the row and file only when no track references them. The file
@@ -347,7 +354,7 @@ class CoverArtManager:
             return self.ctx.database.delete_cover_art(
                 cover_art_id,
                 owner_id=ANY_OWNER,
-                remove_file=lambda: row.file_path.unlink(missing_ok=True),
+                remove_file=lambda: remove_with_thumbnails(row.file_path),
                 keep_if_journaled="any" if keep_journaled else None,
             )
 
@@ -364,7 +371,7 @@ class CoverArtManager:
             return self.ctx.database.delete_cover_art(
                 cover_art_id,
                 owner_id=ANY_OWNER,
-                remove_file=lambda: row.file_path.unlink(missing_ok=True),
+                remove_file=lambda: remove_with_thumbnails(row.file_path),
                 keep_if_journaled=(owner_id, operation_uuid),
             )
 
