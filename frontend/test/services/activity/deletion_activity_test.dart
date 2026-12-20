@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/services/activity/deletion_activity.dart';
+import 'package:frontend/services/deletion/deletion_activity.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 
 import '../../helpers/activity_fakes.dart';
