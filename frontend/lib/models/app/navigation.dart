@@ -31,18 +31,24 @@ final class NavigationState {
 
   /// The pages above [tab]'s root, bottom first. The list cannot be changed,
   /// and is the same instance until that stack changes.
-  List<Destination> stackOf(ShellTab tab) => throw UnimplementedError();
+  List<Destination> stackOf(ShellTab tab) =>
+      stacks[tab] ?? const <Destination>[];
 
   /// The pages to build above the shown tab's root. Other tabs' pages are
   /// not built.
-  List<Destination> get pages => throw UnimplementedError();
+  List<Destination> get pages => stackOf(tab);
 
   /// Where [destination]'s page was left.
-  double offsetOf(Destination destination) => throw UnimplementedError();
+  double offsetOf(Destination destination) => offsets[destination] ?? 0;
 
   /// Where [tab]'s root was left.
-  double rootOffsetOf(ShellTab tab) => throw UnimplementedError();
+  double rootOffsetOf(ShellTab tab) => rootOffsets[tab] ?? 0;
 }
+
+bool _isOpen(
+  Destination destination,
+  Map<ShellTab, List<Destination>> stacks,
+) => stacks.values.any((stack) => stack.contains(destination));
 
 abstract interface class NavigationCommands {
   /// Shows [tab] as it was left.
@@ -68,25 +74,58 @@ abstract interface class NavigationCommands {
 class Navigation extends Notifier<NavigationState>
     implements NavigationCommands {
   @override
-  NavigationState build() => throw UnimplementedError();
+  NavigationState build() => const NavigationState();
 
   @override
-  void selectTab(ShellTab tab) => throw UnimplementedError();
+  void selectTab(ShellTab tab) {
+    if (tab == state.tab) return;
+    _replace(tab: tab);
+  }
 
   @override
-  void open(Destination destination, {ShellTab? tab}) =>
-      throw UnimplementedError();
+  void open(Destination destination, {ShellTab? tab}) {
+    final target = tab ?? state.tab;
+    final stacks = Map.of(state.stacks);
+    stacks[target] = List.unmodifiable([...state.stackOf(target), destination]);
+    _replace(tab: target, stacks: stacks);
+  }
 
   @override
-  bool pop() => throw UnimplementedError();
+  bool pop() {
+    final stack = state.pages;
+    if (stack.isEmpty) return false;
+    final stacks = Map.of(state.stacks);
+    stacks[state.tab] = List.unmodifiable(stack.sublist(0, stack.length - 1));
+    final offsets = Map.of(state.offsets);
+    if (!_isOpen(stack.last, stacks)) offsets.remove(stack.last);
+    _replace(stacks: stacks, offsets: offsets);
+    return true;
+  }
 
   @override
-  void setScrollOffset(Destination destination, double offset) =>
-      throw UnimplementedError();
+  void setScrollOffset(Destination destination, double offset) {
+    if (!_isOpen(destination, state.stacks)) return;
+    _replace(offsets: {...state.offsets, destination: offset});
+  }
 
   @override
-  void setRootScrollOffset(ShellTab tab, double offset) =>
-      throw UnimplementedError();
+  void setRootScrollOffset(ShellTab tab, double offset) {
+    _replace(rootOffsets: {...state.rootOffsets, tab: offset});
+  }
+
+  void _replace({
+    ShellTab? tab,
+    Map<ShellTab, List<Destination>>? stacks,
+    Map<Destination, double>? offsets,
+    Map<ShellTab, double>? rootOffsets,
+  }) {
+    state = NavigationState(
+      tab: tab ?? state.tab,
+      stacks: stacks ?? state.stacks,
+      offsets: offsets ?? state.offsets,
+      rootOffsets: rootOffsets ?? state.rootOffsets,
+    );
+  }
 }
 
 final navigationProvider = NotifierProvider<Navigation, NavigationState>(
