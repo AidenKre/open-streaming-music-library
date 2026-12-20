@@ -4,7 +4,6 @@ import 'package:frontend/models/track_selection.dart';
 
 // Every type here is value-equal: it is part of a destination's identity.
 
-/// The Library tabs.
 enum LibraryTab { artists, albums, singles, tracks }
 
 /// What Library's pick mode is picking for.

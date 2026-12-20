@@ -5,10 +5,22 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 
 /// A place to go, as plain data. View models emit these through the effects
-/// queue; only the shell turns one into a route. Every subclass is value-equal.
+/// queue; only the shell turns one into a route.
 @immutable
 sealed class Destination {
   const Destination();
+
+  /// What two destinations of one type are compared by.
+  Object get _fields;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Destination &&
+      other.runtimeType == runtimeType &&
+      other._fields == _fields;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, _fields);
 }
 
 final class OpenLibrary extends Destination {
@@ -25,14 +37,7 @@ final class OpenLibrary extends Destination {
   final PickPurpose? pick;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenLibrary &&
-      other.tab == tab &&
-      other.downloadedOnly == downloadedOnly &&
-      other.pick == pick;
-
-  @override
-  int get hashCode => Object.hash(OpenLibrary, tab, downloadedOnly, pick);
+  Object get _fields => (tab, downloadedOnly, pick);
 }
 
 final class OpenAlbum extends Destination {
@@ -41,10 +46,7 @@ final class OpenAlbum extends Destination {
   final AlbumScope album;
 
   @override
-  bool operator ==(Object other) => other is OpenAlbum && other.album == album;
-
-  @override
-  int get hashCode => Object.hash(OpenAlbum, album);
+  Object get _fields => album;
 }
 
 final class OpenArtist extends Destination {
@@ -53,41 +55,28 @@ final class OpenArtist extends Destination {
   final ArtistScope artist;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenArtist && other.artist == artist;
-
-  @override
-  int get hashCode => Object.hash(OpenArtist, artist);
+  Object get _fields => artist;
 }
 
 final class OpenRecentlyPlayed extends Destination {
   const OpenRecentlyPlayed();
 
   @override
-  bool operator ==(Object other) => other is OpenRecentlyPlayed;
-
-  @override
-  int get hashCode => (OpenRecentlyPlayed).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenRecentlyAdded extends Destination {
   const OpenRecentlyAdded();
 
   @override
-  bool operator ==(Object other) => other is OpenRecentlyAdded;
-
-  @override
-  int get hashCode => (OpenRecentlyAdded).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenSearch extends Destination {
   const OpenSearch();
 
   @override
-  bool operator ==(Object other) => other is OpenSearch;
-
-  @override
-  int get hashCode => (OpenSearch).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenSeeAll extends Destination {
@@ -99,13 +88,7 @@ final class OpenSeeAll extends Destination {
   final bool downloadedOnly;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenSeeAll &&
-      other.kind == kind &&
-      other.downloadedOnly == downloadedOnly;
-
-  @override
-  int get hashCode => Object.hash(OpenSeeAll, kind, downloadedOnly);
+  Object get _fields => (kind, downloadedOnly);
 }
 
 final class OpenGetInfo extends Destination {
@@ -114,81 +97,56 @@ final class OpenGetInfo extends Destination {
   final LibraryScope subject;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenGetInfo && other.subject == subject;
-
-  @override
-  int get hashCode => Object.hash(OpenGetInfo, subject);
+  Object get _fields => subject;
 }
 
 final class OpenEditConflict extends Destination {
   const OpenEditConflict();
 
   @override
-  bool operator ==(Object other) => other is OpenEditConflict;
-
-  @override
-  int get hashCode => (OpenEditConflict).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenPlayer extends Destination {
   const OpenPlayer();
 
   @override
-  bool operator ==(Object other) => other is OpenPlayer;
-
-  @override
-  int get hashCode => (OpenPlayer).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenQueue extends Destination {
   const OpenQueue();
 
   @override
-  bool operator ==(Object other) => other is OpenQueue;
-
-  @override
-  int get hashCode => (OpenQueue).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenSettings extends Destination {
   const OpenSettings();
 
   @override
-  bool operator ==(Object other) => other is OpenSettings;
-
-  @override
-  int get hashCode => (OpenSettings).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenSyncDiagnostics extends Destination {
   const OpenSyncDiagnostics();
 
   @override
-  bool operator ==(Object other) => other is OpenSyncDiagnostics;
-
-  @override
-  int get hashCode => (OpenSyncDiagnostics).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenIntegrations extends Destination {
   const OpenIntegrations();
 
   @override
-  bool operator ==(Object other) => other is OpenIntegrations;
-
-  @override
-  int get hashCode => (OpenIntegrations).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenUploads extends Destination {
   const OpenUploads();
 
   @override
-  bool operator ==(Object other) => other is OpenUploads;
-
-  @override
-  int get hashCode => (OpenUploads).hashCode;
+  Object get _fields => ();
 }
 
 /// The files of one unpacked archive.
@@ -199,13 +157,7 @@ final class OpenUploadChildren extends Destination {
   final String itemUuid;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenUploadChildren &&
-      other.batchUuid == batchUuid &&
-      other.itemUuid == itemUuid;
-
-  @override
-  int get hashCode => Object.hash(OpenUploadChildren, batchUuid, itemUuid);
+  Object get _fields => (batchUuid, itemUuid);
 }
 
 final class OpenUploadReview extends Destination {
@@ -228,31 +180,23 @@ final class OpenUploadReview extends Destination {
   final List<String> moreBatches;
 
   @override
+  Object get _fields => (batchUuid, runId, startAt);
+
+  @override
   bool operator ==(Object other) =>
       other is OpenUploadReview &&
-      other.batchUuid == batchUuid &&
-      other.runId == runId &&
-      other.startAt == startAt &&
+      super == other &&
       listEquals(other.moreBatches, moreBatches);
 
   @override
-  int get hashCode => Object.hash(
-    OpenUploadReview,
-    batchUuid,
-    runId,
-    startAt,
-    Object.hashAll(moreBatches),
-  );
+  int get hashCode => Object.hash(super.hashCode, Object.hashAll(moreBatches));
 }
 
 final class OpenManageLibrary extends Destination {
   const OpenManageLibrary();
 
   @override
-  bool operator ==(Object other) => other is OpenManageLibrary;
-
-  @override
-  int get hashCode => (OpenManageLibrary).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenDeletionReview extends Destination {
@@ -261,41 +205,28 @@ final class OpenDeletionReview extends Destination {
   final DeletionRequest request;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenDeletionReview && other.request == request;
-
-  @override
-  int get hashCode => Object.hash(OpenDeletionReview, request);
+  Object get _fields => request;
 }
 
 final class OpenDuplicates extends Destination {
   const OpenDuplicates();
 
   @override
-  bool operator ==(Object other) => other is OpenDuplicates;
-
-  @override
-  int get hashCode => (OpenDuplicates).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenDownloads extends Destination {
   const OpenDownloads();
 
   @override
-  bool operator ==(Object other) => other is OpenDownloads;
-
-  @override
-  int get hashCode => (OpenDownloads).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenConversions extends Destination {
   const OpenConversions();
 
   @override
-  bool operator ==(Object other) => other is OpenConversions;
-
-  @override
-  int get hashCode => (OpenConversions).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenConvert extends Destination {
@@ -304,21 +235,14 @@ final class OpenConvert extends Destination {
   final LibraryScope scope;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenConvert && other.scope == scope;
-
-  @override
-  int get hashCode => Object.hash(OpenConvert, scope);
+  Object get _fields => scope;
 }
 
 final class OpenStats extends Destination {
   const OpenStats();
 
   @override
-  bool operator ==(Object other) => other is OpenStats;
-
-  @override
-  int get hashCode => (OpenStats).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenRanking extends Destination {
@@ -327,20 +251,14 @@ final class OpenRanking extends Destination {
   final RankingKind kind;
 
   @override
-  bool operator ==(Object other) => other is OpenRanking && other.kind == kind;
-
-  @override
-  int get hashCode => Object.hash(OpenRanking, kind);
+  Object get _fields => kind;
 }
 
 final class OpenChangeServer extends Destination {
   const OpenChangeServer();
 
   @override
-  bool operator ==(Object other) => other is OpenChangeServer;
-
-  @override
-  int get hashCode => (OpenChangeServer).hashCode;
+  Object get _fields => ();
 }
 
 final class OpenItemMenu extends Destination {
@@ -352,13 +270,7 @@ final class OpenItemMenu extends Destination {
   final Rect anchor;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenItemMenu &&
-      other.subject == subject &&
-      other.anchor == anchor;
-
-  @override
-  int get hashCode => Object.hash(OpenItemMenu, subject, anchor);
+  Object get _fields => (subject, anchor);
 }
 
 /// A link that opens outside the app.
@@ -368,9 +280,5 @@ final class OpenExternalLink extends Destination {
   final Uri uri;
 
   @override
-  bool operator ==(Object other) =>
-      other is OpenExternalLink && other.uri == uri;
-
-  @override
-  int get hashCode => Object.hash(OpenExternalLink, uri);
+  Object get _fields => uri;
 }
