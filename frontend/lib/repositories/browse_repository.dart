@@ -24,6 +24,65 @@ enum SinglesSort {
   recentlyAdded,
 }
 
+/// What [BrowseRepository.watchRecentlyAdded] lists.
+enum RecentlyAddedKind {
+  artists,
+
+  /// Albums other than single groupings.
+  albums,
+
+  /// The rows of [BrowseRepository.watchSingles].
+  singles,
+
+  /// Every track, singles included.
+  tracks,
+}
+
+/// The orders of [BrowseRepository.watchRecentlyAdded]. Text compares ignoring
+/// case, an unknown value sorts after every known one, and the last tie-break
+/// is the track's uuid, or the album's or artist's id.
+enum RecentlyAddedSort {
+  /// Newest first.
+  dateAdded,
+
+  /// By the track's title, or the album's or artist's name.
+  title,
+
+  /// By the track's or album's artist, then title. Artists: by name.
+  artist,
+
+  /// By year, oldest first, then title. Artists have no year: by name.
+  year,
+}
+
+/// One row of a recently added list.
+sealed class RecentlyAddedItem {
+  const RecentlyAddedItem({required this.addedAt});
+
+  /// `TrackUI.createdAt` of the track; for an artist or album, of its newest
+  /// track.
+  final int addedAt;
+}
+
+final class RecentlyAddedArtist extends RecentlyAddedItem {
+  const RecentlyAddedArtist(this.artist, {required super.addedAt});
+
+  final ArtistUI artist;
+}
+
+final class RecentlyAddedAlbum extends RecentlyAddedItem {
+  const RecentlyAddedAlbum(this.album, {required super.addedAt});
+
+  final AlbumUI album;
+}
+
+/// A row of [RecentlyAddedKind.singles] or [RecentlyAddedKind.tracks].
+final class RecentlyAddedTrack extends RecentlyAddedItem {
+  RecentlyAddedTrack(this.track) : super(addedAt: track.createdAt);
+
+  final TrackUI track;
+}
+
 /// What a search answers: at most the requested number of rows per kind, and
 /// per kind whether MORE matches exist than the rows returned (the
 /// `more…` flags). The flags travel with the rows they describe.
@@ -132,6 +191,21 @@ class BrowseRepository {
           offset: offset,
         )
         .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
+  }
+
+  // ── Recently added ──────────────────────────────────────────────────────
+
+  /// Live page of what the library holds of one [kind], in [sort] order, with
+  /// no time window. An artist or album is one row whatever its track count,
+  /// and one without a track is not listed. [offset] rows are skipped, then at
+  /// most [limit] returned (null: all the rest).
+  Stream<List<RecentlyAddedItem>> watchRecentlyAdded(
+    RecentlyAddedKind kind, {
+    RecentlyAddedSort sort = RecentlyAddedSort.dateAdded,
+    int? limit,
+    int offset = 0,
+  }) {
+    throw UnimplementedError();
   }
 
   // ── Tracks ──────────────────────────────────────────────────────────────
