@@ -16,8 +16,8 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
