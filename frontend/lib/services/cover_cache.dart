@@ -83,7 +83,7 @@ class CoverDiskCache extends CacheManager implements CoverCache {
     Map<String, String>? headers,
   }) async {
     final file = await super.getSingleFile(url, key: key, headers: headers);
-    await _ledgerOf(this).settle(file);
+    _ledgerOf(this).settle(file).ignore();
     return file;
   }
 
@@ -137,6 +137,9 @@ class _Ledger {
   /// and sets it exactly.
   int _total = 0;
 
+  /// True from the moment an eviction pass is queued until it starts.
+  bool _evictQueued = false;
+
   Future<int> sizeInBytes() => _queued(() async {
     await _rescan();
     return _total;
@@ -150,9 +153,9 @@ class _Ledger {
     _total = 0;
   });
 
-  /// Records the picture [file] just served or stored, then evicts if over.
-  /// Never throws: a failed pass is forgotten, so the next one rescans the
-  /// index instead of trusting the running total.
+  /// Records the picture [file] just served or stored, then queues an eviction
+  /// pass when over the limit. Never throws: a failed record is forgotten, so
+  /// the next pass rescans the index instead of trusting the running total.
   Future<void> settle(File file) => _queued(() async {
     try {
       if (_sizes == null) await _rescan();
@@ -160,10 +163,11 @@ class _Ledger {
       final bytes = await _lengthOf(file);
       _total += bytes - (sizes[file.path] ?? 0);
       sizes[file.path] = bytes;
-      await _evictIfOver();
     } catch (_) {
       _sizes = null;
+      return;
     }
+    if (_total > _cache.limitBytes) _queueEviction();
   });
 
   Future<T> _queued<T>(Future<T> Function() operation) {
@@ -172,33 +176,57 @@ class _Ledger {
     return run;
   }
 
-  /// Only over the limit does a pass list and sort every picture.
+  /// One pass serves every settle queued before it starts: records queued
+  /// behind a pending pass are counted by it, so they queue none of their own.
+  void _queueEviction() {
+    if (_evictQueued) return;
+    _evictQueued = true;
+    _queued(_evictIfOver).ignore();
+  }
+
+  /// Only over the limit does a pass list and sort every picture. Never throws.
   Future<void> _evictIfOver() async {
-    if (_total <= _cache.limitBytes) return;
-    // The index is written after the store's future completes, so the first
-    // turn of the event queue lets that land before the entries are listed.
-    await Future<void>.delayed(Duration.zero);
-    final entries = await _rescan();
-    for (final entry in entries) {
+    _evictQueued = false;
+    try {
       if (_total <= _cache.limitBytes) return;
-      await _drop(entry.object);
+      // The index is written after the store's future completes, so the first
+      // turn of the event queue lets that land before the entries are listed.
+      await Future<void>.delayed(Duration.zero);
+      final entries = await _rescan();
+      for (final entry in entries) {
+        if (_total <= _cache.limitBytes) return;
+        await _drop(entry.object);
+      }
+    } catch (_) {
+      _sizes = null;
     }
   }
 
   /// Lists every picture, least recently used first, and resets [_sizes] and
-  /// [_total] from what the files take.
+  /// [_total]. A picture whose size is already known is not stat'd again.
   Future<List<_Entry>> _rescan() async {
+    final known = _sizes ?? const <String, int>{};
     final objects = (await _cache.config.repo.getAllObjects()).toList()
       ..sort((a, b) => _touched(a).compareTo(_touched(b)));
-    final entries = [for (final object in objects) await _entryOf(object)];
+    final files = await Future.wait([
+      for (final object in objects)
+        _cache.config.fileSystem.createFile(object.relativePath),
+    ]);
+    final bytes = await Future.wait([
+      for (final file in files) _bytesOf(file, known),
+    ]);
+    final entries = [
+      for (var i = 0; i < objects.length; i++)
+        (object: objects[i], path: files[i].path, bytes: bytes[i]),
+    ];
     _sizes = {for (final entry in entries) entry.path: entry.bytes};
     _total = entries.fold(0, (sum, entry) => sum + entry.bytes);
     return entries;
   }
 
-  Future<_Entry> _entryOf(CacheObject object) async {
-    final file = await _cache.config.fileSystem.createFile(object.relativePath);
-    return (object: object, path: file.path, bytes: await _lengthOf(file));
+  static Future<int> _bytesOf(File file, Map<String, int> known) {
+    final bytes = known[file.path];
+    return bytes != null ? Future.value(bytes) : _lengthOf(file);
   }
 
   static DateTime _touched(CacheObject object) =>
