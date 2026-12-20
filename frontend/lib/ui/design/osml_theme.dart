@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import 'tokens.dart';
 
-/// Gives [tokens] to the widgets below it.
 class OsmlTheme extends InheritedWidget {
   const OsmlTheme({super.key, required this.tokens, required super.child});
 
@@ -23,6 +22,5 @@ class OsmlTheme extends InheritedWidget {
 }
 
 extension OsmlThemeContext on BuildContext {
-  /// [OsmlTheme.of] this context.
   OsmlTokens get osml => OsmlTheme.of(this);
 }

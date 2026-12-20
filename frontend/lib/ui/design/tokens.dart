@@ -96,7 +96,6 @@ class OsmlType {
   final TextStyle display;
 }
 
-/// One theme's token set.
 @immutable
 class OsmlTokens {
   const OsmlTokens({
