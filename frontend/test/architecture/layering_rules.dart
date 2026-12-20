@@ -40,5 +40,97 @@ typedef LayeringScan = ({
 /// out). Every URI of an import or export counts, relative or
 /// `package:frontend/`, conditional ones too. A folder that is not there
 /// scans as empty.
-LayeringScan scanLayering(LayeringRule rule, Directory lib) =>
-    throw UnimplementedError();
+LayeringScan scanLayering(LayeringRule rule, Directory lib) {
+  final files = <String>[];
+  final violations = <LayeringViolation>[];
+  final folder = Directory(
+    '${lib.path}/${rule == LayeringRule.design ? 'ui/design' : 'features'}',
+  );
+  if (folder.existsSync()) {
+    for (final file in folder.listSync(recursive: true).whereType<File>()) {
+      final path = file.path.substring(lib.path.length + 1);
+      if (!path.endsWith('.dart') ||
+          path.endsWith('.g.dart') ||
+          !_covers(rule, path)) {
+        continue;
+      }
+      files.add(path);
+      for (final target in _targets(path, file.readAsStringSync())) {
+        if (!_allows(rule, path, target)) {
+          violations.add((file: path, target: target));
+        }
+      }
+    }
+  }
+  return (files: files, violations: violations);
+}
+
+final _viewModelFile = RegExp(
+  r'^features/([^/]+)/(viewmodel/|\1_viewmodel\.dart$)',
+);
+
+bool _covers(LayeringRule rule, String path) => switch (rule) {
+  LayeringRule.views => !_viewModelFile.hasMatch(path),
+  LayeringRule.viewModels => _viewModelFile.hasMatch(path),
+  _ => true,
+};
+
+/// The `<f>` of `features/<f>/...`, or null for any other path.
+String? _featureOf(String path) =>
+    RegExp(r'^features/([^/]+)/').firstMatch(path)?.group(1);
+
+bool _allows(LayeringRule rule, String file, String target) {
+  final feature = _featureOf(target);
+  final ownFeature = feature != null && feature == _featureOf(file);
+  final publicViewModel =
+      target == 'features/$feature/${feature}_viewmodel.dart';
+  return switch (rule) {
+    LayeringRule.views => const [
+      'models/',
+      'ui/design/',
+      'ui/common/',
+      'features/',
+    ].any(target.startsWith),
+    LayeringRule.viewModels =>
+      target.startsWith('features/')
+          ? publicViewModel || ownFeature && _viewModelFile.hasMatch(target)
+          : !target.startsWith('ui/') && target != 'main.dart',
+    LayeringRule.design => target.startsWith('ui/design/'),
+    LayeringRule.publicFiles =>
+      feature == null ||
+          ownFeature ||
+          publicViewModel ||
+          target == 'features/$feature/$feature.dart',
+    LayeringRule.shell => !target.startsWith('ui/shell/'),
+  };
+}
+
+// Strings are matched too, so that a `//` inside one is not taken as a comment.
+final _stringOrComment = RegExp(
+  r'''('[^'\n]*'|"[^"\n]*")|//[^\n]*|/\*[\s\S]*?\*/''',
+);
+final _directive = RegExp(
+  r'''^\s*(?:import|export)\s+(['"][^;]*);''',
+  multiLine: true,
+);
+// The `== 'value'` of a condition, which is a string but not a URI.
+final _conditionValue = RegExp(r'''==\s*(['"])[^'"]*\1''');
+final _quoted = RegExp(r'''['"]([^'"]+)['"]''');
+
+/// The lib-relative targets of the imports and exports in [source], a file at
+/// lib-relative [path]; `dart:` and other packages are dropped.
+Iterable<String> _targets(String path, String source) sync* {
+  const own = 'package:frontend/';
+  final code = source.replaceAllMapped(_stringOrComment, (m) => m[1] ?? ' ');
+  for (final directive in _directive.allMatches(code)) {
+    final body = directive[1]!.replaceAll(_conditionValue, '');
+    for (final match in _quoted.allMatches(body)) {
+      final uri = match[1]!;
+      if (uri.startsWith(own)) {
+        yield uri.substring(own.length);
+      } else if (!uri.contains(':')) {
+        yield Uri.parse('/$path').resolve(uri).path.substring(1);
+      }
+    }
+  }
+}
