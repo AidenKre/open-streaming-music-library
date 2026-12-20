@@ -126,11 +126,8 @@ void main() {
 // references to model providers, not only on import strings.
 // ---------------------------------------------------------------------------
 
-/// A controller by file-and-role rule: `*_controller.dart`, or a file
-/// whose class implements a controller interface (`…Controls`).
-bool _isController(File file) =>
-    file.path.endsWith('_controller.dart') ||
-    RegExp(r'implements\s+\w*Controls\b').hasMatch(_source(file));
+/// A controller by file-name rule: `*_controller.dart`.
+bool _isController(File file) => file.path.endsWith('_controller.dart');
 
 Iterable<File> _views() => _dartFiles('lib/ui').where((f) => !_isController(f));
 
@@ -276,7 +273,6 @@ import 'dart:io';
     final views = _views().map(_libPath).toSet();
     expect(views, containsAll(['ui/startup_gate.dart', 'ui/login_page.dart']));
     expect(views, isNot(contains('ui/session_controller.dart')));
-    expect(views, isNot(contains('ui/library_actions.dart')));
   });
 
   test('no view names a model-command provider or the rebuild hook', () {
