@@ -21,6 +21,7 @@ dependencies:
   http: ^1.6.0
   shared_preferences: ^2.5.4
   flutter_riverpod: ^3.2.1
+  riverpod: ^3.2.1
   flutter_cache_manager: ^3.4.1
   unorm_dart: ^0.3.0
   uuid: ^4.6.0
@@ -30,6 +31,7 @@ dependencies:
   crypto: ^3.0.8
   share_plus: ^13.3.1
   url_launcher: ^6.3.3
+  file: ^7.0.1
 
 flutter:
   uses-material-design: true
@@ -37,7 +39,6 @@ flutter:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  file: ^7.0.1
   flutter_lints: ^6.0.0
   test: ^1.25.6
   drift_dev: ^2.17.0
