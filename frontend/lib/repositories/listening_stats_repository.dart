@@ -27,9 +27,13 @@ class ListeningStatsRepository {
     this._browse, {
     bool Function()? downloadedArtOnly,
     ZoneOffsetAt offsetAt = deviceZoneOffset,
-  }) : _downloadedArtOnly = downloadedArtOnly ?? (() => false);
+  }) : _downloadedArtOnly = downloadedArtOnly ?? (() => false),
+       _offsetAt = offsetAt;
 
   final bool Function() _downloadedArtOnly;
+
+  /// The zone the local-calendar ranges are read in.
+  final ZoneOffsetAt _offsetAt;
 
   final AppDatabase _db;
   final BrowseRepository _browse;
@@ -114,13 +118,20 @@ class ListeningStatsRepository {
     int boundaryLocalId,
     int capturedNowUtcMs,
   ) async {
-    final window = range.resolve(capturedNowUtcMs);
+    final window = range.resolve(capturedNowUtcMs, offsetAt: _offsetAt);
     final vars = _vars(range, boundaryLocalId, capturedNowUtcMs);
     final totals = await _totals(vars);
     final plan = window.bucketPlan(
       earliestListenUtcMs: totals.read<int?>('earliest'),
     );
-    final buckets = await _buckets(window, plan, vars);
+    final local = range is LocalPeriodRange || range is LocalAllTimeRange;
+    final points = local ? await _instants(vars, plan) : null;
+    final buckets = points == null
+        ? await _buckets(window, plan, vars)
+        : _localBuckets(plan, points);
+    final activeDays = points == null
+        ? totals.read<int>('days')
+        : _localDays(points);
     final trackRows = await _ranking(vars, _trackKey);
     final artistRows = await _ranking(vars, _artistKey);
     final albumRows = await _ranking(vars, _albumKey);
@@ -141,7 +152,7 @@ class ListeningStatsRepository {
         listeningSeconds: totals.read<double>('secs'),
         qualifiedPlays: totals.read<int>('q'),
         uniqueTracks: totals.read<int>('uniq'),
-        activeDays: totals.read<int>('days'),
+        activeDays: activeDays,
       ),
       unavailable: ListeningSubtotal(
         listeningSeconds: totals.read<double>('u_secs'),
@@ -168,7 +179,7 @@ class ListeningStatsRepository {
     int boundaryLocalId,
     int capturedNowUtcMs,
   ) {
-    final window = range.resolve(capturedNowUtcMs);
+    final window = range.resolve(capturedNowUtcMs, offsetAt: _offsetAt);
     return [
       Variable.withInt(boundaryLocalId),
       Variable.withReal(double.maxFinite),
@@ -177,6 +188,60 @@ class ListeningStatsRepository {
       Variable.withInt(capturedNowUtcMs),
     ];
   }
+
+  /// The counted listens of a local range, one row per instant, ascending.
+  /// Empty when the plan has no bucket.
+  Future<List<({int instant, double secs})>> _instants(
+    List<Variable> vars,
+    StatsBucketPlan plan,
+  ) async {
+    if (plan.spans.isEmpty) return const [];
+    final rows = await _db
+        .customSelect(
+          'SELECT occurred_at AS instant, SUM(seconds_played) AS secs '
+          'FROM history_events '
+          'WHERE $_baseFilter AND $_inRange AND occurred_at >= ?6 '
+          'GROUP BY instant ORDER BY instant',
+          variables: [...vars, Variable.withInt(plan.spans.first.startUtcMs)],
+          readsFrom: {_db.historyEvents},
+        )
+        .get();
+    return [
+      for (final r in rows)
+        (instant: r.read<int>('instant'), secs: r.read<double>('secs')),
+    ];
+  }
+
+  /// The seconds of [points] in the plan's buckets, which tile the window:
+  /// each instant falls in the one bucket that holds it.
+  List<ListeningBucket> _localBuckets(
+    StatsBucketPlan plan,
+    List<({int instant, double secs})> points,
+  ) {
+    final spans = plan.spans;
+    final sums = List<double>.filled(spans.length, 0.0);
+    var i = 0;
+    for (final p in points) {
+      while (i < spans.length && spans[i].endUtcMs <= p.instant) {
+        i++;
+      }
+      if (i == spans.length) break;
+      if (spans[i].startUtcMs <= p.instant) sums[i] += p.secs;
+    }
+    return [
+      for (var j = 0; j < spans.length; j++)
+        ListeningBucket(
+          startUtcMs: spans[j].startUtcMs,
+          endUtcMs: spans[j].endUtcMs,
+          listeningSeconds: sums[j],
+        ),
+    ];
+  }
+
+  /// The local calendar days holding [points], in the device's zone.
+  int _localDays(List<({int instant, double secs})> points) => {
+    for (final p in points) localDateOf(p.instant, offsetAt: _offsetAt),
+  }.length;
 
   /// One row of totals, the unavailable subtotal, the future count and the
   /// earliest counted listen.
