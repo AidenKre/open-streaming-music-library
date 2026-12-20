@@ -92,5 +92,8 @@ class ThumbnailMaker:
 
 def remove_with_thumbnails(original: Path) -> None:
     for size in THUMBNAIL_SIZES:
-        thumbnail_path(original, size).unlink(missing_ok=True)
+        thumbnail = thumbnail_path(original, size)
+        # Most covers have none, and a removal touches only files that are there.
+        if thumbnail.is_file():
+            thumbnail.unlink(missing_ok=True)
     original.unlink(missing_ok=True)
