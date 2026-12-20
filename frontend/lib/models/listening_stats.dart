@@ -32,10 +32,7 @@ sealed class StatsRange {
 
 /// The date [utcMs] falls on in [offsetAt]'s zone, as a UTC midnight.
 DateTime localDateOf(int utcMs, {ZoneOffsetAt offsetAt = deviceZoneOffset}) {
-  final wall = DateTime.fromMillisecondsSinceEpoch(
-    utcMs + offsetAt(utcMs).inMilliseconds,
-    isUtc: true,
-  );
+  final wall = wallClockAt(utcMs, offsetAt);
   return DateTime.utc(wall.year, wall.month, wall.day);
 }
 
@@ -54,7 +51,7 @@ const _sundayRegions = {
 };
 
 /// The first day of the week in [localeName] (`en_US` or `en-US`), as a
-/// [DateTime.weekday] value; Monday for a locale with no date symbols.
+/// [DateTime.weekday] value: Sunday for [_sundayRegions], else Monday.
 int firstWeekdayOfLocale(String localeName) {
   final parts = localeName.split(RegExp('[_-]'));
   final region = parts.length > 1 ? parts[1].toUpperCase() : '';
@@ -98,6 +95,15 @@ sealed class LocalPeriodRange extends StatsRange {
     unit: _unit,
     offsetAt: offsetAt,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocalPeriodRange &&
+      other.runtimeType == runtimeType &&
+      other.firstDate == firstDate;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, firstDate);
 }
 
 /// The day holding [date]'s year, month and day.
@@ -120,13 +126,6 @@ final class LocalDayRange extends LocalPeriodRange {
 
   @override
   StatsBucketUnit get _unit => StatsBucketUnit.hour;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LocalDayRange && other._first == _first;
-
-  @override
-  int get hashCode => Object.hash(LocalDayRange, _first);
 }
 
 /// The week holding [date] that starts on [firstWeekday].
@@ -160,13 +159,6 @@ final class LocalWeekRange extends LocalPeriodRange {
 
   @override
   StatsBucketUnit get _unit => StatsBucketUnit.day;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LocalWeekRange && other._first == _first;
-
-  @override
-  int get hashCode => Object.hash(LocalWeekRange, _first);
 }
 
 /// A calendar month.
@@ -187,13 +179,6 @@ final class LocalMonthRange extends LocalPeriodRange {
 
   @override
   StatsBucketUnit get _unit => StatsBucketUnit.day;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LocalMonthRange && other._first == _first;
-
-  @override
-  int get hashCode => Object.hash(LocalMonthRange, _first);
 }
 
 /// A calendar year.
@@ -213,13 +198,6 @@ final class LocalYearRange extends LocalPeriodRange {
 
   @override
   StatsBucketUnit get _unit => StatsBucketUnit.month;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LocalYearRange && other._first == _first;
-
-  @override
-  int get hashCode => Object.hash(LocalYearRange, _first);
 }
 
 /// Everything before the captured now, charted by local calendar year from the
@@ -245,6 +223,21 @@ final class LocalAllTimeRange extends StatsRange {
   @override
   int get hashCode => (LocalAllTimeRange).hashCode;
 }
+
+/// The first date of the calendar bucket holding [d]; a day unless [unit] is
+/// month or year.
+DateTime _bucketStart(DateTime d, StatsBucketUnit unit) => switch (unit) {
+  StatsBucketUnit.month => DateTime.utc(d.year, d.month),
+  StatsBucketUnit.year => DateTime.utc(d.year),
+  _ => DateTime.utc(d.year, d.month, d.day),
+};
+
+/// The first date of the bucket after the one starting on [d].
+DateTime _nextBucket(DateTime d, StatsBucketUnit unit) => switch (unit) {
+  StatsBucketUnit.month => DateTime.utc(d.year, d.month + 1),
+  StatsBucketUnit.year => DateTime.utc(d.year + 1),
+  _ => DateTime.utc(d.year, d.month, d.day + 1),
+};
 
 StatsWindow _yearWindow(int year, int now) => StatsWindow(
   startUtcMs: DateTime.utc(year).millisecondsSinceEpoch,
@@ -374,8 +367,6 @@ final class StatsWindow {
   int get countedEndUtcMs =>
       endUtcMs < capturedNowUtcMs ? endUtcMs : capturedNowUtcMs;
 
-  /// The chart's buckets. [earliestListenUtcMs] (the earliest counted listen,
-  /// null when none) is used only by all time.
   /// The local window's buckets, from its nominal start to its nominal end
   /// (ahead of now too). Hour buckets are elapsed hours; day, month and year
   /// buckets start at the zone's local midnights.
@@ -390,29 +381,20 @@ final class StatsWindow {
         spans.add(StatsBucketSpan(t, t + 3600000));
       }
     } else {
-      DateTime step(DateTime d) => switch (unit) {
-        StatsBucketUnit.day => DateTime.utc(d.year, d.month, d.day + 1),
-        StatsBucketUnit.month => DateTime.utc(d.year, d.month + 1),
-        _ => DateTime.utc(d.year + 1),
-      };
-      final local = localDateOf(start, offsetAt: zone);
-      var d = switch (unit) {
-        StatsBucketUnit.month => DateTime.utc(local.year, local.month),
-        StatsBucketUnit.year => DateTime.utc(local.year),
-        _ => local,
-      };
-      for (; _localMidnightUtc(d, zone) < endUtcMs; d = step(d)) {
-        spans.add(
-          StatsBucketSpan(
-            _localMidnightUtc(d, zone),
-            _localMidnightUtc(step(d), zone),
-          ),
-        );
+      var date = _bucketStart(localDateOf(start, offsetAt: zone), unit);
+      var from = _localMidnightUtc(date, zone);
+      while (from < endUtcMs) {
+        date = _nextBucket(date, unit);
+        final to = _localMidnightUtc(date, zone);
+        spans.add(StatsBucketSpan(from, to));
+        from = to;
       }
     }
     return StatsBucketPlan(List.unmodifiable(spans), capped: false);
   }
 
+  /// The chart's buckets. [earliestListenUtcMs] (the earliest counted listen,
+  /// null when none) is used only by all time.
   StatsBucketPlan bucketPlan({int? earliestListenUtcMs}) {
     final zone = _offsetAt;
     if (zone != null) return _localPlan(zone, earliestListenUtcMs);
@@ -421,17 +403,10 @@ final class StatsWindow {
     if (start == null || end <= start) {
       return StatsBucketPlan(const [], capped: false);
     }
-    final isDay = unit == StatsBucketUnit.day;
-    DateTime floor(int ms) {
-      final d = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-      return isDay
-          ? DateTime.utc(d.year, d.month, d.day)
-          : DateTime.utc(d.year, d.month);
-    }
-
-    DateTime next(DateTime d) => isDay
-        ? DateTime.utc(d.year, d.month, d.day + 1)
-        : DateTime.utc(d.year, d.month + 1);
+    DateTime floor(int ms) => _bucketStart(
+      DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+      unit,
+    );
 
     var first = floor(start);
     final last = floor(end - 1);
@@ -444,11 +419,11 @@ final class StatsWindow {
       }
     }
     final spans = <StatsBucketSpan>[];
-    for (var d = first; !d.isAfter(last); d = next(d)) {
+    for (var d = first; !d.isAfter(last); d = _nextBucket(d, unit)) {
       spans.add(
         StatsBucketSpan(
           d.millisecondsSinceEpoch,
-          next(d).millisecondsSinceEpoch,
+          _nextBucket(d, unit).millisecondsSinceEpoch,
         ),
       );
     }

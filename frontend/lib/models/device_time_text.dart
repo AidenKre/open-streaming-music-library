@@ -10,6 +10,14 @@ typedef ZoneOffsetAt = Duration Function(int utcMs);
 Duration deviceZoneOffset(int utcMs) =>
     DateTime.fromMillisecondsSinceEpoch(utcMs).timeZoneOffset;
 
+/// [offsetAt]'s wall clock at [utcMs], carried in a UTC [DateTime] so its
+/// fields read and print without the device's own offset applied.
+DateTime wallClockAt(int utcMs, ZoneOffsetAt offsetAt) =>
+    DateTime.fromMillisecondsSinceEpoch(
+      utcMs + offsetAt(utcMs).inMilliseconds,
+      isUtc: true,
+    );
+
 final class DeviceTimeFormatter {
   const DeviceTimeFormatter({this.offsetAt = deviceZoneOffset});
 
@@ -24,12 +32,6 @@ final class DeviceTimeFormatter {
 
   String dateTime(int utcMs) => _format('d MMM y, h:mm a', utcMs);
 
-  /// The zone's wall clock is carried in a UTC [DateTime], so [DateFormat]
-  /// prints its fields without applying the device's own offset.
-  String _format(String pattern, int utcMs) => DateFormat(pattern).format(
-    DateTime.fromMillisecondsSinceEpoch(
-      utcMs + offsetAt(utcMs).inMilliseconds,
-      isUtc: true,
-    ),
-  );
+  String _format(String pattern, int utcMs) =>
+      DateFormat(pattern).format(wallClockAt(utcMs, offsetAt));
 }

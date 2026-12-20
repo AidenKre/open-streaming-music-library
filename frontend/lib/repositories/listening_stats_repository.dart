@@ -32,7 +32,6 @@ class ListeningStatsRepository {
 
   final bool Function() _downloadedArtOnly;
 
-  /// The zone the local-calendar ranges are read in.
   final ZoneOffsetAt _offsetAt;
 
   final AppDatabase _db;
@@ -125,13 +124,13 @@ class ListeningStatsRepository {
       earliestListenUtcMs: totals.read<int?>('earliest'),
     );
     final local = range is LocalPeriodRange || range is LocalAllTimeRange;
-    final points = local ? await _instants(vars, plan) : null;
+    final points = local ? await _secondsByInstant(vars, plan) : null;
     final buckets = points == null
         ? await _buckets(window, plan, vars)
         : _localBuckets(plan, points);
     final activeDays = points == null
         ? totals.read<int>('days')
-        : _localDays(points);
+        : _localDayCount(points);
     final trackRows = await _ranking(vars, _trackKey);
     final artistRows = await _ranking(vars, _artistKey);
     final albumRows = await _ranking(vars, _albumKey);
@@ -191,7 +190,7 @@ class ListeningStatsRepository {
 
   /// The counted listens of a local range, one row per instant, ascending.
   /// Empty when the plan has no bucket.
-  Future<List<({int instant, double secs})>> _instants(
+  Future<List<({int instant, double secs})>> _secondsByInstant(
     List<Variable> vars,
     StatsBucketPlan plan,
   ) async {
@@ -238,8 +237,8 @@ class ListeningStatsRepository {
     ];
   }
 
-  /// The local calendar days holding [points], in the device's zone.
-  int _localDays(List<({int instant, double secs})> points) => {
+  /// How many local calendar days hold [points], in the device's zone.
+  int _localDayCount(List<({int instant, double secs})> points) => {
     for (final p in points) localDateOf(p.instant, offsetAt: _offsetAt),
   }.length;
 
