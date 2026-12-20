@@ -208,6 +208,14 @@ final class OpenDeletionReview extends Destination {
   Object get _fields => request;
 }
 
+/// The deletion history page: jobs and receipts.
+final class OpenDeletionJobs extends Destination {
+  const OpenDeletionJobs();
+
+  @override
+  Object get _fields => ();
+}
+
 final class OpenDuplicates extends Destination {
   const OpenDuplicates();
 

@@ -145,6 +145,7 @@ final List<_Case> _cases = [
       OpenDeletionReview(_deletion(line: 'mp3')),
     ],
   ),
+  _plain(OpenDeletionJobs.new),
   _plain(OpenDuplicates.new),
   _plain(OpenDownloads.new),
   _plain(OpenConversions.new),
