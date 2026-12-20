@@ -8,10 +8,10 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
+import 'package:frontend/services/snapshot_paging_controller.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/library_actions.dart';
-import 'package:frontend/ui/snapshot_paging_controller.dart';
 
 /// See all's input and presentation state.
 abstract interface class SeeAllRecentsControls implements Listenable {
