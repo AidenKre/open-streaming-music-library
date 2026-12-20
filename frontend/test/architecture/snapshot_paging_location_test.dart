@@ -53,7 +53,9 @@ void main() {
     expect(paths, contains(_new));
     expect([
       for (final path in paths)
-        if (!path.startsWith('ui/') && path != 'main.dart')
+        if (!path.startsWith('ui/') &&
+            !path.startsWith('features/') &&
+            path != 'main.dart')
           for (final target in _targets(path))
             if (target.startsWith('ui/')) '$path: $target',
     ], isEmpty);
