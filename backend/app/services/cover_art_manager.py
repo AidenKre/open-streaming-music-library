@@ -40,6 +40,16 @@ _FORMAT_TO_EXT = {
 }
 
 
+# The thumbnail sizes a client may ask for: pixels along the longer side.
+THUMBNAIL_SIZES = (128, 512)
+
+
+def thumbnail_path(original: Path, size: int) -> Path:
+    """Where the thumbnail of the cover art kept at ``original`` is kept: beside
+    it, under its name and the size, always a JPEG."""
+    return original.with_name(f"{original.stem}_{size}.jpg")
+
+
 @dataclass(frozen=True)
 class CoverArtContext:
     cover_art_dir: Path
@@ -311,6 +321,17 @@ class CoverArtManager:
         if row is None:
             return None
         return row.file_path
+
+    def get_thumbnail(self, cover_art_id: int, size: int) -> Path | None:
+        """The thumbnail of this cover art, produced at ``thumbnail_path`` on the
+        first request and served from there afterwards. It keeps the picture's
+        aspect ratio with its longer side ``size`` pixels, never enlarged, and is
+        never there partly written. None when the row or its file is gone.
+        Releasing the art removes its thumbnails with it.
+
+        Raises ValueError for a size not in ``THUMBNAIL_SIZES``.
+        """
+        raise NotImplementedError
 
     def release_if_unreferenced(self, cover_art_id: int, *, keep_journaled: bool = False) -> bool:
         """Remove the row and file only when no track references them. The file

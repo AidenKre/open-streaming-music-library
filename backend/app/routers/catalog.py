@@ -227,13 +227,19 @@ _IMAGE_MIME: dict[str, str] = {
 
 @router.get("/cover_art/{cover_art_id}")
 def get_cover_art(
+    request: Request,
     cover_art_id: int = Path(..., le=SQLITE_INTEGER_MAX),
+    size: int | None = Query(None),
     library: Library = Depends(current_library),
 ) -> FileResponse:
+    """The stored picture, or with ``size`` its JPEG thumbnail
+    (``THUMBNAIL_SIZES``; any other size is 422)."""
     art = library.get_owned_cover_art(cover_art_id)
     path = None if art is None else art.file_path
     if path is None or not path.exists():
         raise HTTPException(status_code=404, detail="Cover art not found")
+    if size is not None:
+        raise NotImplementedError
     media_type = _IMAGE_MIME.get(path.suffix.lower(), "image/jpeg")
     return FileResponse(
         path,
