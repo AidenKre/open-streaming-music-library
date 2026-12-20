@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -18,10 +19,14 @@ class ListeningStatsRepository {
   /// only: offline the cards use the downloaded-only cover rule, like
   /// Recently Played (whose Downloaded filter auto-applies offline), so a
   /// cover never needs the network. Tracks are unaffected.
+  ///
+  /// [offsetAt] is the zone the local ranges are read in, asked at every read:
+  /// their days, months and years are never stored.
   ListeningStatsRepository(
     this._db,
     this._browse, {
     bool Function()? downloadedArtOnly,
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
   }) : _downloadedArtOnly = downloadedArtOnly ?? (() => false);
 
   final bool Function() _downloadedArtOnly;

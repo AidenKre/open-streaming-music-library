@@ -2,12 +2,13 @@
 /// I/O, nothing from `ui/`.
 library;
 
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
 /// Bucket granularity of a statistics chart.
-enum StatsBucketUnit { day, month }
+enum StatsBucketUnit { hour, day, month, year }
 
 /// A statistics range. Value-equal, so it can key a snapshot token.
 sealed class StatsRange {
@@ -22,7 +23,106 @@ sealed class StatsRange {
   const factory StatsRange.year(int year) = UtcYearRange;
 
   /// The half-open UTC window this range covers at [capturedNowUtcMs].
-  StatsWindow resolve(int capturedNowUtcMs);
+  /// Only the local ranges read [offsetAt], the zone they are viewed in.
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  });
+}
+
+/// The date [utcMs] falls on in [offsetAt]'s zone, as a UTC midnight.
+DateTime localDateOf(int utcMs, {ZoneOffsetAt offsetAt = deviceZoneOffset}) =>
+    throw UnimplementedError();
+
+/// The first day of the week in [localeName] (`en_US` or `en-US`), as a
+/// [DateTime.weekday] value; Monday for a locale with no date symbols.
+int firstWeekdayOfLocale(String localeName) => throw UnimplementedError();
+
+/// A calendar period of the listener's wall clock, value-equal. Its dates are
+/// UTC [DateTime]s carrying wall-clock fields; the zone applies only in
+/// [resolve], whose window runs from the local start of [firstDate] to that of
+/// [next]'s. Its chart has every bucket of the period, ahead of now too: hours
+/// elapsed for a day, days for a week or month, months for a year.
+sealed class LocalPeriodRange extends StatsRange {
+  const LocalPeriodRange();
+
+  DateTime get firstDate;
+  LocalPeriodRange get previous;
+  LocalPeriodRange get next;
+
+  @override
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) => throw UnimplementedError();
+}
+
+/// The day holding [date]'s year, month and day.
+final class LocalDayRange extends LocalPeriodRange {
+  LocalDayRange(DateTime date);
+
+  @override
+  DateTime get firstDate => throw UnimplementedError();
+
+  @override
+  LocalDayRange get previous => throw UnimplementedError();
+
+  @override
+  LocalDayRange get next => throw UnimplementedError();
+}
+
+/// The week holding [date] that starts on [firstWeekday].
+final class LocalWeekRange extends LocalPeriodRange {
+  LocalWeekRange(DateTime date, {required int firstWeekday});
+
+  @override
+  DateTime get firstDate => throw UnimplementedError();
+
+  @override
+  LocalWeekRange get previous => throw UnimplementedError();
+
+  @override
+  LocalWeekRange get next => throw UnimplementedError();
+}
+
+/// A calendar month.
+final class LocalMonthRange extends LocalPeriodRange {
+  LocalMonthRange(int year, int month);
+
+  @override
+  DateTime get firstDate => throw UnimplementedError();
+
+  @override
+  LocalMonthRange get previous => throw UnimplementedError();
+
+  @override
+  LocalMonthRange get next => throw UnimplementedError();
+}
+
+/// A calendar year.
+final class LocalYearRange extends LocalPeriodRange {
+  LocalYearRange(int year);
+
+  @override
+  DateTime get firstDate => throw UnimplementedError();
+
+  @override
+  LocalYearRange get previous => throw UnimplementedError();
+
+  @override
+  LocalYearRange get next => throw UnimplementedError();
+}
+
+/// Everything before the captured now, charted by local calendar year from the
+/// earliest listen's to the current one, never capped. It has no other period.
+final class LocalAllTimeRange extends StatsRange {
+  const LocalAllTimeRange();
+
+  @override
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) => throw UnimplementedError();
 }
 
 StatsWindow _yearWindow(int year, int now) => StatsWindow(
@@ -38,7 +138,10 @@ final class RollingDaysRange extends StatsRange {
   final int days;
 
   @override
-  StatsWindow resolve(int capturedNowUtcMs) {
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) {
     if (days <= 0) throw ArgumentError.value(days, 'days', 'must be positive');
     return StatsWindow(
       startUtcMs: capturedNowUtcMs - days * 86400000,
@@ -61,7 +164,10 @@ final class ThisUtcYearRange extends StatsRange {
   const ThisUtcYearRange();
 
   @override
-  StatsWindow resolve(int capturedNowUtcMs) => _yearWindow(
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) => _yearWindow(
     DateTime.fromMillisecondsSinceEpoch(capturedNowUtcMs, isUtc: true).year,
     capturedNowUtcMs,
   );
@@ -79,8 +185,10 @@ final class UtcYearRange extends StatsRange {
   final int year;
 
   @override
-  StatsWindow resolve(int capturedNowUtcMs) =>
-      _yearWindow(year, capturedNowUtcMs);
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) => _yearWindow(year, capturedNowUtcMs);
 
   @override
   bool operator ==(Object other) => other is UtcYearRange && other.year == year;
@@ -94,7 +202,10 @@ final class AllTimeRange extends StatsRange {
   const AllTimeRange();
 
   @override
-  StatsWindow resolve(int capturedNowUtcMs) => StatsWindow(
+  StatsWindow resolve(
+    int capturedNowUtcMs, {
+    ZoneOffsetAt offsetAt = deviceZoneOffset,
+  }) => StatsWindow(
     startUtcMs: null,
     endUtcMs: capturedNowUtcMs,
     capturedNowUtcMs: capturedNowUtcMs,
