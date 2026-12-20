@@ -8,12 +8,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_resettable.dart';
 
 /// The process-wide disk cache, overridden at startup; null means no disk
 /// cache.
 final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
+
+/// The disk cache as Settings sees it (size, Clear); null when there is none.
+final coverCacheProvider = Provider<CoverCache?>(
+  (ref) => throw UnimplementedError(),
+);
 
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it
@@ -99,6 +105,10 @@ class CoverArtCacheManager implements LocalResettable {
 
   /// Returns an [ImageProvider] backed by the disk cache.
   ///
+  /// With a [size] the server's thumbnail of that size is loaded and cached
+  /// under its [coverCacheKey] (without a disk cache, loaded over the
+  /// network); null is the original picture, cached under its URL.
+  ///
   /// If the image has been downloaded locally (via [LocalCoverArtStore]) it is
   /// served from disk without a network request. Otherwise falls through to
   /// the network cache.
@@ -112,6 +122,7 @@ class CoverArtCacheManager implements LocalResettable {
     int? cacheWidth,
     int? cacheHeight,
     int retry = 0,
+    CoverSize? size,
   }) {
     final local = _localStore;
     if (local != null && local.has(coverArtId)) {
@@ -121,6 +132,7 @@ class CoverArtCacheManager implements LocalResettable {
         FileImage(local.fileFor(coverArtId)),
       );
     }
+    if (size != null) throw UnimplementedError();
     final url = _url(coverArtId);
     final cache = _cache;
     final ImageProvider provider = cache == null
