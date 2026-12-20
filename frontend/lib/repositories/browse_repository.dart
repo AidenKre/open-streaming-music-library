@@ -12,7 +12,6 @@ enum SearchType { artists, albums, tracks }
 /// an unknown value sorts after every known one, and the last tie-break is the
 /// track's uuid, so pages of one order neither overlap nor skip.
 enum SinglesSort {
-  /// By title.
   title,
 
   /// By the track's artist, then title.
@@ -120,7 +119,8 @@ class BrowseRepository {
             SinglesSort.title => CollectionOrdering.singlesByTitle,
             SinglesSort.artist => CollectionOrdering.singlesByArtist,
             SinglesSort.year => CollectionOrdering.singlesByYear,
-            SinglesSort.recentlyAdded => CollectionOrdering.singlesByAdded,
+            SinglesSort.recentlyAdded =>
+              CollectionOrdering.singlesByRecentlyAdded,
           },
           artistId: artistId,
           query: query,

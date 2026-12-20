@@ -45,7 +45,7 @@ abstract final class CollectionOrdering {
   ];
 
   /// Singles by the time they were added, newest first, then uuid.
-  static final List<OrderParameter> singlesByAdded = [
+  static final List<OrderParameter> singlesByRecentlyAdded = [
     OrderParameter(column: 'created_at', isAscending: false),
     OrderParameter(column: 'uuid_id'),
   ];
