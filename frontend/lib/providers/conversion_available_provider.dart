@@ -5,8 +5,8 @@ import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
 
 /// Whether Convert is offered for a track of this source codec. A null codec
-/// (unknown, or no one track) is not refused for being null. False while the
-/// server's capabilities load.
+/// (unknown, or no one track) is refused only where there is no playback
+/// engine. False while the server's capabilities load.
 final conversionAvailableProvider = Provider.family<bool, String?>((
   ref,
   codec,
