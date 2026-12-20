@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
+import 'package:frontend/services/cover_cache.dart';
 
 /// Displays cover art from the backend when [hasAlbumArt] is true and
 /// [coverArtId] is non-null. Falls back to [fallback] while loading, on error,
@@ -87,6 +88,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
                   cacheWidth: cacheWidth,
                   cacheHeight: cacheHeight,
                   retry: _retry,
+                  size: CoverSize.forWidth(cacheWidth),
                 ),
             width: width,
             height: height,

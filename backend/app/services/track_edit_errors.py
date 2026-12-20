@@ -3,6 +3,8 @@
 from app.core.api_errors import ApiError
 from app.services.storage_ledger import InsufficientStorage
 
+EMPTY_EDIT_DETAIL = "Edit would leave the track with no title, artist, album, or album artist"
+
 
 class TrackEditError(ApiError):
     """An error of the tag edit."""

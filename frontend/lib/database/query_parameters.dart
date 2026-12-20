@@ -66,12 +66,14 @@ class OrderParameter {
   final bool isAscending;
   final int? nullsAs;
   final bool caseInsensitive;
+  final bool nullsLast;
 
   OrderParameter({
     required this.column,
     this.isAscending = true,
     this.nullsAs,
     this.caseInsensitive = false,
+    this.nullsLast = false,
   }) {
     if (!allowedMetadataColumns.contains(column) &&
         !allowedTrackColumns.contains(column)) {
@@ -118,7 +120,8 @@ String aliasMap(String column) {
 /// The one ORDER BY body for track queries (browse windows and the queue
 /// insert), so every list orders a given [OrderParameter] list the
 /// same way. [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
-/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`.
+/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
+/// [OrderParameter.nullsLast] puts NULL after every value in either direction.
 String trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
@@ -127,10 +130,43 @@ String trackOrderClause(List<OrderParameter> orderBy) {
             ? column
             : 'COALESCE($column, ${o.nullsAs})';
         final collate = o.caseInsensitive ? ' COLLATE NOCASE' : '';
-        return '$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
+        final nulls = o.nullsLast ? '$column IS NULL, ' : '';
+        return '$nulls$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
       })
       .join(', ');
 }
+
+/// One ORDER BY term of an album or artist list, over the SQL reference [ref].
+String _orderTerm(
+  String ref, {
+  required bool isAscending,
+  required bool isText,
+  bool nullsLast = false,
+}) {
+  final nulls = nullsLast ? '$ref IS NULL, ' : '';
+  final collate = isText ? ' COLLATE NOCASE' : '';
+  return '$nulls$ref$collate ${isAscending ? 'ASC' : 'DESC'}';
+}
+
+String _albumOrderTerm(AlbumOrderParameter o, String ref) => _orderTerm(
+  ref,
+  isAscending: o.isAscending,
+  isText: albumTextColumns.contains(o.column),
+  nullsLast: o.nullsLast,
+);
+
+String _artistOrderTerm(ArtistOrderParameter o) => _orderTerm(
+  '"${o.column}"',
+  isAscending: o.isAscending,
+  isText: artistTextColumns.contains(o.column),
+);
+
+/// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as
+/// "no limit".
+List<Variable> _pageVariables(int? limit, int offset) => [
+  Variable.withInt(limit ?? -1),
+  Variable.withInt(offset),
+];
 
 Variable _variableFrom(Object value) {
   if (value is String) return Variable.withString(value);
@@ -138,6 +174,11 @@ Variable _variableFrom(Object value) {
   if (value is double) return Variable.withReal(value);
   throw ArgumentError('Unsupported variable type: ${value.runtimeType}');
 }
+
+/// Escapes the LIKE metacharacters in user input so a typed `%` or `_` is a
+/// literal, not a wildcard (paired with `ESCAPE '\'` in the queries).
+String _escapeLike(String s) =>
+    s.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 
 /// Maps album column names to table-qualified SQL references.
 /// The get_albums query joins `albums a` with `artists ar`, so "artist"

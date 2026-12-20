@@ -122,6 +122,9 @@ void main() {
     ImageProvider provider = tester.widget<Image>(find.byType(Image)).image;
     if (provider is ResizeImage) provider = provider.imageProvider;
     expect(provider, isA<NetworkImage>());
-    expect((provider as NetworkImage).url, 'http://scope:3/cover_art/5');
+    expect(
+      (provider as NetworkImage).url,
+      'http://scope:3/cover_art/5?size=128',
+    );
   });
 }
