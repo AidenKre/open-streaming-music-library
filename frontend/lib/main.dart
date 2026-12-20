@@ -19,6 +19,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/cover_cache.dart';
+import 'package:frontend/services/cover_cache_stale_period.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
@@ -47,6 +48,7 @@ Future<void> main() async {
       DefaultCacheManager.key,
       fileService: HttpFileService(httpClient: scopeTokenRoute.client),
       maxNrOfCacheObjects: coverCacheMaxFiles,
+      stalePeriod: coverCacheStalePeriod,
     ),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(

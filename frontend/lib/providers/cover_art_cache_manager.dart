@@ -147,14 +147,11 @@ class CoverArtCacheManager implements LocalResettable {
     return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, provider);
   }
 
-  /// Prefetches original cover art into the disk cache.
-  ///
-  /// Cheap for art that's already here, and never throws. Locally
-  /// downloaded art is skipped; `getSingleFile` serves a still-valid cached
-  /// copy without touching the network (`downloadFile` always re-downloads).
-  /// Fire-and-forget and best-effort, so a failed fetch (offline, server
-  /// error) is dropped -- `ignore()` keeps it from surfacing as an unhandled
-  /// async error.
+  /// Fetches original cover art into the disk cache without waiting for it.
+  /// Locally downloaded art is skipped; `getSingleFile` serves a still-valid
+  /// cached copy without touching the network. A failed fetch is dropped, so
+  /// it never surfaces as an unhandled async error.
+  /// No production caller uses it; the cover contract names it.
   void prefetch(List<int> coverArtIds) {
     final cache = _cache;
     if (cache == null) return;

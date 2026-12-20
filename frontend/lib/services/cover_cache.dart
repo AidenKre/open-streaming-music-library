@@ -1,3 +1,4 @@
+import 'dart:io' show FileSystemException;
 import 'dart:typed_data';
 
 import 'package:file/file.dart' show File;
@@ -56,6 +57,9 @@ abstract interface class CoverCache {
   Future<void> clear();
 }
 
+/// One cached picture: its index row, its file's path and the bytes it takes.
+typedef _Entry = ({CacheObject object, String path, int bytes});
+
 /// The process-wide cover disk cache. Over [limitBytes], the least recently
 /// used pictures go first, their files included; reading a picture (a fetch
 /// served from disk, [getFileFromCache]) is a use. Entries of earlier runs
@@ -67,7 +71,7 @@ class CoverDiskCache extends CacheManager implements CoverCache {
   final int limitBytes;
 
   @override
-  Future<int> sizeInBytes() async => _total(await _entries());
+  Future<int> sizeInBytes() => _ledgerOf(this).sizeInBytes();
 
   @override
   Future<void> clear() => emptyCache();
@@ -79,7 +83,7 @@ class CoverDiskCache extends CacheManager implements CoverCache {
     Map<String, String>? headers,
   }) async {
     final file = await super.getSingleFile(url, key: key, headers: headers);
-    await _evict();
+    await _ledgerOf(this).settle(file);
     return file;
   }
 
@@ -108,57 +112,124 @@ class CoverDiskCache extends CacheManager implements CoverCache {
       maxAge: maxAge,
       fileExtension: fileExtension,
     );
-    await _evict();
+    await _ledgerOf(this).settle(file);
     return file;
   }
 
   @override
-  Future<void> emptyCache() async {
-    for (final object in await config.repo.getAllObjects()) {
+  Future<void> emptyCache() => _ledgerOf(this).empty();
+}
+
+/// The state of one [CoverDiskCache]: the running total of its pictures and
+/// the passes that keep it under the limit. Passes run one at a time, so two
+/// never pick the same pictures or delete the same file.
+class _Ledger {
+  _Ledger(this._cache);
+
+  final CoverDiskCache _cache;
+  Future<void> _queue = Future<void>.value();
+
+  /// The bytes of each picture by file path. Kept by stores, drops and Clear;
+  /// null until the first scan of the index.
+  Map<String, int>? _sizes;
+
+  /// The sum of [_sizes]. It only decides whether a pass runs; a pass rescans
+  /// and sets it exactly.
+  int _total = 0;
+
+  Future<int> sizeInBytes() => _queued(() async {
+    await _rescan();
+    return _total;
+  });
+
+  Future<void> empty() => _queued(() async {
+    for (final object in await _cache.config.repo.getAllObjects()) {
       await _drop(object);
+    }
+    _sizes = {};
+    _total = 0;
+  });
+
+  /// Records the picture [file] just served or stored, then evicts if over.
+  /// Never throws: a failed pass is forgotten, so the next one rescans the
+  /// index instead of trusting the running total.
+  Future<void> settle(File file) => _queued(() async {
+    try {
+      if (_sizes == null) await _rescan();
+      final sizes = _sizes!;
+      final bytes = await _lengthOf(file);
+      _total += bytes - (sizes[file.path] ?? 0);
+      sizes[file.path] = bytes;
+      await _evictIfOver();
+    } catch (_) {
+      _sizes = null;
+    }
+  });
+
+  Future<T> _queued<T>(Future<T> Function() operation) {
+    final run = _queue.then((_) => operation());
+    _queue = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  /// Only over the limit does a pass list and sort every picture.
+  Future<void> _evictIfOver() async {
+    if (_total <= _cache.limitBytes) return;
+    // The index is written after the store's future completes, so the first
+    // turn of the event queue lets that land before the entries are listed.
+    await Future<void>.delayed(Duration.zero);
+    final entries = await _rescan();
+    for (final entry in entries) {
+      if (_total <= _cache.limitBytes) return;
+      await _drop(entry.object);
     }
   }
 
-  /// Least recently used first, with the bytes each picture's file takes.
-  Future<List<({CacheObject object, int bytes})>> _entries() async {
-    final objects = (await config.repo.getAllObjects()).toList()
+  /// Lists every picture, least recently used first, and resets [_sizes] and
+  /// [_total] from what the files take.
+  Future<List<_Entry>> _rescan() async {
+    final objects = (await _cache.config.repo.getAllObjects()).toList()
       ..sort((a, b) => _touched(a).compareTo(_touched(b)));
-    return [
-      for (final object in objects)
-        (object: object, bytes: await _bytesOf(object)),
-    ];
+    final entries = [for (final object in objects) await _entryOf(object)];
+    _sizes = {for (final entry in entries) entry.path: entry.bytes};
+    _total = entries.fold(0, (sum, entry) => sum + entry.bytes);
+    return entries;
+  }
+
+  Future<_Entry> _entryOf(CacheObject object) async {
+    final file = await _cache.config.fileSystem.createFile(object.relativePath);
+    return (object: object, path: file.path, bytes: await _lengthOf(file));
   }
 
   static DateTime _touched(CacheObject object) =>
       object.touched ?? DateTime.fromMillisecondsSinceEpoch(0);
 
-  static int _total(List<({CacheObject object, int bytes})> entries) =>
-      entries.fold(0, (total, entry) => total + entry.bytes);
-
-  /// From the file: [CacheObject.length] is null after [putFile].
-  Future<int> _bytesOf(CacheObject object) async {
-    final file = await config.fileSystem.createFile(object.relativePath);
-    return await file.exists() ? await file.length() : 0;
+  /// From the file: [CacheObject.length] is null after [putFile]. A file that
+  /// is already gone takes no bytes.
+  static Future<int> _lengthOf(File file) async {
+    try {
+      return await file.length();
+    } on FileSystemException {
+      return 0;
+    }
   }
 
   /// The inherited store deletes files from the real disk, not from this
-  /// cache's file system, so the file is deleted here.
+  /// cache's file system, so the file is deleted here. A file that is already
+  /// gone is not an error: only its index row is left to remove.
   Future<void> _drop(CacheObject object) async {
-    final file = await config.fileSystem.createFile(object.relativePath);
-    if (await file.exists()) await file.delete();
-    await store.removeCachedFile(object);
-  }
-
-  /// The index is written after the store's future completes, so the first
-  /// turn of the event queue lets that land before the entries are counted.
-  Future<void> _evict() async {
-    await Future<void>.delayed(Duration.zero);
-    final entries = await _entries();
-    var total = _total(entries);
-    for (final entry in entries) {
-      if (total <= limitBytes) return;
-      await _drop(entry.object);
-      total -= entry.bytes;
+    final file = await _cache.config.fileSystem.createFile(object.relativePath);
+    try {
+      await file.delete();
+    } on FileSystemException {
+      // Already gone.
     }
+    await _cache.store.removeCachedFile(object);
+    final bytes = _sizes?.remove(file.path);
+    if (bytes != null) _total -= bytes;
   }
 }
+
+final _ledgers = Expando<_Ledger>();
+
+_Ledger _ledgerOf(CoverDiskCache cache) => _ledgers[cache] ??= _Ledger(cache);
