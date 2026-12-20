@@ -242,19 +242,15 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       downloadQuality: isValidQuality(download) ? download! : _defaultQuality,
       notifyStaleDownloads: prefs.getBool(_notifyStaleDownloadsKey) ?? true,
       importWithoutReview: prefs.getBool(_importWithoutReviewKey) ?? false,
-      theme: _enumByName(
-        AppThemeChoice.values,
-        prefs.getString(_themeKey),
-        AppThemeChoice.dark,
-      ),
+      theme:
+          AppThemeChoice.values.asNameMap()[prefs.getString(_themeKey)] ??
+          AppThemeChoice.dark,
       rain: prefs.getBool(_rainKey) ?? true,
       reduceMotion: prefs.getBool(_reduceMotionKey) ?? false,
       batterySaver: prefs.getBool(_batterySaverKey) ?? false,
-      coverStyle: _enumByName(
-        CoverStyle.values,
-        prefs.getString(_coverStyleKey),
-        CoverStyle.mutedColors,
-      ),
+      coverStyle:
+          CoverStyle.values.asNameMap()[prefs.getString(_coverStyleKey)] ??
+          CoverStyle.mutedColors,
     );
   }
 
@@ -404,8 +400,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     state = AsyncData(_current.copyWith(importWithoutReview: value));
   }
 
-  // The look and effects settings are stored on this device only, under
-  // `settings.<field name>`; the two enums as their value's `name`.
+  // The look and effects settings are stored on this device only.
 
   Future<void> setTheme(AppThemeChoice theme) async {
     final prefs = await ref.read(sharedPreferencesProvider.future);
@@ -436,15 +431,6 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     await prefs.setString(_coverStyleKey, style.name);
     state = AsyncData(_current.copyWith(coverStyle: style));
   }
-}
-
-/// The value whose `name` is [stored], or [fallback] when it is absent or not
-/// one of [values].
-T _enumByName<T extends Enum>(List<T> values, String? stored, T fallback) {
-  for (final value in values) {
-    if (value.name == stored) return value;
-  }
-  return fallback;
 }
 
 final settingsProvider = AsyncNotifierProvider<SettingsNotifier, AppSettings>(
