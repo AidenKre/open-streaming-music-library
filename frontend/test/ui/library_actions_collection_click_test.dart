@@ -23,8 +23,8 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:frontend/ui/library_actions.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
