@@ -19,10 +19,22 @@ class Capabilities {
 }
 
 /// The one place the answers are derived.
-Capabilities capabilitiesFor(TargetPlatform platform) =>
-    throw UnimplementedError();
+Capabilities capabilitiesFor(TargetPlatform platform) {
+  final desktop = switch (platform) {
+    TargetPlatform.macOS ||
+    TargetPlatform.windows ||
+    TargetPlatform.linux => true,
+    _ => false,
+  };
+  return Capabilities(
+    offersAddFolder: desktop,
+    supportsHover: desktop,
+    supportsRightClick: desktop,
+    supportsDockedQueue: desktop,
+  );
+}
 
 /// The answers for the device the app runs on.
 final capabilitiesProvider = Provider<Capabilities>(
-  (ref) => throw UnimplementedError(),
+  (ref) => capabilitiesFor(defaultTargetPlatform),
 );
