@@ -1,7 +1,7 @@
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 
 /// Records every library action as `method scope[ extra]`, for widget tests
 /// that override `libraryActionsProvider`.
