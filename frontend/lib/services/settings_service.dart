@@ -105,6 +105,11 @@ class AppSettings {
       downloadQuality: downloadQuality ?? this.downloadQuality,
       notifyStaleDownloads: notifyStaleDownloads ?? this.notifyStaleDownloads,
       importWithoutReview: importWithoutReview ?? this.importWithoutReview,
+      theme: theme ?? this.theme,
+      rain: rain ?? this.rain,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
+      batterySaver: batterySaver ?? this.batterySaver,
+      coverStyle: coverStyle ?? this.coverStyle,
       temporaryStreamQuality: clearTemporary
           ? null
           : (temporaryStreamQuality ?? this.temporaryStreamQuality),
@@ -122,6 +127,11 @@ class AppSettings {
       other.downloadQuality == downloadQuality &&
       other.notifyStaleDownloads == notifyStaleDownloads &&
       other.importWithoutReview == importWithoutReview &&
+      other.theme == theme &&
+      other.rain == rain &&
+      other.reduceMotion == reduceMotion &&
+      other.batterySaver == batterySaver &&
+      other.coverStyle == coverStyle &&
       other.streamQualityChangeKind == streamQualityChangeKind;
 
   @override
@@ -131,6 +141,11 @@ class AppSettings {
     downloadQuality,
     notifyStaleDownloads,
     importWithoutReview,
+    theme,
+    rain,
+    reduceMotion,
+    batterySaver,
+    coverStyle,
     streamQualityChangeKind,
   );
 }
@@ -140,6 +155,11 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   static const _downloadQualityKey = 'settings.downloadQuality';
   static const _notifyStaleDownloadsKey = 'settings.notifyStaleDownloads';
   static const _importWithoutReviewKey = 'uploads.import_without_review';
+  static const _themeKey = 'settings.theme';
+  static const _rainKey = 'settings.rain';
+  static const _reduceMotionKey = 'settings.reduceMotion';
+  static const _batterySaverKey = 'settings.batterySaver';
+  static const _coverStyleKey = 'settings.coverStyle';
   static const _defaultQuality = originalQuality;
 
   /// Hard cap on a single backend-sync attempt. The reconciliation runs
@@ -222,6 +242,19 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       downloadQuality: isValidQuality(download) ? download! : _defaultQuality,
       notifyStaleDownloads: prefs.getBool(_notifyStaleDownloadsKey) ?? true,
       importWithoutReview: prefs.getBool(_importWithoutReviewKey) ?? false,
+      theme: _enumByName(
+        AppThemeChoice.values,
+        prefs.getString(_themeKey),
+        AppThemeChoice.dark,
+      ),
+      rain: prefs.getBool(_rainKey) ?? true,
+      reduceMotion: prefs.getBool(_reduceMotionKey) ?? false,
+      batterySaver: prefs.getBool(_batterySaverKey) ?? false,
+      coverStyle: _enumByName(
+        CoverStyle.values,
+        prefs.getString(_coverStyleKey),
+        CoverStyle.mutedColors,
+      ),
     );
   }
 
@@ -375,24 +408,43 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   // `settings.<field name>`; the two enums as their value's `name`.
 
   Future<void> setTheme(AppThemeChoice theme) async {
-    throw UnimplementedError();
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setString(_themeKey, theme.name);
+    state = AsyncData(_current.copyWith(theme: theme));
   }
 
   Future<void> setRain(bool value) async {
-    throw UnimplementedError();
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setBool(_rainKey, value);
+    state = AsyncData(_current.copyWith(rain: value));
   }
 
   Future<void> setReduceMotion(bool value) async {
-    throw UnimplementedError();
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setBool(_reduceMotionKey, value);
+    state = AsyncData(_current.copyWith(reduceMotion: value));
   }
 
   Future<void> setBatterySaver(bool value) async {
-    throw UnimplementedError();
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setBool(_batterySaverKey, value);
+    state = AsyncData(_current.copyWith(batterySaver: value));
   }
 
   Future<void> setCoverStyle(CoverStyle style) async {
-    throw UnimplementedError();
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setString(_coverStyleKey, style.name);
+    state = AsyncData(_current.copyWith(coverStyle: style));
   }
+}
+
+/// The value whose `name` is [stored], or [fallback] when it is absent or not
+/// one of [values].
+T _enumByName<T extends Enum>(List<T> values, String? stored, T fallback) {
+  for (final value in values) {
+    if (value.name == stored) return value;
+  }
+  return fallback;
 }
 
 final settingsProvider = AsyncNotifierProvider<SettingsNotifier, AppSettings>(
