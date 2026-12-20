@@ -1,0 +1,207 @@
+import 'dart:io' as io;
+import 'dart:typed_data';
+
+import 'package:file/memory.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'render_capture.dart';
+
+const _folder = '/renders/out';
+const _set = {renderDirVariable: _folder};
+
+/// The width and height in a PNG's header.
+(int, int) _pngSize(Uint8List bytes) {
+  expect(bytes.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+  final data = ByteData.sublistView(bytes);
+  return (data.getUint32(16), data.getUint32(20));
+}
+
+void main() {
+  late MemoryFileSystem files;
+
+  setUp(() => files = MemoryFileSystem());
+
+  Future<List<String>> capture(
+    WidgetTester tester, {
+    required WidgetBuilder builder,
+    String state = 'ready',
+    List<double> widths = const [400, 900],
+    List<double> textScales = const [1, 1.3],
+    Map<String, String> environment = _set,
+  }) => captureRenders(
+    tester,
+    page: 'album',
+    state: state,
+    builder: builder,
+    widths: widths,
+    textScales: textScales,
+    environment: environment,
+    fileSystem: files,
+  );
+
+  Widget page(BuildContext context) => const MaterialApp(
+    home: Scaffold(body: Center(child: Text('Album'))),
+  );
+
+  /// The widths of a narrow and a wide string of equal length.
+  Future<(double, double)> glyphWidths(
+    WidgetTester tester, {
+    required Map<String, String> environment,
+  }) async {
+    final narrow = GlobalKey();
+    final wide = GlobalKey();
+    var widths = (0.0, 0.0);
+    await capture(
+      tester,
+      widths: const [400],
+      textScales: const [1],
+      environment: environment,
+      builder: (context) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          widths = (
+            narrow.currentContext!.size!.width,
+            wide.currentContext!.size!.width,
+          );
+        });
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('iiiiiiii', key: narrow),
+            Text('WWWWWWWW', key: wide),
+          ],
+        );
+      },
+    );
+    return widths;
+  }
+
+  // Stays first: a loaded font lasts as long as the test process.
+  testWidgets('loads no font without the variable', (tester) async {
+    final (narrow, wide) = await glyphWidths(tester, environment: const {});
+
+    expect(narrow, greaterThan(0));
+    expect(narrow, wide);
+  });
+
+  testWidgets('writes no file without the variable', (tester) async {
+    final written = await capture(tester, builder: page, environment: const {});
+
+    expect(written, isEmpty);
+    expect(files.directory(_folder).existsSync(), isFalse);
+  });
+
+  testWidgets('pumps every width and text scale without the variable', (
+    tester,
+  ) async {
+    final seen = <(double, double)>{};
+
+    await capture(
+      tester,
+      environment: const {},
+      builder: (context) => MaterialApp(
+        home: Builder(
+          builder: (context) {
+            seen.add((
+              MediaQuery.sizeOf(context).width,
+              MediaQuery.textScalerOf(context).scale(10),
+            ));
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    expect(seen, {(400.0, 10.0), (400.0, 13.0), (900.0, 10.0), (900.0, 13.0)});
+  });
+
+  testWidgets('writes one PNG per width and text scale, named by page, '
+      'state, width and scale', (tester) async {
+    final written = await capture(tester, builder: page);
+
+    const names = [
+      'album_ready_400w_1.3x.png',
+      'album_ready_400w_1x.png',
+      'album_ready_900w_1.3x.png',
+      'album_ready_900w_1x.png',
+    ];
+    final found = files.directory(_folder).listSync().map((e) => e.path);
+    expect(found.toList()..sort(), [for (final n in names) '$_folder/$n']);
+    expect(written.toList()..sort(), [for (final n in names) '$_folder/$n']);
+  });
+
+  testWidgets('each PNG has its width, the height and the pixel ratio', (
+    tester,
+  ) async {
+    await capture(tester, builder: page, textScales: const [1]);
+
+    for (final width in [400, 900]) {
+      final file = files.file('$_folder/album_ready_${width}w_1x.png');
+      expect(_pngSize(file.readAsBytesSync()), (width * 2, 844 * 2));
+    }
+  });
+
+  testWidgets('leaves the view and the text scale at their defaults', (
+    tester,
+  ) async {
+    final size = tester.view.physicalSize;
+    final ratio = tester.view.devicePixelRatio;
+    final scale = tester.platformDispatcher.textScaleFactor;
+
+    await capture(tester, builder: page);
+
+    expect(tester.view.physicalSize, size);
+    expect(tester.view.devicePixelRatio, ratio);
+    expect(tester.platformDispatcher.textScaleFactor, scale);
+  });
+
+  testWidgets('does not wait for an animation to end', (tester) async {
+    final written = await capture(
+      tester,
+      state: 'loading',
+      widths: const [400],
+      textScales: const [1],
+      builder: (context) => const Center(child: CircularProgressIndicator()),
+    );
+
+    expect(written, ['$_folder/album_loading_400w_1x.png']);
+  });
+
+  test('the helper imports nothing from the app', () {
+    final source = io.File(
+      'test/helpers/render_capture.dart',
+    ).readAsStringSync();
+
+    expect(source, isNot(contains('package:frontend/')));
+    expect(source, isNot(contains('lib/')));
+  });
+
+  testWidgets('text with no family renders as glyphs, not boxes', (
+    tester,
+  ) async {
+    final (narrow, wide) = await glyphWidths(tester, environment: _set);
+
+    expect(narrow, greaterThan(0));
+    expect(narrow, lessThan(wide / 2));
+  });
+
+  testWidgets('icons from the test assets render as glyphs, not boxes', (
+    tester,
+  ) async {
+    Future<Uint8List> render(String state, IconData icon) async {
+      final written = await capture(
+        tester,
+        state: state,
+        widths: const [200],
+        textScales: const [1],
+        builder: (context) => Center(child: Icon(icon, size: 100)),
+      );
+      return files.file(written.single).readAsBytesSync();
+    }
+
+    final add = await render('add', Icons.add);
+    final remove = await render('remove', Icons.remove);
+
+    expect(add, isNot(equals(remove)));
+  });
+}
