@@ -294,7 +294,6 @@ def test_other_states_still_refuse_a_cancel(env: Env, state: str) -> None:
     extra = {
         "imported": ", result_track_uuid = 'x', result_revision = 1",
         "duplicate": ", result_track_uuid = 'x', duplicate_kind = 'exact'",
-        "expanded": ", kind = 'zip'",
     }.get(state, "")
     sql(
         env.db,

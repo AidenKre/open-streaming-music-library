@@ -490,7 +490,7 @@
  },
  "backend/tests/test_matching_helper.py": {
   "<file>": {
-   "file-lines": 1729
+   "file-lines": 1728
   }
  },
  "backend/tests/test_one_core_combined.py": {
@@ -532,7 +532,7 @@
  },
  "backend/tests/test_upload_receipt_api.py": {
   "<file>": {
-   "file-lines": 2710
+   "file-lines": 2708
   }
  },
  "frontend/lib/api/api_client.dart": {

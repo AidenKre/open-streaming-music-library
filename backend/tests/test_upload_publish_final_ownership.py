@@ -277,7 +277,6 @@ def test_a_busy_database_while_recording_a_publish_failure_is_recorded_once_it_a
     monkeypatch.setattr(db, "fail_upload_publish", busy_twice)
     now = [float(NOW + 5)]
     worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=publisher)
-    (commit["owner_id"], commit["op"])
 
     outcomes = []
     for _ in range(3):

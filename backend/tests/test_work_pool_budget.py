@@ -141,8 +141,6 @@ def _adaptive_pool(hard_maximum: int, base: int, probe: "_SetProbe | _FailingPro
 class _FailingProbe(LoadProbe):
     """A load probe that cannot read the load: it answers 0.0 and says it does not work."""
 
-    works = False
-
     def other_load(self, own: float, hard_max: int) -> float:
         self.works = False
         return 0.0
