@@ -953,6 +953,7 @@ def test_a_late_hand_back_of_an_old_version_leaves_the_newer_wait(waiting_rig: _
     path = _first_attempt(watcher)
     waiting = must(watcher._waiting_work)
     old = waiting._entries[path].version
+    assert isinstance(old, FileSignature)
     path.write_bytes(b"other audio bytes")  # changed, and a newer attempt registered it meanwhile
     newer = file_signature(path)
     waiting.wait(path, newer, (), lambda: None)

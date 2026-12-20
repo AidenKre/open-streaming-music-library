@@ -13,8 +13,7 @@ import functools
 import json
 import sqlite3
 import uuid
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -29,7 +28,7 @@ from app.services.lastfm_outbox import install_scrobble_outbox
 from app.services.user_cooldown import UserCooldown
 from tests import lastfm_secrets as planted
 from tests.auth_helpers import create_session
-from tests.conftest import AppClient, bearer
+from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.lastfm_fake import FakeClock, FakeLastfm
 from tests.lastfm_secrets import LASTFM_ENV, valid_env
 from tests.lastfm_sender_rig import DatabaseRig, WallClock, execute
@@ -39,8 +38,6 @@ from tests.shared_app import SharedApp, restored_after, start_shared_app
 BASE = "/settings/integrations/lastfm"
 DAY_MS = 86_400_000
 TOKEN_LIFETIME_MS = 600_000
-
-OpenAppClient = Callable[..., AbstractContextManager[AppClient]]
 
 
 class AppsByState(Protocol):

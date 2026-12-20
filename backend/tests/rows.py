@@ -1,7 +1,7 @@
 """Plain row builders for tests: tracks, a running conversion job, a storage limit.
 
-``must`` unwraps a read that a test expects to find. Every other name is a function:
-no resource is held between calls.
+``must`` unwraps a read that a test expects to find. Apart from ``MARKER`` and ``TrackKeywords``,
+every name is a function: no resource is held between calls.
 """
 
 from pathlib import Path

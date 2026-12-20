@@ -151,8 +151,7 @@ def _in_child(
 
 
 class FakeAsyncResult:
-    # Reason: the typed factory exposes optional fields this fake reads without checks
-    def __init__(self, factory, call: FakeCall, outcome: object) -> None:  # noqa: ANN001
+    def __init__(self, factory: "FakeMatchingPoolFactory", call: FakeCall, outcome: object) -> None:
         self._factory = factory
         self._call = call
         self._outcome = NoAnswer() if call.child.exitcode is not None else outcome
@@ -170,7 +169,9 @@ class FakeAsyncResult:
                 raise AssertionError("the test never let the gate go")
             outcome = self._outcome = outcome.then
         if call.child.exitcode is not None and not call.child.silent_death:
-            raise self._factory.module._ChildLost()
+            module = self._factory.module
+            assert module is not None
+            raise module._ChildLost()
         if call.child.exitcode is not None or isinstance(outcome, NoAnswer):
             clock.advance(timeout)
             raise multiprocessing.TimeoutError
@@ -292,7 +293,7 @@ class FakeMatchingPoolFactory:
         self.log: list[tuple[str, int]] = []
         self.gates: list[Gate] = []
         self.TimeoutError = multiprocessing.TimeoutError
-        self.module = None
+        self.module: types.ModuleType | None = None
 
     def install(
         self, monkeypatch: pytest.MonkeyPatch, module: types.ModuleType

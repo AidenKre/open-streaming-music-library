@@ -63,7 +63,7 @@ class TestFileWatcherLifecycle:
     def test_start_file_watcher__already_running__is_idempotent(self, tmp_path: Path) -> None:
         watcher = FileWatcher(
             tmp_path,
-            lambda path: True,
+            lambda path: ImportOutcome.IMPORTED,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -88,7 +88,7 @@ class TestFileWatcherLifecycle:
     ) -> None:
         watcher = FileWatcher(
             tmp_path,
-            lambda path: True,
+            lambda path: ImportOutcome.IMPORTED,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -113,7 +113,7 @@ class TestFileWatcherLifecycle:
     def test_stop_file_watcher__not_started__is_noop(self, tmp_path: Path) -> None:
         watcher = FileWatcher(
             tmp_path,
-            lambda path: True,
+            lambda path: ImportOutcome.IMPORTED,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -125,7 +125,7 @@ class TestFileWatcherLifecycle:
     def test_stop_file_watcher__started__stops_and_clears_observer(self, tmp_path: Path) -> None:
         watcher = FileWatcher(
             tmp_path,
-            lambda path: True,
+            lambda path: ImportOutcome.IMPORTED,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -613,10 +613,10 @@ class TestWaitingCount:
         assert watcher.waiting_count() == (0, None)
 
     @staticmethod
-    def _watched_record(watcher: FileWatcher) -> list:
+    def _watched_record(watcher: FileWatcher) -> list[tuple[str, bool, bool]]:
         """Replace the record with one that notes, for every read or change, the thread that
         made it, whether it changed the record and whether the record's lock was held."""
-        notes: list = []
+        notes: list[tuple[str, bool, bool]] = []
         lock = watcher._waiting_lock
 
         class _Record(dict):
@@ -965,7 +965,7 @@ class TestOnCreated:
     def test_on_created__directory_event__ignored(self, tmp_path: Path) -> None:
         watcher = FileWatcher(
             tmp_path,
-            lambda path: True,
+            lambda path: ImportOutcome.IMPORTED,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -984,7 +984,7 @@ class TestOnCreated:
     def test_on_created__already_processed_path__ignored(self, tmp_path: Path) -> None:
         watcher = FileWatcher(
             tmp_path,
-            lambda path: True,
+            lambda path: ImportOutcome.IMPORTED,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -1006,7 +1006,7 @@ class TestOnCreated:
     def test_on_created__new_file__scheduled_and_marked_processed(self, tmp_path: Path) -> None:
         watcher = FileWatcher(
             tmp_path,
-            lambda path: True,
+            lambda path: ImportOutcome.IMPORTED,
             pool=None,
             threads=8,
             quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
@@ -1483,20 +1483,16 @@ class TestQuietWindow:
         window: the wait does not run to the end of the window."""
         path = tmp_path / "a.flac"
         path.write_bytes(b"x")
-        stop = threading.Event()
         clock = _FakeClock()
         waits = []
 
-        class _Stop:
-            def is_set(self) -> bool:
-                return stop.is_set()
-
-            def wait(self, seconds: float) -> bool:
-                waits.append(seconds)
-                clock.sleep(seconds)
+        class _Stop(threading.Event):
+            def wait(self, timeout: float | None = None) -> bool:
+                waits.append(must(timeout))
+                clock.sleep(must(timeout))
                 if clock.now >= 1.0:
-                    stop.set()
-                return stop.is_set()
+                    self.set()
+                return self.is_set()
 
         assert file_watcher.wait_until_stable(path, interval=0.2, stop=_Stop(), clock=clock) is None
 
@@ -2005,8 +2001,7 @@ class TestAnArchiveFromAPooledWatcherTakesNoWatcherSlot:
         assert not any(a.exists() for a in archives)
         assert pool.running == 0
 
-    # Reason: the test name alone is over the line limit
-    def test_on_one_core_the_archive_holds_the_slot_to_its_last_file_and_only_interactive_work_runs_beside(  # noqa: E501
+    def test_on_one_core_the_archive_keeps_the_slot_and_only_interactive_work_runs_beside(
         self, tmp_path: Path
     ) -> None:
         from app.services.work_pool import WorkLevel, WorkPool
@@ -2405,9 +2400,9 @@ class TestTheRegularLook:
         look = file_watcher.ImportFolderLook([shared, users])
         waits = []
 
-        def wait(seconds: float) -> None:
+        def wait(timeout: float | None) -> None:
             # The first wait ends at once (a look is due); the stop comes in the second.
-            waits.append(seconds)
+            waits.append(must(timeout))
             if len(waits) > 1:
                 look.request_stop()
 
@@ -2906,7 +2901,7 @@ def test_a_watcher_is_built_and_stopped_while_the_modules_time_is_replaced(
     )
     watcher = FileWatcher(
         tmp_path,
-        lambda path: True,
+        lambda path: ImportOutcome.IMPORTED,
         pool=None,
         threads=1,
         quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
