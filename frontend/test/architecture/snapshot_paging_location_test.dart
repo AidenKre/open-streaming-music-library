@@ -27,6 +27,11 @@ List<String> _targets(String path) {
   ];
 }
 
+/// The debug-only scenario code opens real pages, and nothing imports it
+/// (scenario_isolation_test.dart), so it opens no path from the model to ui/.
+bool _isDebugScenarioCode(String path) =>
+    path == 'scenario_main.dart' || path.startsWith('scenarios/');
+
 void main() {
   test('the old paging file is gone and both importers use the model one', () {
     final sources = libSources();
@@ -55,7 +60,8 @@ void main() {
       for (final path in paths)
         if (!path.startsWith('ui/') &&
             !path.startsWith('features/') &&
-            path != 'main.dart')
+            path != 'main.dart' &&
+            !_isDebugScenarioCode(path))
           for (final target in _targets(path))
             if (target.startsWith('ui/')) '$path: $target',
     ], isEmpty);
