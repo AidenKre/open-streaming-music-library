@@ -10,6 +10,15 @@ final class ToastAction {
 
   final String label;
   final void Function() onPressed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ToastAction &&
+      other.label == label &&
+      other.onPressed == onPressed;
+
+  @override
+  int get hashCode => Object.hash(ToastAction, label, onPressed);
 }
 
 @immutable
@@ -18,4 +27,13 @@ final class ToastMessage {
 
   final String message;
   final ToastAction? action;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ToastMessage &&
+      other.message == message &&
+      other.action == action;
+
+  @override
+  int get hashCode => Object.hash(ToastMessage, message, action);
 }

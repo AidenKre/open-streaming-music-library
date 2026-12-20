@@ -26,16 +26,37 @@ sealed class SeeAllKind {
 
 final class RecentlyPlayedSeeAll extends SeeAllKind {
   const RecentlyPlayedSeeAll(super.media);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecentlyPlayedSeeAll && other.media == media;
+
+  @override
+  int get hashCode => Object.hash(RecentlyPlayedSeeAll, media);
 }
 
 final class RecentlyAddedSeeAll extends SeeAllKind {
   const RecentlyAddedSeeAll(super.media);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecentlyAddedSeeAll && other.media == media;
+
+  @override
+  int get hashCode => Object.hash(RecentlyAddedSeeAll, media);
 }
 
 final class SearchSeeAll extends SeeAllKind {
   const SearchSeeAll(super.media, {required this.query});
 
   final String query;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SearchSeeAll && other.media == media && other.query == query;
+
+  @override
+  int get hashCode => Object.hash(SearchSeeAll, media, query);
 }
 
 /// What the item menu was opened on.
@@ -52,6 +73,13 @@ final class LibraryItemSubject extends ItemMenuSubject {
 
   @override
   final LibraryScope scope;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibraryItemSubject && other.scope == scope;
+
+  @override
+  int get hashCode => Object.hash(LibraryItemSubject, scope);
 }
 
 /// A queue row. A track can be queued twice, so the entry id is part of it.
@@ -62,6 +90,15 @@ final class QueueEntrySubject extends ItemMenuSubject {
 
   @override
   final TrackScope scope;
+
+  @override
+  bool operator ==(Object other) =>
+      other is QueueEntrySubject &&
+      other.entryId == entryId &&
+      other.scope == scope;
+
+  @override
+  int get hashCode => Object.hash(QueueEntrySubject, entryId, scope);
 }
 
 /// The tracks a deletion review is asked about, in selection order.
@@ -80,4 +117,25 @@ final class DeletionRequest {
 
   /// Extra lines that name a track, by uuid.
   final Map<String, List<String>> details;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeletionRequest &&
+      listEquals(other.tracks, tracks) &&
+      other.details.length == details.length &&
+      details.entries.every(
+        (entry) =>
+            other.details.containsKey(entry.key) &&
+            listEquals(other.details[entry.key], entry.value),
+      );
+
+  @override
+  int get hashCode => Object.hash(
+    DeletionRequest,
+    Object.hashAll(tracks),
+    Object.hashAllUnordered([
+      for (final entry in details.entries)
+        Object.hash(entry.key, Object.hashAll(entry.value)),
+    ]),
+  );
 }

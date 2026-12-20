@@ -39,16 +39,31 @@ abstract interface class PromptCommands {
 
 class ActivePrompt extends Notifier<ConfirmPrompt?> implements PromptCommands {
   @override
-  ConfirmPrompt? build() => throw UnimplementedError();
+  ConfirmPrompt? build() => null;
 
   @override
-  void publish(ConfirmPrompt prompt) => throw UnimplementedError();
+  void publish(ConfirmPrompt prompt) {
+    final replaced = state;
+    if (identical(replaced, prompt)) return;
+    state = prompt;
+    replaced?.onCancel();
+  }
 
   @override
-  void confirm(ConfirmPrompt prompt) => throw UnimplementedError();
+  void confirm(ConfirmPrompt prompt) {
+    if (!_isActive(prompt)) return;
+    state = null;
+    prompt.onConfirm();
+  }
 
   @override
-  void cancel(ConfirmPrompt prompt) => throw UnimplementedError();
+  void cancel(ConfirmPrompt prompt) {
+    if (!_isActive(prompt)) return;
+    state = null;
+    prompt.onCancel();
+  }
+
+  bool _isActive(ConfirmPrompt prompt) => identical(state, prompt);
 }
 
 final activePromptProvider = NotifierProvider<ActivePrompt, ConfirmPrompt?>(

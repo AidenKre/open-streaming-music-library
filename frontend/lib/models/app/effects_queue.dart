@@ -13,12 +13,26 @@ final class DestinationEffect extends Effect {
   const DestinationEffect(this.destination);
 
   final Destination destination;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DestinationEffect && other.destination == destination;
+
+  @override
+  int get hashCode => Object.hash(DestinationEffect, destination);
 }
 
 final class ToastEffect extends Effect {
   const ToastEffect(this.toast);
 
   final ToastMessage toast;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ToastEffect && other.toast == toast;
+
+  @override
+  int get hashCode => Object.hash(ToastEffect, toast);
 }
 
 /// One entry of the queue. [id] is never reused, so two equal effects stay two
@@ -44,17 +58,32 @@ abstract interface class EffectsCommands {
 /// takes them, so none is lost before one is mounted.
 class EffectsQueue extends Notifier<List<QueuedEffect>>
     implements EffectsCommands {
-  @override
-  List<QueuedEffect> build() => throw UnimplementedError();
+  int _lastId = 0;
 
   @override
-  void open(Destination destination) => throw UnimplementedError();
+  List<QueuedEffect> build() => const [];
 
   @override
-  void showToast(ToastMessage toast) => throw UnimplementedError();
+  void open(Destination destination) =>
+      _enqueue(DestinationEffect(destination));
 
   @override
-  bool acknowledge(int id) => throw UnimplementedError();
+  void showToast(ToastMessage toast) => _enqueue(ToastEffect(toast));
+
+  @override
+  bool acknowledge(int id) {
+    if (!state.any((queued) => queued.id == id)) return false;
+    state = [
+      for (final queued in state)
+        if (queued.id != id) queued,
+    ];
+    return true;
+  }
+
+  void _enqueue(Effect effect) {
+    _lastId++;
+    state = [...state, QueuedEffect(_lastId, effect)];
+  }
 }
 
 final effectsQueueProvider = NotifierProvider<EffectsQueue, List<QueuedEffect>>(

@@ -24,6 +24,13 @@ final class LoadingStatus extends LoadStatus {
 
   /// Null: unknown.
   final int? total;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LoadingStatus && other.done == done && other.total == total;
+
+  @override
+  int get hashCode => Object.hash(LoadingStatus, done, total);
 }
 
 final class EmptyStatus extends LoadStatus {
@@ -32,6 +39,16 @@ final class EmptyStatus extends LoadStatus {
   /// Null: the page's default empty card.
   final String? message;
   final List<PageAction> actions;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EmptyStatus &&
+      other.message == message &&
+      listEquals(other.actions, actions);
+
+  @override
+  int get hashCode =>
+      Object.hash(EmptyStatus, message, Object.hashAll(actions));
 }
 
 final class ErrorStatus extends LoadStatus {
@@ -46,8 +63,25 @@ final class ErrorStatus extends LoadStatus {
   /// Only where retrying can help.
   final bool canRetry;
   final List<PageAction> actions;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ErrorStatus &&
+      other.message == message &&
+      other.canRetry == canRetry &&
+      listEquals(other.actions, actions);
+
+  @override
+  int get hashCode =>
+      Object.hash(ErrorStatus, message, canRetry, Object.hashAll(actions));
 }
 
 final class ReadyStatus extends LoadStatus {
   const ReadyStatus();
+
+  @override
+  bool operator ==(Object other) => other is ReadyStatus;
+
+  @override
+  int get hashCode => (ReadyStatus).hashCode;
 }
