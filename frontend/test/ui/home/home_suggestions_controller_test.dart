@@ -27,12 +27,12 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/fake_home_controls.dart';
 

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;

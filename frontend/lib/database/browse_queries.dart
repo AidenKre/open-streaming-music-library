@@ -133,6 +133,49 @@ mixin _BrowseQueries on _$AppDatabase {
     ).watch();
   }
 
+  /// Reactive page of the tracks whose album is a single grouping. A non-blank
+  /// [query] keeps titles or artists containing it. LIKE ignores case for ASCII
+  /// letters only and folds no accents, unlike the FTS search.
+  Stream<List<QueryRow>> watchSingles({
+    required List<OrderParameter> orderBy,
+    int? artistId,
+    String? query,
+    int? limit,
+    int offset = 0,
+  }) {
+    final vars = <Variable>[];
+    final whereClauses = [singleGroupingPredicate];
+
+    if (artistId != null) {
+      whereClauses.add('tm."artist_id" = ?');
+      vars.add(Variable.withInt(artistId));
+    }
+
+    final text = query?.trim() ?? '';
+    if (text.isNotEmpty) {
+      whereClauses.add(
+        "(tm.title LIKE ? ESCAPE '\\' OR tm.artist LIKE ? ESCAPE '\\')",
+      );
+      final pattern = Variable.withString('%${_escapeLike(text)}%');
+      vars.addAll([pattern, pattern]);
+    }
+
+    // SQLite reads a negative LIMIT as "no limit".
+    vars.addAll([Variable.withInt(limit ?? -1), Variable.withInt(offset)]);
+
+    return customSelect(
+      'SELECT $trackSelectColumns '
+      'FROM trackmetadata AS tm '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'INNER JOIN albums AS a ON tm.album_id = a.id '
+      'WHERE ${whereClauses.join(' AND ')} '
+      'ORDER BY ${trackOrderClause(orderBy)} '
+      'LIMIT ? OFFSET ?',
+      variables: vars,
+      readsFrom: {trackmetadata, tracks, albums},
+    ).watch();
+  }
+
   /// By-ID album resolver: one query over the shared album projection,
   /// returned in the order of [ids] with missing ids dropped.
   /// [downloadedArtOnly] picks the cover from usable downloads only (the

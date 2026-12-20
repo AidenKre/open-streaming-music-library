@@ -66,12 +66,14 @@ class OrderParameter {
   final bool isAscending;
   final int? nullsAs;
   final bool caseInsensitive;
+  final bool nullsLast;
 
   OrderParameter({
     required this.column,
     this.isAscending = true,
     this.nullsAs,
     this.caseInsensitive = false,
+    this.nullsLast = false,
   }) {
     if (!allowedMetadataColumns.contains(column) &&
         !allowedTrackColumns.contains(column)) {
@@ -118,7 +120,8 @@ String aliasMap(String column) {
 /// The one ORDER BY body for track queries (browse windows and the queue
 /// insert), so every list orders a given [OrderParameter] list the
 /// same way. [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
-/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`.
+/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
+/// [OrderParameter.nullsLast] puts NULL after every value in either direction.
 String trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
@@ -127,7 +130,8 @@ String trackOrderClause(List<OrderParameter> orderBy) {
             ? column
             : 'COALESCE($column, ${o.nullsAs})';
         final collate = o.caseInsensitive ? ' COLLATE NOCASE' : '';
-        return '$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
+        final nulls = o.nullsLast ? '$column IS NULL, ' : '';
+        return '$nulls$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
       })
       .join(', ');
 }
@@ -138,6 +142,11 @@ Variable _variableFrom(Object value) {
   if (value is double) return Variable.withReal(value);
   throw ArgumentError('Unsupported variable type: ${value.runtimeType}');
 }
+
+/// Escapes the LIKE metacharacters in user input so a typed `%` or `_` is a
+/// literal, not a wildcard (paired with `ESCAPE '\'` in the queries).
+String _escapeLike(String s) =>
+    s.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 
 /// Maps album column names to table-qualified SQL references.
 /// The get_albums query joins `albums a` with `artists ar`, so "artist"
