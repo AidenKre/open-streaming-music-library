@@ -11,6 +11,7 @@ import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
+import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 /// Library navigation, defined once: every surface opens
@@ -60,6 +61,20 @@ void openTrackInfo(BuildContext context, TrackUI track) {
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => GetInfoPage(track: track))),
+  );
+}
+
+/// The Search tab's page under a back bar, on the caller's navigator.
+void openSearchPage(BuildContext context) {
+  unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Search')),
+          body: const SearchPage(),
+        ),
+      ),
+    ),
   );
 }
 

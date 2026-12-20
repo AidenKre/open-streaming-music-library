@@ -1,6 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/external_browser.dart';
+import 'package:frontend/ui/convert_flow.dart';
+import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
+import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
+import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/selection/track_selection_controller.dart';
+import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/uploads/upload_review_page.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
+import 'package:frontend/ui/widgets/library_action_menu.dart';
+import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 
 /// Opens [destination]: the one place a destination turns into a route. An
 /// unbuilt feature opens its old page; its piece swaps in its own `open...()`.
@@ -17,5 +35,149 @@ Future<void> openDestination(
   WidgetRef ref,
   Destination destination,
 ) async {
-  throw UnimplementedError();
+  void session(SessionDestination page) => openSession(context, page);
+  void browse(BrowseDestination page) => openBrowse(context, page);
+  BuildContext above() => SessionHost.sheetContext(context);
+
+  switch (destination) {
+    case OpenLibrary():
+      browse(_libraryPage(destination));
+    case OpenAlbum(:final album):
+      await _openScope(context, ref, album);
+    case OpenArtist(:final artist):
+      await _openScope(context, ref, artist);
+    case OpenGetInfo(subject: TrackScope(:final track)):
+      openTrackInfo(context, track);
+    case OpenGetInfo(subject: final scope):
+      await _openScope(context, ref, scope);
+    case OpenConvert(scope: TrackScope(:final track)):
+      unawaited(startConversion(above(), ref, track.uuidId));
+    case OpenConvert(:final scope):
+      await _openScope(context, ref, scope);
+    case OpenRecentlyPlayed():
+      openSeeAllRecents(context, initialDownloaded: false);
+    case OpenSeeAll(kind: RecentlyPlayedSeeAll(), :final downloadedOnly):
+      openSeeAllRecents(context, initialDownloaded: downloadedOnly);
+    case OpenRecentlyAdded() || OpenSeeAll(kind: RecentlyAddedSeeAll()):
+      browse(BrowseDestination.tracks);
+    case OpenSearch() || OpenSeeAll(kind: SearchSeeAll()):
+      openSearchPage(context);
+    case OpenStats() || OpenRanking():
+      browse(BrowseDestination.listeningStats);
+    case OpenPlayer() || OpenQueue():
+      showFullPlayer(above());
+    case OpenEditConflict():
+      showEditIssues(above());
+    case OpenSettings() || OpenChangeServer():
+      session(SessionDestination.settings);
+    case OpenSyncDiagnostics():
+      session(SessionDestination.syncDiagnostics);
+    case OpenIntegrations():
+      session(SessionDestination.integrations);
+    case OpenUploads() || OpenUploadChildren():
+      session(SessionDestination.uploads);
+    case OpenUploadReview():
+      openUploadReview(above(), _uploadReview(destination));
+    case OpenManageLibrary() || OpenDeletionJobs():
+      session(SessionDestination.manageLibrary);
+    case OpenDeletionReview(:final request):
+      _reviewDeletion(above(), ref, request);
+    case OpenDuplicates():
+      session(SessionDestination.duplicates);
+    case OpenDownloads():
+      session(SessionDestination.downloadProgress);
+    case OpenConversions():
+      session(SessionDestination.conversions);
+    case OpenItemMenu(:final subject):
+      _openItemMenu(context, ref, subject.scope);
+    case OpenExternalLink(:final uri):
+      unawaited(ref.read(externalBrowserProvider).open(uri));
+  }
+}
+
+/// Picking goes to the tracks, where the old per-track actions are.
+BrowseDestination _libraryPage(OpenLibrary library) => switch (library) {
+  OpenLibrary(pick: PickPurpose()) => BrowseDestination.tracks,
+  OpenLibrary(downloadedOnly: true) => BrowseDestination.downloaded,
+  OpenLibrary(tab: LibraryTab.artists) => BrowseDestination.artists,
+  // The old albums grid is where singles are listed.
+  OpenLibrary(tab: LibraryTab.albums || LibraryTab.singles) =>
+    BrowseDestination.albums,
+  OpenLibrary(tab: LibraryTab.tracks) => BrowseDestination.tracks,
+};
+
+/// The old page showing [scope]; loose tracks are in the track list.
+Future<void> _openScope(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryScope scope,
+) async {
+  final library = ref.read(browseRepositoryProvider);
+  switch (scope) {
+    case AlbumScope(:final albumId):
+      final found = await library.getAlbumsByIds([albumId]);
+      if (context.mounted && found.isNotEmpty) {
+        openAlbumDetail(context, found.first);
+      }
+    case ArtistScope(:final artistId):
+      final found = await library.getArtistsByIds([artistId]);
+      if (context.mounted && found.isNotEmpty) {
+        openArtistDetail(context, found.first);
+      }
+    case TrackScope() || TracksScope():
+      openBrowse(context, BrowseDestination.tracks);
+  }
+}
+
+UploadReviewPage _uploadReview(OpenUploadReview review) => UploadReviewPage(
+  batchUuid: review.batchUuid,
+  runId: review.runId,
+  startAt: review.startAt,
+  moreBatches: review.moreBatches,
+);
+
+/// A review of just [request]'s tracks, alive as long as its sheet.
+void _reviewDeletion(
+  BuildContext context,
+  WidgetRef ref,
+  DeletionRequest request,
+) {
+  final selection = ref.read(trackSelectionControllerFactoryProvider)();
+  for (final track in request.tracks) {
+    selection.select(track.uuid, baseRevision: track.baseRevision);
+  }
+  final review = ref.read(deletionReviewControllerFactoryProvider)(selection);
+  unawaited(review.requestPreview());
+  unawaited(
+    showDeletionReview(context, review, details: request.details).whenComplete(
+      () {
+        review.dispose();
+        selection.dispose();
+      },
+    ),
+  );
+}
+
+void _openItemMenu(BuildContext context, WidgetRef ref, LibraryScope scope) {
+  final detail = switch (scope) {
+    AlbumScope() => OpenAlbum(scope),
+    ArtistScope() => OpenArtist(scope),
+    TrackScope() || TracksScope() => null,
+  };
+  unawaited(
+    showLibraryActionMenu(
+      context,
+      buildLibraryActionMenu(
+        scope,
+        ref.read(playbackAvailabilityProvider(scope)),
+        actions: ref.read(libraryActionsProvider),
+        onOpenDetail: detail == null
+            ? null
+            : () => unawaited(openDestination(context, ref, detail)),
+        onGetInfo: scope is TrackScope
+            ? () => openTrackInfo(context, scope.track)
+            : null,
+      ),
+    ),
+  );
 }
