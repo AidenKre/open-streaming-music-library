@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/scenario.dart';
 
 /// How long the screen stays still after each `SCENARIO_SHOT` line.
@@ -8,15 +10,33 @@ const scenarioHold = Duration(seconds: 2);
 
 /// The scenario name in the launch arguments. Throws [FormatException] unless
 /// [args] holds exactly one name that is not blank.
-String scenarioNameFrom(List<String> args) => throw UnimplementedError();
+String scenarioNameFrom(List<String> args) {
+  if (args.length != 1 || args.single.trim().isEmpty) {
+    throw FormatException('Pass exactly one scenario name, got $args');
+  }
+  return args.single;
+}
 
 /// Throws [FormatException], naming [name] and the known names, when no
 /// scenario is called [name].
-Scenario scenarioNamed(List<Scenario> scenarios, String name) =>
-    throw UnimplementedError();
+Scenario scenarioNamed(List<Scenario> scenarios, String name) {
+  for (final scenario in scenarios) {
+    if (scenario.name == name) return scenario;
+  }
+  final known = scenarios.map((s) => s.name).join(', ');
+  throw FormatException("No scenario is called '$name'. Known: $known");
+}
 
 /// [screen] under its overrides, themed like the app, without a debug banner.
-Widget scenarioApp(ScenarioScreen screen) => throw UnimplementedError();
+Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
+  overrides: screen.overrides,
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    // The same theme as main.dart.
+    theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
+    home: screen.home,
+  ),
+);
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
 /// steps in order. For each step: await `run`, wait until a frame has drawn
@@ -34,4 +54,71 @@ Future<void> runScenario(
   required List<Scenario> scenarios,
   void Function(Widget app) start = runApp,
   bool debug = kDebugMode,
-}) => throw UnimplementedError();
+}) async {
+  final errors = <String>[];
+  final previous = FlutterError.onError;
+  FlutterError.onError = (details) {
+    errors.add(details.exceptionAsString());
+    previous?.call(details);
+  };
+  String? failure;
+  try {
+    if (!debug) throw const _Failure('Scenarios run in a debug build only');
+    final scenario = scenarioNamed(scenarios, scenarioNameFrom(args));
+    await _play(scenario, start, errors);
+  } on FormatException catch (e) {
+    failure = e.message;
+  } on Object catch (e) {
+    failure = '$e';
+  } finally {
+    FlutterError.onError = previous;
+  }
+  _log(failure == null ? scenarioDoneLine : scenarioFailedLine(failure));
+}
+
+Future<void> _play(
+  Scenario scenario,
+  void Function(Widget app) start,
+  List<String> errors,
+) async {
+  final screen = scenario.open();
+  if (screen.steps.isEmpty) {
+    throw _Failure("Scenario '${scenario.name}' has no steps");
+  }
+  start(scenarioApp(screen));
+  await _drawn(errors);
+  for (final step in screen.steps) {
+    try {
+      await step.run?.call();
+    } on Object catch (e) {
+      throw _Failure("'${step.action}' failed: $e");
+    }
+    await _drawn(errors);
+    _log(scenarioShotLine(label: step.label, action: step.action));
+    await Future<void>.delayed(scenarioHold);
+    _check(errors);
+  }
+}
+
+Future<void> _drawn(List<String> errors) async {
+  await WidgetsBinding.instance.endOfFrame;
+  _check(errors);
+}
+
+void _check(List<String> errors) {
+  if (errors.isNotEmpty) throw _Failure(errors.first);
+}
+
+void _log(String line) {
+  // Reason: the scenario runner reads these lines from logcat.
+  // ignore: avoid_print
+  print(line);
+}
+
+class _Failure implements Exception {
+  const _Failure(this.reason);
+  final String reason;
+
+  @override
+  String toString() => reason;
+}
