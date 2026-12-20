@@ -6,6 +6,10 @@ import 'package:frontend/models/library_scope.dart';
 
 /// A place to go, as plain data. View models emit these through the effects
 /// queue; only the shell turns one into a route.
+///
+/// No destination for Home or the annual recap, by design: Home is a root tab
+/// of the shell that no view model opens, and the recap page is gone (the Year
+/// tab of Listening stats replaces it).
 @immutable
 sealed class Destination {
   const Destination();
