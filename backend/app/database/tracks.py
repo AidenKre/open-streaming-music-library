@@ -408,7 +408,12 @@ class TracksPart(DatabaseCore):
         under the id raises ``OperationConflict``. Then, in this order:
         ``TrackNotFound`` / ``TrackPendingDeletion`` for a listed track,
         ``BatchRevisionConflict``, ``BatchTargetNotFound``,
-        ``BatchTargetMismatch``, and ``EmptyTrackEdit`` from the edit itself."""
+        ``BatchTargetMismatch``, and ``EmptyTrackEdit`` from the edit itself.
+
+        Known limit: each track of an album rename or year edit recounts and
+        re-maxes the whole album, so the time under the write lock grows with
+        the square of the album's size (3,500 tracks: about 3.5 s of the 5 s
+        other writers wait)."""
         import json
 
         from app.database.operation_receipts import Replay

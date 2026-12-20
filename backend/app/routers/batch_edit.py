@@ -21,8 +21,8 @@ def batch_edit_tracks(
     ),
 ) -> BatchEditResponse:
     """Apply one edit to every track of one album or one artist, all or nothing.
-    Holds every listed track's lock, taken in uuid order, around
-    ``TrackEditor.apply_batch_edit``.
+    Holds the lock of every listed track that is the caller's, taken in uuid
+    order, around ``TrackEditor.apply_batch_edit``.
 
     Errors, each saving nothing:
 
@@ -35,7 +35,9 @@ def batch_edit_tracks(
     - 409 ``operation_conflict`` (not retryable): the batch id was used for a
       different request;
     - 422: a listed track is not under the target, or the edit would leave a
-      track with no title, artist, album or album artist."""
+      track with no title, artist, album or album artist;
+    - 413: the body is over ``BATCH_EDIT_BODY_LIMIT`` (about 3,500 tracks), so
+      a larger target cannot be batch edited."""
     from contextlib import ExitStack
 
     from fastapi import HTTPException
@@ -53,8 +55,10 @@ def batch_edit_tracks(
     from app.services.track_edit_errors import EMPTY_EDIT_DETAIL
 
     with ExitStack() as locks:
+        # A foreign or unknown uuid must neither wait on nor create a track lock.
+        owned = library.filter_owned_track_uuids([str(t.uuid_id) for t in request.tracks])
         # One order for every batch, so that two of them cannot deadlock.
-        for uuid_id in sorted(str(t.uuid_id) for t in request.tracks):
+        for uuid_id in sorted(owned):
             locks.enter_context(http_request.app.state.track_locks.lock(uuid_id))
         try:
             return http_request.app.state.track_editor.apply_batch_edit(library, request)

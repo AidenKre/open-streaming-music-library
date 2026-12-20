@@ -184,8 +184,8 @@ class TrackEditor:
     ) -> BatchEditResponse:
         """One database-only edit on every track of one album or artist
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
-        No file is read or written. The caller holds every listed track's
-        lock."""
+        No file is read or written. The caller holds the lock of every listed
+        track that is the library's."""
         revisions = library.apply_batch_metadata_edit(request, now=int(time.time()))
         return BatchEditResponse(
             batch_id=str(request.batch_id),
