@@ -36,6 +36,7 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_offline.dart';
@@ -86,8 +87,11 @@ class _Device {
       Directory(p.join(temp.path, RecapExportFiles.folderName));
   final secure = FakeSecureBackend();
 
-  CredentialStore credentials() =>
-      CredentialStore(secure: secure, directory: support);
+  CredentialStore credentials() => CredentialStore(
+    secure: secure,
+    directory: support,
+    capabilities: macDevice,
+  );
   SessionEventLogFile sessionLog() => SessionEventLogFile(support);
 
   Future<void> fill({
@@ -172,6 +176,7 @@ void main() {
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
         recapExportPlatformProvider.overrideWithValue(
           NativeRecapExportPlatform(
+            capabilities: macDevice,
             temporaryDirectory: () async => device.temp,
           ),
         ),

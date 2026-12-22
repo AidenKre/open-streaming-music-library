@@ -33,6 +33,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -43,7 +44,11 @@ import '../helpers/test_database.dart';
 /// Neither secure storage nor the signed-out marker file can be written.
 class _ThrowingDeleteStore extends CredentialStore {
   _ThrowingDeleteStore(Directory dir)
-    : super(secure: FakeSecureBackend(), directory: dir);
+    : super(
+        secure: FakeSecureBackend(),
+        directory: dir,
+        capabilities: macDevice,
+      );
   @override
   Future<void> delete() async => throw StateError('keychain locked');
 }
@@ -78,7 +83,11 @@ void main() {
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-launch-');
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = CredentialStore(
+      secure: secure,
+      directory: dir,
+      capabilities: macDevice,
+    );
     requests = [];
     logLines = [];
     server = (_) async => http.Response('{"message":"Healthy"}', 200);
@@ -283,8 +292,11 @@ void main() {
   }
 
   group('credentials without a matching binding', () {
-    CredentialStore nextLaunchStore() =>
-        CredentialStore(secure: secure, directory: dir);
+    CredentialStore nextLaunchStore() => CredentialStore(
+      secure: secure,
+      directory: dir,
+      capabilities: macDevice,
+    );
 
     test('a saved URL but no binding row: Log in, nothing sent, no row, the '
         'credentials deleted', () async {
@@ -424,7 +436,11 @@ void main() {
           expect(requests, isEmpty);
           expect(controlled.pendingProbes, 0);
           expect(
-            await CredentialStore(secure: secure, directory: dir).read(),
+            await CredentialStore(
+              secure: secure,
+              directory: dir,
+              capabilities: macDevice,
+            ).read(),
             isNull,
           );
           final row = (await repo().current())!;

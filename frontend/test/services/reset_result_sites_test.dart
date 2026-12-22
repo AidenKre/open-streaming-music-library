@@ -35,6 +35,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -74,7 +75,11 @@ class _FailingRotate extends ServerBindingRepository {
 
 class _FailingDeleteStore extends CredentialStore {
   _FailingDeleteStore(Directory dir)
-    : super(secure: FakeSecureBackend(), directory: dir);
+    : super(
+        secure: FakeSecureBackend(),
+        directory: dir,
+        capabilities: macDevice,
+      );
   @override
   Future<void> delete() async => throw StateError('keychain locked');
 }
@@ -120,6 +125,7 @@ void main() {
     store = CredentialStore(
       secure: FakeSecureBackend(),
       directory: await Directory('${dir.path}/store').create(),
+      capabilities: macDevice,
     );
     requests = [];
   });

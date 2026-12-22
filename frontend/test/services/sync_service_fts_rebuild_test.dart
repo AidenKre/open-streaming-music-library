@@ -19,6 +19,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/owned_file_cleanup_rows.dart';
+
 Map<String, Object?> _upsert(String uuid, int revision) => {
   'type': 'upsert',
   'revision': revision,
@@ -103,6 +105,7 @@ void main() {
       api: TracksApi(api: api),
       queueRepository: QueueRepository(db),
       bindingToken: token,
+      ownedFileCleanup: cleanupDeletingNothing(db),
     );
   }
 
