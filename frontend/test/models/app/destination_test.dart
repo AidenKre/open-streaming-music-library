@@ -65,23 +65,23 @@ OpenItemMenu _menu(ItemMenuSubject subject, [double left = 0]) =>
 final List<_Case> _cases = [
   (
     make: () => OpenLibrary(
-      tab: LibraryTab.albums,
+      tab: MediaKind.albums,
       downloadedOnly: true,
       pick: PickPurpose.convert,
     ),
     others: [
       OpenLibrary(
-        tab: LibraryTab.tracks,
+        tab: MediaKind.tracks,
         downloadedOnly: true,
         pick: PickPurpose.convert,
       ),
-      OpenLibrary(tab: LibraryTab.albums, pick: PickPurpose.convert),
+      OpenLibrary(tab: MediaKind.albums, pick: PickPurpose.convert),
       OpenLibrary(
-        tab: LibraryTab.albums,
+        tab: MediaKind.albums,
         downloadedOnly: true,
         pick: PickPurpose.download,
       ),
-      OpenLibrary(tab: LibraryTab.albums, downloadedOnly: true),
+      OpenLibrary(tab: MediaKind.albums, downloadedOnly: true),
     ],
   ),
   (

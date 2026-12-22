@@ -505,7 +505,7 @@ void main() {
     });
   });
 
-  group('review r1', () {
+  group('a recovered load and look-alike rows', () {
     testWidgets('a later successful window clears the failure', (tester) async {
       await seedLibrary(db, const [
         SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),
