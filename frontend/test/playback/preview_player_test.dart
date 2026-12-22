@@ -1001,8 +1001,8 @@ void main() {
       expect(focus.holder, isNull);
     });
   });
-  group('PreviewPlayer as the focus owner: interruptions and noisy output '
-      '(7-L06)', () {
+  group('PreviewPlayer as the focus owner: interruptions and noisy '
+      'output', () {
     late FakeAudioSessionPort port;
     late AudioFocus focus;
     late RelinquishingOwner library;

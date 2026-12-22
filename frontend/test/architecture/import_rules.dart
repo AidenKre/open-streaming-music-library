@@ -13,6 +13,8 @@ class Layer {
   Layer.files(String name, Iterable<String> paths)
     : this(name, paths.toSet().contains);
 
+  Layer.anything() : this('anything', (_) => true);
+
   Layer.anythingBut(Layer other)
     : this('anything but ${other.name}', (target) => !other.holds(target));
 
@@ -106,21 +108,22 @@ class PrivateSubfoldersRule extends Rule {
 }
 
 /// No class in [layer] extends or mixes in one of [barred], directly or
-/// through a class of the app, other than by extending [use].
+/// through a class of the app, other than by extending [use] when it is given.
 class BaseClassRule extends Rule {
   const BaseClassRule(
     this.layer, {
-    required this.use,
+    this.use,
     required this.barred,
     required super.because,
   });
 
   final Layer layer;
-  final String use;
+  final String? use;
   final Set<String> barred;
 
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    final exception = use == null ? '' : ' that is no $use';
     for (final file in tree.files.values) {
       if (!layer.holds(file.path)) continue;
       for (final type in file.classes) {
@@ -128,9 +131,34 @@ class BaseClassRule extends Rule {
         for (final base in bases.intersection(barred)) {
           yield Offence(
             file.path,
-            'declares ${type.name}, a $base that is no $use',
+            'declares ${type.name}, a $base$exception',
             because,
           );
+        }
+      }
+    }
+  }
+}
+
+/// No file in [layer] offers a value of a type in [barred], alone or in a
+/// collection or record (see [SourceValue]).
+class OfferedValuesRule extends Rule {
+  const OfferedValuesRule(
+    this.layer, {
+    required this.barred,
+    required super.because,
+  });
+
+  final Layer layer;
+  final Set<String> barred;
+
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final file in tree.files.values) {
+      if (!layer.holds(file.path)) continue;
+      for (final value in file.values) {
+        for (final type in value.types.intersection(barred)) {
+          yield Offence(file.path, 'offers the $type ${value.name}', because);
         }
       }
     }

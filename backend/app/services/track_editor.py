@@ -53,6 +53,7 @@ from app.services.master_replace import (  # noqa: F401
 from app.services.metadata import TagWriteError, build_ffmpeg_tags, is_wav, write_metadata_tags
 from app.services.organizer import flush_move, sanitized_destination_path
 from app.services.path_sanitize import assert_within
+from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
 from app.services.track_edit import WriteMode
 from app.services.track_edit_errors import TagEditDiskFull
@@ -286,7 +287,9 @@ class TrackEditor:
         self._staging.mkdir(parents=True, exist_ok=True)
         # One name per operation, so a later edit of the track never touches a
         # temp a kept journal row still owns.
-        temp = self._staging / f"{uuid_id}.{uuid.uuid4().hex}.edit{source.suffix}"
+        temp = self._staging / staged_name(
+            uuid_id, uuid.uuid4().hex, StagedKind.EDITED, source.suffix
+        )
         try:
             write_metadata_tags(
                 source,

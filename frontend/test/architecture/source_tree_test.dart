@@ -8,6 +8,7 @@ SourceFile _file(String text, {String path = 'shop/till/drawer.dart'}) =>
 void main() {
   _directiveTests();
   _classTests();
+  _valueTests();
 }
 
 void _directiveTests() {
@@ -104,5 +105,88 @@ class D {}
 
     expect(tree.ancestorsOf(a), {'B', 'M', 'C', 'Outside'});
     expect(tree.ancestorsOf(a, upTo: 'C'), {'B', 'M', 'C'});
+  });
+
+  test('subclasses are found in every file, also through other classes', () {
+    final tree = SourceTree({
+      'a.dart': 'class Base {} class A extends Base {}',
+      'b.dart': 'class B extends A {} class C implements Base {}',
+    }, package: 'shop');
+
+    expect(tree.subclassesOf('Base'), {'A', 'B'});
+  });
+}
+
+void _valueTests() {
+  Map<String, Set<String>> values(String text) => {
+    for (final value in _file(text).values) value.name: value.types,
+  };
+
+  test('values are read from the top level and the static members', () {
+    expect(
+      values('''
+const a = 1, b = 2.5;
+double? c;
+Coin get d => Coin();
+class E { static const f = 1; static int get g => 1; }
+mixin H { static final int i; }
+extension J on Coin { static const k = 1; }
+extension type L(int l) { static const m = 1; }
+enum N { one; static const o = 1; }
+'''),
+      {
+        'a': {'int'},
+        'b': {'double'},
+        'c': {'double'},
+        'd': {'Coin'},
+        'E.f': {'int'},
+        'E.g': {'int'},
+        'H.i': {'int'},
+        'J.k': {'int'},
+        'L.m': {'int'},
+        'N.o': {'int'},
+      },
+    );
+  });
+
+  test("an enum's fields and getters are values, a class's are not", () {
+    const members = 'final double a; int get b => 1; int c() => 1;';
+
+    expect(values('enum Coin { cent(1); const Coin(this.a); $members }'), {
+      'Coin.a': {'double'},
+      'Coin.b': {'int'},
+    });
+    expect(values('class Coin { $members }'), isEmpty);
+  });
+
+  test('private names, functions and local variables are no values', () {
+    expect(
+      values('''
+const _a = 1;
+class B { static const _c = 1; static int d() => 1; }
+class _E { static const f = 1; }
+extension on B { static const g = 1; }
+int h() { const i = 1; return i; }
+set j(int k) {}
+'''),
+      isEmpty,
+    );
+  });
+
+  test('numbers are found in signs, sums, collections and records', () {
+    for (final number in ['-1', '(1)', '1 * x', '[1]', '{x: 1}', '(x, y: 1)']) {
+      expect(values('final a = $number;'), {
+        'a': {'int'},
+      }, reason: number);
+    }
+    for (final type in ['(double, {Coin? b})', 'Map<double, Coin>']) {
+      expect(values('final $type a;')['a'], contains('double'), reason: type);
+    }
+  });
+
+  test('a number handed to a constructor or function is not', () {
+    for (final other in ['Coin(1)', 'const Coin(value: 1)', 'mint(1)']) {
+      expect(values('final a = $other;'), {'a': isEmpty}, reason: other);
+    }
   });
 }

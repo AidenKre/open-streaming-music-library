@@ -92,7 +92,7 @@ class FrontendApp extends StatefulWidget {
   final AppDatabase db;
   final AudioServiceBridge audioHandler;
   final Directory coverArtDirectory;
-  final BaseCacheManager? coverArtDiskCache;
+  final CoverDiskCache? coverArtDiskCache;
   final ScopeTokenRoute? scopeTokenRoute;
   final CodecSupport codecSupport;
   final Capabilities capabilities;

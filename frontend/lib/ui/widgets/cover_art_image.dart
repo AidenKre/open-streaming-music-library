@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
-import 'package:frontend/services/cover_cache.dart';
 
 /// For scroll views of covers: they build one screen past the visible one, so
 /// those covers load ahead and no others.

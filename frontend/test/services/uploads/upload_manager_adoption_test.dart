@@ -1213,7 +1213,7 @@ void main() {
 
   // The server's per-item `retryable` flag of every listed item is kept (in
   // memory, per item) for the Uploads page's Retry.
-  test('TR-UPLOAD-03 the listing keeps each item\'s retryable flag', () async {
+  test('the listing keeps each item\'s retryable flag', () async {
     await h.verify();
     server([
       {
@@ -1236,7 +1236,7 @@ void main() {
   // The flag is kept only for an item the server holds as failed (the server
   // also flags `allocated` items after a dead transfer; those are not retried
   // through Retry).
-  test('TR-UPLOAD-03 r1 a flag on an item that is not failed on the server '
+  test('a flag on an item that is not failed on the server '
       'is not kept', () async {
     await h.verify();
     server([

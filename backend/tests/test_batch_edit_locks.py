@@ -61,7 +61,7 @@ def test_a_batch_with_a_busy_track_answers_server_busy_and_frees_the_other_locks
     stored = [must(db.get_track_by_uuid(t.uuid_id, owner_id=owner)) for t in added]
     first, busy, last = sorted(t.uuid_id for t in stored)
     locks = app_client.app.state.track_locks
-    monkeypatch.setattr(batch_edit_router, "TAG_EDIT_SLOT_WAIT_S", 0.05)
+    monkeypatch.setattr(batch_edit_router, "TAG_EDIT_WAIT_S", 0.0)
     held = locks.lock_for(busy)
     assert held.acquire(blocking=False)
     # Frees the track if the batch waits for it anyway, so that the test ends.

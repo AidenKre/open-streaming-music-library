@@ -36,6 +36,7 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
@@ -46,6 +47,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/cover_load.dart';
 import '../helpers/lib_sources.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
@@ -194,7 +196,7 @@ class _Seen {
 }
 
 /// The cover-art disk cache: nothing cached, every fetch recorded.
-class _SpyArtCache extends Fake implements BaseCacheManager {
+class _SpyArtCache extends Fake implements CoverDiskCache {
   _SpyArtCache(this.seen);
   final List<_Seen> seen;
 
@@ -444,14 +446,14 @@ void main() {
         ], quality: '320'),
       );
       await quietly(() => revokeBestEffort(api));
-      c.read(coverArtCacheProvider).prefetch([8]);
+      startCoverLoad(c.read(coverArtCacheProvider), 8);
       await quietly(
         () => c
             .read(coverArtCacheProvider)
             .resolveArtUri(hasAlbumArt: true, coverArtId: 9),
       );
       // The two senders that run on by themselves: the download worker and
-      // the prefetch.
+      // the cover load.
       await _downloadSettled(c.read(downloadManagerProvider), 'u1');
       await artCache.lookedUp(8);
 
