@@ -43,6 +43,7 @@ void main() {
   _baseClassTests();
   _featureBoundaryTests();
   _lowerLayerTests();
+  _scenarioTests();
   _soleImporterTests();
   _oldPageTests();
   _libTests();
@@ -437,65 +438,6 @@ void _lowerLayerTests() {
     expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
   });
 
-  test('only the scenario code imports the scenario code', () {
-    const scenarioCode = ['scenarios/runner.dart', 'scenario_main.dart'];
-
-    for (final file in ['main.dart', 'ui/login_page.dart', 'services/a.dart']) {
-      expect(
-        _offences({file: _importing(scenarioCode)}),
-        containsAll([
-          for (final target in scenarioCode) '$file imports $target',
-        ]),
-      );
-    }
-    expect(
-      _offences({
-        'scenario_main.dart': _importing(['scenarios/runner.dart']),
-        'scenarios/runner.dart': _importing(['ui/login_page.dart']),
-      }),
-      isEmpty,
-    );
-  });
-
-  test('the scenario code imports neither the network nor storage', () {
-    const fake = 'scenarios/fakes/album_fakes.dart';
-    const forbidden = [
-      'dart:io',
-      'package:drift/drift.dart',
-      'package:flutter_secure_storage/flutter_secure_storage.dart',
-      'package:http/http.dart',
-      'package:path_provider/path_provider.dart',
-      'package:shared_preferences/shared_preferences.dart',
-      'package:sqlite3/sqlite3.dart',
-      'package:frontend/database/database.dart',
-    ];
-
-    expect(
-      _offences({
-        fake: [for (final uri in forbidden) "import '$uri';"].join(),
-      }),
-      [
-        for (final uri in forbidden)
-          '$fake imports ${uri.replaceFirst('package:frontend/', '')}',
-      ],
-    );
-  });
-
-  test('the scenario code declares no view model or other state holder', () {
-    const fake = 'scenarios/fakes/album_fakes.dart';
-
-    expect(
-      _offences({
-        _viewModel: 'class AlbumViewModel extends ViewModel<int> {}',
-        fake:
-            'class A extends AlbumViewModel {}'
-            'class B extends Object with ChangeNotifier {}'
-            'class C implements AlbumApi {}',
-      }),
-      ['$fake declares A, a ViewModel', '$fake declares B, a ChangeNotifier'],
-    );
-  });
-
   test('models/app/ imports only models/ and packages without widgets', () {
     const toast = 'models/app/toast.dart';
     const forbidden = [
@@ -563,6 +505,67 @@ void _lowerLayerTests() {
       'playback/a.dart imports $libraryQueries',
     ]);
     expect(_offences({'services/a.dart': imports}), isEmpty);
+  });
+}
+
+void _scenarioTests() {
+  test('only the scenario code imports the scenario code', () {
+    const scenarioCode = ['scenarios/runner.dart', 'scenario_main.dart'];
+
+    for (final file in ['main.dart', 'ui/login_page.dart', 'services/a.dart']) {
+      expect(
+        _offences({file: _importing(scenarioCode)}),
+        containsAll([
+          for (final target in scenarioCode) '$file imports $target',
+        ]),
+      );
+    }
+    expect(
+      _offences({
+        'scenario_main.dart': _importing(['scenarios/runner.dart']),
+        'scenarios/runner.dart': _importing(['ui/login_page.dart']),
+      }),
+      isEmpty,
+    );
+  });
+
+  test('the scenario code imports neither the network nor storage', () {
+    const fake = 'scenarios/fakes/album_fakes.dart';
+    const forbidden = [
+      'dart:io',
+      'package:drift/drift.dart',
+      'package:flutter_secure_storage/flutter_secure_storage.dart',
+      'package:http/http.dart',
+      'package:path_provider/path_provider.dart',
+      'package:shared_preferences/shared_preferences.dart',
+      'package:sqlite3/sqlite3.dart',
+      'package:frontend/database/database.dart',
+    ];
+
+    expect(
+      _offences({
+        fake: [for (final uri in forbidden) "import '$uri';"].join(),
+      }),
+      [
+        for (final uri in forbidden)
+          '$fake imports ${uri.replaceFirst('package:frontend/', '')}',
+      ],
+    );
+  });
+
+  test('the scenario code declares no view model or other state holder', () {
+    const fake = 'scenarios/fakes/album_fakes.dart';
+
+    expect(
+      _offences({
+        _viewModel: 'class AlbumViewModel extends ViewModel<int> {}',
+        fake:
+            'class A extends AlbumViewModel {}'
+            'class B extends Object with ChangeNotifier {}'
+            'class C implements AlbumApi {}',
+      }),
+      ['$fake declares A, a ViewModel', '$fake declares B, a ChangeNotifier'],
+    );
   });
 }
 
