@@ -1,6 +1,6 @@
 """The batch edit: one album or one artist, in one database save."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.core.api_errors import operation_conflict
 from app.core.bounded_body import json_body
@@ -17,7 +17,15 @@ from app.library import Library, current_library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.keyed_locks import LocksBusy
-from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, TrackEditError, server_busy
+from app.services.track_edit_errors import (
+    TrackEditError,
+    batch_revision_conflict,
+    batch_target_mismatch,
+    batch_target_not_found,
+    empty_edit,
+    server_busy,
+    track_not_found,
+)
 from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 
 # A batch lists every track of its target (about 75 bytes each).
@@ -63,22 +71,16 @@ def batch_edit_tracks(
     except LocksBusy as err:
         raise server_busy().to_http() from err
     except TrackNotFound as err:
-        raise HTTPException(status_code=404, detail="Track not found") from err
+        raise track_not_found() from err
     except BatchTargetNotFound as err:
-        detail = f"{err.entity.capitalize()} not found"
-        raise HTTPException(status_code=404, detail=detail) from err
+        raise batch_target_not_found(err.entity) from err
     except TrackPendingDeletion as err:
         raise track_pending_deletion_error(409) from err
     except BatchRevisionConflict as err:
-        conflicts = [{"uuid_id": u, "current_revision": r} for u, r in err.conflicts]
-        raise HTTPException(
-            status_code=409, detail={"error": "revision_conflict", "conflicts": conflicts}
-        ) from err
+        raise batch_revision_conflict(err.conflicts) from err
     except OperationConflict as err:
         raise operation_conflict(TrackEditError).to_http() from err
     except BatchTargetMismatch as err:
-        raise HTTPException(
-            status_code=422, detail="A listed track is not under the edited album or artist"
-        ) from err
+        raise batch_target_mismatch() from err
     except EmptyTrackEdit as err:
-        raise HTTPException(status_code=422, detail=EMPTY_EDIT_DETAIL) from err
+        raise empty_edit() from err

@@ -29,9 +29,6 @@ class OperationConflict(Exception):
     Answered with ``operation_conflict`` of ``app/core/api_errors.py``.
     """
 
-    status = 409
-    code = "operation_conflict"
-
 
 def _canonical(value: object) -> object:
     if isinstance(value, (Secret, SecretStr, SecretBytes)):

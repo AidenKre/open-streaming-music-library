@@ -353,7 +353,11 @@ def _error(response: httpx.Response) -> object:
 @pytest.mark.parametrize(
     ("make", "status", "error"),
     [
-        (_outside_the_album, 422, None),
+        (
+            _outside_the_album,
+            422,
+            "A listed track is not under the edited album or artist",
+        ),
         (_unknown_track, 404, "Track not found"),
         (_unknown_album, 404, "Album not found"),
         (_unknown_artist, 404, "Artist not found"),
@@ -366,7 +370,7 @@ def test_a_refused_batch_saves_nothing(
     rig: Rig,
     make: Callable[[Rig, list[Track]], Body],
     status: int,
-    error: str | None,
+    error: str,
 ) -> None:
     body = make(rig, [rig.add("Airbag"), rig.add("Lucky")])
     before = rig.snapshot()
@@ -374,8 +378,7 @@ def test_a_refused_batch_saves_nothing(
     response = rig.post(body)
 
     assert response.status_code == status, response.text
-    if error is not None:
-        assert _error(response) == error
+    assert _error(response) == error
     assert rig.snapshot() == before
 
 
