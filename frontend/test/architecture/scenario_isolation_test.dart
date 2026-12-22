@@ -1,35 +1,20 @@
 // The scenario code is debug-only: the release app cannot reach it, and it
-// stands on fake data sources, never on a view model of its own.
+// stands on fake data sources, never on a view model of its own. That no other
+// file imports it is a row of layering_rules.dart.
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/lib_sources.dart';
+import 'layering_rules.dart';
 
 bool _isScenarioCode(String path) =>
     path == 'scenario_main.dart' || path.startsWith('scenarios/');
-
-final _directive = RegExp(
-  r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''',
-  multiLine: true,
-);
-
-/// The lib-relative files [path] imports, exports or takes as parts.
-Iterable<String> _targets(String path) sync* {
-  final base = Uri.file('/lib/$path');
-  for (final match in _directive.allMatches(libSources()[path] ?? '')) {
-    final uri = match.group(1)!;
-    if (uri.startsWith('package:frontend/')) {
-      yield uri.substring('package:frontend/'.length);
-    } else if (!uri.contains(':')) {
-      yield base.resolve(uri).path.substring('/lib/'.length);
-    }
-  }
-}
 
 Set<String> _reachedFrom(String entry) {
   final seen = <String>{entry};
   final todo = [entry];
   while (todo.isNotEmpty) {
-    for (final target in _targets(todo.removeLast())) {
+    final file = appSources.files[todo.removeLast()];
+    for (final target in file?.targets ?? const <String>{}) {
       if (seen.add(target)) todo.add(target);
     }
   }
@@ -51,17 +36,6 @@ void _reachTests() {
     final release = _reachedFrom('main.dart');
     expect(release, contains('ui/startup_gate.dart'));
     expect(release.where(_isScenarioCode), isEmpty);
-  });
-
-  test('only the debug entry point leads into the scenario code', () {
-    expect(_targets('scenario_main.dart').where(_isScenarioCode), isNotEmpty);
-    final offenders = [
-      for (final path in libSources().keys)
-        if (!_isScenarioCode(path))
-          for (final target in _targets(path))
-            if (_isScenarioCode(target)) '$path: $target',
-    ];
-    expect(offenders, isEmpty);
   });
 }
 

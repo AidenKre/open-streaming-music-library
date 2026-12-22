@@ -49,7 +49,7 @@ void main() {
       .widget<Slider>(find.byKey(const Key('now_playing_seek_slider')))
       .value;
 
-  testWidgets('U20-FE-QUEUE-A-11: a failed seek releases the slider to the '
+  testWidgets('a failed seek releases the slider to the '
       'real position', (tester) async {
     final container = await pumpPlayer(tester);
     final notifier =
@@ -71,7 +71,7 @@ void main() {
     );
   });
 
-  testWidgets('U20-FE-QUEUE-A-11: a new current track releases a pending '
+  testWidgets('a new current track releases a pending '
       'seek', (tester) async {
     final container = await pumpPlayer(tester);
     final notifier =

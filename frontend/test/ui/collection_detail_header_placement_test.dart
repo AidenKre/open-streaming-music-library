@@ -159,9 +159,7 @@ void main() {
   });
 
   group('states from the real availability', () {
-    testWidgets('offline, a partly downloaded album can play (O2)', (
-      tester,
-    ) async {
+    testWidgets('offline, a partly downloaded album can play', (tester) async {
       await pump(
         tester,
         const TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
