@@ -13,6 +13,7 @@ import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/sync_service.dart';
 
+import '../helpers/owned_file_cleanup_rows.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
@@ -114,6 +115,7 @@ void main() {
       api: tracksApi,
       queueRepository: QueueRepository(db),
       bindingToken: token,
+      ownedFileCleanup: cleanupDeletingNothing(db),
     );
 
     await sync.refetchAndApplyTrack('u1');
