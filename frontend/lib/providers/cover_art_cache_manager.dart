@@ -14,15 +14,7 @@ import 'package:frontend/services/local_resettable.dart';
 
 /// The process-wide disk cache, overridden at startup; null means no disk
 /// cache.
-final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
-
-/// The disk cache as Settings sees it (size, Clear); null when there is none.
-final coverCacheProvider = Provider<CoverCache?>(
-  (ref) => switch (ref.watch(coverArtDiskCacheProvider)) {
-    final CoverCache cache => cache,
-    _ => null,
-  },
-);
+final coverArtDiskCacheProvider = Provider<CoverDiskCache?>((ref) => null);
 
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it

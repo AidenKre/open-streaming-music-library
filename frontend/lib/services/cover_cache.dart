@@ -34,18 +34,6 @@ String coverCacheKey(
   return style == CoverStyle.plain ? sized : '$sized#${style.name}';
 }
 
-/// The covers kept on disk, at most [limitBytes] of them.
-abstract interface class CoverCache {
-  int get limitBytes;
-
-  /// The bytes of the cached pictures.
-  Future<int> sizeInBytes();
-
-  /// Deletes every cached picture, its file included. Downloaded covers are
-  /// not part of the cache.
-  Future<void> clear();
-}
-
 /// One cached picture: its index row, its file's path and the bytes it takes.
 typedef _Entry = ({CacheObject object, String path, int bytes});
 
@@ -53,7 +41,7 @@ typedef _Entry = ({CacheObject object, String path, int bytes});
 /// used pictures go first, their files included; reading a picture (a fetch
 /// served from disk, [getFileFromCache]) is a use. Entries of earlier runs
 /// count. Size and limit hold once the event queue has drained after a call.
-class CoverDiskCache extends CacheManager implements CoverCache {
+class CoverDiskCache extends CacheManager {
   /// The app gives only [fileService]; [repo] and [fileSystem] are the
   /// package's own for the platform unless given.
   CoverDiskCache({
@@ -89,15 +77,15 @@ class CoverDiskCache extends CacheManager implements CoverCache {
     );
   }
 
-  @override
   final int limitBytes;
 
   late final _ledger = _Ledger(this);
 
-  @override
+  /// The bytes of the cached pictures.
   Future<int> sizeInBytes() => _ledger.sizeInBytes();
 
-  @override
+  /// Deletes every cached picture, its file included. Downloaded covers are
+  /// not part of the cache.
   Future<void> clear() => emptyCache();
 
   @override

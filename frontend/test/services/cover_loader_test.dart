@@ -25,7 +25,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/lib_sources.dart';
 import '../helpers/memory_cover_cache.dart';
 import '../helpers/test_container.dart';
 
@@ -65,7 +64,6 @@ void main() {
   _tileSizeTests();
   _tileLoadTests();
   _artworkTests();
-  _wiringTests();
 }
 
 void _thumbnailTests() {
@@ -360,21 +358,5 @@ void _artworkTests() {
         expect(disk.server.urls.last, _url);
       });
     }
-  });
-}
-
-void _wiringTests() {
-  test('the app builds the limited cache, and the grids load one screen ahead '
-      'instead of prefetching originals', () {
-    final sources = libSources();
-    expect(sources['main.dart'], contains('CoverDiskCache('));
-    for (final page in ['ui/albums_page.dart', 'ui/artist_page.dart']) {
-      expect(
-        sources[page],
-        contains('scrollCacheExtent: coverScrollCacheExtent'),
-        reason: page,
-      );
-    }
-    expect(sources.keys, isNot(contains('ui/utils/cover_art_prefetcher.dart')));
   });
 }

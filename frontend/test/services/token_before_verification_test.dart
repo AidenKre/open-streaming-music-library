@@ -25,6 +25,7 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
@@ -60,7 +61,7 @@ class _Seen {
 
 /// The cover-art disk cache: records each network fetch's headers and never
 /// has anything cached; every fetch fails like an unreachable server.
-class _SpyArtCache extends Fake implements BaseCacheManager {
+class _SpyArtCache extends Fake implements CoverDiskCache {
   final calls = <({String url, Map<String, String>? headers})>[];
 
   Iterable<({String url, Map<String, String>? headers})> withToken() =>

@@ -12,7 +12,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../helpers/memory_cover_cache.dart';
-import '../helpers/test_container.dart';
 
 const _a = 'http://s/cover_art/1';
 const _b = 'http://s/cover_art/2';
@@ -191,23 +190,11 @@ void _configTests() {
       );
 
       expect(cache.limitBytes, 150000000);
-      expect(cache, isA<CoverCache>());
       expect(cache.config.maxNrOfCacheObjects, greaterThanOrEqualTo(10000));
     });
 
     test('is kept under the package default key', () {
       expect(_Rig().cache.config.cacheKey, DefaultCacheManager.key);
-    });
-
-    test('is what Settings gets; without a disk cache it gets none', () {
-      final rig = _Rig();
-      final withDisk = testContainer(
-        overrides: [coverArtDiskCacheProvider.overrideWithValue(rig.cache)],
-      );
-      final without = testContainer();
-
-      expect(withDisk.read(coverCacheProvider), same(rig.cache));
-      expect(without.read(coverCacheProvider), isNull);
     });
   });
 }

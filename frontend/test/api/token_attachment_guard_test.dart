@@ -36,6 +36,7 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
@@ -195,7 +196,7 @@ class _Seen {
 }
 
 /// The cover-art disk cache: nothing cached, every fetch recorded.
-class _SpyArtCache extends Fake implements BaseCacheManager {
+class _SpyArtCache extends Fake implements CoverDiskCache {
   _SpyArtCache(this.seen);
   final List<_Seen> seen;
 

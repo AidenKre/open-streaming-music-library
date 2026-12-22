@@ -18,6 +18,7 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -82,7 +83,7 @@ class _TempFileSystem implements FileSystem {
 }
 
 /// A disk cache that records each call's headers and never completes.
-class _SpyDiskCache extends Fake implements BaseCacheManager {
+class _SpyDiskCache extends Fake implements CoverDiskCache {
   final calls = <({String url, Map<String, String>? headers})>[];
   @override
   Future<File> getSingleFile(
