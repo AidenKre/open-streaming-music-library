@@ -16,6 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
+from app.core.api_errors import operation_conflict
 from app.core.byte_sizes import format_bytes, over_by
 from app.core.invariant import not_none
 from app.core.keyset_cursor import (
@@ -56,7 +57,6 @@ from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import InsufficientStorage
 from app.services.upload_errors import (
     UploadError,
-    operation_conflict,
     upload_archive_children_held,
     upload_batch_expired,
     upload_batch_not_found,
@@ -443,7 +443,7 @@ def allocate(
         )
     except OperationConflict as exc:
         raise operation_conflict(
-            "This upload batch ID was already used for a different request."
+            UploadError, "This upload batch ID was already used for a different request."
         ) from exc
     except UploadItemsInUse as exc:
         raise UploadError(
@@ -635,7 +635,7 @@ def resolve_duplicate(
             now=now,
         )
     except OperationConflict as exc:
-        raise operation_conflict() from exc
+        raise operation_conflict(UploadError) from exc
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "resolved":

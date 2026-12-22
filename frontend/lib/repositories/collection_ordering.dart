@@ -26,27 +26,26 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Singles by title (case-insensitive, unknown last), then uuid. This and the
-  /// other singles orders also sort the recently added tracks.
-  static final List<OrderParameter> singlesByTitle = [
+  /// Tracks by title (case-insensitive, unknown last), then uuid.
+  static final List<OrderParameter> tracksByTitle = [
     OrderParameter(column: 'title', caseInsensitive: true, nullsLast: true),
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Singles by the track's artist (unknown last), then [singlesByTitle].
-  static final List<OrderParameter> singlesByArtist = [
+  /// Tracks by artist (unknown last), then [tracksByTitle].
+  static final List<OrderParameter> tracksByArtist = [
     OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
-    ...singlesByTitle,
+    ...tracksByTitle,
   ];
 
-  /// Singles by year, oldest first (unknown last), then [singlesByTitle].
-  static final List<OrderParameter> singlesByYear = [
+  /// Tracks by year, oldest first (unknown last), then [tracksByTitle].
+  static final List<OrderParameter> tracksByYear = [
     OrderParameter(column: 'year', nullsLast: true),
-    ...singlesByTitle,
+    ...tracksByTitle,
   ];
 
-  /// Singles by the time they were added, newest first, then uuid.
-  static final List<OrderParameter> singlesByRecentlyAdded = [
+  /// Tracks by the time they were added, newest first, then uuid.
+  static final List<OrderParameter> tracksByAdded = [
     OrderParameter(column: 'created_at', isAscending: false),
     OrderParameter(column: 'uuid_id'),
   ];

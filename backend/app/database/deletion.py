@@ -17,9 +17,6 @@ from app.core.deletion_states import (
 )
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
-
-# Importers take TrackPendingDeletion from here.
-from app.database.errors import TrackPendingDeletion as TrackPendingDeletion
 from app.database.operation_receipts import Replay as OpReplay
 from app.models.deletions import DeletionJobRequest
 

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/runner.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/ui/app_theme.dart';
 
 import '../helpers/lib_sources.dart';
 
@@ -110,9 +111,6 @@ void _appTests() {
     expect(find.text('fake'), findsOneWidget);
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.debugShowCheckedModeBanner, isFalse);
-    expect(
-      app.theme?.colorScheme,
-      ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo).colorScheme,
-    );
+    expect(app.theme?.colorScheme, appTheme().colorScheme);
   });
 }

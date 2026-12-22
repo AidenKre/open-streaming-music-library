@@ -383,6 +383,9 @@ final class StatsWindow {
   /// Null for the UTC ranges, whose buckets are plain UTC spans.
   final ZoneOffsetAt? _offsetAt;
 
+  /// Whether its days and buckets are the listener's calendar's, not UTC's.
+  bool get isLocal => _offsetAt != null;
+
   final int? startUtcMs;
 
   /// The range's nominal exclusive end (next 1 January for a year).
