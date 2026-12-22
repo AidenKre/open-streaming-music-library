@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/activity/activity_feed.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
