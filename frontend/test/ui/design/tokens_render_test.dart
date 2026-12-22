@@ -12,24 +12,23 @@ class _TokenSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final OsmlTokens(:colors, :space, :type) = context.osml;
-    final text = type.body.copyWith(color: colors.text);
+    final osml = context.osml;
 
     return ColoredBox(
-      color: colors.background,
+      color: osml.color(.background),
       child: SingleChildScrollView(
-        padding: EdgeInsets.all(space.lg),
+        padding: EdgeInsets.all(osml.space(.lg)),
         child: OsmlTextScaleCap(
           child: DefaultTextStyle.merge(
-            style: text,
+            style: osml.type(.body).copyWith(color: osml.color(.text)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ..._colourRows(colors, space),
-                SizedBox(height: space.lg),
-                ..._typeRows(type),
-                SizedBox(height: space.lg),
-                ..._spacingRows(colors, space),
+                ..._colourRows(osml),
+                SizedBox(height: osml.space(.lg)),
+                ..._typeRows(osml),
+                SizedBox(height: osml.space(.lg)),
+                ..._spacingRows(osml),
               ],
             ),
           ),
@@ -39,71 +38,41 @@ class _TokenSheet extends StatelessWidget {
   }
 }
 
-List<Widget> _colourRows(OsmlColors c, OsmlSpacing space) => [
-  for (final (name, colour) in [
-    ('background', c.background),
-    ('panel', c.panel),
-    ('panelAlt', c.panelAlt),
-    ('selection', c.selection),
-    ('border', c.border),
-    ('borderStrong', c.borderStrong),
-    ('text', c.text),
-    ('textMuted', c.textMuted),
-    ('textInverse', c.textInverse),
-    ('accent', c.accent),
-    ('accent2', c.accent2),
-    ('accentPlate', c.accentPlate),
-    ('accent2Plate', c.accent2Plate),
-    ('tap', c.tap),
-    ('error', c.error),
-    ('success', c.success),
-    ('warning', c.warning),
-  ])
+List<Widget> _colourRows(OsmlTokens osml) => [
+  for (final token in OsmlColor.values)
     Padding(
-      padding: EdgeInsets.only(bottom: space.xs),
+      padding: EdgeInsets.only(bottom: osml.space(.xs)),
       child: Row(
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: colour,
-              border: Border.all(color: c.borderStrong),
+              color: osml.color(token),
+              border: Border.all(color: osml.color(.borderStrong)),
             ),
-            child: SizedBox.square(dimension: space.xl),
+            child: SizedBox.square(dimension: osml.space(.xl)),
           ),
-          SizedBox(width: space.md),
-          Text(name),
+          SizedBox(width: osml.space(.md)),
+          Text(token.name),
         ],
       ),
     ),
 ];
 
-List<Widget> _typeRows(OsmlType t) => [
-  Text('label 0123', style: t.label),
-  Text('detail 0123', style: t.detail),
-  Text('body 0123', style: t.body),
-  Text('title 0123', style: t.title),
-  Text('heading 0123', style: t.heading),
-  Text('display 0123', style: t.display),
+List<Widget> _typeRows(OsmlTokens osml) => [
+  for (final step in OsmlType.values)
+    Text('${step.name} 0123', style: osml.type(step)),
 ];
 
-List<Widget> _spacingRows(OsmlColors c, OsmlSpacing s) => [
-  for (final (name, step) in [
-    ('xxs', s.xxs),
-    ('xs', s.xs),
-    ('sm', s.sm),
-    ('md', s.md),
-    ('lg', s.lg),
-    ('xl', s.xl),
-    ('xxl', s.xxl),
-  ])
+List<Widget> _spacingRows(OsmlTokens osml) => [
+  for (final step in OsmlSpace.values)
     Row(
       children: [
         ColoredBox(
-          color: c.accent,
-          child: SizedBox(width: step, height: s.sm),
+          color: osml.color(.accent),
+          child: SizedBox(width: osml.space(step), height: osml.space(.sm)),
         ),
-        SizedBox(width: s.md),
-        Text(name),
+        SizedBox(width: osml.space(.md)),
+        Text(step.name),
       ],
     ),
 ];

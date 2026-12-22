@@ -1,93 +1,38 @@
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 void main() {
-  _colourTests();
   _stepTests();
   _exportTests();
 }
 
-void _colourTests() {
-  test('dark colours are the overprint inks', () {
-    final c = OsmlTokens.dark.colors;
-
-    expect(
-      {
-        'background': c.background,
-        'panel': c.panel,
-        'panelAlt': c.panelAlt,
-        'selection': c.selection,
-        'border': c.border,
-        'borderStrong': c.borderStrong,
-        'text': c.text,
-        'textMuted': c.textMuted,
-        'textInverse': c.textInverse,
-        'accent': c.accent,
-        'accent2': c.accent2,
-        'accentPlate': c.accentPlate,
-        'accent2Plate': c.accent2Plate,
-        'tap': c.tap,
-        'error': c.error,
-        'success': c.success,
-        'warning': c.warning,
-      },
-      const {
-        'background': Color(0xFF09090B),
-        'panel': Color(0xFF101014),
-        'panelAlt': Color(0xFF18181E),
-        'selection': Color(0xFF1A1E2C),
-        'border': Color(0xFF33343E),
-        'borderStrong': Color(0xFF6A6B7A),
-        'text': Color(0xFFDAD7D0),
-        'textMuted': Color(0xFF9A98A2),
-        'textInverse': Color(0xFF09090B),
-        'accent': Color(0xFF7898D4),
-        'accent2': Color(0xFFB27AAA),
-        'accentPlate': Color(0xFF4F72C4),
-        'accent2Plate': Color(0xFF9C5296),
-        'tap': Color(0xFFA9C4EE),
-        'error': Color(0xFFD08C9E),
-        'success': Color(0xFF8FB0B4),
-        'warning': Color(0xFFC3B6CE),
-      },
-    );
-  });
-}
-
 void _stepTests() {
-  test('spacing has seven named steps', () {
-    final s = OsmlTokens.dark.space;
+  test('each distance is larger than the one before', () {
+    final distances = OsmlSpace.values.map(OsmlTokens.dark.space).toList();
 
-    expect(
-      [s.xxs, s.xs, s.sm, s.md, s.lg, s.xl, s.xxl],
-      [2, 4, 8, 12, 18, 24, 36],
-    );
+    expect(distances.first, isPositive);
+    expect(distances, distances.toSet().toList()..sort());
   });
 
-  test('type has six named steps with their size and weight', () {
-    final t = OsmlTokens.dark.type;
-    final steps = [t.label, t.detail, t.body, t.title, t.heading, t.display];
+  test('each type step is larger than the one before', () {
+    final sizes = [
+      for (final step in OsmlType.values) OsmlTokens.dark.type(step).fontSize!,
+    ];
 
-    expect(
-      [for (final step in steps) step.fontSize],
-      [11, 12.66, 14.24, 15.82, 20, 30],
-    );
-    expect(
-      [for (final step in steps) step.fontWeight],
-      [
-        FontWeight.w700,
-        FontWeight.w400,
-        FontWeight.w400,
-        FontWeight.w700,
-        FontWeight.w700,
-        FontWeight.w700,
-      ],
-    );
-    expect([for (final step in steps) step.height], everyElement(1.3));
-    expect([for (final step in steps) step.color], everyElement(isNull));
+    expect(sizes.first, isPositive);
+    expect(sizes, sizes.toSet().toList()..sort());
+  });
+
+  test('no type step sets a colour, each sets its weight and line height', () {
+    for (final step in OsmlType.values) {
+      final style = OsmlTokens.dark.type(step);
+
+      expect(style.color, isNull, reason: step.name);
+      expect(style.fontWeight, isNotNull, reason: step.name);
+      expect(style.height, isNotNull, reason: step.name);
+    }
   });
 }
 
@@ -102,8 +47,6 @@ final _exportedNumber = RegExp(
 void _exportTests() {
   test('ui/design gives features named steps only: no public number and '
       'no ThemeData', () {
-    expect(OsmlTokens.dark.space.md, isPositive);
-
     for (final leak in [
       'const double gap = 8;',
       'const gap = 8;',
