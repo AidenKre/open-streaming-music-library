@@ -232,10 +232,34 @@ void _allTimeTests() {
   });
 }
 
+void _isLocalTests() {
+  test('only the windows of the local ranges are local', () {
+    final day = DateTime.utc(2026, 6, 15);
+    for (final range in [
+      LocalDayRange(day),
+      LocalWeekRange(day, firstWeekday: DateTime.monday),
+      LocalMonthRange(2026, 6),
+      LocalYearRange(2026),
+      const LocalAllTimeRange(),
+    ]) {
+      expect(_pacific(range).isLocal, isTrue, reason: '$range');
+    }
+    for (final range in [
+      StatsRange.last7Days,
+      StatsRange.thisUtcYear,
+      const StatsRange.year(2026),
+      StatsRange.allTime,
+    ]) {
+      expect(_pacific(range).isLocal, isFalse, reason: '$range');
+    }
+  });
+}
+
 void main() {
   _dayTests();
   _weekStartTests();
   _weekStepTests();
   _monthAndYearTests();
   _allTimeTests();
+  _isLocalTests();
 }

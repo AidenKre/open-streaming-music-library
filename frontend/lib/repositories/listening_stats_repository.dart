@@ -123,8 +123,7 @@ class ListeningStatsRepository {
     final plan = window.bucketPlan(
       earliestListenUtcMs: totals.read<int?>('earliest'),
     );
-    final local = range is LocalPeriodRange || range is LocalAllTimeRange;
-    final points = local ? await _secondsByInstant(vars, plan) : null;
+    final points = window.isLocal ? await _secondsByInstant(vars, plan) : null;
     final buckets = points == null
         ? await _buckets(window, plan, vars)
         : _localBuckets(plan, points);
