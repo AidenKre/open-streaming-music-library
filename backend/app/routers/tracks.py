@@ -17,7 +17,6 @@ from app.database import (
 )
 from app.library import Library, current_library, permission_folder_error
 from app.models import ClientTrack, PatchTrackResponse
-from app.routers.batch_edit import router as batch_edit_router
 from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.metadata import TagWriteError
@@ -42,7 +41,6 @@ from app.services.track_locks import TAG_EDIT_SLOT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 router = APIRouter()
-router.include_router(batch_edit_router)
 
 # Most file-writing tag edits one user has in flight at once: a burst of one user's
 # edits cannot hold every interactive slot while another user's edit waits.
