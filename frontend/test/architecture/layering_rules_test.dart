@@ -80,7 +80,7 @@ void _viewTests() {
   test('a view imports no file of models/ that uses Riverpod', () {
     for (final riverpod in [
       'package:riverpod/riverpod.dart',
-      'package:flutter_riverpod/misc.dart',
+      'package:flutter_riverpod/flutter_riverpod.dart',
     ]) {
       expect(
         _offences({
@@ -91,7 +91,7 @@ void _viewTests() {
           'models/activity/feed.dart':
               "import '$riverpod'; import 'item.dart';",
           'models/activity/item.dart': "import 'dart:ui';",
-        }),
+        }).where((offence) => offence.startsWith(_page)),
         ['$_page imports models/activity/feed.dart'],
       );
     }
@@ -577,7 +577,7 @@ void _soleImporterTests() {
       "import 'package:frontend/services/external_browser.dart';"
       "import 'package:flutter_riverpod/legacy.dart';";
 
-  test('the audio plugins and the browser are each kept to one file', () {
+  test('the audio plugins, the browser and old providers keep to one file', () {
     for (final file in [
       'main.dart',
       'playback/queue_player.dart',
@@ -602,15 +602,15 @@ void _soleImporterTests() {
   });
 
   test('the model imports riverpod, not the Riverpod of widgets', () {
+    const widgets = 'package:flutter_riverpod/flutter_riverpod.dart';
+    const misc = 'package:flutter_riverpod/misc.dart';
     expect(
       _offences({
         'services/a.dart':
-            "import 'package:flutter_riverpod/flutter_riverpod.dart';"
+            "import '$widgets'; import '$misc';"
             "import 'package:riverpod/riverpod.dart';",
       }),
-      [
-        'services/a.dart imports package:flutter_riverpod/flutter_riverpod.dart',
-      ],
+      ['services/a.dart imports $widgets', 'services/a.dart imports $misc'],
     );
   });
 

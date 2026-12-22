@@ -46,7 +46,8 @@ final _modelPackages = Layer(
   'packages but the Riverpod of widgets',
   (target) =>
       _packages.holds(target) &&
-      target != 'package:flutter_riverpod/flutter_riverpod.dart',
+      (target == 'package:flutter_riverpod/legacy.dart' ||
+          !target.startsWith('package:flutter_riverpod/')),
 );
 final _headlessPackages = Layer(
   'packages without widgets',
