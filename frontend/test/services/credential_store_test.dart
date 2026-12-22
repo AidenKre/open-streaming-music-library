@@ -31,14 +31,14 @@ const _bob = Credentials(
   username: 'bob',
 );
 
+late Directory dir;
+late FakeSecureBackend secure;
+late CredentialStore store;
+
+CredentialStore newStore([Capabilities device = macDevice]) =>
+    CredentialStore(secure: secure, directory: dir, capabilities: device);
+
 void main() {
-  late Directory dir;
-  late FakeSecureBackend secure;
-  late CredentialStore store;
-
-  CredentialStore newStore([Capabilities device = macDevice]) =>
-      CredentialStore(secure: secure, directory: dir, capabilities: device);
-
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('credential_store_test_');
     secure = FakeSecureBackend();
@@ -655,6 +655,10 @@ void main() {
     });
   });
 
+  _reinstallTests();
+}
+
+void _reinstallTests() {
   group('iOS stale keychain after a reinstall', () {
     setUp(() => store = newStore(iPhoneDevice));
 

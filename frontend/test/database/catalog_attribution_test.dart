@@ -94,6 +94,15 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
+SyncService _syncService(AppDatabase db, ApiClient api, String token) =>
+    SyncService(
+      db: db,
+      api: TracksApi(api: api),
+      queueRepository: QueueRepository(db),
+      bindingToken: token,
+      ownedFileCleanup: cleanupDeletingNothing(db),
+    );
+
 void main() {
   late AppDatabase db;
   late String token;
@@ -139,13 +148,7 @@ void main() {
     );
   });
 
-  Future<SyncService> sync() async => SyncService(
-    db: db,
-    api: TracksApi(api: api),
-    queueRepository: QueueRepository(db),
-    bindingToken: token,
-    ownedFileCleanup: cleanupDeletingNothing(db),
-  );
+  Future<SyncService> sync() async => _syncService(db, api, token);
 
   /// Serves [changes] as the next page after the current cursor and runs
   /// one real catalog sync.

@@ -92,6 +92,16 @@ class _AllowingGate extends Fake implements ServerBindingGate {
   Future<void> verdictSettled() async {}
 }
 
+Future<CredentialStore> _storeOn(FakeSecureBackend secure) async {
+  final dir = await Directory.systemTemp.createTemp('scope_cred_test_');
+  addTearDown(() => dir.delete(recursive: true));
+  return CredentialStore(
+    secure: secure,
+    directory: dir,
+    capabilities: macDevice,
+  );
+}
+
 void main() {
   late _Transport transport;
 
@@ -206,14 +216,8 @@ void main() {
 
   test("a 401 calls the scope's hook synchronously, and the stored "
       'credentials stay', () async {
-    final dir = await Directory.systemTemp.createTemp('scope_cred_test_');
-    addTearDown(() => dir.delete(recursive: true));
     final secure = FakeSecureBackend();
-    final store = CredentialStore(
-      secure: secure,
-      directory: dir,
-      capabilities: macDevice,
-    );
+    final store = await _storeOn(secure);
     await store.save(_alice);
     secure.calls.clear();
 
