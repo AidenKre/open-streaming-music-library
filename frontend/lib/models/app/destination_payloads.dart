@@ -4,12 +4,10 @@ import 'package:frontend/models/track_selection.dart';
 
 // Every type here is value-equal: it is part of a destination's identity.
 
-enum LibraryTab { artists, albums, singles, tracks }
-
 /// What Library's pick mode is picking for.
 enum PickPurpose { download, convert }
 
-/// A kind of library item a section lists.
+/// A kind of library item: a tab of Library, or what a section lists.
 enum MediaKind { artists, albums, singles, tracks }
 
 /// Which statistics ranking a "See all" page shows.

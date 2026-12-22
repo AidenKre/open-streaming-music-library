@@ -217,7 +217,7 @@ void main() {
             : clearedDownloadColumns,
       );
 
-  group('chip (SC-09 manual, seeded from Home)', () {
+  group('chip (manual policy, seeded from Home)', () {
     test('starts from the given value as a manual chip, even offline, and '
         'never follows connectivity', () async {
       await start(isOffline: true);
