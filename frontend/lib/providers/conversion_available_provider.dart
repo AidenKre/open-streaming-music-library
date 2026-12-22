@@ -1,7 +1,7 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Whether Convert is offered for a track of this source codec; null when it is
 /// unknown, or for several tracks. The server converts, so a codec this device
