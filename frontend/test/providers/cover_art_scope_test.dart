@@ -17,6 +17,8 @@ import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../helpers/cover_load.dart';
+
 /// The process-wide disk cache: records what each scope asks it for.
 class _SpyDiskCache extends Fake implements BaseCacheManager {
   final requested = <String>[];
@@ -72,8 +74,8 @@ void main() {
     final a = scope('http://a:1');
     final b = scope('http://b:2');
 
-    a.read(coverArtCacheProvider).prefetch([7]);
-    b.read(coverArtCacheProvider).prefetch([7]);
+    startCoverLoad(a.read(coverArtCacheProvider), 7);
+    startCoverLoad(b.read(coverArtCacheProvider), 7);
     await pumpEventQueue();
 
     expect(disk.requested, [

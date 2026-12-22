@@ -46,6 +46,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/cover_load.dart';
 import '../helpers/lib_sources.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
@@ -444,14 +445,14 @@ void main() {
         ], quality: '320'),
       );
       await quietly(() => revokeBestEffort(api));
-      c.read(coverArtCacheProvider).prefetch([8]);
+      startCoverLoad(c.read(coverArtCacheProvider), 8);
       await quietly(
         () => c
             .read(coverArtCacheProvider)
             .resolveArtUri(hasAlbumArt: true, coverArtId: 9),
       );
       // The two senders that run on by themselves: the download worker and
-      // the prefetch.
+      // the cover load.
       await _downloadSettled(c.read(downloadManagerProvider), 'u1');
       await artCache.lookedUp(8);
 

@@ -24,6 +24,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../helpers/cover_load.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -158,14 +159,6 @@ void main() {
   );
 
   group('the header is passed per call', () {
-    test('prefetch fetches with the bearer header', () async {
-      final spy = _SpyDiskCache();
-      manager(credentials: _alice, cache: spy).prefetch([42]);
-      await pumpEventQueue();
-      expect(spy.calls.single.url, 'http://srv:1/cover_art/42');
-      expect(spy.calls.single.headers, {'Authorization': 'Bearer api-token-A'});
-    });
-
     test('an image tile loads with the bearer header', () async {
       final spy = _SpyDiskCache();
       final provider = manager(
@@ -189,7 +182,7 @@ void main() {
 
     test('without credentials no Authorization header is sent', () async {
       final spy = _SpyDiskCache();
-      manager(cache: spy).prefetch([42]);
+      startCoverLoad(manager(cache: spy), 42);
       await pumpEventQueue();
       final headers = spy.calls.single.headers ?? const {};
       expect(
@@ -209,7 +202,7 @@ void main() {
           coverArtDirectoryProvider.overrideWithValue(dir),
         ],
       );
-      container.read(coverArtCacheProvider).prefetch([42]);
+      startCoverLoad(container.read(coverArtCacheProvider), 42);
       await pumpEventQueue();
       expect(spy.calls.single.headers, {'Authorization': 'Bearer api-token-A'});
     });
@@ -290,17 +283,10 @@ void main() {
   // The header goes with a request only when the gate allows it for this
   // request. Withheld: no request carries the token; art already in the disk
   // cache still shows; anything else fails like a failed fetch (placeholder,
-  // prefetch dropped, resolveArtUri null).
+  // resolveArtUri null).
   group('the token goes only where the gate allows it', () {
     bool hasToken(Map<String, String>? headers) => (headers ?? const {}).keys
         .any((k) => k.toLowerCase() == 'authorization');
-
-    test('withheld: prefetch sends no request with the token', () async {
-      final spy = _SpyDiskCache();
-      manager(credentials: _alice, cache: spy, permit: false).prefetch([42]);
-      await pumpEventQueue();
-      expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
-    });
 
     test('withheld: an image tile fails to load and sends no token', () async {
       final spy = _SpyDiskCache();
@@ -358,10 +344,10 @@ void main() {
         authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
         mayAttachToken: () async => allowed,
       );
-      m.prefetch([1]);
+      startCoverLoad(m, 1);
       await pumpEventQueue();
       allowed = true;
-      m.prefetch([2]);
+      startCoverLoad(m, 2);
       await pumpEventQueue();
 
       expect(spy.calls.where((c) => hasToken(c.headers)).map((c) => c.url), [
@@ -373,11 +359,12 @@ void main() {
       'a header with no permit wired is never sent (fails closed)',
       () async {
         final spy = _SpyDiskCache();
-        CoverArtCacheManager(
+        final m = CoverArtCacheManager(
           api: _client(),
           cache: spy,
           authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
-        ).prefetch([42]);
+        );
+        startCoverLoad(m, 42);
         await pumpEventQueue();
         expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
       },
@@ -397,7 +384,7 @@ void main() {
             coverArtDirectoryProvider.overrideWithValue(dir),
           ],
         );
-        container.read(coverArtCacheProvider).prefetch([42]);
+        startCoverLoad(container.read(coverArtCacheProvider), 42);
         await pumpEventQueue();
         expect(gate.asked, ['http://srv:1']);
         expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);

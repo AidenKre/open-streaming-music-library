@@ -132,13 +132,11 @@ void _thumbnailTests() {
 }
 
 void _existingUserTests() {
-  test('prefetch, playback lookup and tiles without a size keep the cover '
-      'URL as their key', () async {
+  test('playback lookup and tiles without a size keep the cover URL as '
+      'their key', () async {
     final disk = _disk();
     final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
 
-    manager.prefetch([7]);
-    await pumpEventQueue();
     final uri = await manager.resolveArtUri(hasAlbumArt: true, coverArtId: 7);
     final tile = manager.imageProvider(7) as CoverArtImageProvider;
     await _load(tile);

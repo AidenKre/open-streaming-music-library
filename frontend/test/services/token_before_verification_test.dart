@@ -35,6 +35,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/cover_load.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -317,7 +318,7 @@ void main() {
       final c = artScope();
       final covers = c.read(coverArtCacheProvider);
 
-      covers.prefetch([1]); // before the verdict
+      startCoverLoad(covers, 1); // before the verdict
       final early = covers.resolveArtUri(hasAlbumArt: true, coverArtId: 2);
       await launch(c);
       await pumpEventQueue(times: 50);
@@ -326,7 +327,7 @@ void main() {
         isA<BindingDifferentServer>(),
       );
 
-      covers.prefetch([3]); // after the verdict
+      startCoverLoad(covers, 3); // after the verdict
       final late = await covers.resolveArtUri(hasAlbumArt: true, coverArtId: 4);
       await pumpEventQueue(times: 20);
 
@@ -344,11 +345,11 @@ void main() {
       final c = artScope();
       final covers = c.read(coverArtCacheProvider);
 
-      covers.prefetch([1]);
+      startCoverLoad(covers, 1);
       await launch(c);
       await pumpEventQueue(times: 50);
       expect(c.read(serverBindingGateProvider).state, isA<BindingUnverified>());
-      covers.prefetch([2]);
+      startCoverLoad(covers, 2);
       final uri = await covers.resolveArtUri(hasAlbumArt: true, coverArtId: 3);
       await pumpEventQueue(times: 20);
 
@@ -366,7 +367,7 @@ void main() {
       final covers = c.read(coverArtCacheProvider);
 
       await launch(c); // the check is running, its probe held
-      covers.prefetch([1]);
+      startCoverLoad(covers, 1);
       await pumpEventQueue();
       expect(art.calls, isEmpty, reason: 'no verdict yet: it waits');
 

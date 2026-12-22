@@ -43,9 +43,8 @@ class CoverArtReconnects extends Notifier<int> {
 
 /// Encapsulates all cover-art caching logic.
 ///
-/// Consumers use this class to obtain image providers for widgets,
-/// prefetch upcoming artwork, and resolve file-based URIs for the
-/// system media notification (audio service).
+/// Consumers use this class to obtain image providers for widgets and to
+/// resolve file-based URIs for the system media notification (audio service).
 class CoverArtCacheManager implements LocalResettable {
   CoverArtCacheManager({
     required ApiClient api,
@@ -145,21 +144,6 @@ class CoverArtCacheManager implements LocalResettable {
         ? NetworkImage(url)
         : CoverArtImageProvider(url, () => _fetch(cache, url), retry: retry);
     return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, provider);
-  }
-
-  /// Fetches original cover art into the disk cache without waiting for it.
-  /// Locally downloaded art is skipped; `getSingleFile` serves a still-valid
-  /// cached copy without touching the network. A failed fetch is dropped, so
-  /// it never surfaces as an unhandled async error.
-  /// No production caller uses it; the cover contract names it.
-  void prefetch(List<int> coverArtIds) {
-    final cache = _cache;
-    if (cache == null) return;
-    final local = _localStore;
-    for (final id in coverArtIds.toSet()) {
-      if (local != null && local.has(id)) continue;
-      _fetch(cache, _url(id)).ignore();
-    }
   }
 
   Future<void> clear() async {
