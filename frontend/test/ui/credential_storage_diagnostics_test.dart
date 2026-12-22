@@ -11,7 +11,6 @@ import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/ui/settings/credential_storage_diagnostics_view.dart';
 import 'package:frontend/ui/settings/phase5_settings.dart';
 
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/pump_app.dart';
 
@@ -30,11 +29,10 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('cred_diag_test_');
     secure = FakeSecureBackend();
-    store = CredentialStore(
-      secure: secure,
-      directory: dir,
+    store = FakeKeychainStore(
+      secure,
+      dir,
       runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
-      capabilities: macDevice,
     );
   });
 

@@ -16,7 +16,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
@@ -44,11 +43,10 @@ void main() {
     // The sign-in landed in the fallback file (the secure write failed);
     // the secure store works again by the time the user logs out.
     secure.writeError = StateError('keychain write failed');
-    await CredentialStore(
-      secure: secure,
-      directory: dir,
+    await FakeKeychainStore(
+      secure,
+      dir,
       runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
-      capabilities: macDevice,
     ).save(testCredentials);
     secure.writeError = null;
   });
@@ -82,12 +80,11 @@ void main() {
 
   test('the file cannot be deleted: logout ends cleanly and the next launch '
       'opens at Log in, signed out', () async {
-    final store = CredentialStore(
-      secure: secure,
-      directory: dir,
-      deleteFile: throwingDelete,
+    final store = FakeKeychainStore(
+      secure,
+      dir,
       runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
-      capabilities: macDevice,
+      deleteFile: throwingDelete,
     );
     await scope(store)
         .read(sessionServiceProvider)
@@ -95,11 +92,7 @@ void main() {
         .then<void>((_) {}, onError: (Object _) {});
 
     // The next launch: a new process reads what is on disk.
-    final nextLaunch = CredentialStore(
-      secure: secure,
-      directory: dir,
-      capabilities: macDevice,
-    );
+    final nextLaunch = FakeKeychainStore(secure, dir);
     expect(
       await nextLaunch.read(),
       isNull,
@@ -115,12 +108,11 @@ void main() {
 
   test('the marker cannot be written either: the next scope says the '
       'sign-in could not be removed', () async {
-    final store = CredentialStore(
-      secure: secure,
-      directory: dir,
-      deleteFile: throwingDelete,
+    final store = FakeKeychainStore(
+      secure,
+      dir,
       runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
-      capabilities: macDevice,
+      deleteFile: throwingDelete,
     );
     await expectLater(
       scope(store).read(sessionServiceProvider).logout(),

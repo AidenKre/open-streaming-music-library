@@ -12,14 +12,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/owned_file_cleanup_rows.dart';
+import '../helpers/test_sync_service.dart';
 
 Map<String, Object?> _upsert(String uuid, int revision) => {
   'type': 'upsert',
@@ -100,13 +99,7 @@ void main() {
         );
       }),
     );
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-      ownedFileCleanup: cleanupDeletingNothing(db),
-    );
+    return testSyncService(db, TracksApi(api: api), token);
   }
 
   test(

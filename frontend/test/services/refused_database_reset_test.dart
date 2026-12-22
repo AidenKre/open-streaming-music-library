@@ -87,10 +87,10 @@ class _Device {
       Directory(p.join(temp.path, RecapExportFiles.folderName));
   final secure = FakeSecureBackend();
 
-  CredentialStore credentials() => CredentialStore(
-    secure: secure,
-    directory: support,
+  CredentialStore credentials() => FakeKeychainStore(secure, support);
+  RecapExportPlatform recapExport() => NativeRecapExportPlatform(
     capabilities: macDevice,
+    temporaryDirectory: () async => temp,
   );
   SessionEventLogFile sessionLog() => SessionEventLogFile(support);
 
@@ -174,12 +174,7 @@ void main() {
         localCoverArtStoreProvider.overrideWithValue(covers),
         downloadManagerProvider.overrideWithValue(downloads),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        recapExportPlatformProvider.overrideWithValue(
-          NativeRecapExportPlatform(
-            capabilities: macDevice,
-            temporaryDirectory: () async => device.temp,
-          ),
-        ),
+        recapExportPlatformProvider.overrideWithValue(device.recapExport()),
         queuePlayerProvider.overrideWith(_StillQueuePlayer.new),
         offlineModeProvider.overrideWith(() => TestOffline(false)),
         credentialStoreProvider.overrideWithValue(device.credentials()),

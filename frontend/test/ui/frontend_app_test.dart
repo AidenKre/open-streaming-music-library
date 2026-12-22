@@ -42,6 +42,19 @@ class _NoRecovery extends RecoveryService {
   Future<void> runFor(RecoveryTrigger trigger) async {}
 }
 
+const alice = Credentials(
+  token: 'api-token-A',
+  mediaToken: 'media-token-A',
+  userId: 7,
+  username: 'alice',
+);
+const bob = Credentials(
+  token: 'api-token-B',
+  mediaToken: 'media-token-B',
+  userId: 8,
+  username: 'bob',
+);
+
 void main() {
   late AppDatabase db;
   late Directory dir;
@@ -56,11 +69,7 @@ void main() {
     dir = await Directory.systemTemp.createTemp('frontend_app_test_');
     loads = [];
     secure = FakeSecureBackend();
-    store = CredentialStore(
-      secure: secure,
-      directory: dir,
-      capabilities: macDevice,
-    );
+    store = FakeKeychainStore(secure, dir);
     credentialGate = null;
   });
 
@@ -176,19 +185,6 @@ void main() {
     expect(second.read(sessionEventLogFileProvider), same(log));
     await teardownTree(tester);
   });
-
-  const alice = Credentials(
-    token: 'api-token-A',
-    mediaToken: 'media-token-A',
-    userId: 7,
-    username: 'alice',
-  );
-  const bob = Credentials(
-    token: 'api-token-B',
-    mediaToken: 'media-token-B',
-    userId: 8,
-    username: 'bob',
-  );
 
   testWidgets('the scope gets the stored credentials and the store', (
     tester,

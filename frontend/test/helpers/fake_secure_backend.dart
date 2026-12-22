@@ -2,16 +2,29 @@ import 'dart:io';
 
 import 'package:file/memory.dart' show MemoryFileSystem;
 import 'package:flutter/services.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/credential_store.dart';
 
 import 'devices.dart';
+
+/// The real [CredentialStore] over a [FakeSecureBackend] and ordinary files
+/// in [directory], on [device].
+class FakeKeychainStore extends CredentialStore {
+  FakeKeychainStore(
+    FakeSecureBackend secure,
+    Directory directory, {
+    Capabilities device = macDevice,
+    super.runProcess,
+    super.deleteFile,
+  }) : super(secure: secure, directory: directory, capabilities: device);
+}
 
 /// The real [CredentialStore] for a test. With no [directory] its files live
 /// in its own memory filesystem: [read], [save] and [delete] run with
 /// `File(path)` mapped there, because the store builds its `File`s itself.
 /// With a [directory] it uses ordinary files. The owner-only chmod is
 /// answered as successful, never run.
-class TestCredentialStore extends CredentialStore {
+class TestCredentialStore extends FakeKeychainStore {
   TestCredentialStore({required FakeSecureBackend secure, Directory? directory})
     : this._(secure, directory, directory == null ? MemoryFileSystem() : null);
 
@@ -21,9 +34,8 @@ class TestCredentialStore extends CredentialStore {
     MemoryFileSystem? memory,
   ) : _memory = memory,
       super(
-        secure: secure,
-        directory: directory ?? memory!.directory('/credentials'),
-        capabilities: macDevice,
+        secure,
+        directory ?? memory!.directory('/credentials'),
         runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
       );
 

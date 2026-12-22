@@ -30,7 +30,6 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/devices.dart';
 import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/session_parts.dart';
@@ -169,10 +168,9 @@ void main() {
       );
       audio = _ResetQueuePlayer();
       secure = FakeSecureBackend();
-      credentials = CredentialStore(
-        secure: secure,
-        directory: Directory(p.join(tempDir.path, 'app-support')),
-        capabilities: macDevice,
+      credentials = FakeKeychainStore(
+        secure,
+        Directory(p.join(tempDir.path, 'app-support')),
       );
       // The session log lives next to the credential fallback file, in the
       // app's support folder.
@@ -372,11 +370,7 @@ void main() {
       secure.deleteError = StateError('keychain locked');
       final blocker = File(p.join(tempDir.path, 'not-a-directory'));
       await blocker.writeAsString('x');
-      credentials = CredentialStore(
-        secure: secure,
-        directory: Directory(blocker.path),
-        capabilities: macDevice,
-      );
+      credentials = FakeKeychainStore(secure, Directory(blocker.path));
       await db.customStatement(
         "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
         "VALUES ('seeded', 1, 2, 1)",

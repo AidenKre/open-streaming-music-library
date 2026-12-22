@@ -12,7 +12,6 @@ import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'devices.dart';
 import 'fake_secure_backend.dart';
 import 'server_binding.dart';
 import 'test_credentials.dart';
@@ -88,11 +87,7 @@ class RevokedSession {
     final storeDirectory = await Directory.systemTemp.createTemp(
       'revoked_session_',
     );
-    final store = CredentialStore(
-      secure: FakeSecureBackend(),
-      directory: storeDirectory,
-      capabilities: macDevice,
-    );
+    final store = FakeKeychainStore(FakeSecureBackend(), storeDirectory);
     await store.save(testCredentials);
     final server = RevokedServer();
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
