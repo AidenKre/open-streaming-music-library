@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../helpers/lib_sources.dart';
+import 'layering_rules.dart';
 
 const _old = 'ui/snapshot_paging_controller.dart';
 const _new = 'services/snapshot_paging_controller.dart';
@@ -10,54 +10,33 @@ const _importers = [
   'ui/feed/see_all_recents_controller.dart',
 ];
 
-final _directive = RegExp(
-  r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''',
-  multiLine: true,
-);
-
-/// The lib-relative targets of the directives of the file at [path].
-List<String> _targets(String path) {
-  final base = Uri.file('/lib/$path');
-  return [
-    for (final m in _directive.allMatches(libSources()[path]!))
-      if (m.group(1)!.startsWith('package:frontend/'))
-        m.group(1)!.substring('package:frontend/'.length)
-      else if (!m.group(1)!.contains(':'))
-        base.resolve(m.group(1)!).path.substring('/lib/'.length),
-  ];
-}
-
 void main() {
+  final files = appSources.files;
+
   test('the old paging file is gone and both importers use the model one', () {
-    final sources = libSources();
-    expect(sources.keys, isNot(contains(_old)));
+    expect(files.keys, isNot(contains(_old)));
     expect([
-      for (final path in sources.keys)
-        if (_targets(path).contains(_old)) path,
+      for (final file in files.values)
+        if (file.targets.contains(_old)) file.path,
     ], isEmpty);
     for (final path in _importers) {
-      expect(_targets(path), contains(_new), reason: path);
+      expect(files[path]!.targets, contains(_new), reason: path);
     }
-    final declaration = RegExp(r'\bclass SnapshotPagingController\b');
     expect(
       [
-        for (final MapEntry(:key, :value) in sources.entries)
-          if (declaration.hasMatch(value)) key,
+        for (final file in files.values)
+          for (final type in file.classes)
+            if (type.name == 'SnapshotPagingController') file.path,
       ],
       [_new],
     );
   });
 
-  test('the paging base is in the model, which imports nothing from ui', () {
-    final paths = libSources().keys;
-    expect(paths, contains(_new));
-    expect([
-      for (final path in paths)
-        if (!path.startsWith('ui/') &&
-            !path.startsWith('features/') &&
-            path != 'main.dart')
-          for (final target in _targets(path))
-            if (target.startsWith('ui/')) '$path: $target',
-    ], isEmpty);
+  // That no other file of the model does either is a row of layering_rules.dart.
+  test('the paging base imports nothing from ui', () {
+    expect(
+      files[_new]!.targets.where((target) => target.startsWith('ui/')),
+      isEmpty,
+    );
   });
 }
