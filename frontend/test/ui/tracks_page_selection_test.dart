@@ -9,11 +9,11 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'browse_search_driver.dart';
-import 'fake_library_actions.dart';
 import 'fake_track_selection_controls.dart';
 
 /// Selection mode on the Tracks browse body.

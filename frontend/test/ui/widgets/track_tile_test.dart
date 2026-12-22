@@ -15,7 +15,7 @@ import 'package:frontend/ui/widgets/track_tile.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import '../fake_library_actions.dart';
+import '../../helpers/fake_library_actions.dart';
 
 TrackUI _track({bool hasAlbumArt = false, int? coverArtId, String? filePath}) {
   return TrackUI(

@@ -36,53 +36,6 @@ DateTime localDateOf(int utcMs, {ZoneOffsetAt offsetAt = deviceZoneOffset}) {
   return DateTime.utc(wall.year, wall.month, wall.day);
 }
 
-/// Regions whose weeks start on Sunday (CLDR `weekData` firstDay "sun").
-const _sundayRegions = {
-  'AG', 'AS', 'BD', 'BR', 'BS', 'BT', 'BW', 'BZ', 'CA', 'CO', 'DM', 'DO', //
-  'ET', 'GT', 'GU', 'HK', 'HN', 'ID', 'IL', 'IN', 'JM', 'JP', 'KE', 'KH', //
-  'KR', 'LA', 'MH', 'MM', 'MO', 'MT', 'MX', 'MZ', 'NI', 'NP', 'PA', 'PE', //
-  'PH', 'PK', 'PR', 'PT', 'PY', 'SA', 'SG', 'SV', 'TH', 'TT', 'TW', 'UM', //
-  'US', 'VE', 'VI', 'WS', 'YE', 'ZA', 'ZW', //
-};
-
-/// Regions whose weeks start on Saturday (CLDR `weekData` firstDay "sat").
-const _saturdayRegions = {
-  'AE',
-  'AF',
-  'BH',
-  'DJ',
-  'DZ',
-  'EG',
-  'IQ',
-  'IR',
-  'JO',
-  'KW',
-  'LY',
-  'OM',
-  'QA',
-  'SD',
-  'SY',
-};
-
-/// The first day of the week in [localeName] (`en_US`, `en-US`,
-/// `zh_Hant_TW`, `en_US.UTF-8`), as a [DateTime.weekday] value. The region is
-/// the first later subtag that is two letters or three digits, so a script
-/// subtag is skipped; locales in neither table start on Monday.
-int firstWeekdayOfLocale(String localeName) {
-  final base = localeName.split(RegExp('[.@]')).first;
-  final region = base
-      .split(RegExp('[_-]'))
-      .skip(1)
-      .firstWhere(
-        (p) => RegExp(r'^([A-Za-z]{2}|[0-9]{3})$').hasMatch(p),
-        orElse: () => '',
-      )
-      .toUpperCase();
-  if (_sundayRegions.contains(region)) return DateTime.sunday;
-  if (_saturdayRegions.contains(region)) return DateTime.saturday;
-  return DateTime.monday;
-}
-
 /// The UTC instant of local midnight at the start of [date]'s wall-clock day.
 /// The offset is asked again at the guessed instant, so a day that starts in
 /// the other offset of a daylight-saving change still lands on its midnight.
@@ -252,19 +205,21 @@ final class LocalAllTimeRange extends StatsRange {
   int get hashCode => (LocalAllTimeRange).hashCode;
 }
 
-/// The first date of the calendar bucket holding [d]; a day unless [unit] is
-/// month or year.
+/// The first date of the calendar bucket holding [d]. Hours have no date of
+/// their own, so theirs is the day's.
 DateTime _bucketStart(DateTime d, StatsBucketUnit unit) => switch (unit) {
   StatsBucketUnit.month => DateTime.utc(d.year, d.month),
   StatsBucketUnit.year => DateTime.utc(d.year),
-  _ => DateTime.utc(d.year, d.month, d.day),
+  StatsBucketUnit.hour ||
+  StatsBucketUnit.day => DateTime.utc(d.year, d.month, d.day),
 };
 
 /// The first date of the bucket after the one starting on [d].
 DateTime _nextBucket(DateTime d, StatsBucketUnit unit) => switch (unit) {
   StatsBucketUnit.month => DateTime.utc(d.year, d.month + 1),
   StatsBucketUnit.year => DateTime.utc(d.year + 1),
-  _ => DateTime.utc(d.year, d.month, d.day + 1),
+  StatsBucketUnit.hour ||
+  StatsBucketUnit.day => DateTime.utc(d.year, d.month, d.day + 1),
 };
 
 StatsWindow _yearWindow(int year, int now) => StatsWindow(

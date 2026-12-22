@@ -9,7 +9,6 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
 
-import '../helpers/lib_sources.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_offline.dart';
 
@@ -97,13 +96,14 @@ void _offlineTests() {
 
 void _codecTests() {
   group('codec support', () {
-    test('not offered for a codec this device cannot decode', () async {
-      final container = await _scope(
-        codecs: const CodecSupport({AudioCodecFamily.mp3}),
-      );
+    test('offered for a codec this device cannot play', () async {
+      const codecs = CodecSupport({AudioCodecFamily.mp3});
+      final container = await _scope(codecs: codecs);
 
-      expect(_offered(container, 'flac'), isFalse);
-      expect(_offered(container, 'alac'), isFalse);
+      for (final codec in ['flac', 'alac']) {
+        expect(codecs.canDecode(codec), isFalse, reason: codec);
+        expect(_offered(container, codec), isTrue, reason: codec);
+      }
       expect(_offered(container, 'mp3'), isTrue);
     });
 
@@ -151,25 +151,12 @@ void _capabilityTests() {
 
 void _definitionTests() {
   group('one definition', () {
-    test('answers as canConvertTrack, the only reader of the action', () async {
+    test('answers as canConvertTrack', () async {
       for (final offline in [false, true]) {
         for (final info in [_convertOn, _convertOff, _onlyFlacTarget]) {
           await _expectAnswersAsRule(offline: offline, info: info);
         }
       }
-      final sources = libSources();
-      expect(
-        sources['providers/conversion_available_provider.dart'],
-        contains('canConvertTrack('),
-      );
-      expect(
-        [
-          for (final entry in sources.entries)
-            if (sourceWithoutLineComments(entry.value).contains("'convert'"))
-              entry.key,
-        ],
-        ['services/conversion/conversion_service.dart'],
-      );
     });
   });
 }

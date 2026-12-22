@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/test_database.dart';
@@ -72,8 +74,8 @@ String _key(RecentlyAddedItem item) => switch (item) {
 };
 
 Future<List<String>> _keys(
-  RecentlyAddedKind kind, {
-  RecentlyAddedSort sort = RecentlyAddedSort.dateAdded,
+  MediaKind kind, {
+  LibrarySort sort = LibrarySort.dateAdded,
   int? limit,
   int offset = 0,
 }) async {
@@ -83,7 +85,7 @@ Future<List<String>> _keys(
   return rows.map(_key).toList();
 }
 
-Future<List<(String, int)>> _added(RecentlyAddedKind kind) async {
+Future<List<(String, int)>> _added(MediaKind kind) async {
   final rows = await _repo.watchRecentlyAdded(kind).first;
   return [for (final row in rows) (_key(row), row.addedAt)];
 }
@@ -107,7 +109,7 @@ void _newestFirstTests() {
     test('an artist ranks by its newest track and appears once', () async {
       await _seedOldAndNew();
 
-      expect(await _added(RecentlyAddedKind.artists), [
+      expect(await _added(MediaKind.artists), [
         ('artist:1', 100),
         ('artist:2', 70),
       ]);
@@ -116,7 +118,7 @@ void _newestFirstTests() {
     test('an album ranks by its newest track and appears once', () async {
       await _seedOldAndNew();
 
-      expect(await _added(RecentlyAddedKind.albums), [
+      expect(await _added(MediaKind.albums), [
         ('album:10', 100),
         ('album:20', 70),
       ]);
@@ -127,7 +129,7 @@ void _newestFirstTests() {
       await _track('recent', createdAt: 1800000000);
       await _track('older', createdAt: 1000);
 
-      expect(await _added(RecentlyAddedKind.tracks), [
+      expect(await _added(MediaKind.tracks), [
         ('recent', 1800000000),
         ('older', 1000),
         ('epoch', 0),
@@ -143,18 +145,18 @@ void _newestFirstTests() {
         await _track('one$id', artistId: id, albumId: id * 100, createdAt: 5);
       }
 
-      expect(await _keys(RecentlyAddedKind.artists), [
+      expect(await _keys(MediaKind.artists), [
         'artist:1',
         'artist:2',
         'artist:3',
       ]);
-      expect(await _keys(RecentlyAddedKind.albums), [
+      expect(await _keys(MediaKind.albums), [
         'album:10',
         'album:20',
         'album:30',
       ]);
-      expect(await _keys(RecentlyAddedKind.singles), ['one1', 'one2', 'one3']);
-      expect(await _keys(RecentlyAddedKind.tracks), [
+      expect(await _keys(MediaKind.singles), ['one1', 'one2', 'one3']);
+      expect(await _keys(MediaKind.tracks), [
         'lp1',
         'lp2',
         'lp3',
@@ -184,56 +186,54 @@ void _membershipTests() {
         'track', () async {
       await seed();
 
-      expect(await _keys(RecentlyAddedKind.albums), ['album:10']);
+      expect(await _keys(MediaKind.albums), ['album:10']);
     });
 
     test('artists include one with only singles and leave out one without a '
         'track', () async {
       await seed();
 
-      expect(await _keys(RecentlyAddedKind.artists), ['artist:2', 'artist:1']);
+      expect(await _keys(MediaKind.artists), ['artist:2', 'artist:1']);
     });
 
     test('tracks hold every track and singles only the grouped ones', () async {
       await seed();
 
-      expect(await _keys(RecentlyAddedKind.tracks), ['bare', 'one', 'lp']);
-      expect(await _added(RecentlyAddedKind.singles), [('one', 20)]);
+      expect(await _keys(MediaKind.tracks), ['bare', 'one', 'lp']);
+      expect(await _added(MediaKind.singles), [('one', 20)]);
     });
 
-    test('singles are the MD12 singles list in the matching order', () async {
-      await _seed.artist(1, 'Owner');
-      await _seed.album(10, artistId: 1, single: true);
-      for (final (uuid, title, artist, year, createdAt) in [
-        ('a', 'beta', 'Cy', 2022, 30),
-        ('b', 'Alpha', 'cy', 2024, 10),
-        ('c', 'Gamma', 'Bo', 2019, 40),
-        ('d', null, null, null, 20),
-      ]) {
-        await _track(
-          uuid,
-          artistId: 1,
-          albumId: 10,
-          title: title,
-          artist: artist,
-          year: year,
-          createdAt: createdAt,
-        );
-      }
+    test(
+      'singles are the rows of the singles list, in the same order',
+      () async {
+        await _seed.artist(1, 'Owner');
+        await _seed.album(10, artistId: 1, single: true);
+        for (final (uuid, title, artist, year, createdAt) in [
+          ('a', 'beta', 'Cy', 2022, 30),
+          ('b', 'Alpha', 'cy', 2024, 10),
+          ('c', 'Gamma', 'Bo', 2019, 40),
+          ('d', null, null, null, 20),
+        ]) {
+          await _track(
+            uuid,
+            artistId: 1,
+            albumId: 10,
+            title: title,
+            artist: artist,
+            year: year,
+            createdAt: createdAt,
+          );
+        }
 
-      for (final (sort, singlesSort) in [
-        (RecentlyAddedSort.dateAdded, SinglesSort.recentlyAdded),
-        (RecentlyAddedSort.title, SinglesSort.title),
-        (RecentlyAddedSort.artist, SinglesSort.artist),
-        (RecentlyAddedSort.year, SinglesSort.year),
-      ]) {
-        final singles = await _repo.watchSingles(sort: singlesSort).first;
+        for (final sort in LibrarySort.values) {
+          final singles = await _repo.watchSingles(sort: sort).first;
 
-        expect(await _keys(RecentlyAddedKind.singles, sort: sort), [
-          for (final track in singles) track.uuidId,
-        ], reason: sort.name);
-      }
-    });
+          expect(await _keys(MediaKind.singles, sort: sort), [
+            for (final track in singles) track.uuidId,
+          ], reason: sort.name);
+        }
+      },
+    );
   });
 }
 
@@ -252,16 +252,13 @@ void _rowTests() {
       );
 
       final artist =
-          (await _repo.watchRecentlyAdded(RecentlyAddedKind.artists).first)
-                  .single
+          (await _repo.watchRecentlyAdded(MediaKind.artists).first).single
               as RecentlyAddedArtist;
       final album =
-          (await _repo.watchRecentlyAdded(RecentlyAddedKind.albums).first)
-                  .single
+          (await _repo.watchRecentlyAdded(MediaKind.albums).first).single
               as RecentlyAddedAlbum;
       final track =
-          (await _repo.watchRecentlyAdded(RecentlyAddedKind.tracks).first)
-                  .single
+          (await _repo.watchRecentlyAdded(MediaKind.tracks).first).single
               as RecentlyAddedTrack;
 
       expect(artist.artist.name, 'Mira');
@@ -309,30 +306,30 @@ void _sortTests() {
     }
 
     for (final (sort, expected) in [
-      (RecentlyAddedSort.dateAdded, [20, 10, 30, 40]),
-      (RecentlyAddedSort.title, [10, 30, 20, 40]),
-      (RecentlyAddedSort.artist, [20, 40, 30, 10]),
-      (RecentlyAddedSort.year, [40, 20, 10, 30]),
+      (LibrarySort.dateAdded, [20, 10, 30, 40]),
+      (LibrarySort.title, [10, 30, 20, 40]),
+      (LibrarySort.artist, [20, 40, 30, 10]),
+      (LibrarySort.year, [40, 20, 10, 30]),
     ]) {
       test('${sort.name} orders albums', () async {
         await seed();
 
-        expect(await _keys(RecentlyAddedKind.albums, sort: sort), [
+        expect(await _keys(MediaKind.albums, sort: sort), [
           for (final id in expected) 'album:$id',
         ]);
       });
     }
 
     for (final (sort, expected) in [
-      (RecentlyAddedSort.dateAdded, ['t2', 't1', 't3', 't4']),
-      (RecentlyAddedSort.title, ['t1', 't3', 't2', 't4']),
-      (RecentlyAddedSort.artist, ['t2', 't3', 't1', 't4']),
-      (RecentlyAddedSort.year, ['t4', 't2', 't1', 't3']),
+      (LibrarySort.dateAdded, ['t2', 't1', 't3', 't4']),
+      (LibrarySort.title, ['t1', 't3', 't2', 't4']),
+      (LibrarySort.artist, ['t2', 't3', 't1', 't4']),
+      (LibrarySort.year, ['t4', 't2', 't1', 't3']),
     ]) {
       test('${sort.name} orders tracks', () async {
         await seed();
 
-        expect(await _keys(RecentlyAddedKind.tracks, sort: sort), expected);
+        expect(await _keys(MediaKind.tracks, sort: sort), expected);
       });
     }
 
@@ -340,17 +337,17 @@ void _sortTests() {
         'sort', () async {
       await seed();
 
-      expect(await _keys(RecentlyAddedKind.artists), [
+      expect(await _keys(MediaKind.artists), [
         'artist:2',
         'artist:1',
         'artist:3',
       ]);
       for (final sort in [
-        RecentlyAddedSort.title,
-        RecentlyAddedSort.artist,
-        RecentlyAddedSort.year,
+        LibrarySort.title,
+        LibrarySort.artist,
+        LibrarySort.year,
       ]) {
-        expect(await _keys(RecentlyAddedKind.artists, sort: sort), [
+        expect(await _keys(MediaKind.artists, sort: sort), [
           'artist:2',
           'artist:3',
           'artist:1',
@@ -375,16 +372,16 @@ void _pageTests() {
   group('recently added page', () {
     for (final (kind, all) in [
       (
-        RecentlyAddedKind.artists,
+        MediaKind.artists,
         ['artist:5', 'artist:4', 'artist:3', 'artist:2', 'artist:1'],
       ),
       (
-        RecentlyAddedKind.albums,
+        MediaKind.albums,
         ['album:50', 'album:40', 'album:30', 'album:20', 'album:10'],
       ),
-      (RecentlyAddedKind.singles, ['one5', 'one4', 'one3', 'one2', 'one1']),
+      (MediaKind.singles, ['one5', 'one4', 'one3', 'one2', 'one1']),
       (
-        RecentlyAddedKind.tracks,
+        MediaKind.tracks,
         [
           'lp5',
           'one5',
@@ -421,8 +418,8 @@ void _pageTests() {
 
       expect(
         await _keys(
-          RecentlyAddedKind.albums,
-          sort: RecentlyAddedSort.title,
+          MediaKind.albums,
+          sort: LibrarySort.title,
           limit: 2,
           offset: 1,
         ),
@@ -435,17 +432,9 @@ void _pageTests() {
 void _liveTests() {
   group('recently added live list', () {
     for (final (kind, before, after) in [
-      (
-        RecentlyAddedKind.artists,
-        ['artist:2', 'artist:1'],
-        ['artist:1', 'artist:2'],
-      ),
-      (
-        RecentlyAddedKind.albums,
-        ['album:20', 'album:10'],
-        ['album:10', 'album:20'],
-      ),
-      (RecentlyAddedKind.tracks, ['b', 'a'], ['c', 'b', 'a']),
+      (MediaKind.artists, ['artist:2', 'artist:1'], ['artist:1', 'artist:2']),
+      (MediaKind.albums, ['album:20', 'album:10'], ['album:10', 'album:20']),
+      (MediaKind.tracks, ['b', 'a'], ['c', 'b', 'a']),
     ]) {
       test('${kind.name} re-rank when a track is added', () async {
         for (final (id, uuid) in [(1, 'a'), (2, 'b')]) {

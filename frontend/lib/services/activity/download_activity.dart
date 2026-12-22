@@ -6,20 +6,9 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
 
-/// At most two items from the download manager's queue, live, in this order,
-/// both to `OpenDownloads`.
-///
-/// - Queued or active jobs: id `download:active`, info,
-///   "Downloading 1 track" / "Downloading 3 tracks". Progress is known only
-///   when that is a single active job that has reported some (above 0: a job
-///   starts at 0 before anything is known); otherwise null.
-///   While streams are unavailable (offline or a failed server check) the
-///   manager starts nothing, so the title is "Download paused: 1 track" /
-///   "Download paused: 3 tracks" and progress is null.
-/// - Failed jobs: id `download:failed`, error,
-///   "1 download failed" / "3 downloads failed", no progress. The id is fixed,
-///   so closing its banner also hides the banner of any failure that comes
-///   later, until no failed job is left. This is the intended behaviour.
+/// The downloads under way and the failed ones, an item each. The ids are
+/// fixed, so a closed "failed" banner also hides failures that come later,
+/// until no failed job is left.
 final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final jobs = ref.watch(downloadManagerListenableProvider).state.jobs;
   final paused = ref.watch(streamsUnavailableNowProvider);
@@ -50,6 +39,8 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   ];
 });
 
+/// Known only for a single active job. A job starts at 0 before anything is
+/// known, so 0 is unknown too.
 double? _pendingProgress(List<DownloadJob> pending) {
   if (pending.length != 1) return null;
   final status = pending.single.status;

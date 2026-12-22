@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:frontend/models/activity/activity_item.dart';
-import 'package:frontend/models/activity/activity_registration.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:riverpod/riverpod.dart';
 
 abstract interface class ActivityFeedCommands {

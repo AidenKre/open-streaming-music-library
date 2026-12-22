@@ -7,6 +7,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
@@ -14,15 +15,7 @@ import 'package:frontend/services/local_resettable.dart';
 
 /// The process-wide disk cache, overridden at startup; null means no disk
 /// cache.
-final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
-
-/// The disk cache as Settings sees it (size, Clear); null when there is none.
-final coverCacheProvider = Provider<CoverCache?>(
-  (ref) => switch (ref.watch(coverArtDiskCacheProvider)) {
-    final CoverCache cache => cache,
-    _ => null,
-  },
-);
+final coverArtDiskCacheProvider = Provider<CoverDiskCache?>((ref) => null);
 
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it
@@ -43,9 +36,8 @@ class CoverArtReconnects extends Notifier<int> {
 
 /// Encapsulates all cover-art caching logic.
 ///
-/// Consumers use this class to obtain image providers for widgets,
-/// prefetch upcoming artwork, and resolve file-based URIs for the
-/// system media notification (audio service).
+/// Consumers use this class to obtain image providers for widgets and to
+/// resolve file-based URIs for the system media notification (audio service).
 class CoverArtCacheManager implements LocalResettable {
   CoverArtCacheManager({
     required ApiClient api,
@@ -103,18 +95,15 @@ class CoverArtCacheManager implements LocalResettable {
     throw StateError('cover art not available without the token');
   }
 
-  /// The URL and cache key of a picture of the cover (the plain style); a
-  /// thumbnail's URL carries its size.
-  String _url(int coverArtId, {CoverSize? size}) => coverCacheKey(
-    _api?.coverArtUrl(coverArtId) ?? '/cover_art/$coverArtId',
-    size: size,
-  );
+  /// Also the key the picture is cached under.
+  String _url(int coverArtId, {CoverSize? size}) =>
+      _api?.coverArtUrl(coverArtId, size: size) ?? '/cover_art/$coverArtId';
 
   /// Returns an [ImageProvider] backed by the disk cache.
   ///
-  /// With a [size] the server's thumbnail of that size is loaded and cached
-  /// under its [coverCacheKey] (without a disk cache, loaded over the
-  /// network); null is the original picture, cached under its URL.
+  /// With a [size] it is the server's thumbnail of that size, else the
+  /// original picture; each is cached under its own URL. Without a disk cache
+  /// it is loaded over the network.
   ///
   /// If the image has been downloaded locally (via [LocalCoverArtStore]) it is
   /// served from disk without a network request. Otherwise falls through to
@@ -145,21 +134,6 @@ class CoverArtCacheManager implements LocalResettable {
         ? NetworkImage(url)
         : CoverArtImageProvider(url, () => _fetch(cache, url), retry: retry);
     return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, provider);
-  }
-
-  /// Fetches original cover art into the disk cache without waiting for it.
-  /// Locally downloaded art is skipped; `getSingleFile` serves a still-valid
-  /// cached copy without touching the network. A failed fetch is dropped, so
-  /// it never surfaces as an unhandled async error.
-  /// No production caller uses it; the cover contract names it.
-  void prefetch(List<int> coverArtIds) {
-    final cache = _cache;
-    if (cache == null) return;
-    final local = _localStore;
-    for (final id in coverArtIds.toSet()) {
-      if (local != null && local.has(id)) continue;
-      _fetch(cache, _url(id)).ignore();
-    }
   }
 
   Future<void> clear() async {
