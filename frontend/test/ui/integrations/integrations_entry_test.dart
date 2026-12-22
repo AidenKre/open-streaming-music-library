@@ -21,6 +21,7 @@ import 'package:frontend/ui/integrations/integrations_controller.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/settings/library_tools_settings.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 
@@ -214,10 +215,7 @@ void main() {
   group('the row and the destination', () {
     test('the row is under Library tools', () {
       final c = _scope(FakeLastfmApi());
-      final libraryTools = c
-          .read(settingsSectionsProvider)
-          .singleWhere((s) => s.id == 'library_tools');
-      expect(libraryTools.rows, contains(_row(c)));
+      expect(libraryToolsSettings.rows, contains(_row(c)));
     });
 
     testWidgets('the row opens SessionDestination.integrations', (

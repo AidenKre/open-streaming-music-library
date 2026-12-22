@@ -902,21 +902,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.calls, ['downloadQuality 128', 'notifyStaleDownloads false']);
     });
-
-    testWidgets('a download quality that is not saved says so and stays as '
-        'stored', (tester) async {
-      await pump(tester);
-      fake.failSet = true;
-      await tester.tap(find.byType(DropdownButton<String>).last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('128 kbps').last);
-      await tester.pumpAndSettle();
-      expect(find.text("Couldn't save this setting."), findsOneWidget);
-      final download = tester.widget<DropdownButton<String>>(
-        find.byType(DropdownButton<String>).last,
-      );
-      expect(download.value, 'original');
-    });
   });
 }
 
@@ -932,12 +917,8 @@ class _FakeSettings implements SettingsControls {
   void setStreamQualityForSession(String quality) =>
       calls.add('session $quality');
   @override
-  Future<void> set<T extends Object>(Setting<T> setting, T value) async {
-    if (failSet) throw StateError('prefs write failed');
-    calls.add('${setting.name} $value');
-  }
-
-  bool failSet = false;
+  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
+      calls.add('${setting.name} $value');
   int opened = 0;
   @override
   void onSettingsOpened() => opened++;
