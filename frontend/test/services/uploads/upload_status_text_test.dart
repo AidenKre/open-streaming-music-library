@@ -179,7 +179,7 @@ void main() {
       expect(uploadStatusText('rejected'), 'Not accepted');
     });
 
-    test('a busy slot is "Waiting for the server", not an error (O13)', () {
+    test('a busy slot is "Waiting for the server", not an error', () {
       expect(
         uploadStatusText('allocated', errorCode: 'upload_slots_busy'),
         'Waiting for the server',
