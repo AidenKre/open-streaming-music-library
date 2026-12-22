@@ -1,6 +1,7 @@
 // The local-calendar ranges. Every expected instant is written out as a UTC
 // date and hour, independently of the model's arithmetic.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/first_weekday.dart';
 import 'package:frontend/models/listening_stats.dart';
 
 import '../helpers/test_zones.dart';
@@ -85,15 +86,6 @@ void _dayTests() {
 
 void _weekStartTests() {
   group('local week start', () {
-    test('a locale name gives its first day of the week', () {
-      expect(firstWeekdayOfLocale('en_US'), DateTime.sunday);
-      expect(firstWeekdayOfLocale('en-US'), DateTime.sunday);
-      expect(firstWeekdayOfLocale('en_GB'), DateTime.monday);
-      expect(firstWeekdayOfLocale('en-GB'), DateTime.monday);
-      expect(firstWeekdayOfLocale('de_DE'), DateTime.monday);
-      expect(firstWeekdayOfLocale('zz_ZZ'), DateTime.monday);
-    });
-
     test('a Sunday-first and a Monday-first locale cut different weeks', () {
       LocalWeekRange week(int day, String locale) => LocalWeekRange(
         DateTime.utc(2026, 6, day),
