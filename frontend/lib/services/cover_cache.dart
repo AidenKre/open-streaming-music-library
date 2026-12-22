@@ -6,17 +6,6 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
 
-const int coverCacheLimitBytes = 150 * 1000 * 1000;
-
-/// The library's own cleanup drops index rows unused for this long, but
-/// leaves their files on disk where the size and Clear cannot see them. So
-/// it is set out of reach: [CoverDiskCache] alone removes pictures.
-const Duration coverCacheStalePeriod = Duration(days: 36500);
-
-/// The app's `Config.maxNrOfCacheObjects`: the limit is on bytes, so the count
-/// (200 by default) must be out of reach.
-const int coverCacheMaxFiles = 1 << 20;
-
 /// For scroll views of covers: they build one screen past the visible one, so
 /// those covers load ahead and no others.
 const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
@@ -70,7 +59,40 @@ typedef _Entry = ({CacheObject object, String path, int bytes});
 /// served from disk, [getFileFromCache]) is a use. Entries of earlier runs
 /// count. Size and limit hold once the event queue has drained after a call.
 class CoverDiskCache extends CacheManager implements CoverCache {
-  CoverDiskCache(super.config, {this.limitBytes = coverCacheLimitBytes});
+  /// The app gives only [fileService]; [repo] and [fileSystem] are the
+  /// package's own for the platform unless given.
+  CoverDiskCache({
+    required FileService fileService,
+    CacheInfoRepository? repo,
+    FileSystem? fileSystem,
+    this.limitBytes = 150 * 1000 * 1000,
+  }) : super(_configOf(fileService, repo, fileSystem));
+
+  static const _key = DefaultCacheManager.key;
+
+  /// The package's own cleanup drops index rows unused for this long, but
+  /// leaves their files on disk where the size and Clear cannot see them. So
+  /// it is set out of reach: this cache alone removes pictures.
+  static const _stalePeriod = Duration(days: 36500);
+
+  /// Out of reach too (the package's default is 200): the limit is on bytes.
+  static const _maxFiles = 1 << 20;
+
+  static Config _configOf(
+    FileService fileService,
+    CacheInfoRepository? repo,
+    FileSystem? fileSystem,
+  ) {
+    late final platform = Config(_key);
+    return Config(
+      _key,
+      fileService: fileService,
+      repo: repo ?? platform.repo,
+      fileSystem: fileSystem ?? platform.fileSystem,
+      stalePeriod: _stalePeriod,
+      maxNrOfCacheObjects: _maxFiles,
+    );
+  }
 
   @override
   final int limitBytes;

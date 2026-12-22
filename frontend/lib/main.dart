@@ -43,12 +43,7 @@ Future<void> main() async {
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();
   final coverArtDiskCache = CoverDiskCache(
-    Config(
-      DefaultCacheManager.key,
-      fileService: HttpFileService(httpClient: scopeTokenRoute.client),
-      maxNrOfCacheObjects: coverCacheMaxFiles,
-      stalePeriod: coverCacheStalePeriod,
-    ),
+    fileService: HttpFileService(httpClient: scopeTokenRoute.client),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
     builder: AudioServiceBridge.new,
