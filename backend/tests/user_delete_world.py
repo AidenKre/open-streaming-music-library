@@ -379,10 +379,10 @@ def build_world(settings: Settings) -> World:
     f["sam_bare_temp"] = staging / lucky.uuid_id
     f["sam_gone_cache"] = data / "encoded_cache" / f"{gone.uuid_id}__q128.m4a"
     f["sam_cache"] = data / "encoded_cache" / f"{lucky.uuid_id}__q128.m4a"
-    f["sam_default_cache"] = data / "default_cache" / f"{zebra.uuid_id}__qhigh.m4a"
+    f["sam_default_cache"] = data / "default_cache" / f"{zebra.uuid_id}__q256.m4a"
     f["alex_cache"] = data / "encoded_cache" / f"{a_lucky.uuid_id}__q128.m4a"
-    f["alex_default_cache"] = data / "default_cache" / f"{a_kid.uuid_id}__qhigh.m4a"
-    f["orphan_art"] = data / "cover_art" / ("e" * 64 + ".jpg")
+    f["alex_default_cache"] = data / "default_cache" / f"{a_kid.uuid_id}__q256.m4a"
+    f["cover_without_a_row"] = data / "cover_art" / ("e" * 64 + ".jpg")
     f["not_art_photo"] = data / "cover_art" / "holiday.png"
     f["not_art_notes"] = data / "cover_art" / "README.txt"
     for path in f.values():

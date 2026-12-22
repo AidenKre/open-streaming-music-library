@@ -58,7 +58,10 @@ class ThumbnailMaker:
         self, original: Path, size: int, *, write: Callable[[Path, bytes], object]
     ) -> Path | None:
         """The thumbnail's path. None when the picture is gone or cannot be
-        decoded; ``original`` itself when the disk has no room to keep it."""
+        decoded; ``original`` itself when the disk has no room to keep it.
+        Raises ValueError for a size not in ``THUMBNAIL_SIZES``."""
+        if size not in THUMBNAIL_SIZES:
+            raise ValueError(f"thumbnail size {size} is not offered")
         target = thumbnail_path(original, size)
         if target.is_file():
             return target

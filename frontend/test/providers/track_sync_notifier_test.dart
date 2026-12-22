@@ -2745,7 +2745,7 @@ void main() {
   // late completion is fenced against an absent or current track generation so
   // it cannot restore a row or path; through the app's wiring: the tombstone
   // sync publishes the deleted UUIDs and the download manager fences them.
-  group('8B.2b D25: downloads of a tombstoned track', () {
+  group('downloads of a tombstoned track', () {
     List<String> audioFiles() {
       final dir = Directory('${tempDir.path}/tracks');
       if (!dir.existsSync()) return const [];

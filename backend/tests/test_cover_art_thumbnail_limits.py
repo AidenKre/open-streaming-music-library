@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 
-from app.services.cover_art_manager import thumbnail_path
+from app.services.cover_art_thumbnails import thumbnail_path
 from tests.conftest import AppClient
 from tests.cover_art_manager_fixtures import OwnedManager, create_manager
 from tests.rows import must, track_of

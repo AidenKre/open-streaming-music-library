@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from app.library import Library
-from app.services.cover_art_manager import THUMBNAIL_SIZES, thumbnail_path
+from app.services.cover_art_thumbnails import THUMBNAIL_SIZES, thumbnail_path
 from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.rows import must, track_of

@@ -108,8 +108,8 @@ void main() {
     );
   });
 
-  group('OfflineFilterPolicy (SC-09 shape)', () {
-    test('defaults to autoApply: Phase 3 behaviour unchanged', () {
+  group('OfflineFilterPolicy', () {
+    test('defaults to autoApply', () {
       expect(const BrowseFilters().policy, OfflineFilterPolicy.autoApply);
       expect(
         BrowseFilters.initial(isOffline: true).policy,

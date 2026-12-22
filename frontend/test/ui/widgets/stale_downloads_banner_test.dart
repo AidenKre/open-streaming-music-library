@@ -218,7 +218,7 @@ void main() {
     );
     await container
         .read(settingsProvider.notifier)
-        .setNotifyStaleDownloads(false);
+        .set(Setting.notifyStaleDownloads, false);
     await tester.pump();
 
     expect(bannerText, findsNothing);
@@ -713,9 +713,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('sheet actions go through DownloadsControls (SC-26)', (
-    tester,
-  ) async {
+  testWidgets('sheet actions go through DownloadsControls', (tester) async {
     await _insertTrack(
       db,
       uuid: 'a',
@@ -785,10 +783,8 @@ class _FixedSettings extends SettingsNotifier {
 
   @override
   Future<AppSettings> build() async {
-    return AppSettings(
-      persistedStreamQuality: 'original',
-      downloadQuality: _downloadQuality,
-      notifyStaleDownloads: _notify,
-    );
+    return const AppSettings()
+        .withValue(Setting.downloadQuality, _downloadQuality)
+        .withValue(Setting.notifyStaleDownloads, _notify);
   }
 }

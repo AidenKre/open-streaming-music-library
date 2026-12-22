@@ -3,37 +3,47 @@ import 'package:flutter_test/flutter_test.dart';
 import '../helpers/lib_sources.dart';
 
 const _service = 'services/capabilities.dart';
-const _newCode = ['features/', 'ui/design/', 'ui/common/', 'ui/shell/'];
 
 final _read = RegExp(
-  r'\bdefaultTargetPlatform\b|\bkIsWeb\b|\bkIsWasm\b|'
-  r'\bPlatform\.(is\w+|operatingSystem\w*)|\)\.platform\b',
+  r'\bdefaultTargetPlatform\b|\bTargetPlatform\b|\bkIsWeb\b|\bkIsWasm\b|'
+  r'\bPlatform\.(is\w+|operatingSystem\w*)|'
+  r'(?<!\bSystemChannels)\.platform\b',
 );
-
-List<String> _readsIn(String source) => [
-  for (final match in _read.allMatches(sourceWithoutLineComments(source)))
-    match.group(0)!,
-];
 
 List<String> _offenders(Map<String, String> sources) => [
   for (final MapEntry(key: path, value: source) in sources.entries)
-    if (_newCode.any(path.startsWith) && _readsIn(source).isNotEmpty) path,
+    if (path != _service && _read.hasMatch(sourceWithoutLineComments(source)))
+      path,
 ];
 
 void main() {
-  test('only the service reads the platform in new code', () {
-    // It reads it once, to pass it on.
-    expect(_readsIn(libSources()[_service]!), ['defaultTargetPlatform']);
-    // A read anywhere in new code would be found.
+  test('only the service reads the platform', () {
+    // The service reads it once, to pass it on.
+    final service = sourceWithoutLineComments(libSources()[_service]!);
+    expect(RegExp(r'\bdefaultTargetPlatform\b').allMatches(service).length, 1);
+    expect(RegExp(r'\bkIsWeb\b').allMatches(service).length, 1);
+    // A read anywhere else would be found.
     expect(
       _offenders({
-        'features/a/view/a.dart': 'final web = kIsWeb;',
-        'ui/design/b.dart': '// kIsWeb in a comment',
-        'ui/common/c.dart': 'final mac = Platform.isMacOS;',
-        'ui/shell/d.dart': 'final p = Theme.of(context).platform;',
-        'services/e.dart': 'final web = kIsWeb;',
+        _service: 'final web = kIsWeb;',
+        'main.dart': 'final p = defaultTargetPlatform;',
+        'services/a.dart': 'final web = kIsWeb;',
+        'services/b.dart': '// kIsWeb in a comment',
+        'services/c.dart': 'final mac = Platform.isMacOS;',
+        'services/d.dart': 'const c = Capabilities(platform: x);',
+        'services/e.dart': 'final mac = p == TargetPlatform.macOS;',
+        'ui/f.dart': 'final p = Theme.of(context).platform;',
+        'ui/g.dart': 'final p = theme.platform;',
+        'ui/h.dart': 'SystemChannels.platform.invokeMethod(m);',
       }),
-      ['features/a/view/a.dart', 'ui/common/c.dart', 'ui/shell/d.dart'],
+      [
+        'main.dart',
+        'services/a.dart',
+        'services/c.dart',
+        'services/e.dart',
+        'ui/f.dart',
+        'ui/g.dart',
+      ],
     );
     expect(_offenders(libSources()), isEmpty);
   });
