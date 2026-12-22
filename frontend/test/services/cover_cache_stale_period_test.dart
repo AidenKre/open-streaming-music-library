@@ -3,20 +3,19 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/cover_cache.dart';
 
-import '../helpers/lib_sources.dart';
+import '../helpers/memory_cover_cache.dart';
 
 void main() {
   test('the stale period is far beyond any cover age', () {
-    expect(
-      coverCacheStalePeriod,
-      greaterThanOrEqualTo(const Duration(days: 365 * 50)),
+    final cache = CoverDiskCache(
+      repo: MemoryCoverIndex(),
+      fileSystem: MemoryCoverFiles(),
+      fileService: FakeCoverServer(),
     );
-  });
 
-  test('the app builds its cover cache with that stale period', () {
     expect(
-      libSources()['main.dart'],
-      contains('stalePeriod: coverCacheStalePeriod,'),
+      cache.config.stalePeriod,
+      greaterThanOrEqualTo(const Duration(days: 365 * 50)),
     );
   });
 }

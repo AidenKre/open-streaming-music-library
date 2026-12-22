@@ -33,7 +33,9 @@ class _Rig {
 
   /// Another cache over the same files and index: the next run of the app.
   CoverDiskCache open() => CoverDiskCache(
-    Config('covers', repo: index, fileSystem: files, fileService: server),
+    repo: index,
+    fileSystem: files,
+    fileService: server,
     limitBytes: limit,
   );
 
@@ -183,18 +185,18 @@ void _configTests() {
   group('the app cache', () {
     test('is limited to about 150 MB, with the file count out of reach', () {
       final cache = CoverDiskCache(
-        Config(
-          'covers',
-          repo: MemoryCoverIndex(),
-          fileSystem: MemoryCoverFiles(),
-          fileService: FakeCoverServer(),
-        ),
+        repo: MemoryCoverIndex(),
+        fileSystem: MemoryCoverFiles(),
+        fileService: FakeCoverServer(),
       );
 
-      expect(cache.limitBytes, coverCacheLimitBytes);
-      expect(cache.limitBytes, inInclusiveRange(140000000, 160000000));
+      expect(cache.limitBytes, 150000000);
       expect(cache, isA<CoverCache>());
-      expect(coverCacheMaxFiles, greaterThanOrEqualTo(10000));
+      expect(cache.config.maxNrOfCacheObjects, greaterThanOrEqualTo(10000));
+    });
+
+    test('is kept under the package default key', () {
+      expect(_Rig().cache.config.cacheKey, DefaultCacheManager.key);
     });
 
     test('is what Settings gets; without a disk cache it gets none', () {

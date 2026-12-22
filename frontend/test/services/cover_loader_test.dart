@@ -40,12 +40,9 @@ ApiClient _api() =>
   final server = FakeCoverServer(lengthOf: lengthOf);
   final files = MemoryCoverFiles();
   final cache = CoverDiskCache(
-    Config(
-      'covers',
-      repo: MemoryCoverIndex(),
-      fileSystem: files,
-      fileService: server,
-    ),
+    repo: MemoryCoverIndex(),
+    fileSystem: files,
+    fileService: server,
   );
   return (cache: cache, server: server, files: files);
 }
@@ -372,10 +369,7 @@ void _wiringTests() {
   test('the app builds the limited cache, and the grids load one screen ahead '
       'instead of prefetching originals', () {
     final sources = libSources();
-    final main = sources['main.dart'];
-    expect(main, contains('CoverDiskCache('));
-    expect(main, contains('DefaultCacheManager.key'));
-    expect(main, contains('maxNrOfCacheObjects: coverCacheMaxFiles'));
+    expect(sources['main.dart'], contains('CoverDiskCache('));
     for (final page in ['ui/albums_page.dart', 'ui/artist_page.dart']) {
       expect(
         sources[page],

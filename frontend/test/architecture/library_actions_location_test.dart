@@ -5,34 +5,18 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/lib_sources.dart';
+import 'layering_rules.dart';
+import 'source_tree.dart';
 
 const _oldTarget = 'ui/library_actions.dart';
 const _newPath = 'services/library_actions.dart';
 
-final _directive = RegExp(
-  r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''',
-  multiLine: true,
-);
-
-/// The targets of every directive in [source], a file at repository path
-/// [path] (from the app's root), as paths from that root.
-Iterable<String> _targets(String path, String source) sync* {
-  for (final m in _directive.allMatches(source)) {
-    final uri = m.group(1)!;
-    if (uri.startsWith('package:frontend/')) {
-      yield 'lib/${uri.substring('package:frontend/'.length)}';
-    } else if (!uri.contains(':')) {
-      yield Uri.file('/$path').resolve(uri).path.substring(1);
-    }
-  }
-}
-
-Map<String, String> _appAndTestSources() => {
-  for (final MapEntry(:key, :value) in libSources().entries) 'lib/$key': value,
+/// Every Dart file under test/, by its path from the app's root.
+final _testSources = SourceTree({
   for (final f in Directory('test').listSync(recursive: true))
     if (f is File && f.path.endsWith('.dart'))
       f.path.replaceAll(r'\', '/'): f.readAsStringSync(),
-};
+}, package: 'frontend');
 
 void main() {
   test('the old ui/ file is gone and the model file exists', () {
@@ -42,8 +26,12 @@ void main() {
 
   test('nothing in lib/ or test/ imports or exports the old file', () {
     final offenders = [
-      for (final MapEntry(:key, :value) in _appAndTestSources().entries)
-        if (_targets(key, value).contains('lib/$_oldTarget')) key,
+      for (final tree in [appSources, _testSources])
+        for (final file in tree.files.values)
+          if (file.targets.any(
+            (target) => target == _oldTarget || target == 'lib/$_oldTarget',
+          ))
+            file.path,
     ];
     expect(offenders, isEmpty);
   });
@@ -64,10 +52,7 @@ void main() {
 
   test('the model file imports and exports nothing from ui/', () {
     expect(
-      _targets(
-        'lib/$_newPath',
-        libSources()[_newPath]!,
-      ).where((t) => t.startsWith('lib/ui/')),
+      appSources.files[_newPath]!.targets.where((t) => t.startsWith('ui/')),
       isEmpty,
     );
   });

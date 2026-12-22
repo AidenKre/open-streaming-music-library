@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/ui/app_theme.dart';
 
 /// How long the screen stays still after each `SCENARIO_SHOT` line.
 const scenarioHold = Duration(seconds: 2);
@@ -32,13 +33,13 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
   throw FormatException("No scenario is called '$name'. Known: $known");
 }
 
-/// [screen] under its overrides, with the same theme as main.dart and no debug
+/// [screen] under its overrides, in the theme of the app and with no debug
 /// banner.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: screen.overrides,
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
+    theme: appTheme(),
     // On a phone the initial route is the scenario name, not a page, and
     // Flutter refuses `home` beside onGenerateInitialRoutes.
     routes: {Navigator.defaultRouteName: (_) => screen.home},

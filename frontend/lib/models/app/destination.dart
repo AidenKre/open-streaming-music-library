@@ -7,11 +7,9 @@ import 'package:frontend/models/library_scope.dart';
 /// A place to go, as plain data. View models emit these through the effects
 /// queue; only the shell turns one into a route.
 ///
-/// No destination for Home or the annual recap, by design. Home is a root tab
-/// of the shell that no view model opens. The recap page is gone and the Year
-/// tab of Statistics replaces it: by the UI rework page catalogue (20, stats)
-/// the page opens as `openStats()`, with no tab or year, and the tab is picked
-/// on it, so [OpenStats] carries nothing.
+/// Home has none: it is a root tab of the shell that no view model opens. The
+/// annual recap has none either: the Year view of Statistics takes its place,
+/// and is picked on that page.
 @immutable
 sealed class Destination {
   const Destination();
@@ -31,12 +29,12 @@ sealed class Destination {
 
 final class OpenLibrary extends Destination {
   const OpenLibrary({
-    this.tab = LibraryTab.artists,
+    this.tab = MediaKind.artists,
     this.downloadedOnly = false,
     this.pick,
   });
 
-  final LibraryTab tab;
+  final MediaKind tab;
   final bool downloadedOnly;
 
   /// Null: not pick mode.

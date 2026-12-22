@@ -38,7 +38,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.database import ANY_OWNER
 from app.database.core import TrackNotFound
 from app.database.database import Database
-from app.database.deletion import TrackPendingDeletion
+from app.database.errors import TrackPendingDeletion
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.database.tracks import EDITABLE_METADATA_COLUMNS, RevisionConflict
 from app.library import Library, folder_entry_refusal, library_root
