@@ -2,8 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:riverpod/riverpod.dart';
 
 // Nothing below is const: a canonical instance would equal itself by identity.
