@@ -37,7 +37,7 @@ from app.services.track_editor import (
     NameInUse,
     TrackEditor,
 )
-from app.services.track_locks import TAG_EDIT_SLOT_WAIT_S, TrackLocks
+from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 router = APIRouter()
@@ -95,7 +95,7 @@ def _tag_edit_slot(
             pool,
             WorkSource.TAG_EDIT,
             should_stop=http_request.app.state.import_stop.is_set,
-            timeout_s=TAG_EDIT_SLOT_WAIT_S,
+            timeout_s=TAG_EDIT_WAIT_S,
         )
         if slot is None:
             raise server_busy().to_http()
