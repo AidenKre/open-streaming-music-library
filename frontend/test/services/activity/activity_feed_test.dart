@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/activity/activity_feed.dart';
 import 'package:frontend/models/activity/activity_item.dart';
-import 'package:frontend/models/activity/activity_registration.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/services/activity/activity_feed.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 
 import '../../helpers/activity_fakes.dart';
 

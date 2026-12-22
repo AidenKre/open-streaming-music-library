@@ -3,15 +3,15 @@ part of 'database.dart';
 mixin _BrowseQueries on _$AppDatabase {
   // ── Track queries ─────────────────────────────────────────────────────
 
-  (String, List<Variable>) _buildTrackQuery({
-    List<SearchParameter> searchParams = const [],
+  /// The tracks [filter] keeps, in [orderBy] order: after [offset], at most
+  /// [limit] (null: all the rest).
+  Selectable<QueryRow> _selectTracks(
+    _TrackFilter filter, {
     List<OrderParameter> orderBy = const [],
-    int? artistId,
-    int? albumId,
     int? limit,
     int offset = 0,
-    bool downloadedOnly = false,
   }) {
+    final _TrackFilter(:artistId, :albumId, :singlesOnly) = filter;
     if (albumId != null && artistId == null) {
       throw ArgumentError('Cannot filter by album without artist');
     }
@@ -19,7 +19,7 @@ mixin _BrowseQueries on _$AppDatabase {
     final vars = <Variable>[];
     final whereClauses = <String>[];
 
-    for (final param in searchParams) {
+    for (final param in filter.searchParams) {
       final alias = aliasMap(param.column);
       if (param.value == null) {
         whereClauses.add('$alias."${param.column}" IS NULL');
@@ -38,14 +38,27 @@ mixin _BrowseQueries on _$AppDatabase {
       vars.add(Variable.withInt(albumId));
     }
 
-    if (downloadedOnly) {
+    if (filter.downloadedOnly) {
       whereClauses.add(usableDownloadPredicate);
+    }
+
+    final ftsQuery = prepareFtsQuery(filter.text ?? '');
+    if (ftsQuery.isNotEmpty) {
+      whereClauses.add(
+        'tm.rowid IN (SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ?)',
+      );
+      vars.add(Variable.withString(ftsQuery));
     }
 
     var sql =
         'SELECT $trackSelectColumns '
         'FROM trackmetadata AS tm '
         'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id';
+
+    if (singlesOnly) {
+      sql += ' INNER JOIN albums AS a ON tm.album_id = a.id';
+      whereClauses.add(singleGroupingPredicate);
+    }
 
     if (whereClauses.isNotEmpty) {
       sql += ' WHERE ${whereClauses.join(' AND ')}';
@@ -60,7 +73,11 @@ mixin _BrowseQueries on _$AppDatabase {
       vars.addAll(_pageVariables(limit, offset));
     }
 
-    return (sql, vars);
+    return customSelect(
+      sql,
+      variables: vars,
+      readsFrom: {trackmetadata, tracks, if (singlesOnly) albums},
+    );
   }
 
   Future<List<QueryRow>> getTracks({
@@ -71,19 +88,13 @@ mixin _BrowseQueries on _$AppDatabase {
     int? limit,
     bool downloadedOnly = false,
   }) {
-    final (sql, vars) = _buildTrackQuery(
+    final filter = _TrackFilter(
       searchParams: searchParams,
-      orderBy: orderBy,
       artistId: artistId,
       albumId: albumId,
-      limit: limit,
       downloadedOnly: downloadedOnly,
     );
-    return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {trackmetadata, tracks},
-    ).get();
+    return _selectTracks(filter, orderBy: orderBy, limit: limit).get();
   }
 
   /// Reactive window of [limit] tracks in display order, after [offset].
@@ -97,18 +108,16 @@ mixin _BrowseQueries on _$AppDatabase {
     int offset = 0,
     bool downloadedOnly = false,
   }) {
-    final (sql, vars) = _buildTrackQuery(
-      orderBy: orderBy,
+    final filter = _TrackFilter(
       artistId: artistId,
       albumId: albumId,
-      limit: limit,
-      offset: offset,
       downloadedOnly: downloadedOnly,
     );
-    return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {trackmetadata, tracks},
+    return _selectTracks(
+      filter,
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
     ).watch();
   }
 
@@ -124,22 +133,16 @@ mixin _BrowseQueries on _$AppDatabase {
   /// Live form of [getTrackByUuid]: re-emits when the track's rows change
   /// (e.g. a `/changes` pull lands a not-yet-synced track).
   Stream<List<QueryRow>> watchTrackByUuid(String uuid) {
-    final (sql, vars) = _buildTrackQuery(
+    final filter = _TrackFilter(
       searchParams: [
         SearchParameter(column: 'uuid_id', operator: '=', value: uuid),
       ],
-      limit: 1,
     );
-    return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {trackmetadata, tracks},
-    ).watch();
+    return _selectTracks(filter, limit: 1).watch();
   }
 
   /// Reactive page of the tracks whose album is a single grouping. A non-blank
-  /// [query] keeps titles or artists containing it. LIKE ignores case for ASCII
-  /// letters only and folds no accents, unlike the FTS search.
+  /// [query] keeps those the search index finds for it.
   Stream<List<QueryRow>> watchSingles({
     required List<OrderParameter> orderBy,
     int? artistId,
@@ -147,35 +150,11 @@ mixin _BrowseQueries on _$AppDatabase {
     int? limit,
     int offset = 0,
   }) {
-    final vars = <Variable>[];
-    final whereClauses = [singleGroupingPredicate];
-
-    if (artistId != null) {
-      whereClauses.add('tm."artist_id" = ?');
-      vars.add(Variable.withInt(artistId));
-    }
-
-    final text = query?.trim() ?? '';
-    if (text.isNotEmpty) {
-      whereClauses.add(
-        "(tm.title LIKE ? ESCAPE '\\' OR tm.artist LIKE ? ESCAPE '\\')",
-      );
-      final pattern = Variable.withString('%${_escapeLike(text)}%');
-      vars.addAll([pattern, pattern]);
-    }
-
-    vars.addAll(_pageVariables(limit, offset));
-
-    return customSelect(
-      'SELECT $trackSelectColumns '
-      'FROM trackmetadata AS tm '
-      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
-      'INNER JOIN albums AS a ON tm.album_id = a.id '
-      'WHERE ${whereClauses.join(' AND ')} '
-      'ORDER BY ${trackOrderClause(orderBy)} '
-      'LIMIT ? OFFSET ?',
-      variables: vars,
-      readsFrom: {trackmetadata, tracks, albums},
+    return _selectTracks(
+      _TrackFilter(artistId: artistId, singlesOnly: true, text: query),
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
     ).watch();
   }
 

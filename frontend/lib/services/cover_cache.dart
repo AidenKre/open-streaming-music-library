@@ -5,46 +5,10 @@ import 'package:file/file.dart' show File;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// A thumbnail the server makes of a cover (`?size=` on the cover's URL).
-enum CoverSize {
-  small(128),
-  large(512);
-
-  const CoverSize(this.pixels);
-  final int pixels;
-
-  /// The thumbnail for a cover drawn [physicalPixels] wide: [small] up to its
-  /// own width, else [large]. An unknown (null) width gets [large].
-  static CoverSize forWidth(int? physicalPixels) =>
-      physicalPixels != null && physicalPixels <= CoverSize.small.pixels
-      ? CoverSize.small
-      : CoverSize.large;
-}
-
-/// The disk-cache key of a picture of the cover at [url] (the URL without a
-/// size): one per cover, [size] and [style]. A null [size] is the original
-/// picture. A plain picture's key is the URL it is fetched from: [url] for the
-/// original, `url?size=128` for a thumbnail.
-String coverCacheKey(
-  String url, {
-  CoverSize? size,
-  CoverStyle style = CoverStyle.plain,
-}) {
-  final sized = size == null ? url : '$url?size=${size.pixels}';
-  return style == CoverStyle.plain ? sized : '$sized#${style.name}';
-}
-
-/// The covers kept on disk, at most [limitBytes] of them.
-abstract interface class CoverCache {
-  int get limitBytes;
-
-  /// The bytes of the cached pictures.
-  Future<int> sizeInBytes();
-
-  /// Deletes every cached picture, its file included. Downloaded covers are
-  /// not part of the cache.
-  Future<void> clear();
-}
+/// The disk-cache key of the picture at [url] drawn in [style]. A plain
+/// picture's key is the URL it is fetched from.
+String coverCacheKey(String url, {CoverStyle style = CoverStyle.plain}) =>
+    style == CoverStyle.plain ? url : '$url#${style.name}';
 
 /// One cached picture: its index row, its file's path and the bytes it takes.
 typedef _Entry = ({CacheObject object, String path, int bytes});
@@ -53,7 +17,7 @@ typedef _Entry = ({CacheObject object, String path, int bytes});
 /// used pictures go first, their files included; reading a picture (a fetch
 /// served from disk, [getFileFromCache]) is a use. Entries of earlier runs
 /// count. Size and limit hold once the event queue has drained after a call.
-class CoverDiskCache extends CacheManager implements CoverCache {
+class CoverDiskCache extends CacheManager {
   /// The app gives only [fileService]; [repo] and [fileSystem] are the
   /// package's own for the platform unless given.
   CoverDiskCache({
@@ -89,15 +53,15 @@ class CoverDiskCache extends CacheManager implements CoverCache {
     );
   }
 
-  @override
   final int limitBytes;
 
   late final _ledger = _Ledger(this);
 
-  @override
+  /// The bytes of the cached pictures.
   Future<int> sizeInBytes() => _ledger.sizeInBytes();
 
-  @override
+  /// Deletes every cached picture, its file included. Downloaded covers are
+  /// not part of the cache.
   Future<void> clear() => emptyCache();
 
   @override

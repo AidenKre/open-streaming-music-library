@@ -170,15 +170,10 @@ class BrowseRepository {
   /// Live list of singles: one row per track of an album whose
   /// [AlbumUI.isSingleGrouping] is true.
   ///
-  /// [artistId] keeps one artist's singles. [query], trimmed, keeps those
-  /// whose title or artist contains it, with `%` and `_` taken literally; null
-  /// or blank keeps all. The page is cut after both filters and the sort:
-  /// [offset] rows are skipped, then at most [limit] returned (null: all the
-  /// rest).
-  ///
-  /// Case is ignored for ASCII letters only and accents are not folded:
-  /// 'émile' does not find 'Émile', nor 'beyonce' 'Beyoncé'. [search] finds
-  /// both; this difference is accepted for singles.
+  /// [artistId] keeps one artist's singles. [query] keeps the ones [search]
+  /// finds for it; null or blank keeps all. The page is cut after both filters
+  /// and the sort: [offset] rows are skipped, then at most [limit] returned
+  /// (null: all the rest).
   Stream<List<TrackUI>> watchSingles({
     int? artistId,
     String? query,

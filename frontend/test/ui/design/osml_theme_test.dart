@@ -3,19 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-OsmlTokens _wider() => OsmlTokens(
-  colors: OsmlTokens.dark.colors,
-  space: const OsmlSpacing(
-    xxs: 3,
-    xs: 6,
-    sm: 10,
-    md: 16,
-    lg: 22,
-    xl: 30,
-    xxl: 44,
-  ),
-  type: OsmlTokens.dark.type,
-);
+const _panel = Color(0xFF123456);
+
+final _other = OsmlTokens(color: (_) => _panel);
 
 void main() {
   _readTests();
@@ -26,8 +16,8 @@ void _readTests() {
   testWidgets('context.osml is the tokens of the nearest OsmlTheme', (
     tester,
   ) async {
-    final outer = OsmlTokens.dark;
-    final inner = _wider();
+    const outer = OsmlTokens.dark;
+    final inner = _other;
     late OsmlTokens outerSeen;
     late OsmlTokens innerSeen;
     late OsmlTokens ofSeen;
@@ -77,22 +67,22 @@ void _rebuildTests() {
   testWidgets('a reader rebuilds when the tokens change and not otherwise', (
     tester,
   ) async {
-    final seen = <double>[];
+    final seen = <Color>[];
     final reader = Builder(
       builder: (context) {
-        seen.add(context.osml.space.md);
+        seen.add(context.osml.color(.panel));
         return const SizedBox();
       },
     );
     Future<void> pump(OsmlTokens tokens) =>
         tester.pumpWidget(OsmlTheme(tokens: tokens, child: reader));
-    final dark = OsmlTokens.dark;
+    final darkPanel = OsmlTokens.dark.color(.panel);
 
-    await pump(dark);
-    await pump(dark);
-    expect(seen, [12]);
+    await pump(OsmlTokens.dark);
+    await pump(OsmlTokens.dark);
+    expect(seen, [darkPanel]);
 
-    await pump(_wider());
-    expect(seen, [12, 16]);
+    await pump(_other);
+    expect(seen, [darkPanel, _panel]);
   });
 }

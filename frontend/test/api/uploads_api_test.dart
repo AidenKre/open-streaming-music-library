@@ -682,7 +682,7 @@ void main() {
       },
     );
 
-    test('a pre-Phase-7 server (no stamp) is accepted', () async {
+    test('an older server, which sends no stamp, is accepted', () async {
       server.stamp = null;
 
       final item = await api.getItem(_item);

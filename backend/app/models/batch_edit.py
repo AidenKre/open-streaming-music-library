@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
-from app.models.editable_fields import EditableFields
+from app.models.edit_fields import EditableFields
 
 
 class BatchEditTrack(BaseModel):

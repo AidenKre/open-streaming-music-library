@@ -10,6 +10,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -25,7 +26,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/lib_sources.dart';
 import '../helpers/memory_cover_cache.dart';
 import '../helpers/test_container.dart';
 
@@ -65,7 +65,6 @@ void main() {
   _tileSizeTests();
   _tileLoadTests();
   _artworkTests();
-  _wiringTests();
 }
 
 void _thumbnailTests() {
@@ -84,7 +83,7 @@ void _thumbnailTests() {
 
       expect(disk.server.urls, ['$_url?size=128', '$_url?size=512']);
       for (final size in CoverSize.values) {
-        final key = coverCacheKey(_url, size: size);
+        final key = '$_url?size=${size.pixels}';
         expect(await disk.cache.getFileFromCache(key), isNotNull);
       }
       expect(await disk.cache.getFileFromCache(_url), isNull);
@@ -132,13 +131,11 @@ void _thumbnailTests() {
 }
 
 void _existingUserTests() {
-  test('prefetch, playback lookup and tiles without a size keep the cover '
-      'URL as their key', () async {
+  test('playback lookup and tiles without a size keep the cover URL as '
+      'their key', () async {
     final disk = _disk();
     final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
 
-    manager.prefetch([7]);
-    await pumpEventQueue();
     final uri = await manager.resolveArtUri(hasAlbumArt: true, coverArtId: 7);
     final tile = manager.imageProvider(7) as CoverArtImageProvider;
     await _load(tile);
@@ -345,7 +342,7 @@ void _artworkTests() {
         await disk.cache.putFile(
           _url,
           Uint8List(20),
-          key: coverCacheKey(_url, size: CoverSize.large, style: style),
+          key: coverCacheKey('$_url?size=512', style: style),
         );
         await pumpEventQueue();
 
@@ -362,21 +359,5 @@ void _artworkTests() {
         expect(disk.server.urls.last, _url);
       });
     }
-  });
-}
-
-void _wiringTests() {
-  test('the app builds the limited cache, and the grids load one screen ahead '
-      'instead of prefetching originals', () {
-    final sources = libSources();
-    expect(sources['main.dart'], contains('CoverDiskCache('));
-    for (final page in ['ui/albums_page.dart', 'ui/artist_page.dart']) {
-      expect(
-        sources[page],
-        contains('scrollCacheExtent: coverScrollCacheExtent'),
-        reason: page,
-      );
-    }
-    expect(sources.keys, isNot(contains('ui/utils/cover_art_prefetcher.dart')));
   });
 }

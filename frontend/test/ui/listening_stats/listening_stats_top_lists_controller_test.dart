@@ -25,8 +25,8 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/listening_stats_builder.dart';
-import '../fake_library_actions.dart';
 import 'stats_model_fakes.dart';
 
 TrackUI track(String uuid, String title, {int artistId = 1}) => TrackUI(

@@ -6,31 +6,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
-/// The upload items, read from `uploadsOverviewProvider`; none while that is
-/// null. All go to `OpenUploads`.
-///
-/// First one item per upload run that offers Cancel
-/// (`UploadRunSummary.offersCancel`):
-///
-/// - id `upload:<runId>`.
-/// - A run waiting for its folder: warning,
-///   "Choose the folder again for <label>".
-/// - Otherwise info: "Uploading <label>", or "Upload paused: <label>" while
-///   the overview is not `available` or its transfers are paused.
-/// - Progress: (filesFound - filesLeft) / filesFound; null while either is
-///   unknown or filesFound is 0.
-///
-/// Then at most two items from the overview's counts, which also cover runs
-/// that no longer offer Cancel, both with no progress:
-///
-/// - id `upload:attention`, error,
-///   "1 upload needs attention" / "3 uploads need attention".
-/// - id `upload:review`, info,
-///   "1 upload ready for review" / "3 uploads ready for review".
-///
-/// These two ids are fixed, so closing a banner also hides it for any upload
-/// that joins the count later, until the count is 0. This is the intended
-/// behaviour.
+/// An item for each upload run that offers Cancel, then those of the counts.
 final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final overview = ref.watch(uploadsOverviewProvider);
   if (overview == null) return const [];
@@ -44,6 +20,9 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
   ];
 });
 
+/// The counts also cover runs that no longer offer Cancel. The ids are fixed,
+/// so a closed banner also hides uploads that join its count later, until the
+/// count is 0.
 List<ActivityItem> _countItems(UploadCounts counts) {
   final attention = counts.needsAttention;
   final review = counts.readyForReview;

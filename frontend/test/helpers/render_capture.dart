@@ -30,6 +30,11 @@ String _number(double value) =>
 /// background; a `Directionality` is provided. The view and the text scale
 /// are back to their defaults on return.
 ///
+/// After each pump, saved or not, [beforeCapture] is awaited. Without it a
+/// picture shows the first frame only. Content that arrives later needs the
+/// step to pump again, inside `tester.runAsync` first for work such as image
+/// decoding that fake time does not advance.
+///
 /// When [renderDirVariable] in [environment] (by default the process's) is
 /// unset or empty, nothing is written and no font is loaded. Otherwise each
 /// pump is saved as a PNG, [pixelRatio] pixels per logical pixel, under
@@ -48,6 +53,7 @@ Future<List<String>> captureRenders(
   List<double> textScales = const [1],
   double height = 844,
   double pixelRatio = 2,
+  Future<void> Function(WidgetTester tester)? beforeCapture,
   Map<String, String>? environment,
   FileSystem fileSystem = const LocalFileSystem(),
 }) async {
@@ -88,6 +94,7 @@ Future<List<String>> captureRenders(
             ),
           ),
         );
+        await beforeCapture?.call(tester);
         if (!saving) continue;
 
         final name = renderFileName(

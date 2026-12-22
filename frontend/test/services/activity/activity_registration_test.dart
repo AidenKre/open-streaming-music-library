@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/activity/activity_feed.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -11,7 +11,7 @@ import '../../helpers/activity_fakes.dart';
 
 void _registrationTests() {
   group('registered adapters', () {
-    test('all four feed the list, each item with its destination', () async {
+    test('every kind feeds the list, each item with its destination', () async {
       final fakes = ActivityFakes();
       final container = fakes.container();
       container.listen(activityFeedProvider, (_, _) {});
@@ -48,6 +48,9 @@ void _registrationTests() {
           'download:active': ActivityKind.download,
         },
       );
+      expect({
+        for (final item in items) item.kind,
+      }, ActivityKind.values.toSet());
     });
   });
 }

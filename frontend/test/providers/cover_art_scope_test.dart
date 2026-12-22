@@ -5,20 +5,22 @@ import 'dart:io';
 
 import 'package:file/file.dart' as fs;
 import 'package:flutter/material.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../helpers/cover_load.dart';
+
 /// The process-wide disk cache: records what each scope asks it for.
-class _SpyDiskCache extends Fake implements BaseCacheManager {
+class _SpyDiskCache extends Fake implements CoverDiskCache {
   final requested = <String>[];
 
   @override
@@ -72,8 +74,8 @@ void main() {
     final a = scope('http://a:1');
     final b = scope('http://b:2');
 
-    a.read(coverArtCacheProvider).prefetch([7]);
-    b.read(coverArtCacheProvider).prefetch([7]);
+    startCoverLoad(a.read(coverArtCacheProvider), 7);
+    startCoverLoad(b.read(coverArtCacheProvider), 7);
     await pumpEventQueue();
 
     expect(disk.requested, [
