@@ -16,12 +16,9 @@ import 'package:frontend/ui/uploads/upload_duplicate_banner.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/widgets/metadata_form.dart';
 
-/// Pushes [page] on the navigator of [context].
-void openUploadReview(BuildContext context, UploadReviewPage page) {
-  unawaited(
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)),
-  );
-}
+/// Pushes [page] on the navigator of [context]; completes when it closes.
+Future<void> openUploadReview(BuildContext context, UploadReviewPage page) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
 class UploadReviewPage extends ConsumerStatefulWidget {
   const UploadReviewPage({
