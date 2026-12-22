@@ -10,6 +10,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -82,7 +83,7 @@ void _thumbnailTests() {
 
       expect(disk.server.urls, ['$_url?size=128', '$_url?size=512']);
       for (final size in CoverSize.values) {
-        final key = coverCacheKey(_url, size: size);
+        final key = '$_url?size=${size.pixels}';
         expect(await disk.cache.getFileFromCache(key), isNotNull);
       }
       expect(await disk.cache.getFileFromCache(_url), isNull);
@@ -341,7 +342,7 @@ void _artworkTests() {
         await disk.cache.putFile(
           _url,
           Uint8List(20),
-          key: coverCacheKey(_url, size: CoverSize.large, style: style),
+          key: coverCacheKey('$_url?size=512', style: style),
         );
         await pumpEventQueue();
 

@@ -1,5 +1,5 @@
-// The cover disk cache: its byte limit, least-recently-used order, Clear,
-// keys and thumbnail sizes. Files, index and server are all in memory.
+// The cover disk cache: its byte limit, least-recently-used order, Clear and
+// keys. Files, index and server are all in memory.
 import 'dart:typed_data';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -57,7 +57,7 @@ void main() {
   _earlierAndPutTests();
   _clearTests();
   _configTests();
-  _keyAndSizeTests();
+  _keyTests();
 }
 
 void _limitTests() {
@@ -199,37 +199,15 @@ void _configTests() {
   });
 }
 
-void _keyAndSizeTests() {
-  group('thumbnails', () {
-    test('are 128 px up to that drawn width and 512 px above it', () {
-      expect(CoverSize.small.pixels, 128);
-      expect(CoverSize.large.pixels, 512);
-      for (final width in [1, 96, 128]) {
-        expect(CoverSize.forWidth(width), CoverSize.small, reason: '$width');
-      }
-      for (final width in [129, 512, 1200, null]) {
-        expect(CoverSize.forWidth(width), CoverSize.large, reason: '$width');
-      }
-    });
+void _keyTests() {
+  test('pictures have one key per URL and style; a plain one is its URL', () {
+    final keys = [
+      for (final url in [_a, '$_a?size=128', '$_a?size=512', _b])
+        for (final style in CoverStyle.values) coverCacheKey(url, style: style),
+    ];
 
-    test('have one key per cover, size and style', () {
-      final keys = [
-        for (final url in [_a, _b])
-          for (final size in [null, ...CoverSize.values])
-            for (final style in CoverStyle.values)
-              coverCacheKey(url, size: size, style: style),
-      ];
-
-      expect(keys.toSet(), hasLength(keys.length));
-      expect(
-        coverCacheKey(_a, size: CoverSize.small),
-        coverCacheKey(_a, size: CoverSize.small, style: CoverStyle.plain),
-      );
-      // Plain pictures are kept under the URL they come from: the original
-      // under the key today's users look up.
-      expect(coverCacheKey(_a), _a);
-      expect(coverCacheKey(_a, size: CoverSize.small), '$_a?size=128');
-      expect(coverCacheKey(_a, size: CoverSize.large), '$_a?size=512');
-    });
+    expect(keys.toSet(), hasLength(keys.length));
+    expect(coverCacheKey(_a), _a);
+    expect(coverCacheKey(_a, style: CoverStyle.plain), _a);
   });
 }

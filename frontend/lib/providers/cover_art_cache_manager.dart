@@ -7,6 +7,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
@@ -94,18 +95,15 @@ class CoverArtCacheManager implements LocalResettable {
     throw StateError('cover art not available without the token');
   }
 
-  /// The URL and cache key of a picture of the cover (the plain style); a
-  /// thumbnail's URL carries its size.
-  String _url(int coverArtId, {CoverSize? size}) => coverCacheKey(
-    _api?.coverArtUrl(coverArtId) ?? '/cover_art/$coverArtId',
-    size: size,
-  );
+  /// Also the key the picture is cached under.
+  String _url(int coverArtId, {CoverSize? size}) =>
+      _api?.coverArtUrl(coverArtId, size: size) ?? '/cover_art/$coverArtId';
 
   /// Returns an [ImageProvider] backed by the disk cache.
   ///
-  /// With a [size] the server's thumbnail of that size is loaded and cached
-  /// under its [coverCacheKey] (without a disk cache, loaded over the
-  /// network); null is the original picture, cached under its URL.
+  /// With a [size] it is the server's thumbnail of that size, else the
+  /// original picture; each is cached under its own URL. Without a disk cache
+  /// it is loaded over the network.
   ///
   /// If the image has been downloaded locally (via [LocalCoverArtStore]) it is
   /// served from disk without a network request. Otherwise falls through to
