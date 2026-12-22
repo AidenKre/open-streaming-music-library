@@ -964,11 +964,6 @@
    "cyclomatic-complexity": 27
   }
  },
- "frontend/lib/ui/settings/phase4_settings.dart": {
-  "_StreamQualityRow._showStreamQualityChoiceSheet": {
-   "source-lines-of-code": 81
-  }
- },
  "frontend/lib/ui/tracks_page.dart": {
   "_TracksPageState.build": {
    "cyclomatic-complexity": 18

@@ -218,7 +218,7 @@ void main() {
     );
     await container
         .read(settingsProvider.notifier)
-        .setNotifyStaleDownloads(false);
+        .set(Setting.notifyStaleDownloads, false);
     await tester.pump();
 
     expect(bannerText, findsNothing);
@@ -785,10 +785,8 @@ class _FixedSettings extends SettingsNotifier {
 
   @override
   Future<AppSettings> build() async {
-    return AppSettings(
-      persistedStreamQuality: 'original',
-      downloadQuality: _downloadQuality,
-      notifyStaleDownloads: _notify,
-    );
+    return const AppSettings()
+        .withValue(Setting.downloadQuality, _downloadQuality)
+        .withValue(Setting.notifyStaleDownloads, _notify);
   }
 }

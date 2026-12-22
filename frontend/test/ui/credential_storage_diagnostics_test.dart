@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/ui/settings/credential_storage_diagnostics_view.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/pump_app.dart';

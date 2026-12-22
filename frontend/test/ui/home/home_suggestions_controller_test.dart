@@ -30,7 +30,6 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';
-import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/library_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -227,12 +226,12 @@ void main() {
 
   Future<void> settle() => pumpEventQueue();
 
-  /// Builds the controller and lets the stored hide preference load.
+  /// Builds the controller and lets the stored settings load.
   Future<void> start() async {
     container = makeContainer();
-    final prefsSub = container.listen(homeLayoutPreferencesProvider, (_, _) {});
+    final prefsSub = container.listen(settingsProvider, (_, _) {});
     addTearDown(prefsSub.close);
-    await container.read(homeLayoutPreferencesProvider.future);
+    await container.read(settingsProvider.future);
     controls = container.read(homeSuggestionsControlsProvider);
     notifications = 0;
     controls.addListener(() => notifications++);
@@ -605,12 +604,9 @@ void main() {
       () async {
         container = makeContainer();
         container.read(_current.notifier).state = track('R1-0');
-        final prefsSub = container.listen(
-          homeLayoutPreferencesProvider,
-          (_, _) {},
-        );
+        final prefsSub = container.listen(settingsProvider, (_, _) {});
         addTearDown(prefsSub.close);
-        await container.read(homeLayoutPreferencesProvider.future);
+        await container.read(settingsProvider.future);
         controls = container.read(homeSuggestionsControlsProvider);
         await settle();
         await land();
@@ -676,8 +672,8 @@ void main() {
         'anew', () async {
       await start();
       await container
-          .read(homeLayoutPreferencesProvider.notifier)
-          .setHidden(HomeSectionIds.rediscover, true);
+          .read(settingsProvider.notifier)
+          .set(Setting.showRediscover, false);
       await land(service.captures.first);
       expect(stateOf(_rd), isNot(isA<SuggestionRailReady>()));
       expect(shown(_more), ['M1-0', 'M1-1', 'M1-2']);
@@ -690,8 +686,8 @@ void main() {
       expect(service.captures, hasLength(captures));
 
       await container
-          .read(homeLayoutPreferencesProvider.notifier)
-          .setHidden(HomeSectionIds.rediscover, false);
+          .read(settingsProvider.notifier)
+          .set(Setting.showRediscover, true);
       await settle();
       expect(stateOf(_rd), isA<SuggestionRailLoading>());
       expect(service.captures, hasLength(captures + 1));
@@ -702,10 +698,8 @@ void main() {
 
     test('a hidden rail stored before launch never loads', () async {
       SharedPreferences.setMockInitialValues({
-        'settings.homeHiddenSections': [
-          HomeSectionIds.rediscover,
-          HomeSectionIds.moreFromArtists,
-        ],
+        'settings.home.showRediscover': false,
+        'settings.home.showMoreFromArtists': false,
       });
       await start();
       expect(service.captures, isEmpty);

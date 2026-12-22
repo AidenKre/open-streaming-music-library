@@ -54,11 +54,7 @@ class _FakeUsage extends UploadUsageNotifier {
 /// writes the stored preferences.
 class _Settings extends SettingsNotifier {
   @override
-  Future<AppSettings> build() async => const AppSettings(
-    persistedStreamQuality: 'original',
-    downloadQuality: 'original',
-    notifyStaleDownloads: true,
-  );
+  Future<AppSettings> build() async => const AppSettings();
 }
 
 class _FakePicker implements UploadSourcePicker {

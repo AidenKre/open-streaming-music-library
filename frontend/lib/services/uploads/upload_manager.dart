@@ -40,7 +40,7 @@ import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:frontend/services/settings_service.dart' show settingsProvider;
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/transfer_executor.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -2785,7 +2785,7 @@ final uploadManagerProvider = Provider<UploadManager>((ref) {
     isOffline: () => ref.read(offlineModeProvider),
     runs: ref.read(uploadRunStoreProvider),
     importWithoutReview: () =>
-        ref.read(settingsProvider).value?.importWithoutReview ?? false,
+        ref.read(settingsProvider).get(Setting.importWithoutReview),
     unfinishedDeletionJobs: () async {
       try {
         return ref.mounted

@@ -56,8 +56,9 @@ Future<bool> _entry(ProviderContainer c) async {
   return c.read(lastfmIntegrationsEntryProvider);
 }
 
-SettingsRowContribution _row(ProviderContainer c) => c
-    .read(settingsRowsProvider)
+SettingsRow _row(ProviderContainer c) => c
+    .read(settingsSectionsProvider)
+    .expand((s) => s.rows)
     .singleWhere((r) => r.isAvailable == lastfmIntegrationsEntryProvider);
 
 void main() {
@@ -213,7 +214,10 @@ void main() {
   group('the row and the destination', () {
     test('the row is under Library tools', () {
       final c = _scope(FakeLastfmApi());
-      expect(_row(c).sectionId, 'library_tools');
+      final libraryTools = c
+          .read(settingsSectionsProvider)
+          .singleWhere((s) => s.id == 'library_tools');
+      expect(libraryTools.rows, contains(_row(c)));
     });
 
     testWidgets('the row opens SessionDestination.integrations', (
