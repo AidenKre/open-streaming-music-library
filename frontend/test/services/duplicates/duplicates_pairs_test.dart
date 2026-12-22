@@ -11,6 +11,7 @@
 //  * The row is available when library_tools.duplicate_review is true.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
@@ -150,7 +151,7 @@ void main() {
       );
       expect(duplicateFieldText(t, DuplicateField.duration), '3:05');
       expect(duplicateFieldText(t, DuplicateField.album), 'Album');
-      expect(duplicateFieldText(t, DuplicateField.addedDate), '2026-03-15');
+      expect(duplicateFieldText(t, DuplicateField.addedDate), '15 Mar 2026');
     });
 
     test('an unknown value reads Unknown, never 0 or empty (SC-16l)', () {
@@ -187,6 +188,34 @@ void main() {
       );
     });
 
+    test('the added date is the day in the given zone', () {
+      final early = track(
+        'a',
+        addedAt: DateTime.utc(2026, 3, 15, 1).millisecondsSinceEpoch ~/ 1000,
+      );
+      final late = track(
+        'b',
+        addedAt: DateTime.utc(2026, 3, 15, 12).millisecondsSinceEpoch ~/ 1000,
+      );
+      final utc = DeviceTimeFormatter(offsetAt: (_) => Duration.zero);
+      final pacific = DeviceTimeFormatter(
+        offsetAt: (_) => const Duration(hours: -7),
+      );
+
+      expect(
+        duplicateFieldText(early, DuplicateField.addedDate, times: pacific),
+        '14 Mar 2026',
+      );
+      expect(
+        copyIdentityLines(early, times: pacific).last,
+        'Added: 14 Mar 2026',
+      );
+      expect(differingFields(early, late, times: utc), isEmpty);
+      expect(differingFields(early, late, times: pacific), {
+        DuplicateField.addedDate,
+      });
+    });
+
     test('a copy is named by every known field, in order', () {
       expect(copyIdentityLines(track('a')), [
         'Format: FLAC',
@@ -194,7 +223,7 @@ void main() {
         'Sample rate: 44.1 kHz',
         'Duration: 3:05',
         'Album: Album',
-        'Added: 2026-03-15',
+        'Added: 15 Mar 2026',
       ]);
       expect(
         copyIdentityLines(
@@ -210,7 +239,7 @@ void main() {
           'Format: MP3',
           'Bitrate: 320 kbps',
           'Duration: 3:05',
-          'Added: 2026-03-15',
+          'Added: 15 Mar 2026',
         ],
       );
     });
