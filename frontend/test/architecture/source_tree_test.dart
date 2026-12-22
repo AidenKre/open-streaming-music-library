@@ -105,4 +105,13 @@ class D {}
     expect(tree.ancestorsOf(a), {'B', 'M', 'C', 'Outside'});
     expect(tree.ancestorsOf(a, upTo: 'C'), {'B', 'M', 'C'});
   });
+
+  test('subclasses are found in every file, also through other classes', () {
+    final tree = SourceTree({
+      'a.dart': 'class Base {} class A extends Base {}',
+      'b.dart': 'class B extends A {} class C implements Base {}',
+    }, package: 'shop');
+
+    expect(tree.subclassesOf('Base'), {'A', 'B'});
+  });
 }

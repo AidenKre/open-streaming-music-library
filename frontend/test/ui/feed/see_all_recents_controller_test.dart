@@ -31,6 +31,7 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -38,7 +39,6 @@ import '../../helpers/test_offline.dart';
 import '../../repositories/catalog_seed.dart';
 import '../../repositories/history_snapshot_fixtures.dart'
     show pulledPage, serverEvent;
-import '../fake_library_actions.dart';
 
 String keyOf(FeedEntity e) => (e.key as ValueKey<String>).value;
 

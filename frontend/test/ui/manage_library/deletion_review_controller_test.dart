@@ -620,7 +620,7 @@ void main() {
       expect(h.api.callsOf('createJob'), isEmpty);
     });
 
-    test('8-V01: the switch turned off between preview and confirm is '
+    test('the switch turned off between preview and confirm is '
         'refused and explained', () async {
       select('a', 1);
       final shown = await previewed();
