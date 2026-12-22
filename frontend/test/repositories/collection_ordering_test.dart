@@ -585,7 +585,7 @@ void main() {
     expect(tracks.map((t) => t.uuidId), ['z-first', 'a-second', 'm-third']);
   });
 
-  group('6A.1a: offline collection membership = the downloaded subset', () {
+  group('offline collection membership = the downloaded subset', () {
     late BrowseRepository repo;
 
     Future<List<String>> uuids(LibraryScope scope, {required bool offline}) =>

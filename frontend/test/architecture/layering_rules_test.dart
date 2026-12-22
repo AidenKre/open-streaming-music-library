@@ -1,190 +1,337 @@
-// The layering rules on features/ and ui/design: each is shown to catch
-// offending files in a temporary tree, then held on the real lib/.
+// The app's layering table: each rule is shown to catch files that break it in
+// a made-up lib/, then the real lib/ is held to all of them.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
 import 'layering_rules.dart';
+import 'source_tree.dart';
 
 const _page = 'features/album/view/album_page.dart';
-const _row = 'features/album/view/parts/row.dart';
-const _public = 'features/album/album.dart';
-const _publicViewModel = 'features/album/album_viewmodel.dart';
+const _routes = 'features/album/album.dart';
 const _viewModel = 'features/album/viewmodel/album_view_model.dart';
-const _nestedViewModel = 'features/album/viewmodel/parts/state.dart';
-const _loose = 'features/album/helpers.dart';
+const _publicViewModel = 'features/album/album_viewmodel.dart';
 
-late Directory _lib;
+/// A second feature, for the first to import.
+const _search = {
+  'features/search/search.dart': "export 'view/search_page.dart';",
+  'features/search/search_viewmodel.dart':
+      "export 'viewmodel/search_view_model.dart';",
+  'features/search/view/search_page.dart':
+      "import 'package:flutter/widgets.dart';",
+  'features/search/viewmodel/search_view_model.dart':
+      'class SearchViewModel extends ViewModel<int> {}',
+};
 
-void write(String path, [List<String> directives = const []]) {
-  File('${_lib.path}/$path')
-    ..createSync(recursive: true)
-    ..writeAsStringSync('${directives.join('\n')}\n');
+String _importing(Iterable<String> targets) =>
+    [for (final target in targets) "import 'package:frontend/$target';"].join();
+
+/// What the rules find in a lib/ of these files, as `<file> <what it does>`.
+List<String> _offences(Map<String, String> sources) {
+  final lib = SourceTree(sources, package: 'frontend');
+  return [
+    for (final rule in layeringRules(lib))
+      for (final offence in rule.offencesIn(lib))
+        '${offence.file} ${offence.does}',
+  ];
 }
-
-/// A file at [path] importing each of [targets] (lib-relative).
-void importing(String path, List<String> targets) =>
-    write(path, [for (final t in targets) "import 'package:frontend/$t';"]);
-
-List<LayeringViolation> offences(String file, List<String> targets) => [
-  for (final target in targets) (file: file, target: target),
-];
 
 void main() {
-  setUp(() => _lib = Directory.systemTemp.createTempSync('layering'));
-  tearDown(() => _lib.deleteSync(recursive: true));
-
-  _viewsGroup();
-  _viewModelsGroup();
-  _designGroup();
-  _publicFilesGroup();
-  _shellGroup();
-  _emptyTreeTest();
-  _libGroup();
+  _viewTests();
+  _viewModelTests();
+  _viewModelFilesTests();
+  _baseClassTests();
+  _featureBoundaryTests();
+  _lowerLayerTests();
+  _oldPageTests();
+  _libTests();
 }
 
-void _viewsGroup() {
-  group('views', () {
-    const forbidden = [
-      'providers/a.dart',
-      'repositories/b.dart',
-      'services/c.dart',
-      'database/database.dart',
-      'api/api_client.dart',
-      'playback/queue_player.dart',
-      'ui/widgets/track_tile.dart',
-      'ui/session_controller.dart',
-      'ui/shell/app_shell.dart',
-      'main.dart',
-    ];
+void _viewTests() {
+  const forbidden = [
+    'providers/a.dart',
+    'repositories/b.dart',
+    'services/c.dart',
+    'database/database.dart',
+    'api/api_client.dart',
+    'playback/queue_player.dart',
+    'ui/widgets/track_tile.dart',
+    'ui/session_controller.dart',
+    'ui/shell/app_shell.dart',
+    'main.dart',
+  ];
 
-    test('catches every target outside what a view may import', () {
-      for (final file in [_page, _row, _public, _loose]) {
-        importing(file, forbidden);
-      }
-
-      final scan = scanLayering(LayeringRule.views, _lib);
-
-      expect(
-        scan.violations,
-        unorderedEquals([
-          for (final file in [_page, _row, _public, _loose])
-            ...offences(file, forbidden),
-        ]),
-      );
-      expect(scan.files, unorderedEquals([_page, _row, _public, _loose]));
-    });
-
-    test('sees relative, double-quoted, export and conditional forms', () {
-      write(_page, [
-        "import '../../../providers/a.dart';",
-        'import "../../../repositories/b.dart" show B;',
-        "export 'package:frontend/services/c.dart';",
-        "import 'package:frontend/models/d.dart'",
-        "    if (dart.library.io) 'package:frontend/database/e.dart';",
+  test('a view imports nothing of the model, the shell or the old pages', () {
+    for (final view in [_page, _routes, 'features/album/view/parts/row.dart']) {
+      expect(_offences({view: _importing(forbidden)}), [
+        for (final target in forbidden) '$view imports $target',
       ]);
+    }
+  });
 
-      expect(
-        scanLayering(LayeringRule.views, _lib).violations,
-        unorderedEquals(
-          offences(_page, [
-            'providers/a.dart',
-            'repositories/b.dart',
-            'services/c.dart',
-            'database/e.dart',
-          ]),
-        ),
-      );
-    });
+  test('a view exports none of it either', () {
+    expect(_offences({_page: "export 'package:frontend/services/c.dart';"}), [
+      '$_page exports services/c.dart',
+    ]);
+  });
 
-    test('allows its view model, models, ui/design, ui/common, features '
-        'and packages', () {
-      write(_page, [
-        "import 'dart:async';",
-        "import 'package:flutter/widgets.dart';",
-        "import 'package:flutter_riverpod/flutter_riverpod.dart';",
-        "import 'package:frontend/models/ui/track_ui.dart';",
-        "import 'package:frontend/models/app/toast.dart';",
-        "import 'package:frontend/ui/design/box.dart';",
-        "import 'package:frontend/ui/common/row.dart';",
-        "import '../viewmodel/album_view_model.dart';",
-        "import '../album_viewmodel.dart';",
-        "import 'parts/row.dart';",
-        "import '../../search/search.dart';",
-        "import '../../search/search_viewmodel.dart';",
-        "// import 'package:frontend/providers/a.dart';",
-      ]);
-      importing(_viewModel, ['providers/a.dart']);
-      importing('features/album/view/x.g.dart', ['providers/a.dart']);
-
-      final scan = scanLayering(LayeringRule.views, _lib);
-
-      expect(scan.violations, isEmpty);
-      expect(scan.files, [_page]);
-    });
+  test('a view imports view models, models/, the design layer, shared widgets, '
+      'public files and packages', () {
+    expect(
+      _offences({
+        ..._search,
+        _viewModel: 'class AlbumViewModel extends ViewModel<int> {}',
+        _page: '''
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/common/row.dart';
+import '../viewmodel/album_view_model.dart';
+import '../../search/search.dart';
+import '../../search/search_viewmodel.dart';
+import 'parts/row.dart';
+''',
+      }),
+      isEmpty,
+    );
   });
 }
 
-void _viewModelsGroup() {
-  group('view models', () {
-    const forbidden = [
-      'ui/design/box.dart',
-      'ui/common/row.dart',
-      'ui/session_controller.dart',
-      'main.dart',
-      'features/album/view/album_page.dart',
-      'features/album/album.dart',
-      'features/search/search.dart',
-      'features/search/viewmodel/search_view_model.dart',
-      'features/search/view/search_page.dart',
-    ];
-    const files = [_viewModel, _nestedViewModel, _publicViewModel];
+void _viewModelTests() {
+  const declaration = 'class AlbumViewModel extends ViewModel<int> {}';
 
-    test('catches views, ui/ and all of another feature but its view-model '
-        'file', () {
-      for (final file in files) {
-        importing(file, forbidden);
-      }
+  test('a view model imports no widgets, no ui/ and no view', () {
+    expect(
+      _offences({
+        ..._search,
+        _viewModel:
+            '''
+import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/main.dart';
+import 'package:frontend/features/search/search.dart';
+$declaration
+''',
+      }),
+      [
+        '$_viewModel imports package:flutter/material.dart',
+        '$_viewModel imports package:flutter/widgets.dart',
+        '$_viewModel imports package:flutter_riverpod/flutter_riverpod.dart',
+        '$_viewModel imports ui/design/box.dart',
+        '$_viewModel imports ui/session_controller.dart',
+        '$_viewModel imports main.dart',
+        '$_viewModel imports features/search/search.dart',
+      ],
+    );
+  });
 
-      final scan = scanLayering(LayeringRule.viewModels, _lib);
+  test('a file with both a widget and a view model is caught', () {
+    expect(
+      _offences({
+        _page:
+            '''
+import 'package:flutter/widgets.dart';
+class AlbumPage extends StatelessWidget {}
+$declaration
+''',
+      }),
+      ['$_page imports package:flutter/widgets.dart'],
+    );
+  });
 
-      expect(
-        scan.violations,
-        unorderedEquals([
-          for (final file in files) ...offences(file, forbidden),
-        ]),
-      );
-      expect(scan.files, unorderedEquals(files));
-    });
+  test('a view that a view model imports is caught as its helper', () {
+    expect(
+      _offences({
+        _viewModel: "import '../view/album_page.dart'; $declaration",
+        _page: "import 'package:flutter/widgets.dart';",
+      }),
+      ['$_page imports package:flutter/widgets.dart'],
+    );
+  });
 
-    test('allows the model, models/app and view-model files', () {
-      write(_viewModel, [
-        "import 'dart:async';",
-        "import 'package:riverpod/riverpod.dart';",
-        "import 'package:frontend/models/app/toast.dart';",
-        "import 'package:frontend/models/ui/track_ui.dart';",
-        "import 'package:frontend/providers/a.dart';",
-        "import 'package:frontend/repositories/b.dart';",
-        "import 'package:frontend/services/c.dart';",
-        "import 'package:frontend/database/database.dart';",
-        "import 'package:frontend/playback/queue_player.dart';",
-        "import 'parts/state.dart';",
-        "import '../album_viewmodel.dart';",
-        "import '../../search/search_viewmodel.dart';",
-      ]);
-      importing(_page, ['ui/design/box.dart']);
+  test('a view model imports the model and other view models', () {
+    expect(
+      _offences({
+        ..._search,
+        _viewModel:
+            '''
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/providers/a.dart';
+import 'package:frontend/repositories/b.dart';
+import 'package:frontend/services/c.dart';
+import 'package:frontend/database/database.dart';
+import 'package:frontend/playback/queue_player.dart';
+import '../../search/search_viewmodel.dart';
+$declaration
+''',
+      }),
+      isEmpty,
+    );
+  });
 
-      final scan = scanLayering(LayeringRule.viewModels, _lib);
-
-      expect(scan.violations, isEmpty);
-      expect(scan.files, [_viewModel]);
-    });
+  test('a view model exports only view models and models/', () {
+    expect(
+      _offences({
+        _viewModel:
+            '''
+export 'album_state.dart';
+export 'package:frontend/models/app/toast.dart';
+export 'package:frontend/providers/a.dart';
+export 'package:frontend/repositories/b.dart';
+$declaration
+''',
+        'features/album/viewmodel/album_state.dart': '',
+      }),
+      [
+        '$_viewModel exports providers/a.dart',
+        '$_viewModel exports repositories/b.dart',
+      ],
+    );
   });
 }
 
-void _designGroup() {
-  group('design', () {
-    const tokens = 'ui/design/tokens.dart';
+void _viewModelFilesTests() {
+  Set<String> found(Map<String, String> sources) =>
+      viewModelFiles(SourceTree(sources, package: 'frontend'));
+
+  test('a view model is found by its class, wherever the file is', () {
+    expect(
+      found({
+        'features/album/view/anything.dart':
+            "import 'package:frontend/services/c.dart';"
+            'class Anything extends ViewModel<int> {}',
+        'features/artist/base.dart':
+            "import 'package:frontend/services/c.dart';"
+            'abstract class ListViewModel<S> extends ViewModel<S> {}',
+        'features/artist/list.dart':
+            "import 'base.dart'; import 'package:frontend/services/c.dart';"
+            'class ArtistList extends ListViewModel<int> {}',
+        'features/artist/viewmodel/artist_view_model.dart':
+            "import 'package:frontend/services/c.dart';"
+            'class ArtistViewModel {}',
+      }),
+      {
+        'features/album/view/anything.dart',
+        'features/artist/base.dart',
+        'features/artist/list.dart',
+      },
+    );
+  });
+
+  test('the files of its feature that a view model imports count with it', () {
+    const helper = "import 'package:frontend/services/c.dart';";
+
+    expect(
+      found({
+        _viewModel:
+            "import 'paging.dart';"
+            "import 'package:frontend/features/other/helper.dart';"
+            'class AlbumViewModel extends ViewModel<int> {}',
+        'features/album/viewmodel/paging.dart': "import 'cursor.dart'; $helper",
+        'features/album/viewmodel/cursor.dart': helper,
+        'features/album/viewmodel/unused.dart': helper,
+        'features/other/helper.dart': helper,
+      }),
+      {
+        _viewModel,
+        'features/album/viewmodel/paging.dart',
+        'features/album/viewmodel/cursor.dart',
+      },
+    );
+  });
+
+  test('a file that reaches only view models and plain types counts too', () {
+    expect(
+      found({
+        ..._search,
+        'features/album/album_viewmodel.dart':
+            "export 'types.dart';"
+            "export 'package:frontend/features/search/search_viewmodel.dart';",
+        'features/album/types.dart':
+            "import 'package:frontend/models/track.dart';",
+      }),
+      {
+        'features/album/album_viewmodel.dart',
+        'features/album/types.dart',
+        'features/search/search_viewmodel.dart',
+        'features/search/viewmodel/search_view_model.dart',
+      },
+    );
+  });
+}
+
+void _baseClassTests() {
+  test('a feature class on another state holder is caught', () {
+    for (final (declaration, base) in [
+      ('class X extends Notifier<int> {}', 'Notifier'),
+      ('class X extends AsyncNotifier<int> {}', 'AsyncNotifier'),
+      ('class X extends StreamNotifier<int> {}', 'StreamNotifier'),
+      ('class X extends StateNotifier<int> {}', 'StateNotifier'),
+      ('class X extends ChangeNotifier {}', 'ChangeNotifier'),
+      ('class X extends ValueNotifier<int> {}', 'ValueNotifier'),
+      ('class X with ChangeNotifier {}', 'ChangeNotifier'),
+      ('class X = Object with ChangeNotifier;', 'ChangeNotifier'),
+    ]) {
+      expect(_offences({_viewModel: declaration}), [
+        '$_viewModel declares X, a $base that is no ViewModel',
+      ]);
+    }
+  });
+
+  test('logic without the base class cannot reach the model', () {
+    expect(
+      _offences({
+        _viewModel:
+            "import 'package:frontend/repositories/b.dart';"
+            'class AlbumLogic {}',
+      }),
+      ['$_viewModel imports repositories/b.dart'],
+    );
+  });
+}
+
+void _featureBoundaryTests() {
+  const private = [
+    'features/search/view/search_page.dart',
+    'features/search/viewmodel/search_view_model.dart',
+  ];
+
+  test("another feature's subfolders are private", () {
+    expect(_offences({..._search, _page: _importing(private)}), [
+      for (final target in private) '$_page reaches into $target',
+    ]);
+    expect(_offences({..._search, 'ui/shell/app.dart': _importing(private)}), [
+      for (final target in private) 'ui/shell/app.dart reaches into $target',
+    ]);
+  });
+
+  test('its own subfolders and the public files of others are not', () {
+    expect(
+      _offences({
+        ..._search,
+        _routes: "export 'view/album_page.dart';",
+        _page: _importing([
+          'features/album/view/parts/row.dart',
+          'features/search/search.dart',
+          'features/search/search_viewmodel.dart',
+        ]),
+        'ui/shell/app.dart': _importing([_routes, _publicViewModel]),
+      }),
+      isEmpty,
+    );
+  });
+}
+
+void _lowerLayerTests() {
+  test('the design layer imports only itself and packages', () {
     const rain = 'ui/design/effects/rain.dart';
     const forbidden = [
       'models/ui/track_ui.dart',
@@ -195,167 +342,179 @@ void _designGroup() {
       'features/album/album.dart',
     ];
 
-    test('catches anything above it', () {
-      importing(tokens, forbidden);
-      importing(rain, forbidden);
-
-      final scan = scanLayering(LayeringRule.design, _lib);
-
-      expect(
-        scan.violations,
-        unorderedEquals([
-          ...offences(tokens, forbidden),
-          ...offences(rain, forbidden),
-        ]),
-      );
-      expect(scan.files, unorderedEquals([tokens, rain]));
-    });
-
-    test('allows its own files and packages', () {
-      write(rain, [
-        "import 'dart:math';",
-        "import 'package:flutter/widgets.dart';",
-        "import '../tokens.dart';",
-        "import 'package:frontend/ui/design/box.dart';",
-      ]);
-      importing('ui/common/row.dart', ['models/ui/track_ui.dart']);
-
-      final scan = scanLayering(LayeringRule.design, _lib);
-
-      expect(scan.violations, isEmpty);
-      expect(scan.files, [rain]);
-    });
+    expect(_offences({rain: _importing(forbidden)}), [
+      for (final target in forbidden) '$rain imports $target',
+    ]);
+    expect(
+      _offences({
+        rain:
+            "import 'package:flutter/widgets.dart';"
+            "import '../tokens.dart';",
+      }),
+      isEmpty,
+    );
   });
-}
 
-void _publicFilesGroup() {
-  group('public files', () {
+  test('the model imports neither ui/ nor features/', () {
     const forbidden = [
-      'features/search/view/search_page.dart',
-      'features/search/viewmodel/search_view_model.dart',
-      'features/search/helpers.dart',
-      'features/search/album_viewmodel.dart',
-      'features/albums/view/albums_page.dart',
+      'ui/login_page.dart',
+      'features/album/album.dart',
+      'main.dart',
     ];
-    const files = [_page, _public, _viewModel, _publicViewModel, _loose];
 
-    test("catches another feature's files other than its public two", () {
-      for (final file in files) {
-        importing(file, forbidden);
-      }
-
-      final scan = scanLayering(LayeringRule.publicFiles, _lib);
-
-      expect(
-        scan.violations,
-        unorderedEquals([
-          for (final file in files) ...offences(file, forbidden),
-        ]),
-      );
-      expect(scan.files, unorderedEquals(files));
-    });
-
-    test('allows its own files and public files of others', () {
-      importing(_page, [
-        'features/album/view/parts/row.dart',
-        'features/album/viewmodel/album_view_model.dart',
-        'features/search/search.dart',
-        'features/search/search_viewmodel.dart',
-        'ui/design/box.dart',
+    for (final file in ['services/a.dart', 'models/ui/b.dart', 'new/c.dart']) {
+      expect(_offences({file: _importing(forbidden)}), [
+        for (final target in forbidden) '$file imports $target',
       ]);
-      importing('ui/shell/app.dart', [forbidden.first]);
-
-      final scan = scanLayering(LayeringRule.publicFiles, _lib);
-
-      expect(scan.violations, isEmpty);
-      expect(scan.files, [_page]);
-    });
+    }
+    expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
   });
-}
 
-void _shellGroup() {
-  group('shell', () {
-    const files = [_page, _public, _viewModel, _publicViewModel, _loose];
-    const forbidden = ['ui/shell/app_shell.dart', 'ui/shell/frame/bar.dart'];
+  test('only the scenario code imports the scenario code', () {
+    const scenarioCode = ['scenarios/runner.dart', 'scenario_main.dart'];
 
-    test('catches a feature file importing the shell', () {
-      for (final file in files) {
-        importing(file, forbidden);
-      }
-
-      final scan = scanLayering(LayeringRule.shell, _lib);
-
+    for (final file in ['main.dart', 'ui/login_page.dart', 'services/a.dart']) {
       expect(
-        scan.violations,
-        unorderedEquals([
-          for (final file in files) ...offences(file, forbidden),
+        _offences({file: _importing(scenarioCode)}),
+        containsAll([
+          for (final target in scenarioCode) '$file imports $target',
         ]),
       );
-      expect(scan.files, unorderedEquals(files));
-    });
+    }
+    expect(
+      _offences({
+        'scenario_main.dart': _importing(['scenarios/runner.dart']),
+        'scenarios/runner.dart': _importing(['ui/login_page.dart']),
+      }),
+      isEmpty,
+    );
+  });
 
-    test('allows the shell to be imported from outside features/', () {
-      importing(_page, ['ui/design/box.dart']);
-      importing('main.dart', forbidden);
-      importing('ui/shell/app.dart', forbidden);
+  test('models/app/ imports only models/ and packages without widgets', () {
+    const toast = 'models/app/toast.dart';
+    const forbidden = [
+      'providers/a.dart',
+      'services/b.dart',
+      'database/c.dart',
+    ];
 
-      final scan = scanLayering(LayeringRule.shell, _lib);
-
-      expect(scan.violations, isEmpty);
-      expect(scan.files, [_page]);
-    });
+    expect(_offences({toast: _importing(forbidden)}), [
+      for (final target in forbidden) '$toast imports $target',
+    ]);
+    expect(
+      _offences({
+        toast:
+            "import 'package:flutter/widgets.dart';"
+            "import 'package:flutter_riverpod/flutter_riverpod.dart';",
+      }),
+      [
+        '$toast imports package:flutter/widgets.dart',
+        '$toast imports package:flutter_riverpod/flutter_riverpod.dart',
+      ],
+    );
+    expect(
+      _offences({
+        toast:
+            "import 'dart:ui';"
+            "import 'package:riverpod/riverpod.dart';"
+            "import '../library_scope.dart';",
+      }),
+      isEmpty,
+    );
   });
 }
 
-void _emptyTreeTest() {
-  test('a tree without features/ or ui/design scans as empty', () {
-    importing('models/a.dart', ['providers/a.dart']);
+void _oldPageTests() {
+  test('an old page imports no model command, its controller does', () {
+    final imports = _importing(modelCommands);
 
-    for (final rule in LayeringRule.values) {
-      final scan = scanLayering(rule, _lib);
-      expect(scan.files, isEmpty, reason: rule.name);
-      expect(scan.violations, isEmpty, reason: rule.name);
+    expect(_offences({'ui/album_page.dart': imports}), [
+      for (final target in modelCommands) 'ui/album_page.dart imports $target',
+    ]);
+    for (final controller in [
+      'class A extends ChangeNotifier {}',
+      'class A extends Paging {} class Paging extends ChangeNotifier {}',
+      'class A implements AlbumControls {}',
+    ]) {
+      expect(_offences({'ui/album.dart': '$imports$controller'}), isEmpty);
+    }
+  });
+
+  test('the old session and uploads pages import no model internals', () {
+    const forbidden = [
+      'services/x.dart',
+      'api/x.dart',
+      'repositories/x.dart',
+      'database/x.dart',
+    ];
+
+    for (final page in ['ui/login_page.dart', 'ui/uploads/uploads_page.dart']) {
+      expect(_offences({page: _importing(forbidden)}), [
+        for (final target in forbidden) '$page imports $target',
+      ]);
+    }
+    expect(
+      _offences({
+        'ui/uploads/uploads_page.dart': _importing(uploadsPlainValues),
+      }),
+      isEmpty,
+    );
+  });
+
+  test('the old uploads controllers do not import dart:io', () {
+    for (final controller in oldUploadsControllers) {
+      expect(
+        _offences({
+          controller: "import 'dart:io'; class A extends ChangeNotifier {}",
+        }),
+        ['$controller imports dart:io'],
+      );
     }
   });
 }
 
-void _libGroup() {
-  group('lib/', () {
-    for (final rule in LayeringRule.values) {
-      test('passes the ${rule.name} rule', () {
-        expect(scanLayering(rule, Directory('lib')).violations, isEmpty);
-      });
-
-      // Empty until the folder's first file lands; the temporary trees above
-      // show the rule reaching files.
-      test('is scanned in full by the ${rule.name} rule', () {
-        expect(
-          scanLayering(rule, Directory('lib')).files,
-          unorderedEquals(_covered(rule)),
-        );
-      });
-    }
+void _libTests() {
+  test('lib/ follows every rule', () {
+    expect([
+      for (final rule in layeringRules(appSources))
+        ...rule.offencesIn(appSources),
+    ], isEmpty);
   });
-}
 
-/// The files of the real lib/ that [rule] covers, from a walk of its own.
-Iterable<String> _covered(LayeringRule rule) {
-  final folder = Directory(
-    rule == LayeringRule.design ? 'lib/ui/design' : 'lib/features',
-  );
-  if (!folder.existsSync()) return const [];
-  final viewModel = RegExp(
-    r'^features/([^/]+)/(viewmodel/|\1_viewmodel\.dart)',
-  );
-  return [
-    for (final file in folder.listSync(recursive: true).whereType<File>())
-      if (file.path.endsWith('.dart') && !file.path.endsWith('.g.dart'))
-        file.path.substring('lib/'.length),
-  ].where(
-    (path) => switch (rule) {
-      LayeringRule.views => !viewModel.hasMatch(path),
-      LayeringRule.viewModels => viewModel.hasMatch(path),
-      _ => true,
-    },
-  );
+  test('every file of lib/ was read', () {
+    expect(appSources.files.keys.toSet(), {
+      for (final entry in Directory('lib').listSync(recursive: true))
+        if (entry is File &&
+            entry.path.endsWith('.dart') &&
+            !entry.path.endsWith('.g.dart'))
+          entry.path.substring('lib/'.length),
+    });
+  });
+
+  test('ViewModel is declared once, in models/app/', () {
+    expect(
+      [
+        for (final file in appSources.files.values)
+          for (final type in file.classes)
+            if (type.name == 'ViewModel') file.path,
+      ],
+      ['models/app/view_model.dart'],
+    );
+  });
+
+  test('every file the table names exists', () {
+    expect(
+      appSources.files.keys,
+      containsAll({
+        ...modelCommands,
+        ...oldSessionViews,
+        ...oldUploadsControllers,
+        ...uploadsPlainValues,
+      }),
+    );
+  });
+
+  test('main.dart is in no layer because it starts the ui', () {
+    expect(appSources.files['main.dart']!.imports, contains(startsWith('ui/')));
+  });
 }

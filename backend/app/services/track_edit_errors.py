@@ -1,4 +1,5 @@
-"""Typed API errors of the tag edit (``PATCH /tracks/{uuid}``). The one home for them."""
+"""Typed API errors of the tag edits (``PATCH /tracks/{uuid}`` and
+``POST /tracks/batch-edit``). The one home for them."""
 
 from app.core.api_errors import ApiError
 from app.services.storage_ledger import InsufficientStorage
@@ -7,7 +8,7 @@ EMPTY_EDIT_DETAIL = "Edit would leave the track with no title, artist, album, or
 
 
 class TrackEditError(ApiError):
-    """An error of the tag edit."""
+    """An error of a tag edit."""
 
 
 class TagEditDiskFull(Exception):

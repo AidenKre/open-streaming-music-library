@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field
 
-from app.database.tracks import EDITABLE_METADATA_COLUMNS
 from app.models.edit_fields import EDIT_FIELD_SPECS
+from app.models.editable_fields import EditableFields
 
 # (label, valueType) per editable column, in display order — derived from the
 # single field-spec table (app/models/edit_fields.py).
@@ -21,46 +21,6 @@ class WriteMode(StrEnum):
 
     db_only = "db_only"
     db_and_master = "db_and_master"
-
-
-class EditableFields(BaseModel):
-    """The editable metadata columns with their shared field rules. Present
-    fields are changed; an explicit ``null`` clears; a missing field is
-    untouched."""
-
-    title: str | None = None
-    artist: str | None = None
-    album: str | None = None
-    album_artist: str | None = None
-    year: int | None = None
-    date: str | None = None
-    genre: str | None = None
-    track_number: int | None = None
-    disc_number: int | None = None
-
-    @field_validator("year")
-    @classmethod
-    def _year_in_range(cls, v: int | None) -> int | None:
-        if v is not None and not (0 <= v <= 9999):
-            raise ValueError("year must be between 0 and 9999")
-        return v
-
-    @field_validator("track_number", "disc_number")
-    @classmethod
-    def _non_negative(cls, v: int | None) -> int | None:
-        if v is not None and v < 0:
-            raise ValueError("must be non-negative")
-        return v
-
-    def edit_fields(self) -> dict:
-        """The present subset of editable columns (preserving an explicit
-        ``None`` so 'clear' is distinguishable from 'untouched'). Control fields
-        of subclasses are not columns, so they are excluded."""
-        return {
-            col: getattr(self, col)
-            for col in EDITABLE_METADATA_COLUMNS
-            if col in self.model_fields_set
-        }
 
 
 class TrackPatchRequest(EditableFields):
