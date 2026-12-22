@@ -52,7 +52,7 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
     if (item.cleared) {
       next.removeAt(index);
     } else {
-      next[index] = _flagged(item, cleared: false, dismissed: true);
+      next[index] = item.flagged(cleared: false, dismissedFromBanner: true);
     }
     state = next;
   }
@@ -69,36 +69,18 @@ List<ActivityItem> _merge(
     if (report != null) {
       final risen = report.severity.index > old.severity.index;
       merged.add(
-        _flagged(
-          report,
+        report.flagged(
           cleared: false,
-          dismissed: old.dismissedFromBanner && !risen,
+          dismissedFromBanner: old.dismissedFromBanner && !risen,
         ),
       );
     } else if (!old.dismissedFromBanner) {
-      merged.add(_flagged(old, cleared: true, dismissed: false));
+      merged.add(old.flagged(cleared: true, dismissedFromBanner: false));
     }
   }
   merged.addAll(reported.values);
   return merged;
 }
-
-/// [item] with the two flags only the feed sets. A cleared item has no
-/// progress.
-ActivityItem _flagged(
-  ActivityItem item, {
-  required bool cleared,
-  required bool dismissed,
-}) => ActivityItem(
-  id: item.id,
-  kind: item.kind,
-  severity: item.severity,
-  title: item.title,
-  destination: item.destination,
-  progress: cleared ? null : item.progress,
-  cleared: cleared,
-  dismissedFromBanner: dismissed,
-);
 
 final activityFeedProvider = NotifierProvider<ActivityFeed, List<ActivityItem>>(
   ActivityFeed.new,
