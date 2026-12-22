@@ -1,9 +1,6 @@
 """The batch edit: one album or one artist, in one database save."""
 
-import time
-from contextlib import ExitStack
-
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.core.api_errors import operation_conflict
 from app.core.bounded_body import json_body
@@ -19,8 +16,17 @@ from app.database.operation_receipts import OperationConflict
 from app.library import Library, current_library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.services.deletion_errors import track_pending_deletion_error
-from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, TrackEditError, server_busy
-from app.services.track_locks import TAG_EDIT_SLOT_WAIT_S
+from app.services.keyed_locks import LocksBusy
+from app.services.track_edit_errors import (
+    TrackEditError,
+    batch_revision_conflict,
+    batch_target_mismatch,
+    batch_target_not_found,
+    empty_edit,
+    server_busy,
+    track_not_found,
+)
+from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 
 # A batch lists every track of its target (about 75 bytes each).
 BATCH_EDIT_BODY_LIMIT = 256 * 1024
@@ -37,8 +43,8 @@ def batch_edit_tracks(
     ),
 ) -> BatchEditResponse:
     """Apply one edit to every track of one album or one artist, all or nothing.
-    Holds the lock of every listed track that is the caller's, taken in uuid
-    order within ``TAG_EDIT_SLOT_WAIT_S``, around ``TrackEditor.apply_batch_edit``.
+    Holds the lock of every listed track that is the caller's,
+    taken within ``TAG_EDIT_WAIT_S``, around ``TrackEditor.apply_batch_edit``.
 
     Errors, each saving nothing:
 
@@ -56,36 +62,25 @@ def batch_edit_tracks(
       a larger target cannot be batch edited;
     - 503 ``server_busy`` (retryable): a listed track's lock was not free in
       time."""
-    with ExitStack() as locks:
-        # A foreign or unknown uuid must neither wait on nor create a track lock.
-        owned = library.filter_owned_track_uuids([str(t.uuid_id) for t in request.tracks])
-        # One order for every batch, so that two of them cannot deadlock, and one
-        # deadline: a busy track never keeps the others locked for long.
-        deadline = time.monotonic() + TAG_EDIT_SLOT_WAIT_S
-        for uuid_id in sorted(owned):
-            lock = http_request.app.state.track_locks.lock_for(uuid_id)
-            if not lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
-                raise server_busy().to_http()
-            locks.callback(lock.release)
-        try:
+    # A foreign or unknown uuid must neither wait on nor create a track lock.
+    owned = library.filter_owned_track_uuids([str(t.uuid_id) for t in request.tracks])
+    track_locks: TrackLocks = http_request.app.state.track_locks
+    try:
+        with track_locks.lock_all(owned, TAG_EDIT_WAIT_S):
             return http_request.app.state.track_editor.apply_batch_edit(library, request)
-        except TrackNotFound as err:
-            raise HTTPException(status_code=404, detail="Track not found") from err
-        except BatchTargetNotFound as err:
-            detail = f"{err.entity.capitalize()} not found"
-            raise HTTPException(status_code=404, detail=detail) from err
-        except TrackPendingDeletion as err:
-            raise track_pending_deletion_error(409) from err
-        except BatchRevisionConflict as err:
-            conflicts = [{"uuid_id": u, "current_revision": r} for u, r in err.conflicts]
-            raise HTTPException(
-                status_code=409, detail={"error": "revision_conflict", "conflicts": conflicts}
-            ) from err
-        except OperationConflict as err:
-            raise operation_conflict(TrackEditError).to_http() from err
-        except BatchTargetMismatch as err:
-            raise HTTPException(
-                status_code=422, detail="A listed track is not under the edited album or artist"
-            ) from err
-        except EmptyTrackEdit as err:
-            raise HTTPException(status_code=422, detail=EMPTY_EDIT_DETAIL) from err
+    except LocksBusy as err:
+        raise server_busy().to_http() from err
+    except TrackNotFound as err:
+        raise track_not_found() from err
+    except BatchTargetNotFound as err:
+        raise batch_target_not_found(err.entity) from err
+    except TrackPendingDeletion as err:
+        raise track_pending_deletion_error(409) from err
+    except BatchRevisionConflict as err:
+        raise batch_revision_conflict(err.conflicts) from err
+    except OperationConflict as err:
+        raise operation_conflict(TrackEditError).to_http() from err
+    except BatchTargetMismatch as err:
+        raise batch_target_mismatch() from err
+    except EmptyTrackEdit as err:
+        raise empty_edit() from err

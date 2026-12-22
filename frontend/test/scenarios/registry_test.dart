@@ -8,7 +8,7 @@ import 'package:frontend/scenarios/runner.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/app_theme.dart';
 
-import '../helpers/lib_sources.dart';
+import '../architecture/layering_rules.dart';
 
 Scenario _named(String name) => Scenario(
   name: name,
@@ -87,10 +87,10 @@ void _registrationTests() {
         f.path.substring('lib/'.length),
     ];
     expect(files, isNotEmpty);
-    final index = libSources()['scenarios/all_scenarios.dart']!;
+    final index = appSources.files['scenarios/all_scenarios.dart']!;
     for (final file in files) {
       expect(file, endsWith('_scenarios.dart'));
-      expect(index, contains('package:frontend/$file'), reason: file);
+      expect(index.targets, contains(file));
     }
     expect(allScenarios(), isNotEmpty);
   });

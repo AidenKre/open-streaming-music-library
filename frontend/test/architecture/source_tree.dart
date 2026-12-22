@@ -1,8 +1,10 @@
 // What the architecture tests know of a tree of Dart files: which files each
-// one imports and exports, and which classes it declares. Dart's own parser
-// reads them; nothing is resolved, so a class is known by its name.
+// one imports and exports, which classes it declares and which values it
+// offers. Dart's own parser reads them; nothing is resolved, so a class is
+// known by its name.
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 
 /// One Dart file. A target of [imports] or [exports] in the same package is
 /// its path under lib/ (`ui/login_page.dart`); any other is its URI
@@ -15,6 +17,7 @@ class SourceFile {
   final Set<String> imports = {};
   final Set<String> exports = {};
   final List<SourceClass> classes = [];
+  final List<SourceValue> values = [];
 
   Set<String> get targets => {...imports, ...exports};
 }
@@ -26,6 +29,13 @@ typedef SourceClass = ({
   List<String> supertypes,
   List<String> interfaces,
 });
+
+/// A variable or getter with a public name that is read without making an
+/// object: at the top level (`gap`), static in a public type (`Gaps.small`) or
+/// of an enum's entries (`Gap.size`). [types] are the types it is declared with
+/// and those of the number literals in it, looking into collections and
+/// records.
+typedef SourceValue = ({String name, Set<String> types});
 
 /// The files of one package's lib/, by path, generated `.g.dart` files left
 /// out.
@@ -62,6 +72,13 @@ class SourceTree {
     visit(type);
     return found;
   }
+
+  /// The names of the classes that take code from the class named [name],
+  /// directly or through other classes of this tree.
+  Set<String> subclassesOf(String name) => {
+    for (final type in files.values.expand((file) => file.classes))
+      if (ancestorsOf(type).contains(name)) type.name,
+  };
 }
 
 SourceFile _read(String path, String text, String package) {
@@ -74,6 +91,7 @@ SourceFile _read(String path, String text, String package) {
     }
   }
   file.classes.addAll(unit.declarations.map(_classOf).nonNulls);
+  file.values.addAll(unit.declarations.expand(_valuesOf));
   return file;
 }
 
@@ -120,3 +138,93 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
 List<String> _names(Iterable<NamedType>? types) => [
   for (final type in types ?? const <NamedType>[]) type.name.lexeme,
 ];
+
+Iterable<SourceValue> _valuesOf(CompilationUnitMember declaration) {
+  final values = switch (declaration) {
+    TopLevelVariableDeclaration() => _variables(declaration.variables),
+    FunctionDeclaration(isGetter: true) => [
+      (name: declaration.name.lexeme, types: _typesIn(declaration.returnType)),
+    ],
+    ClassDeclaration(:final namePart, body: BlockClassBody(:final members)) =>
+      _valuesOfType(namePart.typeName, members),
+    MixinDeclaration(:final name, :final body) => _valuesOfType(
+      name,
+      body.members,
+    ),
+    EnumDeclaration(:final namePart, :final body) => _valuesOfType(
+      namePart.typeName,
+      body.members,
+      ofEntries: true,
+    ),
+    ExtensionDeclaration(name: final name?, :final body) => _valuesOfType(
+      name,
+      body.members,
+    ),
+    ExtensionTypeDeclaration(
+      :final primaryConstructor,
+      body: BlockClassBody(:final members),
+    ) =>
+      _valuesOfType(primaryConstructor.typeName, members),
+    _ => const <SourceValue>[],
+  };
+  return values.where((value) => !value.name.startsWith('_'));
+}
+
+Iterable<SourceValue> _valuesOfType(
+  Token type,
+  Iterable<ClassMember> members, {
+  bool ofEntries = false,
+}) => [
+  for (final member in members)
+    for (final value in switch (member) {
+      FieldDeclaration() when member.isStatic || ofEntries => _variables(
+        member.fields,
+      ),
+      MethodDeclaration(isGetter: true) when member.isStatic || ofEntries => [
+        (name: member.name.lexeme, types: _typesIn(member.returnType)),
+      ],
+      _ => const <SourceValue>[],
+    })
+      if (!value.name.startsWith('_'))
+        (name: '${type.lexeme}.${value.name}', types: value.types),
+];
+
+Iterable<SourceValue> _variables(VariableDeclarationList list) => [
+  for (final variable in list.variables)
+    (
+      name: variable.name.lexeme,
+      types: {..._typesIn(list.type), ..._typesIn(variable.initializer)},
+    ),
+];
+
+Set<String> _typesIn(AstNode? node) => switch (node) {
+  NamedType() => {
+    node.name.lexeme,
+    if (const {'Iterable', 'List', 'Set', 'Map'}.contains(node.name.lexeme))
+      ..._typesInAll(node.typeArguments?.arguments),
+  },
+  RecordTypeAnnotation() => {
+    ..._typesInAll(node.positionalFields.map((field) => field.type)),
+    ..._typesInAll(node.namedFields?.fields.map((field) => field.type)),
+  },
+  IntegerLiteral() => {'int'},
+  DoubleLiteral() => {'double'},
+  PrefixExpression() => _typesIn(node.operand),
+  ParenthesizedExpression() => _typesIn(node.expression),
+  BinaryExpression() => _typesIn(node.leftOperand),
+  NamedExpression() => _typesIn(node.expression),
+  TypedLiteral() => {
+    ..._typesInAll(node.typeArguments?.arguments),
+    ..._typesInAll(switch (node) {
+      ListLiteral(:final elements) => elements,
+      SetOrMapLiteral(:final elements) => elements,
+    }),
+  },
+  MapLiteralEntry() => {..._typesIn(node.key), ..._typesIn(node.value)},
+  RecordLiteral() => _typesInAll(node.fields),
+  _ => const {},
+};
+
+Set<String> _typesInAll(Iterable<AstNode>? nodes) => {
+  for (final node in nodes ?? const <AstNode>[]) ..._typesIn(node),
+};

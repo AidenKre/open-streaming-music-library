@@ -647,7 +647,7 @@ void main() {
     });
   });
 
-  group('8-V01 narrow screen, large text, long names', () {
+  group('narrow screen, large text, long names', () {
     testWidgets('sheet and dialog render and stay reachable', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearAllTestValues);

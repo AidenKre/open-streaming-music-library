@@ -26,6 +26,7 @@ Future<List<String>> capture(
   List<double> widths = const [400, 900],
   List<double> textScales = const [1, 1.3],
   Map<String, String> environment = _set,
+  Future<void> Function(WidgetTester)? beforeCapture,
 }) => captureRenders(
   tester,
   page: 'album',
@@ -33,6 +34,7 @@ Future<List<String>> capture(
   builder: builder,
   widths: widths,
   textScales: textScales,
+  beforeCapture: beforeCapture,
   environment: environment,
   fileSystem: _files,
 );
@@ -40,6 +42,29 @@ Future<List<String>> capture(
 Widget page(BuildContext context) => const MaterialApp(
   home: Scaffold(body: Center(child: Text('Album'))),
 );
+
+/// Red in its first frame, blue from the next one.
+class _TurnsBlue extends StatefulWidget {
+  const _TurnsBlue();
+
+  @override
+  State<_TurnsBlue> createState() => _TurnsBlueState();
+}
+
+class _TurnsBlueState extends State<_TurnsBlue> {
+  Color _color = Colors.red;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => setState(() => _color = Colors.blue),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(color: _color);
+}
 
 /// The widths of a narrow and a wide string of equal length.
 Future<(double, double)> glyphWidths(
@@ -79,6 +104,7 @@ void main() {
   // Stays first: a loaded font lasts as long as the test process.
   _withoutVariableTests();
   _writtenFileTests();
+  _beforeCaptureTests();
   _glyphTests();
 }
 
@@ -173,6 +199,38 @@ void _writtenFileTests() {
     );
 
     expect(written, ['$_folder/album_loading_400w_1x.png']);
+  });
+}
+
+void _beforeCaptureTests() {
+  testWidgets('draws what changed in the step before the capture, at every '
+      'width and text scale', (tester) async {
+    Future<List<Uint8List>> render(
+      String state,
+      Widget child, {
+      Future<void> Function(WidgetTester)? beforeCapture,
+    }) async {
+      final written = await capture(
+        tester,
+        state: state,
+        builder: (context) => child,
+        beforeCapture: beforeCapture,
+      );
+      return [for (final path in written) _files.file(path).readAsBytesSync()];
+    }
+
+    final blue = await render('blue', const ColoredBox(color: Colors.blue));
+    final first = await render('first', const _TurnsBlue());
+    final later = await render(
+      'later',
+      const _TurnsBlue(),
+      beforeCapture: (tester) => tester.pump(),
+    );
+
+    expect(later, blue);
+    for (var i = 0; i < blue.length; i++) {
+      expect(first[i], isNot(blue[i]));
+    }
   });
 }
 

@@ -1,10 +1,16 @@
-"""Typed API errors of the tag edits (``PATCH /tracks/{uuid}`` and
-``POST /tracks/batch-edit``). The one home for them."""
+"""API errors of the tag edits (``PATCH /tracks/{uuid}`` and
+``POST /tracks/batch-edit``). The one home for them; ``/jobs`` shares those of a
+missing track and of a stale revision.
+
+The typed ones are a ``TrackEditError``. The others carry no ``message`` or
+``retryable``, so they are the HTTP error itself."""
+
+from collections.abc import Iterable
+
+from fastapi import HTTPException
 
 from app.core.api_errors import ApiError
 from app.services.storage_ledger import InsufficientStorage
-
-EMPTY_EDIT_DETAIL = "Edit would leave the track with no title, artist, album, or album artist"
 
 
 class TrackEditError(ApiError):
@@ -48,3 +54,47 @@ def server_busy() -> TrackEditError:
         headers={"Retry-After": "5"},
         retry_after_s=5,
     )
+
+
+def track_not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="Track not found")
+
+
+def batch_target_not_found(entity: str) -> HTTPException:
+    """``entity`` is what the batch edits: ``album`` or ``artist``."""
+    return HTTPException(status_code=404, detail=f"{entity.capitalize()} not found")
+
+
+def batch_target_mismatch() -> HTTPException:
+    return HTTPException(
+        status_code=422, detail="A listed track is not under the edited album or artist"
+    )
+
+
+def revision_conflict(current_revision: int) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={"error": "revision_conflict", "current_revision": current_revision},
+    )
+
+
+def batch_revision_conflict(conflicts: Iterable[tuple[str, int]]) -> HTTPException:
+    """``conflicts``: each stale track's uuid and current revision."""
+    return HTTPException(
+        status_code=409,
+        detail={
+            "error": "revision_conflict",
+            "conflicts": [{"uuid_id": u, "current_revision": r} for u, r in conflicts],
+        },
+    )
+
+
+def empty_edit() -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail="Edit would leave the track with no title, artist, album, or album artist",
+    )
+
+
+def master_write_failed(reason: Exception) -> HTTPException:
+    return HTTPException(status_code=500, detail=f"Master file write failed: {reason}")
