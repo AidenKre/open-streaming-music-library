@@ -7,7 +7,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
-import '../../helpers/lib_sources.dart';
+import '../../architecture/layering_rules.dart';
 
 // Nothing below is const: a canonical instance would equal itself by identity.
 
@@ -182,16 +182,8 @@ void _expectSameValue(Object a, Object b) {
 
 void main() {
   test('every destination type is plain value-equal data', () {
-    final declared = {
-      for (final entry in libSources().entries)
-        if (entry.key.startsWith('models/app/'))
-          for (final match in RegExp(
-            r'class\s+(\w+)\s+extends\s+Destination\b',
-          ).allMatches(entry.value))
-            match.group(1)!,
-    };
     final sampled = {for (final c in _cases) '${c.make().runtimeType}'};
-    expect(sampled, declared);
+    expect(sampled, appSources.subclassesOf('Destination'));
 
     for (final (index, c) in _cases.indexed) {
       final value = c.make();
