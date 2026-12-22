@@ -57,7 +57,7 @@ OpenUploadReview _review({
   batchUuid: batch,
   runId: runId,
   startAt: startAt,
-  moreBatches: List.of(more),
+  moreBatches: more,
 );
 
 OpenItemMenu _menu(ItemMenuSubject subject, [double left = 0]) =>
@@ -208,6 +208,16 @@ void main() {
     expect(entry(7) == entry(8), isFalse);
     expect(entry(7) == LibraryItemSubject(_track('a')), isFalse);
     expect(entry(7).scope, _track('a'));
+  });
+
+  test('an upload review keeps its own copy of the batches it was given', () {
+    final more = ['b2', 'b3'];
+    final review = _review(more: more);
+
+    more.clear();
+
+    expect(review, _review());
+    expect(review.moreBatches.clear, throwsUnsupportedError);
   });
 
   test('a deletion request keeps its own copy of what it was given', () {

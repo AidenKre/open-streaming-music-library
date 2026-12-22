@@ -126,12 +126,12 @@ final class OpenUploadChildren extends Destination {
 }
 
 final class OpenUploadReview extends Destination {
-  const OpenUploadReview({
+  OpenUploadReview({
     required this.batchUuid,
     this.runId,
     this.startAt,
-    this.moreBatches = const [],
-  });
+    List<String> moreBatches = const [],
+  }) : moreBatches = List.unmodifiable(moreBatches);
 
   final String batchUuid;
 
