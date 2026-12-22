@@ -59,21 +59,19 @@ abstract final class CollectionOrdering {
     AlbumOrderParameter(column: 'id'),
   ];
 
-  /// The recently added albums by title (case-insensitive, unknown last), then
-  /// album id.
+  /// Albums by title (case-insensitive, unknown last), then album id.
   static final List<AlbumOrderParameter> albumsByTitle = [
     AlbumOrderParameter(column: 'name', nullsLast: true),
     AlbumOrderParameter(column: 'id'),
   ];
 
-  /// The recently added albums by artist name, then [albumsByTitle].
+  /// Albums by artist name, then [albumsByTitle].
   static final List<AlbumOrderParameter> albumsByArtist = [
     AlbumOrderParameter(column: 'artist'),
     ...albumsByTitle,
   ];
 
-  /// The recently added albums by year, oldest first (unknown last), then
-  /// [albumsByTitle].
+  /// Albums by year, oldest first (unknown last), then [albumsByTitle].
   static final List<AlbumOrderParameter> albumsByYear = [
     AlbumOrderParameter(column: 'year', nullsLast: true),
     ...albumsByTitle,
@@ -90,7 +88,7 @@ abstract final class CollectionOrdering {
     ArtistOrderParameter(column: 'name'),
   ];
 
-  /// The recently added artists by name, then artist id.
+  /// Artists by name, then artist id.
   static final List<ArtistOrderParameter> artistsByName = [
     ...artists,
     ArtistOrderParameter(column: 'id'),

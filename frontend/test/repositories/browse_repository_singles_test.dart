@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/test_database.dart';
@@ -86,7 +87,7 @@ Future<void> _add(
 Future<List<String>> _singles({
   int? artistId,
   String? query,
-  SinglesSort sort = SinglesSort.title,
+  LibrarySort sort = LibrarySort.title,
   int? limit,
   int offset = 0,
 }) async {
@@ -273,10 +274,10 @@ void _sortTests() {
     }
 
     for (final (sort, expected) in [
-      (SinglesSort.title, ['b', 'a', 'c', 'd']),
-      (SinglesSort.artist, ['c', 'b', 'a', 'd']),
-      (SinglesSort.year, ['c', 'a', 'b', 'd']),
-      (SinglesSort.recentlyAdded, ['c', 'a', 'd', 'b']),
+      (LibrarySort.title, ['b', 'a', 'c', 'd']),
+      (LibrarySort.artist, ['c', 'b', 'a', 'd']),
+      (LibrarySort.year, ['c', 'a', 'b', 'd']),
+      (LibrarySort.dateAdded, ['c', 'a', 'd', 'b']),
     ]) {
       test('${sort.name} orders the list, unknown values last', () async {
         await seed();
@@ -298,7 +299,7 @@ void _sortTests() {
         await _add(uuid, title: 'Same', artist: 'Same', year: 2000);
       }
 
-      for (final sort in SinglesSort.values) {
+      for (final sort in LibrarySort.values) {
         expect(await _singles(sort: sort), [
           't1',
           't2',
@@ -324,10 +325,10 @@ void _pageTests() {
       expect(await _singles(limit: 2, offset: 2), ['c', 'd']);
       expect(await _singles(limit: 2, offset: 4), ['e']);
       expect(await _singles(limit: 2, offset: 5), isEmpty);
-      expect(
-        await _singles(sort: SinglesSort.recentlyAdded, limit: 2, offset: 1),
-        ['b', 'c'],
-      );
+      expect(await _singles(sort: LibrarySort.dateAdded, limit: 2, offset: 1), [
+        'b',
+        'c',
+      ]);
     });
 
     test('without a limit returns every row after the offset', () async {

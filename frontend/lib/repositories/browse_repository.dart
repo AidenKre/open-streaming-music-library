@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' show QueryRow;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -8,53 +10,6 @@ import 'package:frontend/repositories/collection_ordering.dart';
 
 /// Entity kinds a [BrowseRepository.search] can be asked for.
 enum SearchType { artists, albums, tracks }
-
-/// The orders of [BrowseRepository.watchSingles]. Text compares ignoring case,
-/// an unknown value sorts after every known one, and the last tie-break is the
-/// track's uuid, so pages of one order neither overlap nor skip.
-enum SinglesSort {
-  title,
-
-  /// By the track's artist, then title.
-  artist,
-
-  /// By year, oldest first, then title.
-  year,
-
-  /// By the time the track was added, newest first.
-  recentlyAdded,
-}
-
-/// What [BrowseRepository.watchRecentlyAdded] lists.
-enum RecentlyAddedKind {
-  artists,
-
-  /// Albums other than single groupings.
-  albums,
-
-  /// The rows of [BrowseRepository.watchSingles].
-  singles,
-
-  /// Every track, singles included.
-  tracks,
-}
-
-/// The orders of [BrowseRepository.watchRecentlyAdded]. Text compares ignoring
-/// case, an unknown value sorts after every known one, and the last tie-break
-/// is the track's uuid, or the album's or artist's id.
-enum RecentlyAddedSort {
-  /// Newest first.
-  dateAdded,
-
-  /// By the track's title, or the album's or artist's name.
-  title,
-
-  /// By the track's or album's artist, then title. Artists: by name.
-  artist,
-
-  /// By year, oldest first, then title. Artists have no year: by name.
-  year,
-}
 
 /// One row of a recently added list.
 sealed class RecentlyAddedItem {
@@ -77,7 +32,7 @@ final class RecentlyAddedAlbum extends RecentlyAddedItem {
   final AlbumUI album;
 }
 
-/// A row of [RecentlyAddedKind.singles] or [RecentlyAddedKind.tracks].
+/// A row of [MediaKind.singles] or [MediaKind.tracks].
 final class RecentlyAddedTrack extends RecentlyAddedItem {
   RecentlyAddedTrack(this.track) : super(addedAt: track.createdAt);
 
@@ -105,9 +60,9 @@ const LibrarySearchResults emptySearchResults = (
   moreTracks: false,
 );
 
-/// One [RecentlyAddedSort] for every kind. [newestFirst] puts the time an album
+/// One [LibrarySort] for every kind. [newestFirst] puts the time an album
 /// or artist was added ahead of its own order.
-typedef _AddedOrder = ({
+typedef _SortOrder = ({
   bool newestFirst,
   List<OrderParameter> tracks,
   List<AlbumOrderParameter> albums,
@@ -177,13 +132,13 @@ class BrowseRepository {
   Stream<List<TrackUI>> watchSingles({
     int? artistId,
     String? query,
-    SinglesSort sort = SinglesSort.title,
+    LibrarySort sort = LibrarySort.title,
     int? limit,
     int offset = 0,
   }) {
     return _db
         .watchSingles(
-          orderBy: _singlesOrder(sort),
+          orderBy: _sortOrder(sort).tracks,
           artistId: artistId,
           query: query,
           limit: limit,
@@ -192,60 +147,55 @@ class BrowseRepository {
         .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
   }
 
-  static List<OrderParameter> _singlesOrder(SinglesSort sort) => switch (sort) {
-    SinglesSort.title => CollectionOrdering.tracksByTitle,
-    SinglesSort.artist => CollectionOrdering.tracksByArtist,
-    SinglesSort.year => CollectionOrdering.tracksByYear,
-    SinglesSort.recentlyAdded => CollectionOrdering.tracksByAdded,
-  };
-
   // ── Recently added ──────────────────────────────────────────────────────
 
   /// Live page of what the library holds of one [kind], in [sort] order, with
   /// no time window. An artist or album is one row whatever its track count,
-  /// and one without a track is not listed. [offset] rows are skipped, then at
-  /// most [limit] returned (null: all the rest).
+  /// and one without a track is not listed. Albums leave single groupings out;
+  /// singles are the rows of [watchSingles], and tracks are all of them.
+  /// [offset] rows are skipped, then at most [limit] returned (null: all the
+  /// rest).
   Stream<List<RecentlyAddedItem>> watchRecentlyAdded(
-    RecentlyAddedKind kind, {
-    RecentlyAddedSort sort = RecentlyAddedSort.dateAdded,
+    MediaKind kind, {
+    LibrarySort sort = LibrarySort.dateAdded,
     int? limit,
     int offset = 0,
   }) {
-    final order = _addedOrder(sort);
+    final order = _sortOrder(sort);
     return switch (kind) {
-      RecentlyAddedKind.artists => _watchAddedArtists(order, limit, offset),
-      RecentlyAddedKind.albums => _watchAddedAlbums(order, limit, offset),
-      RecentlyAddedKind.singles =>
+      MediaKind.artists => _watchAddedArtists(order, limit, offset),
+      MediaKind.albums => _watchAddedAlbums(order, limit, offset),
+      MediaKind.singles =>
         _db
             .watchSingles(orderBy: order.tracks, limit: limit, offset: offset)
             .map(_addedTracks),
-      RecentlyAddedKind.tracks =>
+      MediaKind.tracks =>
         _db
             .watchTracks(orderBy: order.tracks, limit: limit, offset: offset)
             .map(_addedTracks),
     };
   }
 
-  static _AddedOrder _addedOrder(RecentlyAddedSort sort) => switch (sort) {
-    RecentlyAddedSort.dateAdded => (
+  static _SortOrder _sortOrder(LibrarySort sort) => switch (sort) {
+    LibrarySort.dateAdded => (
       newestFirst: true,
       tracks: CollectionOrdering.tracksByAdded,
       albums: [AlbumOrderParameter(column: 'id')],
       artists: [ArtistOrderParameter(column: 'id')],
     ),
-    RecentlyAddedSort.title => (
+    LibrarySort.title => (
       newestFirst: false,
       tracks: CollectionOrdering.tracksByTitle,
       albums: CollectionOrdering.albumsByTitle,
       artists: CollectionOrdering.artistsByName,
     ),
-    RecentlyAddedSort.artist => (
+    LibrarySort.artist => (
       newestFirst: false,
       tracks: CollectionOrdering.tracksByArtist,
       albums: CollectionOrdering.albumsByArtist,
       artists: CollectionOrdering.artistsByName,
     ),
-    RecentlyAddedSort.year => (
+    LibrarySort.year => (
       newestFirst: false,
       tracks: CollectionOrdering.tracksByYear,
       albums: CollectionOrdering.albumsByYear,
@@ -258,7 +208,7 @@ class BrowseRepository {
   ];
 
   Stream<List<RecentlyAddedItem>> _watchAddedArtists(
-    _AddedOrder order,
+    _SortOrder order,
     int? limit,
     int offset,
   ) {
@@ -281,7 +231,7 @@ class BrowseRepository {
   }
 
   Stream<List<RecentlyAddedItem>> _watchAddedAlbums(
-    _AddedOrder order,
+    _SortOrder order,
     int? limit,
     int offset,
   ) {
