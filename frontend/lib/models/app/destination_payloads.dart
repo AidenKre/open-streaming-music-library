@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_selection.dart';
@@ -85,4 +86,46 @@ final class DeletionRequest extends ValueEqual {
 
   @override
   List<Object?> get fields => [tracks, details];
+}
+
+/// A page of Last.fm, by what it is; the service that opens it knows the
+/// address.
+sealed class LastfmLink extends ValueEqual {
+  const LastfmLink();
+
+  @override
+  List<Object?> get fields => const [];
+}
+
+/// Where "Scrobbling powered by Last.fm" leads.
+final class LastfmCreditLink extends LastfmLink {
+  const LastfmCreditLink();
+}
+
+final class LastfmTermsLink extends LastfmLink {
+  const LastfmTermsLink();
+}
+
+final class LastfmPrivacyLink extends LastfmLink {
+  const LastfmPrivacyLink();
+}
+
+/// One user's public profile.
+final class LastfmProfileLink extends LastfmLink {
+  const LastfmProfileLink(this.accountName);
+
+  final String accountName;
+
+  @override
+  List<Object?> get fields => [accountName];
+}
+
+/// Where the user allows this app to scrobble for them.
+final class LastfmAuthorizationLink extends LastfmLink {
+  const LastfmAuthorizationLink(this.url);
+
+  final LastfmAuthorizationUrl url;
+
+  @override
+  List<Object?> get fields => [url.uri];
 }

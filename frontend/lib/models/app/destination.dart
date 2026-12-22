@@ -214,12 +214,12 @@ final class OpenItemMenu extends Destination {
   List<Object?> get fields => [subject, anchor];
 }
 
-/// A link that opens outside the app.
+/// A page that opens outside the app.
 final class OpenExternalLink extends Destination {
-  const OpenExternalLink(this.uri);
+  const OpenExternalLink(this.link);
 
-  final Uri uri;
+  final LastfmLink link;
 
   @override
-  List<Object?> get fields => [uri];
+  List<Object?> get fields => [link];
 }

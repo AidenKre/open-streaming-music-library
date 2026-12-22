@@ -3,6 +3,7 @@ import 'dart:ui' show Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_selection.dart';
@@ -62,6 +63,12 @@ OpenUploadReview _review({
 
 OpenItemMenu _menu(ItemMenuSubject subject, [double left = 0]) =>
     OpenItemMenu(subject, Rect.fromLTWH(left, 10, 200, 48));
+
+LastfmAuthorizationLink _authorization(String token) => LastfmAuthorizationLink(
+  LastfmAuthorizationUrl.tryParse(
+    'https://www.last.fm/api/auth/?api_key=k&token=$token',
+  )!,
+);
 
 final List<_Case> _cases = [
   (
@@ -169,8 +176,11 @@ final List<_Case> _cases = [
     ],
   ),
   (
-    make: () => OpenExternalLink(Uri.parse('https://example.org/terms')),
-    others: [OpenExternalLink(Uri.parse('https://example.org/privacy'))],
+    make: () => OpenExternalLink(LastfmProfileLink('ann')),
+    others: [
+      OpenExternalLink(LastfmProfileLink('bob')),
+      OpenExternalLink(LastfmTermsLink()),
+    ],
   ),
 ];
 
@@ -208,6 +218,26 @@ void main() {
     expect(entry(7) == entry(8), isFalse);
     expect(entry(7) == LibraryItemSubject(_track('a')), isFalse);
     expect(entry(7).scope, _track('a'));
+  });
+
+  test('an authorization link differs by its token', () {
+    _expectSameValue(_authorization('t1'), _authorization('t1'));
+    expect(_authorization('t1') == _authorization('t2'), isFalse);
+  });
+
+  test('every Last.fm link is its own value', () {
+    final links = <LastfmLink>[
+      LastfmCreditLink(),
+      LastfmTermsLink(),
+      LastfmPrivacyLink(),
+      LastfmProfileLink('ann'),
+      _authorization('t1'),
+    ];
+
+    expect({
+      for (final link in links) '${link.runtimeType}',
+    }, appSources.subclassesOf('LastfmLink'));
+    expect(links.toSet(), hasLength(links.length));
   });
 
   test('an upload review keeps its own copy of the batches it was given', () {
