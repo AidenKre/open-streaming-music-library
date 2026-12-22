@@ -27,13 +27,13 @@ import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/search_status.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/no_server_api.dart';
 import '../helpers/run_async_until.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
-import 'fake_library_actions.dart';
 import 'fake_library_search_controls.dart';
 
 void main() {
