@@ -23,6 +23,7 @@ from app.library_folders import matching_import_dirs
 from app.services.cover_art_thumbnails import remove_with_thumbnails
 from app.services.encoded_cache import remove_encoded_files
 from app.services.path_sanitize import PathEscapesRoot
+from app.services.staged_files import staged_track_uuid
 
 # Roots the server records at startup so `users delete` can refuse to run
 # against a different tree.
@@ -135,12 +136,11 @@ def mark(db: Database, user: dict, paths: DeletePaths) -> None:
 
 
 def _remove_staged_files(staging_dir: Path, uuids: Collection[str]) -> None:
-    """The working copies of these tracks: each is named by its track's UUID,
-    alone or followed by a dot."""
+    """Every file of these tracks, also one that is no known kind of staged file."""
     if not staging_dir.is_dir():
         return
     for entry in staging_dir.iterdir():
-        if entry.name.partition(".")[0] in uuids and (entry.is_symlink() or entry.is_file()):
+        if staged_track_uuid(entry.name) in uuids and (entry.is_symlink() or entry.is_file()):
             entry.unlink(missing_ok=True)
 
 
