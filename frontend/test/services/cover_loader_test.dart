@@ -337,7 +337,7 @@ void _artworkTests() {
         );
         container.listen(settingsProvider, (_, _) {});
         final settings = await container.read(settingsProvider.future);
-        expect(settings.coverStyle, style);
+        expect(settings.get(Setting.coverStyle), style);
         final manager = container.read(coverArtCacheProvider);
         for (final size in CoverSize.values) {
           await _load(manager.imageProvider(7, size: size));
