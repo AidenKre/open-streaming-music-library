@@ -37,7 +37,7 @@ void main() {
   late CredentialStore store;
 
   CredentialStore newStore([Capabilities device = macDevice]) =>
-      CredentialStore(secure: secure, directory: dir, capabilities: device);
+      FakeKeychainStore(secure, dir, device: device);
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('credential_store_test_');
@@ -311,11 +311,7 @@ void main() {
         'marker succeeds', () async {
       final blocker = File('${dir.path}/not-a-directory');
       await blocker.writeAsString('x');
-      final blocked = CredentialStore(
-        secure: secure,
-        directory: Directory(blocker.path),
-        capabilities: macDevice,
-      );
+      final blocked = FakeKeychainStore(secure, Directory(blocker.path));
       secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
       secure.deleteError = StateError('keychain locked');
       await expectLater(blocked.delete(), throwsA(anything));
@@ -339,14 +335,13 @@ void main() {
     'a chmod that fails refuses the fallback file and leaves none',
     () async {
       final calls = <List<String>>[];
-      final refusing = CredentialStore(
-        secure: secure,
-        directory: dir,
+      final refusing = FakeKeychainStore(
+        secure,
+        dir,
         runProcess: (executable, arguments) async {
           calls.add([executable, ...arguments]);
           return ProcessResult(0, 1, '', 'Operation not permitted');
         },
-        capabilities: macDevice,
       );
       secure.makeUnusable();
       await expectLater(
@@ -361,10 +356,10 @@ void main() {
 
   test('a device that cannot run chmod keeps the file without it', () async {
     for (final device in [iPhoneDevice, androidDevice]) {
-      final phone = CredentialStore(
-        secure: secure,
-        directory: dir,
-        capabilities: device,
+      final phone = FakeKeychainStore(
+        secure,
+        dir,
+        device: device,
         runProcess: (_, _) => fail('a phone cannot start a process'),
       );
       secure.makeUnusable();
@@ -533,11 +528,7 @@ void main() {
     CredentialStore blockedStore() {
       final blocker = File('${dir.path}/not-a-directory');
       blocker.writeAsStringSync('x');
-      return CredentialStore(
-        secure: secure,
-        directory: Directory(blocker.path),
-        capabilities: macDevice,
-      );
+      return FakeKeychainStore(secure, Directory(blocker.path));
     }
 
     test('a delete that clears nothing still throws, reads signed out for '
@@ -549,10 +540,9 @@ void main() {
       expect(await blocked.read(), isNull);
       expect(blocked.clearFailed, isTrue);
       // The next launch reads what is really stored: the old sign-in.
-      final nextLaunch = CredentialStore(
-        secure: secure,
-        directory: Directory('${dir.path}/not-a-directory'),
-        capabilities: macDevice,
+      final nextLaunch = FakeKeychainStore(
+        secure,
+        Directory('${dir.path}/not-a-directory'),
       );
       expect(await nextLaunch.read(), _alice);
       expect(nextLaunch.clearFailed, isFalse);
@@ -609,12 +599,7 @@ void main() {
     test('the signed-out marker replaces the file: the next launch reads '
         'signed out', () async {
       await signInToFile();
-      final store = CredentialStore(
-        secure: secure,
-        directory: dir,
-        deleteFile: throwingDelete,
-        capabilities: macDevice,
-      );
+      final store = FakeKeychainStore(secure, dir, deleteFile: throwingDelete);
       final error = await store.delete().then<Object?>(
         (_) => null,
         onError: (Object e) => e,
@@ -633,13 +618,12 @@ void main() {
     test('when the marker cannot be written either, delete throws and says '
         'the clear failed', () async {
       await signInToFile();
-      final store = CredentialStore(
-        secure: secure,
-        directory: dir,
-        deleteFile: throwingDelete,
+      final store = FakeKeychainStore(
+        secure,
+        dir,
         // The owner-only chmod of the marker's temp file fails.
         runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
-        capabilities: macDevice,
+        deleteFile: throwingDelete,
       );
       final error = await store.delete().then<Object?>(
         (_) => null,

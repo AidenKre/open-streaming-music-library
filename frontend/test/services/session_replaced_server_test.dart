@@ -29,7 +29,6 @@ import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -126,11 +125,7 @@ void main() {
     // its own order.
     db = testDatabase(closeAtEnd: false);
     storeDirectory = await Directory.systemTemp.createTemp('replaced_server_');
-    store = CredentialStore(
-      secure: FakeSecureBackend(),
-      directory: storeDirectory,
-      capabilities: macDevice,
-    );
+    store = FakeKeychainStore(FakeSecureBackend(), storeDirectory);
     await store.save(testCredentials);
     server = _AddressServer();
     recoveries = [];

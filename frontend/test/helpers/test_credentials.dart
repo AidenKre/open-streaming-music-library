@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/services/credential_store.dart';
 
-import 'devices.dart';
 import 'fake_secure_backend.dart';
 
 /// A signed-in session for tests whose work runs only with stored
@@ -28,11 +27,8 @@ final signedInOverrides = <Override>[
 /// keychain) that holds nothing; no file is written.
 Override credentialStoreTestOverride() =>
     credentialStoreProvider.overrideWithValue(
-      CredentialStore(
-        secure: FakeSecureBackend(),
-        directory: Directory(
-          '${Directory.systemTemp.path}/osml-no-credentials',
-        ),
-        capabilities: macDevice,
+      FakeKeychainStore(
+        FakeSecureBackend(),
+        Directory('${Directory.systemTemp.path}/osml-no-credentials'),
       ),
     );

@@ -10,8 +10,8 @@ import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'owned_file_cleanup_rows.dart';
 import 'server_binding.dart';
+import 'test_sync_service.dart';
 
 /// A server tombstone of [uuids], applied by the product's own sync path: a
 /// `/changes` page of delete entries that [SyncService] applies, so a test
@@ -57,11 +57,10 @@ Future<SyncResult> applySyncTombstone(
       throw StateError('Unexpected tombstone request: ${request.url}');
     }),
   );
-  return SyncService(
-    db: db,
-    api: TracksApi(api: api),
-    queueRepository: queueRepository ?? QueueRepository(db),
-    bindingToken: token,
-    ownedFileCleanup: cleanupDeletingNothing(db),
+  return testSyncService(
+    db,
+    TracksApi(api: api),
+    token,
+    queueRepository: queueRepository,
   ).syncChanges();
 }

@@ -159,6 +159,8 @@ void main() {
   });
 
   group('a folder run found preparing on Windows and Linux', () {
+    setUp(() => h.capabilities = linuxDevice);
+
     /// The run [runId] once a write to the run rows makes [ok] hold.
     Future<UploadRun> runWhere(String runId, bool Function(UploadRun) ok) =>
         waitForEmission<UploadRun>(
@@ -181,7 +183,6 @@ void main() {
         ),
         fromCache: false,
       );
-      h.capabilities = linuxDevice;
       h.known = ApiServerKnownFiles(api: h.api);
       h.shortcut = IntentPreparationShortcut(
         intents: h.store,
@@ -503,7 +504,6 @@ void main() {
     );
 
     test('whose folder was removed waits for the folder', () async {
-      h.capabilities = linuxDevice;
       final run = await h.runs.create(
         h.token,
         kind: UploadRunKind.folder,
@@ -528,7 +528,6 @@ void main() {
     test(
       'whose resume throws asks for the folder again and is not active',
       () async {
-        h.capabilities = linuxDevice;
         final root = Directory('${h.dir.path}/Music')..createSync();
         File('${root.path}/a.flac').writeAsStringSync('aaa');
         final run = await h.runs.create(
