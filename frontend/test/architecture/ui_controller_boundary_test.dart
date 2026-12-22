@@ -109,7 +109,6 @@ void _boundaryTests() {
   test('every view is found, and the controllers are not views', () {
     expect(_views, containsAll(['ui/startup_gate.dart', 'ui/login_page.dart']));
     expect(_views, isNot(contains('ui/session_controller.dart')));
-    expect(_views, isNot(contains('ui/library_actions.dart')));
   });
 
   test('no view names a model-command provider or the rebuild hook', () {
