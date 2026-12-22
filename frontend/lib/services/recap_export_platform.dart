@@ -6,9 +6,8 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:path_provider/path_provider.dart' as pp;
 import 'package:share_plus/share_plus.dart';
 
@@ -72,8 +71,7 @@ abstract interface class RecapExportPlatform {
 /// (`share_plus`). The plugin calls are injectable for tests.
 class NativeRecapExportPlatform implements RecapExportPlatform {
   NativeRecapExportPlatform({
-    TargetPlatform? platform,
-    bool? isWeb,
+    required Capabilities capabilities,
     Future<fs.FileSaveLocation?> Function({
       String? suggestedName,
       List<fs.XTypeGroup> acceptedTypeGroups,
@@ -82,16 +80,14 @@ class NativeRecapExportPlatform implements RecapExportPlatform {
     Future<ShareResult> Function(ShareParams params)? share,
     Future<Directory> Function()? temporaryDirectory,
     Future<Directory> Function()? applicationCacheDirectory,
-  }) : _target = platform ?? defaultTargetPlatform,
-       _isWeb = isWeb ?? kIsWeb,
+  }) : _capabilities = capabilities,
        _getSaveLocation = getSaveLocation ?? fs.getSaveLocation,
        _share = share ?? SharePlus.instance.share,
        _temporaryDirectory = temporaryDirectory ?? pp.getTemporaryDirectory,
        _applicationCacheDirectory =
            applicationCacheDirectory ?? pp.getApplicationCacheDirectory;
 
-  final TargetPlatform _target;
-  final bool _isWeb;
+  final Capabilities _capabilities;
   final Future<fs.FileSaveLocation?> Function({
     String? suggestedName,
     List<fs.XTypeGroup> acceptedTypeGroups,
@@ -102,33 +98,19 @@ class NativeRecapExportPlatform implements RecapExportPlatform {
   final Future<Directory> Function() _applicationCacheDirectory;
 
   @override
-  bool get canSave =>
-      !_isWeb &&
-      (_target == TargetPlatform.macOS ||
-          _target == TargetPlatform.windows ||
-          _target == TargetPlatform.linux);
+  bool get canSave => _capabilities.canSaveThroughPanel;
 
-  // share_plus cannot share files on Linux.
   @override
-  bool get canShare =>
-      !_isWeb &&
-      (_target == TargetPlatform.macOS ||
-          _target == TargetPlatform.windows ||
-          _target == TargetPlatform.iOS ||
-          _target == TargetPlatform.android);
+  bool get canShare => _capabilities.canShareFiles;
 
-  // The macOS and Windows save panels ask before replacing a file; GTK's
-  // (file_selector_linux) does not.
   @override
-  bool get confirmsReplace =>
-      !_isWeb &&
-      (_target == TargetPlatform.macOS || _target == TargetPlatform.windows);
+  bool get confirmsReplace => _capabilities.savePanelConfirmsReplace;
 
-  // On Linux the shared /tmp is world-writable; use the per-user cache.
   @override
-  Future<Directory> temporaryDirectory() => _target == TargetPlatform.linux
-      ? _applicationCacheDirectory()
-      : _temporaryDirectory();
+  Future<Directory> temporaryDirectory() =>
+      _capabilities.temporaryFolderIsPrivate
+      ? _temporaryDirectory()
+      : _applicationCacheDirectory();
 
   @override
   Future<String?> chooseSaveLocation({
@@ -171,5 +153,6 @@ class NativeRecapExportPlatform implements RecapExportPlatform {
 }
 
 final recapExportPlatformProvider = Provider<RecapExportPlatform>(
-  (ref) => NativeRecapExportPlatform(),
+  (ref) =>
+      NativeRecapExportPlatform(capabilities: ref.read(capabilitiesProvider)),
 );

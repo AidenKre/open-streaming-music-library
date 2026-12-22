@@ -1,7 +1,7 @@
 import contextlib
 import hashlib
 import os
-import re
+import shutil
 from collections.abc import Callable
 from concurrent.futures import Future, wait
 from dataclasses import dataclass, field
@@ -16,18 +16,12 @@ from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.invariant import not_none
 from app.core.log_text import escape_unprintable
+from app.core.media_types import COVER_ART_TYPES
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
 from app.database.database import Database
 from app.models.track import Track
-from app.services.cover_art_thumbnails import (
-    THUMBNAIL_SIZES,
-    ThumbnailMaker,
-    remove_with_thumbnails,
-)
-from app.services.cover_art_thumbnails import (
-    thumbnail_path as thumbnail_path,
-)
+from app.services.cover_art_thumbnails import ThumbnailMaker, remove_with_thumbnails
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.metadata import (
     COVER_ART_MAX_PIXELS,
@@ -37,15 +31,6 @@ from app.services.metadata import (
 )
 from app.services.waiting_work import RoomNeeded, WaitingWork
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for, submit_for
-
-_FORMAT_TO_EXT = {
-    "JPEG": ".jpg",
-    "PNG": ".png",
-    "WEBP": ".webp",
-    "GIF": ".gif",
-    "BMP": ".bmp",
-    "TIFF": ".tiff",
-}
 
 
 @dataclass(frozen=True)
@@ -152,20 +137,8 @@ class _RunningPass:
         return future is not None and not future.done()
 
 
-_PARTIAL_SUFFIX = ".partial"
-# Only the writer's own temporary: a dot, the image's 64-character name, its extension.
-_OWN_TEMPORARY = re.compile(
-    r"^\.[0-9a-f]{64}("
-    + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values())
-    + r"|_[0-9]+\.jpg)"
-    + re.escape(_PARTIAL_SUFFIX)
-    + "$"
-)
-
-
-def _temporary_name(path: Path) -> Path:
-    """Where an image is written before it is renamed to its own name."""
-    return path.with_name(f".{path.name}{_PARTIAL_SUFFIX}")
+# The folder, inside the cover art folder, that holds only images being written.
+_PARTIAL_DIR = ".partial"
 
 
 def _is_whole(path: Path, image_bytes: bytes) -> bool:
@@ -177,12 +150,13 @@ def _is_whole(path: Path, image_bytes: bytes) -> bool:
 
 
 def _write_whole(path: Path, image_bytes: bytes, *, unless_made_meanwhile: bool = False) -> bool:
-    """Write the image under a temporary name beside ``path``, sync it, then
+    """Write the image in ``_PARTIAL_DIR`` beside ``path``, sync it, then
     rename it onto ``path``: a kill leaves at most the temporary file, never a
     partial image under ``path``. A temporary file a killed run left is removed
     first, never taken for the image. With ``unless_made_meanwhile`` a file
     another writer put at ``path`` meanwhile is kept and False is answered."""
-    temporary = _temporary_name(path)
+    temporary = path.parent / _PARTIAL_DIR / path.name
+    temporary.parent.mkdir(exist_ok=True)
     temporary.unlink(missing_ok=True)
     try:
         with temporary.open("xb") as f:
@@ -207,14 +181,9 @@ class CoverArtManager:
     def __init__(self, ctx: CoverArtContext) -> None:
         self.ctx = ctx
         self.ctx.cover_art_dir.mkdir(parents=True, exist_ok=True)
-        # A temporary file a killed run left is never an image: removed.
-        for left in self.ctx.cover_art_dir.glob(f".*{_PARTIAL_SUFFIX}"):
-            if not _OWN_TEMPORARY.match(left.name):
-                continue
-            with contextlib.suppress(OSError):
-                left.unlink(
-                    missing_ok=True
-                )  # Never read as an image; the next write of its name removes it.
+        # What a killed run was writing. A failure is harmless: nothing reads that
+        # folder, and the next write of the same name removes the file.
+        shutil.rmtree(self.ctx.cover_art_dir / _PARTIAL_DIR, ignore_errors=True)
         self._lock = Lock()
         self._thumbnails = ThumbnailMaker(self._lock)
         # The list of waiting work and the pool, once given; what a pass before
@@ -237,7 +206,7 @@ class CoverArtManager:
         Raises ValueError if image_bytes is not a valid image.
         """
         try:
-            img = Image.open(BytesIO(image_bytes), formats=tuple(_FORMAT_TO_EXT))
+            img = Image.open(BytesIO(image_bytes), formats=tuple(COVER_ART_TYPES))
             if img.size[0] * img.size[1] > COVER_ART_MAX_PIXELS:
                 raise CoverArtTooManyPixels(
                     "Invalid image bytes: the picture has more pixels than cover art may have"
@@ -248,11 +217,11 @@ class CoverArtManager:
 
         # A JPEG with a multi-picture header opens as "MPO"; its first frame is a plain JPEG.
         image_format = "JPEG" if img.format == "MPO" else img.format
-        if image_format not in _FORMAT_TO_EXT:
+        if image_format not in COVER_ART_TYPES:
             raise ValueError(
                 "Invalid image bytes: the picture's format is not one kept as cover art"
             )
-        ext = _FORMAT_TO_EXT[image_format]
+        ext = COVER_ART_TYPES[image_format].extension
 
         sha256 = hashlib.sha256(image_bytes).hexdigest()
         phash = imagehash.phash(img)
@@ -326,9 +295,7 @@ class CoverArtManager:
         first request and kept beside the picture. None when the row or file is gone,
         or the picture cannot be decoded. The picture's own path when the disk has
         no room to keep the thumbnail.
-        Raises ValueError for a size not in ``THUMBNAIL_SIZES``."""
-        if size not in THUMBNAIL_SIZES:
-            raise ValueError(f"thumbnail size {size} is not offered")
+        Raises ValueError for a size that is not offered."""
         original = self.get_album_art(cover_art_id)
         if original is None:
             return None
