@@ -13,8 +13,6 @@ from tests.cli_fixtures import sql
 from tests.crash import Crash
 from tests.user_delete_world import World, dump
 
-NOT_REMOVED = "was not removed: it is not a file directly inside the cover art folder"
-
 
 def _with_thumbnails(original: Path) -> list[Path]:
     """The cover and its thumbnails, the thumbnails written here."""
@@ -124,37 +122,34 @@ def test_a_cover_that_cannot_be_removed_keeps_every_row_and_a_rerun_removes_the_
 
 
 @pytest.mark.parametrize("place", ["another folder", "a folder inside", "a missing folder"])
-def test_a_stored_path_not_directly_inside_the_folder_is_left_alone(
-    user_delete_world: World,
-    paths: DeletePaths,
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    place: str,
+def test_a_stored_path_elsewhere_removes_only_the_cover_in_the_folder(
+    user_delete_world: World, paths: DeletePaths, tmp_path: Path, place: str
 ) -> None:
+    """The stored paths name the data folder as it was when they were written."""
     folder = {
         "another folder": tmp_path / "pictures",
         "a folder inside": paths.cover_art_dir / "kept",
         "a missing folder": tmp_path / "gone",
     }[place]
-    path = folder / "photo.jpg"
+    cover = user_delete_world.art["b"][1]
+    only_sams = _with_thumbnails(cover)
+    elsewhere = folder / cover.name
     family = []
     if place != "a missing folder":
         folder.mkdir()
-        path.write_bytes(b"photo")
-        family = _with_thumbnails(path)
-    _store_path(user_delete_world, "b", path)
+        elsewhere.write_bytes(b"photo")
+        family = _with_thumbnails(elsewhere)
+    _store_path(user_delete_world, "b", elsewhere)
 
     run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
 
     assert all(kept.exists() for kept in family)
+    assert not any(path.exists() for path in only_sams)
     assert not _is_stored(user_delete_world, "b")
-    assert [r.getMessage() for r in caplog.records if NOT_REMOVED in r.getMessage()] == [
-        f"Cover art photo.jpg {NOT_REMOVED}"
-    ]
 
 
-def test_a_symlink_at_the_stored_path_is_left_alone(
-    user_delete_world: World, paths: DeletePaths, tmp_path: Path
+def test_a_symlink_in_place_of_a_cover_is_left_alone(
+    user_delete_world: World, paths: DeletePaths, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     photo = tmp_path / "photo.jpg"
     photo.write_bytes(b"photo")
@@ -166,18 +161,4 @@ def test_a_symlink_at_the_stored_path_is_left_alone(
 
     assert link.is_symlink()
     assert photo.read_bytes() == b"photo"
-
-
-def test_the_folder_reached_by_another_spelling_is_still_the_folder(
-    user_delete_world: World, paths: DeletePaths, tmp_path: Path
-) -> None:
-    """The stored paths name the data folder as it was spelled when they were written."""
-    alias = tmp_path / "alias"
-    alias.symlink_to(paths.cover_art_dir, target_is_directory=True)
-    cover = user_delete_world.art["b"][1]
-    only_sams = _with_thumbnails(cover)
-    _store_path(user_delete_world, "b", alias / cover.name)
-
-    run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
-
-    assert not any(path.exists() for path in only_sams)
+    assert f"Cover art {link.name} was not removed: it is not a file" in caplog.messages

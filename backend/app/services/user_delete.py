@@ -158,26 +158,14 @@ def remove_files(db: Database, user: dict, paths: DeletePaths) -> None:
             remove_encoded_files(cache_dir, uuid_id)
 
 
-def _is_directly_inside(path: Path, folder: Path) -> bool:
-    """Compared by file system identity, so another spelling of the folder matches."""
-    try:
-        return path.parent.samefile(folder)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-
-
 def _remove_cover(stored: Path, cover_art_dir: Path) -> None:
-    if (
-        not _is_directly_inside(stored, cover_art_dir)
-        or stored.is_symlink()
-        or (stored.exists() and not stored.is_file())
-    ):
-        operator_logger.warning(
-            "Cover art %s was not removed: it is not a file directly inside the cover art folder",
-            stored.name,
-        )
+    """Only the name of the stored path is used: the data folder may have moved since
+    it was written, and nothing outside the cover art folder is ever touched."""
+    cover = cover_art_dir / stored.name
+    if cover.is_symlink() or (cover.exists() and not cover.is_file()):
+        operator_logger.warning("Cover art %s was not removed: it is not a file", cover.name)
         return
-    remove_with_thumbnails(stored)
+    remove_with_thumbnails(cover)
 
 
 def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
