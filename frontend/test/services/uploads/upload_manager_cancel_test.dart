@@ -23,6 +23,7 @@ import 'package:frontend/services/uploads/upload_run_store.dart' show UploadRun;
 import 'package:frontend/services/uploads/upload_types.dart'
     show UploadIntentMissing;
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -680,7 +681,7 @@ void main() {
       );
       addTearDown(k.dispose);
       k.offline = true; // no pass writes while Cancel is written
-      k.isMacOS = () => false;
+      k.capabilities = linuxDevice;
       k.feature = const AdvertisedFeature(
         UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 1)),
         fromCache: false,

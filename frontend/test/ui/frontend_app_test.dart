@@ -28,6 +28,7 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
@@ -55,7 +56,11 @@ void main() {
     dir = await Directory.systemTemp.createTemp('frontend_app_test_');
     loads = [];
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = CredentialStore(
+      secure: secure,
+      directory: dir,
+      capabilities: macDevice,
+    );
     credentialGate = null;
   });
 
@@ -94,6 +99,7 @@ void main() {
       playerControlsProvider.overrideWithValue(FakePlayerControls()),
       ...extraOverrides,
     ],
+    capabilities: macDevice,
   );
 
   ProviderContainer scopeOf(WidgetTester tester) =>

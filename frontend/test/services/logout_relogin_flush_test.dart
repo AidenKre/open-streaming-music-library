@@ -38,6 +38,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
@@ -103,7 +104,11 @@ void main() {
     gateC = ControlledGate(db, signedInUserId: 7);
     dir = await Directory.systemTemp.createTemp('osml-relogin-');
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = CredentialStore(
+      secure: secure,
+      directory: dir,
+      capabilities: macDevice,
+    );
     await store.save(_oldCredentials);
   });
 
@@ -304,7 +309,11 @@ void main() {
     _log.clear();
 
     // --- Scope C: the next launch reads what was stored. ---
-    final stored = await CredentialStore(secure: secure, directory: dir).read();
+    final stored = await CredentialStore(
+      secure: secure,
+      directory: dir,
+      capabilities: macDevice,
+    ).read();
     expect(stored, isNotNull);
     expect(stored!.token, 'tok-new');
     final c = signedInScope(stored, gateC);

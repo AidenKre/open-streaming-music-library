@@ -1,39 +1,110 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// What this device offers. New code asks here instead of reading the
-/// platform.
-@immutable
-class Capabilities {
-  const Capabilities({
-    required this.offersAddFolder,
-    required this.supportsHover,
-    required this.supportsRightClick,
-    required this.supportsDockedQueue,
-  });
+/// How the app learns which audio codecs the device decodes.
+enum CodecDiscovery {
+  /// The device decodes every codec the server serves.
+  decodesAll,
 
-  final bool offersAddFolder;
-  final bool supportsHover;
-  final bool supportsRightClick;
-  final bool supportsDockedQueue;
+  /// It differs from device to device, so the device is asked.
+  askDevice,
+
+  /// The app has no playback engine here.
+  noEngine,
+
+  /// There is no way to find out.
+  unknown,
 }
 
-/// The one place the answers are derived.
-Capabilities capabilitiesFor(TargetPlatform platform) {
-  final desktop = switch (platform) {
+/// What this device and build offer. Everything in the app that depends on
+/// the platform asks here; nothing else reads it.
+@immutable
+class Capabilities {
+  const Capabilities({required TargetPlatform platform, bool isWeb = false})
+    : _platform = platform,
+      _isWeb = isWeb;
+
+  Capabilities.ofThisDevice()
+    : this(platform: defaultTargetPlatform, isWeb: kIsWeb);
+
+  final TargetPlatform _platform;
+  final bool _isWeb;
+
+  bool get _isDesktop => switch (_platform) {
     TargetPlatform.macOS ||
     TargetPlatform.windows ||
     TargetPlatform.linux => true,
-    _ => false,
+    TargetPlatform.iOS ||
+    TargetPlatform.android ||
+    TargetPlatform.fuchsia => false,
   };
-  return Capabilities(
-    offersAddFolder: desktop,
-    supportsHover: desktop,
-    supportsRightClick: desktop,
-    supportsDockedQueue: desktop,
-  );
+
+  bool get offersAddFolder => _isDesktop;
+  bool get supportsHover => _isDesktop;
+  bool get supportsRightClick => _isDesktop;
+  bool get supportsDockedQueue => _isDesktop;
+
+  /// People do not expect a long press here, so a menu it opens needs a
+  /// button too.
+  bool get needsMenuButton => _isDesktop;
+
+  /// A visible window without focus still counts as in front. Elsewhere,
+  /// losing focus means something covers the app.
+  bool get unfocusedWindowIsInFront => _isDesktop;
+
+  CodecDiscovery get codecDiscovery {
+    if (_isWeb) return CodecDiscovery.unknown;
+    return switch (_platform) {
+      // AVFoundation decodes all of them on iOS 13+ and macOS 10.13+.
+      TargetPlatform.iOS || TargetPlatform.macOS => CodecDiscovery.decodesAll,
+      TargetPlatform.android => CodecDiscovery.askDevice,
+      // just_audio has no implementation bundled for these.
+      TargetPlatform.windows ||
+      TargetPlatform.linux ||
+      TargetPlatform.fuchsia => CodecDiscovery.noEngine,
+    };
+  }
+
+  /// The documents folder is the app's own. On Linux and Windows it is the
+  /// person's Documents folder.
+  bool get documentsFolderIsPrivate =>
+      _platform != TargetPlatform.linux && _platform != TargetPlatform.windows;
+
+  /// The temporary folder is the app's or the user's own. On Linux it is the
+  /// world-writable /tmp.
+  bool get temporaryFolderIsPrivate => _platform != TargetPlatform.linux;
+
+  /// `chmod` can restrict a file to its owner. iOS and Android cannot start
+  /// processes, and their app folders are private already.
+  bool get canRestrictFilesWithChmod =>
+      !_isWeb &&
+      (_platform == TargetPlatform.macOS || _platform == TargetPlatform.linux);
+
+  /// Secure storage outlives an uninstall, so a fresh install can find the
+  /// previous one's items.
+  bool get secureStorageSurvivesUninstall =>
+      !_isWeb && _platform == TargetPlatform.iOS;
+
+  /// A folder the person picked can still be read after the app restarts. The
+  /// macOS sandbox drops the access.
+  bool get keepsFolderAccessAfterRestart => _platform != TargetPlatform.macOS;
+
+  bool get canSaveThroughPanel => !_isWeb && _isDesktop;
+
+  /// The save panel itself asks before replacing a file. GTK's does not.
+  bool get savePanelConfirmsReplace =>
+      !_isWeb &&
+      (_platform == TargetPlatform.macOS ||
+          _platform == TargetPlatform.windows);
+
+  /// The share sheet takes files. share_plus cannot share them on Linux.
+  bool get canShareFiles =>
+      !_isWeb &&
+      _platform != TargetPlatform.linux &&
+      _platform != TargetPlatform.fuchsia;
 }
 
+/// Overridden with the value `main` made.
 final capabilitiesProvider = Provider<Capabilities>(
-  (ref) => capabilitiesFor(defaultTargetPlatform),
+  (ref) => Capabilities.ofThisDevice(),
 );

@@ -21,6 +21,7 @@ import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -180,7 +181,7 @@ void main() {
         ),
         fromCache: false,
       );
-      h.isMacOS = () => false;
+      h.capabilities = linuxDevice;
       h.known = ApiServerKnownFiles(api: h.api);
       h.shortcut = IntentPreparationShortcut(
         intents: h.store,
@@ -502,7 +503,7 @@ void main() {
     );
 
     test('whose folder was removed waits for the folder', () async {
-      h.isMacOS = () => false;
+      h.capabilities = linuxDevice;
       final run = await h.runs.create(
         h.token,
         kind: UploadRunKind.folder,
@@ -527,7 +528,7 @@ void main() {
     test(
       'whose resume throws asks for the folder again and is not active',
       () async {
-        h.isMacOS = () => false;
+        h.capabilities = linuxDevice;
         final root = Directory('${h.dir.path}/Music')..createSync();
         File('${root.path}/a.flac').writeAsStringSync('aaa');
         final run = await h.runs.create(
@@ -567,7 +568,7 @@ void main() {
           ),
           fromCache: false,
         );
-        h.isMacOS = () => false;
+        h.capabilities = linuxDevice;
         final root = Directory('${h.dir.path}/Music')..createSync();
         final a = File('${root.path}/a.flac')..writeAsStringSync('aaa');
         final run = await h.runs.create(
@@ -598,7 +599,7 @@ void main() {
   });
 
   group('a folder run on macOS', () {
-    setUp(() => h.isMacOS = () => true);
+    setUp(() => h.capabilities = macDevice);
 
     Future<String> stateOf(String runId) async =>
         (await h.runs.find(h.token, runId))!.state;
