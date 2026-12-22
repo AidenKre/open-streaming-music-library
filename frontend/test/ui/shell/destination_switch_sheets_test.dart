@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/services/lastfm/lastfm_links.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
@@ -139,17 +140,10 @@ void _flows() {
     testWidgets('an external link goes to the system browser and opens no '
         'page', (tester) async {
       final h = await SwitchHarness.pump(tester);
-      await h.open(OpenExternalLink(link));
-      expect(h.browser.opened, [link]);
+      await h.open(const OpenExternalLink(LastfmTermsLink()));
+      expect(h.browser.opened, [lastfmTermsUri]);
       expect(h.top(h.tab).isFirst, isTrue);
       expect(h.top(h.session).isFirst, isTrue);
-      await teardownTree(tester);
-    });
-
-    testWidgets('an address outside Last.fm opens nothing', (tester) async {
-      final h = await SwitchHarness.pump(tester);
-      await h.open(OpenExternalLink(Uri.parse('https://example.com/terms')));
-      expect(h.browser.opened, isEmpty);
       await teardownTree(tester);
     });
   });

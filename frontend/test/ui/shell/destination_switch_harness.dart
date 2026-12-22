@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -25,8 +26,8 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
 import '../../helpers/fake_external_browser.dart';
+import '../../helpers/fake_library_actions.dart';
 import '../fake_conversion_controls.dart';
-import '../fake_library_actions.dart';
 import '../fake_session_controls.dart';
 import '../fake_track_selection_controls.dart';
 
@@ -48,7 +49,6 @@ final song = TrackUI(
 );
 final songScope = TrackScope(song);
 final songsScope = TracksScope([song]);
-final link = Uri.parse('https://www.last.fm/legal/terms');
 final deletion = DeletionRequest(
   const [SelectedTrack(uuid: 'u1', baseRevision: 3)],
   details: const {
@@ -76,7 +76,7 @@ final everyDestination = <Destination>[
   const OpenIntegrations(),
   const OpenUploads(),
   const OpenUploadChildren(batchUuid: 'b1', itemUuid: 'i1'),
-  const OpenUploadReview(batchUuid: 'b1'),
+  OpenUploadReview(batchUuid: 'b1'),
   const OpenManageLibrary(),
   OpenDeletionReview(deletion),
   const OpenDeletionJobs(),
@@ -88,7 +88,7 @@ final everyDestination = <Destination>[
   const OpenRanking(RankingKind.albums),
   const OpenChangeServer(),
   OpenItemMenu(LibraryItemSubject(songScope), Rect.zero),
-  OpenExternalLink(link),
+  const OpenExternalLink(LastfmTermsLink()),
 ];
 
 class _FakeBrowse extends Fake implements BrowseRepository {

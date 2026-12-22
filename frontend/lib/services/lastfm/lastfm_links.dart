@@ -5,6 +5,7 @@
 // logs nothing.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/services/external_browser.dart';
@@ -55,19 +56,14 @@ class LastfmLinks {
 
   Future<bool> openAuthorization(LastfmAuthorizationUrl url) => _open(url.uri);
 
-  /// Opens [uri] when it is one of the links built here or an accepted
-  /// authorization URL; false, opening nothing, for any other address.
-  Future<bool> openLink(Uri uri) async =>
-      _isLastfmLink(uri) && await _open(uri);
-
-  static bool _isLastfmLink(Uri uri) {
-    if ([lastfmCreditUri, lastfmTermsUri, lastfmPrivacyUri].contains(uri)) {
-      return true;
-    }
-    if (LastfmAuthorizationUrl.tryParse(uri.toString()) != null) return true;
-    final path = uri.pathSegments;
-    return path.length == 2 && uri == lastfmProfileUri(path[1]);
-  }
+  /// Opens the page [link] names; false when none opened.
+  Future<bool> open(LastfmLink link) => switch (link) {
+    LastfmCreditLink() => openCredit(),
+    LastfmTermsLink() => openTerms(),
+    LastfmPrivacyLink() => openPrivacy(),
+    LastfmProfileLink(:final accountName) => openProfile(accountName),
+    LastfmAuthorizationLink(:final url) => openAuthorization(url),
+  };
 }
 
 final lastfmLinksProvider = Provider<LastfmLinks>(

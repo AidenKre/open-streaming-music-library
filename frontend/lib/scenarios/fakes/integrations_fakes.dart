@@ -1,4 +1,5 @@
 import 'package:frontend/api/lastfm_api.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
@@ -94,5 +95,5 @@ class ScenarioLastfmLinks implements LastfmLinks {
   Future<bool> openAuthorization(LastfmAuthorizationUrl url) async => true;
 
   @override
-  Future<bool> openLink(Uri uri) async => true;
+  Future<bool> open(LastfmLink link) async => true;
 }

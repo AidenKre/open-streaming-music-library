@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -75,7 +76,7 @@ Future<void> openDestination(
     case OpenUploads() || OpenUploadChildren():
       session(SessionDestination.uploads);
     case OpenUploadReview():
-      openUploadReview(above(), _uploadReview(destination));
+      unawaited(openUploadReview(above(), _uploadReview(destination)));
     case OpenManageLibrary() || OpenDeletionJobs():
       session(SessionDestination.manageLibrary);
     case OpenDeletionReview(:final request):
@@ -88,8 +89,8 @@ Future<void> openDestination(
       session(SessionDestination.conversions);
     case OpenItemMenu(:final subject):
       _openItemMenu(context, ref, subject.scope);
-    case OpenExternalLink(:final uri):
-      unawaited(ref.read(lastfmLinksProvider).openLink(uri));
+    case OpenExternalLink(:final link):
+      unawaited(ref.read(lastfmLinksProvider).open(link));
   }
 }
 

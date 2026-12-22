@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversions_page.dart';
@@ -21,7 +22,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
-import '../../helpers/lib_sources.dart';
+import '../../architecture/layering_rules.dart';
 import '../../helpers/pump_app.dart';
 import 'destination_switch_harness.dart';
 
@@ -36,13 +37,9 @@ void main() {
 void _everyDestination() {
   group('every destination', () {
     testWidgets('is mapped to something that opens', (tester) async {
-      final declared = RegExp(r'final class (\w+) extends Destination\b')
-          .allMatches(libSources()['models/app/destination.dart']!)
-          .map((m) => m.group(1))
-          .toSet();
       expect(
         {for (final d in everyDestination) '${d.runtimeType}'},
-        declared,
+        appSources.subclassesOf('Destination'),
         reason: 'add a new destination to everyDestination',
       );
 
@@ -251,11 +248,11 @@ void _sessionPages() {
     ) async {
       final h = await SwitchHarness.pump(tester);
       final page = await h.onSession(
-        const OpenUploadReview(
+        OpenUploadReview(
           batchUuid: 'b1',
           runId: 'r1',
           startAt: 'i2',
-          moreBatches: ['b2', 'b3'],
+          moreBatches: const ['b2', 'b3'],
         ),
       );
       page as UploadReviewPage;
