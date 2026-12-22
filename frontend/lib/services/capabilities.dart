@@ -40,9 +40,6 @@ class Capabilities {
   };
 
   bool get offersAddFolder => _isDesktop;
-  bool get supportsHover => _isDesktop;
-  bool get supportsRightClick => _isDesktop;
-  bool get supportsDockedQueue => _isDesktop;
 
   /// People do not expect a long press here, so a menu it opens needs a
   /// button too.
