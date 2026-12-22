@@ -5,6 +5,7 @@ nothing from ``app.services`` at its top.
 """
 
 import sqlite3
+from pathlib import Path
 from sqlite3 import Connection
 
 from app.core.invariant import not_none
@@ -24,13 +25,14 @@ class LibraryWrites(IdentityWrites, Revisions):
     ``DatabaseCore``."""
 
     @staticmethod
-    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> bool:
-        cursor = conn.execute(
+    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> Path | None:
+        """The stored path of the row deleted; None when a track still uses it or it is gone."""
+        rows = conn.execute(
             "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
-            "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)",
+            "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) RETURNING file_path",
             (cover_art_id, cover_art_id),
-        )
-        return cursor.rowcount > 0
+        ).fetchall()
+        return Path(rows[0]["file_path"]) if rows else None
 
     def _insert_track_in(
         self,
