@@ -14,7 +14,7 @@ const phase5SettingsSections = <SettingsSection>[
 
 /// One feature's contribution to "Sync & storage": a summary row in
 /// Settings and a detail block on the diagnostics page
-/// (`SessionDestination.syncDiagnostics`). Later phases append theirs to
+/// (`SessionDestination.syncDiagnostics`). Other features append theirs to
 /// [diagnosticsRowsProvider] instead of editing Settings or the page.
 @immutable
 class DiagnosticsRow {

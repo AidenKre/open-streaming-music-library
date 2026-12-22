@@ -152,24 +152,21 @@ void main() {
     });
   }
 
-  test(
-    '9-U11: no statistics copy of the shared card, menu, notice or pager',
-    () {
-      for (final path in [..._views, ..._controllers]) {
-        final src = _src(path);
-        for (final pattern in [
-          RegExp(r'class \w*Notice\b'),
-          RegExp(r'class \w*(Pager|SnapshotToken|Freshness)\b'),
-          RegExp(r'class \w*(TrackCard|AlbumCard|ArtistCard)\b'),
-          RegExp(r'buildLibraryActionMenu|LibraryMenuEntry\('),
-        ]) {
-          expect(
-            pattern.hasMatch(src),
-            isFalse,
-            reason: '$path matches ${pattern.pattern}',
-          );
-        }
+  test('no statistics copy of the shared card, menu, notice or pager', () {
+    for (final path in [..._views, ..._controllers]) {
+      final src = _src(path);
+      for (final pattern in [
+        RegExp(r'class \w*Notice\b'),
+        RegExp(r'class \w*(Pager|SnapshotToken|Freshness)\b'),
+        RegExp(r'class \w*(TrackCard|AlbumCard|ArtistCard)\b'),
+        RegExp(r'buildLibraryActionMenu|LibraryMenuEntry\('),
+      ]) {
+        expect(
+          pattern.hasMatch(src),
+          isFalse,
+          reason: '$path matches ${pattern.pattern}',
+        );
       }
-    },
-  );
+    }
+  });
 }
