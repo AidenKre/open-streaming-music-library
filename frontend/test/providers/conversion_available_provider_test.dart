@@ -97,13 +97,14 @@ void _offlineTests() {
 
 void _codecTests() {
   group('codec support', () {
-    test('not offered for a codec this device cannot decode', () async {
-      final container = await _scope(
-        codecs: const CodecSupport({AudioCodecFamily.mp3}),
-      );
+    test('offered for a codec this device cannot play', () async {
+      const codecs = CodecSupport({AudioCodecFamily.mp3});
+      final container = await _scope(codecs: codecs);
 
-      expect(_offered(container, 'flac'), isFalse);
-      expect(_offered(container, 'alac'), isFalse);
+      for (final codec in ['flac', 'alac']) {
+        expect(codecs.canDecode(codec), isFalse, reason: codec);
+        expect(_offered(container, codec), isTrue, reason: codec);
+      }
       expect(_offered(container, 'mp3'), isTrue);
     });
 
