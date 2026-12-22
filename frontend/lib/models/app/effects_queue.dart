@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// A one-shot thing for the app root to do. Value-equal.
-@immutable
-sealed class Effect {
+/// A one-shot thing for the app root to do.
+sealed class Effect extends ValueEqual {
   const Effect();
 }
 
@@ -15,11 +15,7 @@ final class DestinationEffect extends Effect {
   final Destination destination;
 
   @override
-  bool operator ==(Object other) =>
-      other is DestinationEffect && other.destination == destination;
-
-  @override
-  int get hashCode => Object.hash(DestinationEffect, destination);
+  List<Object?> get fields => [destination];
 }
 
 final class ToastEffect extends Effect {
@@ -28,11 +24,7 @@ final class ToastEffect extends Effect {
   final ToastMessage toast;
 
   @override
-  bool operator ==(Object other) =>
-      other is ToastEffect && other.toast == toast;
-
-  @override
-  int get hashCode => Object.hash(ToastEffect, toast);
+  List<Object?> get fields => [toast];
 }
 
 /// One entry of the queue. [id] is never reused, so two equal effects stay two

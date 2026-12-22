@@ -29,7 +29,7 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/listening_stats/listening_ranking_controller.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 
-import '../fake_library_actions.dart';
+import '../../helpers/fake_library_actions.dart';
 import 'stats_model_fakes.dart';
 
 typedef TrackEntry = RankedPageEntry<TrackUI, String>;
