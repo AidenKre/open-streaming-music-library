@@ -331,7 +331,7 @@ void _featureBoundaryTests() {
 }
 
 void _lowerLayerTests() {
-  test('the design layer imports only itself and packages', () {
+  test('the design layer imports only itself and packages without a look', () {
     const rain = 'ui/design/effects/rain.dart';
     const forbidden = [
       'models/ui/track_ui.dart',
@@ -353,6 +353,27 @@ void _lowerLayerTests() {
       }),
       isEmpty,
     );
+    for (final look in ['material', 'cupertino']) {
+      expect(_offences({rain: "import 'package:flutter/$look.dart';"}), [
+        '$rain imports package:flutter/$look.dart',
+      ]);
+    }
+  });
+
+  test('the design layer offers no number', () {
+    const file = 'ui/design/gaps.dart';
+
+    for (final (source, offer) in [
+      ('const gap = 8;', 'int gap'),
+      ('const gap = 8.5;', 'double gap'),
+      ('final num gap = _gap;', 'num gap'),
+      ('class Gaps { static const small = 8; }', 'int Gaps.small'),
+      ('enum Gap { small; double get size => 8; }', 'double Gap.size'),
+    ]) {
+      expect(_offences({file: source}), ['$file offers the $offer']);
+      expect(_offences({'ui/common/gaps.dart': source}), isEmpty);
+    }
+    expect(_offences({file: 'const _gap = 8;'}), isEmpty);
   });
 
   test('the model imports neither ui/ nor features/', () {

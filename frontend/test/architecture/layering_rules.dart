@@ -33,6 +33,15 @@ final _model = Layer(
 );
 
 final _packages = Layer('packages', (target) => target.contains(':'));
+final _unstyledPackages = Layer(
+  'packages without a ready-made look',
+  (target) =>
+      _packages.holds(target) &&
+      !const {
+        'package:flutter/cupertino.dart',
+        'package:flutter/material.dart',
+      }.contains(target),
+);
 final _headlessPackages = Layer(
   'packages without widgets',
   (target) =>
@@ -86,8 +95,14 @@ List<Rule> layeringRules(SourceTree lib) {
     ),
     LayerRule(
       _design,
-      mayImport: [_design, _packages],
-      because: 'the design layer knows nothing of the app',
+      mayImport: [_design, _unstyledPackages],
+      because:
+          'the design layer knows nothing of the app and draws its own look',
+    ),
+    OfferedValuesRule(
+      _design,
+      barred: const {'num', 'int', 'double'},
+      because: 'the app takes its sizes from the theme, as named steps',
     ),
     LayerRule(
       _model,

@@ -136,3 +136,28 @@ class BaseClassRule extends Rule {
     }
   }
 }
+
+/// No file in [layer] offers a value of a type in [barred], alone or in a
+/// collection or record (see [SourceValue]).
+class OfferedValuesRule extends Rule {
+  const OfferedValuesRule(
+    this.layer, {
+    required this.barred,
+    required super.because,
+  });
+
+  final Layer layer;
+  final Set<String> barred;
+
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final file in tree.files.values) {
+      if (!layer.holds(file.path)) continue;
+      for (final value in file.values) {
+        for (final type in value.types.intersection(barred)) {
+          yield Offence(file.path, 'offers the $type ${value.name}', because);
+        }
+      }
+    }
+  }
+}
