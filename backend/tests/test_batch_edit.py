@@ -227,8 +227,11 @@ def test_the_same_batch_id_with_a_different_request_is_an_operation_conflict(
     response = rig.post(change(body))
 
     assert response.status_code == 409, response.text
-    detail = response.json()["detail"]
-    assert (detail["error"], detail["retryable"]) == ("operation_conflict", False)
+    assert response.json()["detail"] == {
+        "error": "operation_conflict",
+        "message": "This operation ID was already used for a different request.",
+        "retryable": False,
+    }
     assert rig.snapshot() == before
 
 

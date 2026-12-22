@@ -243,52 +243,46 @@ void main() {
     },
   );
 
-  test(
-    'offline, Play next on an album queues only its downloads (6A.1a)',
-    () async {
-      await markDownloaded(db, 'n2');
-      container.read(offlineModeProvider);
-      offline.set(true);
-      await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
-      await actions().addToQueue(const ArtistScope(artistId: 1));
-      expect(audio.calls, [
-        {
-          'method': 'playNext',
-          'uuids': ['n2'],
-        },
-        {
-          'method': 'addToQueue',
-          'uuids': ['n2'],
-        },
-      ]);
-    },
-  );
+  test('offline, Play next on an album queues only its downloads', () async {
+    await markDownloaded(db, 'n2');
+    container.read(offlineModeProvider);
+    offline.set(true);
+    await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
+    await actions().addToQueue(const ArtistScope(artistId: 1));
+    expect(audio.calls, [
+      {
+        'method': 'playNext',
+        'uuids': ['n2'],
+      },
+      {
+        'method': 'addToQueue',
+        'uuids': ['n2'],
+      },
+    ]);
+  });
 
   // A guard for the offline narrowing above: Delete must still reach every
   // member's file (a damaged download included) and fence every member's
   // queued download, and Download every missing member.
-  test(
-    'offline, Download and Delete act on the whole collection (6A.1a)',
-    () async {
-      await markDownloaded(db, 'n1');
-      await (db.update(db.tracks)..where((t) => t.uuidId.equals('n2'))).write(
-        const TracksCompanion(
-          filePath: Value('/downloads/n2.flac'),
-          damagedFilePath: Value('/downloads/n2.bad'),
-        ),
-      );
-      container.read(offlineModeProvider);
-      offline.set(true);
-      await actions().deleteDownloads(const ArtistScope(artistId: 1));
-      await actions().download(const AlbumScope(artistId: 1, albumId: 2));
-      await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
-      expect(downloads.calls, [
-        'delete:n1,n2,a1',
-        'enqueue:n1,n2:320',
-        'atQuality:n1,n2,a1:128',
-      ]);
-    },
-  );
+  test('offline, Download and Delete act on the whole collection', () async {
+    await markDownloaded(db, 'n1');
+    await (db.update(db.tracks)..where((t) => t.uuidId.equals('n2'))).write(
+      const TracksCompanion(
+        filePath: Value('/downloads/n2.flac'),
+        damagedFilePath: Value('/downloads/n2.bad'),
+      ),
+    );
+    container.read(offlineModeProvider);
+    offline.set(true);
+    await actions().deleteDownloads(const ArtistScope(artistId: 1));
+    await actions().download(const AlbumScope(artistId: 1, albumId: 2));
+    await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
+    expect(downloads.calls, [
+      'delete:n1,n2,a1',
+      'enqueue:n1,n2:320',
+      'atQuality:n1,n2,a1:128',
+    ]);
+  });
 
   test(
     'Play from a list starts the explicit list at the chosen track',
@@ -416,7 +410,7 @@ void main() {
     },
   );
 
-  group('6A.2: collection Play and Shuffle', () {
+  group('collection Play and Shuffle', () {
     const album = AlbumScope(artistId: 1, albumId: 2);
     const artist = ArtistScope(artistId: 1);
 
@@ -525,7 +519,7 @@ void main() {
     }
   });
 
-  group('5B.1: accepted intents and outcomes', () {
+  group('accepted intents and outcomes', () {
     Future<TrackUI> trackOf(String uuid) async => (await repo.getTracksForScope(
       const ArtistScope(artistId: 1),
       offline: false,
@@ -543,22 +537,19 @@ void main() {
       ]);
     });
 
-    test(
-      'album and artist scopes carry no click before readiness (6A.1a)',
-      () async {
-        await seedTestBinding(db, instanceId: 'srv-1'); // not reconciled
-        await container
-            .read(libraryActionsProvider)
-            .addToQueue(const AlbumScope(artistId: 1, albumId: 2));
-        await container
-            .read(libraryActionsProvider)
-            .playNext(const ArtistScope(artistId: 1));
-        expect(audio.intents, [null, null]);
-      },
-    );
+    test('album and artist scopes carry no click before readiness', () async {
+      await seedTestBinding(db, instanceId: 'srv-1'); // not reconciled
+      await container
+          .read(libraryActionsProvider)
+          .addToQueue(const AlbumScope(artistId: 1, albumId: 2));
+      await container
+          .read(libraryActionsProvider)
+          .playNext(const ArtistScope(artistId: 1));
+      expect(audio.intents, [null, null]);
+    });
 
     test('under readiness, album and artist scopes carry one collection '
-        'intent (6A.1a)', () async {
+        'intent', () async {
       await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
       await container
           .read(libraryActionsProvider)

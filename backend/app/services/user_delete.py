@@ -1,12 +1,11 @@
 """Offline hard delete of one user (``users delete``).
 
-Five idempotent steps; the ``users`` row goes last so a rerun always finds
+Four idempotent steps; the ``users`` row goes last so a rerun always finds
 the user. Only ever run with the server stopped.
 """
 
 import logging
 import os
-import re
 import shutil
 import time
 from collections.abc import Collection, Iterable
@@ -16,12 +15,13 @@ from typing import Self
 
 from app.config import Settings
 from app.core.internal_dirs import DELETING, IMPORT_UNPACK_DIR, STAGING, UPLOADS
+from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.database.table_registry import delete_order
 from app.library import library_root
 from app.library_folders import matching_import_dirs
-from app.services.cover_art_manager import _FORMAT_TO_EXT
-from app.services.cover_art_thumbnails import THUMBNAIL_SIZES, thumbnail_path
+from app.services.cover_art_thumbnails import remove_with_thumbnails
+from app.services.encoded_cache import remove_encoded_files
 from app.services.path_sanitize import PathEscapesRoot
 
 # Roots the server records at startup so `users delete` can refuse to run
@@ -115,7 +115,7 @@ def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] =
             raise DeleteRefused(f"{root} does not resolve to {base.resolve() / name}")
     cover = paths.cover_art_dir
     if os.path.islink(cover) or (
-        cover.exists() and cover.resolve() != paths.app_data_dir.resolve() / "cover_art"
+        cover.exists() and cover.resolve() != paths.app_data_dir.resolve() / cover.name
     ):
         raise DeleteRefused(f"{cover} is not the cover_art directory under the data dir")
     roots = [(base / name).resolve() for base, name in _user_roots(user, paths)]
@@ -134,27 +134,13 @@ def mark(db: Database, user: dict, paths: DeletePaths) -> None:
     db.mark_user_deleting(user["id"], int(time.time()))
 
 
-def _name_has_key(name: str, keys: Collection[str], separator: str, whole_name: bool) -> bool:
-    """True when ``name`` is a key, or starts with a key followed by ``separator``."""
-    if whole_name and name in keys:
-        return True
-    at = name.find(separator)
-    while at != -1:
-        if name[:at] in keys:
-            return True
-        at = name.find(separator, at + 1)
-    return False
-
-
-def _remove_matching(
-    directory: Path, keys: Collection[str], separator: str, whole_name: bool = False
-) -> None:
-    if not directory.is_dir():
+def _remove_staged_files(staging_dir: Path, uuids: Collection[str]) -> None:
+    """The working copies of these tracks: each is named by its track's UUID,
+    alone or followed by a dot."""
+    if not staging_dir.is_dir():
         return
-    for entry in directory.iterdir():
-        if _name_has_key(entry.name, keys, separator, whole_name) and (
-            entry.is_symlink() or entry.is_file()
-        ):
+    for entry in staging_dir.iterdir():
+        if entry.name.partition(".")[0] in uuids and (entry.is_symlink() or entry.is_file()):
             entry.unlink(missing_ok=True)
 
 
@@ -166,46 +152,36 @@ def remove_files(db: Database, user: dict, paths: DeletePaths) -> None:
         if root.is_dir():
             shutil.rmtree(root)
     uuids = db.list_user_track_uuids_for_delete(user["id"])
-    if not uuids:
-        return
-    _remove_matching(paths.staging_dir, set(uuids), ".", whole_name=True)
-    cache_keys = {u.replace("/", "_") for u in uuids}
+    _remove_staged_files(paths.staging_dir, uuids)
     for cache_dir in paths.cache_dirs:
-        _remove_matching(cache_dir, cache_keys, "__q")
+        for uuid_id in uuids:
+            remove_encoded_files(cache_dir, uuid_id)
+
+
+def _remove_cover(stored: Path, cover_art_dir: Path) -> None:
+    """Only the name of the stored path is used: the data folder may have moved since
+    it was written, and nothing outside the cover art folder is ever touched."""
+    cover = cover_art_dir / stored.name
+    if cover.is_symlink() or (cover.exists() and not cover.is_file()):
+        operator_logger.warning("Cover art %s was not removed: it is not a file", cover.name)
+        return
+    remove_with_thumbnails(cover)
 
 
 def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
-    db.purge_user_rows(user["id"], delete_order())
-
-
-_ART_NAME = re.compile(
-    r"^[0-9a-f]{64}("
-    + "|".join(re.escape(e) for e in _FORMAT_TO_EXT.values())
-    + "".join(rf"|_{size}\.jpg" for size in THUMBNAIL_SIZES)
-    + ")$"
-)
-
-
-def sweep_art_files(db: Database, user: dict, paths: DeletePaths) -> None:
-    if not paths.cover_art_dir.is_dir():
-        return
-    referenced = {
-        path.name
-        for art in map(Path, db.get_cover_art_file_paths())
-        for path in (art, *(thumbnail_path(art, size) for size in THUMBNAIL_SIZES))
-    }
-    for entry in paths.cover_art_dir.iterdir():
-        if entry.is_symlink() or not entry.is_file():
-            continue
-        if _ART_NAME.match(entry.name) and entry.name not in referenced:
-            entry.unlink(missing_ok=True)
+    """The user's rows, and the files of the covers no other user's track uses."""
+    db.purge_user_rows(
+        user["id"],
+        delete_order(),
+        remove_cover=lambda stored: _remove_cover(stored, paths.cover_art_dir),
+    )
 
 
 def delete_user_row(db: Database, user: dict, paths: DeletePaths) -> None:
     db.delete_user_row(user["id"])
 
 
-STEPS = [mark, remove_files, delete_rows, sweep_art_files, delete_user_row]
+STEPS = [mark, remove_files, delete_rows, delete_user_row]
 
 
 def run_user_delete(db: Database, user_id: int, paths: DeletePaths) -> None:

@@ -7,160 +7,18 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Whether a stream quality change is persistent or session-only.
-enum QualityChangeKind { full, temporary }
+export 'package:frontend/services/app_settings.dart';
 
-/// Which of the two colour sets the app draws.
-enum AppThemeChoice { dark, light }
-
-/// How album covers are drawn inside the app; the system's playback artwork
-/// stays the original picture whatever is chosen.
-enum CoverStyle { mutedColors, themeInks, unmutedColors, plain }
-
-/// User-tweakable settings backed by `SharedPreferences`.
-///
-/// Two presets are tracked: the quality used when streaming a track from the
-/// server, and the quality used when permanently downloading a track. Changing
-/// the download quality does NOT redownload existing local files — it only
-/// affects future downloads.
-///
-/// Stream quality additionally supports a *temporary* override that is
-/// session-only (not persisted) and reverts on app restart.
-class AppSettings {
-  /// Stream quality persisted to SharedPreferences.
-  final String persistedStreamQuality;
-
-  /// Session-only stream quality override. Reverts on restart.
-  final String? temporaryStreamQuality;
-
-  /// Tracks what kind of change last updated the stream quality, so the
-  /// QueuePlayer can decide how much of the playlist to rebuild.
-  final QualityChangeKind? streamQualityChangeKind;
-
-  final String downloadQuality;
-
-  /// Global "don't notify" pref for the stale-download warning.
-  /// Pure-prefs mutator, same shape as `downloadQuality` -- no backend
-  /// reconcile.
-  final bool notifyStaleDownloads;
-
-  /// Device setting "Import without review" (uploads): copied into each new
-  /// upload run when the selection is made. Pure-prefs, like
-  /// [notifyStaleDownloads].
-  final bool importWithoutReview;
-
-  final AppThemeChoice theme;
-
-  /// The user's rain switch. Reduce motion and battery saver also keep rain
-  /// off, without changing this value.
-  final bool rain;
-
-  /// The user's own switch; the operating system's setting is not folded in.
-  final bool reduceMotion;
-
-  final bool batterySaver;
-
-  final CoverStyle coverStyle;
-
-  const AppSettings({
-    required this.persistedStreamQuality,
-    required this.downloadQuality,
-    this.notifyStaleDownloads = true,
-    this.importWithoutReview = false,
-    this.theme = AppThemeChoice.dark,
-    this.rain = true,
-    this.reduceMotion = false,
-    this.batterySaver = false,
-    this.coverStyle = CoverStyle.mutedColors,
-    this.temporaryStreamQuality,
-    this.streamQualityChangeKind,
-  });
-
-  /// Effective stream quality: temporary override takes precedence.
-  String get streamQuality => temporaryStreamQuality ?? persistedStreamQuality;
-
-  AppSettings copyWith({
-    String? persistedStreamQuality,
-    String? downloadQuality,
-    bool? notifyStaleDownloads,
-    bool? importWithoutReview,
-    AppThemeChoice? theme,
-    bool? rain,
-    bool? reduceMotion,
-    bool? batterySaver,
-    CoverStyle? coverStyle,
-    String? temporaryStreamQuality,
-    QualityChangeKind? streamQualityChangeKind,
-    bool clearTemporary = false,
-    bool clearStreamQualityChangeKind = false,
-  }) {
-    return AppSettings(
-      persistedStreamQuality:
-          persistedStreamQuality ?? this.persistedStreamQuality,
-      downloadQuality: downloadQuality ?? this.downloadQuality,
-      notifyStaleDownloads: notifyStaleDownloads ?? this.notifyStaleDownloads,
-      importWithoutReview: importWithoutReview ?? this.importWithoutReview,
-      theme: theme ?? this.theme,
-      rain: rain ?? this.rain,
-      reduceMotion: reduceMotion ?? this.reduceMotion,
-      batterySaver: batterySaver ?? this.batterySaver,
-      coverStyle: coverStyle ?? this.coverStyle,
-      temporaryStreamQuality: clearTemporary
-          ? null
-          : (temporaryStreamQuality ?? this.temporaryStreamQuality),
-      streamQualityChangeKind: clearStreamQualityChangeKind
-          ? null
-          : (streamQualityChangeKind ?? this.streamQualityChangeKind),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is AppSettings &&
-      other.persistedStreamQuality == persistedStreamQuality &&
-      other.temporaryStreamQuality == temporaryStreamQuality &&
-      other.downloadQuality == downloadQuality &&
-      other.notifyStaleDownloads == notifyStaleDownloads &&
-      other.importWithoutReview == importWithoutReview &&
-      other.theme == theme &&
-      other.rain == rain &&
-      other.reduceMotion == reduceMotion &&
-      other.batterySaver == batterySaver &&
-      other.coverStyle == coverStyle &&
-      other.streamQualityChangeKind == streamQualityChangeKind;
-
-  @override
-  int get hashCode => Object.hash(
-    persistedStreamQuality,
-    temporaryStreamQuality,
-    downloadQuality,
-    notifyStaleDownloads,
-    importWithoutReview,
-    theme,
-    rain,
-    reduceMotion,
-    batterySaver,
-    coverStyle,
-    streamQualityChangeKind,
-  );
-}
-
+/// Loads and changes [AppSettings]. The device-only settings go through [set];
+/// the stream quality, whose default is the server's, has its own methods.
 class SettingsNotifier extends AsyncNotifier<AppSettings> {
   static const _streamQualityKey = 'settings.streamQuality';
-  static const _downloadQualityKey = 'settings.downloadQuality';
-  static const _notifyStaleDownloadsKey = 'settings.notifyStaleDownloads';
-  static const _importWithoutReviewKey = 'uploads.import_without_review';
-  static const _themeKey = 'settings.theme';
-  static const _rainKey = 'settings.rain';
-  static const _reduceMotionKey = 'settings.reduceMotion';
-  static const _batterySaverKey = 'settings.batterySaver';
-  static const _coverStyleKey = 'settings.coverStyle';
-  static const _defaultQuality = originalQuality;
 
   /// Hard cap on a single backend-sync attempt. The reconciliation runs
   /// asynchronously after [build] returns, so this bounds only how long one
@@ -222,9 +80,9 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       // the QueuePlayer's streamQualityProvider listener doesn't mistake
       // it for a user-initiated full/temporary change and rebuild the playlist.
       state = AsyncData(
-        current.copyWith(
-          persistedStreamQuality: reconciled.persistedStreamQuality,
-          clearStreamQualityChangeKind: true,
+        current.withStreamQuality(
+          persisted: reconciled.persistedStreamQuality,
+          temporary: current.temporaryStreamQuality,
         ),
       );
     } finally {
@@ -234,23 +92,11 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
 
   AppSettings _read(SharedPreferences prefs) {
     final stream = prefs.getString(_streamQualityKey);
-    final download = prefs.getString(_downloadQualityKey);
-    return AppSettings(
+    return AppSettings.stored(
+      prefs,
       persistedStreamQuality: isValidQuality(stream)
           ? stream!
-          : _defaultQuality,
-      downloadQuality: isValidQuality(download) ? download! : _defaultQuality,
-      notifyStaleDownloads: prefs.getBool(_notifyStaleDownloadsKey) ?? true,
-      importWithoutReview: prefs.getBool(_importWithoutReviewKey) ?? false,
-      theme:
-          AppThemeChoice.values.asNameMap()[prefs.getString(_themeKey)] ??
-          AppThemeChoice.dark,
-      rain: prefs.getBool(_rainKey) ?? true,
-      reduceMotion: prefs.getBool(_reduceMotionKey) ?? false,
-      batterySaver: prefs.getBool(_batterySaverKey) ?? false,
-      coverStyle:
-          CoverStyle.values.asNameMap()[prefs.getString(_coverStyleKey)] ??
-          CoverStyle.mutedColors,
+          : originalQuality,
     );
   }
 
@@ -297,7 +143,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       if (local.persistedStreamQuality == quality) return local;
       // Intentionally do NOT set streamQualityChangeKind so the
       // QueuePlayer doesn't attempt a playlist rebuild at startup.
-      return local.copyWith(persistedStreamQuality: quality);
+      return local.withStreamQuality(persisted: quality);
     } catch (e) {
       developer.log(
         'Could not sync quality from backend: $e',
@@ -308,12 +154,27 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   }
 
   /// Current settings, or the default fallback when state hasn't loaded yet.
-  AppSettings get _current =>
-      state.value ??
-      const AppSettings(
-        persistedStreamQuality: _defaultQuality,
-        downloadQuality: _defaultQuality,
-      );
+  AppSettings get _current => state.value ?? const AppSettings();
+
+  /// The last [set], done or failed.
+  Future<void> _lastWrite = Future.value();
+
+  /// Stores [value] on this device, then shows it. Calls run one after
+  /// another, so the last one made is the one kept. Throws when the value was
+  /// not saved; the old one then stays.
+  Future<void> set<T extends Object>(Setting<T> setting, T value) {
+    final write = _lastWrite.then((_) => _set(setting, value));
+    _lastWrite = write.then((_) {}, onError: (_) {});
+    return write;
+  }
+
+  Future<void> _set<T extends Object>(Setting<T> setting, T value) async {
+    // Before the others are read, they would be shown at their defaults.
+    await future;
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await setting.write(prefs, value);
+    if (ref.mounted) state = AsyncData(_current.withValue(setting, value));
+  }
 
   /// Sends [quality] to the backend so the server warms all tracks at the new
   /// default. On success, persists to SharedPreferences and updates state.
@@ -354,10 +215,9 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     await prefs.setString(_streamQualityKey, quality);
 
     state = AsyncData(
-      _current.copyWith(
-        persistedStreamQuality: quality,
-        streamQualityChangeKind: QualityChangeKind.full,
-        clearTemporary: true,
+      _current.withStreamQuality(
+        persisted: quality,
+        changeKind: QualityChangeKind.full,
       ),
     );
   }
@@ -369,73 +229,25 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       throw ArgumentError('invalid stream quality: $quality');
     }
     state = AsyncData(
-      _current.copyWith(
-        temporaryStreamQuality: quality,
-        streamQualityChangeKind: QualityChangeKind.temporary,
+      _current.withStreamQuality(
+        persisted: _current.persistedStreamQuality,
+        temporary: quality,
+        changeKind: QualityChangeKind.temporary,
       ),
     );
-  }
-
-  Future<void> setDownloadQuality(String quality) async {
-    if (!isValidQuality(quality)) {
-      throw ArgumentError('invalid download quality: $quality');
-    }
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setString(_downloadQualityKey, quality);
-    state = AsyncData(_current.copyWith(downloadQuality: quality));
-  }
-
-  /// Pure-prefs mutator (no backend reconcile), mirroring [setDownloadQuality].
-  Future<void> setNotifyStaleDownloads(bool notify) async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setBool(_notifyStaleDownloadsKey, notify);
-    state = AsyncData(_current.copyWith(notifyStaleDownloads: notify));
-  }
-
-  /// Pure-prefs mutator (no backend reconcile), mirroring
-  /// [setNotifyStaleDownloads]. Kept as last set.
-  Future<void> setImportWithoutReview(bool value) async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setBool(_importWithoutReviewKey, value);
-    state = AsyncData(_current.copyWith(importWithoutReview: value));
-  }
-
-  // The look and effects settings are stored on this device only.
-
-  Future<void> setTheme(AppThemeChoice theme) async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setString(_themeKey, theme.name);
-    state = AsyncData(_current.copyWith(theme: theme));
-  }
-
-  Future<void> setRain(bool value) async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setBool(_rainKey, value);
-    state = AsyncData(_current.copyWith(rain: value));
-  }
-
-  Future<void> setReduceMotion(bool value) async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setBool(_reduceMotionKey, value);
-    state = AsyncData(_current.copyWith(reduceMotion: value));
-  }
-
-  Future<void> setBatterySaver(bool value) async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setBool(_batterySaverKey, value);
-    state = AsyncData(_current.copyWith(batterySaver: value));
-  }
-
-  Future<void> setCoverStyle(CoverStyle style) async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setString(_coverStyleKey, style.name);
-    state = AsyncData(_current.copyWith(coverStyle: style));
   }
 }
 
 final settingsProvider = AsyncNotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
 );
+
+extension SettingOrDefault on AsyncValue<AppSettings> {
+  /// The value of [setting]; its default until the settings are read, and when
+  /// they cannot be.
+  T get<T extends Object>(Setting<T> setting) =>
+      (value ?? const AppSettings()).get(setting);
+}
 
 /// Whether a stream-quality default can be set now: the only quality setting
 /// whose change calls the server (its PUT pre-transcodes); offline the PUT
@@ -462,69 +274,6 @@ final streamQualityChangeKindProvider = Provider<QualityChangeKind?>((ref) {
   return ref.watch(settingsProvider).value?.streamQualityChangeKind;
 });
 
-final downloadQualityProvider = Provider<String>((ref) {
-  final settings = ref.watch(settingsProvider).value;
-  return settings?.downloadQuality ?? originalQuality;
-});
-
-/// Which Home sections the user hid, stored on this device. Holds
-/// [HomeSectionSpec.hidePreferenceKey] values; a key not in [hidden] shows.
-class HomeLayoutPreferences {
-  const HomeLayoutPreferences({this.hidden = const {}});
-
-  final Set<String> hidden;
-
-  bool isHidden(String key) => hidden.contains(key);
-
-  @override
-  bool operator ==(Object other) =>
-      other is HomeLayoutPreferences &&
-      other.hidden.length == hidden.length &&
-      other.hidden.containsAll(hidden);
-
-  @override
-  int get hashCode => Object.hashAllUnordered(hidden);
-}
-
-/// [HomeLayoutPreferences] over `SharedPreferences` only (no backend, unlike
-/// [SettingsNotifier]).
-class HomeLayoutPreferencesNotifier
-    extends AsyncNotifier<HomeLayoutPreferences> {
-  static const _hiddenKey = 'settings.homeHiddenSections';
-
-  @override
-  Future<HomeLayoutPreferences> build() async {
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    return HomeLayoutPreferences(
-      hidden: (prefs.getStringList(_hiddenKey) ?? const <String>[]).toSet(),
-    );
-  }
-
-  /// Calls run one after another, so two toggles inside one platform write
-  /// both stick.
-  Future<void> _queue = Future.value();
-
-  Future<void> setHidden(String key, bool hidden) {
-    final run = _queue.then((_) => _setHidden(key, hidden));
-    _queue = run.then((_) {}, onError: (_) {});
-    return run;
-  }
-
-  Future<void> _setHidden(String key, bool hidden) async {
-    final current = (await future).hidden;
-    if (current.contains(key) == hidden) return;
-    final next = {...current};
-    hidden ? next.add(key) : next.remove(key);
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    // A refused write must not look saved: the toggle reports it.
-    if (!await prefs.setStringList(_hiddenKey, next.toList()..sort())) {
-      throw StateError('the Home layout could not be saved');
-    }
-    state = AsyncData(HomeLayoutPreferences(hidden: next));
-  }
-}
-
-final homeLayoutPreferencesProvider =
-    AsyncNotifierProvider<HomeLayoutPreferencesNotifier, HomeLayoutPreferences>(
-      HomeLayoutPreferencesNotifier.new,
-    );
+final downloadQualityProvider = Provider<String>(
+  (ref) => ref.watch(settingsProvider).get(Setting.downloadQuality),
+);

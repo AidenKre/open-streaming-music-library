@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show QueryRow;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -104,6 +105,15 @@ const LibrarySearchResults emptySearchResults = (
   moreTracks: false,
 );
 
+/// One [RecentlyAddedSort] for every kind. [newestFirst] puts the time an album
+/// or artist was added ahead of its own order.
+typedef _AddedOrder = ({
+  bool newestFirst,
+  List<OrderParameter> tracks,
+  List<AlbumOrderParameter> albums,
+  List<ArtistOrderParameter> artists,
+});
+
 class BrowseRepository {
   final AppDatabase _db;
 
@@ -178,7 +188,7 @@ class BrowseRepository {
   }) {
     return _db
         .watchSingles(
-          orderBy: _trackOrder(sort),
+          orderBy: _singlesOrder(sort),
           artistId: artistId,
           query: query,
           limit: limit,
@@ -187,11 +197,11 @@ class BrowseRepository {
         .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
   }
 
-  static List<OrderParameter> _trackOrder(SinglesSort sort) => switch (sort) {
-    SinglesSort.title => CollectionOrdering.singlesByTitle,
-    SinglesSort.artist => CollectionOrdering.singlesByArtist,
-    SinglesSort.year => CollectionOrdering.singlesByYear,
-    SinglesSort.recentlyAdded => CollectionOrdering.singlesByRecentlyAdded,
+  static List<OrderParameter> _singlesOrder(SinglesSort sort) => switch (sort) {
+    SinglesSort.title => CollectionOrdering.tracksByTitle,
+    SinglesSort.artist => CollectionOrdering.tracksByArtist,
+    SinglesSort.year => CollectionOrdering.tracksByYear,
+    SinglesSort.recentlyAdded => CollectionOrdering.tracksByAdded,
   };
 
   // ── Recently added ──────────────────────────────────────────────────────
@@ -206,46 +216,61 @@ class BrowseRepository {
     int? limit,
     int offset = 0,
   }) {
-    final trackSort = switch (sort) {
-      RecentlyAddedSort.dateAdded => SinglesSort.recentlyAdded,
-      RecentlyAddedSort.title => SinglesSort.title,
-      RecentlyAddedSort.artist => SinglesSort.artist,
-      RecentlyAddedSort.year => SinglesSort.year,
-    };
+    final order = _addedOrder(sort);
     return switch (kind) {
-      RecentlyAddedKind.artists => _watchAddedArtists(sort, limit, offset),
-      RecentlyAddedKind.albums => _watchAddedAlbums(sort, limit, offset),
-      RecentlyAddedKind.singles => watchSingles(
-        sort: trackSort,
-        limit: limit,
-        offset: offset,
-      ).map(_addedTracks),
+      RecentlyAddedKind.artists => _watchAddedArtists(order, limit, offset),
+      RecentlyAddedKind.albums => _watchAddedAlbums(order, limit, offset),
+      RecentlyAddedKind.singles =>
+        _db
+            .watchSingles(orderBy: order.tracks, limit: limit, offset: offset)
+            .map(_addedTracks),
       RecentlyAddedKind.tracks =>
         _db
-            .watchTracks(
-              orderBy: _trackOrder(trackSort),
-              limit: limit,
-              offset: offset,
-            )
-            .map((rows) => _addedTracks(rows.map(TrackUI.fromQueryRow))),
+            .watchTracks(orderBy: order.tracks, limit: limit, offset: offset)
+            .map(_addedTracks),
     };
   }
 
-  static List<RecentlyAddedItem> _addedTracks(Iterable<TrackUI> tracks) =>
-      tracks.map(RecentlyAddedTrack.new).toList(growable: false);
+  static _AddedOrder _addedOrder(RecentlyAddedSort sort) => switch (sort) {
+    RecentlyAddedSort.dateAdded => (
+      newestFirst: true,
+      tracks: CollectionOrdering.tracksByAdded,
+      albums: [AlbumOrderParameter(column: 'id')],
+      artists: [ArtistOrderParameter(column: 'id')],
+    ),
+    RecentlyAddedSort.title => (
+      newestFirst: false,
+      tracks: CollectionOrdering.tracksByTitle,
+      albums: CollectionOrdering.albumsByTitle,
+      artists: CollectionOrdering.artistsByName,
+    ),
+    RecentlyAddedSort.artist => (
+      newestFirst: false,
+      tracks: CollectionOrdering.tracksByArtist,
+      albums: CollectionOrdering.albumsByArtist,
+      artists: CollectionOrdering.artistsByName,
+    ),
+    RecentlyAddedSort.year => (
+      newestFirst: false,
+      tracks: CollectionOrdering.tracksByYear,
+      albums: CollectionOrdering.albumsByYear,
+      artists: CollectionOrdering.artistsByName,
+    ),
+  };
+
+  static List<RecentlyAddedItem> _addedTracks(List<QueryRow> rows) => [
+    for (final row in rows) RecentlyAddedTrack(TrackUI.fromQueryRow(row)),
+  ];
 
   Stream<List<RecentlyAddedItem>> _watchAddedArtists(
-    RecentlyAddedSort sort,
+    _AddedOrder order,
     int? limit,
     int offset,
   ) {
-    final newestFirst = sort == RecentlyAddedSort.dateAdded;
     return _db
         .watchArtistsByAdded(
-          orderBy: newestFirst
-              ? [ArtistOrderParameter(column: 'id')]
-              : CollectionOrdering.artistsByName,
-          newestFirst: newestFirst,
+          orderBy: order.artists,
+          newestFirst: order.newestFirst,
           limit: limit,
           offset: offset,
         )
@@ -261,19 +286,14 @@ class BrowseRepository {
   }
 
   Stream<List<RecentlyAddedItem>> _watchAddedAlbums(
-    RecentlyAddedSort sort,
+    _AddedOrder order,
     int? limit,
     int offset,
   ) {
     return _db
         .watchAlbumsByAdded(
-          orderBy: switch (sort) {
-            RecentlyAddedSort.dateAdded => [AlbumOrderParameter(column: 'id')],
-            RecentlyAddedSort.title => CollectionOrdering.albumsByTitle,
-            RecentlyAddedSort.artist => CollectionOrdering.albumsByArtist,
-            RecentlyAddedSort.year => CollectionOrdering.albumsByYear,
-          },
-          newestFirst: sort == RecentlyAddedSort.dateAdded,
+          orderBy: order.albums,
+          newestFirst: order.newestFirst,
           limit: limit,
           offset: offset,
         )

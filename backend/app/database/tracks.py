@@ -11,7 +11,7 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from sqlite3 import Connection
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -35,11 +35,9 @@ from app.database.track_writes import (
     _SizeUnchanged,
     _with_path,
 )
+from app.models.batch_edit import TrackBatchEditRequest
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track import Track
-
-if TYPE_CHECKING:
-    from app.models.batch_edit import TrackBatchEditRequest
 
 # Importers take these two from here.
 __all__ = ["ConversionJobActive", "ConversionJobNotRunning"]
@@ -151,9 +149,8 @@ def normalize_edit_fields(fields: dict) -> dict:
       cleared -> ``year`` cleared); editing only ``year`` sets ``date`` to the
       bare year.
 
-    Lives in the spine so every caller of ``apply_track_metadata_edit`` (PATCH
-    today; conversion and bulk edit later) gets the invariants without knowing
-    about them."""
+    Applied by the database layer, so every edit gets the invariants without its
+    caller knowing about them."""
     out = {
         k: unicodedata.normalize("NFC", v) if isinstance(v, str) else v for k, v in fields.items()
     }
@@ -416,7 +413,7 @@ class TracksPart(DatabaseCore):
 
     def apply_batch_metadata_edit(
         self,
-        request: "TrackBatchEditRequest",
+        request: TrackBatchEditRequest,
         *,
         owner_id: int,
         now: int,
@@ -461,7 +458,7 @@ class TracksPart(DatabaseCore):
 
     @staticmethod
     def _checked_batch_in(
-        conn: Connection, request: "TrackBatchEditRequest", owner_id: int
+        conn: Connection, request: TrackBatchEditRequest, owner_id: int
     ) -> list[str]:
         """The uuids a batch edit changes, ordered. Writes nothing; raises for a
         batch that cannot be saved whole."""
