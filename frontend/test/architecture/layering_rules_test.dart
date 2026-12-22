@@ -362,12 +362,45 @@ void _lowerLayerTests() {
       'main.dart',
     ];
 
-    for (final file in ['services/a.dart', 'models/app/b.dart', 'new/c.dart']) {
+    for (final file in ['services/a.dart', 'models/ui/b.dart', 'new/c.dart']) {
       expect(_offences({file: _importing(forbidden)}), [
         for (final target in forbidden) '$file imports $target',
       ]);
     }
     expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
+  });
+
+  test('models/app/ imports only models/ and packages without widgets', () {
+    const toast = 'models/app/toast.dart';
+    const forbidden = [
+      'providers/a.dart',
+      'services/b.dart',
+      'database/c.dart',
+    ];
+
+    expect(_offences({toast: _importing(forbidden)}), [
+      for (final target in forbidden) '$toast imports $target',
+    ]);
+    expect(
+      _offences({
+        toast:
+            "import 'package:flutter/widgets.dart';"
+            "import 'package:flutter_riverpod/flutter_riverpod.dart';",
+      }),
+      [
+        '$toast imports package:flutter/widgets.dart',
+        '$toast imports package:flutter_riverpod/flutter_riverpod.dart',
+      ],
+    );
+    expect(
+      _offences({
+        toast:
+            "import 'dart:ui';"
+            "import 'package:riverpod/riverpod.dart';"
+            "import '../library_scope.dart';",
+      }),
+      isEmpty,
+    );
   });
 }
 

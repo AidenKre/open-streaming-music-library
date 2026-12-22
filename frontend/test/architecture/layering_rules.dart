@@ -10,6 +10,7 @@ final appSources = SourceTree(libSources(), package: 'frontend');
 
 final _features = Layer.folder('features/');
 final _models = Layer.folder('models/');
+final _appModels = Layer.folder('models/app/');
 final _design = Layer.folder('ui/design/');
 final _common = Layer.folder('ui/common/');
 
@@ -85,6 +86,11 @@ List<Rule> layeringRules(SourceTree lib) {
       _model,
       mayImport: [_model, _packages],
       because: 'the model does not know the screens',
+    ),
+    LayerRule(
+      _appModels,
+      mayImport: [_models, _headlessPackages],
+      because: 'the types views and view models share hold no logic of either',
     ),
     LayerRule(
       oldViews,
