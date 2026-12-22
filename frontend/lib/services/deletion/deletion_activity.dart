@@ -5,22 +5,7 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 
-/// One item per delete job of `DeleteJobsManager.jobs`, live; none for a
-/// completed job.
-///
-/// id `deletion:<operationUuid>`, destination `OpenDeletionJobs`. In the
-/// titles, {tracks} is "1 track", "3 tracks" (`formatCount`), or "tracks"
-/// when the count is 0; the count is the job's targets, or its items while it
-/// has no targets.
-///
-/// - submitting, accepted, running: info, "Deleting {tracks}"
-/// - unconfirmed: warning, "Checking on a deletion of {tracks}"
-/// - unknown: warning, "Result unknown for a deletion of {tracks}"
-/// - partial: warning, "Some of {tracks} were not deleted"
-/// - rejected, failed: error, "Could not delete {tracks}"
-///
-/// Progress, for accepted and running only: the share of items whose status is
-/// terminal; null without items. Null in every other phase.
+/// One item for each delete job that has not completed.
 final deletionActivityProvider = Provider<List<ActivityItem>>((ref) {
   final manager = ref.watch(deleteJobsManagerProvider);
   void onChange() => ref.invalidateSelf();

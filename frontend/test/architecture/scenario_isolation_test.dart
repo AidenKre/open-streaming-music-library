@@ -1,67 +1,53 @@
-// The scenario code is debug-only: the release app cannot reach it, and it
-// stands on fake data sources, never on a view model of its own. That no other
-// file imports it is a row of layering_rules.dart.
+// What the rows for the scenario code in layering_rules.dart cannot say.
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/lib_sources.dart';
 import 'layering_rules.dart';
 
-bool _isScenarioCode(String path) =>
-    path == 'scenario_main.dart' || path.startsWith('scenarios/');
-
-Set<String> _reachedFrom(String entry) {
-  final seen = <String>{entry};
-  final todo = [entry];
-  while (todo.isNotEmpty) {
-    final file = appSources.files[todo.removeLast()];
-    for (final target in file?.targets ?? const <String>{}) {
-      if (seen.add(target)) todo.add(target);
-    }
-  }
-  return seen;
-}
-
-List<String> _scenarioFiles() =>
-    libSources().keys.where(_isScenarioCode).toList();
+final _scenarioFiles = [
+  for (final file in appSources.files.values)
+    if (scenarioCode.holds(file.path)) file,
+];
 
 void main() {
-  _reachTests();
-  _contentTests();
-}
+  test('scenario_main.dart reaches every scenario file', () {
+    final reached = {'scenario_main.dart'};
+    final todo = [...reached];
+    while (todo.isNotEmpty) {
+      final file = appSources.files[todo.removeLast()];
+      todo.addAll((file?.targets ?? const {}).where(reached.add));
+    }
 
-void _reachTests() {
-  test('the release app cannot reach the scenario code', () {
-    expect(libSources().keys, contains('scenario_main.dart'));
-    expect(_reachedFrom('scenario_main.dart'), containsAll(_scenarioFiles()));
-    final release = _reachedFrom('main.dart');
-    expect(release, contains('ui/startup_gate.dart'));
-    expect(release.where(_isScenarioCode), isEmpty);
+    final paths = [for (final file in _scenarioFiles) file.path];
+    expect(paths, contains('scenarios/runner.dart'));
+    expect(reached, containsAll(paths));
   });
-}
 
-void _contentTests() {
-  const forbidden = {
-    'network': r'package:http/|ApiClient\(|HttpClient\(',
-    'storage':
-        r'dart:io|package:drift|AppDatabase|shared_preferences|path_provider|'
-        r'flutter_secure_storage|package:sqlite3',
-    'clock': r'DateTime\.now|DateTime\.timestamp|SystemClock|Stopwatch\(',
-    'its own view model':
-        r'(implements|extends|with)\s+\w*(Controls|Commands|Controller|'
-        r'ViewModel)\b',
-  };
+  // The old controllers and their interfaces are known by name alone.
+  test('no scenario class stands in for a controller or a view model', () {
+    final name = RegExp(r'(Controls|Commands|Controller|ViewModel)$');
 
-  test('the scenario code uses no real I/O and no view model of its own', () {
-    final files = _scenarioFiles();
-    expect(files, contains('scenarios/runner.dart'));
-    final offenders = [
-      for (final path in files)
-        for (final MapEntry(key: what, value: pattern) in forbidden.entries)
-          if (RegExp(
-            pattern,
-          ).hasMatch(sourceWithoutLineComments(libSources()[path]!)))
-            '$path: $what',
-    ];
-    expect(offenders, isEmpty);
+    expect([
+      for (final file in _scenarioFiles)
+        for (final type in file.classes)
+          for (final base in [...type.supertypes, ...type.interfaces])
+            if (name.hasMatch(base)) '${file.path}: ${type.name} is a $base',
+    ], isEmpty);
+  });
+
+  test('the scenario code opens no connection or database and reads no '
+      'clock', () {
+    final calls = RegExp(
+      r'ApiClient\(|HttpClient\(|AppDatabase|'
+      r'DateTime\.now|DateTime\.timestamp|SystemClock|Stopwatch\(',
+    );
+
+    expect([
+      for (final file in _scenarioFiles)
+        for (final match in calls.allMatches(
+          sourceWithoutLineComments(libSources()[file.path]!),
+        ))
+          '${file.path}: ${match[0]}',
+    ], isEmpty);
   });
 }

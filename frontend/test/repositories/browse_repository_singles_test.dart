@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/test_database.dart';
@@ -24,8 +25,8 @@ void main() {
   _liveTests();
 }
 
-/// Adds one track and whatever it belongs to. Without [albumId] it goes into
-/// the artist's grouping of tracks with no album for that [year].
+/// Adds one searchable track and whatever it belongs to. Without [albumId] it
+/// goes into the artist's grouping of tracks with no album for that [year].
 Future<void> _add(
   String uuid, {
   int artistId = 1,
@@ -80,12 +81,13 @@ Future<void> _add(
           year: Value(year),
         ),
       );
+  await _db.applyTrackFtsDelta(uuid, null);
 }
 
 Future<List<String>> _singles({
   int? artistId,
   String? query,
-  SinglesSort sort = SinglesSort.title,
+  LibrarySort sort = LibrarySort.title,
   int? limit,
   int offset = 0,
 }) async {
@@ -159,7 +161,8 @@ void _artistTests() {
 
 void _queryTests() {
   group('singles query', () {
-    test('matches part of a title or an artist, ignoring case', () async {
+    test('matches a title or an artist from the start of a word, ignoring '
+        'case', () async {
       await _add('title', title: 'Harbour Bells', artist: 'Mira');
       await _add('artist', title: 'Moth Waltz', artist: 'The Harbourers');
       await _add('neither', title: 'Late Ferry', artist: 'Mira');
@@ -172,8 +175,28 @@ void _queryTests() {
       );
 
       expect(await _singles(query: 'hARBOUR'), ['title', 'artist']);
-      expect(await _singles(query: '  bells '), ['title']);
+      expect(await _singles(query: '  bell '), ['title']);
+      expect(await _singles(query: 'mira'), ['title', 'neither']);
+      expect(await _singles(query: 'arbour'), isEmpty);
       expect(await _singles(query: 'zzz'), isEmpty);
+    });
+
+    test('needs every word, each in the title or the artist', () async {
+      await _add('both', title: 'Harbour Bells', artist: 'Mira');
+      await _add('one', title: 'Late Ferry', artist: 'Mira');
+
+      expect(await _singles(query: 'mira bells'), ['both']);
+      expect(await _singles(query: 'bells zzz'), isEmpty);
+    });
+
+    test('ignores accents in the text and in the library', () async {
+      await _add('accent', title: 'Halo', artist: 'Beyoncé');
+      await _add('capital', title: 'Émile');
+      await _add('plain', title: 'Emile again');
+
+      expect(await _singles(query: 'beyonce'), ['accent']);
+      expect(await _singles(query: 'émile'), ['plain', 'capital']);
+      expect(await _singles(query: 'emile'), ['plain', 'capital']);
     });
 
     test('a null or blank query keeps every single', () async {
@@ -188,17 +211,47 @@ void _queryTests() {
       }
     });
 
-    test('takes percent, underscore, backslash and quotes literally', () async {
+    test('takes quotes and search operators as typed text', () async {
+      await _add('and', title: 'Salt and Sand');
+      await _add('quote', title: "Sailor's Song");
+      await _add('salt', title: 'Salt');
+
+      for (final (query, expected) in [
+        ('"salt"', ['salt', 'and']),
+        ('"salt', ['salt', 'and']),
+        ('salt*', ['salt', 'and']),
+        ('-salt', ['salt', 'and']),
+        ('salt AND sand', ['and']),
+        ('salt OR sailor', <String>[]),
+        ('salt NOT sand', <String>[]),
+        ('NEAR(salt sand)', <String>[]),
+        ('title:salt', <String>[]),
+        ("sailor's", ['quote']),
+      ]) {
+        expect(await _singles(query: query), expected, reason: query);
+      }
+    });
+
+    test('a text of symbols only finds nothing', () async {
       await _add('percent', title: '100% Wool');
       await _add('under', title: 'snake_case');
-      await _add('slash', title: r'back\slash');
-      await _add('quote', title: "Sailor's");
-      await _add('plain', title: '100 snake case');
 
-      expect(await _singles(query: '0%'), ['percent']);
-      expect(await _singles(query: 'e_c'), ['under']);
-      expect(await _singles(query: r'k\s'), ['slash']);
-      expect(await _singles(query: "r's"), ['quote']);
+      for (final query in ['%', '_', '"', "'", '*', '( )', '-']) {
+        expect(await _singles(query: query), isEmpty, reason: query);
+      }
+    });
+
+    test('finds the tracks the library search finds', () async {
+      await _add('a', title: 'Salt and Sand', artist: 'Beyoncé');
+      await _add('b', title: "Sailor's Song", artist: 'Sandy');
+      await _add('c', title: 'Émile', artist: 'Sal');
+
+      for (final query in ['sa', 'and', 'beyonce', "sailor's", 'l', '%']) {
+        final found = await _repo.search(query, types: {SearchType.tracks});
+        expect((await _singles(query: query)).toSet(), {
+          for (final track in found.tracks) track.uuidId,
+        }, reason: query);
+      }
     });
 
     test('narrows within one artist', () async {
@@ -221,10 +274,10 @@ void _sortTests() {
     }
 
     for (final (sort, expected) in [
-      (SinglesSort.title, ['b', 'a', 'c', 'd']),
-      (SinglesSort.artist, ['c', 'b', 'a', 'd']),
-      (SinglesSort.year, ['c', 'a', 'b', 'd']),
-      (SinglesSort.recentlyAdded, ['c', 'a', 'd', 'b']),
+      (LibrarySort.title, ['b', 'a', 'c', 'd']),
+      (LibrarySort.artist, ['c', 'b', 'a', 'd']),
+      (LibrarySort.year, ['c', 'a', 'b', 'd']),
+      (LibrarySort.dateAdded, ['c', 'a', 'd', 'b']),
     ]) {
       test('${sort.name} orders the list, unknown values last', () async {
         await seed();
@@ -246,7 +299,7 @@ void _sortTests() {
         await _add(uuid, title: 'Same', artist: 'Same', year: 2000);
       }
 
-      for (final sort in SinglesSort.values) {
+      for (final sort in LibrarySort.values) {
         expect(await _singles(sort: sort), [
           't1',
           't2',
@@ -272,10 +325,10 @@ void _pageTests() {
       expect(await _singles(limit: 2, offset: 2), ['c', 'd']);
       expect(await _singles(limit: 2, offset: 4), ['e']);
       expect(await _singles(limit: 2, offset: 5), isEmpty);
-      expect(
-        await _singles(sort: SinglesSort.recentlyAdded, limit: 2, offset: 1),
-        ['b', 'c'],
-      );
+      expect(await _singles(sort: LibrarySort.dateAdded, limit: 2, offset: 1), [
+        'b',
+        'c',
+      ]);
     });
 
     test('without a limit returns every row after the offset', () async {
@@ -323,6 +376,32 @@ void _liveTests() {
           .write(const AlbumsCompanion(isSingleGrouping: Value(false)));
       expect(await lists.moveNext(), isTrue);
       expect(lists.current, isEmpty);
+
+      await _db
+          .update(_db.albums)
+          .write(const AlbumsCompanion(isSingleGrouping: Value(true)));
+      expect(await lists.moveNext(), isTrue);
+      expect(lists.current, ['New']);
     });
+
+    test(
+      'a searched list emits again when an edit makes a track match',
+      () async {
+        await _add('a', title: 'Old');
+        final lists = StreamIterator(
+          _repo
+              .watchSingles(query: 'new')
+              .map((rows) => [for (final track in rows) track.title]),
+        );
+        addTearDown(lists.cancel);
+
+        expect(await lists.moveNext(), isTrue);
+        expect(lists.current, isEmpty);
+
+        await _db.applyOptimisticTrackEdit('a', {'title': 'New'});
+        expect(await lists.moveNext(), isTrue);
+        expect(lists.current, ['New']);
+      },
+    );
   });
 }

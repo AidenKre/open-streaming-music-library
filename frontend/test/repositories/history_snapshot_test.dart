@@ -61,7 +61,7 @@ void main() {
         expect(
           t.catalogAttributionVersion,
           isNull,
-          reason: 'Phase 9 fills it; Phase 6 never reads catalog_attribution',
+          reason: 'read only for a token that asks for attribution',
         );
         expect(t.capturedNowUtcMs, 1700000005123);
         expect(t.filterKey, const ('downloaded', true));
@@ -209,17 +209,17 @@ void main() {
     );
 
     test(
-      'without the flag the token is the Phase 6 token, unchanged',
+      'without the flag the token does not carry the attribution counter',
       () async {
         await catalogWrite('u1');
-        final phase6 = await service.capture('k');
-        expect(phase6.catalogAttributionVersion, isNull);
+        final plain = await service.capture('k');
+        expect(plain.catalogAttributionVersion, isNull);
         final withAttribution = await service.capture('k', attribution: true);
         expect(withAttribution.catalogAttributionVersion, 1);
-        expect(withAttribution, isNot(phase6), reason: 'null is not 1');
+        expect(withAttribution, isNot(plain), reason: 'null is not 1');
         expect(
           await service.capture('k'),
-          phase6,
+          plain,
           reason: 'value equality holds for null-attribution tokens',
         );
       },
@@ -233,39 +233,41 @@ void main() {
           cursorOf: (i) => i,
         );
 
-    test('a catalog change expires an attribution token page but not a '
-        'Phase 6 token page', () async {
-      final phase6 = await service.capture('k');
-      final phase9 = await service.capture('k', attribution: true);
-      expect(await page(phase9), isA<SnapshotPage<int, int>>());
+    test('a catalog change expires an attribution token page but not the '
+        'page of a token without the counter', () async {
+      final plain = await service.capture('k');
+      final attributed = await service.capture('k', attribution: true);
+      expect(await page(attributed), isA<SnapshotPage<int, int>>());
       await catalogWrite('u1');
-      expect(await page(phase9), isA<SnapshotExpired<int, int>>());
+      expect(await page(attributed), isA<SnapshotExpired<int, int>>());
       expect(
-        await page(phase6),
+        await page(plain),
         isA<SnapshotPage<int, int>>(),
-        reason: 'a Phase 6 token does not carry the counter',
+        reason: 'the token does not carry the counter',
       );
     });
 
     test('freshness: a catalog change is history changed for an attribution '
-        'token, and leaves a Phase 6 token fresh', () async {
-      final phase6 = await service.capture('k');
-      final phase9 = await service.capture('k', attribution: true);
+        'token, and leaves a token without the counter fresh', () async {
+      final plain = await service.capture('k');
+      final attributed = await service.capture('k', attribution: true);
       final freshness = SnapshotFreshness(db);
-      final seen6 = <SnapshotStaleness>[];
-      final seen9 = <SnapshotStaleness>[];
-      final s6 = freshness.watch(phase6).listen(seen6.add);
-      final s9 = freshness.watch(phase9).listen(seen9.add);
-      addTearDown(s6.cancel);
-      addTearDown(s9.cancel);
+      final seenPlain = <SnapshotStaleness>[];
+      final seenAttributed = <SnapshotStaleness>[];
+      final plainSub = freshness.watch(plain).listen(seenPlain.add);
+      final attributedSub = freshness
+          .watch(attributed)
+          .listen(seenAttributed.add);
+      addTearDown(plainSub.cancel);
+      addTearDown(attributedSub.cancel);
       await pumpEventQueue();
       await catalogWrite('u1');
       await pumpEventQueue();
-      expect(seen9, [
+      expect(seenAttributed, [
         SnapshotStaleness.fresh,
         SnapshotStaleness.historyChanged,
       ]);
-      expect(seen6, [SnapshotStaleness.fresh]);
+      expect(seenPlain, [SnapshotStaleness.fresh]);
     });
   });
 }
