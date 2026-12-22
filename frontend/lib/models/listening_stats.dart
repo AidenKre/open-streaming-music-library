@@ -205,19 +205,21 @@ final class LocalAllTimeRange extends StatsRange {
   int get hashCode => (LocalAllTimeRange).hashCode;
 }
 
-/// The first date of the calendar bucket holding [d]; a day unless [unit] is
-/// month or year.
+/// The first date of the calendar bucket holding [d]. Hours have no date of
+/// their own, so theirs is the day's.
 DateTime _bucketStart(DateTime d, StatsBucketUnit unit) => switch (unit) {
   StatsBucketUnit.month => DateTime.utc(d.year, d.month),
   StatsBucketUnit.year => DateTime.utc(d.year),
-  _ => DateTime.utc(d.year, d.month, d.day),
+  StatsBucketUnit.hour ||
+  StatsBucketUnit.day => DateTime.utc(d.year, d.month, d.day),
 };
 
 /// The first date of the bucket after the one starting on [d].
 DateTime _nextBucket(DateTime d, StatsBucketUnit unit) => switch (unit) {
   StatsBucketUnit.month => DateTime.utc(d.year, d.month + 1),
   StatsBucketUnit.year => DateTime.utc(d.year + 1),
-  _ => DateTime.utc(d.year, d.month, d.day + 1),
+  StatsBucketUnit.hour ||
+  StatsBucketUnit.day => DateTime.utc(d.year, d.month, d.day + 1),
 };
 
 StatsWindow _yearWindow(int year, int now) => StatsWindow(
