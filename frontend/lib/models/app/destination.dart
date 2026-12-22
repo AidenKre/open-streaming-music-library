@@ -8,9 +8,7 @@ import 'package:frontend/models/media_kind.dart';
 /// A place to go, as plain data. View models emit these through the effects
 /// queue; only the shell turns one into a route.
 ///
-/// Home has none: it is a root tab of the shell that no view model opens. The
-/// annual recap has none either: the Year view of Statistics takes its place,
-/// and is picked on that page.
+/// Home has none: it is a root tab of the shell that no view model opens.
 sealed class Destination extends ValueEqual {
   const Destination();
 
