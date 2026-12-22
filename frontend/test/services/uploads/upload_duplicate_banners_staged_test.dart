@@ -19,9 +19,11 @@ import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 
 import '../../helpers/duplicate_check_fixtures.dart';
 
+DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
+    b.banners.singleWhere((x) => x.kind == kind);
+
 void main() {
-  DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
-      b.banners.singleWhere((x) => x.kind == kind);
+  _batchTimeTests();
 
   /// Unix seconds of 14:02 today, local time (the wording is local).
   final at1402 = DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
@@ -75,33 +77,6 @@ void main() {
         'Same audio as x.flac in your upload from 2:02 PM',
       );
       expect(staged.rows.single.details, 'in your upload from 2:02 PM');
-    });
-
-    test('the time of another batch is in the given zone', () {
-      final item = reviewItem(
-        'i-2',
-        batchUuid: 'b-2',
-        check: duplicateCheckJson(
-          matches: [
-            stagedMatchJson(
-              'i-1',
-              filename: 'x.flac',
-              batchUuid: 'b-1',
-              batchCreatedAt: DateTime.utc(2026).millisecondsSinceEpoch ~/ 1000,
-            ),
-          ],
-        ),
-      );
-      final staged = bannerOf(
-        DuplicateBanners.of(
-          item,
-          times: DeviceTimeFormatter(
-            offsetAt: (_) => const Duration(hours: 5, minutes: 30),
-          ),
-        ),
-        DuplicateBannerKind.exactStaged,
-      );
-      expect(staged.rows.single.details, 'in your upload from 5:30 AM');
     });
 
     test('exact, another batch of the same review: "in this upload"', () {
@@ -362,5 +337,34 @@ void main() {
         isNull,
       );
     });
+  });
+}
+
+void _batchTimeTests() {
+  test('the time of another batch is in the given zone', () {
+    final item = reviewItem(
+      'i-2',
+      batchUuid: 'b-2',
+      check: duplicateCheckJson(
+        matches: [
+          stagedMatchJson(
+            'i-1',
+            filename: 'x.flac',
+            batchUuid: 'b-1',
+            batchCreatedAt: DateTime.utc(2026).millisecondsSinceEpoch ~/ 1000,
+          ),
+        ],
+      ),
+    );
+    final staged = bannerOf(
+      DuplicateBanners.of(
+        item,
+        times: DeviceTimeFormatter(
+          offsetAt: (_) => const Duration(hours: 5, minutes: 30),
+        ),
+      ),
+      DuplicateBannerKind.exactStaged,
+    );
+    expect(staged.rows.single.details, 'in your upload from 5:30 AM');
   });
 }
