@@ -115,7 +115,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('offline with a partial download: enabled (O2)', (tester) async {
+  testWidgets('offline with a partial download: enabled', (tester) async {
     await pump(
       tester,
       availability: PlaybackAvailability.of(
