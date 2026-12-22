@@ -465,24 +465,21 @@ void main() {
 
     // An offline collection is narrowed to its downloads, not the whole
     // membership.
-    test(
-      'Phase 6: offline narrows a collection to its downloaded members',
-      () async {
-        await markDownloaded(db, 'n1');
-        expect(
-          await uuids(const AlbumScope(artistId: 1, albumId: 2), offline: true),
-          ['n1'],
-        );
-        expect(await uuids(const ArtistScope(artistId: 1), offline: true), [
-          'n1',
-        ]);
-        expect(
-          await uuids(const AlbumScope(artistId: 1, albumId: 2)),
-          ['n1', 'n2'],
-          reason: 'online keeps every member',
-        );
-      },
-    );
+    test('offline narrows a collection to its downloaded members', () async {
+      await markDownloaded(db, 'n1');
+      expect(
+        await uuids(const AlbumScope(artistId: 1, albumId: 2), offline: true),
+        ['n1'],
+      );
+      expect(await uuids(const ArtistScope(artistId: 1), offline: true), [
+        'n1',
+      ]);
+      expect(
+        await uuids(const AlbumScope(artistId: 1, albumId: 2)),
+        ['n1', 'n2'],
+        reason: 'online keeps every member',
+      );
+    });
 
     test('an unknown album or artist has no members', () async {
       expect(await uuids(const AlbumScope(artistId: 1, albumId: 99)), isEmpty);

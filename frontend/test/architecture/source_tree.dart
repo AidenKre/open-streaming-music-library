@@ -62,6 +62,13 @@ class SourceTree {
     visit(type);
     return found;
   }
+
+  /// The names of the classes that take code from the class named [name],
+  /// directly or through other classes of this tree.
+  Set<String> subclassesOf(String name) => {
+    for (final type in files.values.expand((file) => file.classes))
+      if (ancestorsOf(type).contains(name)) type.name,
+  };
 }
 
 SourceFile _read(String path, String text, String package) {

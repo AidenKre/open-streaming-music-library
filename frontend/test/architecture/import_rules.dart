@@ -13,6 +13,8 @@ class Layer {
   Layer.files(String name, Iterable<String> paths)
     : this(name, paths.toSet().contains);
 
+  Layer.anything() : this('anything', (_) => true);
+
   Layer.anythingBut(Layer other)
     : this('anything but ${other.name}', (target) => !other.holds(target));
 

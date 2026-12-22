@@ -3,6 +3,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/download_providers.dart'
     show localCoverArtStoreProvider;
 import 'package:frontend/services/edit_outbox.dart';

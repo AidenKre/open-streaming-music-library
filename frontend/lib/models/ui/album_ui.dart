@@ -7,9 +7,7 @@ class AlbumUI {
   final int artistId;
   final int? year;
 
-  /// The one definition of the grouping rule: true for an album that only
-  /// gathers tracks with no album. Each of its tracks is a single, a release of
-  /// one track (`BrowseRepository.watchSingles`).
+  /// True for an album row that gathers an artist's tracks with no album.
   final bool isSingleGrouping;
   final int? coverArtId;
 
