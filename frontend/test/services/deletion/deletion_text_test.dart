@@ -67,15 +67,12 @@ void main() {
       expect(texts.values.toSet().length, PreviewVerdict.values.length);
     });
 
-    test(
-      'a file the server could not check says so, in the owner\'s words',
-      () {
-        expect(
-          previewVerdictText(PreviewVerdict.fileStatusUnknown),
-          "The server can't check this file, so it may refuse to delete it.",
-        );
-      },
-    );
+    test('a file the server could not check says so', () {
+      expect(
+        previewVerdictText(PreviewVerdict.fileStatusUnknown),
+        "The server can't check this file, so it may refuse to delete it.",
+      );
+    });
 
     test(
       'a file the server may not look at shows the server\'s one sentence',
