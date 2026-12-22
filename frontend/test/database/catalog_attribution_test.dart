@@ -33,6 +33,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/owned_file_cleanup_rows.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -143,6 +144,7 @@ void main() {
     api: TracksApi(api: api),
     queueRepository: QueueRepository(db),
     bindingToken: token,
+    ownedFileCleanup: cleanupDeletingNothing(db),
   );
 
   /// Serves [changes] as the next page after the current cursor and runs
@@ -268,7 +270,7 @@ void main() {
         await db.customSelect('SELECT * FROM local_counters').get(),
         isEmpty,
         reason:
-            'SC-11: reset clears the counters with the database; the '
+            'reset clears the counters with the database; the '
             'per-row DELETE trigger must not re-create them',
       );
     });
@@ -456,7 +458,7 @@ void main() {
     });
   });
 
-  group('stream propagation (SC-11)', () {
+  group('stream propagation', () {
     /// Every value a `local_counters` watcher sees for the counter.
     Future<List<int?>> watchCounter() async {
       final seen = <int?>[];

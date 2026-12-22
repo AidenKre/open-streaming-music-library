@@ -31,6 +31,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -43,7 +44,12 @@ final _events = <String>[];
 
 /// The real store, spied: records saves (with the user) and deletes.
 class _SpyStore extends CredentialStore {
-  _SpyStore(Directory dir) : super(secure: FakeSecureBackend(), directory: dir);
+  _SpyStore(Directory dir)
+    : super(
+        secure: FakeSecureBackend(),
+        directory: dir,
+        capabilities: macDevice,
+      );
   Object? saveError;
   @override
   Future<void> save(Credentials credentials) async {
@@ -454,7 +460,7 @@ void main() {
     );
 
     test(
-      "a rejected login shows the server's SC-22 message; nothing stored",
+      "a rejected login shows the server's message; nothing stored",
       () async {
         authStatus = 401;
         authError = {
@@ -544,7 +550,7 @@ void main() {
       expect(await store.read(), isNull);
     });
 
-    test('confirm: the SC-15 reset first, then B is persisted and bound; no '
+    test('confirm: the reset first, then B is persisted and bound; no '
         "request ever carried B's token", () async {
       await seedAlice();
       final c = scope();

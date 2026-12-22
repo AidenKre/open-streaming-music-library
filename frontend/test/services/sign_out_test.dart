@@ -31,6 +31,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
@@ -684,6 +685,7 @@ void main() {
         final nextProcess = CredentialStore(
           secure: secure,
           directory: Directory('${dir.path}/not-a-directory'),
+          capabilities: macDevice,
         );
         expect(
           await nextProcess.read(),

@@ -35,6 +35,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -127,7 +128,11 @@ void main() {
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     db = testDatabase(closeAtEnd: false);
     dir = await Directory.systemTemp.createTemp('osml-token-verify-');
-    store = CredentialStore(secure: FakeSecureBackend(), directory: dir);
+    store = CredentialStore(
+      secure: FakeSecureBackend(),
+      directory: dir,
+      capabilities: macDevice,
+    );
     await store.save(testCredentials);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-A');
     server = (_) async => throw const SocketException('connection refused');
@@ -383,7 +388,7 @@ void main() {
 
   // The scope's token client attaches the token only while this connection is
   // verified and the app is online.
-  group('the token client (sign-off OPEN-M-11)', () {
+  group('the token client', () {
     test('resume, then a request at once: it waits for that probe, the probe '
         'passes, the request goes with the token', () async {
       var hold = Completer<void>()..complete();

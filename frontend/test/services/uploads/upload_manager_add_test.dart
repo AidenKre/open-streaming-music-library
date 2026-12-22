@@ -24,6 +24,7 @@ import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/run_async_until.dart';
@@ -102,6 +103,7 @@ void main() {
       shortcut: shortcut,
       known: serverUnknown,
       reattach: noReattach,
+      capabilities: linuxDevice,
     );
   }
 
@@ -458,6 +460,7 @@ void main() {
       runs: runs,
       importWithoutReview: () => importWithoutReview,
       unfinishedDeletionJobs: () async => null,
+      capabilities: linuxDevice,
     );
     final a = _CountingSource(await file('a.flac', 'abc'.codeUnits));
 
@@ -577,6 +580,7 @@ void main() {
         passBackoff: BackoffSchedule(jitter: 0),
         transferBackoff: BackoffSchedule(jitter: 0),
         openSource: h.openSource,
+        capabilities: linuxDevice,
       );
       await h.verify();
     });

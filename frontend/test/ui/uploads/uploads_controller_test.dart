@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +14,7 @@ import 'package:frontend/models/dto/upload_dtos.dart'
 import 'package:frontend/models/feature_blocks.dart' show SizeLimitBytes;
 import 'package:frontend/providers/providers.dart'
     show sharedPreferencesProvider;
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
@@ -33,6 +33,7 @@ import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_uploads_api.dart'
     show FakeUploadsApi, apiError, itemJson;
 import '../fake_uploads_controls.dart' show FakeUploadManager;
@@ -165,8 +166,10 @@ void main() {
   late ProviderContainer container;
   late Directory dir;
   late SharedPreferences prefs;
+  var device = androidDevice;
 
   setUp(() async {
+    device = androidDevice;
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     manager = FakeUploadManager();
@@ -177,6 +180,7 @@ void main() {
     overviewState = StateProvider<UploadsOverview?>((ref) => _emptyOverview);
     container = ProviderContainer(
       overrides: [
+        capabilitiesProvider.overrideWith((ref) => device),
         uploadManagerProvider.overrideWithValue(manager),
         uploadSourcePickerProvider.overrideWithValue(picker),
         uploadZipChildrenProvider.overrideWithValue(children),
@@ -1747,24 +1751,17 @@ void main() {
       c.dispose();
     });
 
-    group('offersAddFolder', () {
-      tearDown(() => debugDefaultTargetPlatformOverride = null);
-
-      for (final entry in {
-        TargetPlatform.macOS: true,
-        TargetPlatform.windows: true,
-        TargetPlatform.linux: true,
-        TargetPlatform.android: false,
-        TargetPlatform.iOS: false,
-      }.entries) {
-        test('${entry.key.name}: ${entry.value}', () {
-          debugDefaultTargetPlatformOverride = entry.key;
-          final c = create();
-          expect(c.offersAddFolder, entry.value);
-          c.dispose();
-        });
-      }
-    });
+    for (final (name, running, offered) in [
+      ('a desktop', macDevice, true),
+      ('a phone', androidDevice, false),
+    ]) {
+      test('Add folder is offered on $name: $offered', () {
+        device = running;
+        final c = create();
+        expect(c.offersAddFolder, offered);
+        c.dispose();
+      });
+    }
   });
 
   group('ZIP children', () {
@@ -1924,7 +1921,7 @@ void main() {
 
   // ---- Late child-list answers and picker failures ------------------------
 
-  group('review r1', () {
+  group('late answers and failures', () {
     const failed = "Something went wrong. Try again.";
 
     test(

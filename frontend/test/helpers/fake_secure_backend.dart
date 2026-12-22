@@ -4,6 +4,8 @@ import 'package:file/memory.dart' show MemoryFileSystem;
 import 'package:flutter/services.dart';
 import 'package:frontend/services/credential_store.dart';
 
+import 'devices.dart';
+
 /// The real [CredentialStore] for a test. With no [directory] its files live
 /// in its own memory filesystem: [read], [save] and [delete] run with
 /// `File(path)` mapped there, because the store builds its `File`s itself.
@@ -21,6 +23,7 @@ class TestCredentialStore extends CredentialStore {
       super(
         secure: secure,
         directory: directory ?? memory!.directory('/credentials'),
+        capabilities: macDevice,
         runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
       );
 

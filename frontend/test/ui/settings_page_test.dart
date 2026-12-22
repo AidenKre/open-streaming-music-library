@@ -720,8 +720,8 @@ void main() {
     expect(prefs.getString('settings.streamQuality'), isNull);
   });
 
-  group('SC-21 registry', () {
-    testWidgets('renders Phase 4\'s sections in order', (tester) async {
+  group('the settings registry', () {
+    testWidgets('renders the sections in order', (tester) async {
       // Tall enough that the lazy list builds every section, including
       // "Sync & storage" before Connection.
       tester.view.physicalSize = const Size(800, 2400);
@@ -785,7 +785,7 @@ void main() {
     });
   });
 
-  group('inputs go to SettingsControls (SC-26)', () {
+  group('inputs go to SettingsControls', () {
     late _FakeSettings fake;
     Future<void> pump(WidgetTester tester) async {
       final prefs = await SharedPreferences.getInstance();

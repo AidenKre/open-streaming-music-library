@@ -11,6 +11,7 @@ import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/ui/settings/credential_storage_diagnostics_view.dart';
 import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/pump_app.dart';
 
@@ -33,6 +34,7 @@ void main() {
       secure: secure,
       directory: dir,
       runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+      capabilities: macDevice,
     );
   });
 

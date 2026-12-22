@@ -121,7 +121,7 @@ void main() {
       r.uuidId: (r.status, r.rejectionReason, r.serverRevision),
   };
 
-  group('D26: outbox entries of a tombstoned track', () {
+  group('outbox entries of a tombstoned track', () {
     setUp(() async {
       for (final u in ['u1', 'u2', 'u3', 'u4']) {
         await seed.track(u, artistId: 1, albumId: 1);

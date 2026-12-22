@@ -1052,11 +1052,6 @@
    "maximum-nesting-level": 6
   }
  },
- "frontend/test/architecture/sc26_layering_test.dart": {
-  "_boundaryTests": {
-   "source-lines-of-code": 176
-  }
- },
  "frontend/test/database/schema_version_test.dart": {
   "<file>": {
    "file-lines": 2253

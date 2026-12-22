@@ -22,6 +22,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/owned_file_cleanup_rows.dart';
+
 const _ftsTables = ['fts_tracks', 'fts_artists', 'fts_albums'];
 
 /// One track as the server describes it.
@@ -252,6 +254,7 @@ class _Harness {
       api: TracksApi(api: api),
       queueRepository: QueueRepository(db),
       bindingToken: token,
+      ownedFileCleanup: cleanupDeletingNothing(db),
     );
   }
 
