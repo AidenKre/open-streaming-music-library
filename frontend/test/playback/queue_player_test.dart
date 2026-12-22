@@ -5962,7 +5962,7 @@ void main() {
     });
 
     test(
-      'F903-B-03: the playing last track is deleted and the landing\'s '
+      'the playing last track is deleted and the landing\'s '
       'queue read fails: nothing changes, the engine is not paused',
       () async {
         final sync = _ScriptedSync();
@@ -6109,7 +6109,7 @@ void main() {
     // These tests let the fake engine report its desired transport after the
     // reconcile's seed, as the adapter does, and judge what the engine was left
     // wanting.
-    group('with the engine reporting its transport (8-L-02)', () {
+    group('with the engine reporting its transport', () {
       Future<void> enginePlaying() async {
         fakePlayer.emitPlayerState(
           const EngineTransportState(true, EngineProcessingState.ready),

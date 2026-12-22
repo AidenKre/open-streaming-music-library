@@ -10,17 +10,14 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// Every library action a surface offers on a [LibraryScope]: the
-/// one controller behind TrackTile, LibraryCard and their pages' row taps.
+/// The library's play, queue, download and delete actions on a
+/// [LibraryScope]. They hold no state and do not navigate.
 ///
-/// Stateless and navigation-free (navigation is the view's, via
-/// `library_routes.dart`; busy state belongs to the page controller that
-/// shows it). Each method resolves membership through the model
-/// (`BrowseRepository.getTracksForScope`, passing only whether streams are
-/// unavailable now: offline, or the server check failed) and submits typed
-/// requests to `PlaybackRequests.submit`, whose outcome it returns. Play and
-/// Shuffle replace the queue with an album or artist; Play Next and Add to
-/// Queue enqueue any scope.
+/// The play and queue actions on a scope find its tracks with
+/// `BrowseRepository.getTracksForScope`, passing only whether streams are
+/// unavailable now (offline, or the server check failed), and return the
+/// outcome of `PlaybackRequests.submit`. Play and Shuffle replace the queue
+/// with an album or artist; Play Next and Add to Queue enqueue any scope.
 abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playNext(LibraryScope scope);
 

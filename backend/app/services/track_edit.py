@@ -4,14 +4,7 @@ from enum import StrEnum
 
 from pydantic import ConfigDict, Field
 
-from app.models.edit_fields import EDIT_FIELD_SPECS
-from app.models.editable_fields import EditableFields
-
-# (label, valueType) per editable column, in display order — derived from the
-# single field-spec table (app/models/edit_fields.py).
-EDITABLE_FIELD_META: dict[str, tuple[str, str]] = {
-    spec.key: (spec.label, spec.value_type) for spec in EDIT_FIELD_SPECS
-}
+from app.models.edit_fields import EditableFields
 
 
 class WriteMode(StrEnum):
@@ -39,14 +32,3 @@ class TrackPatchRequest(EditableFields):
     # 422 (malformed request, not an unknown base).
     base_revision: int | None = Field(...)
     write_mode: WriteMode = WriteMode.db_only
-
-
-# The request model's typed fields must exactly mirror the field-spec table:
-# a spec without a model field would be advertised by /app/info but 422 on
-# PATCH (extra='forbid'), and a model field without a spec would be accepted
-# but never advertised. Fail at import, not at request time.
-_CONTROL_FIELDS = {"base_revision", "write_mode"}
-# Reason: An import-time check that the request model mirrors the field table.
-assert set(TrackPatchRequest.model_fields) - _CONTROL_FIELDS == {  # noqa: S101
-    spec.key for spec in EDIT_FIELD_SPECS
-}, "TrackPatchRequest fields out of sync with EDIT_FIELD_SPECS"

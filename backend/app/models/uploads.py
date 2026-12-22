@@ -16,7 +16,7 @@ from pydantic import (
 
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.models.api_return_models import UploadLimitsInfo
-from app.models.editable_fields import EditableFields
+from app.models.edit_fields import EditableFields
 
 _SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 

@@ -21,9 +21,9 @@ import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/test_offline.dart';
 import '../browse_harness.dart' show teardownTree;
-import '../fake_library_actions.dart';
 
 const _album = AlbumUI(
   id: 7,

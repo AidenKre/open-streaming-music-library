@@ -14,8 +14,8 @@ import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/test_offline.dart';
-import '../fake_library_actions.dart';
 
 // Distinct so a swapped (artist, album) scope cannot pass.
 const _kArtistId = 3;
