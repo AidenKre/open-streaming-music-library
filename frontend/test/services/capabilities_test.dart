@@ -22,17 +22,6 @@ final _answers =
         app: _desktop,
         web: _desktop,
       ),
-      'supportsHover': ((c) => c.supportsHover, app: _desktop, web: _desktop),
-      'supportsRightClick': (
-        (c) => c.supportsRightClick,
-        app: _desktop,
-        web: _desktop,
-      ),
-      'supportsDockedQueue': (
-        (c) => c.supportsDockedQueue,
-        app: _desktop,
-        web: _desktop,
-      ),
       'needsMenuButton': (
         (c) => c.needsMenuButton,
         app: _desktop,

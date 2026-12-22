@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// A button an empty or error card offers; the page's view model handles it.
 /// "Try again" is not one: [ErrorStatus.canRetry] offers it.
@@ -10,9 +10,8 @@ enum PageAction {
   retrySync,
 }
 
-/// What a page has to show in place of, or as, its content. Value-equal.
-@immutable
-sealed class LoadStatus {
+/// What a page has to show in place of, or as, its content.
+sealed class LoadStatus extends ValueEqual {
   const LoadStatus();
 }
 
@@ -26,11 +25,7 @@ final class LoadingStatus extends LoadStatus {
   final int? total;
 
   @override
-  bool operator ==(Object other) =>
-      other is LoadingStatus && other.done == done && other.total == total;
-
-  @override
-  int get hashCode => Object.hash(LoadingStatus, done, total);
+  List<Object?> get fields => [done, total];
 }
 
 final class EmptyStatus extends LoadStatus {
@@ -41,14 +36,7 @@ final class EmptyStatus extends LoadStatus {
   final List<PageAction> actions;
 
   @override
-  bool operator ==(Object other) =>
-      other is EmptyStatus &&
-      other.message == message &&
-      listEquals(other.actions, actions);
-
-  @override
-  int get hashCode =>
-      Object.hash(EmptyStatus, message, Object.hashAll(actions));
+  List<Object?> get fields => [message, actions];
 }
 
 final class ErrorStatus extends LoadStatus {
@@ -65,23 +53,12 @@ final class ErrorStatus extends LoadStatus {
   final List<PageAction> actions;
 
   @override
-  bool operator ==(Object other) =>
-      other is ErrorStatus &&
-      other.message == message &&
-      other.canRetry == canRetry &&
-      listEquals(other.actions, actions);
-
-  @override
-  int get hashCode =>
-      Object.hash(ErrorStatus, message, canRetry, Object.hashAll(actions));
+  List<Object?> get fields => [message, canRetry, actions];
 }
 
 final class ReadyStatus extends LoadStatus {
   const ReadyStatus();
 
   @override
-  bool operator ==(Object other) => other is ReadyStatus;
-
-  @override
-  int get hashCode => (ReadyStatus).hashCode;
+  List<Object?> get fields => const [];
 }
