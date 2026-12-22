@@ -74,6 +74,8 @@ DuplicatePairDto pair(
 );
 
 void main() {
+  _copyTextTests();
+
   group('badge', () {
     test('the words of the three bands', () {
       expect(
@@ -185,62 +187,6 @@ void main() {
       expect(
         [for (final f in DuplicateField.values) duplicateFieldLabel(f)],
         ['Format', 'Bitrate', 'Sample rate', 'Duration', 'Album', 'Added'],
-      );
-    });
-
-    test('the added date is the day in the given zone', () {
-      final early = track(
-        'a',
-        addedAt: DateTime.utc(2026, 3, 15, 1).millisecondsSinceEpoch ~/ 1000,
-      );
-      final late = track(
-        'b',
-        addedAt: DateTime.utc(2026, 3, 15, 12).millisecondsSinceEpoch ~/ 1000,
-      );
-      final utc = DeviceTimeFormatter(offsetAt: (_) => Duration.zero);
-      final pacific = DeviceTimeFormatter(
-        offsetAt: (_) => const Duration(hours: -7),
-      );
-
-      expect(
-        duplicateFieldText(early, DuplicateField.addedDate, times: pacific),
-        '14 Mar 2026',
-      );
-      expect(
-        copyIdentityLines(early, times: pacific).last,
-        'Added: 14 Mar 2026',
-      );
-      expect(differingFields(early, late, times: utc), isEmpty);
-      expect(differingFields(early, late, times: pacific), {
-        DuplicateField.addedDate,
-      });
-    });
-
-    test('a copy is named by every known field, in order', () {
-      expect(copyIdentityLines(track('a')), [
-        'Format: FLAC',
-        'Bitrate: 900 kbps',
-        'Sample rate: 44.1 kHz',
-        'Duration: 3:05',
-        'Album: Album',
-        'Added: 15 Mar 2026',
-      ]);
-      expect(
-        copyIdentityLines(
-          track(
-            'b',
-            codec: 'mp3',
-            bitrateKbps: 320,
-            album: null,
-            sampleRateHz: null,
-          ),
-        ),
-        [
-          'Format: MP3',
-          'Bitrate: 320 kbps',
-          'Duration: 3:05',
-          'Added: 15 Mar 2026',
-        ],
       );
     });
   });
@@ -399,5 +345,60 @@ void main() {
         isTrue,
       );
     });
+  });
+}
+
+void _copyTextTests() {
+  test('the added date is the day in the given zone', () {
+    final early = track(
+      'a',
+      addedAt: DateTime.utc(2026, 3, 15, 1).millisecondsSinceEpoch ~/ 1000,
+    );
+    final late = track(
+      'b',
+      addedAt: DateTime.utc(2026, 3, 15, 12).millisecondsSinceEpoch ~/ 1000,
+    );
+    final utc = DeviceTimeFormatter(offsetAt: (_) => Duration.zero);
+    final pacific = DeviceTimeFormatter(
+      offsetAt: (_) => const Duration(hours: -7),
+    );
+
+    expect(
+      duplicateFieldText(early, DuplicateField.addedDate, times: pacific),
+      '14 Mar 2026',
+    );
+    expect(copyIdentityLines(early, times: pacific).last, 'Added: 14 Mar 2026');
+    expect(differingFields(early, late, times: utc), isEmpty);
+    expect(differingFields(early, late, times: pacific), {
+      DuplicateField.addedDate,
+    });
+  });
+
+  test('a copy is named by every known field, in order', () {
+    expect(copyIdentityLines(track('a')), [
+      'Format: FLAC',
+      'Bitrate: 900 kbps',
+      'Sample rate: 44.1 kHz',
+      'Duration: 3:05',
+      'Album: Album',
+      'Added: 15 Mar 2026',
+    ]);
+    expect(
+      copyIdentityLines(
+        track(
+          'b',
+          codec: 'mp3',
+          bitrateKbps: 320,
+          album: null,
+          sampleRateHz: null,
+        ),
+      ),
+      [
+        'Format: MP3',
+        'Bitrate: 320 kbps',
+        'Duration: 3:05',
+        'Added: 15 Mar 2026',
+      ],
+    );
   });
 }
