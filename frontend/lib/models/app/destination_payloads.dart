@@ -1,36 +1,23 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_selection.dart';
-
-// Every type here is value-equal: it is part of a destination's identity.
 
 /// What Library's pick mode is picking for.
 enum PickPurpose { download, convert }
-
-/// A kind of library item: a tab of Library, or what a section lists.
-enum MediaKind { artists, albums, singles, tracks }
 
 /// Which statistics ranking a "See all" page shows.
 enum RankingKind { tracks, artists, albums }
 
 /// The full list behind one section's "See all".
-@immutable
-sealed class SeeAllKind {
+sealed class SeeAllKind extends ValueEqual {
   const SeeAllKind(this.media);
 
   final MediaKind media;
 
-  /// What two kinds of one type are compared by.
-  Object get _fields => media;
-
   @override
-  bool operator ==(Object other) =>
-      other is SeeAllKind &&
-      other.runtimeType == runtimeType &&
-      other._fields == _fields;
-
-  @override
-  int get hashCode => Object.hash(runtimeType, _fields);
+  List<Object?> get fields => [media];
 }
 
 final class RecentlyPlayedSeeAll extends SeeAllKind {
@@ -47,12 +34,11 @@ final class SearchSeeAll extends SeeAllKind {
   final String query;
 
   @override
-  Object get _fields => (media, query);
+  List<Object?> get fields => [media, query];
 }
 
 /// What the item menu was opened on.
-@immutable
-sealed class ItemMenuSubject {
+sealed class ItemMenuSubject extends ValueEqual {
   const ItemMenuSubject();
 
   LibraryScope get scope;
@@ -66,11 +52,7 @@ final class LibraryItemSubject extends ItemMenuSubject {
   final LibraryScope scope;
 
   @override
-  bool operator ==(Object other) =>
-      other is LibraryItemSubject && other.scope == scope;
-
-  @override
-  int get hashCode => Object.hash(LibraryItemSubject, scope);
+  List<Object?> get fields => [scope];
 }
 
 /// A queue row. A track can be queued twice, so the entry id is part of it.
@@ -83,18 +65,11 @@ final class QueueEntrySubject extends ItemMenuSubject {
   final TrackScope scope;
 
   @override
-  bool operator ==(Object other) =>
-      other is QueueEntrySubject &&
-      other.entryId == entryId &&
-      other.scope == scope;
-
-  @override
-  int get hashCode => Object.hash(QueueEntrySubject, entryId, scope);
+  List<Object?> get fields => [entryId, scope];
 }
 
 /// The tracks a deletion review is asked about, in selection order.
-@immutable
-final class DeletionRequest {
+final class DeletionRequest extends ValueEqual {
   DeletionRequest(
     List<SelectedTrack> tracks, {
     Map<String, List<String>> details = const {},
@@ -110,23 +85,47 @@ final class DeletionRequest {
   final Map<String, List<String>> details;
 
   @override
-  bool operator ==(Object other) =>
-      other is DeletionRequest &&
-      listEquals(other.tracks, tracks) &&
-      other.details.length == details.length &&
-      details.entries.every(
-        (entry) =>
-            other.details.containsKey(entry.key) &&
-            listEquals(other.details[entry.key], entry.value),
-      );
+  List<Object?> get fields => [tracks, details];
+}
+
+/// A page of Last.fm, by what it is; the service that opens it knows the
+/// address.
+sealed class LastfmLink extends ValueEqual {
+  const LastfmLink();
 
   @override
-  int get hashCode => Object.hash(
-    DeletionRequest,
-    Object.hashAll(tracks),
-    Object.hashAllUnordered([
-      for (final entry in details.entries)
-        Object.hash(entry.key, Object.hashAll(entry.value)),
-    ]),
-  );
+  List<Object?> get fields => const [];
+}
+
+/// Where "Scrobbling powered by Last.fm" leads.
+final class LastfmCreditLink extends LastfmLink {
+  const LastfmCreditLink();
+}
+
+final class LastfmTermsLink extends LastfmLink {
+  const LastfmTermsLink();
+}
+
+final class LastfmPrivacyLink extends LastfmLink {
+  const LastfmPrivacyLink();
+}
+
+/// One user's public profile.
+final class LastfmProfileLink extends LastfmLink {
+  const LastfmProfileLink(this.accountName);
+
+  final String accountName;
+
+  @override
+  List<Object?> get fields => [accountName];
+}
+
+/// Where the user allows this app to scrobble for them.
+final class LastfmAuthorizationLink extends LastfmLink {
+  const LastfmAuthorizationLink(this.url);
+
+  final LastfmAuthorizationUrl url;
+
+  @override
+  List<Object?> get fields => [url.uri];
 }

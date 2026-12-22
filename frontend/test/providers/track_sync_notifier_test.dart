@@ -2156,7 +2156,7 @@ void main() {
   // each page commits on its own, so a run that fails after a page of
   // tombstones committed must still publish what it changed (queue sessions,
   // deleted uuids) and rebuild search.
-  group('TR-DELETE-01: tombstones committed before a failure '
+  group('tombstones committed before a failure '
       'are published', () {
     late int sessionId;
 
