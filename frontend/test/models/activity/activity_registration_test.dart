@@ -11,7 +11,7 @@ import '../../helpers/activity_fakes.dart';
 
 void _registrationTests() {
   group('registered adapters', () {
-    test('all four feed the list, each item with its destination', () async {
+    test('every kind feeds the list, each item with its destination', () async {
       final fakes = ActivityFakes();
       final container = fakes.container();
       container.listen(activityFeedProvider, (_, _) {});
@@ -48,6 +48,9 @@ void _registrationTests() {
           'download:active': ActivityKind.download,
         },
       );
+      expect({
+        for (final item in items) item.kind,
+      }, ActivityKind.values.toSet());
     });
   });
 }
