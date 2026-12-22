@@ -24,7 +24,6 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/edit_outbox.dart';
@@ -33,10 +32,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/owned_file_cleanup_rows.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 
 /// Server-side metadata of one track. Absent keys are sent as null.
 Map<String, Object?> _meta({
@@ -94,15 +93,6 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-SyncService _syncService(AppDatabase db, ApiClient api, String token) =>
-    SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-      ownedFileCleanup: cleanupDeletingNothing(db),
-    );
-
 void main() {
   late AppDatabase db;
   late String token;
@@ -148,7 +138,8 @@ void main() {
     );
   });
 
-  Future<SyncService> sync() async => _syncService(db, api, token);
+  Future<SyncService> sync() async =>
+      testSyncService(db, TracksApi(api: api), token);
 
   /// Serves [changes] as the next page after the current cursor and runs
   /// one real catalog sync.

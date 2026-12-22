@@ -15,6 +15,27 @@ import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_library_actions.dart';
 
+const _tracks = [
+  SeedTrack(
+    uuid: 'r',
+    title: 'Remote Song',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 1,
+    album: 'X',
+  ),
+  SeedTrack(
+    uuid: 'd',
+    title: 'Local Song',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 1,
+    album: 'X',
+    trackNumber: 2,
+    downloaded: true,
+  ),
+];
+
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -25,26 +46,7 @@ void main() {
 
   setUp(() async {
     db = testDatabase();
-    await seedLibrary(db, const [
-      SeedTrack(
-        uuid: 'r',
-        title: 'Remote Song',
-        artistId: 1,
-        artist: 'Ann',
-        albumId: 1,
-        album: 'X',
-      ),
-      SeedTrack(
-        uuid: 'd',
-        title: 'Local Song',
-        artistId: 1,
-        artist: 'Ann',
-        albumId: 1,
-        album: 'X',
-        trackNumber: 2,
-        downloaded: true,
-      ),
-    ]);
+    await seedLibrary(db, _tracks);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
     actions = FakeLibraryActions();

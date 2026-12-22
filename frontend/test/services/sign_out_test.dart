@@ -31,7 +31,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/devices.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
@@ -682,10 +681,9 @@ void main() {
           "device's storage. The next time the app starts, it may find it and "
           'sign you in again; if it does, log out again.',
         );
-        final nextProcess = CredentialStore(
-          secure: secure,
-          directory: Directory('${dir.path}/not-a-directory'),
-          capabilities: macDevice,
+        final nextProcess = FakeKeychainStore(
+          secure,
+          Directory('${dir.path}/not-a-directory'),
         );
         expect(
           await nextProcess.read(),

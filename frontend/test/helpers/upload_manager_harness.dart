@@ -286,6 +286,7 @@ class UploadHarness {
   Future<FileUploadSource> Function(String path)? openWalked;
 
   /// The device the manager runs on (a relaunch takes the current value).
+  /// Default: Linux, where a relaunch resumes a folder run by itself.
   Capabilities capabilities = linuxDevice;
 
   /// The paths whose content the preparation read, when [countingOpen] is
