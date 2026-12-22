@@ -131,8 +131,8 @@ void main() {
                   'package:frontend/repositories/listening_stats_repository.dart' &&
               // See all: the shared pagers, never a copy.
               i != 'package:frontend/repositories/listening_rank_pagers.dart' &&
-              // A track tap goes through the one library-actions controller,
-              // whose outcome type lives with the playback request types.
+              // A track tap goes through the library actions, whose outcome
+              // type lives with the playback request types.
               i != 'package:frontend/services/library_actions.dart' &&
               i != 'package:frontend/playback/playback_requests.dart')
             i,
