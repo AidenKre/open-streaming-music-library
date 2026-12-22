@@ -84,14 +84,14 @@ void _viewTests() {
       expect(
         _offences({
           _page: _importing([
-            'models/app/navigation.dart',
-            'models/app/tab.dart',
+            'models/activity/feed.dart',
+            'models/activity/item.dart',
           ]),
-          'models/app/navigation.dart':
-              "import '$riverpod'; import 'tab.dart';",
-          'models/app/tab.dart': "import 'dart:ui';",
+          'models/activity/feed.dart':
+              "import '$riverpod'; import 'item.dart';",
+          'models/activity/item.dart': "import 'dart:ui';",
         }),
-        ['$_page imports models/app/navigation.dart'],
+        ['$_page imports models/activity/feed.dart'],
       );
     }
   });
