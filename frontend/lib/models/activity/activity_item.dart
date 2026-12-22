@@ -42,6 +42,22 @@ final class ActivityItem {
   /// Its banner was closed. Kept in memory only.
   final bool dismissedFromBanner;
 
+  /// This item with the two flags only the feed sets. A cleared item has no
+  /// progress.
+  ActivityItem flagged({
+    required bool cleared,
+    required bool dismissedFromBanner,
+  }) => ActivityItem(
+    id: id,
+    kind: kind,
+    severity: severity,
+    title: title,
+    destination: destination,
+    progress: cleared ? null : progress,
+    cleared: cleared,
+    dismissedFromBanner: dismissedFromBanner,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is ActivityItem &&

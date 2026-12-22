@@ -14,7 +14,7 @@ from PIL import Image, ImageFile
 
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
-from tests.cover_art_manager_fixtures import OwnedManager
+from tests.cover_art_manager_fixtures import OwnedManager, files_under
 from tests.cover_art_manager_fixtures import create_database as _create_database
 from tests.cover_art_manager_fixtures import create_manager as _create_manager
 from tests.owned_database import OwnedTestDatabase
@@ -123,7 +123,7 @@ class TestAddAlbumArt:
 
         manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
-        files = list(manager.ctx.cover_art_dir.iterdir())
+        files = files_under(manager.ctx.cover_art_dir)
         assert len(files) == 1
         assert files[0].read_bytes() == png_bytes
 
@@ -134,7 +134,7 @@ class TestAddAlbumArt:
         manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
         sha256 = hashlib.sha256(png_bytes).hexdigest()
-        files = list(manager.ctx.cover_art_dir.iterdir())
+        files = files_under(manager.ctx.cover_art_dir)
         assert files[0].stem == sha256
 
     def test_invalid_bytes_raises_value_error(self, tmp_path: Path) -> None:
@@ -201,7 +201,7 @@ class TestAddAlbumArt:
         assert loads == []
         assert manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(big).hexdigest()) is None
         cover_dir = manager.ctx.cover_art_dir
-        assert not cover_dir.exists() or list(cover_dir.iterdir()) == []
+        assert files_under(cover_dir) == []
         assert isinstance(manager.add_album_art(small, owner_id=owner_id), int)
 
     def test_a_multi_picture_jpeg_is_kept_as_jpeg(self, tmp_path: Path) -> None:
@@ -232,7 +232,7 @@ class TestAddAlbumArt:
         sha256 = hashlib.sha256(tga).hexdigest()
         assert manager.ctx.database.get_cover_art_by_sha256(sha256) is None
         cover_dir = manager.ctx.cover_art_dir
-        assert not cover_dir.exists() or list(cover_dir.iterdir()) == []
+        assert files_under(cover_dir) == []
 
     def test_same_image_twice_returns_same_id(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
@@ -250,7 +250,7 @@ class TestAddAlbumArt:
         manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
         manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
-        files = list(manager.ctx.cover_art_dir.iterdir())
+        files = files_under(manager.ctx.cover_art_dir)
         assert len(files) == 1
 
     def test_add_album_art_with_status_reports_created_then_reused(self, tmp_path: Path) -> None:
@@ -286,7 +286,7 @@ class TestAddAlbumArt:
         manager.add_album_art(red, owner_id=manager.ctx.database.owner_id)
         manager.add_album_art(blue, owner_id=manager.ctx.database.owner_id)
 
-        files = list(manager.ctx.cover_art_dir.iterdir())
+        files = files_under(manager.ctx.cover_art_dir)
         assert len(files) == 2
 
     def test_a_resized_copy_of_a_cover_is_stored_as_its_own(self, tmp_path: Path) -> None:
@@ -376,7 +376,7 @@ class TestAddAlbumArt:
 
         assert len(set(ids)) == 1
 
-        files = list(manager.ctx.cover_art_dir.iterdir())
+        files = files_under(manager.ctx.cover_art_dir)
         assert len(files) == 1
         assert files[0].read_bytes() == png_bytes
 
@@ -399,7 +399,7 @@ class TestAddAlbumArt:
         ):
             manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
-        cover_art_files = list(manager.ctx.cover_art_dir.iterdir())
+        cover_art_files = files_under(manager.ctx.cover_art_dir)
         assert len(cover_art_files) == 0
 
     def test_a_failed_read_in_the_clean_up_keeps_the_file_and_the_first_error_leaves(
@@ -428,7 +428,7 @@ class TestAddAlbumArt:
 
         assert raised.value is insert_error
         assert len(reads) == 2
-        assert [p.name for p in manager.ctx.cover_art_dir.iterdir()] == [
+        assert [p.name for p in files_under(manager.ctx.cover_art_dir)] == [
             f"{hashlib.sha256(png_bytes).hexdigest()}.png"
         ]
 
@@ -448,7 +448,7 @@ class TestAddAlbumArt:
         with pytest.raises(OSError):
             manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
-        assert list(manager.ctx.cover_art_dir.iterdir()) == []
+        assert files_under(manager.ctx.cover_art_dir) == []
         assert (
             manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(png_bytes).hexdigest())
             is None
@@ -1172,7 +1172,7 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
             manager.add_album_art_with_status(image, owner_id=manager.ctx.database.owner_id)
 
         assert db.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
-        assert list((tmp_path / "cover_art").iterdir()) == []
+        assert files_under(tmp_path / "cover_art") == []
 
     def test_an_import_with_an_oversized_cover_lands_without_art(self, tmp_path: Path) -> None:
         from app.library import Library
@@ -1286,7 +1286,7 @@ class TestTheBackfillReleasesArtItCreated:
         manager.backfill_cover_art()
 
         assert db.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
-        assert list((tmp_path / "cover_art").iterdir()) == []
+        assert files_under(tmp_path / "cover_art") == []
 
     def test_existing_art_is_kept_when_the_track_update_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1432,7 +1432,7 @@ class TestALookAlikeIsNotReused:
 
 
 class TestTheImageIsWrittenWhole:
-    """The image is written under a temporary name in its own folder, synced,
+    """The image is written in a folder that holds only partial files, synced,
     then renamed to its own name: a kill leaves no partial image under that
     name, a partial one an earlier run left there is written again, and a
     temporary file a killed run left is never taken for an image."""
@@ -1443,7 +1443,7 @@ class TestTheImageIsWrittenWhole:
 
     @staticmethod
     def _temporary_name(path: Path) -> Path:
-        return path.with_name(f".{path.name}.partial")
+        return path.parent / ".partial" / path.name
 
     def test_a_partial_file_with_no_row_is_written_again_whole(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
@@ -1488,7 +1488,7 @@ class TestTheImageIsWrittenWhole:
         assert (
             manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
         )
-        assert list(manager.ctx.cover_art_dir.iterdir()) == []
+        assert files_under(manager.ctx.cover_art_dir) == []
 
     def test_a_temporary_file_a_killed_run_left_is_removed_at_the_start(
         self, tmp_path: Path
@@ -1496,11 +1496,12 @@ class TestTheImageIsWrittenWhole:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         left = self._temporary_name(self._own_name(manager, image))
+        left.parent.mkdir()
         left.write_bytes(image[:10])
 
         _create_manager(tmp_path, database=manager.ctx.database)
 
-        assert list(manager.ctx.cover_art_dir.iterdir()) == []
+        assert files_under(manager.ctx.cover_art_dir) == []
 
     def test_a_temporary_file_met_at_the_write_is_never_taken_for_the_image(
         self, tmp_path: Path
@@ -1508,32 +1509,15 @@ class TestTheImageIsWrittenWhole:
         manager = _create_manager(tmp_path)
         image = _make_png_bytes()
         path = self._own_name(manager, image)
-        self._temporary_name(path).write_bytes(image[:10])
+        left = self._temporary_name(path)
+        left.parent.mkdir()
+        left.write_bytes(image[:10])
 
         art_id = manager.add_album_art(image, owner_id=manager.ctx.database.owner_id)
 
         assert manager.get_album_art(art_id) == path
         assert path.read_bytes() == image
-        assert list(manager.ctx.cover_art_dir.iterdir()) == [path]
-
-    def test_the_start_sweep_removes_only_the_writers_own_temporaries(self, tmp_path: Path) -> None:
-        manager = _create_manager(tmp_path)
-        folder = manager.ctx.cover_art_dir
-        own = folder / f".{'a' * 64}.png.partial"
-        own.write_bytes(b"half")
-        backup = folder / ".backup.partial"
-        backup.write_bytes(b"kept")
-        notes = folder / ".notes.partial"
-        notes.write_bytes(b"kept")
-        lookalike = folder / f".{'b' * 64}.jpg.partial"
-        lookalike.mkdir()
-
-        _create_manager(tmp_path, database=manager.ctx.database)
-
-        assert not own.exists()
-        assert backup.read_bytes() == b"kept"
-        assert notes.read_bytes() == b"kept"
-        assert lookalike.is_dir()
+        assert files_under(manager.ctx.cover_art_dir) == [path]
 
     @staticmethod
     def _record_the_syncs(
@@ -1547,7 +1531,7 @@ class TestTheImageIsWrittenWhole:
         events: list[tuple[object, ...]] = []
 
         def fsync_file(path: Path) -> None:
-            events.append(("fsync_file", path.name, path.read_bytes()))
+            events.append(("fsync_file", path, path.read_bytes()))
             if file_sync_fails:
                 raise OSError(errno.EIO, "Input/output error")
 
@@ -1557,7 +1541,7 @@ class TestTheImageIsWrittenWhole:
         real_replace = os.replace
 
         def replace(source: Path, target: Path) -> None:
-            events.append(("rename", Path(source).name, Path(target).name))
+            events.append(("rename", Path(source), Path(target)))
             real_replace(source, target)
 
         monkeypatch.setattr(cover_art_manager, "fsync_file", fsync_file)
@@ -1576,8 +1560,8 @@ class TestTheImageIsWrittenWhole:
         manager.add_album_art(image, owner_id=manager.ctx.database.owner_id)
 
         assert events == [
-            ("fsync_file", self._temporary_name(path).name, image),
-            ("rename", self._temporary_name(path).name, path.name),
+            ("fsync_file", self._temporary_name(path), image),
+            ("rename", self._temporary_name(path), path),
             ("fsync_dir", manager.ctx.cover_art_dir),
         ]
 
@@ -1592,7 +1576,7 @@ class TestTheImageIsWrittenWhole:
             manager.add_album_art(image, owner_id=manager.ctx.database.owner_id)
 
         assert [e[0] for e in events] == ["fsync_file"]
-        assert list(manager.ctx.cover_art_dir.iterdir()) == []
+        assert files_under(manager.ctx.cover_art_dir) == []
         assert (
             manager.ctx.database.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest()) is None
         )

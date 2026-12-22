@@ -1,7 +1,6 @@
 // Eviction on a full cache: loads that run at once, and a picture whose file
 // is already gone. Files and index are in memory, as in cover_cache_test.
 import 'package:file/file.dart' as fs;
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/cover_cache.dart';
 
@@ -13,12 +12,9 @@ String _url(int id) => 'http://s/cover_art/$id';
 
 CoverDiskCache _open(MemoryCoverFiles files, MemoryCoverIndex index) =>
     CoverDiskCache(
-      Config(
-        'covers',
-        repo: index,
-        fileSystem: files,
-        fileService: FakeCoverServer(),
-      ),
+      repo: index,
+      fileSystem: files,
+      fileService: FakeCoverServer(),
       limitBytes: _limit,
     );
 

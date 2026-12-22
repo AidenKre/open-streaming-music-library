@@ -16,7 +16,7 @@ from app.core.permission_refusal import (
 )
 from app.database import DatabaseError, DatabaseRefused
 from app.database.core import TrackNotFound
-from app.database.deletion import TrackPendingDeletion
+from app.database.errors import TrackPendingDeletion
 from app.database.tracks import (
     EDITABLE_METADATA_COLUMNS,
     SIZE_UNCHANGED,
