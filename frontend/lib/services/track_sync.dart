@@ -1,4 +1,3 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/sync_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 class TrackSyncState {
   final bool isSyncing;

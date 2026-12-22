@@ -1,5 +1,4 @@
 import 'package:drift/drift.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/history_event.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Listening statistics: every aggregate of one range
 /// read from local history in SQL, bounded by an insertion boundary.

@@ -17,7 +17,6 @@ import 'package:flutter/foundation.dart'
         mapEquals,
         setEquals,
         visibleForTesting;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/uploads_api.dart';
@@ -57,6 +56,7 @@ import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:path/path.dart' as p;
+import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 export 'package:frontend/services/uploads/upload_loss_reporter.dart';

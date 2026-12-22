@@ -1,9 +1,9 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One item for each delete job that has not completed.
 final deletionActivityProvider = Provider<List<ActivityItem>>((ref) {

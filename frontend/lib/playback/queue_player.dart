@@ -3,7 +3,6 @@ import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -25,6 +24,7 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The playback core. Invariants:
 ///  1. It alone writes playback state; each publication is coherent

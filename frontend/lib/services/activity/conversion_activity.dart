@@ -1,8 +1,8 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The conversion jobs under way and the failed ones, an item each. The ids are
 /// fixed, so a closed "failed" banner also hides failures that come later,

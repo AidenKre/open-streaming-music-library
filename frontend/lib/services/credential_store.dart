@@ -5,11 +5,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart'
     show MissingPluginException, PlatformException;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:frontend/models/credential_storage_status.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/models/credential_storage_status.dart';
 

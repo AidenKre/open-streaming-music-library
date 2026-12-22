@@ -2,12 +2,11 @@
 // Possible duplicates page: what a pair is called, which fields differ, how
 // a value reads, the list order and the scan-status header. Model code:
 // nothing from ui/.
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/services/feature_providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The server's band of a pair; [unknown] for a band this app doesn't know.
 enum DuplicateBand { exact, strong, possible, unknown }

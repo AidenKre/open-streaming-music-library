@@ -3,12 +3,11 @@
 // profile link built here with the name percent-encoded, and the
 // authorization URL only as a value its validator accepted. No ui/ import;
 // logs nothing.
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/services/external_browser.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// "Scrobbling powered by Last.fm" links here.
 final Uri lastfmCreditUri = Uri.parse('https://www.last.fm/');

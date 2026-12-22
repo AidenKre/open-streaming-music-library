@@ -6,9 +6,9 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:path_provider/path_provider.dart' as pp;
+import 'package:riverpod/riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// The kinds of file a recap exports.

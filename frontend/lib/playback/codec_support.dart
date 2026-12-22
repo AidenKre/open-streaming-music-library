@@ -2,10 +2,9 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/capabilities.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The audio codecs the server can serve (`media_types.py`: mp3, aac, alac,
 /// flac and wav/pcm). Downloads and "original" streams pass the source codec

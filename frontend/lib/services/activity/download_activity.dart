@@ -1,10 +1,10 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The downloads under way and the failed ones, an item each. The ids are
 /// fixed, so a closed "failed" banner also hides failures that come later,

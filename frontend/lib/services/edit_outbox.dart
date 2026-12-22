@@ -4,7 +4,6 @@ import 'dart:developer' as developer;
 
 import 'package:drift/drift.dart'
     show BooleanExpressionOperators, OrderingTerm, Value;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -19,6 +18,7 @@ import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 /// The stored batch of an unsent edit: the touched fields and their values

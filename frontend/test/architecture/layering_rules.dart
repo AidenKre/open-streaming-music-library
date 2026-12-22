@@ -42,6 +42,12 @@ final _unstyledPackages = Layer(
         'package:flutter/material.dart',
       }.contains(target),
 );
+final _modelPackages = Layer(
+  'packages but the Riverpod of widgets',
+  (target) =>
+      _packages.holds(target) &&
+      target != 'package:flutter_riverpod/flutter_riverpod.dart',
+);
 final _headlessPackages = Layer(
   'packages without widgets',
   (target) =>
@@ -121,8 +127,8 @@ List<Rule> layeringRules(SourceTree lib) {
     ),
     LayerRule(
       _model,
-      mayImport: [_model, _packages],
-      because: 'the model does not know the screens',
+      mayImport: [_model, _modelPackages],
+      because: 'the model does not know the screens, nor their Riverpod',
     ),
     LayerRule(
       Layer.anythingBut(scenarioCode),
@@ -216,6 +222,11 @@ const soleImporters = [
     importer: 'services/lastfm/lastfm_links.dart',
     target: 'services/external_browser.dart',
     because: 'the only links the app opens are the checked Last.fm ones',
+  ),
+  (
+    importer: 'services/download_providers.dart',
+    target: 'package:flutter_riverpod/legacy.dart',
+    because: 'the download manager is still a ChangeNotifier',
   ),
 ];
 

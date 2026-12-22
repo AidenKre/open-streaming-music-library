@@ -80,7 +80,7 @@ void _viewTests() {
   test('a view imports no file of models/ that uses Riverpod', () {
     for (final riverpod in [
       'package:riverpod/riverpod.dart',
-      'package:flutter_riverpod/flutter_riverpod.dart',
+      'package:flutter_riverpod/misc.dart',
     ]) {
       expect(
         _offences({
@@ -454,11 +454,11 @@ void _lowerLayerTests() {
         toast:
             "import 'package:flutter/widgets.dart';"
             "import 'package:flutter_riverpod/flutter_riverpod.dart';",
-      }),
-      [
+      }).toSet(),
+      {
         '$toast imports package:flutter/widgets.dart',
         '$toast imports package:flutter_riverpod/flutter_riverpod.dart',
-      ],
+      },
     );
     expect(
       _offences({
@@ -574,7 +574,8 @@ void _soleImporterTests() {
       "import 'package:just_audio/just_audio.dart';"
       "import 'package:audio_session/audio_session.dart';"
       "import 'package:url_launcher/url_launcher.dart';"
-      "import 'package:frontend/services/external_browser.dart';";
+      "import 'package:frontend/services/external_browser.dart';"
+      "import 'package:flutter_riverpod/legacy.dart';";
 
   test('the audio plugins and the browser are each kept to one file', () {
     for (final file in [
@@ -588,19 +589,34 @@ void _soleImporterTests() {
         '$file imports package:audio_session/audio_session.dart',
         '$file imports package:url_launcher/url_launcher.dart',
         '$file imports services/external_browser.dart',
+        '$file imports package:flutter_riverpod/legacy.dart',
       ]);
       expect(_offences({file: imports.replaceAll('import', 'export')}), [
         '$file exports package:just_audio/just_audio.dart',
         '$file exports package:audio_session/audio_session.dart',
         '$file exports package:url_launcher/url_launcher.dart',
         '$file exports services/external_browser.dart',
+        '$file exports package:flutter_riverpod/legacy.dart',
       ]);
     }
   });
 
+  test('the model imports riverpod, not the Riverpod of widgets', () {
+    expect(
+      _offences({
+        'services/a.dart':
+            "import 'package:flutter_riverpod/flutter_riverpod.dart';"
+            "import 'package:riverpod/riverpod.dart';",
+      }),
+      [
+        'services/a.dart imports package:flutter_riverpod/flutter_riverpod.dart',
+      ],
+    );
+  });
+
   test('that file may import its own and none of the others', () {
     for (final (:importer, target: _, because: _) in soleImporters) {
-      expect(_offences({importer: imports}), hasLength(3));
+      expect(_offences({importer: imports}), hasLength(4));
     }
   });
 
