@@ -24,8 +24,8 @@ void main() {
   _liveTests();
 }
 
-/// Adds one track, searchable, and whatever it belongs to. Without [albumId] it goes into
-/// the artist's grouping of tracks with no album for that [year].
+/// Adds one searchable track and whatever it belongs to. Without [albumId] it
+/// goes into the artist's grouping of tracks with no album for that [year].
 Future<void> _add(
   String uuid, {
   int artistId = 1,
@@ -375,6 +375,12 @@ void _liveTests() {
           .write(const AlbumsCompanion(isSingleGrouping: Value(false)));
       expect(await lists.moveNext(), isTrue);
       expect(lists.current, isEmpty);
+
+      await _db
+          .update(_db.albums)
+          .write(const AlbumsCompanion(isSingleGrouping: Value(true)));
+      expect(await lists.moveNext(), isTrue);
+      expect(lists.current, ['New']);
     });
 
     test(

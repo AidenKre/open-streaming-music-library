@@ -111,6 +111,31 @@ class ArtistOrderParameter {
   }
 }
 
+/// Which tracks a track query keeps: those that pass every part given.
+class _TrackFilter {
+  const _TrackFilter({
+    this.searchParams = const [],
+    this.artistId,
+    this.albumId,
+    this.downloadedOnly = false,
+    this.singlesOnly = false,
+    this.text,
+  });
+
+  final List<SearchParameter> searchParams;
+  final int? artistId;
+
+  /// Needs [artistId].
+  final int? albumId;
+  final bool downloadedOnly;
+
+  /// Only the tracks whose album is a single grouping.
+  final bool singlesOnly;
+
+  /// What the search index must find the track for; blank asks nothing.
+  final String? text;
+}
+
 // ── Helper functions ────────────────────────────────────────────────────
 
 String aliasMap(String column) {
@@ -135,6 +160,13 @@ String trackOrderClause(List<OrderParameter> orderBy) {
       })
       .join(', ');
 }
+
+/// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as
+/// "no limit".
+List<Variable> _pageVariables(int? limit, int offset) => [
+  Variable.withInt(limit ?? -1),
+  Variable.withInt(offset),
+];
 
 Variable _variableFrom(Object value) {
   if (value is String) return Variable.withString(value);
