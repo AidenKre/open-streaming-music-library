@@ -19,6 +19,7 @@ from app.library import Library, current_library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.services.deletion_errors import operation_conflict, track_pending_deletion_error
 from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, server_busy
+from app.services.track_locks import TAG_EDIT_SLOT_WAIT_S
 
 # A batch lists every track of its target (about 75 bytes each).
 BATCH_EDIT_BODY_LIMIT = 256 * 1024
@@ -54,9 +55,6 @@ def batch_edit_tracks(
       a larger target cannot be batch edited;
     - 503 ``server_busy`` (retryable): a listed track's lock was not free in
       time."""
-    # routers/tracks.py imports this module to include its router.
-    from app.routers.tracks import TAG_EDIT_SLOT_WAIT_S
-
     with ExitStack() as locks:
         # A foreign or unknown uuid must neither wait on nor create a track lock.
         owned = library.filter_owned_track_uuids([str(t.uuid_id) for t in request.tracks])

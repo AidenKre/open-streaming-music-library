@@ -38,15 +38,11 @@ from app.services.track_editor import (
     NameInUse,
     TrackEditor,
 )
-from app.services.track_locks import TrackLocks
+from app.services.track_locks import TAG_EDIT_SLOT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 router = APIRouter()
 router.include_router(batch_edit_router)
-
-# Longest wait of a tag edit that rewrites the file for its pool slot, below the
-# app's own time limit per attempt (10 s); then the edit answers server_busy.
-TAG_EDIT_SLOT_WAIT_S = 5.0
 
 # Most file-writing tag edits one user has in flight at once: a burst of one user's
 # edits cannot hold every interactive slot while another user's edit waits.
