@@ -4,15 +4,9 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 
-/// At most two items from `conversionJobsProvider`, in this order, both to
-/// `OpenConversions` and with no progress (the server reports none).
-///
-/// - Queued or running jobs: id `conversion:active`, info,
-///   "Converting 1 track" / "Converting 3 tracks".
-/// - Failed jobs: id `conversion:failed`, error,
-///   "1 conversion failed" / "3 conversions failed". The id is fixed, so
-///   closing its banner also hides the banner of any failure that comes
-///   later, until no failed job is left. This is the intended behaviour.
+/// The conversion jobs under way and the failed ones, an item each. The ids are
+/// fixed, so a closed "failed" banner also hides failures that come later,
+/// until no failed job is left.
 final conversionActivityProvider = Provider<List<ActivityItem>>((ref) {
   final jobs = ref.watch(conversionJobsProvider);
   final active = jobs.where((job) => job.isActive).length;
