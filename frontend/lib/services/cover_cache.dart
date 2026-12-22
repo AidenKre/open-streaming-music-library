@@ -92,8 +92,10 @@ class CoverDiskCache extends CacheManager implements CoverCache {
   @override
   final int limitBytes;
 
+  late final _ledger = _Ledger(this);
+
   @override
-  Future<int> sizeInBytes() => _ledgerOf(this).sizeInBytes();
+  Future<int> sizeInBytes() => _ledger.sizeInBytes();
 
   @override
   Future<void> clear() => emptyCache();
@@ -105,7 +107,7 @@ class CoverDiskCache extends CacheManager implements CoverCache {
     Map<String, String>? headers,
   }) async {
     final file = await super.getSingleFile(url, key: key, headers: headers);
-    _ledgerOf(this).settle(file).ignore();
+    _ledger.settle(file).ignore();
     return file;
   }
 
@@ -134,12 +136,12 @@ class CoverDiskCache extends CacheManager implements CoverCache {
       maxAge: maxAge,
       fileExtension: fileExtension,
     );
-    await _ledgerOf(this).settle(file);
+    await _ledger.settle(file);
     return file;
   }
 
   @override
-  Future<void> emptyCache() => _ledgerOf(this).empty();
+  Future<void> emptyCache() => _ledger.empty();
 }
 
 /// The state of one [CoverDiskCache]: the running total of its pictures and
@@ -289,7 +291,3 @@ class _Ledger {
     if (bytes != null) _total -= bytes;
   }
 }
-
-final _ledgers = Expando<_Ledger>();
-
-_Ledger _ledgerOf(CoverDiskCache cache) => _ledgers[cache] ??= _Ledger(cache);
