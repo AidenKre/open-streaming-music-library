@@ -11,7 +11,7 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/collection_detail_controller.dart';
 
-import 'fake_library_actions.dart';
+import '../helpers/fake_library_actions.dart';
 
 /// Play and Shuffle answer [next] (or throw [error]); with [gate] set they
 /// wait for it.
