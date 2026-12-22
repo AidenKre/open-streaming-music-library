@@ -2,13 +2,8 @@ import 'dart:io' show FileSystemException;
 import 'dart:typed_data';
 
 import 'package:file/file.dart' show File;
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
-
-/// For scroll views of covers: they build one screen past the visible one, so
-/// those covers load ahead and no others.
-const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
 
 /// A thumbnail the server makes of a cover (`?size=` on the cover's URL).
 enum CoverSize {
