@@ -76,8 +76,53 @@ void _viewTests() {
     ]);
   });
 
-  test('a view imports view models, models/, the design layer, shared widgets, '
-      'public files and packages', () {
+  test('a view imports no file of models/ that uses Riverpod', () {
+    for (final riverpod in [
+      'package:riverpod/riverpod.dart',
+      'package:flutter_riverpod/flutter_riverpod.dart',
+    ]) {
+      expect(
+        _offences({
+          _page: _importing([
+            'models/app/navigation.dart',
+            'models/app/tab.dart',
+          ]),
+          'models/app/navigation.dart':
+              "import '$riverpod'; import 'tab.dart';",
+          'models/app/tab.dart': "import 'dart:ui';",
+        }),
+        ['$_page imports models/app/navigation.dart'],
+      );
+    }
+  });
+
+  test('a view reaches it through neither a helper nor its view model', () {
+    const navigation = {
+      'models/app/navigation.dart': "import 'package:riverpod/riverpod.dart';",
+    };
+    const helper = 'features/album/open_album.dart';
+
+    expect(
+      _offences({
+        ...navigation,
+        helper: _importing(['models/app/navigation.dart']),
+      }),
+      ['$helper imports models/app/navigation.dart'],
+    );
+    expect(
+      _offences({
+        ...navigation,
+        _viewModel:
+            "import 'package:frontend/models/app/navigation.dart';"
+            "export 'package:frontend/models/app/navigation.dart';"
+            'class AlbumViewModel extends ViewModel<int> {}',
+      }),
+      ['$_viewModel exports models/app/navigation.dart'],
+    );
+  });
+
+  test('a view imports view models, plain models, the design layer, shared '
+      'widgets, public files and packages', () {
     expect(
       _offences({
         ..._search,
@@ -178,7 +223,7 @@ $declaration
     );
   });
 
-  test('a view model exports only view models and models/', () {
+  test('a view model exports only view models and plain models', () {
     expect(
       _offences({
         _viewModel:
@@ -369,6 +414,33 @@ void _lowerLayerTests() {
       ]);
     }
     expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
+  });
+
+  test('models/ exports only its plain files and packages', () {
+    const track = 'models/track.dart';
+
+    expect(
+      _offences({
+        track:
+            "export 'package:frontend/services/a.dart';"
+            "export 'app/navigation.dart';"
+            "export 'track_names.dart';"
+            "export 'dart:ui';",
+        'models/app/navigation.dart':
+            "import 'package:riverpod/riverpod.dart';",
+        'models/track_names.dart': '',
+      }),
+      [
+        '$track exports services/a.dart',
+        '$track exports models/app/navigation.dart',
+      ],
+    );
+    expect(
+      _offences({
+        track: _importing(['services/a.dart']),
+      }),
+      isEmpty,
+    );
   });
 
   test('playback does not import the library queries, others do', () {

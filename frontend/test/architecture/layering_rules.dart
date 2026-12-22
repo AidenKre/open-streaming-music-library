@@ -38,6 +38,18 @@ final _headlessPackages = Layer(
       !target.startsWith('package:flutter_riverpod/'),
 );
 
+/// The files of `models/` that use no Riverpod package. The others declare
+/// providers or hold state, such as the shared navigation.
+Layer _plainModels(SourceTree lib) => Layer(
+  'plain models',
+  (target) =>
+      _models.holds(target) &&
+      !(lib.files[target]?.targets.any(_isRiverpod) ?? false),
+);
+
+bool _isRiverpod(String target) =>
+    _packages.holds(target) && target.split('/').first.contains('riverpod');
+
 /// The rules for [lib]. It is needed first to find the view models, which are
 /// known by their class and not by where they are.
 List<Rule> layeringRules(SourceTree lib) {
@@ -46,6 +58,7 @@ List<Rule> layeringRules(SourceTree lib) {
     'views',
     (target) => _features.holds(target) && !viewModels.holds(target),
   );
+  final plainModels = _plainModels(lib);
   final oldViews = Layer.files('the old views', oldViewFiles(lib));
   final oldUploadsViews = Layer(
     'the old uploads views',
@@ -55,13 +68,15 @@ List<Rule> layeringRules(SourceTree lib) {
   return [
     LayerRule(
       views,
-      mayImport: [views, viewModels, _models, _design, _common, _packages],
-      because: 'a view draws the state of a ViewModel, which reaches the model',
+      mayImport: [views, viewModels, plainModels, _design, _common, _packages],
+      because:
+          'a view draws the state of a ViewModel, which reaches the model and '
+          'the shared navigation, prompts and messages for it',
     ),
     LayerRule(
       viewModels,
       mayImport: [viewModels, _model, _headlessPackages],
-      mayExport: [viewModels, _models, _headlessPackages],
+      mayExport: [viewModels, plainModels, _headlessPackages],
       because:
           'a ViewModel, with what it imports of its feature, uses no widgets '
           'and hands no view the model',
@@ -85,6 +100,12 @@ List<Rule> layeringRules(SourceTree lib) {
       _model,
       mayImport: [_model, _packages],
       because: 'the model does not know the screens',
+    ),
+    LayerRule(
+      _models,
+      mayImport: [Layer.anything()],
+      mayExport: [plainModels, _packages],
+      because: 'what a view may import of models/ hands it nothing else',
     ),
     LayerRule(
       Layer.folder('playback/'),
@@ -167,8 +188,8 @@ const _stateHolders = {
 /// The files of `features/` that are view models or work for one:
 /// - each file declaring a class that extends `ViewModel`;
 /// - each file of the same feature that one of those imports, and so on;
-/// - each file that reaches nothing but those, `models/` and packages without
-///   widgets, such as the public file that exports a view model.
+/// - each file that reaches nothing but those, plain models and packages
+///   without widgets, such as the public file that exports a view model.
 ///
 /// Every other file is a view, so logic written without the base class cannot
 /// import the model.
@@ -196,6 +217,7 @@ Set<String> viewModelFiles(SourceTree lib) {
     if (declaresViewModel) addWithImports(file);
   }
 
+  final plainModels = _plainModels(lib);
   // Each round may let in a file that only reaches those of the round before.
   int before;
   do {
@@ -204,7 +226,7 @@ Set<String> viewModelFiles(SourceTree lib) {
       final isHeadless = file.targets.every(
         (target) =>
             found.contains(target) ||
-            _models.holds(target) ||
+            plainModels.holds(target) ||
             _headlessPackages.holds(target),
       );
       if (isHeadless) found.add(file.path);
