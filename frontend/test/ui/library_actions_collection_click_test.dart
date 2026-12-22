@@ -318,7 +318,7 @@ void main() {
   });
   // A failure before the submit (membership or binding read) is the Failed
   // outcome, for the menus and the detail page alike.
-  group('6-R2-07: a failing read before the submit', () {
+  group('a failing read before the submit', () {
     for (final (label, membership, binding) in [
       ('membership', true, false),
       ('server binding', false, true),
@@ -345,7 +345,7 @@ void main() {
     }
   });
 
-  group('6A.2: detail Play and Shuffle', () {
+  group('detail Play and Shuffle', () {
     for (final hasSession in [true, false]) {
       final label = hasSession
           ? 'replacing the current queue'
@@ -396,7 +396,7 @@ void main() {
     });
 
     test('offline, a collection whose downloads are all undecodable is '
-        'rejected: no queue, no click (O2)', () async {
+        'rejected: no queue, no click', () async {
       await start(
         reconciled: true,
         offline: true,
@@ -443,7 +443,7 @@ void main() {
   // collection queue only the members this device can play (the resolver's
   // local-playability rule); none playable ends RejectedUnplayableOffline
   // with nothing queued and no click.
-  group('6A.2: offline enqueue into an active queue', () {
+  group('offline enqueue into an active queue', () {
     const mp3Only = CodecSupport({AudioCodecFamily.mp3});
 
     test('a partly undecodable album queues only the playable members, '
@@ -548,7 +548,7 @@ void main() {
   });
   // The offline filter covers the no-session fallback too, so every Play
   // next / Add to queue offline queues only what this device can play.
-  group('6-R1-03: offline enqueue with no queue', () {
+  group('offline enqueue with no queue', () {
     const mp3Only = CodecSupport({AudioCodecFamily.mp3});
 
     Future<List<String>> queued(int sessionId) async {
@@ -687,7 +687,7 @@ void main() {
   });
   // The missing-download reconcile is awaited after the file checks; a Stop
   // or a replacement admitted then must still win.
-  group('6A.2 review r1: supersession after the issues are reported', () {
+  group('supersession after the issues are reported', () {
     Future<Future<PlaybackOutcome>> enqueueHeldAtIssues() async {
       await start(reconciled: true, offline: true);
       await download('n1', onDisk: false); // a missing file: one issue

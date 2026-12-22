@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
 from app.core.byte_range import ranged_file_response
-from app.core.media_types import CODEC_MIME, MIME_EXTENSION
+from app.core.media_types import CODEC_MIME, COVER_ART_MIME, MIME_EXTENSION
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
@@ -214,17 +214,6 @@ def get_changes(
     )
 
 
-_IMAGE_MIME: dict[str, str] = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-    ".gif": "image/gif",
-    ".bmp": "image/bmp",
-    ".tiff": "image/tiff",
-}
-
-
 @router.get("/cover_art/{cover_art_id}")
 def get_cover_art(
     request: Request,
@@ -251,7 +240,7 @@ def get_cover_art(
                 media_type="image/jpeg",
                 headers={"Cache-Control": "private, max-age=31536000, immutable"},
             )
-    media_type = _IMAGE_MIME.get(path.suffix.lower(), "image/jpeg")
+    media_type = COVER_ART_MIME.get(path.suffix.lower(), "image/jpeg")
     return FileResponse(
         path,
         media_type=media_type,

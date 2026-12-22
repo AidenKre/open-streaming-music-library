@@ -19,6 +19,7 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/server_binding.dart';
@@ -119,6 +120,7 @@ class ControlledTransfer {
       passBackoff: BackoffSchedule(jitter: 0),
       transferBackoff: BackoffSchedule(jitter: 0),
       openSource: t._open,
+      capabilities: linuxDevice,
     );
     return t;
   }

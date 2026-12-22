@@ -286,8 +286,8 @@ class QueuePlayer extends Notifier<AudioState>
     );
     _subscriptions.add(_player.positionStream.listen(_onPositionChanged));
     // The measured duration comes only from settled observations of the
-    // current item: identity and duration always belong together
-    // (invariant 1), and an unknown one is null (invariant 15).
+    // current item: identity and duration always belong together, and an
+    // unknown one is null.
     _subscriptions.add(_player.observations.listen(_onObservation));
     _subscriptions.add(_player.loadEvents.listen(_onLoadEvent));
     _subscriptions.add(
@@ -1674,7 +1674,7 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Makes [entry] loaded. Inside the window it already is (the window is
-  /// one contiguous interval, invariant 7); outside it, the window is
+  /// one contiguous interval); outside it, the window is
   /// rebased around [entry] instead of gaining a distant range, so a
   /// natural advance can never skip positions.
   ///
@@ -1843,7 +1843,7 @@ class QueuePlayer extends Notifier<AudioState>
   Future<bool> _applyHydration(QueueWindowProposal proposal) async {
     try {
       // Issue in the lane; the native application is awaited outside it (a
-      // stalled load must never hold the lane, invariant 3).
+      // stalled load must never hold the lane).
       Future<bool>? application;
       await _serialize(() async {
         if (proposal.context != _hydrationContext() ||
