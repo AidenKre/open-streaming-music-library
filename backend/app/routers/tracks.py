@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
 from app.core.permission_refusal import permission_refused_error
@@ -17,19 +17,21 @@ from app.database import (
 )
 from app.library import Library, current_library, permission_folder_error
 from app.models import ClientTrack, PatchTrackResponse
-from app.routers.batch_edit import router as batch_edit_router
 from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_edit import TrackPatchRequest, WriteMode
 from app.services.track_edit_errors import (
-    EMPTY_EDIT_DETAIL,
     TagEditDiskFull,
+    empty_edit,
+    master_write_failed,
     name_in_use,
+    revision_conflict,
     server_busy,
     tag_edit_disk_full,
     tag_edit_storage_refused,
+    track_not_found,
 )
 from app.services.track_editor import (
     MasterFileRefused,
@@ -38,11 +40,10 @@ from app.services.track_editor import (
     NameInUse,
     TrackEditor,
 )
-from app.services.track_locks import TAG_EDIT_SLOT_WAIT_S, TrackLocks
+from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 router = APIRouter()
-router.include_router(batch_edit_router)
 
 # Most file-writing tag edits one user has in flight at once: a burst of one user's
 # edits cannot hold every interactive slot while another user's edit waits.
@@ -97,7 +98,7 @@ def _tag_edit_slot(
             pool,
             WorkSource.TAG_EDIT,
             should_stop=http_request.app.state.import_stop.is_set,
-            timeout_s=TAG_EDIT_SLOT_WAIT_S,
+            timeout_s=TAG_EDIT_WAIT_S,
         )
         if slot is None:
             raise server_busy().to_http()
@@ -118,7 +119,7 @@ def get_track(uuid_id: UUID, library: Library = Depends(current_library)) -> Cli
     track_uuid = str(uuid_id)
     track = library.get_track_by_uuid(track_uuid)
     if track is None:
-        raise HTTPException(status_code=404, detail="Track not found")
+        raise track_not_found()
     return ClientTrack.from_track(track=track)
 
 
@@ -152,19 +153,13 @@ def patch_track(
                     slot=slot,
                 )
         except TrackNotFound as err:
-            raise HTTPException(status_code=404, detail="Track not found") from err
+            raise track_not_found() from err
         except TrackPendingDeletion as err:
             raise track_pending_deletion_error(409) from err
         except RevisionConflict as e:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "revision_conflict",
-                    "current_revision": e.current_revision,
-                },
-            ) from e
+            raise revision_conflict(e.current_revision) from e
         except EmptyTrackEdit as err:
-            raise HTTPException(status_code=422, detail=EMPTY_EDIT_DETAIL) from err
+            raise empty_edit() from err
         except NameInUse as err:
             raise name_in_use().to_http() from err
         except InsufficientStorage as e:
@@ -179,7 +174,7 @@ def patch_track(
         except MasterFileRefused as err:
             raise permission_refused_error(500, "track_file_unreadable") from err
         except (TagWriteError, MasterWriteError) as e:
-            raise HTTPException(status_code=500, detail=f"Master file write failed: {e}") from e
+            raise master_write_failed(e) from e
 
     return PatchTrackResponse(
         uuid_id=track_uuid, revision=new_revision, master_written=master_written
