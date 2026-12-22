@@ -134,8 +134,7 @@ mixin _BrowseQueries on _$AppDatabase {
   }
 
   /// Reactive page of the tracks whose album is a single grouping. A non-blank
-  /// [query] keeps titles or artists containing it. LIKE ignores case for ASCII
-  /// letters only and folds no accents, unlike the FTS search.
+  /// [query] keeps those the search index finds for it.
   Stream<List<QueryRow>> watchSingles({
     required List<OrderParameter> orderBy,
     int? artistId,
@@ -151,13 +150,12 @@ mixin _BrowseQueries on _$AppDatabase {
       vars.add(Variable.withInt(artistId));
     }
 
-    final text = query?.trim() ?? '';
-    if (text.isNotEmpty) {
+    final ftsQuery = prepareFtsQuery(query ?? '');
+    if (ftsQuery.isNotEmpty) {
       whereClauses.add(
-        "(tm.title LIKE ? ESCAPE '\\' OR tm.artist LIKE ? ESCAPE '\\')",
+        'tm.rowid IN (SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ?)',
       );
-      final pattern = Variable.withString('%${_escapeLike(text)}%');
-      vars.addAll([pattern, pattern]);
+      vars.add(Variable.withString(ftsQuery));
     }
 
     // SQLite reads a negative LIMIT as "no limit".

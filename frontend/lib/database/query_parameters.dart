@@ -143,11 +143,6 @@ Variable _variableFrom(Object value) {
   throw ArgumentError('Unsupported variable type: ${value.runtimeType}');
 }
 
-/// Escapes the LIKE metacharacters in user input so a typed `%` or `_` is a
-/// literal, not a wildcard (paired with `ESCAPE '\'` in the queries).
-String _escapeLike(String s) =>
-    s.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
-
 /// Maps album column names to table-qualified SQL references.
 /// The get_albums query joins `albums a` with `artists ar`, so "artist"
 /// maps to `ar."name"` (the actual column, not the SELECT alias).
