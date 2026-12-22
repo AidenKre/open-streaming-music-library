@@ -12,20 +12,20 @@ enum OsmlColor {
   text(dark: Color(0xFFDAD7D0)),
   textMuted(dark: Color(0xFF9A98A2)),
 
-  /// Text on a filled ground of [text] or an accent.
+  /// Text on a filled ground of [text] or a print ink.
   textInverse(dark: Color(0xFF09090B)),
 
-  /// The first print ink (blue).
-  accent(dark: Color(0xFF7898D4)),
+  /// The blue print ink.
+  firstInk(dark: Color(0xFF7898D4)),
 
-  /// The second print ink (mauve).
-  accent2(dark: Color(0xFFB27AAA)),
+  /// The mauve print ink.
+  secondInk(dark: Color(0xFFB27AAA)),
 
-  /// [accent] as the ground of a large printed area.
-  accentPlate(dark: Color(0xFF4F72C4)),
+  /// [firstInk] as the ground of a large printed area.
+  firstInkPlate(dark: Color(0xFF4F72C4)),
 
-  /// [accent2] as the ground of a large printed area.
-  accent2Plate(dark: Color(0xFF9C5296)),
+  /// [secondInk] as the ground of a large printed area.
+  secondInkPlate(dark: Color(0xFF9C5296)),
 
   /// What shows under a press.
   tap(dark: Color(0xFFA9C4EE)),

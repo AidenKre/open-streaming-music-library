@@ -68,7 +68,7 @@ List<Widget> _spacingRows(OsmlTokens osml) => [
     Row(
       children: [
         ColoredBox(
-          color: osml.color(.accent),
+          color: osml.color(.firstInk),
           child: SizedBox(width: osml.space(step), height: osml.space(.sm)),
         ),
         SizedBox(width: osml.space(.md)),
