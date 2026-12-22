@@ -22,8 +22,9 @@ class StaleDownloadsBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final notify =
-        ref.watch(settingsProvider).value?.notifyStaleDownloads ?? true;
+    final notify = ref
+        .watch(settingsProvider)
+        .get(Setting.notifyStaleDownloads);
     if (!notify) return const SizedBox.shrink();
 
     final stale = ref.watch(staleDownloadsProvider).value ?? const [];

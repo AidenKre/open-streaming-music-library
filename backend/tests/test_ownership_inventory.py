@@ -221,7 +221,6 @@ USER_ADMIN = {
     "mark_user_deleting",
     "purge_user_rows",
     "list_user_track_uuids_for_delete",
-    "get_cover_art_file_paths",
     "delete_user_row",
 }
 
