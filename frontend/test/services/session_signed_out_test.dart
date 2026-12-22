@@ -30,7 +30,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
@@ -94,10 +93,9 @@ void main() {
     recoveries = [];
     db = testDatabase();
     secure = FakeSecureBackend();
-    store = CredentialStore(
-      secure: secure,
-      directory: await Directory.systemTemp.createTemp('signed_out_test_'),
-      capabilities: macDevice,
+    store = FakeKeychainStore(
+      secure,
+      await Directory.systemTemp.createTemp('signed_out_test_'),
     );
     await store.save(testCredentials);
     final originalPoll = OfflineModeNotifier.pollInterval;

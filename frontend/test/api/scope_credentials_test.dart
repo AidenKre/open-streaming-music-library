@@ -15,7 +15,6 @@ import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
 
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 
 const _alice = Credentials(
@@ -209,11 +208,7 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('scope_cred_test_');
     addTearDown(() => dir.delete(recursive: true));
     final secure = FakeSecureBackend();
-    final store = CredentialStore(
-      secure: secure,
-      directory: dir,
-      capabilities: macDevice,
-    );
+    final store = FakeKeychainStore(secure, dir);
     await store.save(_alice);
     secure.calls.clear();
 

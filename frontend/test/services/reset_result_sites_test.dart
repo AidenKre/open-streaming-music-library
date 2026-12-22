@@ -35,7 +35,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -73,13 +72,8 @@ class _FailingRotate extends ServerBindingRepository {
   Future<ServerBindingRecord?> rotate() async => throw StateError('disk full');
 }
 
-class _FailingDeleteStore extends CredentialStore {
-  _FailingDeleteStore(Directory dir)
-    : super(
-        secure: FakeSecureBackend(),
-        directory: dir,
-        capabilities: macDevice,
-      );
+class _FailingDeleteStore extends FakeKeychainStore {
+  _FailingDeleteStore(Directory dir) : super(FakeSecureBackend(), dir);
   @override
   Future<void> delete() async => throw StateError('keychain locked');
 }
@@ -122,10 +116,9 @@ void main() {
     db = testDatabase(closeAtEnd: false);
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-reset-result-');
-    store = CredentialStore(
-      secure: FakeSecureBackend(),
-      directory: await Directory('${dir.path}/store').create(),
-      capabilities: macDevice,
+    store = FakeKeychainStore(
+      FakeSecureBackend(),
+      await Directory('${dir.path}/store').create(),
     );
     requests = [];
   });
