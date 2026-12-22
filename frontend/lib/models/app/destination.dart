@@ -3,6 +3,7 @@ import 'dart:ui' show Rect;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 
 /// A place to go, as plain data. View models emit these through the effects
 /// queue; only the shell turns one into a route.
