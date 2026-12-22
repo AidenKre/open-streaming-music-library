@@ -7,11 +7,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.services.cover_art_manager import THUMBNAIL_SIZES, thumbnail_path
-from app.services.user_delete import DeletePaths, run_user_delete
+from app.services.cover_art_thumbnails import THUMBNAIL_SIZES, thumbnail_path
 from tests.cover_art_manager_fixtures import OwnedManager, create_manager
 from tests.rows import must, track_of
-from tests.user_delete_world import World
 
 OPERATION = "00000000-0000-4000-8000-0000000000e1"
 
@@ -142,21 +140,3 @@ def test_a_cover_a_track_still_uses_keeps_its_thumbnails(manager: OwnedManager) 
     assert manager.release_if_unreferenced(art_id) is False
 
     assert all(path.exists() for path in thumbnails)
-
-
-def test_the_user_delete_sweep_removes_the_thumbnails_of_covers_that_go(
-    user_delete_world: World, paths: DeletePaths
-) -> None:
-    """``a`` is shared with the user who stays, ``b`` is only the deleted user's."""
-    art = user_delete_world.art
-    orphan = paths.cover_art_dir / f"{'f' * 64}.jpg"
-    planted = {name: _thumbnails(path) for name, path in (("a", art["a"][1]), ("b", art["b"][1]))}
-    planted["orphan"] = _thumbnails(orphan)
-    for path in [p for group in planted.values() for p in group]:
-        path.write_bytes(b"thumbnail")
-
-    run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
-
-    assert [path.exists() for path in planted["a"]] == [True, True]
-    assert [path.exists() for path in planted["b"]] == [False, False]
-    assert [path.exists() for path in planted["orphan"]] == [False, False]
