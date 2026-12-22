@@ -11,10 +11,6 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
 
-// Moved (B.13); re-exported so importers keep working.
-export 'package:frontend/repositories/sync_cursor_store.dart'
-    show ServerRegressedException;
-
 class SyncResult {
   final Set<int> affectedQueueSessionIds;
   final Set<String> deletedTrackUuids;
