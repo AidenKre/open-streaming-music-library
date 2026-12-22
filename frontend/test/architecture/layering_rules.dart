@@ -15,7 +15,7 @@ final _design = Layer.folder('ui/design/');
 final _common = Layer.folder('ui/common/');
 
 /// The debug-only scripted runs: they open real pages over made-up data.
-final _scenarios = Layer(
+final scenarioCode = Layer(
   'the scenario code',
   (target) => target == 'scenario_main.dart' || target.startsWith('scenarios/'),
 );
@@ -26,7 +26,7 @@ final _model = Layer(
   'the model',
   (target) =>
       !_packages.holds(target) &&
-      !_scenarios.holds(target) &&
+      !scenarioCode.holds(target) &&
       !target.startsWith('ui/') &&
       !target.startsWith('features/') &&
       target != 'main.dart',
@@ -95,9 +95,19 @@ List<Rule> layeringRules(SourceTree lib) {
       because: 'the model does not know the screens',
     ),
     LayerRule(
-      Layer.anythingBut(_scenarios),
-      mayImport: [Layer.anythingBut(_scenarios)],
+      Layer.anythingBut(scenarioCode),
+      mayImport: [Layer.anythingBut(scenarioCode)],
       because: 'the release app cannot reach the debug-only scenario code',
+    ),
+    LayerRule(
+      scenarioCode,
+      mayImport: [Layer.anythingBut(_io)],
+      because: 'a scripted run stands on made-up data',
+    ),
+    BaseClassRule(
+      scenarioCode,
+      barred: const {'ViewModel', ..._stateHolders},
+      because: 'a scripted run shows the real view models',
     ),
     LayerRule(
       _appModels,
@@ -202,6 +212,20 @@ Set<String> oldViewFiles(SourceTree lib) => {
         ))
       file.path,
 };
+
+final _io = Layer(
+  'the network and storage',
+  (target) => const [
+    'dart:io',
+    'database/',
+    'package:drift',
+    'package:flutter_secure_storage',
+    'package:http/',
+    'package:path_provider',
+    'package:shared_preferences',
+    'package:sqlite3',
+  ].any(target.startsWith),
+);
 
 final _modelInternals = Layer(
   'services, API, repositories and database',

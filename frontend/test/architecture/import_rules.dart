@@ -106,21 +106,22 @@ class PrivateSubfoldersRule extends Rule {
 }
 
 /// No class in [layer] extends or mixes in one of [barred], directly or
-/// through a class of the app, other than by extending [use].
+/// through a class of the app, other than by extending [use] when it is given.
 class BaseClassRule extends Rule {
   const BaseClassRule(
     this.layer, {
-    required this.use,
+    this.use,
     required this.barred,
     required super.because,
   });
 
   final Layer layer;
-  final String use;
+  final String? use;
   final Set<String> barred;
 
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    final exception = use == null ? '' : ' that is no $use';
     for (final file in tree.files.values) {
       if (!layer.holds(file.path)) continue;
       for (final type in file.classes) {
@@ -128,7 +129,7 @@ class BaseClassRule extends Rule {
         for (final base in bases.intersection(barred)) {
           yield Offence(
             file.path,
-            'declares ${type.name}, a $base that is no $use',
+            'declares ${type.name}, a $base$exception',
             because,
           );
         }

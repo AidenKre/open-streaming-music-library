@@ -96,4 +96,17 @@ void main() {
       ],
     );
   });
+
+  test('a base class rule without a class to use bars them outright', () {
+    final rule = BaseClassRule(_shop, barred: const {'Bad'}, because: 'why');
+
+    expect(
+      _offences(rule, {
+        'stock/bases.dart': 'class Good extends Bad {}',
+        'shop/a.dart': 'class Indirect extends Good {}',
+        'shop/b.dart': 'class Fine extends Other implements Bad {}',
+      }),
+      ['shop/a.dart declares Indirect, a Bad (why)'],
+    );
+  });
 }

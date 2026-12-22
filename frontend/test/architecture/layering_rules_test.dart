@@ -390,6 +390,45 @@ void _lowerLayerTests() {
     );
   });
 
+  test('the scenario code imports neither the network nor storage', () {
+    const fake = 'scenarios/fakes/album_fakes.dart';
+    const forbidden = [
+      'dart:io',
+      'package:drift/drift.dart',
+      'package:flutter_secure_storage/flutter_secure_storage.dart',
+      'package:http/http.dart',
+      'package:path_provider/path_provider.dart',
+      'package:shared_preferences/shared_preferences.dart',
+      'package:sqlite3/sqlite3.dart',
+      'package:frontend/database/database.dart',
+    ];
+
+    expect(
+      _offences({
+        fake: [for (final uri in forbidden) "import '$uri';"].join(),
+      }),
+      [
+        for (final uri in forbidden)
+          '$fake imports ${uri.replaceFirst('package:frontend/', '')}',
+      ],
+    );
+  });
+
+  test('the scenario code declares no view model or other state holder', () {
+    const fake = 'scenarios/fakes/album_fakes.dart';
+
+    expect(
+      _offences({
+        _viewModel: 'class AlbumViewModel extends ViewModel<int> {}',
+        fake:
+            'class A extends AlbumViewModel {}'
+            'class B extends Object with ChangeNotifier {}'
+            'class C implements AlbumApi {}',
+      }),
+      ['$fake declares A, a ViewModel', '$fake declares B, a ChangeNotifier'],
+    );
+  });
+
   test('models/app/ imports only models/ and packages without widgets', () {
     const toast = 'models/app/toast.dart';
     const forbidden = [
