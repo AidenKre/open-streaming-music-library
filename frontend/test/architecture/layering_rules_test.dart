@@ -43,6 +43,7 @@ void main() {
   _baseClassTests();
   _featureBoundaryTests();
   _lowerLayerTests();
+  _soleImporterTests();
   _oldPageTests();
   _libTests();
 }
@@ -369,6 +370,61 @@ void _lowerLayerTests() {
     }
     expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
   });
+
+  test('playback does not import the library queries, others do', () {
+    final imports = _importing([libraryQueries]);
+
+    expect(_offences({'playback/a.dart': imports}), [
+      'playback/a.dart imports $libraryQueries',
+    ]);
+    expect(_offences({'services/a.dart': imports}), isEmpty);
+  });
+}
+
+void _soleImporterTests() {
+  const imports =
+      "import 'package:just_audio/just_audio.dart';"
+      "import 'package:audio_session/audio_session.dart';"
+      "import 'package:url_launcher/url_launcher.dart';"
+      "import 'package:frontend/services/external_browser.dart';";
+
+  test('the audio plugins and the browser are each kept to one file', () {
+    for (final file in [
+      'main.dart',
+      'playback/queue_player.dart',
+      'services/lastfm/lastfm_service.dart',
+      'ui/integrations/integrations_controller.dart',
+    ]) {
+      expect(_offences({file: imports}), [
+        '$file imports package:just_audio/just_audio.dart',
+        '$file imports package:audio_session/audio_session.dart',
+        '$file imports package:url_launcher/url_launcher.dart',
+        '$file imports services/external_browser.dart',
+      ]);
+      expect(_offences({file: imports.replaceAll('import', 'export')}), [
+        '$file exports package:just_audio/just_audio.dart',
+        '$file exports package:audio_session/audio_session.dart',
+        '$file exports package:url_launcher/url_launcher.dart',
+        '$file exports services/external_browser.dart',
+      ]);
+    }
+  });
+
+  test('that file may import its own and none of the others', () {
+    for (final (:importer, target: _, because: _) in soleImporters) {
+      expect(_offences({importer: imports}), hasLength(3));
+    }
+  });
+
+  test('each of those files imports what is kept to it', () {
+    for (final (:importer, :target, because: _) in soleImporters) {
+      expect(
+        appSources.files[importer]?.imports,
+        contains(startsWith(target)),
+        reason: importer,
+      );
+    }
+  });
 }
 
 void _oldPageTests() {
@@ -453,6 +509,7 @@ void _libTests() {
     expect(
       appSources.files.keys,
       containsAll({
+        libraryQueries,
         ...modelCommands,
         ...oldSessionViews,
         ...oldUploadsControllers,

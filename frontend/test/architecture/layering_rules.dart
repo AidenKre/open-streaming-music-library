@@ -87,6 +87,19 @@ List<Rule> layeringRules(SourceTree lib) {
       because: 'the model does not know the screens',
     ),
     LayerRule(
+      Layer.folder('playback/'),
+      mayImport: [
+        Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
+      ],
+      because: 'playback is handed its tracks and looks up no collection',
+    ),
+    for (final (:importer, :target, :because) in soleImporters)
+      LayerRule(
+        Layer.anythingBut(Layer.files(importer, [importer])),
+        mayImport: [Layer.anythingBut(Layer.folder(target))],
+        because: because,
+      ),
+    LayerRule(
       oldViews,
       mayImport: [Layer.anythingBut(Layer.files('commands', modelCommands))],
       because: 'a view sends its input to a controller',
@@ -113,6 +126,34 @@ List<Rule> layeringRules(SourceTree lib) {
     ),
   ];
 }
+
+/// Answers which tracks, albums and artists the library holds.
+const libraryQueries = 'repositories/browse_repository.dart';
+
+/// What a single file of lib/ may import: a file, or everything whose URI
+/// starts with [target].
+const soleImporters = [
+  (
+    importer: 'playback/just_audio_engine.dart',
+    target: 'package:just_audio/',
+    because: 'the app plays through PlaybackEngine',
+  ),
+  (
+    importer: 'playback/audio_session_port.dart',
+    target: 'package:audio_session/',
+    because: 'the app reaches the audio session through AudioSessionPort',
+  ),
+  (
+    importer: 'services/external_browser.dart',
+    target: 'package:url_launcher',
+    because: 'the app opens links through ExternalBrowser',
+  ),
+  (
+    importer: 'services/lastfm/lastfm_links.dart',
+    target: 'services/external_browser.dart',
+    because: 'the only links the app opens are the checked Last.fm ones',
+  ),
+];
 
 const _stateHolders = {
   'Notifier',
