@@ -5,6 +5,7 @@ from contextlib import ExitStack
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.core.api_errors import operation_conflict
 from app.core.bounded_body import json_body
 from app.database import (
     BatchRevisionConflict,
@@ -17,8 +18,8 @@ from app.database import (
 from app.database.operation_receipts import OperationConflict
 from app.library import Library, current_library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
-from app.services.deletion_errors import operation_conflict, track_pending_deletion_error
-from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, server_busy
+from app.services.deletion_errors import track_pending_deletion_error
+from app.services.track_edit_errors import EMPTY_EDIT_DETAIL, TrackEditError, server_busy
 from app.services.track_locks import TAG_EDIT_SLOT_WAIT_S
 
 # A batch lists every track of its target (about 75 bytes each).
@@ -81,7 +82,7 @@ def batch_edit_tracks(
                 status_code=409, detail={"error": "revision_conflict", "conflicts": conflicts}
             ) from err
         except OperationConflict as err:
-            raise operation_conflict().to_http() from err
+            raise operation_conflict(TrackEditError).to_http() from err
         except BatchTargetMismatch as err:
             raise HTTPException(
                 status_code=422, detail="A listed track is not under the edited album or artist"
