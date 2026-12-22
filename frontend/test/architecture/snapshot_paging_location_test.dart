@@ -32,7 +32,7 @@ void main() {
     );
   });
 
-  // That no other file of the model does either is a row of layering_rules.dart.
+  // The rest of the model is held to this by a row of layering_rules.dart.
   test('the paging base imports nothing from ui', () {
     expect(
       files[_new]!.targets.where((target) => target.startsWith('ui/')),
