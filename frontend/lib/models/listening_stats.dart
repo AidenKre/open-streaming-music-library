@@ -39,35 +39,23 @@ DateTime localDateOf(int utcMs, {ZoneOffsetAt offsetAt = deviceZoneOffset}) {
 /// Regions whose weeks start on Sunday (CLDR `weekData` firstDay "sun").
 const _sundayRegions = {
   'AG', 'AS', 'BD', 'BR', 'BS', 'BT', 'BW', 'BZ', 'CA', 'CO', 'DM', 'DO', //
-  'ET', 'GT', 'GU', 'HK', 'HN', 'ID', 'IL', 'IN', 'JM', 'JP', 'KE', 'KH', //
-  'KR', 'LA', 'MH', 'MM', 'MO', 'MT', 'MX', 'MZ', 'NI', 'NP', 'PA', 'PE', //
-  'PH', 'PK', 'PR', 'PT', 'PY', 'SA', 'SG', 'SV', 'TH', 'TT', 'TW', 'UM', //
-  'US', 'VE', 'VI', 'WS', 'YE', 'ZA', 'ZW', //
+  'ET', 'GT', 'GU', 'HK', 'HN', 'ID', 'IL', 'IN', 'IS', 'JM', 'JP', 'KE', //
+  'KH', 'KR', 'LA', 'MH', 'MM', 'MO', 'MT', 'MX', 'MZ', 'NI', 'NP', 'PA', //
+  'PE', 'PH', 'PK', 'PR', 'PT', 'PY', 'SA', 'SG', 'SV', 'TH', 'TT', 'TW', //
+  'UM', 'US', 'VE', 'VI', 'WS', 'YE', 'ZA', 'ZW', //
 };
 
 /// Regions whose weeks start on Saturday (CLDR `weekData` firstDay "sat").
 const _saturdayRegions = {
-  'AE',
-  'AF',
-  'BH',
-  'DJ',
-  'DZ',
-  'EG',
-  'IQ',
-  'IR',
-  'JO',
-  'KW',
-  'LY',
-  'OM',
-  'QA',
-  'SD',
-  'SY',
+  'AF', 'BH', 'DJ', 'DZ', 'EG', 'IQ', 'IR', 'JO', 'KW', 'LY', 'OM', 'QA', //
+  'SD', 'SY', //
 };
 
 /// The first day of the week in [localeName] (`en_US`, `en-US`,
 /// `zh_Hant_TW`, `en_US.UTF-8`), as a [DateTime.weekday] value. The region is
 /// the first later subtag that is two letters or three digits, so a script
-/// subtag is skipped; locales in neither table start on Monday.
+/// subtag is skipped. The Maldives start on Friday, regions in neither table on
+/// Monday.
 int firstWeekdayOfLocale(String localeName) {
   final base = localeName.split(RegExp('[.@]')).first;
   final region = base
@@ -80,6 +68,7 @@ int firstWeekdayOfLocale(String localeName) {
       .toUpperCase();
   if (_sundayRegions.contains(region)) return DateTime.sunday;
   if (_saturdayRegions.contains(region)) return DateTime.saturday;
+  if (region == 'MV') return DateTime.friday;
   return DateTime.monday;
 }
 

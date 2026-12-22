@@ -26,16 +26,20 @@ void _saturdayFirstTests() {
         expect(firstWeekdayOfLocale('ar_EG'), DateTime.saturday);
         expect(firstWeekdayOfLocale('ar_DZ'), DateTime.saturday);
         expect(firstWeekdayOfLocale('fa_IR'), DateTime.saturday);
-        expect(firstWeekdayOfLocale('ar-AE'), DateTime.saturday);
+        expect(firstWeekdayOfLocale('ar-QA'), DateTime.saturday);
       },
     );
+
+    test('the Emirates, beside them, start on Monday', () {
+      expect(firstWeekdayOfLocale('ar-AE'), DateTime.monday);
+    });
   });
 }
 
 void _sundayFirstTests() {
   group('Sunday-first regions a Monday default would miss', () {
-    test('Hebrew, Arabic, South African, Portuguese, Colombian, Peruvian and '
-        'Indonesian regions start on Sunday', () {
+    test('Hebrew, Arabic, South African, Portuguese, Colombian, Peruvian, '
+        'Indonesian and Icelandic regions start on Sunday', () {
       expect(firstWeekdayOfLocale('he_IL'), DateTime.sunday);
       expect(firstWeekdayOfLocale('ar_SA'), DateTime.sunday);
       expect(firstWeekdayOfLocale('en_ZA'), DateTime.sunday);
@@ -43,7 +47,14 @@ void _sundayFirstTests() {
       expect(firstWeekdayOfLocale('es_CO'), DateTime.sunday);
       expect(firstWeekdayOfLocale('es_PE'), DateTime.sunday);
       expect(firstWeekdayOfLocale('id_ID'), DateTime.sunday);
+      expect(firstWeekdayOfLocale('is_IS'), DateTime.sunday);
     });
+  });
+}
+
+void _fridayFirstTests() {
+  test('the Maldives start on Friday', () {
+    expect(firstWeekdayOfLocale('dv_MV'), DateTime.friday);
   });
 }
 
@@ -51,4 +62,5 @@ void main() {
   _scriptAndPosixTests();
   _saturdayFirstTests();
   _sundayFirstTests();
+  _fridayFirstTests();
 }
