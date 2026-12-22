@@ -1,7 +1,7 @@
 import 'dart:ui' show Rect;
 
-import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 
@@ -11,21 +11,11 @@ import 'package:frontend/models/media_kind.dart';
 /// Home has none: it is a root tab of the shell that no view model opens. The
 /// annual recap has none either: the Year view of Statistics takes its place,
 /// and is picked on that page.
-@immutable
-sealed class Destination {
+sealed class Destination extends ValueEqual {
   const Destination();
 
-  /// What two destinations of one type are compared by.
-  Object get _fields;
-
   @override
-  bool operator ==(Object other) =>
-      other is Destination &&
-      other.runtimeType == runtimeType &&
-      other._fields == _fields;
-
-  @override
-  int get hashCode => Object.hash(runtimeType, _fields);
+  List<Object?> get fields => const [];
 }
 
 final class OpenLibrary extends Destination {
@@ -42,7 +32,7 @@ final class OpenLibrary extends Destination {
   final PickPurpose? pick;
 
   @override
-  Object get _fields => (tab, downloadedOnly, pick);
+  List<Object?> get fields => [tab, downloadedOnly, pick];
 }
 
 final class OpenAlbum extends Destination {
@@ -51,7 +41,7 @@ final class OpenAlbum extends Destination {
   final AlbumScope album;
 
   @override
-  Object get _fields => album;
+  List<Object?> get fields => [album];
 }
 
 final class OpenArtist extends Destination {
@@ -60,28 +50,19 @@ final class OpenArtist extends Destination {
   final ArtistScope artist;
 
   @override
-  Object get _fields => artist;
+  List<Object?> get fields => [artist];
 }
 
 final class OpenRecentlyPlayed extends Destination {
   const OpenRecentlyPlayed();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenRecentlyAdded extends Destination {
   const OpenRecentlyAdded();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenSearch extends Destination {
   const OpenSearch();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenSeeAll extends Destination {
@@ -93,7 +74,7 @@ final class OpenSeeAll extends Destination {
   final bool downloadedOnly;
 
   @override
-  Object get _fields => (kind, downloadedOnly);
+  List<Object?> get fields => [kind, downloadedOnly];
 }
 
 final class OpenGetInfo extends Destination {
@@ -102,56 +83,35 @@ final class OpenGetInfo extends Destination {
   final LibraryScope subject;
 
   @override
-  Object get _fields => subject;
+  List<Object?> get fields => [subject];
 }
 
 final class OpenEditConflict extends Destination {
   const OpenEditConflict();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenPlayer extends Destination {
   const OpenPlayer();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenQueue extends Destination {
   const OpenQueue();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenSettings extends Destination {
   const OpenSettings();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenSyncDiagnostics extends Destination {
   const OpenSyncDiagnostics();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenIntegrations extends Destination {
   const OpenIntegrations();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenUploads extends Destination {
   const OpenUploads();
-
-  @override
-  Object get _fields => ();
 }
 
 /// The files of one unpacked archive.
@@ -162,7 +122,7 @@ final class OpenUploadChildren extends Destination {
   final String itemUuid;
 
   @override
-  Object get _fields => (batchUuid, itemUuid);
+  List<Object?> get fields => [batchUuid, itemUuid];
 }
 
 final class OpenUploadReview extends Destination {
@@ -185,23 +145,11 @@ final class OpenUploadReview extends Destination {
   final List<String> moreBatches;
 
   @override
-  Object get _fields => (batchUuid, runId, startAt);
-
-  @override
-  bool operator ==(Object other) =>
-      other is OpenUploadReview &&
-      super == other &&
-      listEquals(other.moreBatches, moreBatches);
-
-  @override
-  int get hashCode => Object.hash(super.hashCode, Object.hashAll(moreBatches));
+  List<Object?> get fields => [batchUuid, runId, startAt, moreBatches];
 }
 
 final class OpenManageLibrary extends Destination {
   const OpenManageLibrary();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenDeletionReview extends Destination {
@@ -210,36 +158,24 @@ final class OpenDeletionReview extends Destination {
   final DeletionRequest request;
 
   @override
-  Object get _fields => request;
+  List<Object?> get fields => [request];
 }
 
 /// The deletion history page: jobs and receipts.
 final class OpenDeletionJobs extends Destination {
   const OpenDeletionJobs();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenDuplicates extends Destination {
   const OpenDuplicates();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenDownloads extends Destination {
   const OpenDownloads();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenConversions extends Destination {
   const OpenConversions();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenConvert extends Destination {
@@ -248,14 +184,11 @@ final class OpenConvert extends Destination {
   final LibraryScope scope;
 
   @override
-  Object get _fields => scope;
+  List<Object?> get fields => [scope];
 }
 
 final class OpenStats extends Destination {
   const OpenStats();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenRanking extends Destination {
@@ -264,14 +197,11 @@ final class OpenRanking extends Destination {
   final RankingKind kind;
 
   @override
-  Object get _fields => kind;
+  List<Object?> get fields => [kind];
 }
 
 final class OpenChangeServer extends Destination {
   const OpenChangeServer();
-
-  @override
-  Object get _fields => ();
 }
 
 final class OpenItemMenu extends Destination {
@@ -283,7 +213,7 @@ final class OpenItemMenu extends Destination {
   final Rect anchor;
 
   @override
-  Object get _fields => (subject, anchor);
+  List<Object?> get fields => [subject, anchor];
 }
 
 /// A link that opens outside the app.
@@ -293,5 +223,5 @@ final class OpenExternalLink extends Destination {
   final Uri uri;
 
   @override
-  Object get _fields => uri;
+  List<Object?> get fields => [uri];
 }
