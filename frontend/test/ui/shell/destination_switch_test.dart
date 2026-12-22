@@ -70,13 +70,13 @@ void _libraryPages() {
     testWidgets('each library tab opens its browse page', (tester) async {
       final h = await SwitchHarness.pump(tester);
       final pages = {
-        LibraryTab.artists: isA<ArtistsBrowsePage>(),
-        LibraryTab.albums: isA<AlbumsBrowsePage>(),
+        MediaKind.artists: isA<ArtistsBrowsePage>(),
+        MediaKind.albums: isA<AlbumsBrowsePage>(),
         // The old albums grid is where singles are listed.
-        LibraryTab.singles: isA<AlbumsBrowsePage>(),
-        LibraryTab.tracks: isA<TracksBrowsePage>(),
+        MediaKind.singles: isA<AlbumsBrowsePage>(),
+        MediaKind.tracks: isA<TracksBrowsePage>(),
       };
-      expect(pages.keys, LibraryTab.values);
+      expect(pages.keys, MediaKind.values);
       for (final MapEntry(key: tab, value: page) in pages.entries) {
         expect(await h.onTab(OpenLibrary(tab: tab)), page, reason: '$tab');
       }

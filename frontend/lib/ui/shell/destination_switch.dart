@@ -6,9 +6,8 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
@@ -23,8 +22,8 @@ import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
-/// Opens [destination]: the one place a destination turns into a route. An
-/// unbuilt feature opens its old page; its piece swaps in its own `open...()`.
+/// Opens [destination]: the one place a destination turns into a route. Where
+/// there is no new page yet, it opens the old one.
 ///
 /// [context] is inside a tab's navigator, below the session host, and [ref]
 /// outlives the flows started here. Pages go on the navigator of [context];
@@ -98,11 +97,11 @@ Future<void> openDestination(
 BrowseDestination _libraryPage(OpenLibrary library) => switch (library) {
   OpenLibrary(pick: PickPurpose()) => BrowseDestination.tracks,
   OpenLibrary(downloadedOnly: true) => BrowseDestination.downloaded,
-  OpenLibrary(tab: LibraryTab.artists) => BrowseDestination.artists,
+  OpenLibrary(tab: MediaKind.artists) => BrowseDestination.artists,
   // The old albums grid is where singles are listed.
-  OpenLibrary(tab: LibraryTab.albums || LibraryTab.singles) =>
+  OpenLibrary(tab: MediaKind.albums || MediaKind.singles) =>
     BrowseDestination.albums,
-  OpenLibrary(tab: LibraryTab.tracks) => BrowseDestination.tracks,
+  OpenLibrary(tab: MediaKind.tracks) => BrowseDestination.tracks,
 };
 
 Future<void> _openInfo(
@@ -200,11 +199,7 @@ List<LibraryMenuEntry> _conversionEntries(
       .watch(conversionJobsProvider)
       .where((j) => j.uuidId == track.uuidId && j.isActive)
       .firstOrNull;
-  final convertible = canConvertTrack(
-    isOffline: menu.watch(offlineModeProvider),
-    appInfo: menu.watch(appInfoProvider).value,
-    codec: track.codec,
-  );
+  final convertible = menu.watch(conversionAvailableProvider(track.codec));
   BuildContext above() => SessionHost.sheetContext(context);
   return conversionMenuEntries(
     conversionJob: job,
