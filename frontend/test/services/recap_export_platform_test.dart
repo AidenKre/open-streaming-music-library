@@ -149,7 +149,7 @@ void main() {
   });
 
   test('on Linux the temporary directory is the per-user cache, not the '
-      'shared /tmp (review r1 F2)', () async {
+      'shared /tmp', () async {
     final tmp = Directory('/shared/tmp');
     final cache = Directory('/home/me/.cache/app');
     NativeRecapExportPlatform on(TargetPlatform target) =>

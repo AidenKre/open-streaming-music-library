@@ -133,7 +133,7 @@ void main() {
     });
   });
 
-  group('owner-only fallback file (decision O4)', () {
+  group('owner-only fallback file', () {
     test('an unusable secure store saves to an owner-only file and reads it '
         'back', () async {
       secure.makeUnusable();

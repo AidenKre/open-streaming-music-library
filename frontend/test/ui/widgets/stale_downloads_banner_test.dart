@@ -713,9 +713,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('sheet actions go through DownloadsControls (SC-26)', (
-    tester,
-  ) async {
+  testWidgets('sheet actions go through DownloadsControls', (tester) async {
     await _insertTrack(
       db,
       uuid: 'a',

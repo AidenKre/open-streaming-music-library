@@ -268,7 +268,7 @@ void main() {
         await db.customSelect('SELECT * FROM local_counters').get(),
         isEmpty,
         reason:
-            'SC-11: reset clears the counters with the database; the '
+            'reset clears the counters with the database; the '
             'per-row DELETE trigger must not re-create them',
       );
     });
@@ -456,7 +456,7 @@ void main() {
     });
   });
 
-  group('stream propagation (SC-11)', () {
+  group('stream propagation', () {
     /// Every value a `local_counters` watcher sees for the counter.
     Future<List<int?>> watchCounter() async {
       final seen = <int?>[];

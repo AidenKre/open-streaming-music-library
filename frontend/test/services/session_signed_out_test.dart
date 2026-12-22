@@ -329,7 +329,7 @@ void main() {
       );
     });
 
-    test('BindingVerified clears differentServer alone (D14)', () async {
+    test('BindingVerified clears differentServer alone', () async {
       await publish(different);
       expect(
         service().serverBlocked.value,

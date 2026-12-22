@@ -383,7 +383,7 @@ void main() {
 
   // The scope's token client attaches the token only while this connection is
   // verified and the app is online.
-  group('the token client (sign-off OPEN-M-11)', () {
+  group('the token client', () {
     test('resume, then a request at once: it waits for that probe, the probe '
         'passes, the request goes with the token', () async {
       var hold = Completer<void>()..complete();

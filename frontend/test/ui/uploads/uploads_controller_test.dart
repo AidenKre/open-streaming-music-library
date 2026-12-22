@@ -1928,7 +1928,7 @@ void main() {
 
   // ---- Late child-list answers and picker failures ------------------------
 
-  group('review r1', () {
+  group('late answers and failures', () {
     const failed = "Something went wrong. Try again.";
 
     test(

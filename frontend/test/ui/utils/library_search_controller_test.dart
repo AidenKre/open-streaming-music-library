@@ -293,7 +293,7 @@ void main() {
     });
   });
 
-  group('Retry and error retention (4A.3)', () {
+  group('Retry and error retention', () {
     testWidgets('a failure keeps the previous results with the error', (
       tester,
     ) async {

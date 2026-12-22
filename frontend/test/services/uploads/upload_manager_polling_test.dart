@@ -108,7 +108,7 @@ void main() {
   // its own, so its batch is not polled again. Polling it for ever stalled
   // every newer batch once the server pruned the old one (30-day retention
   // answers 404).
-  test('U31-A-08 an unpacked archive is not polled again', () async {
+  test('an unpacked archive is not polled again', () async {
     serverSays('expanded');
     visible.value = true;
     await h.pump();
