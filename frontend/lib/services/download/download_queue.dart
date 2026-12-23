@@ -26,8 +26,9 @@ class Completed extends DownloadStatus {
 class Failed extends DownloadStatus {
   final String message;
 
-  /// The server's own sentence for a final refusal, shown as it is; null
-  /// for every other failure. In memory only, like [message].
+  /// A sentence shown as it is: the server's for a final refusal, or the
+  /// app's for a full device; null for every other failure. In memory only,
+  /// like [message].
   final String? serverSentence;
   const Failed({required this.message, this.serverSentence});
 }
@@ -148,12 +149,17 @@ class DownloadQueue extends ChangeNotifier {
     markJob(idx, fn(_state.jobs[idx]));
   }
 
-  /// Returns the index of the first queued job, or -1 if none. Used by the
-  /// worker pool to pick the next job to dispatch. A disposed queue offers
-  /// none: it refuses the Queued → Active transition ([markJob] is a no-op),
-  /// so a job it offered would be dispatched again without end.
-  int findFirstQueuedIndex() =>
-      _disposed ? -1 : _state.jobs.indexWhere((j) => j.isQueued);
+  /// Uuids whose queued job must not start yet (`WorkerPool.isOverdue`).
+  final Set<String> held = {};
+
+  /// Returns the index of the first queued job that is not [held], or -1 if
+  /// none. Used by the worker pool to pick the next job to dispatch. A
+  /// disposed queue offers none: it refuses the Queued → Active transition
+  /// ([markJob] is a no-op), so a job it offered would be dispatched again
+  /// without end.
+  int findFirstQueuedIndex() => _disposed
+      ? -1
+      : _state.jobs.indexWhere((j) => j.isQueued && !held.contains(j.uuidId));
 
   /// Returns the job at [index]. Caller must check the index is valid.
   DownloadJob jobAt(int index) => _state.jobs[index];

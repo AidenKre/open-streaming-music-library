@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:frontend/services/storage/backup_exclusion.dart';
 import 'package:path/path.dart' as p;
 
 /// Persists cover art on disk using only the cover-art id (no sha256/phash).
@@ -41,6 +42,7 @@ class LocalCoverArtStore implements LocalResettable {
     final base = await (directoryProvider ?? appFilesDirectory)();
     final dir = Directory(p.join(base.path, 'cover_art'));
     await dir.create(recursive: true);
+    await excludeFromBackup(dir);
     return dir;
   }
 
@@ -143,6 +145,16 @@ class LocalCoverArtStore implements LocalResettable {
   /// is under way has finished (see [removeIfUnused]).
   Future<bool> holds(int coverArtId) =>
       _serialized(coverArtId, () async => has(coverArtId));
+
+  /// [download], then removes the cover again if [inUse] says no download
+  /// uses it: a delete may have gone on while the request was under way.
+  Future<void> downloadIfUsed(
+    int coverArtId,
+    Future<bool> Function(int id) inUse,
+  ) async {
+    await download(coverArtId);
+    await removeEachIfUnused([coverArtId], inUse);
+  }
 
   /// Deletes the stored cover unless [inUse] says something still uses it.
   /// The question and the delete run as one step against [holds]: a

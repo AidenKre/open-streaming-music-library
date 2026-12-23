@@ -42,25 +42,27 @@ native SQLite.
 ### iOS and macOS signing
 
 - **iOS:** the project names its owner's development team and the bundle
-  identifier `com.aidenkre.omsl`. Open `ios/Runner.xcworkspace` in Xcode,
-  select the Runner target, and under Signing & Capabilities choose your own
-  team and change the bundle identifier to one of yours.
+  identifier `com.aidenkre.aidenmusic`. Open `ios/Runner.xcworkspace` in
+  Xcode, select the Runner target, and under Signing & Capabilities choose your
+  own team and change the bundle identifier to one of yours.
 - **macOS:** the project signs ad-hoc and names no team. To use the macOS
   Keychain, see "Platform notes" below.
 
 ## Connecting to a server
 
-The first screen asks for the **Server URL**. Enter it with the scheme and
-port, for example `http://192.168.1.20:8000` (the server's address on your
-network and the port it was started with), and press **Connect**. The app
+The first screen asks for the **Server URL**. Enter the server's address, for
+example `https://music.example.com` (an address without a scheme gets
+`https://`), and press **Connect**. The app
 checks that a compatible OSML server answers there, then shows **Log in**, for
 example with the master admin set up on the server. **Create account** works
 only while the server allows signup (`OSML_SIGNUP_ENABLED`) and has room for
 another user (`OSML_MAX_USERS`).
 
-The app accepts `http://` and `https://` addresses. Android
-(`usesCleartextTraffic`), iOS and macOS (`NSAllowsArbitraryLoads`) are set to
-allow plain `http://`, which is not encrypted on the network.
+On iPhone, iPad and Mac, another computer must be reached over `https://`.
+On a Mac, plain `http://` also works for a server on the same Mac
+(`localhost`, `127.0.0.1` or `::1`), for example `http://localhost:8000`.
+Android also accepts `http://` to another computer, for example
+`http://192.168.1.20:8000`; it is not encrypted on the network.
 
 ## Local database
 
