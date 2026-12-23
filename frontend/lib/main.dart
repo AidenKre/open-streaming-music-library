@@ -20,6 +20,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/credential_store.dart';
+import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
@@ -42,6 +43,7 @@ Future<void> main() async {
   final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
     directoryProvider: () async => filesDirectory,
   );
+  await excludeDownloadsFromBackup(filesDirectory);
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();

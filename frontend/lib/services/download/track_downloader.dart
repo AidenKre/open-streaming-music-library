@@ -665,7 +665,7 @@ class TrackDownloader {
   Future<Directory> _prepareDownloadDir() async {
     final base = await _directoryProvider();
     final dir = Directory(p.join(base.path, 'tracks'));
-    await dir.create(recursive: true);
+    await makeDownloadsFolder(dir);
     await _sweepLeftovers(dir);
     return dir;
   }

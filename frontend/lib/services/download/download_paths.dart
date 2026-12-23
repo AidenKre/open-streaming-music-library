@@ -1,10 +1,23 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:frontend/services/storage/backup_exclusion.dart';
 import 'package:path/path.dart' as p;
 
 /// The folder under the app's files folder that holds the downloads.
 const downloadsFolderName = 'tracks';
+
+/// Makes the downloads [folder] and keeps it out of backup.
+Future<void> makeDownloadsFolder(Directory folder) async {
+  await folder.create(recursive: true);
+  await excludeFromBackup(folder);
+}
+
+/// Keeps the downloads under [filesFolder] out of backup, if there are any.
+Future<void> excludeDownloadsFromBackup(Directory filesFolder) async {
+  final folder = Directory(p.join(filesFolder.path, downloadsFolderName));
+  if (await folder.exists()) await excludeFromBackup(folder);
+}
 
 /// What a row stores for the download at [path]: its file name. An older row
 /// holds the full path, in a files folder that may have moved since, and reads
