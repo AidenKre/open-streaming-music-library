@@ -7,14 +7,15 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/render_capture.dart';
 
-/// The two parts of the token sheet, each as high as one screen.
+/// The parts of the token sheet, each as high as one screen.
 final _parts = <String, List<Widget> Function(OsmlTokens osml)>{
   'colours_and_spacing': (osml) => [
     ..._colourRows(osml),
     SizedBox(height: osml.space(.lg)),
     ..._spacingRows(osml),
   ],
-  'type': _typeRows,
+  'type': (osml) => _typeRows(osml, OsmlType.values.take(_firstLarge)),
+  'largest_type': (osml) => _typeRows(osml, OsmlType.values.skip(_firstLarge)),
 };
 
 /// The tokens of one part of the sheet, by name.
@@ -65,9 +66,11 @@ List<Widget> _colourRows(OsmlTokens osml) => [
     ),
 ];
 
-List<Widget> _typeRows(OsmlTokens osml) => [
-  for (final step in OsmlType.values)
-    Text('${step.name} 0123', style: osml.type(step)),
+/// The steps from here on fill a screen of their own.
+final _firstLarge = OsmlType.displayLarge.index;
+
+List<Widget> _typeRows(OsmlTokens osml, Iterable<OsmlType> steps) => [
+  for (final step in steps) Text('${step.name} 0123', style: osml.type(step)),
 ];
 
 List<Widget> _spacingRows(OsmlTokens osml) => [

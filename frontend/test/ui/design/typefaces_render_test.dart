@@ -71,10 +71,10 @@ const _headlines = [
   (
     page: 'player',
     size: _wide,
-    step: OsmlType.displayLarge,
+    step: OsmlType.displayPlayer,
     words: 'NIGHT DRIVE',
     at: Offset(540, 119.5),
-    width: 263.7,
+    width: 302.8,
   ),
 ];
 

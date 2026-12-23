@@ -103,8 +103,11 @@ enum OsmlType {
   /// The title of a page on wide, and of the playing track on compact.
   display(OsmlTypeface.headline, 38, FontWeight.w700),
 
-  /// The title of an album, an artist or the playing track on wide.
-  displayLarge(OsmlTypeface.headline, 54, FontWeight.w700);
+  /// The title of an album or an artist on wide, and of Home's playing track.
+  displayLarge(OsmlTypeface.headline, 54, FontWeight.w700),
+
+  /// The title of the playing track on the wide player.
+  displayPlayer(OsmlTypeface.headline, 62, FontWeight.w700);
 
   const OsmlType(this.typeface, this._size, this._weight);
 

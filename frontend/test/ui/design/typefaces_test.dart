@@ -23,7 +23,8 @@ double _letterWidth(OsmlType step) => switch (step) {
   .displaySmall ||
   .displayCompact ||
   .display ||
-  .displayLarge => 0.6,
+  .displayLarge ||
+  .displayPlayer => 0.6,
 };
 
 /// How wide the letters of a text are in the approved drawing, without the
@@ -36,6 +37,7 @@ const _drawnWidths = [
   (step: OsmlType.displayCompact, words: 'LIBRARY', width: 99.5),
   (step: OsmlType.display, words: 'NIGHT DRIVE', width: 185.6),
   (step: OsmlType.displayLarge, words: 'SALT AND SIGNAL', width: 359.6),
+  (step: OsmlType.displayPlayer, words: 'NIGHT DRIVE', width: 302.8),
 ];
 
 double _widthOf(String text, TextStyle style) {
