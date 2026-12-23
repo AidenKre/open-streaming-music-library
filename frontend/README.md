@@ -45,8 +45,8 @@ native SQLite.
   identifier `com.aidenkre.aidenmusic`. Debug and Profile builds are a separate
   app, "Aiden Music Dev" (`com.aidenkre.aidenmusic.dev`). Open
   `ios/Runner.xcworkspace` in Xcode, select the Runner target, and under Signing
-  & Capabilities choose your own team and change the bundle identifier to one of
-  yours.
+  & Capabilities choose your own team and change both bundle identifiers to
+  yours, keeping them different.
 - **macOS:** the project signs ad-hoc and names no team. To use the macOS
   Keychain, see "Platform notes" below.
 
