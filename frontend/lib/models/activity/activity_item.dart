@@ -1,22 +1,39 @@
-import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
-enum ActivityKind { upload, deletion, conversion, download }
+enum ActivityKind {
+  upload,
+  deletion,
+  conversion,
+  download,
+  offline,
+  serverBlocked,
+  librarySync,
+  staleDownloads,
+
+  /// Unsent edits in conflict or refused, which the user has to resolve.
+  editsToAnswer,
+
+  /// Unsent edits that go out by themselves.
+  waitingEdits,
+  possibleDuplicates,
+}
 
 enum ActivitySeverity { info, warning, error }
 
-/// One entry of the activity feed. Value-equal.
+/// One entry of the activity feed.
 ///
 /// An adapter reports the items whose condition holds now, leaving [cleared]
 /// and [dismissedFromBanner] false; only the feed sets them.
-@immutable
-final class ActivityItem {
+final class ActivityItem extends ValueEqual {
   const ActivityItem({
     required this.id,
     required this.kind,
     required this.severity,
     required this.title,
-    required this.destination,
+    this.destination,
+    this.detail,
+    this.endedTitle,
     this.progress,
     this.cleared = false,
     this.dismissedFromBanner = false,
@@ -30,8 +47,14 @@ final class ActivityItem {
   final ActivitySeverity severity;
   final String title;
 
-  /// Where tapping the item goes.
-  final Destination destination;
+  /// A sentence below the title.
+  final String? detail;
+
+  /// The title once the condition is over; null keeps [title].
+  final String? endedTitle;
+
+  /// Where pressing the item goes; null: pressing it does nothing.
+  final Destination? destination;
 
   /// 0 to 1; null when unknown.
   final double? progress;
@@ -43,48 +66,38 @@ final class ActivityItem {
   final bool dismissedFromBanner;
 
   /// This item with the two flags only the feed sets. A cleared item has no
-  /// progress.
+  /// progress and no detail; one with an [endedTitle] stands under it and
+  /// leads nowhere.
   ActivityItem flagged({
     required bool cleared,
     required bool dismissedFromBanner,
-  }) => ActivityItem(
-    id: id,
-    kind: kind,
-    severity: severity,
-    title: title,
-    destination: destination,
-    progress: cleared ? null : progress,
-    cleared: cleared,
-    dismissedFromBanner: dismissedFromBanner,
-  );
+  }) {
+    final ended = cleared ? endedTitle : null;
+    return ActivityItem(
+      id: id,
+      kind: kind,
+      severity: severity,
+      title: ended ?? title,
+      detail: cleared ? null : detail,
+      endedTitle: endedTitle,
+      destination: ended == null ? destination : null,
+      progress: cleared ? null : progress,
+      cleared: cleared,
+      dismissedFromBanner: dismissedFromBanner,
+    );
+  }
 
   @override
-  bool operator ==(Object other) =>
-      other is ActivityItem &&
-      other.id == id &&
-      other.kind == kind &&
-      other.severity == severity &&
-      other.title == title &&
-      other.destination == destination &&
-      other.progress == progress &&
-      other.cleared == cleared &&
-      other.dismissedFromBanner == dismissedFromBanner;
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     id,
     kind,
     severity,
     title,
+    detail,
+    endedTitle,
     destination,
     progress,
     cleared,
     dismissedFromBanner,
-  );
-
-  @override
-  String toString() =>
-      'ActivityItem($id, ${kind.name}, ${severity.name}, "$title", '
-      '$destination, progress: $progress, cleared: $cleared, '
-      'dismissed: $dismissedFromBanner)';
+  ];
 }
