@@ -2,11 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/display.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tape.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'print_piece.dart';
@@ -151,12 +151,6 @@ const _titles = <_Title>[
   ),
 ];
 
-/// [child] on the ground of [tokens].
-Widget _onGround(OsmlTokens tokens, Widget child) => OsmlTheme(
-  tokens: tokens,
-  child: ColoredBox(color: tokens.color(.background), child: child),
-);
-
 void main() {
   setUpAll(loadAppFonts);
 
@@ -180,7 +174,7 @@ void _titleTests(String theme, OsmlTokens tokens) {
           state: state,
           widths: [screen.width],
           height: screen.height,
-          builder: (context) => _onGround(
+          builder: (context) => onGround(
             tokens,
             Stack(
               children: [
@@ -284,7 +278,7 @@ void _tapeTests(String theme, OsmlTokens tokens) {
           state: state,
           widths: [screen.width],
           height: screen.height,
-          builder: (context) => _onGround(
+          builder: (context) => onGround(
             tokens,
             Stack(
               children: [
@@ -315,7 +309,7 @@ void _sheetTests(String theme, OsmlTokens tokens) {
       state: 'all',
       widths: [_phone.width],
       textScales: const [1, 1.3],
-      builder: (context) => _onGround(
+      builder: (context) => onGround(
         tokens,
         Padding(
           padding: const EdgeInsets.all(18),
@@ -367,7 +361,7 @@ void _slipTests() {
             state: 'playing_$name',
             widths: [screen.width],
             height: screen.height,
-            builder: (context) => _onGround(
+            builder: (context) => onGround(
               OsmlTokens.dark,
               Stack(
                 children: [

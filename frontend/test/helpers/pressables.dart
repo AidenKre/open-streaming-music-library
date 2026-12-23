@@ -69,6 +69,13 @@ Future<void> showPressables(
   await tester.pump();
 }
 
+/// A focus node that goes with the test.
+FocusNode testFocusNode() {
+  final node = FocusNode();
+  addTearDown(node.dispose);
+  return node;
+}
+
 Future<void> pressKey(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
   await tester.pump();
