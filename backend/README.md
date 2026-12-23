@@ -723,7 +723,7 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 
 If others use your server, keep backups and the request log no longer than 30 days: both still hold the data of a deleted account. The server deletes neither; that is your job.
 
-**Backups:** delete every copy older than 30 days, of the database (`osml-data.tar.gz`, or the data folder) and of the music folders. A `restore-old` folder left by [a restore](#backup-and-restore) is a copy too.
+**Backups:** delete every copy older than 30 days, of the database (`osml-data.tar.gz`, or the data folder) and of the music folders. A `restore-old`, `restore-new` or `restore-new.part` folder left by [a restore](#backup-and-restore) is a copy too.
 
 **Request log:** one line per request, with the caller's network address.
 
