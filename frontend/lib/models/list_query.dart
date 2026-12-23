@@ -9,6 +9,12 @@ enum LibraryFilter {
 
   /// What has a usable file on this device (`TrackUI.isDownloaded`).
   downloaded,
+
+  /// What has no usable file on this device: a damaged download too.
+  notOnDevice,
+
+  /// What is FLAC on the server, whatever a download was converted to.
+  flacOnly,
 }
 
 /// Which rows a library list has and in which order. The page is not part of

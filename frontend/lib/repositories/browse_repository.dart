@@ -2,6 +2,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/ui/album_file_facts.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
@@ -104,6 +105,13 @@ class BrowseRepository {
         .map(
           (rows) => rows.isEmpty ? null : AlbumSummary.fromQueryRow(rows.first),
         );
+  }
+
+  /// The live [AlbumFileFacts] of each of [albumIds], by album id, read in one
+  /// statement however many there are, over the tracks [watchTracks] lists for
+  /// the album. An album without such a track is absent.
+  Stream<Map<int, AlbumFileFacts>> watchAlbumFileFacts(Iterable<int> albumIds) {
+    throw UnimplementedError();
   }
 
   // ── Artists ─────────────────────────────────────────────────────────────

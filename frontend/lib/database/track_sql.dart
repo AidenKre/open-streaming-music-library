@@ -52,6 +52,8 @@ const listenPredicate =
 String? _filterPredicate(LibraryFilter filter) => switch (filter) {
   LibraryFilter.all => null,
   LibraryFilter.downloaded => usableDownloadPredicate,
+  LibraryFilter.notOnDevice ||
+  LibraryFilter.flacOnly => throw UnimplementedError(),
 };
 
 /// SQL `EXISTS` test: some track whose `trackmetadata.[column]` equals
