@@ -20,7 +20,7 @@ const List<OsmlColor> _inks = [
 ];
 
 /// What may stand on what, in every theme, with the least contrast between the
-/// two. `steps` are the type steps a text may have there; none where only
+/// two. `steps` are all the type steps a text may have there; null where only
 /// lines and shapes stand.
 const _pairs =
     <
@@ -28,7 +28,7 @@ const _pairs =
         List<OsmlColor> inks,
         List<OsmlColor> grounds,
         double least,
-        List<OsmlType> steps,
+        List<OsmlType>? steps,
       })
     >[
       (
@@ -56,7 +56,7 @@ const _pairs =
           .displayPlayer,
         ],
       ),
-      (inks: [.borderStrong], grounds: _grounds, least: 3, steps: []),
+      (inks: [.borderStrong], grounds: _grounds, least: 3, steps: null),
     ];
 
 /// What carries no meaning, so that nobody has to see it.
@@ -99,12 +99,11 @@ void _pairTests() {
             reason: '${ink.name} on ${ground.name}, $theme',
           );
         }
-        for (final step in steps) {
-          expect(
-            least,
-            greaterThanOrEqualTo(_leastFor(step, osml)),
-            reason: '${step.name} on ${grounds.first.name}, $theme',
-          );
+        if (steps != null) {
+          expect(steps, [
+            for (final step in OsmlType.values)
+              if (_leastFor(step, osml) <= least) step,
+          ], reason: 'type steps on ${grounds.first.name}, $theme');
         }
       }
     }
