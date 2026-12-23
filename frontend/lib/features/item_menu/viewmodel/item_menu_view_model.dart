@@ -99,13 +99,13 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
       case ItemActionKind.goToArtist:
         if (scope.artist case final artist?) _goTo(OpenArtist(artist));
       case ItemActionKind.download:
-        unawaited(_download(scope, failure: downloadFailedMessage(scope)));
+        unawaited(_runner.download(scope));
       case ItemActionKind.downloadAgain:
-        unawaited(_download(scope, failure: redownloadFailedMessage));
+        unawaited(_runner.download(scope, failure: redownloadFailedMessage));
       case ItemActionKind.deleteDownload:
         _askToDelete(scope);
       case ItemActionKind.deleteDamagedFile:
-        _delete(scope);
+        unawaited(_runner.deleteDownloads(scope));
       case ItemActionKind.getInfo:
         _goTo(OpenGetInfo(scope));
       case ItemActionKind.convert:
@@ -151,15 +151,6 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     }
   }
 
-  Future<void> _download(LibraryScope scope, {required String failure}) async {
-    final effects = ref.read(effectsCommandsProvider);
-    final isQueued = await _runner.runOrTell(
-      (actions) => actions.download(scope),
-      failure: failure,
-    );
-    if (isQueued) effects.showToast(ToastMessage(downloadQueuedMessage(scope)));
-  }
-
   Future<void> _cancelConversion() async {
     final job = _item.facts.conversion;
     if (job == null) return;
@@ -174,7 +165,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     final question = deleteDownloadsPrompt(
       count,
       onConfirm: () {
-        _delete(scope);
+        unawaited(_runner.deleteDownloads(scope));
         _endQuestion();
       },
       onCancel: _endQuestion,
@@ -189,13 +180,6 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     _untilAnswered?.close();
     _untilAnswered = null;
   }
-
-  void _delete(LibraryScope scope) => unawaited(
-    _runner.runOrTell(
-      (actions) => actions.deleteDownloads(scope),
-      failure: deleteDownloadsFailedMessage(scope),
-    ),
-  );
 }
 
 final itemMenuStateProvider = NotifierProvider.autoDispose

@@ -5,6 +5,8 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/jobs_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -58,6 +60,14 @@ final browseRepositoryProvider = Provider<BrowseRepository>((ref) {
 final libraryTrackProvider = StreamProvider.autoDispose
     .family<TrackUI?, String>(
       (ref, uuid) => ref.watch(browseRepositoryProvider).watchTrack(uuid),
+    );
+
+/// An album as the library holds it now, with the facts of its tracks; null
+/// while the library does not have it.
+final albumSummaryProvider = StreamProvider.autoDispose
+    .family<AlbumSummary?, AlbumScope>(
+      (ref, album) =>
+          ref.watch(browseRepositoryProvider).watchAlbumSummary(album),
     );
 
 /// Home's recents read model, built on this scope's database.

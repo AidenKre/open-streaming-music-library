@@ -91,7 +91,7 @@ ItemMenuReading _watchAlbum(
   ItemMenuSubject subject,
   AlbumScope scope,
 ) {
-  final read = ref.watch(_albumProvider(scope));
+  final read = ref.watch(albumSummaryProvider(scope));
   final counts = ref.watch(albumDownloadCountsProvider(scope.albumId)).value;
   return (
     subject: subject,
@@ -147,12 +147,6 @@ ItemMenuFacts _collectionFacts(Ref ref, LibraryScope scope, int? downloaded) =>
     );
 
 bool _isGone(AsyncValue<Object?> read) => read.hasValue && read.value == null;
-
-final _albumProvider = StreamProvider.autoDispose
-    .family<AlbumSummary?, AlbumScope>(
-      (ref, album) =>
-          ref.watch(browseRepositoryProvider).watchAlbumSummary(album),
-    );
 
 /// An artist with the numbers of their albums, without the single groupings,
 /// and of their singles; null while the library does not have the artist.
