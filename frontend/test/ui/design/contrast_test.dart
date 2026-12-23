@@ -9,6 +9,16 @@ import '../../helpers/osml_themes.dart';
 /// What the pages are printed on.
 const List<OsmlColor> _grounds = [.background, .panel, .panelAlt, .selection];
 
+/// The colours that are told apart by their hue.
+const List<OsmlColor> _inks = [
+  .firstInk,
+  .secondInk,
+  .tap,
+  .error,
+  .success,
+  .warning,
+];
+
 /// What may stand on what, in every theme, with the least contrast between the
 /// two. `steps` are the type steps a text may have there; none where only
 /// lines and shapes stand.
@@ -22,16 +32,7 @@ const _pairs =
       })
     >[
       (
-        inks: [
-          .text,
-          .textMuted,
-          .firstInk,
-          .secondInk,
-          .tap,
-          .error,
-          .success,
-          .warning,
-        ],
+        inks: [.text, .textMuted, ..._inks],
         grounds: _grounds,
         least: 4.5,
         steps: OsmlType.values,
@@ -114,10 +115,7 @@ void _shadeTests() {
   test('from the background to the text each colour is lighter in the dark '
       'theme and darker in the light one', () {
     const List<OsmlColor> fromBackground = [
-      .background,
-      .panel,
-      .panelAlt,
-      .selection,
+      ..._grounds,
       .border,
       .borderStrong,
       .textMuted,
@@ -141,14 +139,7 @@ void _hueTests() {
     double hue(OsmlTokens osml, OsmlColor ink) =>
         HSLColor.fromColor(osml.color(ink)).hue;
 
-    for (final ink in <OsmlColor>[
-      .firstInk,
-      .secondInk,
-      .tap,
-      .error,
-      .success,
-      .warning,
-    ]) {
+    for (final ink in _inks) {
       expect(
         hue(OsmlTokens.light, ink),
         closeTo(hue(OsmlTokens.dark, ink), 10),
