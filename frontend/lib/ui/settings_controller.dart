@@ -26,12 +26,9 @@ abstract interface class SettingsControls {
   /// This app session only; nothing persisted, no server call.
   void setStreamQualityForSession(String quality);
 
-  Future<void> setDownloadQuality(String quality);
-
-  Future<void> setNotifyStaleDownloads(bool notify);
-
-  /// Hide or show a hideable Home section (`hidePreferenceKey`).
-  Future<void> setHomeSectionHidden(String key, bool hidden);
+  /// Changes a setting kept on this device only. Throws when the value was not
+  /// saved; the old one then stays.
+  Future<void> set<T extends Object>(Setting<T> setting, T value);
 
   /// Settings was opened: what Settings shows from the server is read again
   /// (the Integrations row's status).
@@ -66,16 +63,8 @@ class SettingsController implements SettingsControls {
       _settings.setStreamQualityTemporary(quality);
 
   @override
-  Future<void> setDownloadQuality(String quality) =>
-      _settings.setDownloadQuality(quality);
-
-  @override
-  Future<void> setNotifyStaleDownloads(bool notify) =>
-      _settings.setNotifyStaleDownloads(notify);
-
-  @override
-  Future<void> setHomeSectionHidden(String key, bool hidden) =>
-      _ref.read(homeLayoutPreferencesProvider.notifier).setHidden(key, hidden);
+  Future<void> set<T extends Object>(Setting<T> setting, T value) =>
+      _settings.set(setting, value);
 
   @override
   void onSettingsOpened() => _ref.invalidate(lastfmServiceProvider);
