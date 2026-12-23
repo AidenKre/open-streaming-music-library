@@ -43,6 +43,9 @@ class AppRoot extends ConsumerStatefulWidget {
   ConsumerState<AppRoot> createState() => _AppRootState();
 }
 
+/// A prompt that was put on the navigator, with its route.
+typedef _Question = ({ConfirmPrompt prompt, ConfirmPromptRoute route});
+
 class _AppRootState extends ConsumerState<AppRoot> {
   /// The frames below this, the one that came last at the end.
   final _frames = <_FrameRegistrationState>[];
@@ -51,7 +54,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
   ({int id, ToastMessage message})? _toast;
 
   /// The last question that was put on the navigator.
-  ({ConfirmPrompt prompt, ConfirmPromptRoute route})? _question;
+  _Question? _question;
 
   FrameRegistration? get _frame => _frames.lastOrNull?.widget;
 
@@ -132,7 +135,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
   }
 
   /// The question on screen, null also while it is closing.
-  ({ConfirmPrompt prompt, ConfirmPromptRoute route})? get _openQuestion =>
+  _Question? get _openQuestion =>
       _question?.route.isActive ?? false ? _question : null;
 
   /// Puts the active prompt on screen, in the place of the one before.
