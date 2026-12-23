@@ -594,12 +594,11 @@ class _FakeEdits implements EditControls {
   }
 
   @override
-  Future<void> resolveKeepMine(String uuidId) async =>
-      calls.add('keep $uuidId');
+  Future<void> resolveKeepMine(int entryId) async => calls.add('keep $entryId');
   @override
-  Future<void> resolveTakeServer(String uuidId) async =>
-      calls.add('take $uuidId');
+  Future<void> resolveTakeServer(int entryId) async =>
+      calls.add('take $entryId');
   @override
-  Future<void> dismissRejected(String uuidId) async =>
-      calls.add('dismiss $uuidId');
+  Future<void> dismissRejected(int entryId) async =>
+      calls.add('dismiss $entryId');
 }

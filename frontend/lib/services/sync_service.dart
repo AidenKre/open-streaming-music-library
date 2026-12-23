@@ -294,7 +294,8 @@ class SyncService {
 
   /// Returns how many artist and album rows the orphan prune removed.
   Future<int> _upsertTracks(List<ClientTrackDto> tracks) async {
-    return _db.transaction(() async {
+    // A name a queued album edit shows may be another album's by now.
+    return _db.withAlbumEditsLifted(() async {
       await _db.batch((batch) {
         // Upsert artists first (parent table)
         for (final dto in tracks) {
