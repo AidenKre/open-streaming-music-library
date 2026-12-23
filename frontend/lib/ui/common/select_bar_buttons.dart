@@ -151,7 +151,7 @@ class RoomyButton extends SingleChildRenderObjectWidget {
 }
 
 class _RenderRoomyButton extends RenderProxyBox {
-  static const _extraWidth = 32.0;
+  static const _extraWidth = 32.5;
   static const _leastWidth = 132.0;
 
   @override

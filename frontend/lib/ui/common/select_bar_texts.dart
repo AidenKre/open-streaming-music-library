@@ -56,6 +56,7 @@ class SelectBarTexts extends StatelessWidget {
   Widget _lines(OsmlTokens osml) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: isWide ? 2.5 : 0,
     children: [
       Semantics(
         container: true,
