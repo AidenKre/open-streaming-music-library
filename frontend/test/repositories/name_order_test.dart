@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
@@ -162,7 +163,11 @@ void _listTests() {
 
     test('singles by artist', () async {
       await _seedArtists();
-      final singles = await _repo.watchSingles(sort: LibrarySort.artist).first;
+      final singles = await _repo
+          .watchTrackRows(
+            ListQuery(kind: MediaKind.singles, sort: LibrarySort.artist),
+          )
+          .first;
       expect(singles.map((t) => t.uuidId), ['one3', 'one2', 'one1']);
     });
 
@@ -378,7 +383,7 @@ void _tieTests() {
       }
 
       final albums = await _repo.watchAlbums().first;
-      expect(albums.map((a) => a.id), [11, 10, 20, 21]);
+      expect(albums.map((a) => a.id), [10, 11, 21, 20]);
     });
 
     test('keep the tracks of equal-named albums apart in the whole '

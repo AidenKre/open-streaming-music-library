@@ -1,4 +1,5 @@
-import 'package:drift/drift.dart' show ApplyInterceptor, QueryInterceptor;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryInterceptor, QueryRow;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -30,4 +31,19 @@ class _TestAppDatabase extends AppDatabase {
 
   @override
   Future<void> close() => _closing ??= super.close();
+}
+
+extension AlbumReads on AppDatabase {
+  /// The first value of [watchAlbums].
+  Future<List<QueryRow>> getAlbums({
+    int? artistId,
+    List<AlbumOrderParameter> orderBy = const [],
+    int? limit,
+    bool downloadedOnly = false,
+  }) => watchAlbums(
+    artistId: artistId,
+    orderBy: orderBy,
+    limit: limit,
+    downloadedOnly: downloadedOnly,
+  ).first;
 }
