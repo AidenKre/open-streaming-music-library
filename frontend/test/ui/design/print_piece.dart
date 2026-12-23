@@ -9,7 +9,7 @@ import '../../helpers/render_capture.dart';
 
 /// A theme of full red, green and blue on black, to tell the inks of a
 /// painting apart: the letters green, the second ink red, an error blue, a
-/// strong border yellow, a border cyan and paper grey.
+/// strong border yellow, a border cyan, paper grey and muted text white.
 final plainInks = OsmlTokens(
   color: (token) => switch (token) {
     .text => const Color(0xFF00FF00),
@@ -22,6 +22,24 @@ final plainInks = OsmlTokens(
     _ => const Color(0xFFFFFFFF),
   },
 );
+
+/// Whether a pixel of these parts, each from 0 to 255, is of the ink looked
+/// for.
+typedef InkTest = bool Function(int red, int green, int blue);
+
+// The inks of [plainInks], also where a mark covers a part of the pixel only.
+bool blueInk(int red, int green, int blue) =>
+    blue > 60 && red < 60 && green < 60;
+bool yellowInk(int red, int green, int blue) =>
+    red > 90 && green > 90 && blue < 60;
+bool cyanInk(int red, int green, int blue) =>
+    red < 60 && green > 90 && blue > 90;
+bool whiteInk(int red, int green, int blue) =>
+    red > 120 && green > 120 && blue > 120;
+
+/// Whether a pixel is wholly of the paper of [plainInks].
+bool plainPaper(int red, int green, int blue) =>
+    red == 0x60 && green == 0x60 && blue == 0x60;
 
 final _sheet = GlobalKey();
 
@@ -85,10 +103,6 @@ List<({String text, Rect rect})> linesOf(WidgetTester tester, Finder piece) => [
     rect: Rect.fromLTWH(left, top, width, height),
   );
 }
-
-/// Whether a pixel of these parts, each from 0 to 255, is of the ink looked
-/// for.
-typedef InkTest = bool Function(int red, int green, int blue);
 
 /// The pixels of a sheet, one for each logical pixel.
 class Painting {

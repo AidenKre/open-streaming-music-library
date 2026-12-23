@@ -264,6 +264,30 @@ const _heads = <_Head>[
     rule: 182,
   ),
   (
+    state: 'artists_played',
+    screen: _phone,
+    place: Rect.fromLTWH(16, 178, 358, 60),
+    section: Section(
+      'Artists',
+      seeAll: (spokenLabel: 'See all artists', onTap: _ignore),
+      seeAllInk: .firstInk,
+    ),
+    letters: 202,
+    rule: 218,
+  ),
+  (
+    state: 'tracks_played',
+    screen: _desktop,
+    place: Rect.fromLTWH(48, 174, 652, 60),
+    section: Section(
+      'Tracks',
+      seeAll: (spokenLabel: 'See all tracks', onTap: _ignore),
+      seeAllInk: .firstInk,
+    ),
+    letters: 198,
+    rule: 214,
+  ),
+  (
     state: 'playback',
     screen: _phone,
     place: Rect.fromLTWH(16, 154, 358, 60),
@@ -337,7 +361,7 @@ void _sheetOfAllTests(String theme, OsmlTokens tokens) {
         beforeCapture: (tester) async {
           expect(tester.takeException(), isNull);
           final page = Offset.zero & screen;
-          expect(find.byType(Section), findsNWidgets(4));
+          expect(find.byType(Section), findsNWidgets(6));
           for (final section in find.byType(Section).evaluate()) {
             final box = tester.getRect(find.byWidget(section.widget));
             expect(page.expandToInclude(box), page);
@@ -383,15 +407,16 @@ class _AllParts extends StatelessWidget {
       for (final (heading, title) in const [
         (SectionHeading.plain, 'Recently added'),
         (SectionHeading.display, 'Recently played'),
-      ])
-        for (final hasSeeAll in [true, false])
+      ]) ...[
+        for (final ink in SeeAllInk.values)
           Section(
             title,
             heading: heading,
-            seeAll: hasSeeAll
-                ? (spokenLabel: 'See all $title', onTap: _ignore)
-                : null,
+            seeAll: (spokenLabel: 'See all $title', onTap: _ignore),
+            seeAllInk: ink,
           ),
+        Section(title, heading: heading),
+      ],
       const SizedBox(
         height: 120,
         child: TornSheet(child: _Label('A torn sheet')),

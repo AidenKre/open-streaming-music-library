@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/section.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import 'print_piece.dart';
@@ -42,6 +43,7 @@ void main() {
   _clippingTests();
   _placeTests();
   _stepTests();
+  _inkTests();
   _pressTests();
   _screenReaderTests();
 }
@@ -168,6 +170,71 @@ void _stepTests() {
         reason: '${heading.name} on $page',
       );
     }
+  });
+}
+
+void _inkTests() {
+  Future<Painting> paint(
+    WidgetTester tester,
+    SeeAllInk ink,
+    OsmlTokens tokens,
+  ) async {
+    await pumpPiece(
+      tester,
+      Section('Recently played', seeAll: _seeAll(), seeAllInk: ink),
+      width: 354,
+      tokens: tokens,
+    );
+    return paintingOf(tester);
+  }
+
+  testWidgets("'See all >' is painted in the ink that is asked for", (
+    tester,
+  ) async {
+    for (final (SeeAllInk ink, InkTest shown, InkTest other) in [
+      (.muted, whiteInk, blueInk),
+      (.firstInk, blueInk, whiteInk),
+    ]) {
+      final painting = await paint(tester, ink, plainInks);
+
+      final letters = _read(tester).seeAll!;
+      final marks = painting.boundsOf(shown, within: letters);
+      expect(marks, isNotNull, reason: ink.name);
+      expect(marks!.width, greaterThan(70), reason: ink.name);
+      expect(
+        painting.boundsOf(other, within: letters),
+        isNull,
+        reason: ink.name,
+      );
+    }
+  });
+
+  testWidgets("'See all >' in the first ink is bolder than in the muted one, "
+      'in the same place', (tester) async {
+    // With both inks white only the weight tells them apart.
+    final oneInk = OsmlTokens(
+      color: (token) => token == .background
+          ? const Color(0xFF000000)
+          : const Color(0xFFFFFFFF),
+    );
+
+    Future<({double ink, Rect place})> measure(SeeAllInk ink) async {
+      final painting = await paint(tester, ink, oneInk);
+      final place = _read(tester).seeAll!;
+      var total = 0.0;
+      for (var y = place.top; y < place.bottom; y++) {
+        for (var x = place.left; x < place.right; x++) {
+          total += painting.colorAt(Offset(x, y)).r;
+        }
+      }
+      return (ink: total, place: place);
+    }
+
+    final muted = await measure(.muted);
+    final firstInk = await measure(.firstInk);
+
+    expect(firstInk.place, muted.place);
+    expect(firstInk.ink, greaterThan(muted.ink * 1.05));
   });
 }
 

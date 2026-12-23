@@ -6,11 +6,6 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/app_fonts.dart';
 import 'print_piece.dart';
 
-bool _yellow(int red, int green, int blue) =>
-    red > 120 && green > 120 && blue < 60;
-bool _blue(int red, int green, int blue) => blue > 120 && red < 60;
-bool _paper(int red, int green, int blue) =>
-    red == 0x60 && green == 0x60 && blue == 0x60;
 bool _any(int red, int green, int blue) => red + green + blue > 0;
 
 const _child = SizedBox(width: 146, height: 44);
@@ -35,9 +30,9 @@ void _frameTests() {
   testWidgets('a frame is typed in its colour on all four edges and takes no '
       'room', (tester) async {
     for (final (OsmlColor color, InkTest ink, InkTest other) in [
-      (.borderStrong, _yellow, _blue),
-      (.firstInk, _blue, _yellow),
-      (.error, _blue, _yellow),
+      (.borderStrong, yellowInk, blueInk),
+      (.firstInk, blueInk, yellowInk),
+      (.error, blueInk, yellowInk),
     ]) {
       final painting = await _paint(tester, Box(color: color, child: _child));
 
@@ -73,15 +68,15 @@ void _paperTests() {
     expect(empty.boundsOf(_any, within: _inside), isNull);
 
     final filled = await _paint(tester, const Box(filled: true, child: _child));
-    expect(filled.boundsOf(_paper, within: _inside), _inside);
-    final paper = filled.boundsOf(_paper)!;
+    expect(filled.boundsOf(plainPaper, within: _inside), _inside);
+    final paper = filled.boundsOf(plainPaper)!;
     expect(paper.left, closeTo(0, 2));
     expect(paper.top, closeTo(0, 2));
     expect(paper.right, closeTo(146, 2));
     expect(paper.bottom, closeTo(44, 2));
     expect(
-      filled.boundsOf(_yellow)!.width,
-      closeTo(empty.boundsOf(_yellow)!.width, 2),
+      filled.boundsOf(yellowInk)!.width,
+      closeTo(empty.boundsOf(yellowInk)!.width, 2),
     );
 
     const label = ColoredBox(color: Color(0xFF0000FF), child: _child);
@@ -89,7 +84,7 @@ void _paperTests() {
       tester,
       const Box(filled: true, child: label),
     );
-    expect(labelled.boundsOf(_blue, within: _inside), _inside);
+    expect(labelled.boundsOf(blueInk, within: _inside), _inside);
   });
 }
 

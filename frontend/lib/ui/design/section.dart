@@ -17,6 +17,20 @@ enum SectionHeading {
   display,
 }
 
+/// What 'See all >' is printed in.
+enum SeeAllInk {
+  /// The quiet ink of a detail, as on Home.
+  muted(OsmlColor.textMuted, FontWeight.w400),
+
+  /// The ink of a plain heading, slightly bolder than running text.
+  firstInk(OsmlColor.firstInk, FontWeight(520));
+
+  const SeeAllInk(this._color, this._weight);
+
+  final OsmlColor _color;
+  final FontWeight _weight;
+}
+
 /// What 'See all >' does, and what a screen reader says in its place:
 /// 'See all recently played'.
 typedef SeeAll = ({String spokenLabel, VoidCallback onTap});
@@ -36,12 +50,14 @@ class Section extends StatelessWidget {
     super.key,
     this.heading = SectionHeading.plain,
     this.seeAll,
+    this.seeAllInk = SeeAllInk.muted,
     this.ruled = true,
   });
 
   final String title;
   final SectionHeading heading;
   final SeeAll? seeAll;
+  final SeeAllInk seeAllInk;
 
   /// Whether the [Rule] is there.
   final bool ruled;
@@ -86,7 +102,8 @@ class Section extends StatelessWidget {
                   },
                 ),
               ),
-              if (seeAll case final seeAll?) _SeeAllAction(seeAll),
+              if (seeAll case final seeAll?)
+                _SeeAllAction(seeAll, ink: seeAllInk),
             ],
           ),
         ),
@@ -128,9 +145,10 @@ class _PlainHeading extends StatelessWidget {
 }
 
 class _SeeAllAction extends StatelessWidget {
-  const _SeeAllAction(this.seeAll);
+  const _SeeAllAction(this.seeAll, {required this.ink});
 
   final SeeAll seeAll;
+  final SeeAllInk ink;
 
   @override
   Widget build(BuildContext context) => Pressable(
@@ -143,7 +161,10 @@ class _SeeAllAction extends StatelessWidget {
         'See all >',
         style: context.osml
             .type(.body)
-            .copyWith(color: context.osml.color(.textMuted)),
+            .copyWith(
+              color: context.osml.color(ink._color),
+              fontWeight: ink._weight,
+            ),
       ),
     ),
   );
