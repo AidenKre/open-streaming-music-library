@@ -137,7 +137,6 @@ class SystemReduceMotion extends Notifier<bool> {
     return _current;
   }
 
-  /// To be called when Flutter's accessibility features changed.
   void accessibilityFeaturesChanged() => state = _current;
 
   bool get _current {
