@@ -13,11 +13,14 @@ final class ToastAction extends ValueEqual {
 }
 
 final class ToastMessage extends ValueEqual {
-  const ToastMessage(this.message, {this.action});
+  const ToastMessage(this.message, {this.detail, this.action});
 
   final String message;
+
+  /// A second line under [message]; null when there is none.
+  final String? detail;
   final ToastAction? action;
 
   @override
-  List<Object?> get fields => [message, action];
+  List<Object?> get fields => [message, detail, action];
 }

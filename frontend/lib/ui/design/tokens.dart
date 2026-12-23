@@ -103,6 +103,9 @@ enum OsmlType {
   body(OsmlTypeface.text, 14.24, FontWeight.w400),
   title(OsmlTypeface.text, 15.82, FontWeight.w700),
 
+  /// The artist of the playing track on the wide player.
+  artistPlayer(OsmlTypeface.text, 16.6, FontWeight.w500),
+
   /// The heading of a section on compact.
   headingCompact(OsmlTypeface.headline, 18, FontWeight.w700),
 

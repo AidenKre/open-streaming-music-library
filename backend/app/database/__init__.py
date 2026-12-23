@@ -1,5 +1,10 @@
 from app.core.owner import ANY_OWNER
 
+from .batch_edits import (
+    BatchRevisionConflict,
+    BatchTargetMismatch,
+    BatchTargetNotFound,
+)
 from .browse import (
     AlbumOrderParameter,
     AlbumRowFilterParameter,
@@ -23,9 +28,6 @@ from .database import (
 )
 from .errors import TrackPendingDeletion
 from .tracks import (
-    BatchRevisionConflict,
-    BatchTargetMismatch,
-    BatchTargetNotFound,
     ConversionJobActive,
     EmptyTrackEdit,
     RevisionConflict,

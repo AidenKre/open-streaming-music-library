@@ -1,19 +1,9 @@
 from __future__ import annotations
 
-from enum import StrEnum
-
 from pydantic import ConfigDict, Field
 
 from app.models.edit_fields import EditableFields
-
-
-class WriteMode(StrEnum):
-    """Where a metadata edit is persisted: ``db_only`` writes the database
-    row; ``db_and_master`` also rewrites the master file's tags. The value is
-    part of the request shape."""
-
-    db_only = "db_only"
-    db_and_master = "db_and_master"
+from app.models.write_mode import WriteMode
 
 
 class TrackPatchRequest(EditableFields):

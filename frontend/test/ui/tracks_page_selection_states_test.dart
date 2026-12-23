@@ -15,7 +15,6 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/tracks_page.dart';
-import 'package:frontend/ui/widgets/library_sync_status_view.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/server_binding.dart' show seedTestBinding;
@@ -62,6 +61,9 @@ class _DrivenBrowseRepo extends BrowseRepository {
 }
 
 const _notSynced = 'Your library has not synced to this device yet.';
+const _serverRestored =
+    "The server's library looks restored from an older backup. This device "
+    "can't sync with it until it is reset.";
 
 const _twinA = 'aaaa1111-0000-4000-8000-000000000001';
 const _twinB = 'bbbb2222-0000-4000-8000-000000000002';
@@ -174,10 +176,7 @@ void main() {
           libraryServerRestored: true,
         ),
       );
-      expect(
-        find.text(LibrarySyncStatusView.serverRestoredMessage),
-        findsOneWidget,
-      );
+      expect(find.text(_serverRestored), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
       await teardownTree(tester);
     });

@@ -158,7 +158,7 @@ Future<void> _write(
   picture.writeAsBytesSync(bytes!);
   picture.fileSystem
       .file(p.setExtension(picture.path, '.json'))
-      .writeAsStringSync(jsonEncode(_placesOn(context)));
+      .writeAsStringSync(jsonEncode(placesOn(context)));
 }
 
 Future<void> _loadFonts() async {
@@ -182,8 +182,9 @@ String _flutterRoot() {
   return root;
 }
 
-/// What stands on [picture], in the form [captureRenders] describes.
-Map<String, Object> _placesOn(BuildContext picture) {
+/// What stands on [picture], a laid out part of the tree, in the form
+/// [captureRenders] describes.
+Map<String, Object> placesOn(BuildContext picture) {
   final ground = picture.findRenderObject()! as RenderBox;
   final targets = <Object>[];
   final covers = <Object>[];

@@ -30,6 +30,12 @@ class DeletionReceiptUnreadable implements Exception {
 /// nothing was sent.
 typedef LibraryToolsNotConnected = BindingNotVerified;
 
+/// The part of [LibraryToolsApi] that reads the duplicate summary: who holds
+/// only this cannot delete.
+abstract interface class DuplicateSummaryApi {
+  Future<DuplicateSummaryDto> duplicateSummary({Future<void>? abortTrigger});
+}
+
 /// The /tracks/deletions and /tracks/duplicates transport.
 ///
 /// Every call first waits for the binding gate
@@ -42,7 +48,7 @@ typedef LibraryToolsNotConnected = BindingNotVerified;
 ///
 /// Errors otherwise: [ApiException] (error envelope) and [NetworkException].
 /// No call retries a mutation on its own.
-class LibraryToolsApi {
+class LibraryToolsApi implements DuplicateSummaryApi {
   LibraryToolsApi({required ApiClient api, required ServerBindingGate gate})
     : _api = api,
       _gate = gate;
@@ -190,6 +196,7 @@ class LibraryToolsApi {
   );
 
   /// `GET /tracks/duplicates/summary`.
+  @override
   Future<DuplicateSummaryDto> duplicateSummary({
     Future<void>? abortTrigger,
     bool waitForBinding = true,
@@ -235,4 +242,8 @@ final libraryToolsApiProvider = Provider<LibraryToolsApi>(
     api: ref.read(boundApiClientProvider),
     gate: ref.read(serverBindingGateProvider),
   ),
+);
+
+final duplicateSummaryApiProvider = Provider<DuplicateSummaryApi>(
+  (ref) => ref.watch(libraryToolsApiProvider),
 );

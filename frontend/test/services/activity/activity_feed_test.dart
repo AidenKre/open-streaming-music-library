@@ -27,18 +27,11 @@ ActivityItem _item(
 
 /// The feed over two sources the test drives.
 class _Feed {
-  _Feed({List<ActivityItem> initial = const []})
-    : _first =
-          NotifierProvider<TestValue<List<ActivityItem>>, List<ActivityItem>>(
-            () => TestValue(initial),
-          );
+  _Feed({List<ActivityItem> initial = const []}) : _first = testValue(initial);
 
   final NotifierProvider<TestValue<List<ActivityItem>>, List<ActivityItem>>
   _first;
-  final _second =
-      NotifierProvider<TestValue<List<ActivityItem>>, List<ActivityItem>>(
-        () => TestValue(const []),
-      );
+  final _second = testValue(const <ActivityItem>[]);
 
   /// A new container is a new launch: the sources hold what they held at
   /// construction.

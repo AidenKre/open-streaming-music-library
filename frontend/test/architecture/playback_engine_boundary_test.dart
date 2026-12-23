@@ -1,6 +1,6 @@
-// The PlaybackEngine API is free of just_audio types, and playback starts only
-// through PlaybackRequests. The layering rules keep the plugins to their
-// adapters.
+// The PlaybackEngine API is free of just_audio types, and the playback model
+// has no request entry points. The layering rules keep the plugins to their
+// adapters and the start of playback to PlaybackRequests.
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/lib_sources.dart';
@@ -36,26 +36,5 @@ void main() {
     ]) {
       expect(legacy.hasMatch(source), isFalse, reason: legacy.pattern);
     }
-  });
-
-  test('only PlaybackRequests emits clicks and drives admission', () {
-    const owner = 'lib/playback/playback_requests.dart';
-    final allowed = {
-      'clickRecorderProvider': {
-        owner,
-        'lib/services/history/click_recorder.dart',
-      },
-      'ClickRecorder(': {'lib/services/history/click_recorder.dart'},
-      'admitReplacement(': {owner, 'lib/playback/queue_player.dart'},
-      'activatePreparedSession(': {owner, 'lib/playback/queue_player.dart'},
-    };
-    final offenders = [
-      for (final MapEntry(key: key, value: source) in libSources().entries)
-        if (!key.endsWith('.g.dart'))
-          for (final MapEntry(key: pattern, value: owners) in allowed.entries)
-            if (!owners.contains('lib/$key') && source.contains(pattern))
-              'lib/$key: $pattern',
-    ];
-    expect(offenders, isEmpty);
   });
 }
