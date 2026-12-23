@@ -9,7 +9,7 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// How near the player has to get to the target of a seek to have reached it.
-const _reached = Duration(milliseconds: 1500);
+const _reachedWithin = Duration(milliseconds: 1500);
 
 /// The position to show, in whole seconds: the finger's during a drag, the
 /// target after its release, else the player's. Zero while nothing plays.
@@ -81,7 +81,8 @@ class PlayerPositionViewModel extends ViewModel<Duration>
   Duration _shown(_Playing playing) {
     if (_drag?.itemId != playing.itemId) _drag = null;
     if (_target case final target?) {
-      final isReached = (target.position - playing.position).abs() <= _reached;
+      final isReached =
+          (target.position - playing.position).abs() <= _reachedWithin;
       if (isReached || target.itemId != playing.itemId) _target = null;
     }
     final shown =
