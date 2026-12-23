@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/shell/shell_banner_region.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -84,7 +85,14 @@ void _keyboardTests() {
           greaterThanOrEqualTo(48),
           reason: '$left above the keyboard',
         );
-        if (left == least) expect(stage.canPress('settings'), isFalse);
+        if (left == least) {
+          expect(stage.canPress('settings'), isFalse);
+          expect(
+            stage.placeOf('page').top,
+            top,
+            reason: 'the page keeps clear of the safe area itself',
+          );
+        }
         if (left >= 180 + top) expect(stage.canPress('settings'), isTrue);
       }
     });
@@ -152,6 +160,14 @@ void _shortWindowTests() {
         final name = find.text(label);
         expect(name.hitTestable(), findsOneWidget, reason: label);
         expect(tester.getRect(name).bottom, lessThanOrEqualTo(320));
+        final target = tester.getRect(
+          find.ancestor(of: name, matching: find.byType(Pressable)),
+        );
+        expect(
+          tester.getRect(name).bottom,
+          lessThanOrEqualTo(target.bottom),
+          reason: '$label is not cut',
+        );
       }
     });
   }
