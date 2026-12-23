@@ -211,8 +211,8 @@ class StateHolderShapeRule extends Rule {
 /// The state is the second type argument of the class's state provider (see
 /// [StateHolderShapeRule]). Each type of the feature in it is looked into: what
 /// it holds (see [SourceType]) and the classes and enums that extend or
-/// implement it. A type of a package is left to the rules on
-/// imports.
+/// implement it. Its fields need a written type, as nothing else tells what
+/// they are. A type of a package is left to the rules on imports.
 class StateTypesRule extends Rule {
   const StateTypesRule(
     this.base, {
@@ -223,8 +223,9 @@ class StateTypesRule extends Rule {
   final String base;
   final List<Layer> mayHold;
 
-  /// The file of the holding type `keeps Cup of stock/cup.dart in TeaRow`. For
-  /// a type named by the provider itself, the holder is the class.
+  /// The file of the holding type `keeps Cup of stock/cup.dart in TeaRow` or
+  /// `keeps a field without a written type in TeaRow`. For a type named by the
+  /// provider itself, the holder is the class.
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
     final lookedInto = <_Declared>{};
@@ -254,6 +255,13 @@ class StateTypesRule extends Rule {
     for (final type in madeOf) {
       if (tree.files[type.file]!.feature == feature) {
         if (lookedInto.add(type)) {
+          if (_declarationsOf(tree, type).any((own) => own.hasUntypedField)) {
+            yield Offence(
+              type.file,
+              'keeps a field without a written type in ${type.name}',
+              because,
+            );
+          }
           yield* _offencesOf(tree, type, _madeOf(tree, type), lookedInto);
         }
       } else if (!mayHold.any((layer) => layer.holds(type.file))) {
@@ -271,8 +279,7 @@ class StateTypesRule extends Rule {
     final file = tree.files[type.file]!;
     return {
       ..._declaredAs(tree, [
-        for (final declared in file.types)
-          if (declared.name == type.name) ...declared.holds,
+        for (final declared in _declarationsOf(tree, type)) ...declared.holds,
       ], seenFrom: type.file),
       for (final other in tree.files.values)
         if (other.feature == file.feature)
@@ -287,6 +294,10 @@ class StateTypesRule extends Rule {
     };
   }
 }
+
+/// What is written of [type] in its file; nothing for one of a generated part.
+Iterable<SourceType> _declarationsOf(SourceTree tree, _Declared type) =>
+    tree.files[type.file]!.types.where((own) => own.name == type.name);
 
 /// No file in [layer] is longer than [atMost] lines.
 class FileLengthRule extends Rule {

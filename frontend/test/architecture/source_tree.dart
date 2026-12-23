@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/syntactic_entity.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
@@ -65,8 +66,10 @@ typedef SourceValue = ({String name, Set<String> types});
 /// the types its own instance fields are declared with, in those it takes code
 /// from (`extends`, `with`, a mixin's `on`), in an extension type's
 /// representation or in what a typedef stands for. Every name counts, however
-/// deep: in the type arguments of any type, in records and in functions.
-typedef SourceType = ({String name, Set<String> holds});
+/// deep: in the type arguments of any type, in records and in functions. With
+/// [hasUntypedField], an instance field of its own has no written type, so
+/// [holds] does not tell what that one is.
+typedef SourceType = ({String name, Set<String> holds, bool hasUntypedField});
 
 /// A top-level variable that is one of Riverpod's `Provider` or
 /// `NotifierProvider`; [type] says which. Their `family` and `autoDispose`
@@ -282,43 +285,44 @@ SourceType? _typeOf(CompilationUnitMember declaration) => switch (declaration) {
     :final withClause,
     :final body,
   ) =>
-    (
-      name: namePart.typeName.lexeme,
-      holds: _typeNamesIn([?extendsClause, ?withClause, ..._fieldTypes(body)]),
-    ),
-  ClassTypeAlias(:final name, :final superclass, :final withClause) => (
-    name: name.lexeme,
-    holds: _typeNamesIn([superclass, withClause]),
+    _type(namePart.typeName, [?extendsClause, ?withClause], body: body),
+  ClassTypeAlias(:final name, :final superclass, :final withClause) => _type(
+    name,
+    [superclass, withClause],
   ),
-  MixinDeclaration(:final name, :final onClause, :final body) => (
-    name: name.lexeme,
-    holds: _typeNamesIn([?onClause, ..._fieldTypes(body)]),
+  MixinDeclaration(:final name, :final onClause, :final body) => _type(name, [
+    ?onClause,
+  ], body: body),
+  EnumDeclaration(:final namePart, :final withClause, :final body) => _type(
+    namePart.typeName,
+    [?withClause],
+    body: body,
   ),
-  EnumDeclaration(:final namePart, :final withClause, :final body) => (
-    name: namePart.typeName.lexeme,
-    holds: _typeNamesIn([?withClause, ..._fieldTypes(body)]),
+  ExtensionTypeDeclaration(:final primaryConstructor) => _type(
+    primaryConstructor.typeName,
+    [primaryConstructor.formalParameters],
   ),
-  ExtensionTypeDeclaration(:final primaryConstructor) => (
-    name: primaryConstructor.typeName.lexeme,
-    holds: _typeNamesIn([primaryConstructor.formalParameters]),
-  ),
-  GenericTypeAlias(:final name, :final type) => (
-    name: name.lexeme,
-    holds: _typeNamesIn([type]),
-  ),
-  FunctionTypeAlias(:final name, :final returnType, :final parameters) => (
-    name: name.lexeme,
-    holds: _typeNamesIn([?returnType, parameters]),
+  GenericTypeAlias(:final name, :final type) => _type(name, [type]),
+  FunctionTypeAlias(:final name, :final returnType, :final parameters) => _type(
+    name,
+    [?returnType, parameters],
   ),
   _ => null,
 };
 
-/// The declared types of the instance fields in [body], the body of a class,
-/// mixin or enum.
-Iterable<TypeAnnotation> _fieldTypes(AstNode body) => [
-  for (final member in body.childEntities)
-    if (member is FieldDeclaration && !member.isStatic) ?member.fields.type,
-];
+/// The type [name], which holds what is written in [nodes] and in the instance
+/// fields of [body], the body of a class, mixin or enum.
+SourceType _type(Token name, List<AstNode> nodes, {AstNode? body}) {
+  final fields = [
+    for (final member in body?.childEntities ?? const <SyntacticEntity>[])
+      if (member is FieldDeclaration && !member.isStatic) member.fields,
+  ];
+  return (
+    name: name.lexeme,
+    holds: _typeNamesIn([...nodes, for (final field in fields) ?field.type]),
+    hasUntypedField: fields.any((field) => field.type == null),
+  );
+}
 
 /// The name of every type written in [nodes], at any depth.
 Set<String> _typeNamesIn(Iterable<AstNode> nodes) {

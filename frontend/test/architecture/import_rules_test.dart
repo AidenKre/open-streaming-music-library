@@ -17,6 +17,7 @@ void main() {
   _holderShapeTests();
   _holderPartsTests();
   _stateTypesTests();
+  _untypedFieldTests();
   _fileLengthTests();
 }
 
@@ -177,6 +178,7 @@ void _holderShapeTests() {
     const state = 'final s = NotifierProvider<Till, TillState>(Till.new);';
 
     for (final provider in [
+      'Provider<Till>(read)',
       'Provider<TillState>(read)',
       'NotifierProvider<Other, TillState>(Other.new)',
       'NotifierProvider.family<Other, TillState, Till>(Other.new)',
@@ -324,7 +326,7 @@ void _stateTypesTests() {
       ('class TeaState extends Row {} class Row { final Cup a; }', 'Row'),
       (
         'class TeaState { final Status a; } sealed class Status {}'
-            'class Ready implements Status { final Cup a; }',
+            'class Ready extends Status { final Cup a; }',
         'Ready',
       ),
       (
@@ -357,6 +359,7 @@ void _stateTypesTests() {
       _stateOffences('''
 class TeaState {
   static Cup? last;
+  static final cups = <Cup>[];
   final Row row;
   final Map<String, Size?> sizes;
   final Leaf leaf;
@@ -368,6 +371,23 @@ class NotOfTheState { final Cup cup; }
       isEmpty,
     );
     expect(_stateOffences('class TeaState { final Cup a; }'), hasLength(1));
+  });
+}
+
+void _untypedFieldTests() {
+  test('a field without a written type is caught in all a state is made '
+      'of', () {
+    for (final (source, holder) in [
+      ('class TeaState { final int a; final b = Cup(); }', 'TeaState'),
+      ('class TeaState { final Row a; } class Row { var b = <Cup>[]; }', 'Row'),
+      ('class TeaState with Row {} mixin Row { late final a = Cup(); }', 'Row'),
+      ('enum TeaState { a; final b = null; }', 'TeaState'),
+    ]) {
+      expect(_stateOffences(source), [
+        'shops/tea/state.dart keeps a field without a written type in $holder '
+            '(why)',
+      ], reason: source);
+    }
   });
 }
 
