@@ -67,11 +67,12 @@ class WorkerPool {
   // Per active job: marks it cancelled by the person. Its
   // generation check then fails for that job alone.
   final Map<String, void Function()> _cancelRequests = {};
-  // Per-uuid tombstones held only for the duration of a [fenceUuid] call so
-  // an in-flight worker that's already past its last generation check can
-  // still observe the fence at the rename/DB-write boundaries (and clean up).
-  // Scoped this narrowly because a long-lived tombstone would block the
-  // immediate re-enqueue that callers like enqueueTracksAtQuality rely on.
+  // Per-uuid tombstones so an in-flight worker that's already past its last
+  // generation check can still observe the fence at the rename/DB-write
+  // boundaries (and clean up). Held for the duration of a [fenceUuid] call,
+  // and past it only for an [isOverdue] uuid, until its worker ends: a
+  // longer one would block the immediate re-enqueue that callers like
+  // enqueueTracksAtQuality rely on.
   final Set<String> _fencedUuids = {};
 
   /// Whether a delete went on while the download of [uuidId] was still running
@@ -212,6 +213,8 @@ class WorkerPool {
       final running = <String>{};
       await _cancelAndAwait(list, deleteWorkerWaitBound, running);
       _queue.held.addAll(running);
+      // Another delete of the uuid may have lifted the fence during the wait.
+      _fencedUuids.addAll(running);
     } finally {
       _fencedUuids.removeAll(list.where((uuid) => !isOverdue(uuid)));
     }

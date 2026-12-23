@@ -2,12 +2,68 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/download/bounded_wait.dart';
+import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/worker_pool.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 import '../../helpers/download_freeze_world.dart';
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
+
+// A second request during the wait starts a worker that takes the first
+// one's place, so the second delete finds none to wait for and lifts the
+// fence while the first still runs.
+void _secondDeleteTest() {
+  test('a second delete during the wait leaves the running download '
+      'fenced', () async {
+    final world = await DownloadFreezeWorld.create();
+    await world.track('a');
+    final downloader = await world.downloader();
+    final held = Completer<void>();
+    final release = Completer<void>();
+    downloader.testHookBeforeRename = (_) async {
+      held.complete();
+      await release.future;
+    };
+    final ends = StreamController<String>.broadcast();
+    addTearDown(ends.close);
+    final queue = DownloadQueue();
+    addTearDown(queue.dispose);
+    final pool = WorkerPool(
+      queue: queue,
+      downloader: downloader,
+      isOffline: () => false,
+      onCompleted: () {},
+      timer: world.timers.call,
+      onWorkerFinished: ends.add,
+    );
+    const job = DownloadJob(
+      uuidId: 'a',
+      title: null,
+      artist: null,
+      quality: originalQuality,
+      status: Queued(),
+    );
+    queue.addAll([job]);
+    pool.pump();
+    await held.future;
+
+    final delete = pool.fenceUuid('a');
+    final secondEnded = ends.stream.first;
+    queue.addAll([job]);
+    pool.pump();
+    await secondEnded;
+    await pool.fenceUuid('a');
+    world.timers.fire(WorkerPool.deleteWorkerWaitBound);
+    await delete;
+
+    final firstEnded = ends.stream.first;
+    release.complete();
+    await firstEnded;
+    expect((await world.row('a')).filePath, isNull);
+    expect(world.files(), isEmpty);
+  });
+}
 
 /// Holds the first download just before its rename, as a stuck disk would:
 /// inside the commit step, holding its file's path lock.
@@ -60,6 +116,7 @@ void _waitTests() {
 
 void main() {
   group('waitAtMost', _waitTests);
+  _secondDeleteTest();
 
   late DownloadFreezeWorld world;
   late DownloadManager manager;

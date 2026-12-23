@@ -65,42 +65,54 @@ class DownloadFreezeWorld {
     return DownloadFreezeWorld._(db, folder);
   }
 
-  Future<DownloadManager> manager() async {
-    final ApiClient api = testApiClient(
-      'http://test:8080',
-      MockClient.streaming((request, _) async {
-        requests++;
-        final scripted = body;
-        return http.StreamedResponse(
-          scripted == null ? Stream.value([1, 2, 3]) : scripted(),
-          200,
-          headers: {'x-audio-extension': 'm4a'},
-        );
-      }),
-    );
-    final covers = await LocalCoverArtStore.create(
-      directoryProvider: () async => folder,
-      apiClient: api,
-    );
-    final guards = DownloadGuards(startTimer: timers.call);
-    final manager = DownloadManager(
-      db: db,
-      coverArtStore: covers,
-      directoryProvider: () async => folder,
-      apiClient: api,
-      guards: guards,
-      downloader: TrackDownloader(
+  ApiClient _api() => testApiClient(
+    'http://test:8080',
+    MockClient.streaming((request, _) async {
+      requests++;
+      final scripted = body;
+      return http.StreamedResponse(
+        scripted == null ? Stream.value([1, 2, 3]) : scripted(),
+        200,
+        headers: {'x-audio-extension': 'm4a'},
+      );
+    }),
+  );
+
+  Future<LocalCoverArtStore> _covers(ApiClient api) =>
+      LocalCoverArtStore.create(
+        directoryProvider: () async => folder,
+        apiClient: api,
+      );
+
+  TrackDownloader _downloader(ApiClient api, LocalCoverArtStore covers) =>
+      TrackDownloader(
         db: db,
         coverArtStore: covers,
         directoryProvider: () async => folder,
         apiClient: api,
-        guards: guards,
+        guards: DownloadGuards(startTimer: timers.call),
         onNetworkFailure: () => networkFailures++,
         openPartial: (partial) async {
           await partial.create();
           return full ? IOSink(FullDevice()) : partial.openWrite();
         },
-      ),
+      );
+
+  Future<TrackDownloader> downloader() async {
+    final api = _api();
+    return _downloader(api, await _covers(api));
+  }
+
+  Future<DownloadManager> manager() async {
+    final api = _api();
+    final covers = await _covers(api);
+    final manager = DownloadManager(
+      db: db,
+      coverArtStore: covers,
+      directoryProvider: () async => folder,
+      apiClient: api,
+      guards: DownloadGuards(startTimer: timers.call),
+      downloader: _downloader(api, covers),
     );
     addTearDown(manager.dispose);
     return manager;
