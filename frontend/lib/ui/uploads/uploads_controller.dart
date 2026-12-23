@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/count_text.dart' show formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
-import 'package:frontend/services/settings_service.dart'
-    show AppSettings, settingsProvider;
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show FolderWalkResult;
 import 'package:frontend/services/uploads/upload_intent_store.dart'
@@ -314,7 +314,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       _,
       next,
     ) {
-      _importWithoutReview = next.value?.importWithoutReview ?? false;
+      _importWithoutReview = next.get(Setting.importWithoutReview);
       _notify();
     }, fireImmediately: true);
   }
@@ -621,12 +621,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
   }
 
   @override
-  bool get offersAddFolder => switch (defaultTargetPlatform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => true,
-    _ => false,
-  };
+  bool get offersAddFolder => _ref.read(capabilitiesProvider).offersAddFolder;
 
   /// How many left-out files a notice lists by name.
   static const _noticeLines = 20;
@@ -879,7 +874,8 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
   @override
   Future<void> setImportWithoutReview(bool value) async {
     try {
-      await _ref.read(settingsProvider.notifier).setImportWithoutReview(value);
+      final settings = _ref.read(settingsProvider.notifier);
+      await settings.set(Setting.importWithoutReview, value);
     } catch (e) {
       _fail(e);
       _notify();

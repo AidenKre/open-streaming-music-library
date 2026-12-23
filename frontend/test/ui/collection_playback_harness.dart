@@ -54,7 +54,7 @@ class CollectionPlayer extends QueuePlayer {
     MonotonicStopwatch? sinceSubmitted,
   }) async {
     enqueued.add(uuids);
-    return EnqueueResult.applied;
+    return const EnqueueApplied();
   }
 
   @override
