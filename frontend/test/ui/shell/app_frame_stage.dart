@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
@@ -38,10 +37,6 @@ void setWindow(
     ..viewInsets = FakeViewPadding(bottom: keyboard);
   addTearDown(tester.view.reset);
 }
-
-/// The design's button with the label [label].
-Finder buttonNamed(String label) =>
-    find.byWidgetPredicate((part) => part is Button && part.label == label);
 
 /// An [AppFrame] with stand-ins for all that is given to it.
 ///

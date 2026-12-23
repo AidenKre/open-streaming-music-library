@@ -26,8 +26,9 @@ typedef ButtonsPlace = ({
 /// Where that leaves the texts too little room, the buttons stand under them,
 /// from the left on and in as many lines as they need.
 ///
-/// It is as wide as the room it is given and at least 50 pixels high. Each
-/// button is 44 pixels high.
+/// It is as wide as the room it is given and at least 50 pixels high. A button
+/// is 44 pixels high, and higher where the row is so narrow that its label
+/// breaks.
 class ButtonsBesideTexts extends MultiChildRenderObjectWidget {
   ButtonsBesideTexts({
     super.key,
@@ -128,20 +129,27 @@ class _RenderButtonsBesideTexts extends RenderBox
     required double top,
   }) {
     var at = Offset(0, top);
+    var lineHeight = _buttonHeight;
     for (final button in buttons) {
       if (button.size.width > width) {
         button.layout(
-          BoxConstraints.tightFor(width: width, height: _buttonHeight),
+          BoxConstraints(
+            minWidth: width,
+            maxWidth: width,
+            minHeight: _buttonHeight,
+          ),
           parentUsesSize: true,
         );
       }
       if (at.dx > 0 && at.dx + button.size.width > width) {
-        at = Offset(0, at.dy + _buttonHeight);
+        at = Offset(0, at.dy + lineHeight);
+        lineHeight = _buttonHeight;
       }
+      lineHeight = math.max(lineHeight, button.size.height);
       _put(button, at);
       at = at.translate(button.size.width + _gapUnder, 0);
     }
-    return at.dy + _buttonHeight;
+    return at.dy + lineHeight;
   }
 
   void _put(RenderBox part, Offset at) =>

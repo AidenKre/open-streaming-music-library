@@ -4,10 +4,12 @@ import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
+import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/typed_parts.dart';
+import '../design/buttons.dart';
 import '../design/print_piece.dart';
 
 final _shown = find.byType(JobRow);
@@ -55,12 +57,9 @@ JobRow _upload({
 Button _button(String label, [VoidCallback? onTap]) =>
     Button(label: label, size: .low, onTap: onTap ?? () {});
 
-Finder _named(String label) =>
-    find.byWidgetPredicate((part) => part is Button && part.label == label);
-
 /// Where the button [label] stands, from the top left corner of the row.
 Rect _placeOf(WidgetTester tester, String label) =>
-    tester.getRect(_named(label)).shift(-tester.getTopLeft(_shown));
+    tester.getRect(buttonNamed(label)).shift(-tester.getTopLeft(_shown));
 
 Rect _lineOf(WidgetTester tester, String text) =>
     linesOf(tester, _shown).singleWhere((line) => line.text == text).rect;
@@ -321,7 +320,7 @@ void _buttonTests() {
     expect({first.top, second.top, third.top}, hasLength(1));
     expect(first.top, lessThan(_lineOf(tester, 'Winter Gate.flac').bottom));
     for (final label in _three) {
-      await tester.tap(_named(label));
+      await tester.tap(buttonNamed(label));
     }
     expect(pressed, _three);
 
@@ -389,7 +388,17 @@ void _buttonTests() {
       textScale: 1.3,
     );
     expect(tester.takeException(), isNull);
-    expect(_placeOf(tester, label).right, lessThanOrEqualTo(240.1));
+    final button = _placeOf(tester, label);
+    expect(button.right, lessThanOrEqualTo(240.1));
+    final row = Offset.zero & tester.getSize(_shown);
+    expect(row.expandToInclude(button), row);
+    for (final line in ['UPLOAD THIS', 'FILE ANYWAY']) {
+      expect(
+        button.expandToInclude(_lineOf(tester, line)),
+        button,
+        reason: '"$line" leaves the button',
+      );
+    }
   });
 }
 
@@ -417,6 +426,16 @@ void _textTests() {
         expectLinesFit(tester, _shown, name: 'the row');
       }
     }
+  });
+
+  testWidgets('the rules under two rows whose titles are equally long are not '
+      'broken alike', (tester) async {
+    final seeds = <int>{};
+    for (final title in ['Deleted  ·  3 tracks', 'Deleted  ·  4 tracks']) {
+      await _show(tester, _upload(title: title));
+      seeds.add(tester.widget<Rule>(find.byType(Rule)).seed);
+    }
+    expect(seeds, hasLength(2));
   });
 
   testWidgets('a title that is too long is cut after two lines and spoken '

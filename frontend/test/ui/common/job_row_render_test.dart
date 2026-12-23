@@ -13,6 +13,7 @@ import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../design/approved_places.dart';
 import '../design/approved_screens.dart';
+import '../design/buttons.dart';
 import '../design/covered_page_sample.dart' show sampleCover;
 import '../design/print_piece.dart';
 import 'approved_job_rows.dart';
@@ -64,14 +65,7 @@ void _expectAsApproved(WidgetTester tester, Finder shown, DrawnJob job) {
   }
   for (final (:label, isMain: _, :at) in job.buttons) {
     expect(
-      tester.getRect(
-        find.descendant(
-          of: row,
-          matching: find.byWidgetPredicate(
-            (part) => part is Button && part.label == label,
-          ),
-        ),
-      ),
+      tester.getRect(find.descendant(of: row, matching: buttonNamed(label))),
       rectMoreOrLessEquals(at, epsilon: approvedLetterTolerance),
       reason: '$label of $name',
     );

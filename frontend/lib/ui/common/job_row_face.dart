@@ -26,6 +26,9 @@ class JobRowFace extends StatelessWidget {
 
   bool get _hasLineAtBottom => !isWide && row.progress != null;
 
+  /// From the title alone, as the details change while a job runs.
+  int get _ruleSeed => row.title.codeUnits.fold(0, (sum, unit) => sum + unit);
+
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -65,7 +68,7 @@ class JobRowFace extends StatelessWidget {
                 left: 0,
                 right: _inset,
                 bottom: isWide ? 6 : -4,
-                child: Rule(seed: row.title.length),
+                child: Rule(seed: _ruleSeed),
               ),
           ],
         ),
