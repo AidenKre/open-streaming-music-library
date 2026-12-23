@@ -2,7 +2,7 @@
 before any write, the tags a rename gives, and the form of its receipt's result."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from sqlite3 import Connection, Row
 from typing import Literal, NamedTuple
 
@@ -11,7 +11,12 @@ from app.database.errors import TrackNotFound, TrackPendingDeletion
 from app.database.library_writes import other_artist_named
 from app.database.operation_receipts import Replay
 from app.database.track_rows import tag_match_key
-from app.models.batch_edit import RenamedAlbum, TrackBatchEditRequest
+from app.models.batch_edit import (
+    BatchEditedTrack,
+    BatchEditResponse,
+    RenamedAlbum,
+    TrackBatchEditRequest,
+)
 
 # The kind of a batch edit's operation receipt.
 BATCH_EDIT_KIND = "track_batch_edit"
@@ -102,6 +107,33 @@ def saved_batch(replay: Replay) -> SavedBatch:
     return SavedBatch(
         {u: SavedTrack(**track) for u, track in stored["tracks"].items()},
         [RenamedAlbum(**album) for album in stored["renamed_albums"]],
+    )
+
+
+def end_batch_edit_job(conn: Connection, request: TrackBatchEditRequest, owner_id: int) -> None:
+    """The batch is saved: its receipt takes the place of its background job, if it has one."""
+    conn.execute(
+        "DELETE FROM batch_edit_jobs WHERE owner_id = ? AND batch_id = ?",
+        (owner_id, str(request.batch_id)),
+    )
+
+
+def batch_answer(
+    batch_id: str, saved: SavedBatch, unfinished: Collection[str]
+) -> BatchEditResponse:
+    """``unfinished``: the tracks whose file is still to be written."""
+    return BatchEditResponse(
+        batch_id=batch_id,
+        changed_count=len(saved.tracks),
+        renamed_albums=saved.renamed_albums,
+        tracks=[
+            BatchEditedTrack(
+                uuid_id=uuid_id,
+                revision=track.revision,
+                master_written=track.copied and uuid_id not in unfinished,
+            )
+            for uuid_id, track in sorted(saved.tracks.items())
+        ],
     )
 
 

@@ -8,39 +8,30 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
-from app.core.permission_refusal import permission_refused_error
 from app.database import (
     EmptyTrackEdit,
     RevisionConflict,
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.library import Library, current_library, permission_folder_error
+from app.library import Library, current_library
 from app.models import ClientTrack, PatchTrackResponse
 from app.models.write_mode import WriteMode
-from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
-from app.services.metadata import TagWriteError
+from app.services.keyed_locks import LocksBusy
 from app.services.storage_ledger import InsufficientStorage
+from app.services.tag_edit_answers import file_write_errors
 from app.services.track_edit import TrackPatchRequest
 from app.services.track_edit_errors import (
     TagEditDiskFull,
     empty_edit,
-    master_write_failed,
-    name_in_use,
     revision_conflict,
     server_busy,
     tag_edit_disk_full,
     tag_edit_storage_refused,
     track_not_found,
 )
-from app.services.track_editor import (
-    MasterFileRefused,
-    MasterSwapPending,
-    MasterWriteError,
-    NameInUse,
-    TrackEditor,
-)
+from app.services.track_editor import MasterSwapPending, TrackEditor
 from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
@@ -111,22 +102,6 @@ def tag_edit_slot(
         counts.give_back(library.owner_id)
 
 
-@contextmanager
-def file_write_errors() -> Iterator[None]:
-    """Answer the refusals of a file write that one track's edit and a batch
-    share; a full disk is worded by each route."""
-    try:
-        yield
-    except NameInUse as err:
-        raise name_in_use().to_http() from err
-    except LibraryFolderUnusable as err:
-        raise permission_folder_error() from err
-    except MasterFileRefused as err:
-        raise permission_refused_error(500, "track_file_unreadable") from err
-    except (TagWriteError, MasterWriteError) as err:
-        raise master_write_failed(err) from err
-
-
 @router.get("/tracks/{uuid_id:uuid}", response_model=ClientTrack)
 def get_track(uuid_id: UUID, library: Library = Depends(current_library)) -> ClientTrack:
     """Authoritative current state of a single track. Lets a client reconcile
@@ -151,16 +126,18 @@ def patch_track(
     rejected by ``TrackPatchRequest`` (422). ``db_only`` writes the DB; the
     confirmation-gated ``db_and_master`` also rewrites the file tags and
     relocates the master when artist/album change (WAV / missing master degrade
-    to DB-only with ``master_written=False``). Per-uuid serialized; the DB
-    layer's typed conflicts map to HTTP status codes. A track pending deletion
-    is refused with 409 ``track_pending_deletion``."""
+    to DB-only with ``master_written=False``). Per-uuid serialized: 503
+    ``server_busy`` when another edit, a batch or a conversion holds the track for
+    longer than ``TAG_EDIT_WAIT_S``. The DB layer's typed conflicts map to HTTP
+    status codes. A track pending deletion is refused with 409
+    ``track_pending_deletion``."""
     track_uuid = str(uuid_id)
     track_editor: TrackEditor = http_request.app.state.track_editor
     track_locks: TrackLocks = http_request.app.state.track_locks
 
     with tag_edit_slot(http_request, library, request.write_mode) as slot, file_write_errors():
         try:
-            with track_locks.lock(track_uuid):
+            with track_locks.lock_all((track_uuid,), TAG_EDIT_WAIT_S):
                 new_revision, master_written = track_editor.apply_edit(
                     library,
                     uuid_id=track_uuid,
@@ -169,6 +146,8 @@ def patch_track(
                     write_mode=request.write_mode,
                     slot=slot,
                 )
+        except LocksBusy as err:
+            raise server_busy().to_http() from err
         except TrackNotFound as err:
             raise track_not_found() from err
         except TrackPendingDeletion as err:
