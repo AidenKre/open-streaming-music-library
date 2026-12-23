@@ -10,23 +10,31 @@ import 'slab.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+/// What the label of a [Button] stands on.
+enum _Ground { slab, frame, none }
+
 /// What a [Button] is for, which is how it looks.
 enum ButtonKind {
   /// The main action of several, on a [Slab].
-  primary,
+  primary(_Ground.slab),
 
   /// Any other action, in a typed frame.
-  outlined,
+  outlined(_Ground.frame),
 
   /// What only leads away, such as the way back or out of a mode: a faint
   /// frame and a muted label.
-  quiet,
+  quiet(_Ground.frame),
 
   /// What cannot be undone: frame and label in [OsmlColor.error].
-  destructive,
+  destructive(_Ground.frame),
 
   /// Without a frame, in the first ink, for the end of a line: 'Change  >'.
-  textOnly,
+  textOnly(_Ground.none);
+
+  const ButtonKind(this._ground);
+
+  /// Its ground while the button is enabled.
+  final _Ground _ground;
 }
 
 enum ButtonSize {
@@ -81,7 +89,7 @@ enum ButtonSize {
 /// one sinks towards its second print. A disabled one has a label in
 /// [OsmlColor.textMuted] and a faint frame, also a primary one; the label of a
 /// [ButtonKind.quiet] one, which has that ink at rest, is in
-/// [OsmlColor.borderStrong]. A busy one keeps the look of its kind.
+/// [OsmlColor.textDisabled]. A busy one keeps the look of its kind.
 ///
 /// A screen reader finds a button named [label], and a disabled one while it is
 /// busy.
@@ -132,7 +140,7 @@ class Button extends StatelessWidget {
     child: Pressable(
       enabled: enabled && !isBusy,
       onTap: onTap,
-      ringOutside: kind == .textOnly ? 4 : 0,
+      ringOutside: _ground == .none ? 4 : 0,
       builder: (_, states) => Semantics(
         button: true,
         label: label,
@@ -141,7 +149,7 @@ class Button extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
             padding: EdgeInsets.symmetric(
-              vertical: kind == .textOnly ? 0 : size._inset,
+              vertical: _ground == .none ? 0 : size._inset,
             ),
             child: _onGround(
               isPressed: states.contains(WidgetState.pressed),
@@ -153,12 +161,15 @@ class Button extends StatelessWidget {
     ),
   );
 
-  bool get _isOnSlab => enabled && kind == .primary;
+  _Ground get _ground =>
+      kind._ground == .slab && !enabled ? .frame : kind._ground;
+
+  bool get _isOnSlab => _ground == .slab;
 
   /// What the label and the frame are in; without a frame that is null.
   ({OsmlColor label, OsmlColor? frame}) get _inks => switch (kind) {
     .textOnly => (label: enabled ? .firstInk : .textMuted, frame: null),
-    .quiet => (label: enabled ? .textMuted : .borderStrong, frame: .border),
+    .quiet => (label: enabled ? .textMuted : .textDisabled, frame: .border),
     _ when !enabled => (label: .textMuted, frame: .border),
     .primary => (label: .textInverse, frame: null),
     .outlined => (label: .text, frame: .borderStrong),
@@ -166,7 +177,7 @@ class Button extends StatelessWidget {
   };
 
   Widget get _face {
-    if (kind == .textOnly) return _faceIn(.bare);
+    if (_ground == .none) return _faceIn(.bare);
     if (opensMenu) return _faceIn(.menu);
     final (onCompact, onWide) = (size._lettering, size._letteringOnWide);
     if (onCompact == onWide) return _faceIn(onCompact);
@@ -190,21 +201,20 @@ class Button extends StatelessWidget {
   Widget _onGround(Widget face, {required bool isPressed}) {
     final ground = PressedGround(isPressed: isPressed, child: face);
     final seed = label.length;
-    if (_isOnSlab) {
+    return switch (_ground) {
       // The second print is nearer by as much as the slab sinks, so it stays
       // where it is.
-      return Transform.translate(
+      .slab => Transform.translate(
         offset: isPressed ? const Offset(2, 2) : Offset.zero,
         child: Slab(nearSecondPrint: isPressed, seed: seed, child: ground),
-      );
-    }
-    final frame = _inks.frame;
-    if (frame == null) return ground;
-    return Box(
-      color: frame,
-      marks: opensMenu ? .broken : .plain,
-      seed: seed,
-      child: ground,
-    );
+      ),
+      .frame => Box(
+        color: _inks.frame!,
+        marks: opensMenu ? .broken : .plain,
+        seed: seed,
+        child: ground,
+      ),
+      .none => ground,
+    };
   }
 }
