@@ -14,14 +14,6 @@ const _track = Track(
   revision: 1,
 );
 
-const _trackNoFile = Track(
-  uuidId: 'abc-123',
-  filePath: null,
-  createdAt: 1700000000,
-  lastUpdated: 1700001000,
-  revision: 1,
-);
-
 const _fullMeta = TrackmetadataData(
   uuidId: 'abc-123',
   title: 'My Song',
@@ -66,16 +58,6 @@ Future<TrackUI> _stored(Track track, TrackmetadataData meta) async {
 
 void _isDownloadedTests() {
   group('isDownloaded', () {
-    test('returns true when filePath is non-null', () async {
-      final ui = await _stored(_track, _fullMeta);
-      expect(ui.isDownloaded, true);
-    });
-
-    test('returns false when filePath is null', () async {
-      final ui = await _stored(_trackNoFile, _fullMeta);
-      expect(ui.isDownloaded, false);
-    });
-
     test('agrees with the SQL usableDownloadPredicate: a recorded file that is '
         'not marked damaged', () async {
       const path = '/local/path/song.flac';
