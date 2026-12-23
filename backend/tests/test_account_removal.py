@@ -120,6 +120,25 @@ def test_removing_an_account_beside_a_cover_being_saved_touches_nothing_else(
     assert_only_sam_went(removal, was, new=(new,))
 
 
+def test_rows_and_covers_are_both_removed_under_the_cover_lock(
+    removal: Removal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: list[bool] = []
+    for name in ("delete_rows", "sweep_art_files"):
+        step = cast("Callable[..., object]", getattr(account_removal, name))
+
+        def watched(*args: object, step: Callable[..., object] = step) -> object:
+            held.append(removal.covers._lock.locked())
+            return step(*args)
+
+        monkeypatch.setattr(account_removal, name, watched)
+    removal.close_sam()
+
+    removal.worker().run_pass()
+
+    assert held == [True, True]
+
+
 def test_a_cover_only_an_unfinished_upload_import_names_is_kept(removal: Removal) -> None:
     world = removal.world
     named = removal.covers.add_album_art(picture(150), owner_id=world.sam)
