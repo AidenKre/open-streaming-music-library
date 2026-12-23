@@ -6,10 +6,7 @@ import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../helpers/running_queue.dart';
-
-/// Tracks `f0` to `f59`: more than the engine is ever given ahead of the
-/// playing one.
-final _sixty = [for (var i = 0; i < 60; i++) 'f$i'];
+import '../helpers/test_database.dart';
 
 void main() {
   _clearTests();
@@ -60,14 +57,14 @@ Future<void> _expectNoChange(
   Future<void> Function() command, {
   bool rollsBack = false,
 }) async {
-  final written = await queue.rowsWritten();
+  final written = await queue.db.rowsWritten();
   final loaded = queue.engine.loadedItemIds;
   final edits = queue.engine.playlistRevision;
   final sound = queue.sound();
   final state = queue.state;
   await command();
   await queue.settled();
-  if (!rollsBack) expect(await queue.rowsWritten(), written);
+  if (!rollsBack) expect(await queue.db.rowsWritten(), written);
   expect(queue.engine.loadedItemIds, loaded);
   expect(queue.engine.playlistRevision, edits);
   expect(queue.sound(), sound);
@@ -234,12 +231,7 @@ void _failureTests() {
   test('a Clear and an Undo that were stored hold when a read after them '
       'fails', () async {
     final queue = await _playingAnAddedTrack(shuffle: false);
-    final issues = <PlaybackIssue>[];
-    final heard = queue.container
-        .read(playbackIssueBusProvider)
-        .issues
-        .listen(issues.add);
-    addTearDown(heard.cancel);
+    final issues = queue.collectIssues();
 
     queue.failMetadataReadAfterRemoval();
     final cleared = await _clear(queue);
@@ -375,18 +367,18 @@ void _staleTests() {
 
 void _windowTests() {
   test('Clear and Undo reach tracks that are not loaded', () async {
-    final queue = await RunningQueue.create(['a', 'b', 'c', ..._sixty]);
+    final queue = await RunningQueue.create(['a', 'b', 'c', ...sixtyTracks]);
     await queue.start(['a', 'b', 'c'], at: 'a');
-    await queue.addToQueue(_sixty);
+    await queue.addToQueue(sixtyTracks);
     expect(queue.engine.hasItem((await queue.itemIds())[60]), isFalse);
 
     final cleared = await _clear(queue);
-    expect(cleared.entries.map((entry) => entry.uuid), _sixty);
+    expect(cleared.entries.map((entry) => entry.uuid), sixtyTracks);
     expect(await queue.uuids(), ['a', 'b', 'c']);
     expect(queue.engine.loadedItemIds, await queue.itemIds());
 
     await _restore(queue, cleared);
-    expect(await queue.uuids(), ['a', ..._sixty, 'b', 'c']);
+    expect(await queue.uuids(), ['a', ...sixtyTracks, 'b', 'c']);
     await queue.expectLoadedAsStored();
   });
 }
@@ -396,7 +388,7 @@ void _manyStepsTests() {
     test('over many steps with shuffle ${shuffle ? 'on' : 'off'} Clear and '
         'Undo move only tracks added by hand that are still to come', () async {
       final main = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
-      final queue = await RunningQueue.create([...main, ..._sixty]);
+      final queue = await RunningQueue.create([...main, ...sixtyTracks]);
       await queue.start(main, at: 'a');
       if (shuffle) await queue.player.toggleShuffle();
       final random = Random(5);
@@ -410,7 +402,10 @@ void _manyStepsTests() {
         switch (random.nextInt(5)) {
           case 0 || 1:
             final from = random.nextInt(50);
-            final uuids = _sixty.sublist(from, from + 1 + random.nextInt(9));
+            final uuids = sixtyTracks.sublist(
+              from,
+              from + 1 + random.nextInt(9),
+            );
             await queue.addToQueue(uuids);
             added = [...added, ...uuids];
           case 2:
