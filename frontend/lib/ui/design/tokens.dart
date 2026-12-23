@@ -72,15 +72,12 @@ enum OsmlTypeface {
   const OsmlTypeface(
     this.family, {
     required this.licence,
-    this.horizontalScale = 1,
-  });
+    double horizontalScale = 1,
+  }) : _horizontalScale = horizontalScale;
 
   final String family;
   final String licence;
-
-  /// The width a letter is drawn at, as a part of its width in the font. A
-  /// [TextStyle] cannot carry it, so the widget that draws the text applies it.
-  final double horizontalScale;
+  final double _horizontalScale;
 }
 
 /// The text styles, smallest first; the same in every theme. They carry no
@@ -139,6 +136,10 @@ class OsmlTokens {
   double space(OsmlSpace step) => step._pixels;
 
   TextStyle type(OsmlType step) => step._style;
+
+  /// The width the letters of [step] are drawn at, as a part of their width in
+  /// the font. A [TextStyle] cannot carry it.
+  double horizontalScale(OsmlType step) => step.typeface._horizontalScale;
 }
 
 Color _darkColor(OsmlColor token) => token._dark;

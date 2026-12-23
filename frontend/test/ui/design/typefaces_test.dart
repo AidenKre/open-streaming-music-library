@@ -120,7 +120,7 @@ void _widthTests() {
       'drawn', () {
     for (final (:step, :words, :width) in _drawnWidths) {
       expect(
-        _widthOf(words, _style(step)) * step.typeface.horizontalScale,
+        _widthOf(words, _style(step)) * OsmlTokens.dark.horizontalScale(step),
         closeTo(width, 0.1),
         reason: step.name,
       );

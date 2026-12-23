@@ -10,7 +10,7 @@ const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
 
 /// The headlines of the approved pages: the top left corner of each, and how
-/// wide it is in the letters of its step.
+/// wide its letters are, without the offset of the second print.
 const _headlines = [
   (
     page: 'home',
@@ -18,7 +18,7 @@ const _headlines = [
     step: OsmlType.headingCompact,
     words: 'RECENTLY PLAYED',
     at: Offset(18, 460.1),
-    width: 162.0,
+    width: 119.9,
   ),
   (
     page: 'home',
@@ -26,7 +26,7 @@ const _headlines = [
     step: OsmlType.heading,
     words: 'RECENTLY PLAYED',
     at: Offset(64, 400.7),
-    width: 198.0,
+    width: 146.5,
   ),
   (
     page: 'album',
@@ -34,7 +34,7 @@ const _headlines = [
     step: OsmlType.displaySmall,
     words: 'SALT AND SIGNAL',
     at: Offset(18, 447.8),
-    width: 252.0,
+    width: 186.5,
   ),
   (
     page: 'album',
@@ -42,7 +42,7 @@ const _headlines = [
     step: OsmlType.displayLarge,
     words: 'SALT AND SIGNAL',
     at: Offset(470, 118.2),
-    width: 486.0,
+    width: 359.6,
   ),
   (
     page: 'albums',
@@ -50,7 +50,7 @@ const _headlines = [
     step: OsmlType.displayCompact,
     words: 'LIBRARY',
     at: Offset(18, 15.4),
-    width: 134.4,
+    width: 99.5,
   ),
   (
     page: 'albums',
@@ -58,7 +58,7 @@ const _headlines = [
     step: OsmlType.display,
     words: 'LIBRARY',
     at: Offset(40, 68.8),
-    width: 159.6,
+    width: 118.1,
   ),
   (
     page: 'player',
@@ -66,7 +66,7 @@ const _headlines = [
     step: OsmlType.display,
     words: 'NIGHT DRIVE',
     at: Offset(102, 275.5),
-    width: 250.8,
+    width: 185.6,
   ),
   (
     page: 'player',
@@ -74,7 +74,7 @@ const _headlines = [
     step: OsmlType.displayLarge,
     words: 'NIGHT DRIVE',
     at: Offset(540, 119.5),
-    width: 356.4,
+    width: 263.7,
   ),
 ];
 
@@ -112,9 +112,14 @@ void _headlineTests() {
               Positioned(
                 left: at.dx,
                 top: at.dy,
-                child: Text(
-                  words,
-                  style: osml.type(step).copyWith(color: osml.color(.text)),
+                child: Transform.scale(
+                  scaleX: osml.horizontalScale(step),
+                  scaleY: 1,
+                  alignment: Alignment.topLeft,
+                  child: Text(
+                    words,
+                    style: osml.type(step).copyWith(color: osml.color(.text)),
+                  ),
                 ),
               ),
             ],
@@ -122,7 +127,7 @@ void _headlineTests() {
         ),
       );
 
-      expect(tester.getSize(find.text(words)).width, closeTo(width, 0.1));
+      expect(tester.getRect(find.text(words)).width, closeTo(width, 0.1));
     });
   }
 }
