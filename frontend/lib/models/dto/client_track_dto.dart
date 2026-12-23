@@ -28,7 +28,8 @@ class ClientTrackDto {
     required this.bitDepth,
   });
 
-  /// Typed reads: a missing or malformed field is a [FormatException].
+  /// Typed reads: a malformed field is a [FormatException], and so is a missing
+  /// one, except the size and the bit depth, which are then unknown.
   factory ClientTrackDto.fromJson(Map<String, dynamic> json) {
     return ClientTrackDto(
       uuidId: jsonString(json, 'uuid_id'),
