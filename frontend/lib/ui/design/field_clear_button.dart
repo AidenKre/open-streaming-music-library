@@ -27,6 +27,10 @@ class FieldClearButton extends StatelessWidget {
 
   static const _word = 'Clear';
 
+  /// Puts a part this much lower than the middle, on the line of the typed
+  /// text.
+  static const _ontoLine = 1.0;
+
   @override
   Widget build(BuildContext context) => Pressable(
     onTap: onTap,
@@ -40,7 +44,7 @@ class FieldClearButton extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerRight,
             child: Padding(
-              padding: EdgeInsets.only(right: 12),
+              padding: EdgeInsets.only(top: 2 * _ontoLine, right: 12),
               child: Sign(.close, label: _word, size: .small),
             ),
           ),
@@ -52,7 +56,7 @@ class FieldClearButton extends StatelessWidget {
   );
 
   Widget _buildWord(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 10, right: 30),
+    padding: const EdgeInsets.only(left: 10, top: 2 * _ontoLine, right: 30),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       spacing: context.osml.space(.lg),
@@ -76,7 +80,10 @@ class FieldClearButton extends StatelessWidget {
     ink: .borderStrong,
     seed: 10,
     child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.osml.space(.md)),
+      // Capitals have nothing below the line, so they stand a little higher.
+      padding: EdgeInsets.symmetric(
+        horizontal: context.osml.space(.md),
+      ).copyWith(bottom: 2),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: context.osml.space(.sm),

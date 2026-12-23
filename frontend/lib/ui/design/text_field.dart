@@ -18,6 +18,9 @@ const _roomAtSide = 16.0;
 /// Between the text, with its caret, and the note.
 const _roomBeforeNote = 12.0;
 
+/// Above the label of a field.
+const _overLabel = 1.0;
+
 const _selectionStrength = 0.4;
 
 /// How large a [TextField] is drawn. Each is higher where the text scale or
@@ -164,7 +167,7 @@ class TextField extends StatefulWidget {
 class _Measures {
   const _Measures({
     required this.height,
-    this.underLabel = 8,
+    this.underLabel = 7,
     this.typeSize,
     this.lineHeight = _lineHeight,
     this.caret = const Size(9, 22),
@@ -178,7 +181,7 @@ class _Measures {
 
   factory _Measures.of(TextFieldSize size, OsmlLayout layout) => switch (size) {
     .regular => const _Measures(height: 44),
-    .tall => const _Measures(height: 48, underLabel: 6, caretGap: 4),
+    .tall => const _Measures(height: 48, underLabel: 5, caretGap: 4),
     .large => layout.responsive(
       compact: const _Measures(
         height: 46,
@@ -311,7 +314,11 @@ class _TextFieldState extends State<TextField> {
       children: [
         if (widget.label case final label?)
           Padding(
-            padding: .only(left: aside, bottom: measures.underLabel),
+            padding: .only(
+              left: aside,
+              top: _overLabel,
+              bottom: measures.underLabel,
+            ),
             child: _Label(label, hasFocus: _focusNode.hasFocus),
           ),
         Semantics(
@@ -463,7 +470,12 @@ class _TextFieldState extends State<TextField> {
     final scaler = MediaQuery.textScalerOf(context);
     final untyped = osml
         .type(.body)
-        .copyWith(height: _Measures._lineHeight, color: osml.color(.textMuted));
+        .copyWith(
+          height: _Measures._lineHeight,
+          // Otherwise a higher line would move its letters down.
+          leadingDistribution: .even,
+          color: osml.color(.textMuted),
+        );
     final typed = untyped.copyWith(
       fontSize: measures.typeSize,
       height: measures.lineHeight,
@@ -613,16 +625,23 @@ class _Label extends StatelessWidget {
   final bool hasFocus;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Text(
-      label.toUpperCase(),
-      style: context.osml
-          .type(.detail)
-          .copyWith(
-            fontWeight: FontWeight.w600,
-            letterSpacing: MediaQuery.textScalerOf(context).scale(1.4),
-            color: context.osml.color(hasFocus ? .firstInk : .textMuted),
-          ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final spacing = MediaQuery.textScalerOf(context).scale(1.4);
+    return ExcludeSemantics(
+      child: Padding(
+        // The room after each letter, half of it moved before the letter.
+        padding: .only(left: spacing / 2),
+        child: Text(
+          label.toUpperCase(),
+          style: context.osml
+              .type(.detail)
+              .copyWith(
+                fontWeight: FontWeight.w600,
+                letterSpacing: spacing,
+                color: context.osml.color(hasFocus ? .firstInk : .textMuted),
+              ),
+        ),
+      ),
+    );
+  }
 }
