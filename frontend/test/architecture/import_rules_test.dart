@@ -1,0 +1,428 @@
+// Each kind of rule, on a made-up tree.
+import 'package:flutter_test/flutter_test.dart';
+
+import 'import_rules.dart';
+import 'source_tree.dart';
+
+final _shop = Layer.folder('shop/');
+final _stock = Layer.folder('stock/');
+
+List<String> _offences(Rule rule, Map<String, String> sources) => [
+  for (final offence in rule.offencesIn(SourceTree(sources, package: 'x')))
+    '$offence',
+];
+
+void main() {
+  _importTests();
+  _holderShapeTests();
+  _holderPartsTests();
+  _stateTypesTests();
+  _untypedFieldTests();
+  _fileLengthTests();
+}
+
+void _importTests() {
+  test('a layer rule judges the imports and exports of its layer only', () {
+    final rule = LayerRule(_shop, mayImport: [_shop], because: 'why');
+
+    expect(
+      _offences(rule, {
+        'shop/a.dart': "import 'b.dart'; import '../stock/c.dart';",
+        'shop/b.dart': "export 'package:x/stock/c.dart'; export 'dart:io';",
+        'stock/c.dart': "import '../shop/a.dart';",
+      }),
+      [
+        'shop/a.dart imports stock/c.dart (why)',
+        'shop/b.dart exports stock/c.dart (why)',
+        'shop/b.dart exports dart:io (why)',
+      ],
+    );
+  });
+
+  test('a layer rule can allow less to be exported than imported', () {
+    final rule = LayerRule(
+      _shop,
+      mayImport: [_shop, _stock],
+      mayExport: [_shop],
+      because: 'why',
+    );
+
+    expect(
+      _offences(rule, {
+        'shop/a.dart': "import 'package:x/stock/c.dart'; export 'b.dart';",
+        'shop/b.dart': "export 'package:x/stock/c.dart';",
+      }),
+      ['shop/b.dart exports stock/c.dart (why)'],
+    );
+  });
+
+  test('anything but a layer holds what the layer does not', () {
+    final rest = Layer.anythingBut(Layer.files('two', ['a.dart', 'b.dart']));
+
+    expect(['a.dart', 'b.dart', 'c.dart'].where(rest.holds), ['c.dart']);
+  });
+
+  test('a private subfolder is reached only from its own folder', () {
+    const rule = PrivateSubfoldersRule('shops/', because: 'why');
+
+    expect(
+      _offences(rule, {
+        'shops/tea/tea.dart': "import 'back/kettle.dart';",
+        'shops/tea/back/kettle.dart': '',
+        'shops/teas/teas.dart':
+            "import '../tea/tea.dart'; import '../tea/back/kettle.dart';",
+        'main.dart': "export 'shops/tea/back/kettle.dart';",
+      }),
+      [
+        'shops/teas/teas.dart reaches into shops/tea/back/kettle.dart (why)',
+        'main.dart reaches into shops/tea/back/kettle.dart (why)',
+      ],
+    );
+  });
+
+  test('a barred base is found behind other classes, not behind the one to '
+      'use', () {
+    final rule = BaseClassRule(
+      _shop,
+      use: 'Good',
+      barred: const {'Bad'},
+      because: 'why',
+    );
+
+    expect(
+      _offences(rule, {
+        'stock/bases.dart':
+            'class Good extends Bad {} class Middle extends Bad {}',
+        'shop/a.dart': 'class Fine extends Good {}',
+        'shop/b.dart': 'class Direct extends Bad {}',
+        'shop/c.dart': 'class Indirect extends Middle {}',
+        'shop/d.dart': 'class Mixed extends Good with Bad {}',
+      }),
+      [
+        'shop/b.dart declares Direct, a Bad that is no Good (why)',
+        'shop/c.dart declares Indirect, a Bad that is no Good (why)',
+        'shop/d.dart declares Mixed, a Bad that is no Good (why)',
+      ],
+    );
+  });
+
+  test('a base class rule without a class to use bars them outright', () {
+    final rule = BaseClassRule(_shop, barred: const {'Bad'}, because: 'why');
+
+    expect(
+      _offences(rule, {
+        'stock/bases.dart': 'class Good extends Bad {}',
+        'shop/a.dart': 'class Indirect extends Good {}',
+        'shop/b.dart': 'class Fine extends Other implements Bad {}',
+      }),
+      ['shop/a.dart declares Indirect, a Bad (why)'],
+    );
+  });
+}
+
+const _shape = StateHolderShapeRule('Holder', because: 'why');
+
+const _orders = 'abstract interface class TillOrders {}';
+const _till = 'class Till extends Holder<int> implements TillOrders {}';
+const _state = 'final till = NotifierProvider<Till, int>(Till.new);';
+const _commands = 'final orders = Provider<TillOrders>(read);';
+
+void _holderShapeTests() {
+  test(
+    'a state holder without one of its three parts is caught in any file',
+    () {
+      for (final file in [
+        'till.dart',
+        'shop/till.dart',
+        'shop/back/a/b.dart',
+      ]) {
+        for (final (source, part) in [
+          ('class Till extends Holder<int> {} $_state', 'commands interface'),
+          ('$_orders $_till $_commands', 'state provider'),
+          ('$_orders $_till $_state', 'commands provider'),
+        ]) {
+          expect(_offences(_shape, {file: source}), [
+            '$file declares Till without a $part (why)',
+          ]);
+        }
+      }
+      expect(
+        _offences(_shape, {'a.dart': '$_orders $_till $_state $_commands'}),
+        isEmpty,
+      );
+    },
+  );
+
+  test('parts of any name and in any file are found by their types', () {
+    expect(
+      _offences(_shape, {
+        'shop/drawer.dart':
+            "import 'words.dart';"
+            'class Drawer extends Holder<int> implements Disposable, Words {}',
+        'shop/words.dart': 'abstract interface class Words {}',
+        'shop/shop.dart': "export 'drawer.dart'; export 'words.dart';",
+        'main.dart':
+            "import 'shop/shop.dart';"
+            'final a = NotifierProvider.autoDispose.family<Drawer, int, String>'
+            '(Drawer.new);'
+            'final b = Provider.family<Words, String>(read);',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('providers of the usual names but other types are not the parts', () {
+    const holder =
+        '$_orders class TillState {}'
+        'class Till extends Holder<TillState> implements TillOrders {}';
+    const state = 'final s = NotifierProvider<Till, TillState>(Till.new);';
+
+    for (final provider in [
+      'Provider<Till>(read)',
+      'Provider<TillState>(read)',
+      'NotifierProvider<Other, TillState>(Other.new)',
+      'NotifierProvider.family<Other, TillState, Till>(Other.new)',
+    ]) {
+      expect(
+        _offences(_shape, {
+          'a.dart': '$holder $_commands final tillStateProvider = $provider;',
+        }),
+        ['a.dart declares Till without a state provider (why)'],
+        reason: provider,
+      );
+    }
+    for (final provider in [
+      'Provider<Till>(read)',
+      'Provider<List<TillOrders>>(read)',
+      'Provider<(TillOrders, int)>(read)',
+      'Provider.family<int, TillOrders>(read)',
+      'FutureProvider<TillOrders>(read)',
+    ]) {
+      expect(
+        _offences(_shape, {
+          'a.dart': '$holder $state final tillCommandsProvider = $provider;',
+        }),
+        ['a.dart declares Till without a commands provider (why)'],
+        reason: provider,
+      );
+    }
+  });
+}
+
+void _holderPartsTests() {
+  test('an abstract base is asked for nothing, what extends it is', () {
+    const bases =
+        'abstract class Paged<S> extends Holder<S> {}'
+        'mixin Sorted<S> on Holder<S> {}';
+
+    expect(
+      _offences(_shape, {
+        'base.dart': bases,
+        'a.dart':
+            "import 'base.dart'; class Shelf extends Paged<int> with Sorted {}",
+        // Extended too, but an object can be made of it.
+        'b.dart': 'class Box extends Holder<int> {}',
+        'c.dart': "import 'b.dart'; abstract class Crate extends Box {}",
+      }),
+      [
+        'a.dart declares Shelf without a commands interface (why)',
+        'a.dart declares Shelf without a state provider (why)',
+        'b.dart declares Box without a commands interface (why)',
+        'b.dart declares Box without a state provider (why)',
+      ],
+    );
+  });
+
+  test('an interface that the base implements is one of the class', () {
+    expect(
+      _offences(_shape, {
+        'base.dart':
+            '$_orders'
+            'abstract class Paged extends Holder<int> implements TillOrders {}',
+        'till.dart':
+            "import 'base.dart'; class Till extends Paged {}"
+            '$_state $_commands',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a class is not taken for one whose base has the same name', () {
+    expect(
+      _offences(_shape, {
+        'a.dart':
+            'abstract class _Base extends Holder<int> {}'
+            'class Till extends _Base {}',
+        'b.dart': 'class _Base {} class Row extends _Base {}',
+      }),
+      [
+        'a.dart declares Till without a commands interface (why)',
+        'a.dart declares Till without a state provider (why)',
+      ],
+    );
+  });
+
+  test('a provider of a type of the same name elsewhere is not the part', () {
+    expect(
+      _offences(_shape, {
+        'tea/till.dart': '$_orders $_till $_state $_commands',
+        'milk/till.dart': '$_orders $_till',
+      }),
+      [
+        'milk/till.dart declares Till without a state provider (why)',
+        'milk/till.dart declares Till without a commands provider (why)',
+      ],
+    );
+  });
+}
+
+final _stateTypes = StateTypesRule(
+  'Holder',
+  mayHold: [Layer.folder('plain/')],
+  because: 'why',
+);
+
+/// What the rule says of a state of type [state], declared by [source].
+List<String> _stateOffences(String source, {String state = 'TeaState'}) =>
+    _offences(_stateTypes, {
+      'shops/tea/till.dart':
+          "import 'state.dart'; import '../../stock/cups.dart';"
+          'class Till extends Holder<$state> {}'
+          'final till = NotifierProvider<Till, $state>(Till.new);',
+      'shops/tea/state.dart':
+          "import '../../stock/cups.dart'; import '../../plain/sizes.dart';"
+          "import '../milk/milk.dart'; import 'package:tea/tea.dart';"
+          '$source',
+      'shops/milk/milk.dart': 'class Milk {}',
+      'stock/cups.dart':
+          "part 'lids.dart'; part 'cups.g.dart';"
+          'class Cup {} enum Glaze { red }',
+      'stock/lids.dart': "part of 'cups.dart'; class Lid {}",
+      'stock/cups.g.dart': "part of 'cups.dart'; class CupRow {}",
+      'stock/unseen.dart': 'class Leaf {}',
+      'plain/sizes.dart': 'class Size {}',
+    });
+
+void _stateTypesTests() {
+  const state = 'shops/tea/state.dart';
+  const cup = 'Cup of stock/cups.dart';
+
+  test('a state that names a type of elsewhere is caught, however deep', () {
+    for (final (type, held) in [
+      ('Cup', cup),
+      ('Map<String, List<Cup?>>', cup),
+      ('Loaded<Cup>', cup),
+      ('({int size, Cup cup})', cup),
+      ('void Function(Cup)', cup),
+      ('Glaze', 'Glaze of stock/cups.dart'),
+      ('Lid', 'Lid of stock/lids.dart'),
+      ('CupRow', 'CupRow of stock/cups.dart'),
+      ('Milk', 'Milk of shops/milk/milk.dart'),
+    ]) {
+      expect(_stateOffences('class TeaState { final $type a; }'), [
+        '$state keeps $held in TeaState (why)',
+      ], reason: type);
+    }
+  });
+
+  test('so is one in a type of the feature that the state is made of', () {
+    for (final (source, holder) in [
+      (
+        'class TeaState { final List<Row> a; }'
+            'class Row { final Row? next; final Cup a; }',
+        'Row',
+      ),
+      (
+        'class TeaState { final A a; } class A { final B b; }'
+            'class B { final Cup c; }',
+        'B',
+      ),
+      ('class TeaState { final Row a; } typedef Row = ({Cup cup});', 'Row'),
+      ('class TeaState extends Row {} class Row { final Cup a; }', 'Row'),
+      (
+        'class TeaState { final Status a; } sealed class Status {}'
+            'class Ready extends Status { final Cup a; }',
+        'Ready',
+      ),
+      (
+        'class TeaState { final Status a; } sealed class Status {}'
+            'enum Ready implements Status { a; final Cup? cup = null; }',
+        'Ready',
+      ),
+      (
+        'class TeaState extends Page<Cup> {} class Page<T> { final T a; }',
+        'TeaState',
+      ),
+      ('class TeaState with Page<Cup> {} mixin Page<T> { T? a; }', 'TeaState'),
+      (
+        "import '../../stock/cups.dart' as stock;"
+            'class TeaState { final Cup a; }'
+            'class Cup { final stock.Cup row; }',
+        'Cup',
+      ),
+    ]) {
+      expect(_stateOffences(source), [
+        '$state keeps $cup in $holder (why)',
+      ], reason: source);
+    }
+  });
+
+  test('so is one that is the state, or a type argument of it', () {
+    for (final type in ['Cup', 'Page<Cup>']) {
+      expect(_stateOffences('class Page<T> { final T a; }', state: type), [
+        'shops/tea/till.dart keeps $cup in Till (why)',
+      ], reason: type);
+    }
+  });
+
+  test('a state is made of its feature, what it may hold and packages', () {
+    expect(
+      _stateOffences('''
+class TeaState {
+  static Cup? last;
+  static final cups = <Cup>[];
+  final Row row;
+  final Map<String, Size?> sizes;
+  final Leaf leaf;
+  Cup pour(Cup cup) => cup;
+}
+class Row { final Duration time; }
+class NotOfTheState { final Cup cup; }
+'''),
+      isEmpty,
+    );
+    expect(_stateOffences('class TeaState { final Cup a; }'), hasLength(1));
+  });
+}
+
+void _untypedFieldTests() {
+  test('a field without a written type is caught in all a state is made '
+      'of', () {
+    for (final (source, holder) in [
+      ('class TeaState { final int a; final b = Cup(); }', 'TeaState'),
+      ('class TeaState { final Row a; } class Row { var b = <Cup>[]; }', 'Row'),
+      ('class TeaState with Row {} mixin Row { late final a = Cup(); }', 'Row'),
+      ('enum TeaState { a; final b = null; }', 'TeaState'),
+    ]) {
+      expect(_stateOffences(source), [
+        'shops/tea/state.dart keeps a field without a written type in $holder '
+            '(why)',
+      ], reason: source);
+    }
+  });
+}
+
+void _fileLengthTests() {
+  test('a file of the layer may have the given lines and no more', () {
+    final rule = FileLengthRule(_shop, atMost: 3, because: 'why');
+
+    expect(
+      _offences(rule, {
+        'shop/a.dart': '\n' * 3,
+        'shop/b.dart': '\n' * 4,
+        'stock/c.dart': '\n' * 4,
+      }),
+      ['shop/b.dart has 4 lines, over 3 (why)'],
+    );
+  });
+}

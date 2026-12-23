@@ -1,0 +1,854 @@
+// The app's layering table: each rule is shown to catch files that break it in
+// a made-up lib/, then the real lib/ is held to all of them.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'layering_rules.dart';
+import 'source_tree.dart';
+
+const _page = 'features/album/view/album_page.dart';
+const _routes = 'features/album/album.dart';
+const _viewModel = 'features/album/viewmodel/album_view_model.dart';
+const _publicViewModel = 'features/album/album_viewmodel.dart';
+
+/// A view model called [name]ViewModel with its commands interface and its two
+/// providers.
+String _viewModelOf(String name, {String state = 'int'}) =>
+    '''
+abstract interface class ${name}Commands {}
+class ${name}ViewModel extends ViewModel<$state> implements ${name}Commands {}
+final state = NotifierProvider<${name}ViewModel, $state>(${name}ViewModel.new);
+final commands = Provider<${name}Commands>((ref) => ref.watch(state.notifier));
+''';
+
+/// A second feature, for the first to import.
+final _search = {
+  'features/search/search.dart': "export 'view/search_page.dart';",
+  'features/search/search_viewmodel.dart':
+      "export 'viewmodel/search_view_model.dart';",
+  'features/search/view/search_page.dart':
+      "import 'package:flutter/widgets.dart';",
+  'features/search/viewmodel/search_view_model.dart': _viewModelOf('Search'),
+};
+
+String _importing(Iterable<String> targets) =>
+    [for (final target in targets) "import 'package:frontend/$target';"].join();
+
+/// What the rules find in a lib/ of these files, as `<file> <what it does>`.
+List<String> _offences(Map<String, String> sources) {
+  final lib = SourceTree(sources, package: 'frontend');
+  return [
+    for (final rule in layeringRules(lib))
+      for (final offence in rule.offencesIn(lib))
+        '${offence.file} ${offence.does}',
+  ];
+}
+
+void main() {
+  _viewTests();
+  _viewModelTests();
+  _viewModelFilesTests();
+  _viewModelShapeTests();
+  _stateTypesTests();
+  _fileLengthTests();
+  _baseClassTests();
+  _featureBoundaryTests();
+  _designLayerTests();
+  _lowerLayerTests();
+  _scenarioTests();
+  _soleImporterTests();
+  _oldPageTests();
+  _libTests();
+}
+
+void _viewTests() {
+  const forbidden = [
+    'providers/a.dart',
+    'repositories/b.dart',
+    'services/c.dart',
+    'database/database.dart',
+    'api/api_client.dart',
+    'playback/queue_player.dart',
+    'ui/widgets/track_tile.dart',
+    'ui/session_controller.dart',
+    'ui/shell/app_shell.dart',
+    'main.dart',
+  ];
+
+  test('a view imports nothing of the model, the shell or the old pages', () {
+    for (final view in [_page, _routes, 'features/album/view/parts/row.dart']) {
+      expect(_offences({view: _importing(forbidden)}), [
+        for (final target in forbidden) '$view imports $target',
+      ]);
+    }
+  });
+
+  test('a view exports none of it either', () {
+    expect(_offences({_page: "export 'package:frontend/services/c.dart';"}), [
+      '$_page exports services/c.dart',
+    ]);
+  });
+
+  test('a view imports no file of models/ that uses Riverpod', () {
+    for (final riverpod in [
+      'package:riverpod/riverpod.dart',
+      'package:flutter_riverpod/flutter_riverpod.dart',
+    ]) {
+      expect(
+        _offences({
+          _page: _importing([
+            'models/activity/feed.dart',
+            'models/activity/item.dart',
+          ]),
+          'models/activity/feed.dart':
+              "import '$riverpod'; import 'item.dart';",
+          'models/activity/item.dart': "import 'dart:ui';",
+        }).where((offence) => offence.startsWith(_page)),
+        ['$_page imports models/activity/feed.dart'],
+      );
+    }
+  });
+
+  test('a view reaches it through neither a helper nor its view model', () {
+    const navigation = {
+      'models/app/navigation.dart': "import 'package:riverpod/riverpod.dart';",
+    };
+    const helper = 'features/album/open_album.dart';
+
+    expect(
+      _offences({
+        ...navigation,
+        helper: _importing(['models/app/navigation.dart']),
+      }),
+      ['$helper imports models/app/navigation.dart'],
+    );
+    expect(
+      _offences({
+        ...navigation,
+        _viewModel:
+            "import 'package:frontend/models/app/navigation.dart';"
+            "export 'package:frontend/models/app/navigation.dart';"
+            '${_viewModelOf('Album')}',
+      }),
+      ['$_viewModel exports models/app/navigation.dart'],
+    );
+  });
+
+  test('a view imports view models, plain models, the design layer, shared '
+      'widgets, public files and packages', () {
+    expect(
+      _offences({
+        ..._search,
+        _viewModel: _viewModelOf('Album'),
+        _page: '''
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/common/row.dart';
+import '../viewmodel/album_view_model.dart';
+import '../../search/search.dart';
+import '../../search/search_viewmodel.dart';
+import 'parts/row.dart';
+''',
+      }),
+      isEmpty,
+    );
+  });
+}
+
+void _viewModelTests() {
+  final declaration = _viewModelOf('Album');
+
+  test('a view model imports no widgets, no ui/ and no view', () {
+    expect(
+      _offences({
+        ..._search,
+        _viewModel:
+            '''
+import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/main.dart';
+import 'package:frontend/features/search/search.dart';
+$declaration
+''',
+      }),
+      [
+        '$_viewModel imports package:flutter/material.dart',
+        '$_viewModel imports package:flutter/widgets.dart',
+        '$_viewModel imports package:flutter_riverpod/flutter_riverpod.dart',
+        '$_viewModel imports ui/design/box.dart',
+        '$_viewModel imports ui/session_controller.dart',
+        '$_viewModel imports main.dart',
+        '$_viewModel imports features/search/search.dart',
+      ],
+    );
+  });
+
+  test('a file with both a widget and a view model is caught', () {
+    expect(
+      _offences({
+        _page:
+            '''
+import 'package:flutter/widgets.dart';
+class AlbumPage extends StatelessWidget {}
+$declaration
+''',
+      }),
+      ['$_page imports package:flutter/widgets.dart'],
+    );
+  });
+
+  test('a view that a view model imports is caught as its helper', () {
+    expect(
+      _offences({
+        _viewModel: "import '../view/album_page.dart'; $declaration",
+        _page: "import 'package:flutter/widgets.dart';",
+      }),
+      ['$_page imports package:flutter/widgets.dart'],
+    );
+  });
+
+  test('a view model imports the model and other view models', () {
+    expect(
+      _offences({
+        ..._search,
+        _viewModel:
+            '''
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/providers/a.dart';
+import 'package:frontend/repositories/b.dart';
+import 'package:frontend/services/c.dart';
+import 'package:frontend/database/database.dart';
+import 'package:frontend/playback/queue_player.dart';
+import '../../search/search_viewmodel.dart';
+$declaration
+''',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a view model exports only view models and plain models', () {
+    expect(
+      _offences({
+        _viewModel:
+            '''
+export 'album_state.dart';
+export 'package:frontend/models/app/toast.dart';
+export 'package:frontend/providers/a.dart';
+export 'package:frontend/repositories/b.dart';
+$declaration
+''',
+        'features/album/viewmodel/album_state.dart': '',
+      }),
+      [
+        '$_viewModel exports providers/a.dart',
+        '$_viewModel exports repositories/b.dart',
+      ],
+    );
+  });
+}
+
+void _viewModelFilesTests() {
+  Set<String> found(Map<String, String> sources) =>
+      viewModelFiles(SourceTree(sources, package: 'frontend'));
+
+  test('a view model is found by its class, wherever the file is', () {
+    expect(
+      found({
+        'features/album/view/anything.dart':
+            "import 'package:frontend/services/c.dart';"
+            'class Anything extends ViewModel<int> {}',
+        'features/artist/base.dart':
+            "import 'package:frontend/services/c.dart';"
+            'abstract class ListViewModel<S> extends ViewModel<S> {}',
+        'features/artist/list.dart':
+            "import 'base.dart'; import 'package:frontend/services/c.dart';"
+            'class ArtistList extends ListViewModel<int> {}',
+        'features/artist/viewmodel/artist_view_model.dart':
+            "import 'package:frontend/services/c.dart';"
+            'class ArtistViewModel {}',
+      }),
+      {
+        'features/album/view/anything.dart',
+        'features/artist/base.dart',
+        'features/artist/list.dart',
+      },
+    );
+  });
+
+  test('the files of its feature that a view model imports count with it', () {
+    const helper = "import 'package:frontend/services/c.dart';";
+
+    expect(
+      found({
+        _viewModel:
+            "import 'paging.dart';"
+            "import 'package:frontend/features/other/helper.dart';"
+            'class AlbumViewModel extends ViewModel<int> {}',
+        'features/album/viewmodel/paging.dart': "import 'cursor.dart'; $helper",
+        'features/album/viewmodel/cursor.dart': helper,
+        'features/album/viewmodel/unused.dart': helper,
+        'features/other/helper.dart': helper,
+      }),
+      {
+        _viewModel,
+        'features/album/viewmodel/paging.dart',
+        'features/album/viewmodel/cursor.dart',
+      },
+    );
+  });
+
+  test('a file that reaches only view models and plain types counts too', () {
+    expect(
+      found({
+        ..._search,
+        'features/album/album_viewmodel.dart':
+            "export 'types.dart';"
+            "export 'package:frontend/features/search/search_viewmodel.dart';",
+        'features/album/types.dart':
+            "import 'package:frontend/models/track.dart';",
+      }),
+      {
+        'features/album/album_viewmodel.dart',
+        'features/album/types.dart',
+        'features/search/search_viewmodel.dart',
+        'features/search/viewmodel/search_view_model.dart',
+      },
+    );
+  });
+}
+
+void _viewModelShapeTests() {
+  test('a view model needs its three parts, wherever the file is', () {
+    for (final file in [_viewModel, _page, 'ui/shell/a.dart', 'new/b.dart']) {
+      expect(
+        _offences({file: 'class AlbumViewModel extends ViewModel<int> {}'}),
+        [
+          '$file declares AlbumViewModel without a commands interface',
+          '$file declares AlbumViewModel without a state provider',
+        ],
+      );
+      expect(_offences({file: _viewModelOf('Album')}), isEmpty);
+    }
+  });
+}
+
+void _stateTypesTests() {
+  /// What the rules say of a state with a field of a type of [file].
+  List<String> holding(String file, {String imports = ''}) => _offences({
+    _viewModel:
+        "import 'album_state.dart';"
+        "${_viewModelOf('Album', state: 'AlbumState')}",
+    'features/album/viewmodel/album_state.dart':
+        "import 'package:frontend/$file';"
+        'class AlbumState { final List<AlbumRow> rows; }'
+        'class AlbumRow { final Held held; }',
+    file: '$imports class Held {}',
+  });
+
+  test('a state holds no type of the model or of another feature', () {
+    for (final (file, imports) in [
+      ('repositories/a.dart', ''),
+      ('services/b.dart', ''),
+      ('providers/c.dart', ''),
+      ('database/d.dart', ''),
+      ('playback/e.dart', ''),
+      ('features/search/search_viewmodel.dart', ''),
+      (
+        'models/app/navigation.dart',
+        "import 'package:riverpod/riverpod.dart';",
+      ),
+    ]) {
+      expect(holding(file, imports: imports), [
+        'features/album/viewmodel/album_state.dart keeps Held of $file in '
+            'AlbumRow',
+      ]);
+    }
+  });
+
+  test('a state holds types of its feature and of plain models', () {
+    expect(holding('models/ui/track_ui.dart'), isEmpty);
+    expect(holding('features/album/held.dart'), isEmpty);
+    expect(holding('services/b.dart'), hasLength(1));
+  });
+}
+
+void _fileLengthTests() {
+  String ofLength(int lines, String source) =>
+      source + '\n' * (lines - '\n'.allMatches(source).length);
+
+  test('a view model and its helper have 400 lines, whatever their folder', () {
+    const viewModel = 'features/album/view/album.dart';
+    const helper = 'features/album/paging.dart';
+    List<String> offences(int lines) => _offences({
+      viewModel: ofLength(
+        lines,
+        "import '../paging.dart';${_viewModelOf('Album')}",
+      ),
+      helper: ofLength(lines, "import 'package:frontend/services/c.dart';"),
+    });
+
+    expect(offences(400), isEmpty);
+    expect(offences(401), [
+      '$viewModel has 401 lines, over 400',
+      '$helper has 401 lines, over 400',
+    ]);
+  });
+
+  test('every other file of features/ has 300 lines, whatever its folder', () {
+    const inViewModelFolder = 'features/album/viewmodel/header.dart';
+    List<String> offences(int lines) {
+      final view = ofLength(lines, "import 'package:flutter/widgets.dart';");
+      return _offences({
+        _page: view,
+        inViewModelFolder: view,
+        'ui/shell/app.dart': view,
+      });
+    }
+
+    expect(offences(300), isEmpty);
+    expect(offences(301), [
+      '$_page has 301 lines, over 300',
+      '$inViewModelFolder has 301 lines, over 300',
+    ]);
+  });
+}
+
+void _baseClassTests() {
+  test('a feature class on another state holder is caught', () {
+    for (final (declaration, base) in [
+      ('class X extends Notifier<int> {}', 'Notifier'),
+      ('class X extends AsyncNotifier<int> {}', 'AsyncNotifier'),
+      ('class X extends StreamNotifier<int> {}', 'StreamNotifier'),
+      ('class X extends StateNotifier<int> {}', 'StateNotifier'),
+      ('class X extends ChangeNotifier {}', 'ChangeNotifier'),
+      ('class X extends ValueNotifier<int> {}', 'ValueNotifier'),
+      ('class X with ChangeNotifier {}', 'ChangeNotifier'),
+      ('class X = Object with ChangeNotifier;', 'ChangeNotifier'),
+    ]) {
+      expect(_offences({_viewModel: declaration}), [
+        '$_viewModel declares X, a $base that is no ViewModel',
+      ]);
+    }
+  });
+
+  test('logic without the base class cannot reach the model', () {
+    expect(
+      _offences({
+        _viewModel:
+            "import 'package:frontend/repositories/b.dart';"
+            'class AlbumLogic {}',
+      }),
+      ['$_viewModel imports repositories/b.dart'],
+    );
+  });
+}
+
+void _featureBoundaryTests() {
+  const private = [
+    'features/search/view/search_page.dart',
+    'features/search/viewmodel/search_view_model.dart',
+  ];
+
+  test("another feature's subfolders are private", () {
+    expect(_offences({..._search, _page: _importing(private)}), [
+      for (final target in private) '$_page reaches into $target',
+    ]);
+    expect(_offences({..._search, 'ui/shell/app.dart': _importing(private)}), [
+      for (final target in private) 'ui/shell/app.dart reaches into $target',
+    ]);
+  });
+
+  test('its own subfolders and the public files of others are not', () {
+    expect(
+      _offences({
+        ..._search,
+        _routes: "export 'view/album_page.dart';",
+        _page: _importing([
+          'features/album/view/parts/row.dart',
+          'features/search/search.dart',
+          'features/search/search_viewmodel.dart',
+        ]),
+        'ui/shell/app.dart': _importing([_routes, _publicViewModel]),
+      }),
+      isEmpty,
+    );
+  });
+}
+
+void _designLayerTests() {
+  test('the design layer imports only itself and packages without a look', () {
+    const rain = 'ui/design/effects/rain.dart';
+    const forbidden = [
+      'models/ui/track_ui.dart',
+      'providers/a.dart',
+      'ui/common/row.dart',
+      'ui/shell/app_shell.dart',
+      'ui/widgets/track_tile.dart',
+      'features/album/album.dart',
+    ];
+
+    expect(_offences({rain: _importing(forbidden)}), [
+      for (final target in forbidden) '$rain imports $target',
+    ]);
+    expect(
+      _offences({
+        rain:
+            "import 'package:flutter/widgets.dart';"
+            "import '../tokens.dart';",
+      }),
+      isEmpty,
+    );
+    for (final look in ['material', 'cupertino']) {
+      expect(_offences({rain: "import 'package:flutter/$look.dart';"}), [
+        '$rain imports package:flutter/$look.dart',
+      ]);
+    }
+  });
+
+  test('the design layer offers no number', () {
+    const file = 'ui/design/gaps.dart';
+
+    for (final (source, offer) in [
+      ('const gap = 8;', 'int gap'),
+      ('const gap = 8.5;', 'double gap'),
+      ('final num gap = _gap;', 'num gap'),
+      ('class Gaps { static const small = 8; }', 'int Gaps.small'),
+      ('enum Gap { small; double get size => 8; }', 'double Gap.size'),
+    ]) {
+      expect(_offences({file: source}), ['$file offers the $offer']);
+      expect(_offences({'ui/common/gaps.dart': source}), isEmpty);
+    }
+    expect(_offences({file: 'const _gap = 8;'}), isEmpty);
+  });
+}
+
+void _lowerLayerTests() {
+  test('the model imports neither ui/ nor features/', () {
+    const forbidden = [
+      'ui/login_page.dart',
+      'features/album/album.dart',
+      'main.dart',
+    ];
+
+    for (final file in ['services/a.dart', 'models/ui/b.dart', 'new/c.dart']) {
+      expect(_offences({file: _importing(forbidden)}), [
+        for (final target in forbidden) '$file imports $target',
+      ]);
+    }
+    expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
+  });
+
+  test('models/app/ imports only models/ and packages without widgets', () {
+    const toast = 'models/app/toast.dart';
+    const forbidden = [
+      'providers/a.dart',
+      'services/b.dart',
+      'database/c.dart',
+    ];
+
+    expect(_offences({toast: _importing(forbidden)}), [
+      for (final target in forbidden) '$toast imports $target',
+    ]);
+    expect(
+      _offences({
+        toast:
+            "import 'package:flutter/widgets.dart';"
+            "import 'package:flutter_riverpod/flutter_riverpod.dart';",
+      }).toSet(),
+      {
+        '$toast imports package:flutter/widgets.dart',
+        '$toast imports package:flutter_riverpod/flutter_riverpod.dart',
+      },
+    );
+    expect(
+      _offences({
+        toast:
+            "import 'dart:ui';"
+            "import 'package:riverpod/riverpod.dart';"
+            "import '../library_scope.dart';",
+      }),
+      isEmpty,
+    );
+  });
+
+  test('models/ exports only its plain files and packages', () {
+    const track = 'models/track.dart';
+
+    expect(
+      _offences({
+        track:
+            "export 'package:frontend/services/a.dart';"
+            "export 'app/navigation.dart';"
+            "export 'track_names.dart';"
+            "export 'dart:ui';",
+        'models/app/navigation.dart':
+            "import 'package:riverpod/riverpod.dart';",
+        'models/track_names.dart': '',
+      }),
+      [
+        '$track exports services/a.dart',
+        '$track exports models/app/navigation.dart',
+      ],
+    );
+    expect(
+      _offences({
+        track: _importing(['services/a.dart']),
+      }),
+      isEmpty,
+    );
+  });
+
+  test('playback does not import the library queries, others do', () {
+    final imports = _importing([libraryQueries]);
+
+    expect(_offences({'playback/a.dart': imports}), [
+      'playback/a.dart imports $libraryQueries',
+    ]);
+    expect(_offences({'services/a.dart': imports}), isEmpty);
+  });
+}
+
+void _scenarioTests() {
+  test('only the scenario code imports the scenario code', () {
+    const scenarioCode = ['scenarios/runner.dart', 'scenario_main.dart'];
+
+    for (final file in ['main.dart', 'ui/login_page.dart', 'services/a.dart']) {
+      expect(
+        _offences({file: _importing(scenarioCode)}),
+        containsAll([
+          for (final target in scenarioCode) '$file imports $target',
+        ]),
+      );
+    }
+    expect(
+      _offences({
+        'scenario_main.dart': _importing(['scenarios/runner.dart']),
+        'scenarios/runner.dart': _importing(['ui/login_page.dart']),
+      }),
+      isEmpty,
+    );
+  });
+
+  test('the scenario code imports neither the network nor storage', () {
+    const fake = 'scenarios/fakes/album_fakes.dart';
+    const forbidden = [
+      'dart:io',
+      'package:drift/drift.dart',
+      'package:flutter_secure_storage/flutter_secure_storage.dart',
+      'package:http/http.dart',
+      'package:path_provider/path_provider.dart',
+      'package:shared_preferences/shared_preferences.dart',
+      'package:sqlite3/sqlite3.dart',
+      'package:frontend/database/database.dart',
+    ];
+
+    expect(
+      _offences({
+        fake: [for (final uri in forbidden) "import '$uri';"].join(),
+      }),
+      [
+        for (final uri in forbidden)
+          '$fake imports ${uri.replaceFirst('package:frontend/', '')}',
+      ],
+    );
+  });
+
+  test('the scenario code declares no view model or other state holder', () {
+    const fake = 'scenarios/fakes/album_fakes.dart';
+
+    expect(
+      _offences({
+        _viewModel: _viewModelOf('Album'),
+        fake:
+            'abstract class A extends AlbumViewModel {}'
+            'class B extends Object with ChangeNotifier {}'
+            'class C implements AlbumApi {}',
+      }),
+      ['$fake declares A, a ViewModel', '$fake declares B, a ChangeNotifier'],
+    );
+  });
+}
+
+void _soleImporterTests() {
+  const imports =
+      "import 'package:just_audio/just_audio.dart';"
+      "import 'package:audio_session/audio_session.dart';"
+      "import 'package:url_launcher/url_launcher.dart';"
+      "import 'package:frontend/services/external_browser.dart';"
+      "import 'package:flutter_riverpod/legacy.dart';";
+
+  test('the audio plugins, the browser and old providers keep to one file', () {
+    for (final file in [
+      'main.dart',
+      'playback/queue_player.dart',
+      'services/lastfm/lastfm_service.dart',
+      'ui/integrations/integrations_controller.dart',
+    ]) {
+      expect(_offences({file: imports}), [
+        '$file imports package:just_audio/just_audio.dart',
+        '$file imports package:audio_session/audio_session.dart',
+        '$file imports package:url_launcher/url_launcher.dart',
+        '$file imports services/external_browser.dart',
+        '$file imports package:flutter_riverpod/legacy.dart',
+      ]);
+      expect(_offences({file: imports.replaceAll('import', 'export')}), [
+        '$file exports package:just_audio/just_audio.dart',
+        '$file exports package:audio_session/audio_session.dart',
+        '$file exports package:url_launcher/url_launcher.dart',
+        '$file exports services/external_browser.dart',
+        '$file exports package:flutter_riverpod/legacy.dart',
+      ]);
+    }
+  });
+
+  test('the model imports riverpod, not the Riverpod of widgets', () {
+    const widgets = 'package:flutter_riverpod/flutter_riverpod.dart';
+    const misc = 'package:flutter_riverpod/misc.dart';
+    expect(
+      _offences({
+        'services/a.dart':
+            "import '$widgets'; import '$misc';"
+            "import 'package:riverpod/riverpod.dart';",
+      }),
+      ['services/a.dart imports $widgets', 'services/a.dart imports $misc'],
+    );
+  });
+
+  test('one file of the model still reads the Riverpod of widgets', () {
+    expect(
+      [
+        for (final file in appSources.files.values)
+          if (!file.path.startsWith(RegExp('ui/|features/|scenarios/')) &&
+              file.path.contains('/') &&
+              file.imports.any(
+                (i) => i.startsWith('package:flutter_riverpod/'),
+              ))
+            file.path,
+      ],
+      ['services/download_providers.dart'],
+    );
+  });
+
+  test('that file may import its own and none of the others', () {
+    for (final (:importer, target: _, because: _) in soleImporters) {
+      expect(_offences({importer: imports}), hasLength(4));
+    }
+  });
+
+  test('each of those files imports what is kept to it', () {
+    for (final (:importer, :target, because: _) in soleImporters) {
+      expect(
+        appSources.files[importer]?.imports,
+        contains(startsWith(target)),
+        reason: importer,
+      );
+    }
+  });
+}
+
+void _oldPageTests() {
+  test('an old page imports no model command, its controller does', () {
+    final imports = _importing(modelCommands);
+
+    expect(_offences({'ui/album_page.dart': imports}), [
+      for (final target in modelCommands) 'ui/album_page.dart imports $target',
+    ]);
+    for (final controller in [
+      'class A extends ChangeNotifier {}',
+      'class A extends Paging {} class Paging extends ChangeNotifier {}',
+      'class A implements AlbumControls {}',
+    ]) {
+      expect(_offences({'ui/album.dart': '$imports$controller'}), isEmpty);
+    }
+  });
+
+  test('the old session and uploads pages import no model internals', () {
+    const forbidden = [
+      'services/x.dart',
+      'api/x.dart',
+      'repositories/x.dart',
+      'database/x.dart',
+    ];
+
+    for (final page in ['ui/login_page.dart', 'ui/uploads/uploads_page.dart']) {
+      expect(_offences({page: _importing(forbidden)}), [
+        for (final target in forbidden) '$page imports $target',
+      ]);
+    }
+    expect(
+      _offences({
+        'ui/uploads/uploads_page.dart': _importing(uploadsPlainValues),
+      }),
+      isEmpty,
+    );
+  });
+
+  test('the old uploads controllers do not import dart:io', () {
+    for (final controller in oldUploadsControllers) {
+      expect(
+        _offences({
+          controller: "import 'dart:io'; class A extends ChangeNotifier {}",
+        }),
+        ['$controller imports dart:io'],
+      );
+    }
+  });
+}
+
+void _libTests() {
+  test('lib/ follows every rule', () {
+    expect([
+      for (final rule in layeringRules(appSources))
+        ...rule.offencesIn(appSources),
+    ], isEmpty);
+  });
+
+  test('every file of lib/ was read', () {
+    expect(appSources.files.keys.toSet(), {
+      for (final entry in Directory('lib').listSync(recursive: true))
+        if (entry is File &&
+            entry.path.endsWith('.dart') &&
+            !entry.path.endsWith('.g.dart'))
+          entry.path.substring('lib/'.length),
+    });
+  });
+
+  test('ViewModel is declared once, in models/app/', () {
+    expect(
+      [
+        for (final file in appSources.files.values)
+          for (final type in file.classes)
+            if (type.name == 'ViewModel') file.path,
+      ],
+      ['models/app/view_model.dart'],
+    );
+  });
+
+  test('every file the table names exists', () {
+    expect(
+      appSources.files.keys,
+      containsAll({
+        libraryQueries,
+        ...modelCommands,
+        ...oldSessionViews,
+        ...oldUploadsControllers,
+        ...uploadsPlainValues,
+      }),
+    );
+  });
+
+  test('main.dart is in no layer because it starts the ui', () {
+    expect(appSources.files['main.dart']!.imports, contains(startsWith('ui/')));
+  });
+}

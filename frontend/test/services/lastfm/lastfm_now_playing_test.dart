@@ -467,7 +467,7 @@ void main() {
   // The restart rule through the production signal: the position wrapping to 0
   // on the same item (repeat-one) or a seek back to 0 from mid-track starts a
   // fresh notice; a pause and resume inside the first 5 s does not.
-  group('through the real playback signal (9-R2-07)', () {
+  group('through the real playback signal', () {
     testWidgets('repeat-one: the position wraps to 0, a second notice', (
       t,
     ) async {
@@ -570,7 +570,7 @@ void main() {
     });
   });
 
-  test('SC-27/SC-26: only the select over QueuePlayer state; no ui import', () {
+  test('only the select over QueuePlayer state; no ui import', () {
     final source = File(
       'lib/services/lastfm/lastfm_now_playing.dart',
     ).readAsStringSync();
