@@ -16,7 +16,8 @@ from app.database.operation_receipts import OperationConflict
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.deletions import DeletionJobRequest
 from app.models.track import Track
-from tests.batch_edit_rig import Body, Rig
+from app.routers.batch_edit import BATCH_EDIT_BODY_LIMIT
+from tests.batch_edit_rig import URL, Body, Rig
 from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
@@ -212,8 +213,8 @@ def test_the_batch_id_is_an_operation_receipt_of_its_own_kind(rig: Rig) -> None:
     assert (owner, operation, kind) == (rig.owner, body["batch_id"], "track_batch_edit")
     assert result is not None
     assert rig.sql(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%batch%'"
-    ) == [("upload_batches",)]
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%batch%' ORDER BY name"
+    ) == [("batch_edit_jobs",), ("upload_batches",)]
     # One id space with the other kinds: a deletion cannot reuse the batch's.
     target = rig.track(album[0].uuid_id)
     deletion = DeletionJobRequest.model_validate(
@@ -370,3 +371,27 @@ def test_a_malformed_batch_is_refused(rig: Rig, change: Callable[[Body], Body]) 
     assert response.status_code == 422, response.text
     assert rig.snapshot() == before
     assert rig.post(good).status_code == 200
+
+
+def test_a_body_over_4_mib_is_refused_before_it_is_read_as_json(rig: Rig) -> None:
+    limit = 4 * 1024 * 1024
+
+    at_the_limit = rig.client.post(URL, content=b"x" * limit)
+    over = rig.client.post(URL, content=b"x" * (limit + 1))
+
+    assert at_the_limit.status_code == 422
+    assert (over.status_code, _error(over)) == (413, "request_too_large")
+
+
+def test_a_batch_may_list_50_000_tracks_and_they_fit_its_body(rig: Rig) -> None:
+    body = rig.body([rig.add("Airbag")], genre="Rock")
+    listed = [{"uuid_id": str(uuid.UUID(int=n)), "base_revision": 2**31} for n in range(50_001)]
+    body["tracks"] = listed[:50_000]
+    assert len(json.dumps(body)) < BATCH_EDIT_BODY_LIMIT
+
+    response = rig.post(body | {"tracks": listed})
+
+    assert response.status_code == 422, response.text
+    assert [(e["loc"], e["type"]) for e in response.json()["detail"]] == [
+        (["body", "tracks"], "too_long")
+    ]
