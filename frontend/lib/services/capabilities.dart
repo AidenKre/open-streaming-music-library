@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:riverpod/riverpod.dart';
@@ -103,7 +106,8 @@ class Capabilities {
 
   /// Flutter's accessibility features leave out the system's reduce-motion
   /// setting, so the app's own runner has to tell it.
-  bool get flutterOmitsReduceMotion => throw UnimplementedError();
+  bool get flutterOmitsReduceMotion =>
+      !_isWeb && _platform == TargetPlatform.macOS;
 }
 
 /// Overridden with the value `main` made.
@@ -119,10 +123,52 @@ class SystemReduceMotion extends Notifier<bool> {
   @visibleForTesting
   static const channel = MethodChannel('osml/reduce_motion');
 
-  @override
-  bool build() => throw UnimplementedError();
+  /// What the runner said last; null until it says something.
+  bool? _toldByRunner;
 
-  void accessibilityFeaturesChanged() => throw UnimplementedError();
+  @override
+  bool build() {
+    _toldByRunner = null;
+    if (ref.watch(capabilitiesProvider).flutterOmitsReduceMotion) {
+      // Not cleared on dispose: the next scope is built before this one goes,
+      // and its handler would be the one cleared.
+      channel.setMethodCallHandler((call) async => _told(call.arguments));
+      unawaited(_askRunner());
+    }
+    return _current;
+  }
+
+  /// To be called when Flutter's accessibility features changed.
+  void accessibilityFeaturesChanged() => state = _current;
+
+  bool get _current {
+    // iOS sets only the first, Android and Linux only the second.
+    final flags =
+        ServicesBinding.instance.platformDispatcher.accessibilityFeatures;
+    return flags.reduceMotion ||
+        flags.disableAnimations ||
+        (_toldByRunner ?? false);
+  }
+
+  Future<void> _askRunner() async {
+    try {
+      final answer = await channel.invokeMethod<bool>('reducesMotion');
+      // A change heard meanwhile is newer.
+      if (_toldByRunner == null) _told(answer);
+    } catch (error) {
+      developer.log(
+        'The reduce-motion setting could not be read; taken as off',
+        name: 'SystemReduceMotion',
+        error: error,
+      );
+    }
+  }
+
+  void _told(Object? reduced) {
+    if (!ref.mounted) return;
+    _toldByRunner = reduced == true;
+    state = _current;
+  }
 }
 
 final systemReduceMotionProvider = NotifierProvider<SystemReduceMotion, bool>(

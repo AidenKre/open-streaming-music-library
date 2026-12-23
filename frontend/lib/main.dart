@@ -287,6 +287,11 @@ class _FrontendState extends ConsumerState<Frontend>
       ref.read(appLifecycleServiceProvider).changed(state);
 
   @override
+  void didChangeAccessibilityFeatures() => ref
+      .read(systemReduceMotionProvider.notifier)
+      .accessibilityFeaturesChanged();
+
+  @override
   Widget build(BuildContext context) {
     // Recovery side effects live here, not inside the offline notifier, so the
     // notifier stays focused on local-only state. When the app leaves offline
