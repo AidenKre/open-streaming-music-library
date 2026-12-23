@@ -36,6 +36,7 @@ USER_ROWS = {
     "track_tombstones": "owner_id = :uid",
     "history_events": "owner_id = :uid",
     "conversion_jobs": "owner_id = :uid",
+    "batch_edit_jobs": "owner_id = :uid",
     "edit_journal": "owner_id = :uid",
     "trackmetadata": "track_id IN (SELECT id FROM tracks WHERE owner_id = :uid)",
     "albums": "artist_id IN (SELECT id FROM artists WHERE owner_id = :uid)",
@@ -136,6 +137,7 @@ def _per_user_rows(world: World, uid: int, track_uuid: str, name: str) -> None:
         (event,),
     )
     lib.insert_conversion_job(track_uuid, "aac", "m4a", 256)
+    _batch_edit_row(world, uid)
     lib.insert_journal_entry("relocate", track_uuid, old_path=f"/nowhere/{name}-old")
     # add_track already wrote the identity row; OR IGNORE keeps it.
     sql(
@@ -170,6 +172,17 @@ SHARED_ZIP = "00000000-0000-4000-8000-0000000000a1"
 SHARED_ITEM = "00000000-0000-4000-8000-0000000000a2"
 SHARED_OPERATION = "00000000-0000-4000-8000-0000000000c1"
 SHARED_DELETION = "00000000-0000-4000-8000-0000000000d1"
+SHARED_BATCH = "00000000-0000-4000-8000-0000000000b1"
+
+
+def _batch_edit_row(world: World, uid: int) -> None:
+    """A batch edit that waits, under the same batch id for both users."""
+    sql(
+        world.db,
+        "INSERT INTO batch_edit_jobs (owner_id, batch_id, request_hash, request, track_count) "
+        "VALUES (?, ?, ?, '{}', 300)",
+        (uid, SHARED_BATCH, "b" * 64),
+    )
 
 
 def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:

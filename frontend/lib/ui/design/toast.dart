@@ -3,15 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'button.dart';
-import 'cut_paper.dart';
 import 'hover_and_focus.dart';
+import 'loose_paper.dart';
 import 'notice_lines.dart';
 import 'osml_theme.dart';
 import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
-import 'typed_frame.dart';
-import 'under_print.dart';
 
 /// The button of a [Toast], such as 'Undo' with [OsmlSign.undo]. [onTap] runs
 /// at most once.
@@ -132,7 +130,11 @@ class _ToastState extends State<Toast> {
     child: HoverAndFocus(
       hitTestBehavior: HitTestBehavior.opaque,
       onChanged: _setHoverAndFocus,
-      child: _ToastPaper(
+      child: LoosePaper(
+        lift: const (drop: 4, blur: 12, slip: 5),
+        marks: .closed,
+        frameInk: context.osml.color(.firstInk).withValues(alpha: 0.8),
+        seed: 63,
         child: LayoutBuilder(
           builder: (context, constraints) =>
               _content(context, isNarrow: constraints.maxWidth < 380),
@@ -172,54 +174,4 @@ class _ToastState extends State<Toast> {
       ],
     );
   }
-}
-
-/// The paper of a toast under [child], in its frame and over its second print.
-class _ToastPaper extends StatelessWidget {
-  const _ToastPaper({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = context.osml.color;
-    return CustomPaint(
-      painter: _UnderPrintPainter(
-        shadow: color(.shadow),
-        hatchInk: color(.firstInk).withValues(alpha: 0.5),
-      ),
-      child: CustomPaint(
-        painter: CutPaperPainter(
-          color: color(.panelAlt),
-          cut: (seed: 63, amplitude: 1),
-        ),
-        foregroundPainter: FramePainter(
-          marks: .closed,
-          ink: color(.firstInk).withValues(alpha: 0.8),
-          seed: 64,
-        ),
-        child: child,
-      ),
-    );
-  }
-}
-
-class _UnderPrintPainter extends CustomPainter {
-  const _UnderPrintPainter({required this.shadow, required this.hatchInk});
-
-  final Color shadow;
-  final Color hatchInk;
-
-  @override
-  void paint(Canvas canvas, Size size) => paintUnderSheet(
-    canvas,
-    Offset.zero & size,
-    lift: (drop: 4, blur: 12, slip: 5),
-    shadow: shadow,
-    hatchInk: hatchInk,
-  );
-
-  @override
-  bool shouldRepaint(_UnderPrintPainter old) =>
-      shadow != old.shadow || hatchInk != old.hatchInk;
 }

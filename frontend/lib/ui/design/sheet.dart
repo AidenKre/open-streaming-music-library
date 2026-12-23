@@ -8,6 +8,7 @@ import 'layout.dart';
 import 'osml_theme.dart';
 import 'panel_paper.dart';
 import 'panel_route.dart';
+import 'scrolling_content.dart';
 import 'tape.dart';
 import 'torn_sheet.dart';
 
@@ -120,7 +121,7 @@ class Sheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const _Grip(),
-          Flexible(child: PanelScroll(child: child)),
+          Flexible(child: ScrollingContent(child: child)),
           if (buttons.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),

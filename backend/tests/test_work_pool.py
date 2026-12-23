@@ -166,6 +166,7 @@ def test_constants_and_members_are_those_of_the_sheet() -> None:
         "warmup",
         "conversion",
         "tag_edit",
+        "batch_edit",
         "settle_check",
         "cover_art",
     )
@@ -1188,6 +1189,7 @@ _FIXED_LEVELS = {
     "warmup": WorkLevel.MAINTENANCE,
     "conversion": WorkLevel.INTERACTIVE,
     "tag_edit": WorkLevel.INTERACTIVE,
+    "batch_edit": WorkLevel.BULK,
     "settle_check": WorkLevel.BULK,
     "cover_art": WorkLevel.MAINTENANCE,
 }

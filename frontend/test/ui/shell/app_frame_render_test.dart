@@ -1,11 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/page_frame_scope.dart';
-import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 
@@ -82,11 +80,13 @@ Future<void> _drawScene(WidgetTester tester, _Scene scene, String theme) async {
     state: '${scene.state}_$theme',
     widths: [390, if (theme == 'dark') 430],
     textScales: scene.textScales,
-    builder: (_) => osmlApp(osmlThemes[theme]!, _SceneFrame(scene, cover)),
+    builder: (_) => ProviderScope(
+      child: osmlApp(osmlThemes[theme]!, _SceneFrame(scene, cover)),
+    ),
     beforeCapture: (tester) async {
       await tester.pumpAndSettle();
       if (scene.hasDialog) {
-        tester.state<_DialogState>(find.byType(_Dialog)).open();
+        tester.state<SampleDialogState>(find.byType(SampleDialog)).open();
         await tester.pumpAndSettle();
       }
       expect(tester.takeException(), isNull);
@@ -113,77 +113,29 @@ class _SceneFrame extends StatelessWidget {
       cover: cover,
       selectBar: scene.hasSelectBar ? const SampleSelectBar() : null,
     );
-    return _Dialog(
+    return SampleDialog(
+      place: const RelativeRect.fromLTRB(16, 221, 16, 241),
       frameOf: (page) => AppFrame(
         tab: scene.tab,
         onSelectTab: (_) {},
         queueCount: scene.queueCount,
         showsTopBar: scene.showsTopBar,
+        markLettering: 'aiden music',
+        markLabel: 'Aiden Music',
         topBarActions: sampleActions,
         bell: const SampleBell(),
         banners: [if (scene.hasBanner) const SampleBanner()],
         miniPlayer: (_, _) => SampleMiniPlayer(cover: cover),
+        playerControls: (_, _) => const SizedBox(),
         onOpenPlayer: () {},
+        onPressNowPlaying: () {},
+        onPressQueue: () {},
+        onAskForQueue: () {},
+        onQueuePlaceChanged: (_) {},
         onBottomHeightChanged: (_) {},
         child: page,
       ),
       page: page,
-    );
-  }
-}
-
-/// A frame around [page], and over it, once it is open, a plain dialog in the
-/// place of an approved one. The dimmed ground of the dialog ends where the
-/// panel area of the frame says.
-class _Dialog extends StatefulWidget {
-  const _Dialog({required this.frameOf, required this.page});
-
-  final Widget Function(Widget page) frameOf;
-  final Widget page;
-
-  @override
-  State<_Dialog> createState() => _DialogState();
-}
-
-class _DialogState extends State<_Dialog> {
-  final _pageKey = GlobalKey();
-  PanelArea? _area;
-
-  void open() {
-    final area = PageFrameScope.panelAreaOf(_pageKey.currentContext!)
-      ..enter(
-        blursPage: true,
-        coversPlayer: false,
-        cancel: () => true,
-        remove: () {},
-      );
-    setState(() => _area = area);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final osml = context.osml;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.frameOf(KeyedSubtree(key: _pageKey, child: widget.page)),
-        if (_area case final area?) ...[
-          Positioned.fill(
-            key: const ValueKey('dimmed'),
-            bottom: area.clearHeights.value.bar,
-            child: ColoredBox(
-              color: osml.color(.background).withValues(alpha: 0.8),
-            ),
-          ),
-          Positioned(
-            left: 16,
-            right: 16,
-            top: 221,
-            height: 382,
-            child: ColoredBox(color: osml.color(.panelAlt)),
-          ),
-        ],
-      ],
     );
   }
 }

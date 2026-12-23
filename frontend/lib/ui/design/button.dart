@@ -22,8 +22,12 @@ enum ButtonKind {
   /// Any other action, in a typed frame.
   outlined(_Ground.frame),
 
-  /// What only leads away, such as the way back or out of a mode: a faint
-  /// frame and a muted label.
+  /// As [outlined], with the label in the first ink: the way back on a wide
+  /// layout.
+  firstInk(_Ground.frame),
+
+  /// What only leads away, such as the way out of a mode, and on compact the
+  /// way back: a faint frame and a muted label.
   quiet(_Ground.frame),
 
   /// What cannot be undone: frame and label in [OsmlColor.error].
@@ -105,6 +109,7 @@ class Button extends StatelessWidget {
     this.opensMenu = false,
     this.enabled = true,
     this.isBusy = false,
+    this.autofocus = false,
     required this.onTap,
   }) : _showsLabel = true,
        assert(label != '', 'A button needs a label.');
@@ -121,6 +126,7 @@ class Button extends StatelessWidget {
     this.isBusy = false,
     required this.onTap,
   }) : opensMenu = false,
+       autofocus = false,
        _showsLabel = false,
        assert(label != '', 'A button needs a spoken label.');
 
@@ -153,6 +159,10 @@ class Button extends StatelessWidget {
   /// [ButtonKind.textOnly] one. The button stays as large as it was.
   final bool isBusy;
 
+  /// As [Pressable.autofocus]: for the safe answer to a question, so that Enter
+  /// gives it.
+  final bool autofocus;
+
   final VoidCallback onTap;
 
   final bool _showsLabel;
@@ -161,6 +171,7 @@ class Button extends StatelessWidget {
   Widget build(BuildContext context) => OsmlTextScaleCap(
     child: Pressable(
       enabled: enabled && !isBusy,
+      autofocus: autofocus,
       onTap: onTap,
       ringOutside: _ground == .none ? 4 : 0,
       builder: (_, states) => Semantics(
@@ -198,6 +209,7 @@ class Button extends StatelessWidget {
     _ when !enabled => (label: .textMuted, frame: .border),
     .primary => (label: .textInverse, frame: null),
     .outlined => (label: .text, frame: .borderStrong),
+    .firstInk => (label: .firstInk, frame: .borderStrong),
     .destructive => (label: .error, frame: .error),
   };
 

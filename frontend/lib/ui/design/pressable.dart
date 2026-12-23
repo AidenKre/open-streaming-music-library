@@ -43,16 +43,22 @@ class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
     this.enabled = true,
+    this.autofocus = false,
     required this.onTap,
     this.onLongPress,
     this.onRightClick,
     this.ringOutside = 0,
+    this.minHeight,
     required this.builder,
   });
 
   /// Whether it takes input. One that is not takes no focus and reports
   /// nothing, not even a press during which it was enabled or disabled.
   final bool enabled;
+
+  /// Whether it has the keyboard focus when it is first shown, unless another
+  /// part of its page or panel has it already.
+  final bool autofocus;
 
   /// Called for a tap, and for Enter and Space, once however long the key is
   /// held. A press ends, for good and without a report, as soon as the pointer
@@ -69,6 +75,10 @@ class Pressable extends StatefulWidget {
   /// How far outside the target the focus ring is drawn, for a drawing with
   /// letters at its very edge. The target stays as large as it is.
   final double ringOutside;
+
+  /// The least height of the target where that is not the one of a
+  /// [TouchTarget], for the rows of a list that are closer together.
+  final double? minHeight;
 
   final Widget Function(BuildContext context, Set<WidgetState> states) builder;
 
@@ -144,6 +154,7 @@ class _PressableState extends State<Pressable> {
       child: RawGestureDetector(
         gestures: _gestures,
         child: Focus(
+          autofocus: widget.autofocus,
           canRequestFocus: widget.enabled,
           onKeyEvent: _keyPressed,
           child: Builder(builder: _buildTarget),
@@ -193,7 +204,10 @@ class _PressableState extends State<Pressable> {
     return FocusRing(
       isShown: showsFocus && focus.hasPrimaryFocus,
       outside: widget.ringOutside,
-      child: TouchTarget(child: widget.builder(context, states)),
+      child: TouchTarget(
+        minHeight: widget.minHeight,
+        child: widget.builder(context, states),
+      ),
     );
   }
 }

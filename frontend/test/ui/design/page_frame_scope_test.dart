@@ -10,6 +10,7 @@ void main() {
   _moveTests();
   _rebuildTests();
   _nestedScopeTests();
+  _scrollbarTests();
   _reportTests();
   _noneTests();
 }
@@ -430,6 +431,40 @@ void _nestedScopeTests() {
       PageFrameScope(startOffset: 90, toTopCount: 3, bell: _bell, child: inner),
     );
     expect(readers.takeBuilds(), [('offset', 90.0)]);
+  });
+}
+
+void _scrollbarTests() {
+  testWidgets('whether the scrollbar shows is told by the nearest scope that '
+      'says it, and is false without one', (tester) async {
+    bool? read;
+    final page = Builder(
+      builder: (context) {
+        read = PageFrameScope.showsScrollbarOf(context);
+        return const SizedBox();
+      },
+    );
+    final silent = PageFrameScope(startOffset: 40, child: page);
+    final hiding = PageFrameScope(showsScrollbar: false, child: page);
+    // A page is built again only where the answer changes.
+    Future<bool?> readIn(Widget scope) async {
+      await tester.pumpWidget(scope);
+      return read;
+    }
+
+    expect(await readIn(silent), isFalse);
+    expect(
+      await readIn(PageFrameScope(showsScrollbar: true, child: silent)),
+      isTrue,
+    );
+    expect(
+      await readIn(PageFrameScope(showsScrollbar: false, child: silent)),
+      isFalse,
+    );
+    expect(
+      await readIn(PageFrameScope(showsScrollbar: true, child: hiding)),
+      isFalse,
+    );
   });
 }
 
