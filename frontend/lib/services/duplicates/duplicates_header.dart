@@ -72,13 +72,11 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
       ),
   ];
 
-  final open = [summary.exact.open, summary.strong.open, summary.possible.open];
   var complete =
       exact.pending == 0 &&
       exact.failed == 0 &&
       match.pending == 0 &&
-      !open.contains(null) &&
-      open.fold<int>(0, (a, b) => a + b!) == 0;
+      summary.openPairs == 0;
   if (inUse) complete = complete && fp.pending == 0 && fp.failed == 0;
 
   return DuplicatesHeader(
