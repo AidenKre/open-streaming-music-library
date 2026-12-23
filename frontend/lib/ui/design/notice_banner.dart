@@ -1,7 +1,13 @@
 import 'package:flutter/widgets.dart';
 
+import 'cut_paper.dart';
+import 'dismiss_button.dart';
+import 'layout.dart';
+import 'notice_lines.dart';
+import 'osml_theme.dart';
 import 'progress_bar.dart';
 import 'sign.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 /// How much a [NoticeBanner] matters. Each has a sign and an ink of its own,
@@ -28,8 +34,9 @@ enum NoticeSeverity {
 /// It is as wide as its parent makes it and 58 pixels high, with the lines in
 /// the middle of the height, a [title] alone too. A text that is too long goes
 /// on in more lines, as far to the right as the frame of the x, and the banner
-/// grows. The sign and the texts stand 4 pixels further in on a wide layout.
-/// The ground is a cut paper in [OsmlColor.panel].
+/// grows, as it does for the bar of a [progress]. The sign and the texts stand
+/// 4 pixels further in on a wide layout. The ground is a cut paper in
+/// [OsmlColor.panel].
 ///
 /// A screen reader hears the severity, the title and the detail as one item and
 /// the x as another, 'Dismiss Offline'.
@@ -58,5 +65,98 @@ class NoticeBanner extends StatelessWidget {
   final VoidCallback onDismiss;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    // Keeps a press on the paper from what is behind it.
+    child: MouseRegion(
+      child: CustomPaint(
+        painter: CutPaperPainter(
+          color: context.osml.color(.panel),
+          cut: (seed: 77, amplitude: 1.4),
+        ),
+        child: OsmlLayoutBuilder(builder: _buildParts),
+      ),
+    ),
+  );
+
+  Widget _buildParts(BuildContext context, OsmlLayout layout) {
+    final (:sign, :signSize, :ink, :word) = _lookOf(severity);
+    final signsLeft = layout.responsive<double>(compact: 6, wide: 10);
+    final targetsRight = layout.responsive<double>(compact: 4, wide: 2);
+    // Half of what the target of the x is wider than its frame.
+    const besideFrame = 12.0;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 6,
+          child: CustomPaint(
+            painter: CutPaperPainter(
+              color: context.osml.color(ink),
+              cut: (seed: 4, amplitude: 0.5),
+            ),
+          ),
+        ),
+        Positioned(
+          left: signsLeft,
+          top: 0,
+          bottom: 0,
+          width: 36,
+          child: ExcludeSemantics(
+            child: Center(
+              child: Sign(sign, label: word, size: signSize, ink: ink),
+            ),
+          ),
+        ),
+        NoticeLines(
+          title: title,
+          titleStyle: const TextStyle(fontWeight: FontWeight(650)),
+          detail: detail,
+          spokenFirst: word,
+          left: signsLeft + 38,
+          right: targetsRight + besideFrame + 24,
+          below: progress == null
+              ? null
+              : Padding(
+                  // The marks at its ends reach past it.
+                  padding: const EdgeInsets.only(left: 3, right: 8),
+                  child: ProgressBar(label: title, value: progress),
+                ),
+        ),
+        Positioned(
+          right: targetsRight,
+          top: 0,
+          bottom: 0,
+          child: Center(
+            child: DismissButton(label: 'Dismiss $title', onTap: onDismiss),
+          ),
+        ),
+      ],
+    );
+  }
 }
+
+typedef _Look = ({
+  OsmlSign sign,
+  SignSize signSize,
+  OsmlColor ink,
+  String word,
+});
+
+_Look _lookOf(NoticeSeverity severity) => switch (severity) {
+  .info => (sign: .info, signSize: .chip, ink: .firstInk, word: 'Information'),
+  .warning => (
+    sign: .close,
+    signSize: .extraLarge,
+    ink: .warning,
+    word: 'Warning',
+  ),
+  .error => (
+    sign: .attention,
+    signSize: .extraLarge,
+    ink: .error,
+    word: 'Error',
+  ),
+};

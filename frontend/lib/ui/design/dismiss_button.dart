@@ -1,5 +1,8 @@
 import 'package:flutter/widgets.dart';
 
+import 'box.dart';
+import 'pressable.dart';
+import 'pressed_ground.dart';
 import 'sign.dart';
 import 'tokens.dart';
 
@@ -16,5 +19,25 @@ class DismissButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    builder: (_, states) => Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Box(
+        color: .border,
+        seed: 91,
+        child: PressedGround(
+          isPressed: states.contains(WidgetState.pressed),
+          child: SizedBox.square(
+            dimension: 24,
+            child: Center(
+              child: Sign(.close, label: label, size: .chip, ink: .textMuted),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
