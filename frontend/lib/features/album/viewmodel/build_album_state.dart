@@ -62,11 +62,10 @@ LoadStatus _status(AlbumReading reading) {
       : const LoadingStatus();
 }
 
-/// Whether nothing was read, and no read that the user asked for is under way.
+/// Whether the last read failed and nothing was read before. It stays so while
+/// it is read again.
 bool _hasFailed(AsyncValue<AlbumSummary?> summary) =>
-    summary.hasError &&
-    !summary.hasValue &&
-    (summary.retrying || !summary.isLoading);
+    summary.hasError && !summary.hasValue;
 
 LoadStatus _moreStatus(AlbumReading reading) {
   if (reading.isGone) return const ReadyStatus();

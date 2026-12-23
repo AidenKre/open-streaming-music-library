@@ -12,6 +12,7 @@ import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/library_harness.dart' show conversionOf;
 import '../../helpers/run_async_until.dart';
@@ -598,6 +599,23 @@ void _failureTests() {
       expect(state.header!.title, 'Air');
     }),
   );
+
+  test('an album whose facts cannot be read says so while they are about to be '
+      'read again without a press', () async {
+    final h = await AlbumHarness.create();
+    h.reads.isSummaryFailing = true;
+    h.listen();
+    await h.shows((state) => state.status == _loadFailed);
+    expect(h.container.read(albumSummaryProvider(air)).retrying, isTrue);
+
+    final reads = h.reads.summaryReads;
+    h.reads.isSummaryFailing = false;
+    h.commands().retry();
+    await h.container.pump();
+    expect(h.reads.summaryReads, reads + 1, reason: 'a press reads at once');
+    final state = await h.shows((state) => state.status == const ReadyStatus());
+    expect(state.header!.title, 'Air');
+  });
 
   test(
     'an album whose tracks cannot be read says so, and a retry brings them',

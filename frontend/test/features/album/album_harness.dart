@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart' show SqliteException;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -227,6 +228,9 @@ class SteeredReads extends BrowseRepository {
   /// How many rows each read of an album's tracks asked for.
   final rowLimits = <int?>[];
 
+  /// How many reads of an album's facts were started.
+  int summaryReads = 0;
+
   @override
   Stream<List<TrackUI>> watchTracks({
     AlbumScope? album,
@@ -235,7 +239,7 @@ class SteeredReads extends BrowseRepository {
   }) async* {
     rowLimits.add(limit);
     await tracksGate;
-    if (areTracksFailing) throw StateError('disk');
+    if (areTracksFailing) throw _diskError();
     yield* super.watchTracks(
       album: album,
       limit: limit,
@@ -244,11 +248,17 @@ class SteeredReads extends BrowseRepository {
   }
 
   @override
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) async* {
-    if (isSummaryFailing) throw StateError('disk');
-    yield* super.watchAlbumSummary(album);
+  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
+    summaryReads++;
+    return isSummaryFailing
+        ? Stream.error(_diskError())
+        : super.watchAlbumSummary(album);
   }
 }
+
+/// An exception, as every error of the database is: Riverpod reads again by
+/// itself after one, and not after an [Error].
+SqliteException _diskError() => SqliteException(10, 'disk I/O error');
 
 extension AlbumRows on AlbumState {
   AlbumRow? rowOrNull(String id) =>
