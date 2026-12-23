@@ -7,8 +7,7 @@ import 'package:riverpod/riverpod.dart';
 
 /// Something the playback model found while deciding or playing.
 /// Resolvers return issues; only appliers (the playback core and
-/// PlaybackRequests) publish them. Nothing is shown to the user yet: the
-/// typed issues are the seam for later UI (error banner, re-download).
+/// PlaybackRequests) publish them.
 sealed class PlaybackIssue {
   const PlaybackIssue();
 }

@@ -44,6 +44,8 @@ OWNED = {
     "get_track_by_uuid",
     "apply_track_metadata_edit",
     "apply_batch_metadata_edit",
+    # The batch edit's receipt and checks, read before any file is copied.
+    "find_saved_batch_edit",
     "get_track_file_path",
     "get_track_file",
     # Journal recovery: is a path some track's master (ANY_OWNER from recovery).
@@ -450,7 +452,7 @@ ANY_OWNER_SITES: set[tuple[str, str]] = {
     ("services/deletion_worker.py", "DeletionExecutor._delete_live"),
     # A tag edit's move and a conversion to another file type
     # never give a track a path that another track's row (of any owner) names.
-    ("services/master_replace.py", "move_to_new_path"),
+    ("services/master_replace.py", "refuse_taken_paths"),
     ("services/conversion.py", "ConversionOrchestrator._named_by_another_track"),
 }
 
@@ -733,8 +735,9 @@ UNBOUND_DATABASE_SITES: set[tuple[str, str]] = {
     # Whether a kept row of the track waits for the next start (its job, by the row's owner).
     ("services/journal_recovery.py", "swap_waits_for_start"),
     # The move of a master: no path another track's row (of any owner) names; the durable points.
-    ("services/master_replace.py", "move_to_new_path"),
-    ("services/master_replace.py", "settle_old_master"),
+    ("services/master_replace.py", "refuse_taken_paths"),
+    ("services/master_replace.py", "move_all_to_new_paths"),
+    ("services/master_replace.py", "settle_old_masters"),
 }
 
 
