@@ -13,20 +13,13 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/painted_pixels.dart';
 import '../../helpers/render_capture.dart';
+import '../design/approved_places.dart' show approvedFrameTimes;
 import '../design/covered_page_sample.dart' show sampleCover;
 import '../design/motion_stage.dart' show runFor;
 import '../design/print_piece.dart';
 import 'approved_track_rows.dart';
 import 'track_row_sheets.dart';
 import 'track_row_stage.dart';
-
-/// The times the approved frames are drawn at, by the name of the picture.
-const _frames = {
-  't00': Duration.zero,
-  't13': Duration(milliseconds: 1300),
-  't26': Duration(milliseconds: 2600),
-  't39': Duration(milliseconds: 3900),
-};
 
 /// How long a title that scrolls stands in its place first.
 const _rest = Duration(seconds: 3);
@@ -50,9 +43,10 @@ void _approvedTests() {
           '${page.screen.width.round()} stand where the approved ones do, '
           '$theme', (tester) async {
         final rows = page.rows(
-          (album) => RawImage(image: sampleCover(album), fit: BoxFit.fill),
+          (picture) => RawImage(image: sampleCover(picture), fit: BoxFit.fill),
         );
-        for (final MapEntry(key: name, value: time) in _frames.entries) {
+        for (final MapEntry(key: name, value: time)
+            in approvedFrameTimes.entries) {
           if (!page.moves && time > Duration.zero) break;
           await _drawPage(
             tester,

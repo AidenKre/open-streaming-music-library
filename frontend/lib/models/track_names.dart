@@ -41,3 +41,6 @@ String trackTitleOrUnknown(String? title) =>
 
 /// Shown in place of an artist's name when it is not known.
 const unknownArtistName = 'Unknown artist';
+
+/// Shown in place of an artist that the library does not have any more.
+const artistGoneMessage = 'This artist is no longer in your library.';

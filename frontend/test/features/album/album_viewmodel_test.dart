@@ -15,6 +15,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../helpers/close_top_page.dart';
 import '../../helpers/library_harness.dart' show conversionOf;
 import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
@@ -766,9 +767,8 @@ void _pageTests() {
     expect(h.listen().selected, ['e']);
 
     h.leave();
-    navigation
-      ..selectTab(ShellTab.home)
-      ..pop();
+    navigation.selectTab(ShellTab.home);
+    closeTopPage(h.container);
     await h.container.pump();
     expect(h.container.exists(albumStateProvider(air)), isFalse);
   });

@@ -198,31 +198,33 @@ class _SamplePainter extends CustomPainter {
       osml != oldDelegate.osml || textScaler != oldDelegate.textScaler;
 }
 
-/// The albums whose covers are on the approved pages. Each has a simple
-/// stand-in, 100 by 100, in the colours and the shape of its cover there.
-enum SampleAlbum {
+/// The pictures that are on the approved pages. Each has a simple stand-in, 100
+/// by 100, in the colours and the shape it has there.
+enum SamplePicture {
   saltAndSignal(_paintMoon),
   glassHarbour(_paintLattice),
   lowTideHymns(_paintRays),
   paperOrchard(_paintWaves),
   cinderRoad(_paintRings),
+  whiteRoom(_paintWideRays),
+  lanternCoast(_paintSun),
   signalDrift(_paintSplit),
   quietHours(_paintStripes),
   paperHearts(_paintWideRings);
 
-  const SampleAlbum(this._paintCover);
+  const SamplePicture(this._paint);
 
-  final void Function(Canvas canvas) _paintCover;
+  final void Function(Canvas canvas) _paint;
 }
 
-/// The cover of [album], for as long as the test runs.
-ui.Image sampleCover([SampleAlbum album = .saltAndSignal]) {
+/// The stand-in for [picture], for as long as the test runs.
+ui.Image sampleCover([SamplePicture picture = .saltAndSignal]) {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)..clipRect(_coverArea);
-  album._paintCover(canvas);
-  final picture = recorder.endRecording();
-  final image = picture.toImageSync(100, 100);
-  picture.dispose();
+  picture._paint(canvas);
+  final recording = recorder.endRecording();
+  final image = recording.toImageSync(100, 100);
+  recording.dispose();
   addTearDown(image.dispose);
   return image;
 }
@@ -230,21 +232,34 @@ ui.Image sampleCover([SampleAlbum album = .saltAndSignal]) {
 const _coverArea = Rect.fromLTWH(0, 0, 100, 100);
 
 /// A pale moon before a yellow band, with a lighter band of sky above it.
-void _paintMoon(Canvas canvas) => canvas
-  ..drawColor(const Color(0xFF28223C), BlendMode.src)
-  ..drawRect(
-    const Rect.fromLTWH(0, 26, 100, 19),
-    Paint()..color = const Color(0xFF40346A),
-  )
-  ..drawRect(
-    const Rect.fromLTWH(0, 45, 100, 12),
-    Paint()..color = const Color(0xFFD6BA79),
-  )
-  ..drawCircle(
-    const Offset(50, 38),
-    22,
-    Paint()..color = const Color(0xFFCDE3C2),
-  );
+void _paintMoon(Canvas canvas) => _drawDiscBeforeBands(
+  canvas,
+  ground: const Color(0xFF28223C),
+  sky: const Color(0xFF40346A),
+  band: const Color(0xFFD6BA79),
+  disc: const Color(0xFFCDE3C2),
+);
+
+/// The same in ice blue before a plum sky.
+void _paintSun(Canvas canvas) => _drawDiscBeforeBands(
+  canvas,
+  ground: const Color(0xFF1D0C18),
+  sky: const Color(0xFF5C2450),
+  band: const Color(0xFFD8AA5E),
+  disc: const Color(0xFFB8DDE3),
+);
+
+void _drawDiscBeforeBands(
+  Canvas canvas, {
+  required Color ground,
+  required Color sky,
+  required Color band,
+  required Color disc,
+}) => canvas
+  ..drawColor(ground, BlendMode.src)
+  ..drawRect(const Rect.fromLTWH(0, 26, 100, 19), Paint()..color = sky)
+  ..drawRect(const Rect.fromLTWH(0, 45, 100, 12), Paint()..color = band)
+  ..drawCircle(const Offset(50, 38), 22, Paint()..color = disc);
 
 /// A pink disc on green stripes that cross blue ones.
 void _paintLattice(Canvas canvas) => _paintDiscOnStripes(
@@ -305,21 +320,43 @@ void _paintDiscOnStripes(
 }
 
 /// Eight violet rays round a small pink disc.
-void _paintRays(Canvas canvas) {
+void _paintRays(Canvas canvas) => _drawRays(
+  canvas,
+  count: 8,
+  ground: const Color(0xFF14201E),
+  ray: const Color(0xFF7468CF),
+  disc: const Color(0xFFD9B2A8),
+);
+
+/// Six pink rays round a small cream disc.
+void _paintWideRays(Canvas canvas) => _drawRays(
+  canvas,
+  count: 6,
+  ground: const Color(0xFF20253A),
+  ray: const Color(0xFFC463C8),
+  disc: const Color(0xFFE9DFC0),
+);
+
+void _drawRays(
+  Canvas canvas, {
+  required int count,
+  required Color ground,
+  required Color ray,
+  required Color disc,
+}) {
   const middle = Offset(50, 50);
-  const step = math.pi / 8;
-  canvas.drawColor(const Color(0xFF14201E), BlendMode.src);
-  final violet = Paint()..color = const Color(0xFF7468CF);
-  for (var ray = 0; ray < 8; ray++) {
+  final step = math.pi / count;
+  canvas.drawColor(ground, BlendMode.src);
+  for (var i = 0; i < count; i++) {
     canvas.drawArc(
       Rect.fromCircle(center: middle, radius: 75),
-      2 * ray * step,
+      2 * i * step,
       step,
       true,
-      violet,
+      Paint()..color = ray,
     );
   }
-  canvas.drawCircle(middle, 10, Paint()..color = const Color(0xFFD9B2A8));
+  canvas.drawCircle(middle, 10, Paint()..color = disc);
 }
 
 /// Green, lilac and brown waves, one below the other.

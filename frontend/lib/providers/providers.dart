@@ -7,6 +7,7 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_summary.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -69,6 +70,25 @@ final albumSummaryProvider = StreamProvider.autoDispose
       (ref, album) =>
           ref.watch(browseRepositoryProvider).watchAlbumSummary(album),
     );
+
+/// An artist as the library holds them now, with the numbers of their albums
+/// and singles that the library lists; null while it does not have the artist.
+final artistSummaryProvider = StreamProvider.autoDispose
+    .family<({ArtistUI artist, int albums, int singles})?, int>((ref, id) {
+      final library = ref.watch(browseRepositoryProvider);
+      // The facts are sent again after every write to the catalog, also one
+      // that changes only the artist's name.
+      return library.watchArtistFacts([id]).asyncMap((facts) async {
+        final own = facts[id];
+        final artist = (await library.getArtistsByIds([id])).firstOrNull;
+        if (own == null || artist == null) return null;
+        return (
+          artist: artist,
+          albums: own.albumCount,
+          singles: own.singleCount,
+        );
+      });
+    });
 
 /// For a read that gives null while the library does not have the item.
 extension LibraryLookup on AsyncValue<Object?> {
