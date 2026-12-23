@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,23 +8,10 @@ import 'package:frontend/ui/design/tick_box.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'approved_signs.dart';
-
-/// [child] on the ground of [tokens], in an app that moves the focus by key.
-Widget _onGround(OsmlTokens tokens, Widget child) => WidgetsApp(
-  color: tokens.color(.background),
-  debugShowCheckedModeBanner: false,
-  pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-    settings: settings,
-    pageBuilder: (context, _, _) => builder(context),
-  ),
-  home: OsmlTheme(
-    tokens: tokens,
-    child: ColoredBox(color: tokens.color(.background), child: child),
-  ),
-);
 
 /// [child] with its middle at [middle] of a [Stack].
 Widget _centredAt(Offset middle, Widget child) => Positioned(
@@ -134,8 +119,9 @@ class _SignSheet extends StatelessWidget {
           ],
         ),
       ),
-      Row(
-        mainAxisAlignment: .spaceEvenly,
+      Wrap(
+        spacing: 12,
+        crossAxisAlignment: .center,
         children: [
           for (final size in SignSize.values)
             for (final sign in [OsmlSign.play, OsmlSign.speaker])
@@ -245,7 +231,7 @@ void _approvedPageTests() {
           state: theme,
           widths: [page.screen.width],
           height: page.screen.height,
-          builder: (context) => _onGround(tokens, _ApprovedPlaces(page)),
+          builder: (context) => osmlApp(tokens, _ApprovedPlaces(page)),
           beforeCapture: (tester) => tester.pump(),
         );
 
@@ -256,16 +242,22 @@ void _approvedPageTests() {
   }
 }
 
+/// The width of every character of the typeface, as a part of its size.
+const _letterWidth = 0.632;
+
+/// The approved pages set signs in more sizes than the app has, up to one pixel
+/// from the app's, which is 0.632 a letter. Two sizes of the app are always
+/// further apart than this.
+const _letterTolerance = 0.64;
+
 void _expectApprovedSizes(WidgetTester tester, DrawnPage page) {
   for (final drawn in page.signs) {
-    final width = drawn.letters.width;
-    if (width == null) continue;
-    // The approved pages have more sizes of a sign than the app, up to 0.7 a
-    // letter apart.
-    final letters = max(3, drawn.sign.characters.length);
+    final size = drawn.letters.size;
+    if (size == null) continue;
+    final width = tester.getSize(find.byKey(ValueKey(drawn))).width;
     expect(
-      tester.getSize(find.byKey(ValueKey(drawn))).width,
-      closeTo(width, 0.7 * letters),
+      width / drawn.sign.characters.length,
+      closeTo(size * _letterWidth, _letterTolerance),
       reason: drawn.label,
     );
   }
@@ -305,7 +297,7 @@ void _sheetTests() {
         state: theme,
         widths: const [390],
         textScales: const [1, 1.3],
-        builder: (context) => _onGround(tokens, const _SignSheet()),
+        builder: (context) => osmlApp(tokens, const _SignSheet()),
         beforeCapture: (tester) async {
           await tester.pump();
           expect(tester.takeException(), isNull);
@@ -327,7 +319,7 @@ void _sheetTests() {
         state: theme,
         widths: const [390],
         textScales: const [1, 1.3],
-        builder: (context) => _onGround(tokens, const _ControlSheet()),
+        builder: (context) => osmlApp(tokens, const _ControlSheet()),
         beforeCapture: (tester) async {
           await tester.pump();
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);

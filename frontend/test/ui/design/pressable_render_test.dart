@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 
@@ -106,33 +107,22 @@ Widget _page({
   required OsmlTokens tokens,
   required bool enabled,
   required ValueChanged<Set<WidgetState>> onDrawn,
-}) => WidgetsApp(
-  color: tokens.color(.background),
-  debugShowCheckedModeBanner: false,
-  pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-    settings: settings,
-    pageBuilder: (context, _, _) => builder(context),
-  ),
-  home: OsmlTheme(
-    tokens: tokens,
-    child: OsmlTextScaleCap(
-      child: ColoredBox(
-        color: tokens.color(.background),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Pressable(
-              enabled: enabled,
-              onTap: () {},
-              builder: (_, states) {
-                onDrawn({...states});
-                return _Word(_label, states);
-              },
-            ),
-            Pressable(onTap: () {}, builder: (_, states) => _Word('x', states)),
-          ],
+}) => osmlApp(
+  tokens,
+  OsmlTextScaleCap(
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Pressable(
+          enabled: enabled,
+          onTap: () {},
+          builder: (_, states) {
+            onDrawn({...states});
+            return _Word(_label, states);
+          },
         ),
-      ),
+        Pressable(onTap: () {}, builder: (_, states) => _Word('x', states)),
+      ],
     ),
   ),
 );

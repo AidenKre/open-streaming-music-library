@@ -21,10 +21,10 @@ enum OsmlSign {
 
   /// A cabinet and its cone, with two waves of sound.
   speaker.placed([
-    _Mark('[', at: Offset(-0.81, -0.12), size: 0.77),
-    _Mark('<', at: Offset(-0.19, -0.17), size: 1.62),
-    _Mark(')', at: Offset(0.46, -0.12), size: 0.77, isFaint: true),
-    _Mark(')', at: Offset(0.77, -0.12), size: 1.08, isFaint: true),
+    _Mark('[', at: Offset(-0.77, -0.11), size: 0.73),
+    _Mark('<', at: Offset(-0.18, -0.16), size: 1.53),
+    _Mark(')', at: Offset(0.44, -0.11), size: 0.73, isFaint: true),
+    _Mark(')', at: Offset(0.73, -0.11), size: 1.02, isFaint: true),
   ]),
   playNext('>|'),
   queue(':='),
@@ -59,8 +59,11 @@ enum OsmlSign {
   /// Opens what lies above, such as the player.
   up('^'),
 
-  /// Closes to below, or opens a menu.
+  /// The arrow of a field that opens a list.
   down('v'),
+
+  /// Closes what [up] opens. As tall as the capitals of the word beside it.
+  closeDown('V'),
 
   /// Also cancels, clears and removes, and marks what failed.
   close('x'),
@@ -119,14 +122,23 @@ class _Mark {
 
 /// The sizes a sign is drawn at, smallest first.
 enum SignSize {
+  /// In a low chip beside its word, and in a small box of its own.
+  chip(11.6),
+
+  /// As large as the word of a button: the way back, and what closes a page.
+  word(12.66),
+
   /// Beside the words of a button or a menu, and in a round button.
-  small(13),
+  small(13.7),
 
   /// On its own, or over a word.
   regular(15),
 
   /// The main one of several, and beside a text of two lines.
-  large(18);
+  large(18),
+
+  /// The mark of a banner, and the main one of several on a wide page.
+  extraLarge(20);
 
   const SignSize(this._pixels);
 
