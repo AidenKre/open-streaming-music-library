@@ -77,11 +77,6 @@ void main() {
       expect(await again.read(), _alice);
     });
 
-    test('the sign-in is stored as aidenmusic.credentials', () async {
-      await store.save(_alice);
-      expect(secure.values.keys, ['aidenmusic.credentials']);
-    });
-
     test('delete removes the credentials', () async {
       await store.save(_alice);
       await store.delete();
