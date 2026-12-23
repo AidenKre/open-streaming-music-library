@@ -265,6 +265,13 @@ Future<void> showMenu(
   builder: builder,
 ).openFrom(context);
 
+/// Where the part of [context] stands on the screen, for the anchor of the menu
+/// that a press on it opens.
+Rect menuAnchorOf(BuildContext context) {
+  final box = context.findRenderObject()! as RenderBox;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
 /// How far the rows stand from the sides of the paper, by what they are.
 class _Margins {
   const _Margins({

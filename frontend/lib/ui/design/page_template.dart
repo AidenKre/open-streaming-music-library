@@ -191,7 +191,10 @@ class _PageTemplateState extends State<PageTemplate> {
             parts: _headParts(isWide: isWide),
           ),
           const PageHeadCover(),
-          BelowPageHead(slivers: widget.spec.body),
+          _AbovePadding(
+            bottom: bottom,
+            sliver: BelowPageHead(slivers: widget.spec.body),
+          ),
           SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
         ],
       ),
@@ -230,6 +233,23 @@ class _PageTemplateState extends State<PageTemplate> {
         ),
     };
   }
+}
+
+/// Tells [sliver] by its [MediaQuery] that the page ends with [bottom] pixels
+/// of room after it, so that one that fills the window leaves them free.
+class _AbovePadding extends StatelessWidget {
+  const _AbovePadding({required this.bottom, required this.sliver});
+
+  final double bottom;
+  final Widget sliver;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQuery.of(
+      context,
+    ).copyWith(padding: EdgeInsets.only(bottom: bottom)),
+    child: sliver,
+  );
 }
 
 /// Keeps what it builds clear of the padding of the window at its sides, and

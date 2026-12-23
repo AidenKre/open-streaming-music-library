@@ -304,11 +304,14 @@ void _tapeTests(String theme, OsmlTokens tokens) {
 void _sheetTests(String theme, OsmlTokens tokens) {
   testWidgets('every step, a cut title, an error and the mark fit a phone with '
       'larger text, in the $theme theme', (tester) async {
+    // As wide as a phone but higher: no page has all the steps.
+    final sheet = Size(_phone.width, 1000);
     await captureRenders(
       tester,
       page: 'print_pieces_$theme',
       state: 'all',
-      widths: [_phone.width],
+      widths: [sheet.width],
+      height: sheet.height,
       textScales: const [1, 1.3],
       builder: (context) => onGround(
         tokens,
@@ -329,7 +332,7 @@ void _sheetTests(String theme, OsmlTokens tokens) {
         ),
       ),
       beforeCapture: (tester) async {
-        final screen = Offset.zero & _phone;
+        final screen = Offset.zero & sheet;
         for (final title in find.byType(Display).evaluate()) {
           final box = tester.getRect(find.byWidget(title.widget));
           expect(screen.expandToInclude(box), screen);

@@ -104,6 +104,14 @@ void main() {
     expect(reads, everyElement(matches(r'\((artist|album)_id=\?\)')));
   });
 
+  test("albums' file facts are read from their own tracks alone", () async {
+    await BrowseRepository(db).watchAlbumFileFacts([1, 2]).first;
+    final reads = (await planOf(
+      'json_each',
+    )).where((d) => RegExp(r'^(SEARCH|SCAN) tm\b').hasMatch(d));
+    expect(reads.single, matches(r'\((artist_id=\? AND )?album_id=\?'));
+  });
+
   test('the queue of a tap in the whole library is filled in the order of '
       'the index', () async {
     await QueueRepository(db).createSessionFromQuery(

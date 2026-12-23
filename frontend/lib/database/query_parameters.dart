@@ -178,9 +178,6 @@ class _TrackFilter {
   final String text;
 }
 
-LibraryFilter _downloadedFilter(bool downloadedOnly) =>
-    downloadedOnly ? LibraryFilter.downloaded : LibraryFilter.all;
-
 // ── Helper functions ────────────────────────────────────────────────────
 
 String aliasMap(String column) {

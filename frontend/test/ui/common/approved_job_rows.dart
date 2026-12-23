@@ -1,9 +1,10 @@
 import 'package:flutter/widgets.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 
 import '../design/approved_screens.dart';
-import '../design/covered_page_sample.dart' show SamplePicture, sampleCover;
+import '../design/sample_pictures.dart';
 
 /// A button of an approved row, and where it stands.
 typedef DrawnButton = ({String label, bool isMain, Rect at});
@@ -460,12 +461,15 @@ final _uploadsOnWide = [
     ),
 ];
 
+/// The titles of the tracks that are being deleted.
+final _deleting = sampleLibrary.deleting.map((track) => track.title).join(', ');
+
 final _deletionsOnCompact = [
   _onCompact(
     176,
     height: 66,
     titleLines: ['Deleting  ·  3 tracks'],
-    details: ['Salt Line, Velvet Notes, Hollow Road'],
+    details: [_deleting],
     detailLines: ['Salt Line, Velvet Notes,', 'Hollow Road'],
     status: .running,
     button: 'Details',
@@ -537,12 +541,7 @@ final _deletionsOnCompact = [
 
 final _deletionsOnWide = [
   for (final (top, title, details, status) in [
-    (
-      232.0,
-      'Deleting  ·  3 tracks',
-      ['Salt Line, Velvet Notes, Hollow Road'],
-      JobStatus.running,
-    ),
+    (232.0, 'Deleting  ·  3 tracks', [_deleting], JobStatus.running),
     (
       348.0,
       'Deleted  ·  3 tracks',

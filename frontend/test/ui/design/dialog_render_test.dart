@@ -11,6 +11,7 @@ import '../../helpers/render_capture.dart';
 import 'covered_page_sample.dart';
 import 'dialog_sample.dart';
 import 'panel_stage.dart';
+import 'sample_pictures.dart';
 
 void main() {
   setUpAll(loadAppFonts);
