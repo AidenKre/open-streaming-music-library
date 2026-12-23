@@ -1,0 +1,306 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/switch.dart';
+import 'package:frontend/ui/design/tick_box.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_themes.dart';
+import '../../helpers/render_capture.dart';
+import 'approved_signs.dart';
+
+/// [child] on the ground of [tokens], in an app that moves the focus by key.
+Widget _onGround(OsmlTokens tokens, Widget child) => WidgetsApp(
+  color: tokens.color(.background),
+  debugShowCheckedModeBanner: false,
+  pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+    settings: settings,
+    pageBuilder: (context, _, _) => builder(context),
+  ),
+  home: OsmlTheme(
+    tokens: tokens,
+    child: ColoredBox(color: tokens.color(.background), child: child),
+  ),
+);
+
+/// [child] with its middle at [middle] of a [Stack].
+Widget _centredAt(Offset middle, Widget child) => Positioned(
+  left: middle.dx,
+  top: middle.dy,
+  child: FractionalTranslation(
+    translation: const Offset(-0.5, -0.5),
+    child: child,
+  ),
+);
+
+Widget _signOf(DrawnSign drawn, OsmlTokens osml) {
+  final sign = Sign(
+    drawn.sign,
+    label: drawn.label,
+    size: drawn.size,
+    ink: drawn.ink,
+    isPrintedTwice: drawn.isPrintedTwice,
+  );
+  final target = drawn.target;
+  if (target == null) return _centredAt(drawn.letters.center, sign);
+  return Positioned.fromRect(
+    rect: target,
+    child: Semantics(
+      container: true,
+      button: true,
+      child: ColoredBox(
+        color: osml.color(drawn.isOnSlab ? .text : .background),
+        child: Stack(
+          children: [_centredAt(drawn.letters.center - target.topLeft, sign)],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The parts of [page], each where the approved picture has it.
+class _ApprovedPlaces extends StatelessWidget {
+  const _ApprovedPlaces(this.page);
+
+  final DrawnPage page;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final word = osml.type(.body).copyWith(color: osml.color(.text));
+
+    return Stack(
+      children: [
+        for (final sign in page.signs) _signOf(sign, osml),
+        for (final MapEntry(key: place, value: text) in page.words.entries)
+          Positioned.fromRect(
+            rect: place,
+            child: FittedBox(child: Text(text, style: word)),
+          ),
+        for (final MapEntry(key: middle, value: box) in page.tickBoxes.entries)
+          _centredAt(
+            middle,
+            TickBox(look: box.look, label: box.label, onTap: () {}),
+          ),
+        for (final MapEntry(key: left, value: drawn) in page.switches.entries)
+          Positioned(
+            left: left.dx,
+            top: left.dy,
+            child: FractionalTranslation(
+              translation: const Offset(0, -0.5),
+              child: Switch(
+                label: drawn.label,
+                isOn: drawn.isOn,
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Every sign beside its name, then one in each size and printed twice.
+class _SignSheet extends StatelessWidget {
+  const _SignSheet();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: .start,
+    children: [
+      Expanded(
+        child: Wrap(
+          direction: .vertical,
+          children: [
+            for (final sign in OsmlSign.values)
+              _Named(sign.name, Sign(sign, label: sign.name)),
+          ],
+        ),
+      ),
+      Row(
+        mainAxisAlignment: .spaceEvenly,
+        children: [
+          for (final size in SignSize.values)
+            for (final sign in [OsmlSign.play, OsmlSign.speaker])
+              Sign(sign, label: '${sign.name} ${size.name}', size: size),
+          for (final sign in [OsmlSign.play, OsmlSign.speaker])
+            Sign(
+              sign,
+              label: '${sign.name} twice',
+              size: .large,
+              isPrintedTwice: true,
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
+/// The room the sheet has for a sign beside its name.
+const _signRoom = 66.0;
+
+/// A part with [name] at its right.
+class _Named extends StatelessWidget {
+  const _Named(this.name, this.part);
+
+  final String name;
+  final Widget part;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    return SizedBox(
+      width: 195,
+      height: 32,
+      child: Row(
+        children: [
+          SizedBox(
+            width: _signRoom,
+            child: Center(child: part),
+          ),
+          Text(
+            name,
+            style: osml.type(.label).copyWith(color: osml.color(.textMuted)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The tick box in its looks, and a switch in its states. The first of each
+/// is the one the keyboard can be brought to.
+class _ControlSheet extends StatelessWidget {
+  const _ControlSheet();
+
+  static const _reason = 'The server decides this. Ask the person who runs it.';
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: .start,
+    spacing: 12,
+    children: [
+      for (final (name, isOn, enabled, reason) in [
+        ('focused', true, true, null),
+        ('on', true, true, null),
+        ('off', false, true, null),
+        ('disabled, on', true, false, null),
+        ('disabled, off', false, false, null),
+        ('locked, on', true, true, _reason),
+        ('locked, off', false, true, _reason),
+      ])
+        Switch(
+          key: ValueKey(name),
+          label: name,
+          isOn: isOn,
+          onChanged: (_) {},
+          enabled: enabled,
+          lockedBecause: reason,
+        ),
+      Row(
+        children: [
+          for (final look in TickBoxLook.values)
+            TickBox(look: look, label: look.name, onTap: () {}),
+        ],
+      ),
+    ],
+  );
+}
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _approvedPageTests();
+  _sheetTests();
+}
+
+void _approvedPageTests() {
+  for (final page in approvedPages) {
+    for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
+      if (theme == 'light' && !page.isApprovedInLight) continue;
+      testWidgets('the parts of the ${page.name} page at ${page.screen.width} '
+          'are as wide as the approved ones in the $theme theme', (
+        tester,
+      ) async {
+        await captureRenders(
+          tester,
+          page: 'signs_${page.name}',
+          state: theme,
+          widths: [page.screen.width],
+          height: page.screen.height,
+          builder: (context) => _onGround(tokens, _ApprovedPlaces(page)),
+          beforeCapture: (tester) => tester.pump(),
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(Sign), findsAtLeast(page.signs.length));
+        for (final drawn in page.signs) {
+          // The approved width of a sign of placed characters is not known.
+          if (drawn.letters.width == 1) continue;
+          final widths = tester
+              .widgetList<Sign>(find.byType(Sign))
+              .where((sign) => sign.sign == drawn.sign)
+              .map((sign) => tester.getSize(find.byWidget(sign)).width);
+          expect(
+            widths,
+            contains(closeTo(drawn.letters.width, 2.1)),
+            reason: drawn.label,
+          );
+        }
+      });
+    }
+  }
+}
+
+void _sheetTests() {
+  for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
+    testWidgets('every sign fits its place at both text sizes in the $theme '
+        'theme', (tester) async {
+      await captureRenders(
+        tester,
+        page: 'signs_all',
+        state: theme,
+        widths: const [390],
+        textScales: const [1, 1.3],
+        builder: (context) => _onGround(tokens, const _SignSheet()),
+        beforeCapture: (tester) async {
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          for (final sign in OsmlSign.values) {
+            final drawn = find.byWidgetPredicate(
+              (part) => part is Sign && part.label == sign.name,
+            );
+            expect(tester.getSize(drawn).width, lessThan(_signRoom));
+          }
+        },
+      );
+    });
+
+    testWidgets('a switch in each state and a tick box in each look are drawn '
+        'at both text sizes in the $theme theme', (tester) async {
+      await captureRenders(
+        tester,
+        page: 'switches',
+        state: theme,
+        widths: const [390],
+        textScales: const [1, 1.3],
+        builder: (context) => _onGround(tokens, const _ControlSheet()),
+        beforeCapture: (tester) async {
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+
+          expect(tester.takeException(), isNull);
+          final focused = FocusManager.instance.primaryFocus!.context!;
+          expect(
+            focused.findAncestorWidgetOfExactType<Switch>()!.label,
+            'focused',
+          );
+        },
+      );
+    });
+  }
+}
