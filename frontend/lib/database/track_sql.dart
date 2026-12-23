@@ -9,7 +9,7 @@ const trackSelectColumns =
     'tm.codec, tm.duration, tm.bitrate_kbps, tm.sample_rate_hz, '
     'tm.channels, tm.has_album_art, tm.cover_art_id, t.file_path, '
     't.created_at, t.last_updated, '
-    't.revision, '
+    't.revision, t.master_size_bytes, t.bit_depth, '
     't.downloaded_bitrate_kbps, t.file_size_bytes, t.downloaded_quality, '
     't.downloaded_at_revision, t.downloaded_codec, '
     't.stale_dismissed_at_revision, '
@@ -22,6 +22,12 @@ const trackSelectColumns =
 /// `TrackUI.isDownloaded`.
 const usableDownloadPredicate =
     '(t.file_path IS NOT NULL AND t.damaged_file_path IS NULL)';
+
+/// SQL form of `AlbumUI.isSingleGrouping`, over an `albums` row aliased `a`.
+/// By design a single is a track with no album tag, so the track count plays no
+/// part: a named album with one track is not a single, even a released single
+/// tagged with its own name. A badly tagged single is fixed in its tags.
+const singleGroupingPredicate = '(a.is_single_grouping = 1)';
 
 /// SQL form of the stale-download rule, over a `tracks` row aliased `t`: the
 /// track has a downloaded file, its revision moved past the one the file is
@@ -36,21 +42,70 @@ const staleDownloadPredicate =
     'AND (t.stale_dismissed_at_revision IS NULL '
     'OR t.revision > t.stale_dismissed_at_revision)';
 
+/// SQL test, over a `history_events` row, for a listen of a track, however
+/// short.
+const listenPredicate =
+    "(kind = '${HistoryKind.play}' AND entity_type = 'track')";
+
+/// SQL test, over a `tracks` row aliased `t`, for the tracks [filter] keeps;
+/// null when it keeps every track.
+String? _filterPredicate(LibraryFilter filter) => switch (filter) {
+  LibraryFilter.all => null,
+  LibraryFilter.downloaded => usableDownloadPredicate,
+};
+
+/// SQL `EXISTS` test: some track whose `trackmetadata.[column]` equals
+/// [owner] is kept by [filter].
+String _hasTrack(String column, String owner, LibraryFilter filter) {
+  final predicate = _filterPredicate(filter);
+  final kept = predicate == null
+      ? ''
+      : 'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id AND $predicate ';
+  return 'EXISTS (SELECT 1 FROM trackmetadata tm $kept'
+      'WHERE tm.$column = $owner)';
+}
+
 /// SQL `EXISTS` test: some track whose `trackmetadata.[column]` equals
 /// [owner] has a downloaded file. The one definition of "has downloads",
 /// shared by browse and search so the Downloaded filter means the same thing
 /// on every surface.
 String hasDownloadedTrack(String column, String owner) =>
-    'EXISTS (SELECT 1 FROM trackmetadata tm '
-    'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
-    'WHERE tm.$column = $owner AND $usableDownloadPredicate)';
+    _hasTrack(column, owner, LibraryFilter.downloaded);
+
+/// Joins as `found` the rows of [index] that match one search text (one
+/// variable), where [id] is a row's `match_id`; the lower its `match_rank`,
+/// the better it matches. The LIMIT keeps SQLite from folding the subquery
+/// into the list and searching again for every row of it.
+String _foundJoin(String index, String id) =>
+    ' INNER JOIN (SELECT rowid AS match_id, rank AS match_rank '
+    'FROM $index WHERE $index MATCH ? LIMIT -1) AS found '
+    'ON found.match_id = $id';
+
+/// Joins as `played` the `last_played_at` of [id]: the time of the newest
+/// listen of the tracks whose `trackmetadata.[column]` it is, or null.
+String _playedJoin(String column, String id) =>
+    ' LEFT JOIN (SELECT tm.$column AS owner, '
+    'MAX(h.occurred_at) AS last_played_at '
+    'FROM history_events AS h '
+    'INNER JOIN trackmetadata AS tm ON tm.uuid_id = h.entity_ref '
+    'WHERE $listenPredicate '
+    'GROUP BY tm.$column) AS played ON played.owner = $id';
+
+/// Joins as `newest` the `added_at` of [id]: the newest `created_at` among
+/// the tracks whose `trackmetadata.[column]` it is.
+String _newestJoin(String column, String id) =>
+    ' INNER JOIN (SELECT tm.$column AS owner, MAX(t.created_at) AS added_at '
+    'FROM trackmetadata AS tm '
+    'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+    'GROUP BY tm.$column) AS newest ON newest.owner = $id';
 
 /// Scalar subquery picking the cover art for the tracks whose
 /// `trackmetadata.[column]` equals [owner]: the lowest-numbered track with
 /// art. With [downloadedOnly] only downloaded tracks qualify; otherwise the
 /// chosen `cover_art_id` may belong to a streaming-only track and resolving
 /// it needs a network round trip. Shared by browse and search so an artist or
-/// album shows the same cover in both.
+/// album shows the same cover in both. The `+` keeps SQLite from reading every
+/// track with art, through that column's index, for each owner.
 String _coverArtSubquery(
   String column,
   String owner, {
@@ -59,7 +114,7 @@ String _coverArtSubquery(
     'SELECT tm.cover_art_id FROM trackmetadata tm '
     '${downloadedOnly ? 'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id ' : ''}'
     'WHERE tm.$column = $owner '
-    'AND tm.has_album_art = 1 '
+    'AND +tm.has_album_art = 1 '
     'AND tm.cover_art_id IS NOT NULL '
     '${downloadedOnly ? 'AND $usableDownloadPredicate ' : ''}'
     'ORDER BY tm.track_number ASC, tm.uuid_id ASC '

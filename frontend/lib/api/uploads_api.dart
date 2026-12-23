@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
@@ -10,6 +8,7 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The /tracks/uploads transport.
 ///

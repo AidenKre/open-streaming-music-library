@@ -504,7 +504,7 @@ void main() {
   // cannot be read) ends the detached transfer with an exception. The next
   // attempt waits for the transfer backoff like any other failed send; it never
   // starts again at once.
-  test('U31-B-01 an unexpected transfer error waits for the backoff before '
+  test('an unexpected transfer error waits for the backoff before '
       'the next attempt', () async {
     final t = await ControlledTransfer.create(slots: 1, allocated: ['u-2']);
     addTearDown(t.dispose);

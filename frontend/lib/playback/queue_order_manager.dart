@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:collection/collection.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 class QueueOrderManager {
@@ -100,6 +101,56 @@ class QueueOrderManager {
     ]);
     return true;
   }
+
+  /// Takes those of [itemIds] that are still to play after the playing entry
+  /// out of [sessionId] and returns them in play order. The others and the
+  /// order of what remains are left alone. One transaction: when it fails, the
+  /// queue is as it was. [playingItemId] is read inside it, because the engine
+  /// can move on while the transaction waits to begin.
+  Future<List<QueuePlaybackEntry>> removeAhead(
+    int sessionId,
+    List<int> itemIds, {
+    required int Function() playingItemId,
+  }) => _queueRepo.writeAtomically(() async {
+    final entries = await _queueRepo.getPlaybackEntriesForItemIds(
+      sessionId,
+      itemIds,
+    );
+    final playing = await _queueRepo.getPlaybackEntryForItem(
+      sessionId,
+      playingItemId(),
+    );
+    if (playing == null) return const [];
+    final ahead = entries
+        .where((entry) => entry.playPosition > playing.playPosition)
+        .sortedBy((entry) => entry.playPosition);
+    await _queueRepo.removeItems(sessionId, [
+      for (final entry in ahead) entry.itemId,
+    ]);
+    return ahead;
+  });
+
+  /// Adds entries to [sessionId] with [add], rebuilds the play order around
+  /// the playing entry and returns what [add] gives: null when it added none,
+  /// and then nothing changes. One transaction: a crash or a failed order
+  /// write leaves the queue as it was, and no outside reader sees the items
+  /// unordered. [playingItemId] is read inside it, as in [removeAhead].
+  Future<T?> addEntries<T extends Object>(
+    int sessionId,
+    Future<T?> Function() add, {
+    required int Function() playingItemId,
+    required bool isShuffleOn,
+  }) => _queueRepo.writeAtomically(() async {
+    final added = await add();
+    if (added == null) return null;
+    await rebuildEffectiveOrder(
+      sessionId,
+      currentItemId: playingItemId(),
+      preserveShuffledMainFuture: isShuffleOn,
+      isShuffleOn: isShuffleOn,
+    );
+    return added;
+  });
 
   /// Rebuilds the play order of [sessionId] around [currentItemId], for every
   /// queue: the played prefix (entries up to and including the current item)

@@ -19,7 +19,7 @@ import '../fake_listening_stats_controls.dart';
 import 'stats_page_harness.dart' show sevenDays;
 
 void main() {
-  test('listening_stats is appended after Phase 4\'s entry points', () {
+  test('listening_stats is appended after the first entry points', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final entries = container.read(homeEntryPointsProvider);
@@ -32,7 +32,7 @@ void main() {
     expect(stats.destination, BrowseDestination.listeningStats);
   });
 
-  test('the only page link is 9C.1\'s Year in music', () {
+  test('the only page link is Year in music', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     expect(
