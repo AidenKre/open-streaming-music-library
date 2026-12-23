@@ -18,7 +18,14 @@ from app.core.bounded_body import json_body
 from app.core.invariant import not_none
 from app.database.database import Database
 from app.database.users import UsernameTaken
-from app.models.auth import AuthResponse, AuthUser, Credentials, MeResponse
+from app.models.auth import (
+    AuthResponse,
+    AuthUser,
+    Credentials,
+    DeleteAccountRequest,
+    DeleteAccountResponse,
+    MeResponse,
+)
 from app.services.import_folders import prepare_signup_import_folder
 
 router = APIRouter(prefix="/auth")
@@ -37,6 +44,14 @@ _REFUSALS = {
     UserLimitReached: (403, "user_limit_reached", "The user limit has been reached.", False),
     accounts.InvalidCredentials: (401, "invalid_credentials", "Wrong username or password.", False),
     AuthBusy: (503, "auth_busy", "The server is busy. Try again shortly.", True),
+    # Never 401: the app signs out on any 401.
+    accounts.WrongPassword: (403, "wrong_password", "Wrong password.", False),
+    accounts.DeletionRefused: (
+        409,
+        "account_deletion_refused",
+        "Your account could not be deleted. Ask the person who runs this server.",
+        False,
+    ),
 }
 
 
@@ -48,6 +63,7 @@ def _refusal(exc: Exception) -> HTTPException:
 
 
 _credentials = json_body(Credentials, 16 * 1024)
+_delete_account_body = json_body(DeleteAccountRequest, 16 * 1024)
 
 
 def _auth_user(user: accounts.AccountUser) -> AuthUser:
@@ -125,3 +141,20 @@ def me(request: Request, principal: Principal = Depends(current_principal)) -> M
         user=_auth_user(accounts.account_user(row)),
         server_instance_id=database.get_server_instance_id(),
     )
+
+
+@router.post("/delete-account", response_model=DeleteAccountResponse)
+def delete_account(
+    request: Request,
+    principal: Principal = Depends(current_principal),
+    body: DeleteAccountRequest = Depends(_delete_account_body),
+) -> DeleteAccountResponse:
+    database = request.app.state.database
+    user = database.get_user(principal.user_id)
+    if user is None:
+        raise auth_error("auth_required")
+    try:
+        accounts.request_deletion(database, request.app.state.settings, user, body.password)
+    except tuple(_REFUSALS) as exc:
+        raise _refusal(exc) from None
+    return DeleteAccountResponse(status="deleting", within_seconds=accounts.ERASE_WITHIN_SECONDS)

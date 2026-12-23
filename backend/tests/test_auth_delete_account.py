@@ -1,0 +1,293 @@
+"""``POST /auth/delete-account``: a signed-in person closes their own account.
+
+The master admin is refused, then the password is checked, then the disk marks
+and the folder guards; only then is the account marked. The mark ends every
+sign-in, renames the row and clears the password hash. The files and rows go at
+the next start.
+"""
+
+import logging
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.auth import accounts, passwords
+from app.library import Library
+from app.services.disk_marks import MARK_FILE
+from app.services.user_delete import DeletePaths, resume_user_deletes
+from tests.auth_helpers import flac_track
+from tests.cli_fixtures import run_cli
+from tests.conftest import (
+    TEST_ADMIN_USERNAME,
+    AppClient,
+    OpenAppClient,
+    bearer,
+    log_in,
+)
+from tests.sqlite_helpers import sql_rows
+
+PASSWORD = "correct horse battery"
+REFUSAL = "Your account could not be deleted. Ask the person who runs this server."
+
+
+def _register(client: AppClient, username: str) -> dict:
+    response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _delete(client: AppClient, token: str, password: str = PASSWORD) -> httpx.Response:
+    return client.post("/auth/delete-account", json={"password": password}, headers=bearer(token))
+
+
+def _error(response: httpx.Response) -> tuple[int, str]:
+    return response.status_code, response.json()["detail"]["error"]
+
+
+def _accounts(client: AppClient) -> tuple[list[tuple], list[tuple]]:
+    users = sql_rows(client, "SELECT * FROM users ORDER BY id")
+    sessions = sql_rows(client, "SELECT * FROM auth_sessions ORDER BY token_hash")
+    return users, sessions
+
+
+def _folder(client: AppClient, user_id: int) -> str:
+    return client.app.state.database.get_user(user_id)["library_folder"]
+
+
+# ── refusals ────────────────────────────────────────────────────────────────
+
+
+def test_a_wrong_password_answers_403_and_changes_nothing(app_client: AppClient) -> None:
+    sam = _register(app_client, "Sam")
+    before = _accounts(app_client)
+
+    response = _delete(app_client, sam["token"], "not the password")
+
+    assert _error(response) == (403, "wrong_password")
+    assert _accounts(app_client) == before
+    assert app_client.get("/auth/me", headers=bearer(sam["token"])).status_code == 200
+
+
+def test_the_master_admin_is_refused_before_the_password_is_checked(
+    app_client: AppClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    admin = log_in(app_client)
+    before = _accounts(app_client)
+
+    response = _delete(app_client, admin["token"], "not the password")
+
+    assert _error(response) == (409, "account_deletion_refused")
+    assert response.json()["detail"]["message"] == REFUSAL
+    assert _accounts(app_client) == before
+    assert f"user {TEST_ADMIN_USERNAME} was not deleted: the master admin" in caplog.text
+
+
+def _missing_mark(client: AppClient, user_id: int, tmp_path: Path) -> str:
+    (client.app.state.settings.music_library_dir / MARK_FILE).unlink()
+    return "is missing"
+
+
+def _different_mark(client: AppClient, user_id: int, tmp_path: Path) -> str:
+    (client.app.state.settings.user_import_dir / MARK_FILE).write_text("another disk")
+    return "is different"
+
+
+def _linked_folder(client: AppClient, user_id: int, tmp_path: Path) -> str:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    folder = client.app.state.settings.user_import_dir / _folder(client, user_id)
+    folder.rmdir()
+    folder.symlink_to(elsewhere, target_is_directory=True)
+    return "is a symlink"
+
+
+def _overlapping_folder(client: AppClient, user_id: int, tmp_path: Path) -> str:
+    other = _register(client, "Alex")["user"]["id"]
+    sql_rows(
+        client,
+        "UPDATE users SET library_folder = ? WHERE id = ?",
+        (f"{_folder(client, user_id)}/inside", other),
+    )
+    return "refusing to delete it"
+
+
+@pytest.mark.parametrize(
+    "break_it", [_missing_mark, _different_mark, _linked_folder, _overlapping_folder]
+)
+def test_an_unsafe_disk_or_folder_refuses_and_the_reason_is_only_logged(
+    app_client: AppClient,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    break_it: Callable[[AppClient, int, Path], str],
+) -> None:
+    sam = _register(app_client, "Sam")
+    reason = break_it(app_client, sam["user"]["id"], tmp_path)
+    before = _accounts(app_client)
+    caplog.set_level(logging.ERROR)
+
+    response = _delete(app_client, sam["token"])
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "error": "account_deletion_refused",
+        "message": REFUSAL,
+        "retryable": False,
+    }
+    assert reason in caplog.text
+    assert _accounts(app_client) == before
+
+
+def test_a_folder_that_cannot_be_examined_refuses(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    sam = _register(app_client, "Sam")
+    before = _accounts(app_client)
+
+    def unreadable(*args: object, **kwargs: object) -> None:
+        raise PermissionError("the folder cannot be read")
+
+    monkeypatch.setattr(accounts, "check_delete_guards", unreadable)
+
+    response = _delete(app_client, sam["token"])
+
+    assert _error(response) == (409, "account_deletion_refused")
+    assert "the folder cannot be read" not in response.text
+    assert "the folder cannot be read" in caplog.text
+    assert _accounts(app_client) == before
+
+
+def test_every_hashing_slot_taken_answers_auth_busy_and_marks_nothing(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sam = _register(app_client, "Sam")
+    before = _accounts(app_client)
+
+    def busy(*args: object) -> bool:
+        raise passwords.AuthBusy("password hashing is busy")
+
+    monkeypatch.setattr(accounts, "verify_password", busy)
+
+    assert _error(_delete(app_client, sam["token"])) == (503, "auth_busy")
+    assert _accounts(app_client) == before
+
+
+def test_no_session_answers_the_usual_401(app_client: AppClient) -> None:
+    app_client.headers.pop("Authorization")
+
+    response = app_client.post("/auth/delete-account", json={"password": PASSWORD})
+
+    assert _error(response) == (401, "auth_required")
+
+
+# ── the mark ────────────────────────────────────────────────────────────────
+
+
+def test_it_answers_deleting_within_an_hour_and_ends_every_sign_in(
+    app_client: AppClient,
+) -> None:
+    sam = _register(app_client, "Sam")
+    second = log_in(app_client, "Sam", PASSWORD)
+
+    response = _delete(app_client, sam["token"])
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "deleting", "within_seconds": 3600}
+    for token in (sam["token"], second["token"]):
+        refused = app_client.get("/auth/me", headers=bearer(token))
+        assert _error(refused) == (401, "invalid_token")
+    assert (
+        sql_rows(app_client, "SELECT * FROM auth_sessions WHERE user_id = ?", (sam["user"]["id"],))
+        == []
+    )
+
+
+def test_the_row_is_renamed_has_no_password_hash_and_the_name_is_free(
+    app_client: AppClient,
+) -> None:
+    sam = _register(app_client, "Sam")
+    user_id = sam["user"]["id"]
+
+    _delete(app_client, sam["token"])
+
+    name = f"deleted:{user_id}"
+    [(username, key, password_hash, deleting_at)] = sql_rows(
+        app_client,
+        "SELECT username, username_key, password_hash, deleting_at FROM users WHERE id = ?",
+        (user_id,),
+    )
+    assert (username, key, password_hash) == (name, name, "")
+    assert deleting_at is not None
+    for old_or_new in ("Sam", name):
+        refused = app_client.post(
+            "/auth/login", json={"username": old_or_new, "password": PASSWORD}
+        )
+        assert _error(refused) == (401, "invalid_credentials")
+    again = _register(app_client, "Sam")
+    assert again["user"]["id"] != user_id
+    assert _folder(app_client, again["user"]["id"]) != _folder(app_client, user_id)
+
+
+def test_a_login_that_verified_just_before_the_mark_is_refused(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sam = _register(app_client, "Sam")
+    database = app_client.app.state.database
+    start = database.start_login_session
+
+    def closed_first(**session: object) -> bool:
+        database.close_account(sam["user"]["id"], 1)
+        return start(**session)
+
+    monkeypatch.setattr(database, "start_login_session", closed_first)
+
+    response = app_client.post("/auth/login", json={"username": "Sam", "password": PASSWORD})
+
+    assert _error(response) == (401, "invalid_credentials")
+
+
+# ── afterwards ──────────────────────────────────────────────────────────────
+
+
+def test_users_list_shows_the_new_name_and_users_delete_finds_it(
+    open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
+    with open_app_client() as client:
+        sam = _register(client, "Sam")
+        name = f"deleted:{sam['user']['id']}"
+        _delete(client, sam["token"])
+        settings = client.app.state.settings
+
+    # The server is stopped now, as ``users delete`` needs.
+    listed = run_cli(settings, tmp_path, "users", "list").out
+    deleted = run_cli(settings, tmp_path, "users", "delete", name, confirm=lambda _: name)
+
+    assert f"\t{name}\t" in listed
+    assert "Sam\tuser" not in listed
+    assert deleted.code == 0, deleted.err
+    assert name not in run_cli(settings, tmp_path, "users", "list").out
+
+
+def test_the_next_start_removes_the_marked_accounts_files_and_rows(
+    app_client: AppClient,
+) -> None:
+    database = app_client.app.state.database
+    settings = app_client.app.state.settings
+    sam = _register(app_client, "Sam")
+    user_id = sam["user"]["id"]
+    folder = _folder(app_client, user_id)
+    track = flac_track(settings.music_library_dir / folder / "Lucky.flac", "Lucky")
+    assert Library(database, user_id).add_track(track)
+    imports = settings.user_import_dir / folder
+    (imports / "waiting.flac").write_bytes(b"waiting")
+    _delete(app_client, sam["token"])
+    again = _register(app_client, "Sam")
+
+    resume_user_deletes(database, DeletePaths.from_settings(settings))
+
+    assert database.get_user(user_id) is None
+    assert not (settings.music_library_dir / folder).exists()
+    assert not imports.exists()
+    assert (settings.user_import_dir / _folder(app_client, again["user"]["id"])).is_dir()
+    assert app_client.get("/auth/me", headers=bearer(again["token"])).status_code == 200
