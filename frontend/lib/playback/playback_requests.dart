@@ -131,8 +131,8 @@ final class PlayCollection extends PlaybackRequest {
   final ShuffleStart shuffle;
 }
 
-/// Play the tracks the user picked (a replacement), in the order given. Like a
-/// collection it starts unshuffled, whatever the sticky shuffle.
+/// Play the tracks the user picked (a replacement) in the order given, not
+/// shuffled even when the sticky shuffle is on.
 final class PlaySelection extends PlaybackRequest {
   const PlaySelection(this.uuids, {super.intent});
   final List<String> uuids;
