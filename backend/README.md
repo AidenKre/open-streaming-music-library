@@ -151,7 +151,7 @@ docker compose up -d
 
 In `backend/docker/`. A backup is worth only what one tried restore has shown.
 
-Back up, with the server stopped:
+Back up, with the server stopped. This replaces an `osml-data.tar.gz` already in this folder:
 
 ```sh
 docker compose stop
@@ -161,7 +161,7 @@ docker compose start
 
 This covers the database, cover art and caches. Back up `osml-files/` like any folder. Keep backups [at most 30 days](#backups-and-the-request-log-at-most-30-days).
 
-**Restore** `osml-data.tar.gz` from this folder, one step at a time. Before step 6 nothing is deleted, except that step 3 removes its own unfinished copy (`restore-new.part`). The volume needs room for the old data and the unpacked backup at once.
+**Restore** `osml-data.tar.gz` from this folder, one step at a time. Steps 1 to 5 delete nothing but what step 3 itself unpacked. The volume needs room for the old data and the unpacked backup at once.
 
 1. Stop the server:
 
@@ -223,7 +223,7 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
      echo "swapped OK"'
    ```
 
-   **If step 4 stops with an error, do not start the server and delete nothing.** Fix the cause (usually a full disk) and run step 4 again, until it prints `swapped OK`.
+   **If step 4 stops half-way** (an error that is not one of its own messages, or a lost terminal), **do not start the server and delete nothing.** Fix the cause and run step 4 again, until it prints `swapped OK` or `already swapped`.
 
 5. Start the server, then check that `http://localhost:8000/` (or your `OSML_PORT`) answers and that you can sign in to the app:
 
@@ -238,18 +238,17 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
    ```
 
 - **Step 2 failed:** `docker compose up -d` runs the server on the live data again.
-- **Step 3 failed:** the live data is untouched. Fix the cause and run step 3 again (it removes its own unfinished copy), or `docker compose up -d` to go on with the live data.
 - **Step 3 says `restore-new` is already there:** a copy waits to be swapped in: a backup unpacked by an earlier step 3, or **your old data** if you were going back. Step 4 swaps it in. Only if you are sure it holds nothing you need, remove it with `docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-new`.
-- **Step 3 says `restore-old` is already there:** an earlier restore left it. Start the server, check that it has your data, run step 6, then begin again.
+- **Step 3 says `restore-old` is already there:** an earlier restore left it. Start the server and check that it has your data. If it does, run step 6, then begin again. If it does not, go back to the old data (below) first.
 - **Step 3 says step 4 stopped half-way:** do not start the server; run step 4 until it prints `swapped OK`.
+- **Step 3 failed with any other message:** the live data is untouched. Fix the cause and run step 3 again (it removes its own unfinished copy), or `docker compose up -d` to go on with the live data.
 - **To go back to the old data** (only after `swapped OK`, before step 6): stop the server, run the command below, then step 4 (not step 3) and step 5. The data from the backup is then in `restore-old`.
 
   ```sh
   docker run --rm -v osml_data:/data --entrypoint sh osml-server -c '
     set -e
-    if [ ! -f /data/restore-old/database/database.db ] || [ -e /data/restore-new ]; then
-      echo "there is no old data to go back to"; exit 1
-    fi
+    if [ -e /data/restore-new ]; then echo "restore-new is already there: if you were going back, run step 4"; exit 1; fi
+    if [ ! -f /data/restore-old/database/database.db ]; then echo "there is no old data to go back to"; exit 1; fi
     mv /data/restore-old /data/restore-new'
   ```
 
@@ -723,7 +722,7 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 
 If others use your server, keep backups and the request log no longer than 30 days: both still hold the data of a deleted account. The server deletes neither; that is your job.
 
-**Backups:** delete every copy older than 30 days, of the database (`osml-data.tar.gz`, or the data folder) and of the music folders. A `restore-old`, `restore-new` or `restore-new.part` folder left by [a restore](#backup-and-restore) is a copy too.
+**Backups:** delete every copy older than 30 days, of the database (`osml-data.tar.gz`, or the data folder) and of the music folders. A `restore-old`, `restore-old.part`, `restore-new` or `restore-new.part` folder left by [a restore](#backup-and-restore) is a copy too.
 
 **Request log:** one line per request, with the caller's network address.
 
