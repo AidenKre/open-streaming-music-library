@@ -120,13 +120,16 @@ class AlbumRowFace extends StatelessWidget {
     ),
   );
 
-  /// The room in which the state of the download is whole under the title.
+  /// The room in which the state of the download is whole under the title,
+  /// beside the moving bars.
   double _leastLines(BuildContext context) => switch (_state) {
     null => 0,
-    final state => typedWidth(
-      context,
-      RowWords.spanOf(context.osml, [state], step: .detail),
-    ).ceilToDouble(),
+    final state =>
+      typedWidth(
+            context,
+            RowWords.spanOf(context.osml, [state], step: .detail),
+          ).ceilToDouble() +
+          (row.isPlaying ? _besideWidth(context, const []) : 0),
   };
 
   static const _gap = 12.0;

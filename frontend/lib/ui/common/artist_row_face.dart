@@ -252,11 +252,7 @@ class ArtistRowFace extends StatelessWidget {
           children: lines,
         ),
       ),
-      if (row.isPlaying) ...[
-        const SizedBox(width: 8),
-        const PlayingBars(),
-        const SizedBox(width: 3),
-      ],
+      if (row.isPlaying) ...[const SizedBox(width: 4), const PlayingBars()],
     ],
   );
 
