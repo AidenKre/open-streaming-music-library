@@ -1,4 +1,11 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
+
+import 'noise.dart';
+import 'osml_theme.dart';
+import 'press.dart';
+import 'printed_box.dart';
 
 /// The characters a [Smudge] is typed in, by the way their strokes lie.
 enum SmudgeStrokes { level, slanted }
@@ -28,5 +35,61 @@ class Smudge extends StatelessWidget {
   final double? phase;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final ink = context.osml.color(.text);
+    return PrintedBox(
+      look: (Smudge, strokes, seed, ink, phase == null),
+      phase: phase,
+      plates: (size) => [_plate(size, ink)],
+    );
+  }
+
+  Plate _plate(Size size, Color ink) {
+    final middle = size.center(Offset.zero);
+    final radius = size.shortestSide / 2;
+    final patch = Rect.fromCircle(center: middle, radius: radius);
+    final phase = this.phase;
+    final frame = phase == null
+        ? 0
+        : (phase * _waves * _framesOfWave).round() % _framesOfWave;
+    // Which part of which noise gives the drawn shape.
+    final (place, pattern, screen) = switch (strokes) {
+      .level => (const Offset(300, 640), 53 + 10 * seed, Screen.level),
+      .slanted => (const Offset(1000, 250), 52 + 10 * seed, Screen.slanted),
+    };
+
+    double tone(Offset at) {
+      final from = at - middle;
+      if (from.distance > radius) return -1;
+      final spot = place + from;
+      final worn =
+          smoothNoiseAt(spot.dx / 26, spot.dy / 20, pattern) -
+          0.4 -
+          0.45 * from.distance / radius;
+      if (worn <= 0) return 0;
+      if (phase == null) return 2.2 * worn;
+      final wave = 2 * pi * frame / _framesOfWave + from.dx / 11 + from.dy / 8;
+      return 2.2 * worn * (0.62 + 0.38 * sin(wave));
+    }
+
+    return Plate(
+      area: patch.inflate(6),
+      frame: frame,
+      draw: (press) => press.layer(
+        strength: phase == null ? 0.2 : 0.3,
+        draw: () => press.field(
+          patch,
+          tone: tone,
+          screen: screen,
+          color: ink,
+          seed: pattern + 10,
+          grain: 0.1,
+        ),
+      ),
+    );
+  }
 }
+
+/// How many waves run over a smudge in one loop, and in how many steps each.
+const _waves = 2;
+const _framesOfWave = 8;

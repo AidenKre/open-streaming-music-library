@@ -1,4 +1,11 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
+
+import 'noise.dart';
+import 'osml_theme.dart';
+import 'press.dart';
+import 'printed_box.dart';
 
 /// The ink of the second print of a [Slab]; [plain] has none.
 enum SlabInk { first, second, plain }
@@ -42,5 +49,130 @@ class Slab extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final paper = osml.color(.text);
+    final label = osml.color(.textInverse);
+    final second = switch (ink) {
+      .first => osml.color(.firstInk),
+      .second => osml.color(.secondInk),
+      .plain => null,
+    };
+    final shift = nearSecondPrint ? const Offset(3, 3) : const Offset(5, 5);
+    return PrintedBox(
+      look: (Slab, paper, label, second, shift, fine, seed),
+      plates: (size) => [
+        Plate(
+          area: (Offset.zero & size).inflate(12),
+          draw: (press) {
+            final type = _SlabType(
+              press,
+              size,
+              typeSize: fine || size.height < 36 ? 9.4 : 11,
+              seed: seed,
+            );
+            if (second != null) type.rows(second, shift: shift);
+            type.closed(Color.lerp(paper, label, 0.16)!);
+            type.rows(paper);
+          },
+        ),
+      ],
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: label, shadows: _rim(paper)),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Flat paper round each letter, on ground that is calmed a little further out.
+List<Shadow> _rim(Color paper) {
+  const width = 1.8;
+  return [
+    Shadow(color: paper, blurRadius: 5),
+    for (final (radius, steps) in const [(width, 12), (width / 2, 6)])
+      for (var step = 0; step < steps; step++)
+        Shadow(
+          color: paper,
+          offset: Offset.fromDirection(2 * pi * step / steps, radius),
+        ),
+  ];
+}
+
+/// Types the prints of a slab of a [size].
+class _SlabType {
+  const _SlabType(
+    this._press,
+    this._size, {
+    required double typeSize,
+    required int seed,
+  }) : _typeSize = typeSize,
+       _seed = seed;
+
+  final Press _press;
+  final Size _size;
+  final double _typeSize;
+  final int _seed;
+
+  /// Rows of characters fitted to the slab, with a few missing at its sides.
+  void rows(Color color, {Offset shift = Offset.zero}) {
+    final rows = max(2, (_size.height / (_typeSize * 0.74)).round());
+    final columns = max(2, (_size.width / (_typeSize * 0.63)).round());
+    for (var row = 0; row < rows; row++) {
+      for (var column = 0; column < columns; column++) {
+        final atSide =
+            row == 0 || column == 0 || row == rows - 1 || column == columns - 1;
+        final character = _characterAt(column, row, atSide: atSide);
+        if (character == null) continue;
+        final at = Offset(
+          (column + 0.5) * _size.width / columns,
+          (row + 0.5) * _size.height / rows,
+        );
+        _type(character, at + shift, _typeSize, color);
+      }
+    }
+  }
+
+  String? _characterAt(int column, int row, {required bool atSide}) {
+    if (atSide) {
+      final worn = noiseAt(column * 31 + 7, row * 17 + 3, _seed + 2);
+      if (worn < 0.009) return ':';
+      if (worn < 0.018) return "'";
+      if (worn < 0.03) return null;
+    }
+    return (column * 5 + row * 8 + _seed) % 13 == 0 ? '=' : '#';
+  }
+
+  /// Characters struck over one another until no ground shows between them,
+  /// with a worn edge.
+  void closed(Color color) {
+    const step = Size(2.3, 2.6);
+    final slab = Offset.zero & _size;
+    // So far in they would cover everything.
+    final middle = slab.deflate(min(6, _size.shortestSide / 2));
+    _press.canvas.drawRect(middle, Paint()..color = color);
+    for (var row = 0; row * step.height < _size.height; row++) {
+      for (var column = 0; column * step.width < _size.width; column++) {
+        final at = Offset(
+          (column + 0.5) * step.width,
+          (row + 0.5) * step.height,
+        );
+        if (middle.contains(at) || _depthAt(at) < 3) continue;
+        _type('#MW8'[(column * 7 + row * 3) % 4], at, 9.6, color);
+      }
+    }
+  }
+
+  /// How far inside the worn edge [at] is.
+  double _depthAt(Offset at) {
+    final wear = _size.shortestSide < 46 ? 1.4 : 2.6;
+    final noise =
+        smoothNoiseAt(at.dx / 8 + _seed * 1.7, at.dy / 6, 300 + _seed) - 0.5;
+    final fromSides = min(at.dx, _size.width - at.dx) + noise * wear;
+    final fromEnds = min(at.dy, _size.height - at.dy) + noise * wear * 0.6;
+    return min(fromSides, fromEnds);
+  }
+
+  void _type(String character, Offset at, double size, Color color) =>
+      _press.type(character, at, size: size, weight: 800, color: color);
 }
