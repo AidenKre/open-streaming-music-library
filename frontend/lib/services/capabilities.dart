@@ -49,6 +49,9 @@ class Capabilities {
   /// button too.
   bool get needsMenuButton => _isDesktop;
 
+  /// People use a mouse here, so a scrollbar shows before one has moved.
+  bool get showsScrollbarAtFirst => throw UnimplementedError();
+
   /// A visible window without focus still counts as in front. Elsewhere,
   /// losing focus means something covers the app.
   bool get unfocusedWindowIsInFront => _isDesktop;
