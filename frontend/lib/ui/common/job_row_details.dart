@@ -14,8 +14,8 @@ class JobRowDetails extends StatelessWidget {
   final JobRow row;
   final bool hasSign;
 
-  /// The room for the sign in the first line.
-  static const _signRoom = 14.0;
+  /// The room for the sign in the first line, in widths of a letter.
+  static const _signRoom = 14 / 8;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -96,11 +96,12 @@ class JobRowDetails extends StatelessWidget {
       style: style,
       children: [
         if (isFirst && hasSign)
-          // A letter spacing does not grow with the text by itself.
+          // A space that is as wide as that, in a line that is no higher.
           TextSpan(
             text: '\u00A0',
             style: TextStyle(
-              letterSpacing: (_signRoom - 8) * textScaleOf(context),
+              fontSize: style.fontSize! * _signRoom,
+              height: style.height! / _signRoom,
             ),
           ),
         TextSpan(text: part),
