@@ -61,6 +61,9 @@ class _DrivenBrowseRepo extends BrowseRepository {
 }
 
 const _notSynced = 'Your library has not synced to this device yet.';
+const _serverRestored =
+    "The server's library looks restored from an older backup. This device "
+    "can't sync with it until it is reset.";
 
 const _twinA = 'aaaa1111-0000-4000-8000-000000000001';
 const _twinB = 'bbbb2222-0000-4000-8000-000000000002';
@@ -173,13 +176,7 @@ void main() {
           libraryServerRestored: true,
         ),
       );
-      expect(
-        find.text(
-          "The server's library looks restored from an older backup. This "
-          "device can't sync with it until it is reset.",
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(_serverRestored), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
       await teardownTree(tester);
     });
