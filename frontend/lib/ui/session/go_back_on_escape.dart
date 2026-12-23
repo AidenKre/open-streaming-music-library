@@ -22,13 +22,11 @@ KeyEventResult goBackOnEscape(KeyEvent event, {required VoidCallback goBack}) {
         (route != null && route is! PageRoute)) {
       return KeyEventResult.ignored;
     }
-    // A field on a page: Escape leaves the field (the field's own chain
-    // stops at the page route's disabled dismiss); the next one is back.
+    // On a page the field's own chain ends at the route's disabled dismiss.
     FocusManager.instance.primaryFocus?.unfocus();
     return KeyEventResult.handled;
   }
   if (focused != null) {
-    // What can dismiss itself gets the key through the app's shortcuts.
     final dismiss = Actions.maybeFind<DismissIntent>(focused);
     if (dismiss != null && dismiss.isEnabled(const DismissIntent())) {
       return KeyEventResult.ignored;
