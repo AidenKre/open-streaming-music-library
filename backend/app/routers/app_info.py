@@ -24,6 +24,7 @@ from app.services import QUALITY_BITRATES_KBPS
 from app.services.lastfm_accounts import lastfm_available
 from app.services.transcoder import SUPPORTED_TARGET_CODECS
 from app.services.upload_limits import effective_upload_limits
+from app.version import MIN_APP_NUMBER
 
 router = APIRouter()
 
@@ -50,7 +51,9 @@ def get_app_info(request: Request) -> AppInfoResponse:
         for codec in sorted(SUPPORTED_TARGET_CODECS & available_encoders)
     ]
     return AppInfoResponse(
-        server=ServerInfo(instance_id=request.app.state.server_instance_id),
+        server=ServerInfo(
+            instance_id=request.app.state.server_instance_id, min_app_number=MIN_APP_NUMBER
+        ),
         history=HistoryCapabilities(),
         auth=AuthCapabilities(signup_enabled=request.app.state.settings.osml_signup_enabled),
         uploads=UploadsCapabilities(
