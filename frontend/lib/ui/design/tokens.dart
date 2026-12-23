@@ -53,23 +53,76 @@ enum OsmlSpace {
   final double _pixels;
 }
 
+/// The typefaces the app ships, each with its family in `pubspec.yaml` and the
+/// asset that holds its licence.
+enum OsmlTypeface {
+  /// One file with a weight axis.
+  text(
+    'Atkinson Hyperlegible Mono',
+    licence: 'assets/fonts/AtkinsonHyperlegibleMono-OFL.txt',
+  ),
+
+  /// A typewriter slab, in a regular and a bold file.
+  headline(
+    'IBM Plex Mono',
+    licence: 'assets/fonts/IBMPlexMono-OFL.txt',
+    horizontalScale: 0.74,
+  );
+
+  const OsmlTypeface(
+    this.family, {
+    required this.licence,
+    double horizontalScale = 1,
+  }) : _horizontalScale = horizontalScale;
+
+  final String family;
+  final String licence;
+  final double _horizontalScale;
+}
+
 /// The text styles, smallest first; the same in every theme. They carry no
 /// colour.
 enum OsmlType {
-  label(11, FontWeight.w700),
-  detail(12.66, FontWeight.w400),
-  body(14.24, FontWeight.w400),
-  title(15.82, FontWeight.w700),
-  heading(20, FontWeight.w700),
-  display(30, FontWeight.w700);
+  label(OsmlTypeface.text, 11, FontWeight.w700),
+  detail(OsmlTypeface.text, 12.66, FontWeight.w400),
+  body(OsmlTypeface.text, 14.24, FontWeight.w400),
+  title(OsmlTypeface.text, 15.82, FontWeight.w700),
 
-  const OsmlType(this._size, this._weight);
+  /// The heading of a section on compact.
+  headingCompact(OsmlTypeface.headline, 18, FontWeight.w700),
 
+  /// The heading of a section on wide.
+  heading(OsmlTypeface.headline, 22, FontWeight.w700),
+
+  /// The title of an album, an artist or a dialog on compact.
+  displaySmall(OsmlTypeface.headline, 28, FontWeight.w700),
+
+  /// The title of a page on compact.
+  displayCompact(OsmlTypeface.headline, 32, FontWeight.w700),
+
+  /// The title of a page on wide, and of the playing track on compact.
+  display(OsmlTypeface.headline, 38, FontWeight.w700),
+
+  /// The title of an album or an artist on wide, and of Home's playing track.
+  displayLarge(OsmlTypeface.headline, 54, FontWeight.w700),
+
+  /// The title of the playing track on the wide player.
+  displayPlayer(OsmlTypeface.headline, 62, FontWeight.w700);
+
+  const OsmlType(this.typeface, this._size, this._weight);
+
+  final OsmlTypeface typeface;
   final double _size;
   final FontWeight _weight;
 
-  TextStyle get _style =>
-      TextStyle(fontSize: _size, fontWeight: _weight, height: 1.3);
+  TextStyle get _style => TextStyle(
+    fontFamily: typeface.family,
+    fontSize: _size,
+    fontWeight: _weight,
+    height: 1.3,
+    // Under a Material widget a text would take over the spacing set there.
+    letterSpacing: 0,
+  );
 }
 
 /// What the tokens are in one theme: `context.osml.color(.panel)`,
@@ -86,6 +139,10 @@ class OsmlTokens {
   double space(OsmlSpace step) => step._pixels;
 
   TextStyle type(OsmlType step) => step._style;
+
+  /// The width the letters of [step] are drawn at, as a part of their width in
+  /// the font. A [TextStyle] cannot carry it.
+  double horizontalScale(OsmlType step) => step.typeface._horizontalScale;
 }
 
 Color _darkColor(OsmlColor token) => token._dark;

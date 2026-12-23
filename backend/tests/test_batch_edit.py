@@ -2,6 +2,7 @@
 artist, saved all or nothing, once per batch id. Database only: the tracks'
 files are never made."""
 
+import json
 import sqlite3
 import uuid
 from collections.abc import Callable
@@ -200,6 +201,15 @@ def test_a_resend_returns_the_first_result_and_changes_nothing(rig: Rig) -> None
         assert rig.snapshot() == before
 
 
+def test_the_receipt_keeps_the_new_revisions_as_its_result(rig: Rig) -> None:
+    album = [rig.add("Airbag"), rig.add("Lucky")]
+    response = rig.post(rig.body(album, genre="Jazz"))
+    assert response.status_code == 200, response.text
+
+    [(stored,)] = rig.sql("SELECT result FROM operation_receipts")
+    assert json.loads(stored) == {t.uuid_id: rig.track(t.uuid_id).revision for t in album}
+
+
 def _other_value(body: Body) -> Body:
     return body | {"genre": "Pop"}
 
@@ -242,7 +252,7 @@ def test_the_batch_id_is_an_operation_receipt_of_its_own_kind(rig: Rig) -> None:
     assert rig.post(body).status_code == 200
 
     [(owner, operation, kind, result)] = rig.sql(
-        "SELECT owner_id, operation_uuid, kind, result_ref FROM operation_receipts"
+        "SELECT owner_id, operation_uuid, kind, result FROM operation_receipts"
     )
     assert (owner, operation, kind) == (rig.owner, body["batch_id"], "track_batch_edit")
     assert result is not None
@@ -266,7 +276,7 @@ def test_a_batch_id_already_used_by_an_upload_is_an_operation_conflict(rig: Rig)
     body = rig.body([rig.add("Airbag")], genre="Rock")
     rig.sql(
         "INSERT INTO operation_receipts"
-        " (owner_id, operation_uuid, kind, request_hash, created_at, result_ref)"
+        " (owner_id, operation_uuid, kind, request_hash, created_at, result)"
         f" VALUES ({rig.owner}, '{body['batch_id']}', 'upload_commit', '{'a' * 64}', 1, 'x')"
     )
     before = rig.snapshot()
