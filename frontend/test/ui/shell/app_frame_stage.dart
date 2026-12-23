@@ -174,6 +174,7 @@ class FrameStage {
   Future<OpenPanel> openSheet({bool Function()? mayBeLeft}) async {
     final sheet = area.enter(
       blursPage: false,
+      coversPlayer: false,
       cancel: () {
         heard.add('cancel');
         return mayBeLeft?.call() ?? true;
