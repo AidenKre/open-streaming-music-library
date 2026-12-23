@@ -34,7 +34,7 @@ import 'test_offline.dart';
 
 /// The stored queue, of which one read can be made to fail.
 class _QueueStore extends QueueRepository {
-  _QueueStore(super.db);
+  _QueueStore(super.db, {super.random});
 
   bool failMetadataReadAfterRemoval = false;
   bool failMetadataReadAfterAdd = false;
@@ -87,9 +87,13 @@ class RunningQueue {
   final engine = FakePlaybackEngine();
   final clock = FakeClock();
   final _offline = TestOffline(false);
+
+  /// The lowest draws give a shuffle an order that can be worked out by hand:
+  /// c d e becomes d e c.
+  final _lowestDraws = FixedRandom(0);
   final _downloaded = <String>{};
   final _tasks = <Future<void>>[];
-  late final _store = _QueueStore(db);
+  late final _store = _QueueStore(db, random: _lowestDraws);
   QueueRepository get repo => _store;
   late final fixture = LibraryFixture(db);
   late final ProviderContainer container;
@@ -121,9 +125,7 @@ class RunningQueue {
         offlineModeProvider.overrideWith(() => _offline),
         playbackEngineProvider.overrideWithValue(engine),
         audioSessionPortProvider.overrideWithValue(session),
-        // The lowest draws give a shuffle an order that can be worked out by
-        // hand: c d e becomes d e c.
-        queueRandomProvider.overrideWithValue(FixedRandom(0)),
+        queueRandomProvider.overrideWithValue(_lowestDraws),
         queueRepositoryProvider.overrideWithValue(repo),
         playbackTargetResolverProvider.overrideWithValue(
           PlaybackTargetResolver(

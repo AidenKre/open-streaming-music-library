@@ -6,6 +6,8 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -62,6 +64,23 @@ abstract interface class LibraryActionControls {
     AlbumScope? album,
     required bool downloadedOnly,
   });
+
+  /// Replace the queue with every track of [list], in its order, whatever the
+  /// player's shuffle setting. It is no click on a track, artist or album.
+  Future<PlaybackOutcome> playList(PlayableList list);
+
+  /// [playList] from a random track, followed by a random permutation of the
+  /// rest.
+  Future<PlaybackOutcome> shuffleList(PlayableList list);
+
+  /// A tap on [track] in the list of [query]: play the whole list from it,
+  /// shuffled behind it when the player's shuffle is on. A track that has left
+  /// the list starts nothing.
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track);
+
+  /// Whether anything in [list] can play now, live: it has a track and, while
+  /// streams are unavailable, a downloaded one.
+  Stream<bool> watchCanPlay(PlayableList list);
 
   /// Download the scope's missing tracks at the default download quality.
   Future<void> download(LibraryScope scope);
@@ -229,6 +248,21 @@ class LibraryActions implements LibraryActionControls {
   }
 
   @override
+  Future<PlaybackOutcome> playList(PlayableList list) =>
+      throw UnimplementedError();
+
+  @override
+  Future<PlaybackOutcome> shuffleList(PlayableList list) =>
+      throw UnimplementedError();
+
+  @override
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) =>
+      throw UnimplementedError();
+
+  @override
+  Stream<bool> watchCanPlay(PlayableList list) => throw UnimplementedError();
+
+  @override
   Future<void> download(LibraryScope scope) async {
     final tracks = await _allMembers(scope);
     if (!_ref.mounted || tracks.isEmpty) return;
@@ -285,6 +319,7 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
   Accepted() || Superseded() => null,
   RejectedEmpty() => 'Nothing to play here right now.',
   RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
+  RejectedExpiredSnapshot() => 'This list was out of date. Try again.',
   Failed() => "Couldn't start playback.",
 };
 
