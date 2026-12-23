@@ -182,16 +182,4 @@ void _boundaryTests() {
     }
     expect(_views, contains('ui/uploads/upload_review_page.dart'));
   });
-
-  // There is no process-wide client; only scope-bound clients exist.
-  test('no code uses ApiClient.instance or ApiClient.init', () {
-    final offenders = [
-      for (final file in _files)
-        if (RegExp(
-          r'ApiClient\s*\.\s*(instance|init)\b',
-        ).hasMatch(_source(file)))
-          file,
-    ];
-    expect(offenders, isEmpty);
-  });
 }

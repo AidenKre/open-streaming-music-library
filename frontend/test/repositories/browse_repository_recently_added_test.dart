@@ -4,12 +4,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'recently_added_keys.dart';
+import 'sorts_of_every_kind.dart';
 
 late AppDatabase _db;
 late BrowseRepository _repo;
@@ -67,6 +69,9 @@ Future<void> _track(
       );
 }
 
+ListQuery _newest(MediaKind kind) =>
+    ListQuery(kind: kind, sort: LibrarySort.dateAdded);
+
 Future<List<String>> _keys(
   MediaKind kind, {
   LibrarySort sort = LibrarySort.dateAdded,
@@ -75,7 +80,7 @@ Future<List<String>> _keys(
 }) => recentlyAddedKeys(_repo, kind, sort: sort, limit: limit, offset: offset);
 
 Future<List<(String, int)>> _added(MediaKind kind) async {
-  final rows = await _repo.watchRecentlyAdded(kind).first;
+  final rows = await _repo.watchRecentlyAdded(_newest(kind)).first;
   return [for (final row in rows) (recentlyAddedKey(row), row.addedAt)];
 }
 
@@ -214,8 +219,10 @@ void _membershipTests() {
           );
         }
 
-        for (final sort in LibrarySort.values) {
-          final singles = await _repo.watchSingles(sort: sort).first;
+        for (final sort in sortsOfEveryKind) {
+          final singles = await _repo
+              .watchTrackRows(ListQuery(kind: MediaKind.singles, sort: sort))
+              .first;
 
           expect(await _keys(MediaKind.singles, sort: sort), [
             for (final track in singles) track.uuidId,
@@ -241,13 +248,16 @@ void _rowTests() {
       );
 
       final artist =
-          (await _repo.watchRecentlyAdded(MediaKind.artists).first).single
+          (await _repo.watchRecentlyAdded(_newest(MediaKind.artists)).first)
+                  .single
               as RecentlyAddedArtist;
       final album =
-          (await _repo.watchRecentlyAdded(MediaKind.albums).first).single
+          (await _repo.watchRecentlyAdded(_newest(MediaKind.albums)).first)
+                  .single
               as RecentlyAddedAlbum;
       final track =
-          (await _repo.watchRecentlyAdded(MediaKind.tracks).first).single
+          (await _repo.watchRecentlyAdded(_newest(MediaKind.tracks)).first)
+                  .single
               as RecentlyAddedTrack;
 
       expect(artist.artist.name, 'Mira');
@@ -433,7 +443,7 @@ void _liveTests() {
         }
         final lists = StreamIterator(
           _repo
-              .watchRecentlyAdded(kind)
+              .watchRecentlyAdded(_newest(kind))
               .map((rows) => rows.map(recentlyAddedKey).toList()),
         );
         addTearDown(lists.cancel);

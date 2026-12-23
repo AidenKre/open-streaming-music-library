@@ -25,6 +25,14 @@ const allowedMetadataColumns = {
 /// backend has no such order.
 const _orderOnlyMetadataColumns = {'artist_id'};
 
+/// Columns of the subqueries a list may join for its order, each with the
+/// subquery's alias: see [_playedJoin] and [_foundJoin].
+const _joinedColumns = {
+  'last_played_at': 'played',
+  'match_rank': 'found',
+  'match_id': 'found',
+};
+
 /// The track columns that hold an artist's or album's name.
 const _trackNameColumns = {'artist', 'album', 'album_artist'};
 
@@ -33,6 +41,15 @@ const allowedTrackColumns = {'uuid_id', 'created_at', 'last_updated'};
 // The editable-column set lives in models/editable_fields.dart, derived from
 // the same descriptor list that drives the offline default form schema.
 
+/// What an album or artist list may be ordered by beside its own columns.
+/// `added_at` is that of [_newestJoin].
+const _parentOrderColumns = {
+  'added_at',
+  'last_played_at',
+  'match_rank',
+  'match_id',
+};
+
 const allowedAlbumColumns = {
   'id',
   'name',
@@ -40,10 +57,11 @@ const allowedAlbumColumns = {
   'artist_id',
   'year',
   'is_single_grouping',
+  ..._parentOrderColumns,
 };
 const _albumNameColumns = {'name', 'artist'};
 
-const allowedArtistColumns = {'id', 'name'};
+const allowedArtistColumns = {'id', 'name', ..._parentOrderColumns};
 const _artistNameColumns = {'name'};
 
 const allowedOperators = {'=', '>=', '<=', '<', '>'};
@@ -84,10 +102,11 @@ class OrderParameter {
   }) {
     if (!allowedMetadataColumns.contains(column) &&
         !_orderOnlyMetadataColumns.contains(column) &&
+        !_joinedColumns.containsKey(column) &&
         !allowedTrackColumns.contains(column)) {
       throw ArgumentError(
-        'column must be in allowedMetadataColumns, _orderOnlyMetadataColumns '
-        'or allowedTrackColumns',
+        'column must be in allowedMetadataColumns, _orderOnlyMetadataColumns, '
+        '_joinedColumns or allowedTrackColumns',
       );
     }
   }
@@ -112,8 +131,13 @@ class AlbumOrderParameter {
 class ArtistOrderParameter {
   final String column;
   final bool isAscending;
+  final bool nullsLast;
 
-  ArtistOrderParameter({required this.column, this.isAscending = true}) {
+  ArtistOrderParameter({
+    required this.column,
+    this.isAscending = true,
+    this.nullsLast = false,
+  }) {
     if (!allowedArtistColumns.contains(column)) {
       throw ArgumentError('column must be in allowedArtistColumns');
     }
@@ -126,24 +150,36 @@ class _TrackFilter {
     this.searchParams = const [],
     this.artistId,
     this.albumId,
-    this.downloadedOnly = false,
+    this.filter = LibraryFilter.all,
     this.singlesOnly = false,
-    this.text,
+    this.text = '',
   });
+
+  /// The tracks a list of tracks or singles holds.
+  _TrackFilter.of(ListQuery query)
+    : this(
+        artistId: query.artistId,
+        filter: query.filter,
+        singlesOnly: query.kind == MediaKind.singles,
+        text: query.searchText,
+      );
 
   final List<SearchParameter> searchParams;
   final int? artistId;
 
   /// Needs [artistId].
   final int? albumId;
-  final bool downloadedOnly;
+  final LibraryFilter filter;
 
   /// Only the tracks whose album is a single grouping.
   final bool singlesOnly;
 
   /// What the search index must find the track for; blank asks nothing.
-  final String? text;
+  final String text;
 }
+
+LibraryFilter _downloadedFilter(bool downloadedOnly) =>
+    downloadedOnly ? LibraryFilter.downloaded : LibraryFilter.all;
 
 // ── Helper functions ────────────────────────────────────────────────────
 
@@ -151,7 +187,7 @@ String aliasMap(String column) {
   final isMetadata =
       allowedMetadataColumns.contains(column) ||
       _orderOnlyMetadataColumns.contains(column);
-  return isMetadata ? 'tm' : 't';
+  return isMetadata ? 'tm' : _joinedColumns[column] ?? 't';
 }
 
 /// The SQL value an artist's or album's name in [ref] is ordered by: the name
@@ -207,6 +243,7 @@ String _artistOrderTerm(ArtistOrderParameter o) => _orderTerm(
   '"${o.column}"',
   isAscending: o.isAscending,
   isName: _artistNameColumns.contains(o.column),
+  nullsLast: o.nullsLast,
 );
 
 /// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as

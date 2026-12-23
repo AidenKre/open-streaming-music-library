@@ -4,6 +4,8 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -162,11 +164,13 @@ final _artistProvider = StreamProvider.autoDispose
       return library.watchAlbums(artistId: id).asyncMap((albums) async {
         final artist = (await library.getArtistsByIds([id])).firstOrNull;
         if (artist == null) return null;
-        final singles = await library.watchSingles(artistId: id).first;
+        final singles = await library
+            .watchCount(ListQuery(kind: MediaKind.singles, artistId: id))
+            .first;
         return (
           artist: artist,
           albums: albums.where((album) => !album.isSingleGrouping).length,
-          singles: singles.length,
+          singles: singles,
         );
       });
     });

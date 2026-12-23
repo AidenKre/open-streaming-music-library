@@ -188,7 +188,7 @@ class ItemMenuHarness {
   /// Every call the menu made on the model, whatever piece it was made on.
   List<String> get calls => [
     ...actions.calls,
-    ...player.entryCalls,
+    ...player.calls,
     for (final jobId in conversions.cancelled) 'cancel job $jobId',
   ];
 

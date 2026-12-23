@@ -1,9 +1,13 @@
 // The library order's index serves that order to the statements the app runs,
-// so neither a window of the Tracks list nor a tap sorts the whole library.
+// so neither a window of the Tracks list nor a tap sorts the whole library,
+// and no album or artist reads the tracks of all the others.
 
 import 'package:drift/drift.dart' show QueryExecutor, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -25,9 +29,8 @@ void main() {
     recorder.reset();
   });
 
-  /// Expects that the one recorded statement with [text] reads the tracks in
-  /// the index's order; only rows equal up to the uuid may still be sorted.
-  Future<void> expectServedByIndex(String text) async {
+  /// The steps of the query plan of the one recorded statement with [text].
+  Future<List<String>> planOf(String text) async {
     final statement = recorder.statements.singleWhere(
       (s) => s.sql.contains(text),
     );
@@ -37,7 +40,13 @@ void main() {
           variables: [for (final a in statement.args) Variable(a)],
         )
         .get();
-    final details = [for (final r in plan) r.read<String>('detail')];
+    return [for (final r in plan) r.read<String>('detail')];
+  }
+
+  /// Expects that the one recorded statement with [text] reads the tracks in
+  /// the index's order; only rows equal up to the uuid may still be sorted.
+  Future<void> expectServedByIndex(String text) async {
+    final details = await planOf(text);
     expect(
       details.where((d) => d.contains('idx_tm_library_queue_order')),
       hasLength(1),
@@ -54,6 +63,36 @@ void main() {
       'index', () async {
     await BrowseRepository(db).watchTracks(limit: 100).first;
     await expectServedByIndex('FROM trackmetadata');
+  });
+
+  for (final filter in LibraryFilter.values) {
+    test('a page of the Tracks list by album, filter ${filter.name}, is read '
+        'in the order of the index', () async {
+      final query = ListQuery(
+        kind: MediaKind.tracks,
+        sort: LibrarySort.album,
+        filter: filter,
+      );
+      await BrowseRepository(db).watchTrackRows(query, limit: 100).first;
+      await expectServedByIndex('FROM trackmetadata');
+    });
+  }
+
+  test("an album's or artist's cover is looked up among its own "
+      'tracks', () async {
+    final repo = BrowseRepository(db);
+    await repo.watchAlbumRows(ListQuery(kind: MediaKind.albums)).first;
+    await repo.watchArtistRows(ListQuery(kind: MediaKind.artists)).first;
+    for (final (table, column) in [
+      ('FROM albums', 'album_id'),
+      ('FROM artists', 'artist_id'),
+    ]) {
+      final reads = (await planOf(
+        table,
+      )).where((d) => d.startsWith('SEARCH tm '));
+      expect(reads, hasLength(2), reason: 'membership and cover: $reads');
+      expect(reads, everyElement(contains('($column=?)')));
+    }
   });
 
   test('the queue of a tap in the whole library is filled in the order of '
