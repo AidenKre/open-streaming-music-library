@@ -202,26 +202,27 @@ class ButtonFace extends StatelessWidget {
         )
       : _draw(sign);
 
-  /// [words] with the busy mark before them, which takes no room.
+  /// [words] with the busy mark before them, which takes no room: in the
+  /// middle of the side, or as close as a letter where there is no side.
   Widget _markBefore(Widget words) {
-    // Without a side the mark stands as close as a letter would. The blank edge
-    // of its cell is all that lies over the words.
-    final (gap, shift) = lettering._side > 0 ? (3.0, -1.0) : (0.0, -0.94);
+    final side = lettering._side;
+    final mark = _draw(.pending);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         words,
         Positioned(
-          left: 0,
+          left: -side,
+          width: side > 0 ? side : null,
           top: 0,
           bottom: 0,
-          child: FractionalTranslation(
-            translation: Offset(shift, 0),
-            child: Padding(
-              padding: EdgeInsets.only(right: gap),
-              child: _draw(.pending),
-            ),
-          ),
+          child: side > 0
+              ? Center(child: mark)
+              // Only the blank edge of its cell lies over the words.
+              : FractionalTranslation(
+                  translation: const Offset(-0.94, 0),
+                  child: mark,
+                ),
         ),
       ],
     );

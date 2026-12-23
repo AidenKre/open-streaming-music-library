@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'osml_theme.dart';
 import 'tokens.dart';
 
-const _tapOpacity = 0.26;
+const _tapOpacity = 0.2;
 
 /// The ground under [child], with [OsmlColor.tap] showing through it while it
 /// is pressed.
