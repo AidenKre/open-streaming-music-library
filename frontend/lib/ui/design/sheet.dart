@@ -132,7 +132,7 @@ class Sheet extends StatelessWidget {
           ),
           if (buttons.isNotEmpty)
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: margins.side),
+              padding: EdgeInsets.symmetric(horizontal: margins.besideButtons),
               child: _buttonLines(layout),
             ),
           SizedBox(height: margins.bottom),
@@ -175,12 +175,13 @@ const _tornEdge = 8.0;
 class _Margins {
   const _Margins({
     required this.side,
+    double? besideButtons,
     required this.top,
     required this.bottom,
-    this.belowName = 24,
+    required this.belowName,
     this.nameStep = OsmlType.displaySmall,
     this.nameAlign = TextAlign.start,
-  });
+  }) : besideButtons = besideButtons ?? side;
 
   factory _Margins.of(OsmlLayout layout, SheetWidth width) =>
       layout.atLeast(.medium)
@@ -189,14 +190,22 @@ class _Margins {
             side: 36,
             top: 23,
             bottom: 22,
+            belowName: 24,
             nameStep: .display,
             nameAlign: .center,
           ),
-          .medium || .wide => const _Margins(side: 36, top: 40, bottom: 40),
+          .medium || .wide => const _Margins(
+            side: 40,
+            besideButtons: 36,
+            top: 40,
+            bottom: 40,
+            belowName: 28,
+          ),
         }
       : const _Margins(side: 18, top: 28, bottom: 20, belowName: 18);
 
   final double side;
+  final double besideButtons;
   final double top;
   final double bottom;
   final double belowName;
