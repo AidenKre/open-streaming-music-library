@@ -70,10 +70,10 @@ void _clippingTests() {
         section.title.toUpperCase(),
         reason: reason,
       );
-      // Nine letters of 14.24 pixels, each 0.63 as wide, at 130%.
+      // Nine letters of 14.24 pixels, each 0.632 as wide, at 130%.
       expect(
         seeAll?.width,
-        section.seeAll == null ? isNull : closeTo(105, 0.3),
+        section.seeAll == null ? isNull : closeTo(105.3, 0.3),
         reason: reason,
       );
 
