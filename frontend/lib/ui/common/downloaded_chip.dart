@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../design/chip.dart';
+import 'package:frontend/ui/design/chip.dart';
 
 /// Narrows a list to what is on this device: a chip named 'Downloaded'.
 ///

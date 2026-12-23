@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-import '../design/cut_paper.dart';
-import '../design/osml_theme.dart';
-import '../design/sign.dart';
-import '../design/text_scale_cap.dart';
+import 'package:frontend/ui/design/cut_paper.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 const _words = 'Showing downloaded only';
 
