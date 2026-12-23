@@ -10,13 +10,13 @@ import 'package:drift/drift.dart'
         OrderingTerm,
         Value;
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Submission states: `prepared → sent → accepted | rejected |
 /// ambiguous`.
