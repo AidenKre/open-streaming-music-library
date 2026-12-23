@@ -92,6 +92,8 @@ def _row_to_track(row: sqlite3.Row) -> Track:
         last_updated=row["last_updated"],
         revision=row["revision"] if "revision" in keys else 0,
         owner_id=row["owner_id"] if "owner_id" in keys else None,
+        master_size=row["file_size"],
+        bits_per_sample=row["bits_per_sample"],
     )
 
 
@@ -101,7 +103,7 @@ TRACK_SELECT_COLUMNS = (
     "tm.track_number, tm.disc_number, tm.codec, tm.duration, "
     "tm.bitrate_kbps, tm.sample_rate_hz, tm.channels, "
     "tm.has_album_art, tm.cover_art_id, t.file_path, "
-    "t.created_at, t.last_updated, t.revision, t.owner_id"
+    "t.created_at, t.last_updated, t.revision, t.owner_id, t.file_size, t.bits_per_sample"
 )
 
 

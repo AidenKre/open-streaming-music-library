@@ -948,7 +948,7 @@ def test_a_master_under_a_linked_library_folder_is_still_served_from_the_cache(
 
 
 def test_the_stream_refusal_does_not_share_the_mutator_exceptions_name() -> None:
-    from app.database.deletion import TrackPendingDeletion as MutatorRefusal
+    from app.database.errors import TrackPendingDeletion as MutatorRefusal
 
     assert not hasattr(track_source, "TrackPendingDeletion")
     assert track_source.StreamTrackPendingDeletion is not MutatorRefusal
