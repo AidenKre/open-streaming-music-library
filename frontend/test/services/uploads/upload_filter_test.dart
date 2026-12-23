@@ -236,15 +236,27 @@ void _liveTests() {
     final waiting = _watch(UploadFilter.waiting);
     final failed = _watch(UploadFilter.failed);
     await tester.pump();
-    expect((waiting.pages.last, waiting.counts.last), (['i-1'], 1));
-    expect((failed.pages.last, failed.counts.last), (isEmpty, 0));
+    expect(
+      [waiting.pages.last, waiting.counts.last],
+      [
+        ['i-1'],
+        1,
+      ],
+    );
+    expect([failed.pages.last, failed.counts.last], [isEmpty, 0]);
 
     await _db
         .update(_db.uploadRuns)
         .write(const UploadRunsCompanion(state: Value('sending')));
     await tester.pump(UploadIntentStore.countGap);
-    expect((waiting.pages.last, waiting.counts.last), (isEmpty, 0));
-    expect((failed.pages.last, failed.counts.last), (['i-1'], 1));
+    expect([waiting.pages.last, waiting.counts.last], [isEmpty, 0]);
+    expect(
+      [failed.pages.last, failed.counts.last],
+      [
+        ['i-1'],
+        1,
+      ],
+    );
 
     waiting.stop();
     failed.stop();
@@ -253,6 +265,23 @@ void _liveTests() {
 }
 
 void _costTests() {
+  Future<List<String>> plan(String sql) async => [
+    for (final r
+        in await _db
+            .customSelect(
+              'EXPLAIN QUERY PLAN $sql',
+              variables: [Variable<String>(_token)],
+            )
+            .get())
+      r.read<String>('detail'),
+  ];
+
+  /// Reads of the uploads, all from an index alone.
+  void expectIndexesAlone(List<String> details) => expect(
+    details.where((d) => d.contains(' upload_intents')),
+    allOf(isNotEmpty, everyElement(contains('COVERING INDEX'))),
+  );
+
   test('a chip that fits 3 of 5,000 rows finds them in the order index and '
       'takes only those 3 from the table', () async {
     await seedIntentSequence(
@@ -270,27 +299,27 @@ void _costTests() {
     _counter.counting = false;
     expect(_counter.rows, 3);
 
-    Future<List<String>> plan(String sql) async => [
-      for (final r
-          in await _db
-              .customSelect(
-                'EXPLAIN QUERY PLAN $sql',
-                variables: [Variable<String>(_token)],
-              )
-              .get())
-        r.read<String>('detail'),
-    ];
     final sql = _counter.statements.single;
     final details = await plan(sql);
     expect(details.first, contains('INDEX idx_upload_intents_order ('));
     expect(details, everyElement(isNot(contains('TEMP B-TREE'))));
     // Asked for the item alone, which the index holds, the same statement
-    // never opens the table: the filter and the order need nothing else.
+    // never opens the table: the filter and the order need nothing else, nor
+    // does the search for the files that wait for their folder.
     expect(sql, startsWith('SELECT * FROM'));
-    expect(
-      (await plan(sql.replaceFirst('*', 'item_uuid'))).first,
-      contains('COVERING INDEX idx_upload_intents_order ('),
-    );
+    expectIndexesAlone(await plan(sql.replaceFirst('*', 'item_uuid')));
+  });
+
+  test('the counts the chips add up read no row, also with files that wait for '
+      'their folder', () async {
+    await _run('r-wait', 'needs_folder');
+    await _row('i-1', 'needs_reselect', run: 'r-wait');
+    await _row('i-2', 'failed', batch: 'b-2');
+
+    _counter.counting = true;
+    expect(await _reads.watchRowCount(filter: UploadFilter.failed).first, 1);
+    _counter.counting = false;
+    expectIndexesAlone(await plan(_counter.statements.single));
   });
 
   testWidgets('a filtered page is read again at most once per gap, however '

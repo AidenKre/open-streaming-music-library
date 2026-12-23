@@ -11,6 +11,7 @@ import 'package:drift/drift.dart'
         BooleanExpressionOperators,
         ComparableExpr,
         Constant,
+        CustomExpression,
         Expression,
         InsertMode,
         OrderingTerm,
@@ -790,18 +791,23 @@ class UploadIntentStore {
     );
   }
 
-  /// The top-level rows of this binding (a ZIP's files are listed under their
-  /// archive, never as rows), in the display order, [limit] rows from
-  /// [offset]: one statement through `idx_upload_intents_order`, whose
-  /// columns are the order, so no sort is needed.
+  /// The top-level rows of this binding under [filter] (a ZIP's files are
+  /// listed under their archive, never as rows), in the display order, [limit]
+  /// rows from [offset]: one statement through `idx_upload_intents_order`,
+  /// whose columns are the order, so no sort is needed. The index also holds
+  /// what the filter looks at, so SQLite reads only the rows it returns from
+  /// the table.
   SimpleSelectStatement<$UploadIntentsTable, UploadIntent> _pageQuery(
     String bindingToken,
     int offset,
     int limit,
+    UploadFilter filter,
   ) => _db.select(_db.uploadIntents)
-    ..where(
-      (t) => t.localBindingId.equals(bindingToken) & t.parentItemUuid.isNull(),
-    )
+    ..where((t) {
+      final listed =
+          t.localBindingId.equals(bindingToken) & t.parentItemUuid.isNull();
+      return filter == UploadFilter.all ? listed : listed & _isUnder(filter);
+    })
     ..orderBy([
       (t) => OrderingTerm.asc(t.createdAt),
       (t) => OrderingTerm.asc(t.batchUuid),
@@ -817,22 +823,29 @@ class UploadIntentStore {
     required int limit,
     UploadFilter filter = UploadFilter.all,
   }) async => [
-    for (final r in await _pageQuery(bindingToken, offset, limit).get())
+    for (final r in await _pageQuery(bindingToken, offset, limit, filter).get())
       UploadIntentRecord._fromRow(r),
   ];
 
   /// [page], live: emitted again only when a row of this page differs from
   /// the last emission. Drift's row class compares every column, so a write
   /// to a row on another page, or one that changes no column, is no emission.
+  /// Under a [filter] the statement walks the index past the rows it leaves
+  /// out, so it runs at most once per [countGap].
   Stream<List<UploadIntentRecord>> watchPage(
     String bindingToken, {
     required int offset,
     required int limit,
     UploadFilter filter = UploadFilter.all,
-  }) => _pageQuery(bindingToken, offset, limit)
-      .watch()
-      .distinct(listEquals)
-      .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
+  }) {
+    final page = _pageQuery(bindingToken, offset, limit, filter);
+    final rows = filter == UploadFilter.all
+        ? page.watch()
+        : _throttled(page, {_db.uploadIntents, _db.uploadRuns});
+    return rows
+        .distinct(listEquals)
+        .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
+  }
 
   /// The grouped statement behind [watchRunCounts]: one pass over the run
   /// index, covering (binding, run, state), never a read of the rows.
@@ -949,17 +962,13 @@ class UploadIntentStore {
   /// device is sending that batch is known only to the page.
   static const otherDeviceGroupPrefix = 'on_other_device:';
 
-  /// The grouped statement behind [watchTopLevelCounts]: the top-level rows
-  /// of one sign-in (`parent_item_uuid IS NULL`) grouped by the derived key
-  /// written here once: the last state, except for a refused review, for a
-  /// file that needs its bytes while its run waits for its folder, and for
-  /// an adopted `on_other_device` row. It reads the index
-  /// `idx_upload_intents_top_counts` alone, which holds every column it
-  /// uses, so no row of the table is read. A file waiting for its folder is
-  /// found through its batch, which holds the files of one run, so the
-  /// counted rows themselves are still not read.
-  static final topLevelCountsSql =
-      'SELECT CASE '
+  /// The derived group key of a top-level row as SQL, where `?1` is the
+  /// sign-in: the last state, except for a refused review, for a file that
+  /// needs its bytes while its run waits for its folder, and for an adopted
+  /// `on_other_device` row, which gives [otherDevice]. A file waiting for its
+  /// folder is found through its batch, which holds the files of one run.
+  static String _groupSql({required String otherDevice}) =>
+      'CASE '
       "WHEN last_state = '${ServerItemState.reviewReady}' "
       'AND last_error_code IN '
       "(${serverRefusedReviewCodes.map((c) => "'$c'").join(', ')}) "
@@ -973,8 +982,16 @@ class UploadIntentStore {
       "THEN '$waitingForFolderGroup' "
       "WHEN last_state = '${UploadIntentState.onOtherDevice}' "
       "AND expected_sha256 IS NULL "
-      "THEN '$otherDeviceGroupPrefix' || batch_uuid "
-      'ELSE last_state END AS grp, COUNT(*) AS n FROM upload_intents '
+      'THEN $otherDevice ELSE last_state END';
+
+  /// The grouped statement behind [watchTopLevelCounts]: the top-level rows
+  /// of one sign-in (`parent_item_uuid IS NULL`) by [_groupSql]. It reads the
+  /// indexes `idx_upload_intents_top_counts` and `idx_upload_intents_run`
+  /// alone, which hold every column it uses, so no row of the table is read.
+  static final topLevelCountsSql =
+      'SELECT '
+      '${_groupSql(otherDevice: "'$otherDeviceGroupPrefix' || batch_uuid")} '
+      'AS grp, COUNT(*) AS n FROM upload_intents '
       'WHERE local_binding_id = ?1 AND parent_item_uuid IS NULL GROUP BY grp';
 
   /// Group key to the number of top-level intents (the list's rows: a ZIP's
@@ -998,16 +1015,46 @@ class UploadIntentStore {
           )
           .distinct(_sameCounts);
 
-  static UploadFilter filterOfGroup(String group) => throw UnimplementedError();
+  static const _filterOfGroup = {
+    ...uploadFilterOfState,
+    refusedReviewGroup: UploadFilter.failed,
+    waitingForFolderGroup: UploadFilter.waiting,
+    otherDeviceGroupPrefix: UploadFilter.waiting,
+  };
 
-  static int countUnder(Map<String, int> groups, UploadFilter filter) =>
-      throw UnimplementedError();
+  /// The chip of the rows of [group], a key of [watchTopLevelCounts];
+  /// [UploadFilter.all] = under All only, as is a state this app does not know.
+  static UploadFilter filterOfGroup(String group) =>
+      _filterOfGroup[group.startsWith(otherDeviceGroupPrefix)
+          ? otherDeviceGroupPrefix
+          : group] ??
+      UploadFilter.all;
 
-  /// The least time between two starts of a count statement: a folder run of
-  /// tens of thousands of files writes `upload_intents` several times per
-  /// file, and a grouped count over every intent, run after each write, would
-  /// keep the database busy for the whole run. The number a person reads is
-  /// at most this much late.
+  /// Whether a row of [_pageQuery], whose first variable is the sign-in, is
+  /// under [filter] by [filterOfGroup].
+  static Expression<bool> _isUnder(UploadFilter filter) {
+    final groups = [
+      for (final e in _filterOfGroup.entries)
+        if (e.value == filter) "'${e.key}'",
+    ];
+    return CustomExpression(
+      '${_groupSql(otherDevice: "'$otherDeviceGroupPrefix'")} '
+      'IN (${groups.join(', ')})',
+    );
+  }
+
+  /// How many rows of [groups], an emission of [watchTopLevelCounts], are
+  /// under [filter].
+  static int countUnder(Map<String, int> groups, UploadFilter filter) => [
+    for (final e in groups.entries)
+      if (filter == UploadFilter.all || filterOfGroup(e.key) == filter) e.value,
+  ].fold(0, (sum, n) => sum + n);
+
+  /// The least time between two starts of a count or of a filtered page's
+  /// read: a folder run of tens of thousands of files writes `upload_intents`
+  /// several times per file, and a pass over every intent after each write
+  /// would keep the database busy for the whole run. What a person reads is at
+  /// most this much late.
   static const countGap = Duration(milliseconds: 500);
 
   Stream<List<T>> _throttled<T>(

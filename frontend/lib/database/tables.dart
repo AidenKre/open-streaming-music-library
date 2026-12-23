@@ -549,7 +549,7 @@ class OwnedFileCleanupEntries extends Table {
 )
 @TableIndex(
   name: 'idx_upload_intents_run',
-  columns: {#localBindingId, #runId, #lastState},
+  columns: {#localBindingId, #runId, #lastState, #batchUuid},
 )
 @TableIndex(
   name: 'idx_upload_intents_order',
@@ -560,6 +560,9 @@ class OwnedFileCleanupEntries extends Table {
     #batchUuid,
     #selectionIndex,
     #itemUuid,
+    #lastState,
+    #lastErrorCode,
+    #expectedSha256,
   },
 )
 @TableIndex(

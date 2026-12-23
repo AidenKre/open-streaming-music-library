@@ -1479,6 +1479,7 @@ void main() {
           'local_binding_id',
           'run_id',
           'last_state',
+          'batch_uuid',
         ]);
         final names = {
           for (final c in await _columns(db, 'upload_intents')) c.$1,

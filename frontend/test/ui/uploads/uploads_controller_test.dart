@@ -2472,8 +2472,7 @@ class _FakeListReads implements UploadsListReads {
     required int limit,
     Object? filter,
   }) {
-    late StreamController<List<UploadIntentRecord>> controller;
-    controller = StreamController(
+    final controller = StreamController<List<UploadIntentRecord>>(
       onListen: () {
         pageListens[offset] = (pageListens[offset] ?? 0) + 1;
         openPages.add(offset);
