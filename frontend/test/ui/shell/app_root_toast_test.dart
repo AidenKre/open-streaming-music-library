@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/toast.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -38,7 +39,7 @@ void _actionTests() {
       stage.effects.showToast(
         ToastMessage(
           'Queue cleared.',
-          action: ToastAction(label: 'Undo', onPressed: action),
+          action: ToastAction(.undo, onPressed: action),
         ),
       );
       await stage.settle();
@@ -50,6 +51,32 @@ void _actionTests() {
       expect(stage.heard.where((entry) => entry == 'undone'), hasLength(1));
       expect(stage.toast, next);
       stage.heard.clear();
+    }
+  });
+
+  testWidgets('the button that undoes is drawn with its sign, and the one that '
+      'tries again with its words alone', (tester) async {
+    final stage = RootStage(tester);
+    await stage.show();
+
+    for (final (kind, label, signs) in const [
+      (ToastActionKind.undo, 'Undo', [OsmlSign.undo]),
+      (ToastActionKind.tryAgain, 'Try again', <OsmlSign>[]),
+    ]) {
+      stage.effects.showToast(
+        ToastMessage(
+          'It is done.',
+          action: ToastAction(kind, onPressed: () {}),
+        ),
+      );
+      await stage.settle();
+
+      final drawn = find.descendant(
+        of: buttonNamed(label),
+        matching: find.byType(Sign),
+      );
+      expect(buttonNamed(label), findsOneWidget);
+      expect(tester.widgetList<Sign>(drawn).map((sign) => sign.sign), signs);
     }
   });
 }

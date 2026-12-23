@@ -8,6 +8,7 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/design/window_margins.dart';
 
@@ -183,7 +184,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
             action: switch (message.action) {
               final action? => (
                 label: action.label,
-                sign: null,
+                sign: _signOf(action.kind),
                 onTap: action.onPressed,
               ),
               null => null,
@@ -194,6 +195,11 @@ class _AppRootState extends ConsumerState<AppRoot> {
     ],
   );
 }
+
+OsmlSign? _signOf(ToastActionKind kind) => switch (kind) {
+  .undo => .undo,
+  .tryAgain => null,
+};
 
 /// Where a toast stands in the [Stack] of the window, of which the frame takes
 /// [frameHeight] at the bottom.
