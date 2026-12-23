@@ -186,6 +186,8 @@ void _bannerTests() {
     expect(fitting.placeOf('banner 0').top, 498);
     expect(fitting.bottomHeights.last, 302);
 
+    // A new frame, as one that stays tells only a height that has changed.
+    await tester.pumpWidget(const SizedBox());
     final full = FrameStage(tester, banners: [100, 0, 71, 70]);
     await full.show();
     expect(find.text('Notifications (3)').hitTestable(), findsOneWidget);
