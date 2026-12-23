@@ -57,8 +57,9 @@ class TrackBatchEditRequest(EditableFields):
 class BatchEditedTrack(BaseModel):
     uuid_id: str
     revision: int
-    # Whether the file at the track's path holds the edit. False for a database-only
-    # edit, a WAV, a missing file, and a file whose write is not finished yet.
+    # Whether the track's file holds the edit and nothing of the write is left to do.
+    # False for a database-only edit, a WAV, a missing file, a file still to be swapped
+    # in, and a moved file whose old one is still to be deleted.
     master_written: bool
 
 

@@ -259,8 +259,9 @@ def _undo_moves(
     for move in placed:
         prune_empty_dirs(move.dest.parent, root)
     # Each staged copy stays until its row is gone: while the row exists it shows
-    # recovery that the move never happened, or was undone.
-    for move in moves:
+    # recovery that the move never happened, or was undone. The copies without a row
+    # go first: on a full disk that makes the room the deletes need.
+    for move in sorted(moves, key=lambda move: move in entries):
         if move in stuck:
             continue
         if move in entries:

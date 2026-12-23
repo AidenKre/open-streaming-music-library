@@ -4,6 +4,7 @@ copy is prepared before the one database save, and a failure changes nothing."""
 import errno
 import os
 import sqlite3
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, cast
@@ -19,9 +20,10 @@ from app.services.ffmpeg_runner import FfmpegError
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_editor import TAG_WRITE_HEADROOM_BYTES
-from tests.batch_edit_rig import FileRig, written
+from tests.batch_edit_rig import Body, FileRig, written
 from tests.conftest import AppClient
 from tests.identity_editor_fixtures import _identity, _settle
+from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
 
 NOT_ENOUGH_SPACE = {
@@ -208,6 +210,35 @@ def test_room_for_every_copy_is_reserved_before_the_first_one(rig: FileRig) -> N
     assert held == [[("tag_write", needed)]] * 3
 
 
+def test_a_full_disk_while_the_moves_are_recorded_leaves_no_copy_behind(rig: FileRig) -> None:
+    album = _album(rig)
+    before = rig.state()
+    insert = cast("Callable[..., int]", rig.db.insert_journal_entry)
+    delete = cast("Callable[..., None]", rig.db.delete_journal_entry)
+    recorded: list[int] = []
+
+    def insert_one(*args: object, **kwargs: object) -> int:
+        if recorded:
+            raise sqlite3.OperationalError("database or disk is full")
+        recorded.append(insert(*args, **kwargs))
+        return recorded[0]
+
+    def delete_once_there_is_room(*args: object, **kwargs: object) -> None:
+        if len(rig.staged()) == len(album):
+            raise sqlite3.OperationalError("database or disk is full")
+        delete(*args, **kwargs)
+
+    rig.patch.setattr(rig.db, "insert_journal_entry", insert_one)
+    rig.patch.setattr(rig.db, "delete_journal_entry", delete_once_there_is_room)
+
+    response = rig.write(album, album="OKNOTOK")
+
+    assert response.status_code == 507, response.text
+    assert response.json()["detail"] == NOT_ENOUGH_SPACE
+    assert len(recorded) == 1
+    assert rig.state() == before
+
+
 # --- refused as the single edit is --------------------------------------------------
 
 
@@ -301,6 +332,37 @@ def test_one_bad_track_refuses_the_batch_with_the_single_edits_answer(
     detail = response.json()["detail"]
     assert response.status_code == status
     assert (detail["error"] if isinstance(detail, dict) else detail) == error
+    assert rig.state() == before
+
+
+def _stale(rig: FileRig, body: Body) -> None:
+    body["tracks"][-1]["base_revision"] -= 1
+
+
+def _being_deleted(rig: FileRig, body: Body) -> None:
+    mark_pending_deletion(rig.db.context.database_path, body["tracks"][-1]["uuid_id"])
+
+
+def _unknown(rig: FileRig, body: Body) -> None:
+    body["tracks"].append({"uuid_id": str(uuid.uuid4()), "base_revision": 1})
+
+
+@pytest.mark.parametrize(
+    ("spoil", "status"),
+    [(_stale, 409), (_being_deleted, 409), (_unknown, 404)],
+    ids=["stale", "deleting", "unknown"],
+)
+def test_a_batch_the_save_would_refuse_is_refused_before_any_copy(
+    rig: FileRig, spoil: Callable[[FileRig, Body], None], status: int
+) -> None:
+    body = rig.body(_album(rig), genre="Rock", write_mode="db_and_master")
+    spoil(rig, body)
+    before = rig.state()
+
+    response = rig.post(body)
+
+    assert response.status_code == status, response.text
+    assert rig.writer.sources == []
     assert rig.state() == before
 
 
