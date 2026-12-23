@@ -160,11 +160,11 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   @override
   void retry() {
     if (_reading.summary.hasError) ref.invalidate(albumSummaryProvider(album));
-    if (_reading.tracks.failed) _reading.tracks.retry();
+    if (_reading.tracks.failed) ref.read(albumTracksProvider(album)).retry();
   }
 
   @override
-  void loadMore() => _reading.tracks.loadMore();
+  void loadMore() => ref.read(albumTracksProvider(album)).loadMore();
 
   /// The row [id] with its track; null when the page has no such row.
   ({AlbumRow row, TrackUI track})? _find(String id) {
@@ -215,10 +215,25 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     final found = _find(id);
     if (found == null || !found.row.canPlay) return;
     final scope = TrackScope(found.track);
-    if (action == ItemActionKind.playNext) {
-      unawaited(_runner.run((actions) => actions.playNext(scope)));
-    } else if (action == ItemActionKind.addToQueue) {
-      unawaited(_runner.run((actions) => actions.addToQueue(scope)));
+    switch (action) {
+      case ItemActionKind.playNext:
+        unawaited(_runner.run((actions) => actions.playNext(scope)));
+      case ItemActionKind.addToQueue:
+        unawaited(_runner.run((actions) => actions.addToQueue(scope)));
+      case ItemActionKind.play:
+      case ItemActionKind.shuffle:
+      case ItemActionKind.goToAlbum:
+      case ItemActionKind.goToArtist:
+      case ItemActionKind.download:
+      case ItemActionKind.downloadAgain:
+      case ItemActionKind.deleteDownload:
+      case ItemActionKind.deleteDamagedFile:
+      case ItemActionKind.getInfo:
+      case ItemActionKind.convert:
+      case ItemActionKind.cancelConversion:
+      case ItemActionKind.removeFromQueue:
+        // Only the menu offers these.
+        return;
     }
   }
 

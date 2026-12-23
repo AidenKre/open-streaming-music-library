@@ -231,8 +231,17 @@ void _downloadMarkTests() {
               false,
             ),
             (
+              'one that replaces a sound file',
+              () => h.putDownload('f', const Active(progress: 0.4)),
+              const DownloadRunning(progress: 0.4),
+              false,
+            ),
+            (
               'a damaged file',
-              () => h.damage('f'),
+              () {
+                h.putDownload('f', const Completed(sizeBytes: 4000));
+                return h.damage('f');
+              },
               const DownloadDamaged(),
               true,
             ),
@@ -431,6 +440,20 @@ void _changeTests() {
 }
 
 void _pagingTests() {
+  test('the page is loading until its first rows are there', () async {
+    final h = await AlbumHarness.create();
+    final answer = Completer<void>();
+    h.reads.tracksGate = answer.future;
+    h.listen();
+    final waiting = await h.shows((state) => state.header != null);
+    expect(waiting.status, const LoadingStatus());
+    expect(waiting.rows, isEmpty);
+
+    answer.complete();
+    final state = await h.shows((state) => state.status == const ReadyStatus());
+    expect(state.ids, airTracks);
+  });
+
   test(
     'more rows are read once however often they are asked for before the '
     'answer, up to the last row',
@@ -443,7 +466,7 @@ void _pagingTests() {
       expect(first.moreStatus, const LoadingStatus());
 
       final answer = Completer<void>();
-      h.reads.gate = answer.future;
+      h.reads.tracksGate = answer.future;
       h.commands(long)
         ..loadMore()
         ..loadMore()
@@ -506,7 +529,7 @@ void _failureTests() {
       final first = await h.open(long);
       final page = first.rows.length;
 
-      h.reads.isFailing = true;
+      h.reads.areTracksFailing = true;
       h.commands(long).loadMore();
       final failed = await h.shows(
         (state) => state.moreStatus == _rowsFailed,
@@ -519,7 +542,7 @@ void _failureTests() {
       await h.container.pump();
       expect(h.reads.rowLimits, hasLength(reads), reason: 'only a retry reads');
 
-      h.reads.isFailing = false;
+      h.reads.areTracksFailing = false;
       final rowCounts = <int>[];
       h.container.listen(
         albumStateProvider(long),
@@ -540,16 +563,58 @@ void _failureTests() {
     'an album that cannot be read says so, and a retry brings it',
     withoutShortWaits(() async {
       final h = await AlbumHarness.create();
-      h.reads.isFailing = true;
+      h.reads
+        ..areTracksFailing = true
+        ..isSummaryFailing = true;
       h.listen();
       final failed = await h.shows((state) => state.status == _loadFailed);
       expect(failed.header, isNull);
       expect(failed.rows, isEmpty);
 
-      h.reads.isFailing = false;
+      h.reads
+        ..areTracksFailing = false
+        ..isSummaryFailing = false;
       h.commands().retry();
       final state = await h.open();
       expect(state.header!.title, 'Air');
+      expect(state.ids, airTracks);
+    }),
+  );
+
+  test(
+    'an album whose facts cannot be read says so, and a retry brings them',
+    withoutShortWaits(() async {
+      final h = await AlbumHarness.create();
+      h.reads.isSummaryFailing = true;
+      h.listen();
+      final failed = await h.shows((state) => state.status == _loadFailed);
+      expect(failed.header, isNull);
+
+      h.reads.isSummaryFailing = false;
+      h.commands().retry();
+      final state = await h.shows(
+        (state) => state.status == const ReadyStatus(),
+      );
+      expect(state.header!.title, 'Air');
+    }),
+  );
+
+  test(
+    'an album whose tracks cannot be read says so, and a retry brings them',
+    withoutShortWaits(() async {
+      final h = await AlbumHarness.create();
+      h.reads.areTracksFailing = true;
+      h.listen();
+      final failed = await h.shows(
+        (state) => state.header != null && state.status == _loadFailed,
+      );
+      expect(failed.rows, isEmpty);
+
+      h.reads.areTracksFailing = false;
+      h.commands().retry();
+      final state = await h.shows(
+        (state) => state.status == const ReadyStatus(),
+      );
       expect(state.ids, airTracks);
     }),
   );

@@ -17,6 +17,15 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:riverpod/riverpod.dart';
 
+/// What has been read of an album's tracks, as [PagedWindow] tells it.
+typedef AlbumTracksReading = ({
+  List<TrackUI> items,
+  bool failed,
+  bool failedEmpty,
+  bool loadedEmpty,
+  bool hasMore,
+});
+
 /// What the app knows now of an album and of what its page shows beside it.
 typedef AlbumReading = ({
   String tabName,
@@ -31,7 +40,7 @@ typedef AlbumReading = ({
   /// Whether the album can play. Its `offline` is true too while the server
   /// gives this device nothing.
   PlaybackAvailability availability,
-  PagedWindow<TrackUI> tracks,
+  AlbumTracksReading tracks,
   CodecSupport codecs,
   DownloadsUnderWay downloads,
 
@@ -67,7 +76,13 @@ final albumReadingProvider = Provider.autoDispose
         summary: summary,
         isGone: summary.hasValue && summary.value == null,
         availability: ref.watch(playbackAvailabilityProvider(album)),
-        tracks: tracks,
+        tracks: (
+          items: tracks.items,
+          failed: tracks.failed,
+          failedEmpty: tracks.failedEmpty,
+          loadedEmpty: tracks.loadedEmpty,
+          hasMore: tracks.hasMore,
+        ),
         codecs: ref.watch(codecSupportProvider),
         downloads: ref.watch(
           downloadManagerListenableProvider.select(

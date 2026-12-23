@@ -150,6 +150,22 @@ void _buildTests() {
     },
   );
 
+  test(
+    'it is kept when what it watches changes while nobody listens',
+    () async {
+      _navigation.open(_album(9));
+      _draw().close();
+      expect(await _isKept(), isTrue);
+
+      _container.read(_watched.notifier).set(1);
+      expect(await _isKept(), isTrue);
+      expect(_container.read(_pageProvider), 2);
+
+      _navigation.pop();
+      expect(await _isKept(), isFalse);
+    },
+  );
+
   test('pages that open, close and scroll do not build it again', () async {
     _navigation.open(_album(9));
     final view = _draw();

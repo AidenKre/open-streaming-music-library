@@ -251,8 +251,6 @@ final playbackAvailabilityProvider = Provider.autoDispose
             return PlaybackAvailability.unknown(offline: offline);
           }
           counts = map[artistId];
-        // Album and artist counts are by download only: offline playback skips
-        // a download that this device can't decode.
         case TrackScope(:final track):
           return ref.watch(codecSupportProvider).availabilityOf([
             track,
@@ -263,6 +261,8 @@ final playbackAvailabilityProvider = Provider.autoDispose
               .availabilityOf(tracks, offline: offline);
       }
       if (counts == null) return PlaybackAvailability.unknown(offline: offline);
+      // Album and artist counts are by download only: offline playback skips
+      // a download that this device can't decode.
       return PlaybackAvailability.of(
         offline: offline,
         downloaded: counts.downloaded,

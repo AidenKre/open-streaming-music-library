@@ -215,11 +215,14 @@ class AlbumHarness extends LibraryHarness {
 class SteeredReads extends BrowseRepository {
   SteeredReads(super._db);
 
-  /// What the next read waits for before it gives anything.
-  Future<void>? gate;
+  /// What the next read of tracks waits for before it gives anything.
+  Future<void>? tracksGate;
 
-  /// Whether the next read fails.
-  bool isFailing = false;
+  /// Whether the next read of tracks fails.
+  bool areTracksFailing = false;
+
+  /// Whether the next read of an album's facts fails.
+  bool isSummaryFailing = false;
 
   /// How many rows each read of an album's tracks asked for.
   final rowLimits = <int?>[];
@@ -229,25 +232,21 @@ class SteeredReads extends BrowseRepository {
     AlbumScope? album,
     int? limit,
     bool downloadedOnly = false,
-  }) {
+  }) async* {
     rowLimits.add(limit);
-    return _steered(
-      super.watchTracks(
-        album: album,
-        limit: limit,
-        downloadedOnly: downloadedOnly,
-      ),
+    await tracksGate;
+    if (areTracksFailing) throw StateError('disk');
+    yield* super.watchTracks(
+      album: album,
+      limit: limit,
+      downloadedOnly: downloadedOnly,
     );
   }
 
   @override
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) =>
-      _steered(super.watchAlbumSummary(album));
-
-  Stream<T> _steered<T>(Stream<T> read) async* {
-    await gate;
-    if (isFailing) throw StateError('disk');
-    yield* read;
+  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) async* {
+    if (isSummaryFailing) throw StateError('disk');
+    yield* super.watchAlbumSummary(album);
   }
 }
 

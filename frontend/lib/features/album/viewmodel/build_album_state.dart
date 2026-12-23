@@ -40,9 +40,7 @@ AlbumState buildAlbumState(
     canPlay: summary != null && availability.canPlay,
     playOffReason: summary == null ? null : playOffReasonOf(availability),
     offersDownload:
-        summary != null &&
-        !availability.offline &&
-        summary.downloadedCount < summary.trackCount,
+        summary != null && !availability.isUnknown && availability.canDownload,
     offersDeleteDownloads: summary != null && summary.downloadedCount > 0,
     canRefresh: !reading.isOffline,
     isBusy: isBusy,
