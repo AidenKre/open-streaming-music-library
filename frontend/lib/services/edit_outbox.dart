@@ -282,22 +282,6 @@ class EditOutbox implements LossReporter {
     return batch.batchId;
   }
 
-  /// Undoes a batch on this device and drops it. A later edit of one of its
-  /// tracks keeps its values.
-  Future<void> takeBackBatch(String batchId) async {
-    final token = await _captureToken();
-    await mutex.run(
-      () => binding.runFenced(token, () async {
-        final batch = await (db.select(
-          db.pendingEdits,
-        )..where((t) => t.batchId.equals(batchId))).getSingleOrNull();
-        if (batch == null) return;
-        await db.takeBackEdit(batch);
-        await db.deleteEdit(batch.id);
-      }),
-    );
-  }
-
   /// Sends what waits: the pending rows of single tracks under the shared
   /// mutex, so a `/changes` pull cannot interleave (and clobber an in-flight
   /// edit), then the batches outside it. Ends when all of it was tried.

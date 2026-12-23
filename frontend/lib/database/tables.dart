@@ -290,8 +290,8 @@ class PendingEdits extends Table {
   /// `year` of the album's or artist's own row before the edit.
   TextColumn get originalValuesJson => text().nullable()();
 
-  /// Short human-readable reason recorded when a flush is permanently rejected
-  /// (422 / track gone), surfaced in the pending-edits banner until dismissed.
+  /// The sentence shown with the edit in the pending-edits banner: why it was
+  /// rejected, until dismissed, or what a pending one waits for.
   TextColumn get rejectionReason => text().nullable()();
 
   /// True from the moment a batch is sent until its answer is known, also when

@@ -136,7 +136,7 @@ class BatchEditSender {
         return false;
       }
       final sentence = e.statusCode == 507
-          ? serverSentence(e)
+          ? e.serverSentence
           : e.finalRefusalMessage;
       if (sentence != null) _held.add(next.entryId);
       // A 5xx that is not the server's own answer says nothing about the

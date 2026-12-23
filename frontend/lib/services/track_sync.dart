@@ -8,7 +8,6 @@ import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/download_providers.dart'
     show localCoverArtStoreProvider;
 import 'package:frontend/services/edit_outbox.dart';
-import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
@@ -320,9 +319,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
           // The server's own sentence when it said a retry cannot help; a
           // refusal without a message gives null, never the error code.
           libraryRefusal: library
-              ? (e is ApiException && e.retryable == false
-                    ? serverSentence(e)
-                    : null)
+              ? (e is ApiException ? e.finalRefusalMessage : null)
               : latest?.libraryRefusal,
           // A restored server is told apart from every other failure; a Retry
           // cannot help there.

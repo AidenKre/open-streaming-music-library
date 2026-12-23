@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show OrderingTerm, Value;
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
@@ -156,13 +156,14 @@ class EditOutboxHarness {
   }
 
   /// Leaves a batch as one the server refused: taken back and rejected.
-  Future<void> refuse(String batchId) async {
-    await db.takeBackEdit(await batchEntry(batchId));
-    await (db.update(
-      db.pendingEdits,
-    )..where((t) => t.batchId.equals(batchId))).write(
-      const PendingEditsCompanion(status: Value(PendingEditStatus.rejected)),
-    );
+  Future<void> refuse(String batchId) async =>
+      db.rejectEdit((await batchEntry(batchId)).id, 'Refused.');
+
+  /// [refuse], and the person dismisses it: the batch is gone.
+  Future<void> takeBack(String batchId) async {
+    final id = (await batchEntry(batchId)).id;
+    await refuse(batchId);
+    await outbox.dismissRejected(id);
   }
 
   /// A track's revision, and whether its download is out of date.

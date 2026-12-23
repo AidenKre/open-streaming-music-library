@@ -188,17 +188,6 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     return {'album': album?.name, 'artist': artist?.name, 'year': album?.year};
   }
 
-  /// The batches that wait to be sent, in the order they were made.
-  Future<List<BatchEdit>> queuedBatches() => transaction(() async {
-    final entries =
-        await (select(pendingEdits)
-              ..where((t) => t.batchId.isNotNull())
-              ..where((t) => t.status.equals(PendingEditStatus.pending))
-              ..orderBy([(t) => OrderingTerm.asc(t.id)]))
-            .get();
-    return [for (final entry in entries) await _batchOf(entry)];
-  });
-
   Future<BatchEdit> _batchOf(PendingEdit entry) async => BatchEdit(
     batchId: entry.batchId!,
     target: switch (entry.albumId) {

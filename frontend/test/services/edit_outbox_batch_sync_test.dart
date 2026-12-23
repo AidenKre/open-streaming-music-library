@@ -90,6 +90,37 @@ void _whileSendingTests() {
     expect(await h.track('a'), (revision: 4, staleDownload: false));
   });
 
+  test("an edit made on another device's version, which a sync brought while "
+      'the resend of a saved batch was under way, saves without a '
+      'conflict', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    server.loseAnswerOnce(saved: true);
+    await h.outbox.flush();
+    server
+      ..change('a', {'genre': 'Theirs'})
+      ..change('b', {'genre': 'Theirs'});
+    final held = server.holdOnce();
+    await h.sync();
+    await held.arrived;
+    final (revision: a, staleDownload: _) = await h.track('a');
+    final (revision: b, staleDownload: _) = await h.track('b');
+    await h.editTrack('a', {'title': 'Mine'}, baseRevision: a);
+    await h.editAll(
+      firstAlbum,
+      ['b', 'a'],
+      {'year': 2001},
+      revisions: {'a': a!, 'b': b!},
+    );
+    held.release();
+    await h.outbox.flush();
+    expect(server.conflicts, 0);
+    expect(server.valuesOf('title')['a'], 'Mine');
+    expect(server.valuesOf('year')['b'], 2001);
+    expect(await h.entries(), isEmpty);
+  });
+
   test('a sync sends the queued batches after its pull and does not wait for '
       'the answer', () async {
     final server = EditServer();

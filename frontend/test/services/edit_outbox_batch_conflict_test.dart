@@ -132,6 +132,18 @@ void _keepMineTests(_App app, _Server server, _Conflicted conflicted) {
       expect(await h.shown('b', 'title'), 'Daybreak');
     });
 
+    test('sends it without a track that was deleted since the '
+        'conflict', () async {
+      final h = app();
+      final entry = await conflicted();
+      server().delete('a');
+      await h.sync();
+      await h.outbox.resolveKeepMine(entry.id);
+      expect(server().saved, [entry.batchId]);
+      expect(server().valuesOf('genre')['b'], 'Jazz');
+      expect(await h.entries(), isEmpty);
+    });
+
     test('that meets a newer version again is in conflict again', () async {
       final h = app();
       final entry = await conflicted();

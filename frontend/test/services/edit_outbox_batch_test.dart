@@ -28,6 +28,9 @@ void main() {
   _indexTests();
 }
 
+Future<BatchEdit> _batchToSend(EditOutboxHarness h) async =>
+    (await h.db.takeBatchToSend(leavingOut: const {}))!.batch;
+
 void _storedTests() {
   group('a stored batch', () {
     test('survives a restart with its id, tracks, base revisions, values, '
@@ -52,7 +55,12 @@ void _storedTests() {
       final reopened = AppDatabase(NativeDatabase(file));
       addTearDown(reopened.close);
       final second = EditOutboxHarness(reopened);
-      final batch = (await second.db.queuedBatches()).single;
+      await second.editTrack('a', {'title': 'After'});
+      final entries = await second.entries();
+      expect([for (final e in entries) e.uuidId ?? e.batchId], ['a', id, 'a']);
+
+      await reopened.deleteEdit(entries.first.id);
+      final batch = await _batchToSend(second);
       expect(batch.batchId, id);
       expect(batch.target, firstAlbum);
       expect(
@@ -61,12 +69,6 @@ void _storedTests() {
       );
       expect(batch.values, {'genre': 'Jazz', 'year': null});
       expect(batch.writeMode, EditWriteMode.dbAndMaster);
-
-      await second.editTrack('a', {'title': 'After'});
-      expect(
-        [for (final e in await second.entries()) e.uuidId ?? e.batchId],
-        ['a', id, 'a'],
-      );
     });
 
     test('shows its values at once on each of its tracks, in search too, and '
@@ -108,14 +110,14 @@ void _storedTests() {
       expect(await h.entries(), isEmpty);
 
       expect(await queue(['gone', 'a'], genre), isNotNull);
-      final batch = (await h.db.queuedBatches()).single;
+      final batch = await _batchToSend(h);
       expect([for (final t in batch.tracks) t.uuidId], ['a']);
     });
 
     test('an empty edit that writes the files is queued', () async {
       final h = await EditOutboxHarness.seeded(testDatabase());
       await h.editAll(firstAlbum, ['a'], {}, mode: EditWriteMode.dbAndMaster);
-      expect((await h.db.queuedBatches()).single.values, isEmpty);
+      expect((await _batchToSend(h)).values, isEmpty);
     });
 
     test('changes nothing once the session is gone', () async {
@@ -128,7 +130,7 @@ void _storedTests() {
         throwsA(isA<BindingFencedException>()),
       );
       await expectLater(
-        h.outbox.takeBackBatch(id),
+        h.outbox.resolveTakeServer((await h.batchEntry(id)).id),
         throwsA(isA<BindingFencedException>()),
       );
       expect(await h.shown('a', 'genre'), 'Jazz');
@@ -230,7 +232,7 @@ void _takeBackTests() {
       await h.editTrack('b', {'genre': 'Folk'});
       await h.editTrack('c', {'genre': 'Jazz'});
 
-      await h.outbox.takeBackBatch(id);
+      await h.takeBack(id);
 
       expect(
         {
@@ -239,7 +241,6 @@ void _takeBackTests() {
         {'a': 'Rock', 'b': 'Folk', 'c': 'Jazz', 's': null},
       );
       expect(await h.shown('b', 'year'), isNull);
-      expect(await h.db.queuedBatches(), isEmpty);
       expect([for (final e in await h.entries()) e.uuidId], ['a', 'b', 'c']);
       expect(await h.db.select(h.db.pendingBatchTracks).get(), isEmpty);
     });
@@ -247,7 +248,7 @@ void _takeBackTests() {
     test('leaves a field alone that a sync has written since', () async {
       final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
       await h.db.applyOptimisticTrackEdit('a', {'genre': 'Server'});
-      await h.outbox.takeBackBatch(id);
+      await h.takeBack(id);
       expect(await h.shown('a', 'genre'), 'Server');
       expect(await h.shown('b', 'genre'), isNull);
     });
@@ -256,7 +257,7 @@ void _takeBackTests() {
       final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
       await h.refuse(await h.editAll(firstAlbum, ['a'], {'genre': 'Folk'}));
       expect(await h.shown('a', 'genre'), 'Jazz');
-      await h.outbox.takeBackBatch(id);
+      await h.takeBack(id);
       expect(await h.shown('a', 'genre'), isNull);
     });
 
@@ -283,7 +284,7 @@ void _takeBackTests() {
         ];
         final left = {0, 1, 2};
         for (final i in order) {
-          await h.outbox.takeBackBatch(ids[i]);
+          await h.takeBack(ids[i]);
           left.remove(i);
           final shown = await h.db.readEditableColumns('a');
           expect(shown, {

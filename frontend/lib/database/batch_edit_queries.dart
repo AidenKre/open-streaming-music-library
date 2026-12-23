@@ -114,20 +114,27 @@ mixin _BatchEditQueries
   });
 
   /// The edits of a track queued after entry [after] were made on top of it,
-  /// so they build on the revision it ended with.
+  /// so they build on the revision it ended with. One that was made on a still
+  /// newer version, which a sync had brought, keeps that.
   Future<void> _buildLaterEditsOn(
     String uuid,
     int revision, {
     required int after,
   }) async {
     await (update(pendingEdits)
-          ..where((t) => t.uuidId.equals(uuid) & t.id.isBiggerThanValue(after)))
+          ..where((t) => t.uuidId.equals(uuid) & t.id.isBiggerThanValue(after))
+          ..where((t) => _isBefore(t.baseRevision, revision)))
         .write(PendingEditsCompanion(baseRevision: Value(revision)));
-    await (update(pendingBatchTracks)..where(
-          (t) => t.uuidId.equals(uuid) & t.editId.isBiggerThanValue(after),
-        ))
+    await (update(pendingBatchTracks)
+          ..where(
+            (t) => t.uuidId.equals(uuid) & t.editId.isBiggerThanValue(after),
+          )
+          ..where((t) => _isBefore(t.baseRevision, revision)))
         .write(PendingBatchTracksCompanion(baseRevision: Value(revision)));
   }
+
+  static Expression<bool> _isBefore(Expression<int> base, int revision) =>
+      base.isNull() | base.isSmallerThanValue(revision);
 
   /// The server refused entry [id] for good: what it wrote is undone, and it
   /// stays, with [reason], until the person dismisses it.
