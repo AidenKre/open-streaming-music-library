@@ -169,7 +169,7 @@ class Sign extends StatelessWidget {
         .color(.secondInk)
         .withValues(alpha: _secondPrintOpacity);
 
-    Widget print(Color Function(_Mark mark) inkOf) => Stack(
+    Widget printIn(Color Function(_Mark mark) inkOf) => Stack(
       alignment: Alignment.center,
       children: [
         for (final mark in sign._marks)
@@ -201,9 +201,9 @@ class Sign extends StatelessWidget {
           if (isPrintedTwice)
             Transform.translate(
               offset: _secondPrintShift,
-              child: print((_) => secondInk),
+              child: printIn((_) => secondInk),
             ),
-          print(
+          printIn(
             (mark) =>
                 osml.color(mark.isFaint && ink == .text ? .textMuted : ink),
           ),
