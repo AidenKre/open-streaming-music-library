@@ -66,14 +66,21 @@ void _buttonTests() {
   });
 
   testWidgets('while nothing plays there is no button Now playing, and Queue '
-      'is a quiet one that can be pressed', (tester) async {
+      'is a quiet one that can be pressed, also beside the docked queue', (
+    tester,
+  ) async {
     setWindow(tester, _desktop);
     final stage = FrameStage(tester)..isPlaying = false;
     await stage.show();
 
-    expect(buttonNamed('Now playing'), findsNothing);
-    expect(tester.widget<Button>(buttonNamed('Queue')).kind, ButtonKind.quiet);
-    expect(await _press(tester, stage, 'Queue'), ['queue']);
+    for (final isOpen in [false, true]) {
+      await stage.openQueue(isOpen: isOpen);
+      expect(named('docked queue'), isOpen ? findsOneWidget : findsNothing);
+      expect(buttonNamed('Now playing'), findsNothing);
+      final queue = buttonNamed('Queue');
+      expect(tester.widget<Button>(queue).kind, ButtonKind.quiet);
+      expect(await _press(tester, stage, 'Queue'), ['queue']);
+    }
   });
 }
 

@@ -24,7 +24,7 @@ import 'app_frame_wide_samples.dart';
 class _Scene {
   const _Scene(
     this.state,
-    this.link, {
+    this.tab, {
     this.isQueueOpen = false,
     this.bannerCount = 0,
     this.isOffline = false,
@@ -36,8 +36,8 @@ class _Scene {
 
   final String state;
 
-  /// The link that is marked.
-  final String link;
+  /// The tab whose link is marked. Null for the page Settings.
+  final ShellTab? tab;
 
   final bool isQueueOpen;
   final int bannerCount;
@@ -46,26 +46,31 @@ class _Scene {
   final bool isPlaying;
   final bool hasDialog;
   final List<String> themes;
+
+  /// The word of the marked link.
+  String get link => _wordOf(tab);
 }
+
+String _wordOf(ShellTab? tab) => tab?.label ?? 'Settings';
 
 const _bothThemes = ['dark', 'light'];
 
 const _scenes = [
-  _Scene('home', 'Home', themes: _bothThemes),
-  _Scene('library', 'Library', themes: _bothThemes),
-  _Scene('search', 'Search', themes: _bothThemes),
-  _Scene('settings', 'Settings', themes: _bothThemes),
-  _Scene('home_queue_open', 'Home', isQueueOpen: true),
-  _Scene('library_queue_open', 'Library', isQueueOpen: true),
-  _Scene('search_queue_open', 'Search', isQueueOpen: true),
-  _Scene('settings_queue_open', 'Settings', isQueueOpen: true),
-  _Scene('one_banner', 'Home', bannerCount: 1),
-  _Scene('banner_queue_open', 'Home', isQueueOpen: true, bannerCount: 1),
-  _Scene('three_banners', 'Library', bannerCount: 3),
-  _Scene('offline', 'Home', bannerCount: 1, isOffline: true),
-  _Scene('page_bar', 'Library', hasSelectBar: true),
-  _Scene('nothing_playing', 'Library', isPlaying: false),
-  _Scene('dialog', 'Library', hasDialog: true),
+  _Scene('home', .home, themes: _bothThemes),
+  _Scene('library', .library, themes: _bothThemes),
+  _Scene('search', .search, themes: _bothThemes),
+  _Scene('settings', null, themes: _bothThemes),
+  _Scene('home_queue_open', .home, isQueueOpen: true),
+  _Scene('library_queue_open', .library, isQueueOpen: true),
+  _Scene('search_queue_open', .search, isQueueOpen: true),
+  _Scene('settings_queue_open', null, isQueueOpen: true),
+  _Scene('one_banner', .home, bannerCount: 1),
+  _Scene('banner_queue_open', .home, isQueueOpen: true, bannerCount: 1),
+  _Scene('three_banners', .library, bannerCount: 3),
+  _Scene('offline', .home, bannerCount: 1, isOffline: true),
+  _Scene('page_bar', .library, hasSelectBar: true),
+  _Scene('nothing_playing', .library, isPlaying: false),
+  _Scene('dialog', .library, hasDialog: true),
 ];
 
 void main() {
@@ -103,7 +108,7 @@ void _narrowRenderTests() {
       'connection are left out whole', (tester) async {
     await _drawScene(
       tester,
-      const _Scene('narrow', 'Library', isQueueOpen: true),
+      const _Scene('narrow', .library, isQueueOpen: true),
       theme: 'dark',
       width: 1000,
       textScales: [1, 1.3],
@@ -150,7 +155,7 @@ Future<void> _drawScene(
     ),
     beforeCapture: (tester) async {
       await tester.pumpAndSettle();
-      _goTo(tester, scene.link);
+      _goTo(tester, scene.tab);
       await tester.pumpAndSettle();
       if (scene.hasDialog) {
         tester.state<SampleDialogState>(find.byType(SampleDialog)).open();
@@ -162,17 +167,16 @@ Future<void> _drawScene(
   );
 }
 
-/// Brings the navigation to where the [link] is the marked one.
-void _goTo(WidgetTester tester, String link) {
+/// Opens [tab], or the page Settings for null.
+void _goTo(WidgetTester tester, ShellTab? tab) {
   final navigation = ProviderScope.containerOf(
     tester.element(find.byType(AppFrame)),
   ).read(navigationCommandsProvider);
-  if (link == 'Settings') {
-    navigation.open(const OpenSettings());
-  } else {
-    navigation.selectTab(
-      ShellTab.values.singleWhere((tab) => tab.label == link),
-    );
+  switch (tab) {
+    case null:
+      navigation.open(const OpenSettings());
+    case final tab:
+      navigation.selectTab(tab);
   }
 }
 
@@ -224,20 +228,21 @@ class _SceneFrame extends ConsumerWidget {
 /// How far a part may be from its approved place.
 const _tolerance = 1.5;
 
-/// Where the approved pages have the words of the links.
+/// Where the approved pages have the words of the links; null is Settings.
 const _links = {
-  'Home': Rect.fromLTWH(176, 21, 38, 19),
-  'Library': Rect.fromLTWH(248, 21, 66.5, 19),
-  'Search': Rect.fromLTWH(348.5, 21, 57, 19),
-  'Settings': Rect.fromLTWH(439.5, 21, 76, 19),
+  ShellTab.home: Rect.fromLTWH(176, 21, 38, 19),
+  ShellTab.library: Rect.fromLTWH(248, 21, 66.5, 19),
+  ShellTab.search: Rect.fromLTWH(348.5, 21, 57, 19),
+  null: Rect.fromLTWH(439.5, 21, 76, 19),
 };
 
 void _expectTopBar(WidgetTester tester, _Scene scene) {
   final lines = linesOf(tester, find.byType(AppFrame));
-  for (final MapEntry(key: link, value: approved) in _links.entries) {
+  for (final MapEntry(key: tab, value: approved) in _links.entries) {
+    final link = _wordOf(tab);
     final word = lines.singleWhere((line) => line.text == link).rect;
     // The marked one is turned a little with its slab.
-    final within = link == scene.link ? 2.5 : _tolerance;
+    final within = tab == scene.tab ? 2.5 : _tolerance;
     expect(word, rectMoreOrLessEquals(approved, epsilon: within), reason: link);
   }
 
@@ -245,7 +250,7 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
     of: find.text(scene.link),
     matching: find.byType(Slab),
   );
-  final marked = _links[scene.link]!;
+  final marked = _links[scene.tab]!;
   expect(tester.getSize(slab).width, closeTo(marked.width + 18, 1));
   expect(tester.getSize(slab).height, closeTo(27, 1));
   expect(tester.getCenter(slab).dx, closeTo(marked.center.dx, 1));
@@ -308,8 +313,8 @@ void _expectBottomBar(WidgetTester tester, _Scene scene) {
     reason: 'Queue',
   );
   expect(tester.widget<Button>(queue).kind, switch (scene) {
-    _Scene(isQueueOpen: true) => ButtonKind.primary,
     _Scene(isPlaying: false) => ButtonKind.quiet,
+    _Scene(isQueueOpen: true) => ButtonKind.primary,
     _ => ButtonKind.outlined,
   });
   if (scene.isPlaying) {

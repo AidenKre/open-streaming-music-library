@@ -142,7 +142,7 @@ class AppFrame extends ConsumerStatefulWidget {
   final VoidCallback onOpenPlayer;
 
   /// Called for a press on 'Now playing'. Null while nothing plays: then there
-  /// is no such button, and 'Queue' is a quiet one unless the queue is docked.
+  /// is no such button, and 'Queue' is a quiet one, also beside a docked queue.
   final VoidCallback? onPressNowPlaying;
 
   /// Called for a press on 'Queue', whether the queue is open or not.
@@ -150,7 +150,7 @@ class AppFrame extends ConsumerStatefulWidget {
 
   /// Whether the queue is to stand beside the page. It has no effect where
   /// there is no place for it; the button 'Queue' is the primary one only while
-  /// the queue is really there.
+  /// the queue is really there and something plays.
   final bool isQueueOpen;
 
   final Widget dockedQueue;

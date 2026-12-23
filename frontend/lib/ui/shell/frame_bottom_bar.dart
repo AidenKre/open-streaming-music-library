@@ -48,8 +48,8 @@ class WideBottomBar extends StatelessWidget {
             label: queueName(queueCount),
             sign: .queue,
             kind: switch (onPressNowPlaying) {
-              _ when isQueueDocked => .primary,
               null => .quiet,
+              _ when isQueueDocked => .primary,
               _ => .outlined,
             },
             onTap: onPressQueue,
