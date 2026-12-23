@@ -27,6 +27,8 @@ typedef _ScopeAction =
       LibraryScope scope,
     );
 
+typedef _RowTrack = ({AlbumRow row, TrackUI track});
+
 /// The page of one album. It lives as long as the page is open on some tab.
 class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   AlbumViewModel(this.album);
@@ -143,9 +145,6 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     if (state.header != null) _openMenu(album, anchor);
   }
 
-  @override
-  void pressSettings() => _goTo(const OpenSettings());
-
   void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
 
   void _openMenu(LibraryScope scope, Rect anchor) =>
@@ -158,6 +157,9 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   }
 
   @override
+  void pressSettings() => _goTo(const OpenSettings());
+
+  @override
   void retry() {
     if (_reading.summary.hasError) ref.invalidate(albumSummaryProvider(album));
     if (_reading.tracks.failed) _reading.tracks.retry();
@@ -167,7 +169,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   void loadMore() => _reading.tracks.loadMore();
 
   /// The row [id] with its track; null when the page has no such row.
-  ({AlbumRow row, TrackUI track})? _find(String id) {
+  _RowTrack? _find(String id) {
     final row = state.rows.where((row) => row.id == id).firstOrNull;
     final track = _reading.tracks.items
         .where((track) => track.uuidId == id)

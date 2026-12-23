@@ -23,8 +23,10 @@ typedef AlbumReading = ({
   SyncLine syncLine,
   bool isOffline,
 
-  /// Holds null when the library does not have the album.
   AsyncValue<AlbumSummary?> summary,
+
+  /// Whether the album was looked up and the library does not have it.
+  bool isGone,
 
   /// Whether the album can play. Its `offline` is true too while the server
   /// gives this device nothing.
@@ -49,24 +51,21 @@ final class DownloadsUnderWay extends ValueEqual {
   List<Object?> get fields => [byTrack];
 }
 
-extension AlbumReadingFacts on AlbumReading {
-  /// Whether the album was looked up and the library does not have it.
-  bool get isGone => summary.hasValue && summary.value == null;
-}
-
 /// The one provider the view model of an album watches, so that no change
 /// reaches it while its page is not drawn (see `keepWhileOpen`).
 final albumReadingProvider = Provider.autoDispose
     .family<AlbumReading, AlbumScope>((ref, album) {
       final tracks = ref.watch(albumTracksProvider(album));
       final ids = {for (final track in tracks.items) track.uuidId};
+      final summary = ref.watch(albumSummaryProvider(album));
       return (
         tabName: ref.watch(
           navigationProvider.select((navigation) => navigation.tab.label),
         ),
         syncLine: ref.watch(syncLineProvider),
         isOffline: ref.watch(offlineModeProvider),
-        summary: ref.watch(albumSummaryProvider(album)),
+        summary: summary,
+        isGone: summary.hasValue && summary.value == null,
         availability: ref.watch(playbackAvailabilityProvider(album)),
         tracks: tracks,
         codecs: ref.watch(codecSupportProvider),
