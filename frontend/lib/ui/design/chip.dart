@@ -14,7 +14,7 @@ import 'tokens.dart';
 /// It shows what [isChosen] says, and a press only reports. It is 44 pixels
 /// high and as wide as its text with 6 pixels at each side; in more room it
 /// begins at the left. It is drawn pressed as a `Button` is. A disabled one is
-/// in [OsmlColor.borderStrong] and still shows its tick.
+/// in [OsmlColor.textDisabled] and still shows its tick.
 ///
 /// A screen reader finds a checkbox named [label] and [count], ticked or not.
 class Chip extends StatelessWidget {
@@ -76,7 +76,7 @@ class Chip extends StatelessWidget {
           look.sign,
           label: label,
           weight: look.weight,
-          ink: enabled ? look.ink : .borderStrong,
+          ink: enabled ? look.ink : .textDisabled,
         ),
         Flexible(
           child: Text(
@@ -85,7 +85,7 @@ class Chip extends StatelessWidget {
                 .type(.body)
                 .copyWith(
                   fontWeight: isChosen ? FontWeight.w600 : FontWeight.w400,
-                  color: osml.color(enabled ? wordInk : .borderStrong),
+                  color: osml.color(enabled ? wordInk : .textDisabled),
                 ),
           ),
         ),
