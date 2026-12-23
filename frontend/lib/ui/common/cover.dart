@@ -1,4 +1,14 @@
+import 'dart:ui' show ClipOp;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/ink_marks.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/shimmer.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/typed_frame.dart';
+
+import 'cover_picture.dart';
 
 /// What a [Cover] is cut to: [square] for a track and an album, [round] for an
 /// artist.
@@ -31,7 +41,19 @@ class Cover extends StatelessWidget {
   final int seed;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final picture = CoverPicture(
+      coverArtId,
+      loading: CoverShimmer(seed: seed),
+      missing: CoverPlaceholder(seed: seed),
+    );
+    return ExcludeSemantics(
+      child: switch (shape) {
+        .square => picture,
+        .round => _RoundCut(child: picture),
+      },
+    );
+  }
 }
 
 /// The place of a picture there is none of: a typed frame along the edges of
@@ -46,5 +68,116 @@ class CoverPlaceholder extends StatelessWidget {
   final int seed;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final ink = context.osml.color(.borderStrong);
+    return ExcludeSemantics(
+      child: OsmlTextScaleCap(
+        child: LayoutBuilder(
+          builder: (context, room) {
+            final hasWords = room.maxWidth >= 100;
+            return CustomPaint(
+              size: Size.infinite,
+              painter: _PlacePainter(
+                ink: ink.withValues(alpha: ink.a * 0.7),
+                seed: seed,
+                bareMiddle: hasWords
+                    ? const Size(94, 28) * textScaleOf(context)
+                    : Size.zero,
+              ),
+              child: hasWords ? const Center(child: _Words()) : null,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _Words extends StatelessWidget {
+  const _Words();
+
+  @override
+  Widget build(BuildContext context) => Text(
+    'No cover',
+    maxLines: 1,
+    softWrap: false,
+    style: context.osml
+        .type(.body)
+        .copyWith(color: context.osml.color(.textMuted)),
+  );
+}
+
+/// Types the frame and the cross of a [CoverPlaceholder].
+class _PlacePainter extends CustomPainter {
+  const _PlacePainter({
+    required this.ink,
+    required this.seed,
+    required this.bareMiddle,
+  });
+
+  final Color ink;
+  final int seed;
+
+  /// The room in the middle that the cross leaves to the words.
+  final Size bareMiddle;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final place = Offset.zero & size;
+    paintFrame(canvas, place, marks: .sparse, ink: ink, seed: seed);
+
+    final cross = place.deflate(9);
+    canvas
+      ..save()
+      ..clipRect(
+        Alignment.center.inscribe(bareMiddle, place),
+        clipOp: ClipOp.difference,
+      );
+    final marks = InkMarks.kept(canvas, weight: FontWeight.w400);
+    for (final (index, (character, from, to)) in [
+      (r'\', cross.topLeft, cross.bottomRight),
+      ('/', cross.bottomLeft, cross.topRight),
+    ].indexed) {
+      marks.strikeLine(
+        MarkLine(character, gap: 10, size: 11, missing: 0.08),
+        from,
+        to,
+        ink: ink,
+        seed: seed + index,
+      );
+    }
+    marks.dispose();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PlacePainter old) =>
+      ink != old.ink || seed != old.seed || bareMiddle != old.bareMiddle;
+}
+
+/// Cuts [child] to the circle in its box, but leaves a [CoverPlaceholder] in it
+/// whole.
+class _RoundCut extends SingleChildRenderObjectWidget {
+  const _RoundCut({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRoundCut();
+}
+
+class _RenderRoundCut extends RenderClipOval {
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_holdsPlaceholder(this)) return super.paint(context, offset);
+    layer = null;
+    context.paintChild(child!, offset);
+  }
+
+  static bool _holdsPlaceholder(RenderObject object) {
+    if (object case RenderCustomPaint(painter: _PlacePainter())) return true;
+    var isBelow = false;
+    object.visitChildren(
+      (child) => isBelow = isBelow || _holdsPlaceholder(child),
+    );
+    return isBelow;
+  }
 }

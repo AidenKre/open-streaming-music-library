@@ -17,8 +17,9 @@ enum FrameMarks {
   /// Nearly closed, for a frame that shows no state.
   plain(level: '------=--~-', upright: '||||:|!|'),
 
-  /// With every second mark left out, for the place of a cover that loads.
-  loading(level: '- ', upright: ':');
+  /// With about every second mark left out, for the place of a cover that loads
+  /// or that there is none of.
+  sparse(level: '- ', upright: ':');
 
   const FrameMarks({required String level, required String upright})
     : _level = level,

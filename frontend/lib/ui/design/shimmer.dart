@@ -257,7 +257,7 @@ class _RowPainter extends _ShimmerPainter {
     paintFrame(
       canvas,
       const Rect.fromLTWH(2, 5, 36, 36),
-      marks: .loading,
+      marks: .sparse,
       ink: inkAt(0, opacity: 0.8),
       seed: 80 + seed,
     );
