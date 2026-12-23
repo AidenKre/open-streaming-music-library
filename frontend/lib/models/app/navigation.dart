@@ -81,8 +81,7 @@ final class NavigationState {
       OpenPage(tab, place, destination),
   ];
 
-  /// The pages to build above the shown tab's root. Other tabs' pages are
-  /// not built.
+  /// The pages above the shown tab's root, bottom first.
   List<Destination> get pages => stackOf(tab);
 
   /// Whether [destination] is a page of some tab, shown or not.
@@ -114,6 +113,10 @@ abstract interface class NavigationCommands {
   ///
   /// The page's scroll offset goes with it.
   bool pop();
+
+  /// Removes [page] with its scroll offset, whether its tab is shown or not.
+  /// Ignored unless it is the top page of its tab.
+  void close(OpenPage page);
 
   /// Removes every page of [tab], with their scroll offsets. That of the root
   /// stays, and so does the shown tab.
@@ -150,6 +153,12 @@ class Navigation extends Notifier<NavigationState>
     if (count == 0) return false;
     _closeFrom(count - 1, state.tab);
     return true;
+  }
+
+  @override
+  void close(OpenPage page) {
+    if (state.openPagesOf(page.tab).lastOrNull != page) return;
+    _closeFrom(page.place, page.tab);
   }
 
   @override

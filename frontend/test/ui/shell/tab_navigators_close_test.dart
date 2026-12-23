@@ -28,6 +28,11 @@ void _hiddenPageTests() {
       ..open(_album(3), tab: ShellTab.home);
     await harness.show();
 
+    List<int> counts() => [
+      harness.state.frontCountOf(_album(3)),
+      harness.state.frontCountOf(_album(1)),
+    ];
+    final before = counts();
     final saving = find.text('saving', skipOffstage: false);
     Navigator.of(tester.element(saving)).pop();
     await harness.show();
@@ -36,6 +41,7 @@ void _hiddenPageTests() {
     expect(harness.state.pages, [_album(3)]);
     expect(harness.isShown(_album(3)), isTrue);
     expect(harness.state.stackOf(ShellTab.library), [_album(1)]);
+    expect(counts(), before);
 
     harness.commands.selectTab(ShellTab.library);
     await harness.show();

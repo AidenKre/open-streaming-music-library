@@ -80,19 +80,6 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
     unawaited(_navigators[shown]!.currentState?.maybePop());
   }
 
-  /// Takes a page that its navigator has popped out of the navigation, which
-  /// may have closed it first.
-  void _didPop(OpenPage page) {
-    final state = ref.read(navigationProvider);
-    if (state.openPagesOf(page.tab).lastOrNull != page) return;
-    // Only the shown tab can be popped, and a page of a hidden one may close
-    // itself.
-    ref.read(navigationCommandsProvider)
-      ..selectTab(page.tab)
-      ..pop()
-      ..selectTab(state.tab);
-  }
-
   Widget _pageFor(Destination destination) =>
       switch (ref.watch(destinationSwitchProvider)(destination)) {
         OpensPage(:final page) => page,
@@ -139,8 +126,9 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
     return Navigator(
       key: _navigators[tab],
       onDidRemovePage: (removed) {
+        // The navigation may have closed the page first.
         if (removed.key case ValueKey<OpenPage>(value: final page)) {
-          _didPop(page);
+          commands.close(page);
         }
       },
       pages: [

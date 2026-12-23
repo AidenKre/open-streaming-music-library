@@ -103,6 +103,46 @@ void _noRiseTests() {
   });
 }
 
+void _closeTests() {
+  test('closing the top page of a hidden tab counts for nothing and leaves '
+      'the shown tab', () {
+    final hidden = OpenPage(ShellTab.library, 1, _album(2));
+    _commands
+      ..open(_album(1), tab: ShellTab.library)
+      ..open(_album(2))
+      ..setScrollOffset(hidden, 120)
+      ..open(_album(3), tab: ShellTab.home)
+      ..close(hidden);
+    expect(_counts(), isEmpty);
+    expect(_state().tab, ShellTab.home);
+    expect(_state().pages, [_album(3)]);
+    expect(_state().stackOf(ShellTab.library), [_album(1)]);
+    expect(_state().offsetOf(hidden), 0);
+
+    _commands.close(OpenPage(ShellTab.library, 0, _album(1)));
+    expect(_counts(), isEmpty);
+    expect(_state().stackOf(ShellTab.library), isEmpty);
+  });
+
+  test('closing the top page of the shown tab counts for the page below; '
+      'closing one that is not on top does nothing', () {
+    final lower = OpenPage(ShellTab.home, 0, _album(1));
+    final upper = OpenPage(ShellTab.home, 1, _album(2));
+    _commands
+      ..open(_album(1))
+      ..open(_album(2))
+      ..close(lower);
+    expect(_state().pages, [_album(1), _album(2)]);
+    expect(_counts(), isEmpty);
+
+    _commands
+      ..close(upper)
+      ..close(upper);
+    expect(_state().pages, [_album(1)]);
+    expect(_counts(), {1: 1});
+  });
+}
+
 void _sameDestinationTests() {
   test('a destination has one count over all its places and tabs, until the '
       'last of them closes', () {
@@ -207,6 +247,7 @@ void main() {
 
   _riseTests();
   _noRiseTests();
+  _closeTests();
   _sameDestinationTests();
   _manyStepsTests();
 }

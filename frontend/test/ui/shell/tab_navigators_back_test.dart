@@ -218,6 +218,19 @@ void _fromTheStateTests() {
     expect(find.text('album 3', skipOffstage: false), findsNothing);
   });
 
+  testWidgets('a page that closes itself after the state has closed it takes '
+      'no other with it', (tester) async {
+    final harness = await _threePages(tester);
+    final page = tester.element(find.text('album 3'));
+
+    harness.commands.pop();
+    Navigator.of(page).pop();
+    await harness.show();
+
+    expect(harness.state.pages, [_album(1), _album(2)]);
+    expect(find.text('album 2'), findsOneWidget);
+  });
+
   testWidgets('a page opened together with a return to the root stays when '
       'the old pages have gone', (tester) async {
     final harness = await _threePages(tester);
