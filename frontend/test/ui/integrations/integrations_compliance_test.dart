@@ -3,8 +3,8 @@
 //    its marks): no asset whose name or content matches Last.fm marks.
 //  * URLs open through a platform adapter (`url_launcher`); the model owns
 //    it. No URL other than the validated authorization URL and the fixed and
-//    profile links reaches the launcher, so the adapter has exactly one
-//    caller.
+//    profile links reaches the launcher from the Last.fm pages; the adapter
+//    has exactly one caller, the links service.
 //  * The view imports no API or launcher; the model imports nothing from
 //    ui/.
 // Runs from the `frontend/` folder (flutter test's working directory).
@@ -106,9 +106,9 @@ void main() {
     ]);
   });
 
-  test('the adapter is used only by the Last.fm links', () {
-    expect(_importing('services/external_browser.dart'), [
-      'lib/services/lastfm/lastfm_links.dart',
+  test('only the links service imports external_browser.dart', () {
+    expect(_importing('external_browser.dart'), [
+      'lib/services/external_links.dart',
     ]);
   });
 
@@ -122,6 +122,7 @@ void main() {
       expect(imports, isNot(contains('package:frontend/api/')), reason: p);
       expect(imports, isNot(contains('url_launcher')), reason: p);
       expect(imports, isNot(contains('external_browser')), reason: p);
+      expect(imports, isNot(contains('external_links')), reason: p);
     }
   });
 
@@ -139,6 +140,7 @@ void main() {
     for (final p in [
       ..._dartFiles('lib/services/lastfm'),
       'lib/services/external_browser.dart',
+      'lib/services/external_links.dart',
     ]) {
       expect(
         File(p).readAsStringSync(),
