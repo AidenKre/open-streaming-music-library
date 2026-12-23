@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/typed_frame.dart';
 
 import '../../helpers/app_fonts.dart';
 import 'print_piece.dart';
@@ -20,8 +22,11 @@ void main() {
   setUpAll(loadAppFonts);
 
   _frameTests();
-  _edgesTests();
+  _brokenTests();
   _paperTests();
+  _cutTests();
+  _marksTests();
+  _keptMarksTests();
   _seedTests();
   _updateTests();
   _pressTests();
@@ -62,9 +67,9 @@ void _frameTests() {
   });
 }
 
-void _edgesTests() {
-  testWidgets('a dashed frame has a mark on each corner and more gaps along '
-      'its edges than a solid one', (tester) async {
+void _brokenTests() {
+  testWidgets('a broken frame has a mark on each corner and more gaps along '
+      'its edges than a plain one', (tester) async {
     int marksOn(Painting painting) => [
       for (var x = 8.0; x < 138; x++)
         if (painting.boundsOf(yellowInk, within: Rect.fromLTWH(x, -5, 1, 10)) !=
@@ -72,9 +77,9 @@ void _edgesTests() {
           x,
     ].length;
 
-    final dashed = await _paint(
+    final broken = await _paint(
       tester,
-      const Box(edges: .dashed, child: _child),
+      const Box(marks: .broken, child: _child),
     );
     for (final corner in const [
       Offset.zero,
@@ -83,10 +88,10 @@ void _edgesTests() {
       Offset(146, 44),
     ]) {
       final at = Rect.fromCenter(center: corner, width: 8, height: 8);
-      expect(dashed.boundsOf(yellowInk, within: at), isNotNull);
+      expect(broken.boundsOf(yellowInk, within: at), isNotNull);
     }
-    final solid = await _paint(tester, const Box(child: _child));
-    expect(marksOn(dashed), lessThan(marksOn(solid) * 0.8));
+    final plain = await _paint(tester, const Box(child: _child));
+    expect(marksOn(broken), lessThan(marksOn(plain) * 0.8));
   });
 }
 
@@ -117,6 +122,56 @@ void _paperTests() {
   });
 }
 
+void _cutTests() {
+  testWidgets('a cut of its own changes the edges of the paper and nothing '
+      'else', (tester) async {
+    Future<Painting> paint(({int seed, double amplitude})? cut) =>
+        _paint(tester, Box(filled: true, seed: 3, cut: cut, child: _child));
+
+    final usual = await paint(null);
+    expect((await paint((seed: 3, amplitude: 1.4))).looksLike(usual), isTrue);
+
+    final straight = await paint((seed: 3, amplitude: 0));
+    expect(straight.boundsOf(plainPaper), const Rect.fromLTWH(0, 0, 146, 44));
+    expect(straight.looksLike(usual), isFalse);
+    expect(straight.boundsOf(yellowInk), usual.boundsOf(yellowInk));
+    expect((await paint((seed: 14, amplitude: 1.4))).looksLike(usual), isFalse);
+  });
+}
+
+void _marksTests() {
+  testWidgets('each kind of marks types a frame of its own', (tester) async {
+    final frames = <Painting>[];
+    for (final marks in FrameMarks.values) {
+      final frame = await _paint(tester, Box(marks: marks, child: _child));
+      expect(frames.any(frame.looksLike), isFalse, reason: marks.name);
+      frames.add(frame);
+    }
+    final usual = await _paint(tester, const Box(child: _child));
+    expect(usual.looksLike(frames[FrameMarks.plain.index]), isTrue);
+  });
+}
+
+void _keptMarksTests() {
+  testWidgets('a frame that is painted again lays out no mark again', (
+    tester,
+  ) async {
+    await _paint(tester, const Box(child: _child));
+    var laidOut = 0;
+    void count(ObjectEvent event) {
+      if (event is ObjectCreated && event.object is TextPainter) laidOut++;
+    }
+
+    FlutterMemoryAllocations.instance.addListener(count);
+    addTearDown(() => FlutterMemoryAllocations.instance.removeListener(count));
+    await tester.pumpWidget(const SizedBox());
+    final again = await _paint(tester, const Box(child: _child));
+
+    expect(again.boundsOf(yellowInk), isNotNull);
+    expect(laidOut, 0);
+  });
+}
+
 void _seedTests() {
   testWidgets('boxes with one seed are typed alike, with another one '
       'differently', (tester) async {
@@ -139,6 +194,7 @@ void _updateTests() {
       Box(color: .error, child: _child),
       Box(filled: true, child: _child),
       Box(seed: 1, child: _child),
+      Box(marks: .closed, child: _child),
     ]) {
       await _paint(tester, before);
       final changed = await _paint(tester, after);

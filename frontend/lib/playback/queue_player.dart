@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
@@ -1285,7 +1286,7 @@ class QueuePlayer extends Notifier<AudioState>
         status: autoPlay ? PlayerStatus.playing : PlayerStatus.paused,
         playWhenReady: autoPlay,
         position: initialPosition,
-        catalogDuration: _playbackDuration(currentTrack.track.duration),
+        catalogDuration: durationOfSeconds(currentTrack.track.duration),
         measuredDuration: null,
       ),
       queue: state.queue.copyWith(
@@ -1646,7 +1647,7 @@ class QueuePlayer extends Notifier<AudioState>
         position: preservePlaybackPosition && sameItem
             ? state.playback.position
             : Duration.zero,
-        catalogDuration: _playbackDuration(currentTrack.track.duration),
+        catalogDuration: durationOfSeconds(currentTrack.track.duration),
         measuredDuration: sameItem ? state.playback.measuredDuration : null,
       ),
       queue: state.queue.copyWith(
@@ -2038,7 +2039,7 @@ class QueuePlayer extends Notifier<AudioState>
       playback: state.playback.copyWith(
         currentTrack: currentTrack.track,
         position: Duration.zero,
-        catalogDuration: _playbackDuration(currentTrack.track.duration),
+        catalogDuration: durationOfSeconds(currentTrack.track.duration),
         measuredDuration: null,
       ),
       queue: state.queue.copyWith(
@@ -2539,8 +2540,3 @@ class QueuePlayer extends Notifier<AudioState>
     state = state.copyWith(playback: state.playback.copyWith(status: status));
   }
 }
-
-/// Catalog seconds -> the playback state's catalog duration; unknown stays
-/// null (never zero).
-Duration? _playbackDuration(double? seconds) =>
-    seconds == null ? null : Duration(milliseconds: (seconds * 1000).round());

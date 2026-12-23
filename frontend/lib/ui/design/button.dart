@@ -178,7 +178,7 @@ class _ButtonGround extends StatelessWidget {
     if (frame == null) return ground;
     return Box(
       color: frame,
-      edges: button.opensMenu ? .dashed : .solid,
+      marks: button.opensMenu ? .broken : .plain,
       seed: seed,
       child: ground,
     );

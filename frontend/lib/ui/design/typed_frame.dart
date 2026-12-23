@@ -1,0 +1,68 @@
+import 'package:flutter/widgets.dart';
+
+import 'ink_marks.dart';
+
+/// The marks the edges of a typed frame are picked from.
+enum FrameMarks {
+  /// Closed, for what has the focus.
+  closed(level: '=', upright: '|'),
+
+  /// With wide gaps, for what waits to be typed in.
+  broken(level: '- - - - -=- -', upright: ':'),
+
+  /// [broken] without its heavier marks, for one of many fields in a form.
+  brokenLightly(level: '- - - -', upright: ':'),
+
+  /// Nearly closed, for a frame that shows no state.
+  plain(level: '------=--~-', upright: '||||:|!|'),
+
+  /// With every second mark left out, for the place of a cover that loads.
+  loading(level: '- ', upright: ':');
+
+  const FrameMarks({required String level, required String upright})
+    : _level = level,
+      _upright = upright;
+
+  final String _level;
+  final String _upright;
+}
+
+/// Types [marks] along the four edges of [frame], half of each outside, and a
+/// '+' on each corner.
+///
+/// [seed] picks the marks, so that frames below each other are not typed alike.
+/// An [ink] that changes from frame to frame may only take a few values, for
+/// the marks are laid out once in each and kept.
+void paintFrame(
+  Canvas canvas,
+  Rect frame, {
+  required FrameMarks marks,
+  required Color ink,
+  required int seed,
+}) {
+  final level = MarkLine(marks._level, gap: 6, size: 10.5, missing: 0.04);
+  final upright = MarkLine(marks._upright, gap: 9, size: 10.5);
+  const fromCorner = Offset(7, 0);
+  const belowCorner = Offset(0, 9);
+  final edges = InkMarks.kept(canvas, weight: FontWeight.w400);
+  for (final (side, (line, from, to)) in [
+    (level, frame.topLeft + fromCorner, frame.topRight - fromCorner),
+    (level, frame.bottomLeft + fromCorner, frame.bottomRight - fromCorner),
+    (upright, frame.topLeft + belowCorner, frame.bottomLeft - belowCorner),
+    (upright, frame.topRight + belowCorner, frame.bottomRight - belowCorner),
+  ].indexed) {
+    edges.strikeLine(line, from, to, ink: ink, seed: seed + side);
+  }
+  edges.dispose();
+
+  final corners = InkMarks.kept(canvas, weight: FontWeight.w500);
+  for (final corner in [
+    frame.topLeft,
+    frame.topRight,
+    frame.bottomLeft,
+    frame.bottomRight,
+  ]) {
+    corners.strike('+', corner, 11, ink);
+  }
+  corners.dispose();
+}

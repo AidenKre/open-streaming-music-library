@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 
+import '../../helpers/pressables.dart';
 import '../../helpers/ticking.dart';
 
 void main() {
@@ -409,8 +410,7 @@ void _pressTests() {
   testWidgets('a button of the page that had the focus takes no key while a '
       'panel is open', (tester) async {
     final area = PanelArea();
-    final focus = FocusNode();
-    addTearDown(focus.dispose);
+    final focus = testFocusNode();
     var presses = 0;
     await tester.pumpWidget(
       MaterialApp(
