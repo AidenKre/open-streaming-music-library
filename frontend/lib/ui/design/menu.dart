@@ -549,7 +549,7 @@ bool _isHot(Set<WidgetState> states) =>
     states.contains(WidgetState.hovered) ||
     states.contains(WidgetState.focused);
 
-FontWeight _weightOf({required bool isHot}) => FontWeight(isHot ? 650 : 480);
+const _hotWeight = FontWeight(650);
 
 /// The press target of [action], which reaches 3 pixels past its frame.
 class _ActionTarget extends StatelessWidget {
@@ -624,7 +624,7 @@ class _ActionTarget extends StatelessWidget {
           .type(.body)
           .copyWith(
             color: osml.color(_inks.label),
-            fontWeight: _weightOf(isHot: isHot),
+            fontWeight: isHot ? _hotWeight : const FontWeight(480),
           ),
     ),
     reason: action.disabledBecause,
@@ -700,9 +700,7 @@ class _ChoiceTarget extends StatelessWidget {
             choice.label,
             style: style.copyWith(
               color: osml.color(.text),
-              fontWeight: isHot
-                  ? _weightOf(isHot: true)
-                  : const FontWeight(420),
+              fontWeight: isHot ? _hotWeight : const FontWeight(420),
             ),
           ),
         ),
