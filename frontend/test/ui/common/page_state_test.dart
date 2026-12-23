@@ -32,6 +32,7 @@ void main() {
   _orderTests();
   _numberTests();
   _sentenceTests();
+  _reasonTests();
   _cutTitleTests();
   _cardTests();
   _shapeTests();
@@ -294,9 +295,59 @@ void _sentenceTests() {
   });
 }
 
-const _longTitle =
-    'The tracks of this album could not be read from the library that is kept '
-    'on this device, so nothing of it can be shown here';
+void _reasonTests() {
+  testWidgets('an error says why below its title where that is known, in lines '
+      '20 pixels apart that make its card higher', (tester) async {
+    const reason =
+        'The server at music.example.net did not respond before the time for '
+        'it was over (timeout after 30 s).';
+    for (final size in [compactWindow, wideWindow]) {
+      final stage = PageStateStage(tester, size: size);
+      Future<Rect> cardWith(String? reason) async {
+        await stage.show(
+          ErrorStatus(
+            message: _failure,
+            reason: reason,
+            canRetry: true,
+            actions: const [.playOffline],
+          ),
+        );
+        return stage.card;
+      }
+
+      final without = await cardWith(null);
+      final wordsWithout = linesOnPage(tester);
+      final card = await cardWith(reason);
+
+      final lines = linesOf(tester, pageFinder);
+      final words = [for (final line in lines) line.text];
+      final first = words.indexOf(_failure) + 1;
+      final last = words.indexWhere((text) => text.contains('still plays'));
+      expect(words.sublist(first, last).join(' '), reason);
+      expect([...words]..removeRange(first, last), wordsWithout);
+
+      final said = lines.sublist(first, last);
+      expect(said.length, greaterThan(1), reason: '$size');
+      expect(said.first.rect.top, greaterThan(lines[first - 1].rect.bottom));
+      for (var i = 1; i < said.length; i++) {
+        expect(said[i].rect.top - said[i - 1].rect.top, closeTo(20, 0.5));
+      }
+      expect(
+        card.height - without.height,
+        closeTo(20 * said.length, 1),
+        reason: '$size',
+      );
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.text(reason))
+            .text
+            .style!
+            .color,
+        OsmlTokens.dark.color(.text),
+      );
+    }
+  });
+}
 
 /// The texts of the page that end in '…' for want of room.
 Iterable<String> _cutTexts(WidgetTester tester) => tester
@@ -313,7 +364,7 @@ Iterable<String> _cutTexts(WidgetTester tester) => tester
 
 /// How often a screen reader comes to the whole long title.
 int _timesSpoken(WidgetTester tester) =>
-    _longTitle.allMatches(spokenLabels(tester).join('\n')).length;
+    longErrorTitle.allMatches(spokenLabels(tester).join('\n')).length;
 
 /// Whether the page looks otherwise 4.5 s from now, when a line that rested has
 /// begun to scroll.
@@ -327,7 +378,7 @@ Future<bool> _moves(WidgetTester tester, PageStateStage stage) async {
 
 void _cutTitleTests() {
   const status = ErrorStatus(
-    message: _longTitle,
+    message: longErrorTitle,
     canRetry: true,
     actions: [.playOffline],
   );
@@ -379,7 +430,7 @@ void _cardTests() {
   testWidgets('the card of an error without buttons takes the focus by Tab, '
       'with a ring, and by a press on its paper', (tester) async {
     final stage = PageStateStage(tester, allowsMotion: true);
-    const status = ErrorStatus(message: _longTitle, canRetry: false);
+    const status = ErrorStatus(message: longErrorTitle, canRetry: false);
     await stage.show(status);
     final card = await stage.card;
 

@@ -43,7 +43,7 @@ Future<double> _show(
 
 void _listEndTests() {
   testWidgets('the end of a list that loads more says so after the rows, '
-      'without a number and without a button', (tester) async {
+      'in muted words, without a number and without a button', (tester) async {
     final room = await _show(
       tester,
       PageStage(tester),
@@ -52,6 +52,7 @@ void _listEndTests() {
 
     expect(room, greaterThan(18));
     expect(lineOnPage(tester, 'Loading more…').top, greaterThan(150));
+    await expectStatusLook(tester, 'Loading more…', hasFailed: false);
     expect(linesOnPage(tester).join(), isNot(contains(RegExp('[0-9]'))));
     expect(buttonsFinder, findsNothing);
   });
@@ -69,6 +70,7 @@ void _listEndTests() {
       await _show(tester, stage, status, reports: reports);
 
       expect(lineOnPage(tester, _message).top, greaterThan(150));
+      await expectStatusLook(tester, _message, hasFailed: true);
       expect(buttonLabels(tester), [if (canRetry) 'Try again']);
     }
     expect(reports, isEmpty);

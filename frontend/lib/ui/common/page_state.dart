@@ -54,10 +54,10 @@ class LoadingLook {
 ///   Without a message it is the panel 'No music yet', whose sentence goes with
 ///   the actions it has. Two printed smudges stand behind it on a wide layout,
 ///   one on a narrower one.
-/// - [ErrorStatus]: an opaque card with the message as its title, 'Try again'
-///   where the status can be retried, and the actions. With
-///   [PageAction.playOffline] it also says that downloaded music still plays.
-///   On a wide layout a printed smudge stands on each side of it.
+/// - [ErrorStatus]: an opaque card with the message as its title, the reason
+///   where it is known, 'Try again' where the status can be retried, and the
+///   actions. With [PageAction.playOffline] it also says that downloaded music
+///   still plays. On a wide layout a printed smudge stands on each side of it.
 ///
 /// The title of the card has one line. One that is too long is cut with '…',
 /// and scrolls while the card or a button in it has the focus. The card takes
@@ -106,8 +106,9 @@ class PageState extends StatelessWidget {
   };
 }
 
-/// [child] as a sliver that is as high as what the slivers before it leave of
-/// the window, or as the child where that is higher.
+/// [child] as a sliver that is as high as what the slivers before it and the
+/// padding at the bottom leave of the window, or as the child where that is
+/// higher.
 class _RestOfWindow extends StatelessWidget {
   const _RestOfWindow({required this.child});
 
@@ -123,7 +124,8 @@ class _RestOfWindow extends StatelessWidget {
           minHeight: math.max(
             0,
             constraints.viewportMainAxisExtent -
-                constraints.precedingScrollExtent,
+                constraints.precedingScrollExtent -
+                MediaQuery.paddingOf(context).bottom,
           ),
         ),
         child: OsmlTextScaleCap(child: child),
@@ -137,7 +139,7 @@ class _RestOfWindow extends StatelessWidget {
 /// A [LoadingStatus] is 'Loading more…'. An [ErrorStatus] is its message, with
 /// 'Try again' where it can be retried. The other two take no room.
 ///
-/// The numbers and the actions of [status] are not shown here.
+/// The numbers, the reason and the actions of [status] are not shown here.
 class ListEnd extends StatelessWidget {
   const ListEnd({super.key, required this.status, required this.onTryAgain});
 

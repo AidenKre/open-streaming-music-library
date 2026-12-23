@@ -5,6 +5,8 @@ import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/sync_line.dart';
 import 'package:frontend/ui/design/smudge.dart';
 
+import 'page_state_stage.dart';
+
 /// A line of text on an approved page: its left or its right end, and the
 /// middle of its height. Null for what the app has otherwise.
 typedef DrawnText = ({
@@ -141,15 +143,13 @@ const _nothingYet = 'NO MUSIC YET';
 const _toFill = 'Upload files to fill your library.';
 const _notReached = 'Server not reached';
 const _notReachedOnWide = 'Could not reach the server';
+const _noResponse = 'music.example.net did not respond (timeout after 30 s).';
 const _titleOnCompact = <DrawnText>[
   (text: _notReached, left: 90, right: null, middle: 182),
 ];
 const _titleOnWide = <DrawnText>[
   (text: _notReachedOnWide, left: 500, right: null, middle: 291.4),
 ];
-const _longTitle =
-    'The tracks of this album could not be read from the library that is kept '
-    'on this device, so nothing of it can be shown here';
 
 /// The scenes of an empty page. The drawing has two buttons in its panel; one
 /// alone is as wide as `emptyState` draws it.
@@ -278,26 +278,44 @@ final _errorScenes = [
     'error_both',
     const ErrorStatus(
       message: _notReached,
+      reason: _noResponse,
       canRetry: true,
       actions: [.playOffline],
     ),
     statusOnWide: const ErrorStatus(
       message: _notReachedOnWide,
+      reason: _noResponse,
       canRetry: true,
       actions: [.playOffline],
     ),
     onCompact: const DrawnState(
-      texts: _titleOnCompact,
+      texts: [
+        ..._titleOnCompact,
+        (
+          text: 'Downloaded music still plays.',
+          left: 40,
+          right: null,
+          middle: 289,
+        ),
+      ],
       buttons: [
-        (label: 'Try again', left: 40, width: 149, middle: null),
-        (label: 'Play offline', left: 201, width: 149, middle: null),
+        (label: 'Try again', left: 40, width: 149, middle: 396),
+        (label: 'Play offline', left: 201, width: 149, middle: 396),
       ],
     ),
     onWide: const DrawnState(
-      texts: _titleOnWide,
+      texts: [
+        ..._titleOnWide,
+        (
+          text: 'Your downloaded music still plays offline.',
+          left: 500,
+          right: null,
+          middle: 377,
+        ),
+      ],
       buttons: [
-        (label: 'Try again', left: 500, width: 170, middle: null),
-        (label: 'Play offline', left: 688, width: 190, middle: null),
+        (label: 'Try again', left: 500, width: 170, middle: 447),
+        (label: 'Play offline', left: 688, width: 190, middle: 447),
       ],
       smudges: _errorSmudgesOnWide,
     ),
@@ -330,7 +348,7 @@ final _errorScenes = [
   for (final hasFocus in [false, true])
     _page(
       hasFocus ? 'error_long_focused' : 'error_long',
-      const ErrorStatus(message: _longTitle, canRetry: true),
+      const ErrorStatus(message: longErrorTitle, canRetry: true),
       hasFocus: hasFocus,
     ),
 ];

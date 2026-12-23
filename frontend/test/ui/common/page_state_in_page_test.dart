@@ -31,6 +31,7 @@ const _others = <LoadStatus>[
   EmptyStatus(message: 'No singles'),
   ErrorStatus(
     message: "Couldn't reach the server",
+    reason: 'It did not respond (timeout after 30 s).',
     canRetry: true,
     actions: [.playOffline],
   ),
@@ -72,6 +73,28 @@ void _fillTests() {
 
       await stage.show(const ReadyStatus(), slivers: slivers);
       expect(built.toSet(), {0, 1, 2});
+    });
+  }
+
+  for (final size in [compactWindow, wideWindow]) {
+    testWidgets('no status scrolls in a window whose padding takes room above '
+        'the header and below the page, at ${size.width}', (tester) async {
+      const bottom = 34.0;
+      final stage = PageStateStage(tester, size: size);
+      tester.view.padding = const FakeViewPadding(top: 47, bottom: bottom);
+      for (final status in _others) {
+        await stage.show(status, loading: _rowsThatLoad);
+
+        final reason = '${status.runtimeType}';
+        expect(targetOf(tester, headerPart).top, greaterThanOrEqualTo(47));
+        expect(stage.position.maxScrollExtent, closeTo(0, 0.1), reason: reason);
+        final (:top, :height) = stage.body;
+        expect(
+          height,
+          closeTo(size.height - top - bottom, 0.1),
+          reason: reason,
+        );
+      }
     });
   }
 

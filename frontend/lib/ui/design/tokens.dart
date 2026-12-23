@@ -138,7 +138,7 @@ enum OsmlType {
   /// playing track on compact.
   display(OsmlTypeface.headline, 38, FontWeight.w700),
 
-  /// The headline of an empty page on wide.
+  /// The headline of an empty page on medium and wide.
   displayEmpty(OsmlTypeface.headline, 50, FontWeight.w700),
 
   /// The title of an album or an artist on wide, and of Home's playing track.

@@ -16,13 +16,14 @@ const _refusal =
     'The library on the server is damaged and cannot be read. Restore it from '
     'a backup.';
 
-/// Every line, and the button its value names.
-const _lines = <(SyncLine, String?)>[
-  (NoSyncLine(), null),
-  (SyncingLine(), null),
-  (SyncFailedLine(), 'Try again'),
-  (SyncRefusedLine(_refusal), null),
-  (ServerRestoredLine(), 'Settings'),
+/// Every line, whether it says that something failed, and the button its value
+/// names.
+const _lines = <(SyncLine, bool, String?)>[
+  (NoSyncLine(), false, null),
+  (SyncingLine(), false, null),
+  (SyncFailedLine(), true, 'Try again'),
+  (SyncRefusedLine(_refusal), true, null),
+  (ServerRestoredLine(), true, 'Settings'),
 ];
 
 final _view = find.byType(SyncLineView);
@@ -48,11 +49,15 @@ String _textOf(WidgetTester tester) =>
 
 void _syncLineTests() {
   testWidgets('each line about the sync has the button its value names and no '
-      'other, and reports each press on it once', (tester) async {
-    for (final (line, button) in _lines) {
+      'other, reports each press on it once, and looks failed only where '
+      'something has', (tester) async {
+    for (final (line, hasFailed, button) in _lines) {
       final reports = <String>[];
       await _pump(tester, line, reports: reports);
       expect(buttonLabels(tester), [?button], reason: '${line.runtimeType}');
+      if (line.message case final message?) {
+        await expectStatusLook(tester, message, hasFailed: hasFailed);
+      }
       if (button == null) continue;
 
       await pressButton(tester, button);
@@ -65,7 +70,7 @@ void _syncLineTests() {
   testWidgets('a line about the sync says its whole message, in as many lines '
       'as that takes at both text sizes', (tester) async {
     for (final textScale in [1.0, 1.3]) {
-      for (final (line, _) in _lines) {
+      for (final (line, _, _) in _lines) {
         await _pump(tester, line, textScale: textScale);
 
         expect(tester.takeException(), isNull);

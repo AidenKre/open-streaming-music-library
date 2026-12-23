@@ -10,7 +10,8 @@ import 'package:frontend/ui/design/tokens.dart';
 import 'page_state_buttons.dart';
 
 /// Where the parts of an error card stand. The mark is at the left of the
-/// words, and below the title of a narrow card it is above them.
+/// words, and below the title of a narrow card it is above them. The buttons
+/// are [_Measures.aboveButtonsAlone] below a title with no words after it.
 typedef _Measures = ({
   EdgeInsets padding,
   Offset mark,
@@ -47,7 +48,8 @@ const _Measures _roomy = (
 );
 
 /// What stands on the card of an error: a large '!', the message as its title,
-/// whether downloaded music still plays, and the buttons.
+/// the reason where it is known, whether downloaded music still plays, and the
+/// buttons.
 class ErrorCardContent extends StatelessWidget {
   const ErrorCardContent({
     super.key,
@@ -71,10 +73,13 @@ class ErrorCardContent extends StatelessWidget {
 
   _Measures get _measures => isRoomy ? _roomy : _narrow;
 
+  static const _belowReason = 10.0;
+
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
     final measures = _measures;
+    final reason = status.reason;
     final playsOffline = status.actions.contains(PageAction.playOffline);
     final buttons = [
       if (status.canRetry)
@@ -96,9 +101,17 @@ class ErrorCardContent extends StatelessWidget {
               crossAxisAlignment: .stretch,
               children: [
                 ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: measures.titleHeight),
+                  constraints: BoxConstraints(
+                    minHeight:
+                        measures.titleHeight -
+                        (reason == null ? 0 : _belowReason),
+                  ),
                   child: _title(context),
                 ),
+                if (reason != null) ...[
+                  _reason(context, reason),
+                  const SizedBox(height: _belowReason),
+                ],
                 if (playsOffline)
                   Text(
                     isRoomy
@@ -110,7 +123,7 @@ class ErrorCardContent extends StatelessWidget {
                   ),
                 if (buttons.isNotEmpty) ...[
                   SizedBox(
-                    height: playsOffline
+                    height: playsOffline || reason != null
                         ? measures.aboveButtons
                         : measures.aboveButtonsAlone,
                   ),
@@ -120,6 +133,18 @@ class ErrorCardContent extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _reason(BuildContext context, String reason) {
+    final osml = context.osml;
+    final style = osml.type(.body);
+    return Text(
+      reason,
+      style: style.copyWith(
+        color: osml.color(.text),
+        height: 20 / style.fontSize!,
       ),
     );
   }

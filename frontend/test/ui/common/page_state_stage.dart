@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/page_state.dart';
+import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/motion.dart';
@@ -20,6 +21,11 @@ const tryAgain = 'try again';
 
 /// The name of the button in the header of a [PageStateStage].
 const headerPart = 'header';
+
+/// A title that no card of an error has room for.
+const longErrorTitle =
+    'The tracks of this album could not be read from the library that is kept '
+    'on this device, so nothing of it can be shown here';
 
 final pageStateFinder = find.byType(PageState);
 
@@ -161,3 +167,44 @@ Rect lineOnPage(WidgetTester tester, String words) => linesOf(
 List<String> linesOnPage(WidgetTester tester) => [
   for (final (:text, rect: _) in linesOf(tester, pageFinder)) text,
 ];
+
+/// Expects the only [StatusLine], which says [message], to look as one that
+/// [hasFailed], with an x before its words and dots in the error colour below
+/// them, or else as one that goes on, in muted words alone.
+Future<void> expectStatusLook(
+  WidgetTester tester,
+  String message, {
+  required bool hasFailed,
+}) async {
+  final line = find.byType(StatusLine);
+  final words = find.descendant(of: line, matching: find.text(message));
+  expect(
+    linesOf(tester, line).where((line) => line.text == 'x'),
+    hasLength(hasFailed ? 1 : 0),
+    reason: message,
+  );
+  expect(
+    tester.renderObject<RenderParagraph>(words).text.style!.color,
+    OsmlTokens.dark.color(hasFailed ? .text : .textMuted),
+    reason: message,
+  );
+
+  final pixels = await PaintedPixels.of(
+    tester,
+    find.ancestor(of: line, matching: find.byType(RepaintBoundary)),
+  );
+  final room = tester.getRect(line);
+  final wordsAt = tester.getRect(words);
+  final dots = pixels.boundsOf(
+    Rect.fromLTRB(wordsAt.left, wordsAt.bottom, room.right, room.bottom + 4),
+    // No other colour of the line is reddish.
+    (color) => color.r - color.g > 0.06,
+  );
+  if (hasFailed) {
+    expect(dots, isNotNull, reason: message);
+    expect(dots!.left, closeTo(wordsAt.left, 6), reason: message);
+    expect(dots.right, closeTo(room.right, 8), reason: message);
+  } else {
+    expect(dots, isNull, reason: message);
+  }
+}
