@@ -17,6 +17,7 @@ COMMANDS = [
     ("users", "set-storage-limit"),
     ("lastfm", "purge"),
     ("library", "check"),
+    ("library", "write-marks"),
 ]
 
 

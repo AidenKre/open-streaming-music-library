@@ -25,7 +25,9 @@ class _ManualConnect {
   /// the bound one changes nothing: the user decides whether to reset
   /// ([ConnectDifferentServer]). Success saves the URL and routes to Log in
   /// ([ConnectSucceeded.url]); the session itself starts after login.
-  Future<ConnectOutcome> connect(String url) async {
+  Future<ConnectOutcome> connect(String typed) async {
+    final url = _usableAddress(_ref, typed);
+    if (url == null) return const ConnectFailed(httpsRequiredMessage);
     // A held sign-in belongs to the old server choice: revoke and drop it.
     await _signInFlow.cancelPendingSignIn();
     // A reset the launch could not finish blocks every login until its
@@ -52,7 +54,7 @@ class _ManualConnect {
     }
     final ServerIdentity identity;
     try {
-      identity = await ServerIdentityApi(api: api).fetch(reportOffline: false);
+      identity = await readServerIdentity(_ref, api, reportOffline: false);
     } catch (e) {
       _log('Connect failed: reason=identity_unreadable error=${e.runtimeType}');
       return const ConnectFailed(_identityUnreadable);

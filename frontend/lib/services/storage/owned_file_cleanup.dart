@@ -8,6 +8,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/download/download_paths.dart';
 import 'package:path/path.dart' as p;
 
 /// The app-owned roots a cleanup row may point into (stored as its name).
@@ -35,25 +36,26 @@ enum OwnedCleanupOutcome {
   missing,
 }
 
-/// Keyed FIFO async lock over absolute file paths. Errors in one body never
-/// wedge the chain, and a path's entry is dropped once it is idle.
+/// Keyed FIFO async lock over downloads, by any form of the path. Errors in one
+/// body never wedge the chain, and a path's entry is dropped once it is idle.
 class OwnedPathLocks {
   final Map<String, Future<void>> _tails = {};
 
   /// Runs [body] after every earlier holder of [path] has finished.
   Future<T> withLock<T>(String path, Future<T> Function() body) {
+    final key = storedDownload(path);
     final release = Completer<void>();
-    final previous = _tails[path] ?? Future<void>.value();
+    final previous = _tails[key] ?? Future<void>.value();
     final mine = release.future;
-    _tails[path] = mine;
+    _tails[key] = mine;
     return previous.then((_) async {
       try {
         return await body();
       } finally {
         release.complete();
-        if (identical(_tails[path], mine)) {
+        if (identical(_tails[key], mine)) {
           // Only drops the entry: the removed future is not waited for.
-          unawaited(_tails.remove(path));
+          unawaited(_tails.remove(key));
         }
       }
     });
@@ -110,9 +112,10 @@ class OwnedFileCleanup {
       int? size;
       int? mtime;
       try {
-        if (await FileSystemEntity.type(path, followLinks: false) ==
+        final file = await downloadFile(_documentsDirectory, path);
+        if (await FileSystemEntity.type(file, followLinks: false) ==
             FileSystemEntityType.file) {
-          final stat = await File(path).stat();
+          final stat = await File(file).stat();
           size = stat.size;
           mtime = stat.modified.microsecondsSinceEpoch;
         }
@@ -125,7 +128,7 @@ class OwnedFileCleanup {
             .into(_db.ownedFileCleanupEntries)
             .insert(
               OwnedFileCleanupEntriesCompanion.insert(
-                path: path,
+                path: storedDownload(path),
                 rootKind: OwnedRootKind.downloads.name,
                 size: Value(size),
                 mtime: Value(mtime),
@@ -214,8 +217,8 @@ class OwnedFileCleanup {
   ) async {
     final row = await _readRow(id);
     if (row == null) return OwnedCleanupOutcome.missing;
-    final path = row.path;
     final root = await rootOnce();
+    final path = downloadFileIn(root, row.path);
 
     // Lexical check, then the resolved (symlink-aware) check.
     var absentPrecheck = false;
@@ -248,8 +251,8 @@ class OwnedFileCleanup {
               await (_db.select(_db.tracks)
                     ..where(
                       (t) =>
-                          t.filePath.equals(path) |
-                          t.damagedFilePath.equals(path),
+                          namesDownload(t.filePath, path) |
+                          namesDownload(t.damagedFilePath, path),
                     )
                     ..limit(1))
                   .getSingleOrNull();
