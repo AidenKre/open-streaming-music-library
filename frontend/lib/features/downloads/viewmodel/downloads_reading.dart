@@ -39,7 +39,7 @@ DownloadsReading watchDownloadsReading(Ref ref) {
     jobs: jobs,
     albumTrackCounts: {
       for (final albumId in waitingAlbums)
-        albumId: ?ref.watch(albumTrackCountProvider(albumId)),
+        albumId: ?ref.watch(albumDownloadCountsProvider(albumId)).value?.total,
     },
     changed: ref.watch(staleDownloadsProvider).value ?? const [],
     damaged: ref.watch(damagedDownloadsProvider).value ?? const [],

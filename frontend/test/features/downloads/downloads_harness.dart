@@ -158,10 +158,25 @@ class DownloadsHarness extends LibraryHarness {
   List<String> get toastTexts => [for (final toast in toasts) toast.message];
 }
 
-/// A download manager that does to its jobs what the real one does, one change
-/// of the list for each call, and records the calls that need the server or
-/// the disk.
+/// A download manager over a real [DownloadQueue], which records the calls that
+/// need the server or the disk.
 class SteeredDownloads extends FakeDownloadManager {
+  late DownloadQueue _queue = _queueOf(const []);
+
+  DownloadQueue _queueOf(List<DownloadJob> jobs) => DownloadQueue()
+    ..addAll(jobs)
+    ..addListener(notifyListeners);
+
+  @override
+  DownloadQueueState get state => _queue.state;
+
+  @override
+  void put(List<DownloadJob> jobs) {
+    _queue.dispose();
+    _queue = _queueOf(jobs);
+    notifyListeners();
+  }
+
   final calls = <String>[];
 
   /// What each recorded call waits for before it ends.
@@ -178,14 +193,6 @@ class SteeredDownloads extends FakeDownloadManager {
 
   List<String> get ids => [for (final job in state.jobs) job.uuidId];
 
-  void _remove(bool Function(DownloadJob job) isGone) {
-    final left = [
-      for (final job in state.jobs)
-        if (!isGone(job)) job,
-    ];
-    if (left.length < state.jobs.length) put(left);
-  }
-
   Future<void> _record(String call) async {
     calls.add(call);
     final (gate, error) = (this.gate, this.error);
@@ -194,20 +201,21 @@ class SteeredDownloads extends FakeDownloadManager {
   }
 
   @override
-  void cancelQueued(String uuidId) => cancelQueuedJobs([uuidId]);
+  void cancelQueued(String uuidId) => _queue.cancelQueued(uuidId);
 
   @override
-  void cancelQueuedJobs(Iterable<String> uuidIds) {
-    final ids = uuidIds.toSet();
-    _remove((job) => job.isQueued && ids.contains(job.uuidId));
+  void cancelQueuedJobs(Iterable<String> uuidIds) =>
+      _queue.cancelQueuedJobs(uuidIds);
+
+  @override
+  Future<void> cancelActive(String uuidId) async {
+    if (state.active.any((job) => job.uuidId == uuidId)) {
+      _queue.removeJob(uuidId);
+    }
   }
 
   @override
-  Future<void> cancelActive(String uuidId) async =>
-      _remove((job) => job.isActive && job.uuidId == uuidId);
-
-  @override
-  void clearFinished() => _remove((job) => job.isCompleted || job.isFailed);
+  void clearFinished() => _queue.clearFinished();
 
   @override
   Future<bool> retryFailed(String uuidId) async {

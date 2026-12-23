@@ -3,7 +3,6 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/download/known_progress.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -15,7 +14,7 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final paused = ref.watch(streamsUnavailableNowProvider);
   final pending = [
     for (final job in jobs)
-      if (job.isQueued || job.isActive) job,
+      if (job.isPending) job,
   ];
   final failed = jobs.where((job) => job.isFailed).length;
   final count = countText(pending.length, '1 track', 'tracks');
@@ -44,5 +43,5 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
 double? _pendingProgress(List<DownloadJob> pending) {
   if (pending.length != 1) return null;
   final status = pending.single.status;
-  return status is Active ? knownProgress(status) : null;
+  return status is Active ? status.knownProgress : null;
 }

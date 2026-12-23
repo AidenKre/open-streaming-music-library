@@ -235,7 +235,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     // second job writing the same partial/destination path as the first.
     final seenUuids = <String>{
       for (final j in _queue.state.jobs)
-        if (j.isQueued || j.isActive) j.uuidId,
+        if (j.isPending) j.uuidId,
     };
     final additions = <DownloadJob>[];
 
@@ -434,9 +434,9 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       _queue.cancelQueuedJobs(uuidIds);
 
   /// Queues the failed job of [uuidId] again: the track is read anew and asked
-  /// for in the job's [DownloadJob.requestedQuality], and the new job takes the
-  /// place of the failed one. A file the track still has stays until the new
-  /// one is committed.
+  /// for in the job's [DownloadJob.requestedQuality], and the new job goes to
+  /// the end of the list while the failed one leaves it. A file the track still
+  /// has stays until the new one is committed.
   ///
   /// False when the library no longer has the track; the failed job then
   /// stays. Without a failed job of [uuidId] it changes nothing and is true.

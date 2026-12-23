@@ -6,7 +6,6 @@ import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/download/known_progress.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 /// The state of the Downloads page from what the model says ([reading]).
@@ -14,7 +13,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
   final DownloadsReading(:isOffline, :jobs, :stats) = reading;
   final pending = {
     for (final job in jobs)
-      if (job.isQueued || job.isActive) job.uuidId,
+      if (job.isPending) job.uuidId,
   };
   return DownloadsState(
     status: jobs.isEmpty
@@ -64,7 +63,7 @@ ActiveDownloadRow _activeRow(DownloadJob job, Active status) =>
       coverArtId: job.coverArtId,
       quality: qualityLabel(job.quality),
       unplayableCodec: job.unsupportedCodec,
-      progress: knownProgress(status),
+      progress: status.knownProgress,
       expectedBytes: job.expectedBytes,
     );
 

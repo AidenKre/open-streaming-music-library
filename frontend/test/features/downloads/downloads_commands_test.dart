@@ -10,6 +10,7 @@ import '../../helpers/run_async_until.dart';
 import 'downloads_harness.dart';
 
 const _gone = 'This track is no longer in your library.';
+const _notTriedAgain = "Couldn't queue the download.";
 const _notQueued = "Couldn't queue re-download.";
 const _isQueued = 'Re-download queued';
 
@@ -61,13 +62,17 @@ void _cancelTests() {
     await h.shows((state) => state.active.isEmpty);
     expect(h.downloads.ids, ['m3', 'm2', 'c', 'b']);
 
+    commands.pressCancel('m3');
+    await h.shows((state) => state.queuedCount == 2);
+    expect(h.downloads.ids, ['m2', 'c', 'b']);
+
     h.downloads.put([
       for (final waiting in h.downloads.state.jobs)
         waiting.uuidId == 'c' ? waiting.withStatus(const Active()) : waiting,
     ]);
     commands.pressCancel('c');
-    await h.shows((state) => state.activeCount + state.queuedCount == 2);
-    expect(h.downloads.ids, ['m3', 'm2', 'b']);
+    await h.shows((state) => state.activeCount + state.queuedCount == 1);
+    expect(h.downloads.ids, ['m2', 'b']);
   });
 
   test('Cancel on the row of an album takes away its waiting tracks at once, '
@@ -123,7 +128,7 @@ void _tryAgainTests() {
 
     h.downloads.error = StateError('disk');
     h.commands.pressTryAgain('b');
-    await _expectToasts(h, [_gone, _notQueued]);
+    await _expectToasts(h, [_gone, _notTriedAgain]);
   });
 
   test('Try again does nothing where it is not offered', () async {
@@ -246,6 +251,25 @@ void _dismissTests() {
     gate.complete();
     final state = await h.shows((state) => !_changedIds(state).contains('t6'));
     expect(_changedIds(state), ['t4']);
+  });
+
+  test('a dismiss that cannot be stored is told, and the tracks stay among the '
+      'changed ones', () async {
+    final h = await DownloadsHarness.create();
+    await h.keep('t6', changed: true);
+    await h.keep('t5', changed: true);
+    await h.open();
+    await h.db.customStatement(
+      'CREATE TRIGGER refuse_dismiss '
+      'BEFORE UPDATE OF stale_dismissed_at_revision ON tracks '
+      "BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
+    );
+    const one = "Couldn't dismiss the changed download.";
+    h.commands.pressDismissChanged('t6');
+    await _expectToasts(h, [one]);
+    h.commands.pressDismissAllChanged();
+    await _expectToasts(h, [one, "Couldn't dismiss the changed downloads."]);
+    expect(_changedIds(h.state), ['t6', 't5']);
   });
 }
 

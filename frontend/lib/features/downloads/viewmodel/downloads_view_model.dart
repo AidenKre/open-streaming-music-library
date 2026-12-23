@@ -59,7 +59,7 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
     if (!isOffered) return;
     _run(
       () async => await _downloads.retryFailed(id) ? null : trackGoneMessage,
-      failure: redownloadFailedMessage,
+      failure: trackDownloadFailedMessage,
     );
   }
 
@@ -94,8 +94,10 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
   void pressDismissAllChanged() =>
       _dismiss([for (final row in state.changed) row.id]);
 
-  void _dismiss(List<String> ids) =>
-      unawaited(ref.read(databaseProvider).dismissStaleDownloads(ids));
+  void _dismiss(List<String> ids) => _run(() async {
+    await ref.read(databaseProvider).dismissStaleDownloads(ids);
+    return null;
+  }, failure: _dismissFailedMessage(ids.length));
 
   @override
   void pressRedownloadDamaged(String id) =>
@@ -162,6 +164,10 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
     }());
   }
 }
+
+String _dismissFailedMessage(int count) => count == 1
+    ? "Couldn't dismiss the changed download."
+    : "Couldn't dismiss the changed downloads.";
 
 final downloadsStateProvider =
     NotifierProvider.autoDispose<DownloadsViewModel, DownloadsState>(

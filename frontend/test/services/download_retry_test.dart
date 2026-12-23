@@ -232,6 +232,16 @@ void _noRetryTests() {
     expect(rig.jobs, jobs);
     expect(changes, 0);
   });
+
+  test('a failed job that is cleared while its track is read is not queued '
+      'again', () async {
+    final rig = await _Rig.create();
+    await rig.run(['b'], quality: '192');
+    final answer = rig.manager.retryFailed('b');
+    rig.manager.clearFinished();
+    expect(await answer, isTrue);
+    expect(rig.jobs, isEmpty);
+  });
 }
 
 void _fileTests() {

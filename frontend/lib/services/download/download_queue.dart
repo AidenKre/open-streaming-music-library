@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -17,6 +18,10 @@ class Queued extends DownloadStatus {
 class Active extends DownloadStatus {
   final double progress; // 0.0..1.0
   const Active({this.progress = 0.0});
+
+  /// How much of the download has come, above 0 and at most 1. Null until some
+  /// has: a job starts at 0 before anything is known.
+  double? get knownProgress => progress > 0 ? math.min(progress, 1) : null;
 }
 
 class Completed extends DownloadStatus {
@@ -94,6 +99,9 @@ class DownloadJob {
   bool get isCompleted => status is Completed;
   bool get isFailed => status is Failed;
 
+  /// Whether the job has not ended.
+  bool get isPending => isQueued || isActive;
+
   /// The quality that was asked for: Original when the job fell back from it
   /// because of [unsupportedCodec], else [quality].
   String get requestedQuality =>
@@ -138,7 +146,7 @@ class DownloadQueueState {
 
   /// True iff [uuidId] has a queued or active (not yet finished) job.
   bool isPending(String uuidId) =>
-      jobs.any((j) => j.uuidId == uuidId && (j.isQueued || j.isActive));
+      jobs.any((j) => j.uuidId == uuidId && j.isPending);
 }
 
 /// Owns the in-memory list of [DownloadJob]s and notifies listeners on every
@@ -203,7 +211,7 @@ class DownloadQueue extends ChangeNotifier {
   void clearFinished() {
     if (_disposed) return;
     final remaining = _state.jobs
-        .where((j) => j.isQueued || j.isActive)
+        .where((j) => j.isPending)
         .toList(growable: false);
     _state = DownloadQueueState(jobs: remaining);
     notifyListeners();

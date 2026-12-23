@@ -13,7 +13,6 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/download/known_progress.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:riverpod/riverpod.dart';
@@ -121,6 +120,6 @@ final albumTracksProvider = Provider.autoDispose
 /// Null for a download that has ended: its track says how.
 RowDownload? _underWay(DownloadJob job) => switch (job.status) {
   Queued() => const DownloadWaiting(),
-  final Active status => DownloadRunning(progress: knownProgress(status)),
+  final Active status => DownloadRunning(progress: status.knownProgress),
   Completed() || Failed() => null,
 };

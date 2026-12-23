@@ -354,8 +354,11 @@ String downloadQueuedMessage(LibraryScope scope) =>
 /// fails only on a local fault of unknown cause, which a retry is not known
 /// to fix, so no "Try again."
 String downloadFailedMessage(LibraryScope scope) => scope is TrackScope
-    ? "Couldn't queue the download."
+    ? trackDownloadFailedMessage
     : "Couldn't queue the downloads.";
+
+/// Shown when the download of one track could not be queued.
+const trackDownloadFailedMessage = "Couldn't queue the download.";
 
 /// Shown when every re-download of out-of-date downloads was queued.
 const redownloadQueuedMessage = 'Re-download queued';
