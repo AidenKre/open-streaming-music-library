@@ -74,6 +74,18 @@ class _SessionLaunch {
     );
   }
 
+  /// A saved address this platform may not use: nothing is sent to it, and
+  /// the sign-in and library stay. The gate is closed so that a later resume
+  /// of the app does not probe it either.
+  SessionStart _refuseSavedAddress(String url) {
+    _ref.read(serverBindingGateProvider).closeSignedOut();
+    return SessionStart(
+      SessionStartKind.serverAddress,
+      serverUrl: url,
+      error: httpsRequiredMessage,
+    );
+  }
+
   /// Launch: resume the saved server, if any. A single health probe (a
   /// hanging saved URL must not hold the splash for the retry budget):
   /// a healthy answer opens online; any other answer, and no answer at all,
@@ -113,6 +125,7 @@ class _SessionLaunch {
         error: _loggedOutNotice,
       );
     }
+    if (_usableAddress(_ref, url) == null) return _refuseSavedAddress(url);
     // Credentials decide the route before anything is sent or created:
     // unreadable is unknown, never Log in; absent is Log in.
     if (_ref.read(credentialsUnavailableProvider)) {
