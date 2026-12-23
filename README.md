@@ -26,7 +26,7 @@ instead of renting it from a big streaming service.
 3. Build and run the app: [`frontend/README.md`](frontend/README.md). On its
    first screen, enter the server's address and log in as the master admin.
    iPhone, iPad and Mac need an `https://` address for a server on another
-   computer; for a server on the same computer, `http://localhost:8000` works.
+   computer; on a Mac, for a server on that Mac, `http://localhost:8000` works.
 
 ## Checks
 
