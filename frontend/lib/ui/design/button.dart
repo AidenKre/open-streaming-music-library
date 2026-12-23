@@ -5,6 +5,7 @@ import 'button_face.dart';
 import 'layout.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
+import 'pressed_slab.dart';
 import 'sign.dart';
 import 'slab.dart';
 import 'text_scale_cap.dart';
@@ -224,22 +225,16 @@ class Button extends StatelessWidget {
 
   /// What the label stands on.
   Widget _onGround(Widget face, {required bool isPressed}) {
-    final ground = PressedGround(isPressed: isPressed, child: face);
     final seed = label.length;
     return switch (_ground) {
-      // The second print is nearer by as much as the slab sinks, so it stays
-      // where it is.
-      .slab => Transform.translate(
-        offset: isPressed ? const Offset(2, 2) : Offset.zero,
-        child: Slab(nearSecondPrint: isPressed, seed: seed, child: ground),
-      ),
+      .slab => PressedSlab(isPressed: isPressed, seed: seed, child: face),
       .frame => Box(
         color: _inks.frame!,
         marks: opensMenu ? .broken : .plain,
         seed: seed,
-        child: ground,
+        child: PressedGround(isPressed: isPressed, child: face),
       ),
-      .none => ground,
+      .none => PressedGround(isPressed: isPressed, child: face),
     };
   }
 }

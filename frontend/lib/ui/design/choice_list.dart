@@ -1,5 +1,14 @@
 import 'package:flutter/widgets.dart';
 
+import 'arrow_keys.dart';
+import 'box.dart';
+import 'osml_theme.dart';
+import 'pressable.dart';
+import 'pressed_ground.dart';
+import 'pressed_slab.dart';
+import 'sign.dart';
+import 'slab.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 /// One row of a [ChoiceList].
@@ -68,5 +77,163 @@ class ChoiceList<T extends Object> extends StatelessWidget {
   final ValueChanged<T> onChosen;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: ArrowKeys(
+      axis: Axis.vertical,
+      child: Semantics(
+        role: .radioGroup,
+        container: true,
+        explicitChildNodes: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            for (final (index, choice) in choices.indexed)
+              _buildRow(index, choice, isChosen: choice.value == chosen),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildRow(int index, Choice<T> choice, {required bool isChosen}) {
+    final Choice(:title, :detail, :mark, :disabledBecause) = choice;
+    return Pressable(
+      enabled: disabledBecause == null,
+      onTap: () {
+        if (!isChosen) onChosen(choice.value);
+      },
+      builder: (_, states) => Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: isChosen,
+        label: [title, detail, ?mark, ?disabledBecause].join('\n'),
+        value: '${index + 1} of ${choices.length}',
+        excludeSemantics: true,
+        child: _onGround(
+          _ChoiceFace(choice, isChosen: isChosen),
+          index: index,
+          isOnSlab: isChosen && disabledBecause == null,
+          states: states,
+        ),
+      ),
+    );
+  }
+
+  Widget _onGround(
+    Widget face, {
+    required int index,
+    required bool isOnSlab,
+    required Set<WidgetState> states,
+  }) {
+    final isPressed = states.contains(WidgetState.pressed);
+    if (isOnSlab) {
+      return PressedSlab(isPressed: isPressed, seed: 22, child: face);
+    }
+    return Box(
+      marks: .twice,
+      color: states.contains(WidgetState.disabled) ? .border : .borderStrong,
+      // Each frame picks its marks with eight seeds.
+      seed: 8 * index,
+      child: PressedGround(isPressed: isPressed, child: face),
+    );
+  }
+}
+
+/// The words of a choice, with the tick of the chosen one.
+class _ChoiceFace extends StatelessWidget {
+  const _ChoiceFace(this.choice, {required this.isChosen});
+
+  final Choice<Object> choice;
+  final bool isChosen;
+
+  bool get _isEnabled => choice.disabledBecause == null;
+
+  bool get _isOnSlab => isChosen && _isEnabled;
+
+  /// What the title and the tick, the detail and the mark are in.
+  ({OsmlColor strong, OsmlColor weak, OsmlColor mark}) get _inks {
+    if (!_isEnabled) {
+      return (strong: .textMuted, weak: .textMuted, mark: .textMuted);
+    }
+    return isChosen
+        ? (strong: .textInverse, weak: .textInverse, mark: .textInverse)
+        : (strong: .text, weak: .textMuted, mark: .firstInk);
+  }
+
+  /// How thick the title and the mark are.
+  FontWeight get _heavy => FontWeight(_isOnSlab ? 750 : 600);
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final body = osml.type(.body);
+    return Stack(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(54, 5, 16, 3),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _titleAndMark(osml),
+                _type(
+                  osml,
+                  choice.detail,
+                  body.copyWith(fontWeight: FontWeight(_isOnSlab ? 520 : 320)),
+                  _inks.weak,
+                ),
+                if (choice.disabledBecause case final reason?)
+                  _type(osml, reason, body, .warning),
+              ],
+            ),
+          ),
+        ),
+        if (isChosen)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 56,
+            child: Center(
+              child: _type(
+                osml,
+                OsmlSign.boxTick,
+                body.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
+                _inks.strong,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _titleAndMark(OsmlTokens osml) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: osml.space(.sm),
+    children: [
+      Expanded(
+        child: _type(
+          osml,
+          choice.title,
+          osml.type(.title).copyWith(fontWeight: _heavy),
+          _inks.strong,
+        ),
+      ),
+      if (choice.mark case final mark?)
+        _type(
+          osml,
+          mark.toUpperCase(),
+          osml.type(.detail).copyWith(letterSpacing: 1.4, fontWeight: _heavy),
+          _inks.mark,
+        ),
+    ],
+  );
+
+  Widget _type(OsmlTokens osml, String text, TextStyle style, OsmlColor ink) {
+    final inked = style.copyWith(color: osml.color(ink));
+    return _isOnSlab ? SlabLabel(text, style: inked) : Text(text, style: inked);
+  }
 }
