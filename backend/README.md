@@ -5,6 +5,7 @@ How to install, run and look after the OSML server.
 - [Requirements](#requirements)
 - [Install and start](#install-and-start)
 - [Run with Docker](#run-with-docker)
+- [Behind Tailscale](#behind-tailscale)
 - [Stopping the server](#stopping-the-server)
 - [Where things live on disk](#where-things-live-on-disk)
 - [Import folders](#import-folders)
@@ -148,7 +149,9 @@ docker compose up -d
 
 ### Backup and restore
 
-Both with the server stopped, in `backend/docker/`:
+In `backend/docker/`. A backup is worth only what one tried restore has shown.
+
+Back up, with the server stopped:
 
 ```sh
 docker compose stop
@@ -156,13 +159,50 @@ docker run --rm -v osml_data:/data -v "$PWD":/backup --entrypoint tar osml-serve
 docker compose start
 ```
 
-```sh
-docker compose stop
-docker run --rm -v osml_data:/data -v "$PWD":/backup --entrypoint sh osml-server -c 'find /data -mindepth 1 -delete && tar -xzpf /backup/osml-data.tar.gz -C /data'
-docker compose start
-```
+This covers the database, cover art and caches. Back up `osml-files/` like any folder. Keep backups [at most 30 days](#backups-and-the-request-log-at-most-30-days).
 
-This covers the database, cover art and caches. Back up `osml-files/` like any folder.
+**Restore** `osml-data.tar.gz` from this folder, one step at a time. If a command fails, do not go on. The volume needs room for the old data and the unpacked backup at once.
+
+1. Stop the server:
+
+   ```sh
+   docker compose stop
+   ```
+
+2. Test the backup. Go on only if it prints `backup OK`:
+
+   ```sh
+   docker run --rm -v "$PWD":/backup:ro --entrypoint sh osml-server -c 'gzip -t /backup/osml-data.tar.gz && tar -tzf /backup/osml-data.tar.gz > /dev/null && echo "backup OK"'
+   ```
+
+3. Unpack it into a new folder beside the live data, which stays as it is. Go on only if it prints `unpacked OK`:
+
+   ```sh
+   docker run --rm -v osml_data:/data -v "$PWD":/backup:ro --entrypoint sh osml-server -c 'set -e; mkdir /data/restore-new; tar -xzpf /backup/osml-data.tar.gz -C /data/restore-new; rm -rf /data/restore-new/restore-new /data/restore-new/restore-old; test -f /data/restore-new/database/database.db; echo "unpacked OK"'
+   ```
+
+4. Swap it in. The old data moves to `restore-old` in the volume:
+
+   ```sh
+   docker run --rm -v osml_data:/data --entrypoint sh osml-server -c 'set -e; test -f /data/restore-new/database/database.db; mkdir /data/restore-old; find /data -mindepth 1 -maxdepth 1 ! -name restore-new ! -name restore-old -exec mv -t /data/restore-old {} +; find /data/restore-new -mindepth 1 -maxdepth 1 -exec mv -t /data {} +; rmdir /data/restore-new; echo "swapped OK"'
+   ```
+
+5. Start the server, then check that `http://localhost:8000/` (or your `OSML_PORT`) answers and that you can sign in to the app:
+
+   ```sh
+   docker compose start
+   ```
+
+6. Only when you are sure, remove the old data:
+
+   ```sh
+   docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-old
+   ```
+
+- **Step 2 failed:** `docker compose start` runs the server on the live data again.
+- **Step 3 failed:** the live data is untouched. Remove the partial copy with `docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-new`, then `docker compose start`.
+- **To go back to the old data** (before step 6): stop the server, run `docker run --rm -v osml_data:/data --entrypoint mv osml-server /data/restore-old /data/restore-new`, then steps 4 and 5. The data from the backup is then in `restore-old`.
+- An account deleted after the backup was made comes back with it: delete it again.
 
 **`docker compose down -v` and `docker volume prune` delete the database:** every account, playlist and play history. The music in `osml-files/` survives.
 
@@ -178,6 +218,35 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
 - **Files in `osml-files/` belong to root (Linux):** check `PUID` and `PGID` in `.env` against `id -u` and `id -g`.
 - **Docker Desktop's disk is full (Mac, Windows):** raise its disk limit in Docker Desktop settings.
 - **An import shows up late:** on Mac and Windows it can take up to a minute.
+
+## Behind Tailscale
+
+For a server at home that a few people reach from outside, with no port opened to the internet. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) gives it an `https://` address inside your private Tailscale network.
+
+The app on iPhone, iPad and Mac accepts only an `https://` address for a server on another computer. `http://` works only for `localhost`, `127.0.0.1` and `::1`.
+
+**Set up.** Install Tailscale on the server's computer and sign in. Serve needs [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled for your network. Then, with the server running on port 8000 (or your `OSML_PORT`):
+
+```sh
+tailscale serve --bg 8000
+tailscale serve status
+```
+
+`status` shows the address, such as `https://music.example.ts.net`. Enter the whole name in the app.
+
+**Let people in.** Either [share the server's computer](https://tailscale.com/docs/features/sharing) with them, which gives them that computer only, or [invite them to your network](https://tailscale.com/docs/features/sharing/how-to/invite-any-user). Send them the address and [`CONNECTING.md`](../CONNECTING.md).
+
+**Signup is still open** to everyone who can reach the server. Once your people have their accounts, set `OSML_SIGNUP_ENABLED=false` (see [Settings](#master-admin-and-signup)). While it is closed, nobody can create an account.
+
+**Sign-in limit** (see [Which address the server sees](#which-address-the-server-sees)). Serve is a proxy on this computer and puts the caller's Tailscale address in `X-Forwarded-For`:
+
+- Without Docker, or with `network_mode: host`: each device has its own limit.
+- With Docker's published port, as in `docker-compose.yml`: every device counts as one, so all of them share the 20 attempts.
+
+**The port stays open** beside Serve: plain `http://` still reaches the server on your network.
+
+- Without Docker, leave `--host 0.0.0.0` out of the start command: then only this computer, and so Serve, reaches it.
+- With Docker, the port is published on every network address of the computer. To publish it to this computer only, set the line under `ports` in `docker-compose.yml` to `"127.0.0.1:${OSML_PORT:-8000}:8000"` and run `docker compose up -d`. With a Docker Engine older than 28.0.0, computers on the same network can still reach it.
 
 ## Stopping the server
 
@@ -221,11 +290,33 @@ backend/
 
 The server wrote one random value into both `.server-mark` files and keeps the same value in its database. While a mark is missing or different (the disk is not mounted, or another disk is at that path), it deletes no account and stops a deletion under way: it says so in its log, naming the mark, at each start and when it first meets the problem while removing an account, and `users delete` refuses. Deleting an account would otherwise leave its music behind without an owner.
 
-After moving the music to another disk on purpose:
+The log line looks like this (it names each mark and what is wrong with it):
+
+```text
+ERROR:    Account deletion is stopped: the mark file .server-mark in the music folder (MUSIC_LIBRARY_DIR) is missing. Check that the music disk is mounted. If the music was moved on purpose, stop the server and run `library write-marks`.
+```
+
+**If you did not move the music, do not write new marks:** mount the right disk. The command marks whatever is at the path, also an empty folder, and the message stops while the music is still missing.
+
+After moving the music to another disk or folder on purpose, without Docker:
 
 1. If a folder's path changed, set it, then start the server once.
 2. Stop the server.
-3. Check that the music is really there (`music/` holds the users' folders), then run `uv run python -m app.cli library write-marks`. The command marks whatever disk is at that path.
+3. Check that the music is really there (`music/` holds the users' folders), then write the marks:
+
+   ```sh
+   uv run python -m app.cli library write-marks
+   ```
+
+4. Start the server.
+
+With Docker: for a new files folder, first set `OSML_FILES_DIR` in `.env` and run `docker compose up -d`. Check that the music is there, then, in `backend/docker/`:
+
+```sh
+docker compose stop
+docker compose run --rm osml osml-admin library write-marks
+docker compose start
+```
 
 ### Backups and the database files
 
@@ -576,6 +667,19 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 - An empty user row stays for about 15 minutes, while the server looks again for anything written late. It counts toward `OSML_MAX_USERS`. A restart removes it at once.
 - While the music disk is not there, nothing is removed; removal goes on when it is back.
 - If a folder turns out to be a link, or to overlap another user's, the account stays closed and its files stay. The server's log says why.
+
+### Backups and the request log: at most 30 days
+
+If others use your server, keep backups and the request log no longer than 30 days: both still hold the data of a deleted account. The server deletes neither; that is your job.
+
+**Backups:** delete every copy older than 30 days, of the database (`osml-data.tar.gz`, or the data folder) and of the music folders. A `restore-old` folder left by [a restore](#backup-and-restore) is a copy too.
+
+**Request log:** one line per request, with the caller's network address.
+
+| How the server runs | Where the log is | To keep at most 30 days |
+| --- | --- | --- |
+| `uv run uvicorn ...` | The command's output: the server writes no log file. It is wherever you send it (the terminal, a file, your service manager's log). The lines carry no time of their own. | Delete it there. |
+| Docker | `docker compose logs` (`-t` shows the times). Rotated by size (3 files of 10 MB), not by age. | At least every 30 days, run `docker compose up -d --force-recreate` in `backend/docker/`: the new container starts with an empty log. |
 
 ## Tests
 
