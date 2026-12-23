@@ -55,6 +55,10 @@ class Capabilities {
   /// button too.
   bool get needsMenuButton => _isDesktop;
 
+  /// People use touch here, where nothing can hover, so the menu button of a
+  /// row does not wait for a pointer.
+  bool get showsRowMenuButtonAlways => !_isDesktop;
+
   /// People use a mouse here, so a scrollbar shows before one has moved.
   bool get showsScrollbarAtFirst => _isDesktop;
 
