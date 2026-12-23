@@ -183,7 +183,22 @@ class NamesRule extends Rule {
 
   /// A file `uses io.Platform`, each entry of [SourceFile.names] told once.
   @override
-  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final file in tree.files.values) {
+      if (!layer.holds(file.path)) continue;
+      for (final name in file.names.toSet().difference(allowed)) {
+        if (_isBarred(name)) yield Offence(file.path, 'uses $name', because);
+      }
+    }
+  }
+
+  bool _isBarred(String name) {
+    final dot = name.lastIndexOf('.');
+    return barred.contains(name) ||
+        dot >= 0 &&
+            (barred.contains(name.substring(dot)) ||
+                barred.contains(name.substring(dot + 1)));
+  }
 }
 
 /// No file in [layer] writes a number other than 0 (see [SourceNumber]) in one
@@ -205,5 +220,26 @@ class NumbersRule extends Rule {
   /// A file `passes 8 to EdgeInsets.all` or `passes 14 as fontSize`, each told
   /// once.
   @override
-  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final file in tree.files.values) {
+      if (!layer.holds(file.path)) continue;
+      final passed = {
+        for (final number in file.numbers)
+          if (!_isZero(number.literal)) ?_barredUseOf(number),
+      };
+      for (final use in passed) {
+        yield Offence(file.path, 'passes $use', because);
+      }
+    }
+  }
+
+  String? _barredUseOf(SourceNumber number) {
+    final (:literal, :call, :argument) = number;
+    if (calls.contains(call) || call.split('.').any(calls.contains)) {
+      return '$literal to $call';
+    }
+    return arguments.contains(argument) ? '$literal as $argument' : null;
+  }
+
+  bool _isZero(String literal) => num.parse(literal.replaceAll('_', '')) == 0;
 }

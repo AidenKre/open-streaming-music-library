@@ -85,6 +85,30 @@ List<Rule> layeringRules(SourceTree lib) {
       because: 'the model does not know the screens, nor their Riverpod',
     ),
     ..._scenarioRules,
+    NamesRule(
+      Layer.anythingBut(
+        Layer.files('the capabilities', ['services/capabilities.dart']),
+      ),
+      barred: const {
+        'defaultTargetPlatform',
+        'TargetPlatform',
+        'kIsWeb',
+        'kIsWasm',
+        'Platform',
+        '.platform',
+      },
+      allowed: const {'SystemChannels.platform'},
+      because: 'the app asks Capabilities what it can do here',
+    ),
+    NamesRule(
+      Layer(
+        'features/ and models/app/',
+        (target) => _features.holds(target) || _appModels.holds(target),
+      ),
+      barred: const {'operator =='},
+      allowed: const {'ValueEqual.operator =='},
+      because: 'a value class extends ValueEqual and lists its fields',
+    ),
     LayerRule(
       _appModels,
       mayImport: [_models, _headlessPackages],
@@ -139,6 +163,29 @@ List<Rule> _featureRules(SourceTree lib) {
           'the shared navigation, prompts and messages for it, in the look of '
           'the design layer',
     ),
+    NamesRule(
+      views,
+      barred: const {
+        'GestureDetector',
+        'Navigator',
+        'showGeneralDialog',
+        'TextStyle',
+      },
+      because:
+          'a view takes its controls, dialogs and text styles from the design '
+          'layer and asks its ViewModel to navigate',
+    ),
+    NumbersRule(
+      views,
+      calls: _colorsAndInsets,
+      arguments: const {'fontSize'},
+      because: 'a view takes its colours and sizes from the theme',
+    ),
+    NamesRule(
+      _features,
+      barred: const {'filePath', 'damagedFilePath'},
+      because: 'where a file lies on disk is for the model to know',
+    ),
     LayerRule(
       viewModels,
       mayImport: [viewModels, _model, _headlessPackages],
@@ -159,6 +206,24 @@ List<Rule> _featureRules(SourceTree lib) {
     ),
   ];
 }
+
+/// The classes, and their constructors as a shorthand: nothing is resolved, so
+/// the `.all(2)` of a border is held to be that of an inset.
+const _colorsAndInsets = {
+  'Color',
+  '.from',
+  '.fromARGB',
+  '.fromRGBO',
+  'EdgeInsets',
+  'EdgeInsetsDirectional',
+  'EdgeInsetsGeometry',
+  '.all',
+  '.directional',
+  '.fromLTRB',
+  '.fromSTEB',
+  '.only',
+  '.symmetric',
+};
 
 /// The design layer and the widgets that features share.
 List<Rule> _sharedUiRules(SourceTree lib) => [
@@ -193,6 +258,19 @@ final List<Rule> _scenarioRules = [
     scenarioCode,
     mayImport: [Layer.anythingBut(_io)],
     because: 'a scripted run stands on made-up data',
+  ),
+  NamesRule(
+    scenarioCode,
+    barred: const {
+      'ApiClient',
+      'HttpClient',
+      'AppDatabase',
+      'DateTime.now',
+      'DateTime.timestamp',
+      'SystemClock',
+      'Stopwatch',
+    },
+    because: 'a scripted run shows the same thing each time, without a server',
   ),
   BaseClassRule(
     scenarioCode,
