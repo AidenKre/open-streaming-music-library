@@ -78,9 +78,24 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
     return uuids;
   }
 
-  /// Whether the list of [query] has a track, and whether it has a downloaded
-  /// one. Live.
-  Stream<({bool any, bool downloaded})> watchTracksInList(ListQuery query) {
+  /// Those of [uuids] whose tracks have a usable file.
+  Future<Set<String>> getDownloadedUuids(List<String> uuids) async {
+    final downloaded = <String>{};
+    for (final chunk in uuids.slices(_BrowseQueries._idsPerRead)) {
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      final rows = await customSelect(
+        'SELECT t.uuid_id FROM tracks AS t '
+        'WHERE t.uuid_id IN ($placeholders) AND $usableDownloadPredicate',
+        variables: [for (final uuid in chunk) Variable.withString(uuid)],
+        readsFrom: {tracks},
+      ).get();
+      downloaded.addAll([for (final row in rows) row.read<String>('uuid_id')]);
+    }
+    return downloaded;
+  }
+
+  /// What the list of [query] has to play, live.
+  Stream<TracksInList> watchTracksInList(ListQuery query) {
     final (rows, vars) = _listRows(query);
     final (downloadedRows, downloadedVars) = _listRows(query.onlyDownloaded);
     return customSelect(

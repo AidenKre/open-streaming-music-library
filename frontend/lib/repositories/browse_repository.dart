@@ -243,9 +243,8 @@ class BrowseRepository {
     ).map((rows) => [for (final track in rows) RecentlyAddedTrack(track)]),
   };
 
-  /// Whether the list of [query] has a track, and whether it has a downloaded
-  /// one. Live.
-  Stream<({bool any, bool downloaded})> watchTracksInList(ListQuery query) =>
+  /// What the list of [query] has to play, live.
+  Stream<TracksInList> watchTracksInList(ListQuery query) =>
       _db.watchTracksInList(query);
 
   /// The uuids of the whole list of [query], of tracks or singles.
@@ -309,6 +308,10 @@ class BrowseRepository {
     orderBy: CollectionOrdering.albumTracks,
     downloadedOnly: downloadedOnly,
   );
+
+  /// Those of [uuids] whose tracks have a usable file on this device.
+  Future<Set<String>> getDownloadedUuids(List<String> uuids) =>
+      _db.getDownloadedUuids(uuids);
 
   // ── Tracks ──────────────────────────────────────────────────────────────
 

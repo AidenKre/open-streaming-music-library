@@ -413,8 +413,9 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
 
 /// The toast that says how a playback action went; null when there is nothing
 /// to say. Only a failed start offers Try again, which calls [tryAgain]: the
-/// other answers would be the same again. Only a Play next into a running
-/// queue offers Undo, which calls [undo] with its receipt.
+/// other answers would be the same again, that of an expired snapshot until
+/// its page has taken a new one. Only a Play next into a running queue offers
+/// Undo, which calls [undo] with its receipt.
 ToastMessage? playbackOutcomeToast(
   PlaybackOutcome outcome, {
   required void Function() tryAgain,

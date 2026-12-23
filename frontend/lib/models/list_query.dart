@@ -54,3 +54,7 @@ final class ListQuery extends ValueEqual {
   @override
   List<Object?> get fields => [kind, artistId, sort, searchText, filter];
 }
+
+/// Whether a list has a track, and whether it has one with a usable file on
+/// this device.
+typedef TracksInList = ({bool any, bool downloaded});

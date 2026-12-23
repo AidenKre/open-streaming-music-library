@@ -239,7 +239,7 @@ void _lengthTests() {
     });
 
     final all = [for (var i = 1; i <= _many; i++) uuid(i)].join();
-    for (final (i, list) in [
+    final lists = [
       QueryList(ListQuery(kind: MediaKind.artists)),
       QueryList(ListQuery(kind: MediaKind.albums)),
       QueryList(ListQuery(kind: MediaKind.tracks)),
@@ -247,8 +247,20 @@ void _lengthTests() {
       await captureRecents(_container, kinds: [MediaKind.tracks]),
       await captureRanking(_container, RankingKind.tracks),
       await captureRanking(_container, RankingKind.albums),
-    ].indexed) {
+    ];
+    for (final (i, list) in lists.indexed) {
       expect(await _tracks(list) == all, isTrue, reason: 'list $i');
+    }
+
+    await (_db.update(_db.tracks)..where((t) => t.uuidId.equals(uuid(_many))))
+        .write(const TracksCompanion(filePath: Value('last.flac')));
+    final repository = _container.read(playableListRepositoryProvider);
+    for (final (i, list) in lists.indexed) {
+      expect(
+        await repository.watchTracksIn(list).first,
+        (any: true, downloaded: true),
+        reason: 'the last row of list $i is downloaded',
+      );
     }
   });
 }

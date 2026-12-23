@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/collection_ref.dart';
@@ -13,10 +14,6 @@ import 'package:frontend/repositories/recents_snapshot_pager.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
 import 'package:riverpod/riverpod.dart';
-
-/// Whether a list has a track, and whether it has one with a usable file on
-/// this device.
-typedef TracksInList = ({bool any, bool downloaded});
 
 /// One row of a list, by its id.
 sealed class _Row {
@@ -37,6 +34,11 @@ final class _TrackRow extends _Row {
   const _TrackRow(this.uuid);
   final String uuid;
 }
+
+/// The rows one snapshot of the history holds. With [downloadedOnly] it was
+/// taken with the Downloaded filter, and an artist or album in it stands for
+/// its downloaded tracks alone.
+typedef _SnapshotRows = ({List<_Row> rows, bool downloadedOnly});
 
 /// The tracks a [PlayableList] stands for.
 class PlayableListRepository {
@@ -73,13 +75,18 @@ class PlayableListRepository {
     ),
     RecentlyPlayedList(:final snapshots) => _snapshots.readUnder(
       snapshots,
-      () => _recentTracks(snapshots, downloadedOnly: downloadedOnly),
+      () async => _snapshotTracks(
+        await _recentRows(snapshots),
+        downloadedOnly: downloadedOnly,
+      ),
       expired: () => null,
     ),
     RankingList(:final snapshot) => _snapshots.readUnder(
       [snapshot],
-      () async =>
-          _tracksOf(await _rankedRows(list), downloadedOnly: downloadedOnly),
+      () async => _snapshotTracks(
+        await _rankedRows(list),
+        downloadedOnly: downloadedOnly,
+      ),
       expired: () => null,
     ),
   };
@@ -87,18 +94,14 @@ class PlayableListRepository {
   /// What [list] has to play, live. A snapshot that has expired still counts.
   Stream<TracksInList> watchTracksIn(PlayableList list) => switch (list) {
     QueryList(:final query) => _browse.watchTracksInList(query),
-    RecentlyPlayedList(:final snapshots) => _watchTracks(
-      (downloadedOnly) =>
-          _recentTracks(snapshots, downloadedOnly: downloadedOnly),
+    RecentlyPlayedList(:final snapshots) => _watchSnapshots(
+      () => _recentRows(snapshots),
     ),
-    RankingList() => _watchTracks(
-      (downloadedOnly) async =>
-          _tracksOf(await _rankedRows(list), downloadedOnly: downloadedOnly),
-    ),
+    RankingList() => _watchSnapshots(() => _rankedRows(list)),
   }.distinct();
 
-  Stream<TracksInList> _watchTracks(
-    Future<List<String>> Function(bool downloadedOnly) read,
+  Stream<TracksInList> _watchSnapshots(
+    Future<List<_SnapshotRows>> Function() read,
   ) => watchTables(
     _db,
     [
@@ -110,10 +113,37 @@ class PlayableListRepository {
       _db.serverBinding,
     ],
     () async {
-      if ((await read(true)).isNotEmpty) return (any: true, downloaded: true);
-      return (any: (await read(false)).isNotEmpty, downloaded: false);
+      final snapshots = await read();
+      if (await _hasTrack(snapshots, downloadedOnly: true)) {
+        return (any: true, downloaded: true);
+      }
+      return (
+        any: await _hasTrack(snapshots, downloadedOnly: false),
+        downloaded: false,
+      );
     },
   );
+
+  /// Whether [_snapshotTracks] would give a track. It stops at the first rows
+  /// that have one.
+  Future<bool> _hasTrack(
+    List<_SnapshotRows> snapshots, {
+    required bool downloadedOnly,
+  }) async {
+    for (final snapshot in snapshots) {
+      for (final rows in snapshot.rows.slices(_rowsPerLook)) {
+        final tracks = await _tracksOf(
+          rows,
+          downloadedOnly: downloadedOnly || snapshot.downloadedOnly,
+        );
+        if (tracks.isNotEmpty) return true;
+      }
+    }
+    return false;
+  }
+
+  /// How many rows are searched at once for a track that can play.
+  static const _rowsPerLook = 500;
 
   Future<List<String>> _queryTracks(ListQuery query) async {
     final downloadedOnly = query.filter == LibraryFilter.downloaded;
@@ -133,22 +163,32 @@ class PlayableListRepository {
     }
   }
 
-  /// A snapshot taken with the Downloaded filter gives downloaded tracks only.
-  Future<List<String>> _recentTracks(
-    List<HistorySnapshotToken> snapshots, {
+  /// The tracks of [snapshots] in turn, each once, at its first place.
+  Future<List<String>> _snapshotTracks(
+    List<_SnapshotRows> snapshots, {
     required bool downloadedOnly,
-  }) async {
+  }) async => {
+    for (final snapshot in snapshots)
+      ...await _tracksOf(
+        snapshot.rows,
+        downloadedOnly: downloadedOnly || snapshot.downloadedOnly,
+      ),
+  }.toList();
+
+  Future<List<_SnapshotRows>> _recentRows(
+    List<HistorySnapshotToken> snapshots,
+  ) async {
     final instanceId = (await _binding.current())?.instanceId ?? '';
-    final uuids = <String>{};
-    for (final snapshot in snapshots) {
-      final refs = await _recents.allRefs(snapshot);
-      uuids.addAll(
-        await _tracksOf([
-          for (final ref in refs) ?_rowOf(ref, instanceId),
-        ], downloadedOnly: downloadedOnly || _recents.downloadedOnly(snapshot)),
-      );
-    }
-    return uuids.toList();
+    return [
+      for (final snapshot in snapshots)
+        (
+          rows: [
+            for (final ref in await _recents.allRefs(snapshot))
+              ?_rowOf(ref, instanceId),
+          ],
+          downloadedOnly: _recents.downloadedOnly(snapshot),
+        ),
+    ];
   }
 
   static _Row? _rowOf(RecentRef ref, String instanceId) {
@@ -158,9 +198,9 @@ class PlayableListRepository {
     return ref.type == RecentEntityType.artist ? _ArtistRow(id) : _AlbumRow(id);
   }
 
-  Future<List<_Row>> _rankedRows(RankingList list) async {
+  Future<List<_SnapshotRows>> _rankedRows(RankingList list) async {
     final RankingList(:kind, :snapshot) = list;
-    return switch (kind) {
+    final rows = switch (kind) {
       RankingKind.tracks => [
         for (final uuid in await _topTracks.allKeys(snapshot)) _TrackRow(uuid),
       ],
@@ -171,6 +211,7 @@ class PlayableListRepository {
         for (final id in await _topAlbums.allKeys(snapshot)) _AlbumRow(id),
       ],
     };
+    return [(rows: rows, downloadedOnly: false)];
   }
 
   /// The tracks of [rows] in turn, each once, at its first place.
@@ -191,10 +232,7 @@ class PlayableListRepository {
         if (row is _TrackRow) row.uuid,
     ];
     final kept = downloadedOnly
-        ? {
-            for (final track in await _browse.getTracksByUuids(tracks))
-              if (track.isDownloaded) track.uuidId,
-          }
+        ? await _browse.getDownloadedUuids(tracks)
         : tracks.toSet();
     return {
       for (final row in rows)

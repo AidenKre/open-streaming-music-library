@@ -109,6 +109,20 @@ void _orderTests() {
     }
   });
 
+  test('Play and a tap queue the tracks of one artist by album in the order '
+      'of the artist', () async {
+    final queue = await _library();
+    final ofCleo = ListQuery(
+      kind: MediaKind.tracks,
+      artistId: 1,
+      sort: LibrarySort.album,
+    );
+    await queue.play(QueryList(ofCleo));
+    expect(await queue.now(), ('bacg', 'b'));
+    await queue.tap(ofCleo, 'c');
+    expect(await queue.now(), ('bacg', 'c'));
+  });
+
   test('a track with unknown values plays at its place and keeps them '
       'unknown in the queue', () async {
     final queue = await _library();
@@ -252,6 +266,12 @@ void _offlineTests() {
       expect(await queue.now(), ('dabg', 'b'));
       await queue.play(QueryList(ListQuery(kind: MediaKind.artists)));
       expect(await queue.now(), ('dbag', 'd'));
+      await queue.play(
+        QueryList(
+          ListQuery(kind: MediaKind.tracks, sort: LibrarySort.dateAdded),
+        ),
+      );
+      expect(await queue.now(), ('gadb', 'g'));
       await queue.shuffle(ranking);
       // The list is b a g d.
       expect(await queue.now(), ('bgda', 'b'));
