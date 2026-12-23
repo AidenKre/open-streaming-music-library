@@ -69,6 +69,8 @@ void _stillTests() {
       for (final shape in LoadingShape.values) {
         await _show(tester, shape, motion: false, status: status);
         final reason = '${shape.name} ${status.fields}';
+        // A scroll view asks for one frame itself when it is first laid out.
+        await tester.pump();
         expect(tester.binding.hasScheduledFrame, isFalse, reason: reason);
         final first = _bytes(await stagePixels(tester));
         await tester.pump(const Duration(milliseconds: 700));

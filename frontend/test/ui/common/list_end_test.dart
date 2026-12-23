@@ -34,8 +34,9 @@ Future<double> _show(
   );
   expect(tester.takeException(), isNull);
   expect(tester.getRect(rowAt(2)).bottom, 3 * rowHeight);
+  // Without any height it counts as offstage.
   return tester
-      .renderObject<RenderSliver>(find.byType(ListEnd))
+      .renderObject<RenderSliver>(find.byType(ListEnd, skipOffstage: false))
       .geometry!
       .scrollExtent;
 }
