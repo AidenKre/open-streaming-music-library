@@ -22,6 +22,7 @@ void main() {
 
   _coverTests();
   _sheetTests();
+  _sheetTopTests();
   _childTests();
   _updateTests();
 }
@@ -94,6 +95,48 @@ void _sheetTests() {
   });
 }
 
+void _sheetTopTests() {
+  testWidgets('the strips along the top of a sheet are almost level, each at '
+      'its corner', (tester) async {
+    for (final (width, inset, length) in [
+      (300.0, 34.0, 70.0),
+      (439.0, 34.0, 70.0),
+      (440.0, 40.0, 80.0),
+      (540.0, 40.0, 80.0),
+    ]) {
+      final painting = await _paint(
+        tester,
+        Tape.onSheetTop(child: SizedBox(width: width, height: 200)),
+      );
+
+      // 15 pixels high, turned by -6 and 5 degrees.
+      final half = Rect.fromLTWH(-30, -30, width / 2 + 30, 90);
+      final left = painting.boundsOf(_red, within: half)!;
+      final right = painting.boundsOf(
+        _red,
+        within: half.translate(width / 2 + 30, 0),
+      )!;
+      final reason = 'on $width pixels';
+      for (final (strip, center, height) in [
+        (left, inset, 15 + length * 0.105),
+        (right, width - inset, 15 + length * 0.087),
+      ]) {
+        expect(strip.center.dx, closeTo(center, 1.5), reason: reason);
+        expect(strip.center.dy, closeTo(6, 1.5), reason: reason);
+        expect(strip.width, closeTo(length + 1, 2.5), reason: reason);
+        expect(strip.height, closeTo(height, 2.5), reason: reason);
+      }
+
+      // The left one rises to the right, the right one falls.
+      double topAt(double x) => painting
+          .boundsOf(_red, within: Rect.fromLTWH(x - 5, -30, 10, 90))!
+          .top;
+      expect(topAt(inset - 25), greaterThan(topAt(inset + 25)));
+      expect(topAt(width - inset - 25), lessThan(topAt(width - inset + 25)));
+    }
+  });
+}
+
 void _childTests() {
   testWidgets('taped things are laid out and pressed as without the tape', (
     tester,
@@ -101,6 +144,7 @@ void _childTests() {
     for (final tape in [
       (Widget child) => Tape.onCover(child: child),
       (Widget child) => Tape.onSheet(child: child),
+      (Widget child) => Tape.onSheetTop(child: child),
     ]) {
       var presses = 0;
       final taped = tape(
@@ -148,6 +192,10 @@ void _updateTests() {
       (
         Tape.onSheet(child: _sheet),
         Tape.onSheet(ink: .firstInk, child: _sheet),
+      ),
+      (
+        Tape.onSheetTop(child: _sheet),
+        Tape.onSheetTop(ink: .firstInk, child: _sheet),
       ),
     ]) {
       final first = await _paint(tester, before);

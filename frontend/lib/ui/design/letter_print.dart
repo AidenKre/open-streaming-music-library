@@ -1,9 +1,13 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide Image;
 
 import 'ink_marks.dart';
+
+/// Letters as they came out of the press, and where [image] stands from the top
+/// left corner of their text. Whoever holds it disposes of the image.
+typedef PrintedLetters = ({Image image, Rect place});
 
 /// How letters come out of the press.
 enum LetterPrint {
@@ -36,13 +40,50 @@ enum LetterPrint {
   /// How far the end is dragged off, as a part of the type size.
   final double _smear;
 
-  /// A picture of the text of [letters], which is laid out, with its top left
-  /// corner at the origin and its letters [horizontalScale] of their width.
-  Picture pictureOf(
+  /// Prints the text of [letters], which is laid out, with its letters
+  /// [horizontalScale] of their width, [pixelRatio] pixels of the image to a
+  /// logical one, and the second print [slip] further off than usual.
+  PrintedLetters printOf(
     TextPainter letters, {
     required double horizontalScale,
     required Color secondInk,
+    required Offset slip,
+    required double pixelRatio,
   }) {
+    final reach = letters._reach;
+    // Whole pixels, so that the letters keep their place on the screen's.
+    final pixels = Rect.fromLTRB(
+      (reach.left * horizontalScale * pixelRatio).floorToDouble(),
+      (reach.top * pixelRatio).floorToDouble(),
+      (reach.right * horizontalScale * pixelRatio).ceilToDouble(),
+      (reach.bottom * pixelRatio).ceilToDouble(),
+    );
+    final print = _pictureOf(letters, horizontalScale, secondInk, slip);
+    final sized = _record(
+      (canvas) => canvas
+        ..translate(-pixels.left, -pixels.top)
+        ..scale(pixelRatio)
+        ..drawPicture(print),
+    );
+    final image = sized.toImageSync(
+      pixels.width.toInt(),
+      pixels.height.toInt(),
+    );
+    print.dispose();
+    sized.dispose();
+    return (
+      image: image,
+      place: pixels.topLeft / pixelRatio & pixels.size / pixelRatio,
+    );
+  }
+
+  /// The print with the top left corner of the text at the origin.
+  Picture _pictureOf(
+    TextPainter letters,
+    double horizontalScale,
+    Color secondInk,
+    Offset slip,
+  ) {
     if (this == plain) {
       return _record((canvas) {
         canvas.scale(horizontalScale, 1);
@@ -54,7 +95,7 @@ enum LetterPrint {
       if (_shift case final shift?) {
         canvas
           ..save()
-          ..translate(shift.dx, shift.dy)
+          ..translate(shift.dx + slip.dx, shift.dy + slip.dy)
           ..scale(horizontalScale, 1);
         _strikeScreened(canvas, letters, marks, secondInk);
         canvas.restore();
@@ -117,7 +158,10 @@ enum LetterPrint {
     canvas
       ..restore()
       ..restore();
-    if (_smear > 0) _strikeSmear(lines.last, letters, marks);
+    // An empty text has no line.
+    if (_smear > 0 && lines.isNotEmpty) {
+      _strikeSmear(lines.last, letters, marks);
+    }
   }
 
   /// Where toner is missing on [line]: specks, more of them towards the foot

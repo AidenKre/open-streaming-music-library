@@ -25,17 +25,22 @@ final _sheet = GlobalKey();
 const pieceMargin = 60.0;
 
 /// Lays [piece] out on a sheet of the theme's background, in at most [width],
-/// at a system text scale of [textScale]. The sheet stays the same from pump
-/// to pump, so a second one updates the piece.
+/// at a system text scale of [textScale] and on a screen with [pixelRatio]
+/// pixels to a logical one. The sheet stays the same from pump to pump, so a
+/// second one updates the piece.
 Future<void> pumpPiece(
   WidgetTester tester,
   Widget piece, {
   double width = double.infinity,
   double textScale = 1,
+  double pixelRatio = 1,
   OsmlTokens tokens = OsmlTokens.dark,
 }) => tester.pumpWidget(
   MediaQuery(
-    data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+    data: MediaQueryData(
+      textScaler: TextScaler.linear(textScale),
+      devicePixelRatio: pixelRatio,
+    ),
     child: OsmlTheme(
       tokens: tokens,
       child: Directionality(

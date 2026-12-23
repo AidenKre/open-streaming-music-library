@@ -6,6 +6,23 @@ import 'osml_theme.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+/// Where the second print of a [Display] stands beside its usual place. In a
+/// title that moves it takes these places in turn.
+enum TitleSlip {
+  none(Offset.zero),
+  right(Offset(1, 0)),
+  rightAndDown(Offset(1, 1)),
+  down(Offset(0, 1));
+
+  const TitleSlip(this._offset);
+
+  /// The one at [time], each being held for half a second.
+  factory TitleSlip.at(Duration time) =>
+      values[time.inMilliseconds ~/ 500 % values.length];
+
+  final Offset _offset;
+}
+
 /// The title of a page, a dialog or a section, printed in capitals.
 ///
 /// The letters are drawn at the horizontal scale of [step], and the title is
@@ -13,6 +30,8 @@ import 'tokens.dart';
 /// shows. One line is as high as a line of [step]; each further one stands 1.1
 /// of the type size below the one before. The steps above [OsmlType.heading]
 /// are printed a second time, in the second ink and a little out of register.
+/// The title does not move by itself: its host hands it one [slip] after the
+/// other where the second print slips.
 /// What reaches past the box, such as the second print, is never clipped, also
 /// not in a title that is cut.
 ///
@@ -25,6 +44,7 @@ class Display extends StatelessWidget {
     this.textAlign = TextAlign.start,
     this.maxLines,
     this.error = false,
+    this.slip = TitleSlip.none,
   });
 
   final String text;
@@ -33,12 +53,15 @@ class Display extends StatelessWidget {
   /// Where the lines of a title that wraps stand in its box.
   final TextAlign textAlign;
 
-  /// A longer title ends in '…' on the last of these lines; null for no limit.
+  /// A longer title is cut at a word and ends in '…' on the last of these
+  /// lines; null for no limit.
   final int? maxLines;
 
   /// Whether the title says that something failed: its letters are in the
   /// error colour.
   final bool error;
+
+  final TitleSlip slip;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -52,6 +75,7 @@ class Display extends StatelessWidget {
         step: step,
         ink: context.osml.color(error ? .error : .text),
         print: _print,
+        slip: slip._offset,
         textAlign: textAlign,
         maxLines: maxLines,
       ),

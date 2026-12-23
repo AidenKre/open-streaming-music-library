@@ -1,4 +1,6 @@
-import 'package:flutter/widgets.dart';
+import 'dart:ui' show Image;
+
+import 'package:flutter/widgets.dart' hide Image;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -48,7 +50,10 @@ void main() {
   _textScaleTests();
   _semanticsTests();
   _inkTests();
+  _emptyTests();
+  _slipTests();
   _updateTests();
+  _imageTests();
 }
 
 void _wrapTests() {
@@ -114,21 +119,75 @@ void _alignTests() {
 }
 
 void _cutTests() {
-  testWidgets('a title is cut on its last line where its narrow letters no '
-      'longer fit', (tester) async {
+  testWidgets('a title is cut on its last line after the last whole word that '
+      'fits with the ellipsis, in a word only when that is too long for the '
+      'line', (tester) async {
     // 12 letters of 12.43 pixels fit, the last of them the '…'.
-    Future<List<String>> linesAt(int? maxLines) async {
+    for (final (text, maxLines, lines) in const [
+      ('Salt and Signal', 1, ['SALT AND…']),
+      ('Salt and Signal', 2, ['SALT AND', 'SIGNAL']),
+      ('Salt and Signal', null, ['SALT AND', 'SIGNAL']),
+      // 11 letters fit in front of the '…', 12 do not.
+      ('Salt and Sea Shanties', 1, ['SALT AND…']),
+      ('Salt and So Forth', 1, ['SALT AND SO…']),
+      // The last letter that fits is the space after a word.
+      ('Night Glass Signal', 1, ['NIGHT GLASS…']),
+      ('Lost Signal Salt', 1, ['LOST SIGNAL…']),
+      ('One Two Six Signal', 1, ['ONE TWO SIX…']),
+      ('Night Dive Signal', 1, ['NIGHT DIVE…']),
+      ('Extraordinarily Long', 1, ['EXTRAORDINA…']),
+      ('Extraordinarily', 1, ['EXTRAORDINA…']),
+      // A word too long for a line begins on the one before it.
+      ('The Extraordinarily Long Title', 2, ['THE EXTRAORD', 'INARILY…']),
+      (
+        'A Supercalifragilisticexpialidocious Song',
+        2,
+        ['A SUPERCALIF', 'RAGILISTICE…'],
+      ),
+      ('Salt\nand Signal and Sea', 2, ['SALT', 'AND SIGNAL…']),
+    ]) {
       await pumpPiece(
         tester,
-        Display('Salt and Signal', step: .displaySmall, maxLines: maxLines),
+        Display(text, step: .displaySmall, maxLines: maxLines),
         width: 151,
       );
-      return _textsOf(tester);
+
+      expect(_textsOf(tester), lines, reason: '$text in $maxLines lines');
+      final box = tester.getSize(_display);
+      for (final line in linesOf(tester, _display)) {
+        expect(line.rect.right, lessThanOrEqualTo(box.width), reason: text);
+      }
+    }
+  });
+
+  testWidgets('a title that was cut is whole again where it has room', (
+    tester,
+  ) async {
+    const title = Display('Salt and Signal', step: .displaySmall, maxLines: 1);
+    for (final (width, text) in [
+      (100.0, 'SALT…'),
+      (190.0, 'SALT AND SIGNAL'),
+      (151.0, 'SALT AND…'),
+    ]) {
+      await pumpPiece(tester, const IntrinsicWidth(child: title), width: width);
+      expect(_textsOf(tester), [text]);
     }
 
-    expect(await linesAt(1), ['SALT AND SI']);
-    expect(await linesAt(2), ['SALT AND', 'SIGNAL']);
-    expect(await linesAt(null), ['SALT AND', 'SIGNAL']);
+    // Also in a box that does not change with the title.
+    const box = Size(151, 40);
+    for (final (text, line) in const [
+      ('Salt and Signal', 'SALT AND…'),
+      ('Night Drive', 'NIGHT DRIVE'),
+    ]) {
+      await pumpPiece(
+        tester,
+        SizedBox.fromSize(
+          size: box,
+          child: Display(text, step: .displaySmall, maxLines: 1),
+        ),
+      );
+      expect(_textsOf(tester), [line]);
+    }
   });
 
   testWidgets('a title without a limit shows every line, one with a limit '
@@ -324,6 +383,65 @@ void _inkTests() {
   });
 }
 
+void _emptyTests() {
+  testWidgets('an empty title is painted in every step, with no letters', (
+    tester,
+  ) async {
+    for (final step in _titleSteps) {
+      for (final error in [false, true]) {
+        await pumpPiece(
+          tester,
+          Display('', step: step, maxLines: 1, error: error),
+          tokens: plainInks,
+        );
+
+        expect(tester.takeException(), isNull, reason: step.name);
+        final painting = await paintingOf(tester);
+        expect(painting.boundsOf(_anyInk), isNull, reason: step.name);
+      }
+    }
+  });
+}
+
+void _slipTests() {
+  testWidgets('the second print of a title moves by its slip, its letters '
+      'stay', (tester) async {
+    Future<(Rect, Rect)> inksOf(TitleSlip slip) async {
+      await pumpPiece(
+        tester,
+        Display('Library', step: .display, slip: slip),
+        tokens: plainInks,
+      );
+      final painting = await paintingOf(tester);
+      return (painting.boundsOf(_secondPrint)!, painting.boundsOf(_letters)!);
+    }
+
+    final (second, letters) = await inksOf(.none);
+    for (final (slip, offset) in const [
+      (TitleSlip.right, Offset(1, 0)),
+      (TitleSlip.rightAndDown, Offset(1, 1)),
+      (TitleSlip.down, Offset(0, 1)),
+      (TitleSlip.none, Offset.zero),
+    ]) {
+      final (moved, still) = await inksOf(slip);
+      expect(moved.bottomRight, second.bottomRight + offset, reason: slip.name);
+      expect(still.topLeft, letters.topLeft, reason: slip.name);
+    }
+  });
+
+  test('a slip is held for half a second, and the four come in turn', () {
+    expect(
+      [
+        for (final milliseconds in [0, 499, 500, 1300, 1999, 2000, 2600, 3900])
+          TitleSlip.at(Duration(milliseconds: milliseconds)),
+      ],
+      const <TitleSlip>[
+        .none, .none, .right, .rightAndDown, .down, .none, .right, .down, //
+      ],
+    );
+  });
+}
+
 void _updateTests() {
   testWidgets('a title that changes is painted as a new one is', (
     tester,
@@ -347,5 +465,55 @@ void _updateTests() {
       expect(changed.looksLike(await paintingOf(tester)), isTrue);
       expect(changed.looksLike(before), isFalse);
     }
+  });
+}
+
+/// The image [_display] draws when it is painted, the only thing it draws.
+Image _imageOf(WidgetTester tester) {
+  Image? drawn;
+  expect(
+    tester.renderObject(_display),
+    paints..everything((method, arguments) {
+      if (method == #drawImageRect) {
+        expect(drawn, isNull);
+        drawn = arguments.first as Image;
+      }
+      return method == #drawImageRect || method == #save || method == #restore;
+    }),
+  );
+  return drawn!;
+}
+
+void _imageTests() {
+  testWidgets('a title is printed once into an image in the pixels of the '
+      'screen, and drawn from it until it changes', (tester) async {
+    const title = Display('Library', step: .displayLarge);
+    await pumpPiece(tester, title, width: 300);
+    final image = _imageOf(tester);
+
+    expect(_imageOf(tester), same(image));
+    await pumpPiece(tester, title, width: 280);
+    expect(_imageOf(tester), same(image));
+    expect(image.debugDisposed, isFalse);
+
+    await pumpPiece(tester, title, width: 280, pixelRatio: 2);
+    final finer = _imageOf(tester);
+    expect(finer.width, closeTo(image.width * 2, 2));
+    expect(finer.height, closeTo(image.height * 2, 2));
+    expect(image.debugDisposed, isTrue);
+
+    // A slip that comes round again is not printed again.
+    for (final slip in [...TitleSlip.values, TitleSlip.none]) {
+      await pumpPiece(
+        tester,
+        Display('Library', step: .displayLarge, slip: slip),
+        width: 280,
+        pixelRatio: 2,
+      );
+      expect(_imageOf(tester) == finer, slip == .none);
+    }
+
+    await tester.pumpWidget(const SizedBox());
+    expect(finer.debugDisposed, isTrue);
   });
 }

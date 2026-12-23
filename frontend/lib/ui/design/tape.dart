@@ -6,7 +6,7 @@ import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'tokens.dart';
 
-enum _Held { cover, sheet }
+enum _Held { cover, sheet, sheetTop }
 
 /// Strips of see-through tape over the edge of [child], which they hold.
 ///
@@ -29,6 +29,15 @@ class Tape extends StatelessWidget {
     required this.child,
   }) : seed = 0,
        _held = _Held.sheet;
+
+  /// A strip along the top edge at each of the two upper corners, almost level:
+  /// 70 pixels long, or 80 on a sheet of 440 pixels and more.
+  const Tape.onSheetTop({
+    super.key,
+    this.ink = OsmlColor.secondInk,
+    required this.child,
+  }) : seed = 0,
+       _held = _Held.sheetTop;
 
   final OsmlColor ink;
 
@@ -74,21 +83,41 @@ class _TapePainter extends CustomPainter {
           seed: seed + 1,
         );
       case .sheet:
-        _paintStrip(
+        _paintPair(canvas, size, inset: 14, length: 70, degrees: (-38, 36));
+      case .sheetTop:
+        final (inset, length) = size.width < 440 ? (34.0, 70.0) : (40.0, 80.0);
+        _paintPair(
           canvas,
-          center: const Offset(14, 6),
-          length: 70,
-          degrees: -38,
-          seed: 3,
-        );
-        _paintStrip(
-          canvas,
-          center: Offset(size.width - 14, 6),
-          length: 70,
-          degrees: 36,
-          seed: 4,
+          size,
+          inset: inset,
+          length: length,
+          degrees: (-6, 5),
         );
     }
+  }
+
+  /// Two strips at the top edge, [inset] from the left and the right one.
+  void _paintPair(
+    Canvas canvas,
+    Size size, {
+    required double inset,
+    required double length,
+    required (double, double) degrees,
+  }) {
+    _paintStrip(
+      canvas,
+      center: Offset(inset, 6),
+      length: length,
+      degrees: degrees.$1,
+      seed: 3,
+    );
+    _paintStrip(
+      canvas,
+      center: Offset(size.width - inset, 6),
+      length: length,
+      degrees: degrees.$2,
+      seed: 4,
+    );
   }
 
   void _paintStrip(

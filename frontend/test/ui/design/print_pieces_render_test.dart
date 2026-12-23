@@ -127,18 +127,20 @@ const _titles = <_Title>[
     screen: _phone,
     title: Display(_longTitle, step: .displaySmall, maxLines: 3),
     place: Rect.fromLTWH(196, 138.1, 188, 110),
-    lines: [
-      ('THE', 37.3),
-      ('EXTRAORDINARILY', 186.5),
-      ('LONG TITLE THA', 186.5),
-    ],
+    lines: [('THE', 37.3), ('EXTRAORDINARILY', 186.5), ('LONG TITLE…', 136.8)],
   ),
   (
     state: 'cut',
     screen: _desktop,
     title: Display(_longTitle, step: .display, maxLines: 1),
     place: Rect.fromLTWH(290, 118.8, 712, 60),
-    lines: [('THE EXTRAORDINARILY LONG TITLE THAT KEEPS', 708.6)],
+    lines: [
+      (
+        'THE EXTRAORDINARILY LONG '
+            'TITLE THAT KEEPS…',
+        708.6,
+      ),
+    ],
   ),
   (
     state: 'error',
@@ -163,7 +165,7 @@ void main() {
     _tapeTests(theme, tokens);
     _sheetTests(theme, tokens);
   }
-  _stillTests();
+  _slipTests();
 }
 
 void _titleTests(String theme, OsmlTokens tokens) {
@@ -204,8 +206,8 @@ void _titleTests(String theme, OsmlTokens tokens) {
   }
 }
 
-/// A cover of Home and a dialog, each where it stands on the approved page,
-/// as plain areas.
+/// A cover of Home, a dialog and the card with the server's address, each where
+/// it stands on the approved page, as plain areas.
 final _taped = [
   (
     state: 'cover',
@@ -233,6 +235,20 @@ final _taped = [
     tape: (Widget child) => Tape.onSheet(child: child),
     screen: _desktop,
     place: const Rect.fromLTWH(430, 143, 420, 494),
+    degrees: 0.0,
+  ),
+  (
+    state: 'sheet_top',
+    tape: (Widget child) => Tape.onSheetTop(child: child),
+    screen: _phone,
+    place: const Rect.fromLTWH(12, 222, 366, 606),
+    degrees: 0.0,
+  ),
+  (
+    state: 'sheet_top',
+    tape: (Widget child) => Tape.onSheetTop(child: child),
+    screen: _desktop,
+    place: const Rect.fromLTWH(640, 110, 540, 560),
     degrees: 0.0,
   ),
 ];
@@ -315,14 +331,14 @@ void _sheetTests(String theme, OsmlTokens tokens) {
   });
 }
 
-void _stillTests() {
+void _slipTests() {
   for (final (screen, step, place) in const [
     (_phone, OsmlType.display, Rect.fromLTWH(196, 138.8, 176, 100)),
     (_desktop, OsmlType.displayLarge, Rect.fromLTWH(352, 117.5, 420, 80)),
   ]) {
     testWidgets(
-      'the title of the playing track at ${screen.width.toInt()} stands still, '
-      'where the second print of the drawn one slips by up to a pixel',
+      'the title of the playing track at ${screen.width.toInt()} slips as its '
+      'host says and never by itself',
       (tester) async {
         for (final (name, milliseconds) in [
           ('t00', 0),
@@ -344,7 +360,11 @@ void _stillTests() {
                     rect: place,
                     child: Align(
                       alignment: Alignment.topLeft,
-                      child: Display('Night Drive', step: step),
+                      child: Display(
+                        'Night Drive',
+                        step: step,
+                        slip: .at(Duration(milliseconds: milliseconds)),
+                      ),
                     ),
                   ),
                 ],
