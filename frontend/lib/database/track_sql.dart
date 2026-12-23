@@ -42,6 +42,11 @@ const staleDownloadPredicate =
     'AND (t.stale_dismissed_at_revision IS NULL '
     'OR t.revision > t.stale_dismissed_at_revision)';
 
+/// SQL test, over a `history_events` row, for a listen of a track, however
+/// short.
+const listenPredicate =
+    "(kind = '${HistoryKind.play}' AND entity_type = 'track')";
+
 /// SQL test, over a `tracks` row aliased `t`, for the tracks [filter] keeps;
 /// null when it keeps every track.
 String? _filterPredicate(LibraryFilter filter) => switch (filter) {
@@ -83,7 +88,7 @@ String _playedJoin(String column, String id) =>
     'MAX(h.occurred_at) AS last_played_at '
     'FROM history_events AS h '
     'INNER JOIN trackmetadata AS tm ON tm.uuid_id = h.entity_ref '
-    "WHERE h.kind = '${HistoryKind.play}' AND h.entity_type = 'track' "
+    'WHERE $listenPredicate '
     'GROUP BY tm.$column) AS played ON played.owner = $id';
 
 /// Joins as `newest` the `added_at` of [id]: the newest `created_at` among

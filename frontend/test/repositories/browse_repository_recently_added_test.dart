@@ -11,6 +11,7 @@ import 'package:frontend/repositories/browse_repository.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'recently_added_keys.dart';
+import 'sorts_of_every_kind.dart';
 
 late AppDatabase _db;
 late BrowseRepository _repo;
@@ -218,12 +219,7 @@ void _membershipTests() {
           );
         }
 
-        for (final sort in [
-          LibrarySort.title,
-          LibrarySort.artist,
-          LibrarySort.year,
-          LibrarySort.dateAdded,
-        ]) {
+        for (final sort in sortsOfEveryKind) {
           final singles = await _repo
               .watchTrackRows(ListQuery(kind: MediaKind.singles, sort: sort))
               .first;

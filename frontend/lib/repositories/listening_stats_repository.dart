@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/device_time_text.dart';
-import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
@@ -543,11 +542,8 @@ String _monthKey(int utcMs) {
 // ?2 remains for the track-length checks), ?3 counted end, ?4 start (all
 // time binds _minUtcMs), ?5 now.
 
-/// Play events of tracks within the insertion boundary, whatever their
-/// seconds.
-const _playRows =
-    "kind = '${HistoryKind.play}' AND entity_type = 'track' "
-    'AND local_id <= ?1';
+/// Listens within the insertion boundary, whatever their seconds.
+const _playRows = '$listenPredicate AND local_id <= ?1';
 
 /// Finalized positive play events of tracks within the insertion boundary,
 /// whose seconds are above zero and at most [maxListenSeconds]. The `?2`

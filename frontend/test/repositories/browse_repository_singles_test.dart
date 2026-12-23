@@ -9,6 +9,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/test_database.dart';
+import 'sorts_of_every_kind.dart';
 
 late AppDatabase _db;
 late BrowseRepository _repo;
@@ -306,13 +307,7 @@ void _sortTests() {
         await _add(uuid, title: 'Same', artist: 'Same', year: 2000);
       }
 
-      for (final sort in [
-        LibrarySort.title,
-        LibrarySort.artist,
-        LibrarySort.year,
-        LibrarySort.dateAdded,
-        LibrarySort.recentlyPlayed,
-      ]) {
+      for (final sort in sortsOfEveryKind) {
         expect(await _singles(sort: sort), [
           't1',
           't2',

@@ -1,6 +1,5 @@
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -158,17 +157,12 @@ class BrowseRepository {
     int offset = 0,
   }) {
     _checkKind(query, const {MediaKind.singles, MediaKind.tracks});
-    final byArtistAlbum =
-        query.sort == LibrarySort.album && query.artistId != null;
+    final order = CollectionOrdering.tracksListedBy(query);
     return _db
         .watchTrackList(
           query,
-          albumOrder: byArtistAlbum
-              ? CollectionOrdering.artistAlbums
-              : const [],
-          orderBy: byArtistAlbum
-              ? CollectionOrdering.albumTracks
-              : CollectionOrdering.tracksSortedBy(query.sort),
+          albumOrder: order.albums,
+          orderBy: order.tracks,
           limit: limit,
           offset: offset,
         )
@@ -329,15 +323,15 @@ class BrowseRepository {
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
-  /// An artist's tracks: the albums in [CollectionOrdering.artistAlbums], each
-  /// album's tracks in [CollectionOrdering.albumTracks].
+  /// An artist's tracks in [CollectionOrdering.artistTracks].
   Future<List<TrackUI>> _tracksForArtist(
     int artistId, {
     required bool downloadedOnly,
   }) async {
+    final order = CollectionOrdering.artistTracks;
     final rows = await _db.getTracks(
-      albumOrder: CollectionOrdering.artistAlbums,
-      orderBy: CollectionOrdering.albumTracks,
+      albumOrder: order.albums,
+      orderBy: order.tracks,
       artistId: artistId,
       downloadedOnly: downloadedOnly,
     );

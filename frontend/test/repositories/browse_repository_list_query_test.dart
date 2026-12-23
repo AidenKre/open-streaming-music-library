@@ -12,6 +12,7 @@ import '../helpers/library_seed.dart' show markDownloaded;
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'recently_added_keys.dart';
+import 'sorts_of_every_kind.dart';
 
 late AppDatabase _db;
 late BrowseRepository _repo;
@@ -436,13 +437,7 @@ void _pageTests() {
       test('${kind.name} of equal values come once each, by id', () async {
         await seedEqual();
 
-        for (final sort in [
-          LibrarySort.title,
-          LibrarySort.artist,
-          LibrarySort.year,
-          LibrarySort.dateAdded,
-          LibrarySort.recentlyPlayed,
-        ]) {
+        for (final sort in sortsOfEveryKind) {
           final query = ListQuery(kind: kind, sort: sort);
           expect(
             [
@@ -736,21 +731,23 @@ void _liveDownloadTests() {
     ]) {
       test('${kind.name} gain a row when a download finishes', () async {
         await _seedThree(downloaded: true);
+        final query = ListQuery(
+          kind: kind,
+          sort: LibrarySort.dateAdded,
+          filter: LibraryFilter.downloaded,
+        );
         final lists = _listen(
           _repo
-              .watchRecentlyAdded(
-                ListQuery(
-                  kind: kind,
-                  sort: LibrarySort.dateAdded,
-                  filter: LibraryFilter.downloaded,
-                ),
-              )
+              .watchRecentlyAdded(query)
               .map((rows) => rows.map(recentlyAddedKey).toList()),
         );
+        final counts = _listen(_repo.watchCount(query));
         expect(await _next(lists), before);
+        expect(await _next(counts), before.length);
 
         await markDownloaded(_db, 'b');
         expect(await _next(lists), after);
+        expect(await _next(counts), after.length);
       });
     }
   });

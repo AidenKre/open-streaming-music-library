@@ -1,6 +1,14 @@
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+
+/// The order of a track list: album by album in [albums] order (empty: not by
+/// album), each in [tracks] order.
+typedef TrackListOrder = ({
+  List<AlbumOrderParameter> albums,
+  List<OrderParameter> tracks,
+});
 
 /// The one model-owned order for every library list: a detail page's
 /// rows, the queue a row tap builds, and the tracks a menu's Play next / Add
@@ -81,6 +89,12 @@ abstract final class CollectionOrdering {
     AlbumOrderParameter(column: 'name', nullsLast: true),
     AlbumOrderParameter(column: 'id'),
   ];
+
+  /// An artist's tracks, album by album as the artist's page shows them.
+  static final TrackListOrder artistTracks = (
+    albums: artistAlbums,
+    tracks: albumTracks,
+  );
 
   /// Albums by title (case-insensitive, unknown last), then album id.
   static final List<AlbumOrderParameter> albumsByTitle = [
@@ -169,7 +183,7 @@ abstract final class CollectionOrdering {
         LibrarySort.dateAdded => artistsByAdded,
         LibrarySort.recentlyPlayed => artistsByPlayed,
         LibrarySort.bestMatch => artistsByMatch,
-        LibrarySort.album => throw _ordersTracksOnly(sort),
+        LibrarySort.album => throw ArgumentError.value(sort, 'sort'),
       };
 
   static List<AlbumOrderParameter> albumsSortedBy(LibrarySort sort) =>
@@ -180,12 +194,16 @@ abstract final class CollectionOrdering {
         LibrarySort.dateAdded => albumsByAdded,
         LibrarySort.recentlyPlayed => albumsByPlayed,
         LibrarySort.bestMatch => albumsByMatch,
-        LibrarySort.album => throw _ordersTracksOnly(sort),
+        LibrarySort.album => throw ArgumentError.value(sort, 'sort'),
       };
 
-  /// [LibrarySort.album] is the order of the whole library; one artist's
-  /// tracks by album are [albumTracks] within [artistAlbums].
-  static List<OrderParameter> tracksSortedBy(LibrarySort sort) =>
+  /// The order of the tracks or singles of [query].
+  static TrackListOrder tracksListedBy(ListQuery query) =>
+      query.sort == LibrarySort.album && query.artistId != null
+      ? artistTracks
+      : (albums: const [], tracks: _tracksSortedBy(query.sort));
+
+  static List<OrderParameter> _tracksSortedBy(LibrarySort sort) =>
       switch (sort) {
         LibrarySort.title => tracksByTitle,
         LibrarySort.artist => tracksByArtist,
@@ -195,9 +213,6 @@ abstract final class CollectionOrdering {
         LibrarySort.album => libraryTracks,
         LibrarySort.bestMatch => tracksByMatch,
       };
-
-  static ArgumentError _ordersTracksOnly(LibrarySort sort) =>
-      ArgumentError.value(sort, 'sort', 'orders tracks only');
 
   /// Album order for an album grid: one artist's, or (null) every album.
   static List<AlbumOrderParameter> albumsFor(int? artistId) =>

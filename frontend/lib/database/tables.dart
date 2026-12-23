@@ -38,10 +38,10 @@ class Albums extends Table {
 }
 
 // Cleanup of a dropped download asks whether any track still holds the path;
-// both columns are looked up by equality. The second index holds only the
-// damaged rows: a list of usable downloads asks for `damaged_file_path IS
-// NULL`, and with those rows in it SQLite reads that list through it and then
-// sorts them all, instead of reading the index of the list's order.
+// both columns are looked up by equality. The second index leaves the
+// undamaged rows out: a list of usable downloads asks for `damaged_file_path IS
+// NULL`, and with them in it SQLite would read that list through this index and
+// sort it whole, instead of reading the index of the list's order.
 @TableIndex(name: 'idx_tracks_file_path', columns: {#filePath})
 @TableIndex.sql(
   'CREATE INDEX idx_tracks_damaged_file_path '
