@@ -1,3 +1,4 @@
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -17,14 +18,16 @@ import 'package:riverpod/riverpod.dart';
 /// `BrowseRepository.getTracksForScope`, passing only whether streams are
 /// unavailable now (offline, or the server check failed), and return the
 /// outcome of `PlaybackRequests.submit`. Play and Shuffle replace the queue
-/// with an album or artist; Play Next and Add to Queue enqueue any scope.
+/// with an album or artist, and Play also with a picked list; Play Next and Add
+/// to Queue enqueue any scope.
 abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playNext(LibraryScope scope);
 
   Future<PlaybackOutcome> addToQueue(LibraryScope scope);
 
-  /// Replace the queue with an album or artist [collection], in its
-  /// canonical order (shuffle off for the new session).
+  /// Replace the queue with an album or artist [collection] in its canonical
+  /// order, or with a picked [TracksScope] in the order given (shuffle off for
+  /// the new session).
   Future<PlaybackOutcome> play(LibraryScope collection);
 
   /// Replace the queue with [collection] from a random member, followed by a
@@ -251,6 +254,14 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
   RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
   Failed() => "Couldn't start playback.",
 };
+
+/// The toast that says how a playback action went; null when there is nothing
+/// to say. Only a failed start offers Try again, which calls [tryAgain]: the
+/// other answers would be the same again.
+ToastMessage? playbackOutcomeToast(
+  PlaybackOutcome outcome, {
+  required void Function() tryAgain,
+}) => throw UnimplementedError();
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known

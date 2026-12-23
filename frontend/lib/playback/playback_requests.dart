@@ -74,6 +74,13 @@ final class CollectionSource extends QueueSource {
   final int? albumId;
 }
 
+/// Tracks the user picked by hand.
+final class SelectionSource extends QueueSource {
+  const SelectionSource();
+  @override
+  String get sourceType => 'selection';
+}
+
 enum EnqueuePosition { next, end }
 
 /// A request to the playback model.
@@ -122,6 +129,13 @@ final class PlayCollection extends PlaybackRequest {
   final LibraryScope collection;
   final List<String> uuids;
   final ShuffleStart shuffle;
+}
+
+/// Play the tracks the user picked (a replacement), in the order given. Like a
+/// collection it starts unshuffled, whatever the sticky shuffle.
+final class PlaySelection extends PlaybackRequest {
+  const PlaySelection(this.uuids, {super.intent});
+  final List<String> uuids;
 }
 
 /// Play next / add to queue. With no session it starts one (a replacement).
@@ -272,6 +286,7 @@ class PlaybackRequests {
         ),
         Enqueue() => await _enqueue(request),
         PlayCollection() => await _playCollection(request),
+        PlaySelection() => throw UnimplementedError(),
       };
     } catch (error) {
       return Failed(error);
