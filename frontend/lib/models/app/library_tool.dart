@@ -32,5 +32,5 @@ final class HomeShortcut extends ValueEqual {
   final Destination destination;
 
   @override
-  List<Object?> get fields => throw UnimplementedError();
+  List<Object?> get fields => [label, count, destination];
 }

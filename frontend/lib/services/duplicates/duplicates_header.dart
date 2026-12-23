@@ -3,6 +3,8 @@
 // give never supports a claim.
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/services/duplicates/possible_duplicates_count.dart'
+    show openPairCount;
 
 /// The sentence when the server has no fingerprint tool.
 const fingerprintToolMissingText =
@@ -72,13 +74,11 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
       ),
   ];
 
-  final open = [summary.exact.open, summary.strong.open, summary.possible.open];
   var complete =
       exact.pending == 0 &&
       exact.failed == 0 &&
       match.pending == 0 &&
-      !open.contains(null) &&
-      open.fold<int>(0, (a, b) => a + b!) == 0;
+      openPairCount(summary) == 0;
   if (inUse) complete = complete && fp.pending == 0 && fp.failed == 0;
 
   return DuplicatesHeader(
