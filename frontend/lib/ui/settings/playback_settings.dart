@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/ui/settings/device_setting_rows.dart';
 import 'package:frontend/ui/settings/settings_section.dart';
@@ -20,7 +21,7 @@ final playbackSettings = SettingsSection(
 /// quality (kept in memory) stay usable offline.
 Widget _offlineTooltip({required bool canChange, required Widget child}) {
   if (canChange) return child;
-  return Tooltip(message: 'Unavailable while offline', child: child);
+  return Tooltip(message: unavailableOfflineMessage, child: child);
 }
 
 class _StreamQualityRow extends StatelessWidget {

@@ -45,3 +45,9 @@ class AlbumUI extends ValueEqual {
     coverArtId,
   ];
 }
+
+/// The name an album is shown with; a Singles grouping is named after
+/// its artist.
+String albumDetailTitle(AlbumUI album) => album.isSingleGrouping
+    ? '${album.artist ?? "Unknown Artist"} - Singles'
+    : (album.name ?? 'Unknown Album');

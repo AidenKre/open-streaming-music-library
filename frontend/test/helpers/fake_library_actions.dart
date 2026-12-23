@@ -11,6 +11,15 @@ class FakeLibraryActions implements LibraryActionControls {
   /// What [playFromList] and [playQuery] (the row taps) answer.
   PlaybackOutcome playOutcome = const Accepted(1);
 
+  /// What [play], [shuffle], [playNext] and [addToQueue] answer.
+  PlaybackOutcome scopeOutcome = const Accepted(1);
+
+  /// What a download or a delete waits for after it was recorded.
+  Future<void>? downloadGate;
+
+  /// What a download or a delete throws after it was recorded.
+  Error? downloadError;
+
   static String describe(LibraryScope scope) => switch (scope) {
     AlbumScope(:final artistId, :final albumId) => 'album($artistId,$albumId)',
     ArtistScope(:final artistId) => 'artist($artistId)',
@@ -22,13 +31,13 @@ class FakeLibraryActions implements LibraryActionControls {
   @override
   Future<PlaybackOutcome> playNext(LibraryScope scope) async {
     calls.add('playNext ${describe(scope)}');
-    return const Accepted(1);
+    return scopeOutcome;
   }
 
   @override
   Future<PlaybackOutcome> addToQueue(LibraryScope scope) async {
     calls.add('addToQueue ${describe(scope)}');
-    return const Accepted(1);
+    return scopeOutcome;
   }
 
   @override
@@ -39,13 +48,13 @@ class FakeLibraryActions implements LibraryActionControls {
   @override
   Future<PlaybackOutcome> play(LibraryScope collection) async {
     calls.add('play ${describe(collection)}');
-    return const Accepted(1);
+    return scopeOutcome;
   }
 
   @override
   Future<PlaybackOutcome> shuffle(LibraryScope collection) async {
     calls.add('shuffle ${describe(collection)}');
-    return const Accepted(1);
+    return scopeOutcome;
   }
 
   @override
@@ -75,14 +84,20 @@ class FakeLibraryActions implements LibraryActionControls {
   }
 
   @override
-  Future<void> download(LibraryScope scope) async =>
-      calls.add('download ${describe(scope)}');
+  Future<void> download(LibraryScope scope) =>
+      _downloadAction('download ${describe(scope)}');
 
   @override
-  Future<void> downloadAtQuality(LibraryScope scope, String quality) async =>
-      calls.add('downloadAtQuality ${describe(scope)} $quality');
+  Future<void> downloadAtQuality(LibraryScope scope, String quality) =>
+      _downloadAction('downloadAtQuality ${describe(scope)} $quality');
 
   @override
-  Future<void> deleteDownloads(LibraryScope scope) async =>
-      calls.add('deleteDownloads ${describe(scope)}');
+  Future<void> deleteDownloads(LibraryScope scope) =>
+      _downloadAction('deleteDownloads ${describe(scope)}');
+
+  Future<void> _downloadAction(String call) async {
+    calls.add(call);
+    await downloadGate;
+    if (downloadError case final error?) throw error;
+  }
 }

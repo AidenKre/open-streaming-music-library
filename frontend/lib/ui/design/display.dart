@@ -87,6 +87,7 @@ class Display extends StatelessWidget {
     .detail ||
     .body ||
     .title ||
+    .artistPlayer ||
     .headingCompact ||
     .heading => .worn,
     .displaySmall || .displayCompact => .twice,

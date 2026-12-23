@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'ink_marks.dart';
+import 'noise.dart';
 
 /// The outline of [strip] as if cut by hand: its edges wander up to
 /// [amplitude] pixels off the line, for the same [seed] always alike.
@@ -30,7 +30,7 @@ Iterable<Offset> _edge(
   final across = Offset(-along.dy, along.dx) / along.distance;
   final points = math.max(1, (along.distance / 10).round());
   for (var i = 0; i < points; i++) {
-    final off = (noise(i, side, seed) - 0.5) * 2 * amplitude;
+    final off = (noiseAt(i, side, seed) - 0.5) * 2 * amplitude;
     yield from + along * (i / points) + across * off;
   }
 }

@@ -5,6 +5,9 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
+/// Why an action that needs the server is off in offline mode.
+const unavailableOfflineMessage = 'Unavailable while offline';
+
 /// Global "local-only mode" flag.
 ///
 /// `true` means: *the backend cannot currently be used for normal app work*,

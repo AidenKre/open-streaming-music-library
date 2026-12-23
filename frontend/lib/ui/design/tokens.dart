@@ -39,6 +39,18 @@ enum OsmlColor {
 
   final Color _dark;
   final Color _light;
+
+  /// Every colour a text may have on the bare page.
+  static const List<OsmlColor> textsOnPage = [
+    text,
+    textMuted,
+    firstInk,
+    secondInk,
+    tap,
+    error,
+    success,
+    warning,
+  ];
 }
 
 /// The distances, smallest first, in logical pixels; the same in every theme.
@@ -90,6 +102,9 @@ enum OsmlType {
   detail(OsmlTypeface.text, 12.66, FontWeight.w400),
   body(OsmlTypeface.text, 14.24, FontWeight.w400),
   title(OsmlTypeface.text, 15.82, FontWeight.w700),
+
+  /// The artist of the playing track on the wide player.
+  artistPlayer(OsmlTypeface.text, 16.6, FontWeight.w500),
 
   /// The heading of a section on compact.
   headingCompact(OsmlTypeface.headline, 18, FontWeight.w700),

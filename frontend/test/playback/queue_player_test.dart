@@ -12,6 +12,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -25,6 +26,7 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/playback_wiring.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/queue_warm_listener.dart';
@@ -49,8 +51,6 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/sync_service.dart' show SyncResult;
-import 'package:frontend/ui/playback_wiring.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -58,8 +58,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/fake_audio_focus.dart' show FakeAudioSessionPort;
-import '../helpers/fake_audio_focus.dart' show FakeTimers, RelinquishingOwner;
+import '../helpers/fake_audio_focus.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_playback_engine.dart';
 import '../helpers/fake_preview_engine.dart' show FakePreviewEngine;
@@ -3833,13 +3832,12 @@ void main() {
 
     test('an OS media input after quiesce changes nothing', () async {
       final c = createContainer();
+      c.listen(playbackWiringProvider, (_, _) {});
       final notifier = await playing(c);
       await notifier.quiesce();
       final plays = fakePlayer.playCalls;
-      final controls = c.read(playerControlsProvider);
-      await controls.click(MediaButton.media);
-      await controls.togglePlayPause();
-      await controls.skipNext();
+      await bridge.click(MediaButton.media);
+      await bridge.skipToNext();
       expect(fakePlayer.playCalls, plays);
       expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
     });
@@ -8826,8 +8824,9 @@ void main() {
     test('an OS play during preview stops preview first, then the library '
         'plays', () async {
       final c = await libraryPlaying();
+      c.listen(playbackWiringProvider, (_, _) {});
       await previewPlaying(c);
-      await c.read(playerControlsProvider).click(MediaButton.media);
+      await bridge.click(MediaButton.media);
       await pumpEventQueue();
       expect(output.sublist(output.length - 2), ['preview off', 'library on']);
       expect(c.read(previewPlayerProvider).status, PreviewStatus.idle);

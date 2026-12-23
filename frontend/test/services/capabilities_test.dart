@@ -34,6 +34,7 @@ final _answers =
         app: _desktop,
         web: _desktop,
       ),
+      'anchorsMenus': ((c) => c.anchorsMenus, app: _desktop, web: _desktop),
       'unfocusedWindowIsInFront': (
         (c) => c.unfocusedWindowIsInFront,
         app: _desktop,
