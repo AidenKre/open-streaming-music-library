@@ -1,11 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/preview_player.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:mocktail/mocktail.dart';
+
+import '../helpers/fake_audio_focus.dart' show FakeAudioSessionPort, FakeTimers;
+import '../helpers/test_container.dart';
 
 class _MockPlayer extends Mock implements ja.AudioPlayer {}
 
@@ -34,6 +41,12 @@ class _SessionPlayer {
       if (playing) _flag(false);
     });
     when(player.dispose).thenAnswer((_) async {});
+    when(player.stop).thenAnswer((_) async {
+      if (playing) _flag(false);
+    });
+    when(
+      () => player.setUrl(any()),
+    ).thenAnswer((_) async => const Duration(seconds: 30));
   }
 
   final player = _MockPlayer();
@@ -55,13 +68,16 @@ class _SessionPlayer {
   void refuseNextPlay() =>
       _activation = () async => throw PlatformException(code: '560557684');
 
+  /// The session answers no: the plugin takes its flag back, without error.
+  void revertNextPlay() => _activation = () async => _flag(false);
+
   Future<void> _play() async {
     if (playing) return;
     _flag(true);
     final activation = _activation;
     _activation = null;
     if (activation != null) await activation();
-    started++;
+    if (playing) started++;
   }
 
   void _flag(bool value) {
@@ -74,8 +90,10 @@ const _paused = EngineTransportState(false, EngineProcessingState.ready);
 const _playing = EngineTransportState(true, EngineProcessingState.ready);
 
 void main() {
+  setUpAll(() => registerFallbackValue(Uri()));
   group('library player', _libraryTests);
   group('preview player', _previewTests);
+  group('preview shown state', _previewStateTests);
 }
 
 void _libraryTests() {
@@ -178,4 +196,80 @@ void _previewTests() {
       expect(seen.last, _playing);
     },
   );
+}
+
+void _previewStateTests() {
+  late _SessionPlayer session;
+  late FakeAudioSessionPort port;
+  late ProviderContainer container;
+
+  PreviewState shown() => container.read(previewPlayerProvider);
+  PreviewPlayer preview() => container.read(previewPlayerProvider.notifier);
+
+  Future<void> run(Future<void> Function() command) async {
+    unawaited(command());
+    await pumpEventQueue();
+  }
+
+  Future<void> play() =>
+      run(() => preview().play(const StagedUploadPreview('i1')));
+
+  setUp(() {
+    session = _SessionPlayer();
+    port = FakeAudioSessionPort();
+    final focus = AudioFocus(port, timer: FakeTimers().create);
+    addTearDown(port.controller.close);
+    addTearDown(focus.dispose);
+    container = testContainer(
+      overrides: [
+        audioFocusProvider.overrideWithValue(focus),
+        previewSourceUrisProvider.overrideWithValue(
+          PreviewSourceUris(
+            baseUrl: 'http://srv:1',
+            mediaToken: 'mt',
+            mayAttachToken: () async => true,
+            isOffline: () => false,
+          ),
+        ),
+        previewEngineFactoryProvider.overrideWithValue(
+          () => JustAudioPreviewEngine(session.player, log: (_) {}),
+        ),
+      ],
+    );
+    container.listen(previewPlayerProvider, (_, _) {});
+  });
+
+  for (final (name, refuse) in [
+    ('throws', () => session.refuseNextPlay()),
+    ('takes its flag back', () => session.revertNextPlay()),
+  ]) {
+    test('a refused play where the plugin $name is shown paused, and resume '
+        'plays it', () async {
+      refuse();
+      await play();
+
+      expect(shown().status, PreviewStatus.paused);
+      expect(shown().source, const StagedUploadPreview('i1'));
+      expect(shown().duration, const Duration(seconds: 30));
+
+      await run(preview().resume);
+
+      expect(session.started, 1);
+      expect(shown().status, PreviewStatus.playing);
+    });
+  }
+
+  test('an interruption that ends with resume still ends playing when the '
+      'player reports its pause', () async {
+    await play();
+    port.emit(const AudioInterruptionBegan(AudioInterruptionKind.pause));
+    await pumpEventQueue();
+    expect(shown().status, PreviewStatus.paused);
+
+    port.emit(const AudioInterruptionEnded(AudioInterruptionKind.pause));
+    await pumpEventQueue();
+
+    expect(shown().status, PreviewStatus.playing);
+    expect(session.playing, isTrue);
+  });
 }
