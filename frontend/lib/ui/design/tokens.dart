@@ -63,12 +63,24 @@ enum OsmlTypeface {
   ),
 
   /// A typewriter slab, in a regular and a bold file.
-  headline('IBM Plex Mono', licence: 'assets/fonts/IBMPlexMono-OFL.txt');
+  headline(
+    'IBM Plex Mono',
+    licence: 'assets/fonts/IBMPlexMono-OFL.txt',
+    horizontalScale: 0.74,
+  );
 
-  const OsmlTypeface(this.family, {required this.licence});
+  const OsmlTypeface(
+    this.family, {
+    required this.licence,
+    this.horizontalScale = 1,
+  });
 
   final String family;
   final String licence;
+
+  /// The width a letter is drawn at, as a part of its width in the font. A
+  /// [TextStyle] cannot carry it, so the widget that draws the text applies it.
+  final double horizontalScale;
 }
 
 /// The text styles, smallest first; the same in every theme. They carry no
@@ -97,14 +109,14 @@ enum OsmlType {
   /// The title of an album, an artist or the playing track on wide.
   displayLarge(OsmlTypeface.headline, 54, FontWeight.w700);
 
-  const OsmlType(this._typeface, this._size, this._weight);
+  const OsmlType(this.typeface, this._size, this._weight);
 
-  final OsmlTypeface _typeface;
+  final OsmlTypeface typeface;
   final double _size;
   final FontWeight _weight;
 
   TextStyle get _style => TextStyle(
-    fontFamily: _typeface.family,
+    fontFamily: typeface.family,
     fontSize: _size,
     fontWeight: _weight,
     height: 1.3,

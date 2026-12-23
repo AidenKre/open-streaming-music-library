@@ -26,6 +26,18 @@ double _letterWidth(OsmlType step) => switch (step) {
   .displayLarge => 0.6,
 };
 
+/// How wide the letters of a text are in the approved drawing, without the
+/// offset of the second print.
+const _drawnWidths = [
+  (step: OsmlType.body, words: 'iiiiiWWWWW', width: 90.0),
+  (step: OsmlType.headingCompact, words: 'RECENTLY PLAYED', width: 119.9),
+  (step: OsmlType.heading, words: 'RECENTLY PLAYED', width: 146.5),
+  (step: OsmlType.displaySmall, words: 'SALT AND SIGNAL', width: 186.5),
+  (step: OsmlType.displayCompact, words: 'LIBRARY', width: 99.5),
+  (step: OsmlType.display, words: 'NIGHT DRIVE', width: 185.6),
+  (step: OsmlType.displayLarge, words: 'SALT AND SIGNAL', width: 359.6),
+];
+
 double _widthOf(String text, TextStyle style) {
   final painter = _laidOut(text, style);
   addTearDown(painter.dispose);
@@ -99,6 +111,17 @@ void _widthTests() {
       expect(
         letters / style.fontSize!,
         closeTo(_letterWidth(step), 0.001),
+        reason: step.name,
+      );
+    }
+  });
+
+  test('a text at the horizontal scale of its typeface is as wide as it is '
+      'drawn', () {
+    for (final (:step, :words, :width) in _drawnWidths) {
+      expect(
+        _widthOf(words, _style(step)) * step.typeface.horizontalScale,
+        closeTo(width, 0.1),
         reason: step.name,
       );
     }
