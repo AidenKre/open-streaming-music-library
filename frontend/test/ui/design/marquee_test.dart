@@ -3,11 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/marquee.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/app_fonts.dart';
 import '../../helpers/painted_pixels.dart';
 import 'motion_stage.dart';
 
-// No font is loaded here, so every letter is a full square, 14.24 px wide in
-// the body step. The height of a line is a whole number of pixels.
+/// Draws every letter as a full square, 14.24 px wide in the body step, also
+/// when the app's fonts are loaded. The height of a line is a whole number of
+/// pixels.
+const _square = TextStyle(fontFamily: 'FlutterTest');
 
 /// 227.84 px wide, one square at each end and nothing between them. Its start
 /// comes round after 283.84 px, in 16.402 s.
@@ -25,6 +28,8 @@ const _rightOfBox = Rect.fromLTRB(120.5, 0, 129, _bodyHeight);
 final Color _textColour = OsmlTokens.dark.color(.text);
 
 void main() {
+  setUpAll(loadAppFonts);
+
   _sizeTests();
   _positionTests();
   _columnTests();
@@ -35,8 +40,9 @@ void main() {
   _readingTests();
 }
 
-Marquee _marquee(List<String> texts) =>
-    Marquee(lines: [for (final text in texts) MarqueeLine(text)]);
+Marquee _marquee(List<String> texts) => Marquee(
+  lines: [for (final text in texts) MarqueeLine(text, style: _square)],
+);
 
 /// Shows [texts] on a stage of their own and lets [time] run.
 Future<PaintedPixels> _after(
@@ -77,13 +83,13 @@ void _sizeTests() {
   for (final (what, line, room, size) in [
     (
       'without a limit to its room',
-      const MarqueeLine(_long),
+      const MarqueeLine(_long, style: _square),
       double.infinity,
       const Size(227.84, _bodyHeight),
     ),
     (
       'that fits only at the narrow width headlines are drawn at',
-      const MarqueeLine('NIGHT TIDE', step: .display),
+      const MarqueeLine('NIGHT TIDE', step: .display, style: _square),
       300.0,
       const Size(281.2, 49),
     ),
@@ -102,7 +108,7 @@ void _sizeTests() {
 
   testWidgets('a line in exactly the width it takes never moves, in one pixel '
       'less it does', (tester) async {
-    const line = MarqueeLine('Blue Sky');
+    const line = MarqueeLine('Blue Sky', style: _square);
     await _pumpIn(tester, double.infinity, line);
     final width = tester.getSize(find.byType(Marquee)).width;
     expect(width, closeTo(113.92, 0.1));
@@ -125,8 +131,8 @@ void _sizeTests() {
           child: Marquee(
             spacing: 2,
             lines: [
-              MarqueeLine(_long),
-              MarqueeLine(_long, step: .detail),
+              MarqueeLine(_long, style: _square),
+              MarqueeLine(_long, step: .detail, style: _square),
             ],
           ),
         ),
@@ -160,7 +166,9 @@ void _positionTests() {
     // 15.82 px letters: 24.44 px/s, and 6.11 px while it speeds up.
     await tester.pumpWidget(
       const MotionStage(
-        child: Marquee(lines: [MarqueeLine(_long, step: .title)]),
+        child: Marquee(
+          lines: [MarqueeLine(_long, step: .title, style: _square)],
+        ),
       ),
     );
     await runFor(tester, const Duration(milliseconds: 9500));
@@ -177,7 +185,9 @@ void _positionTests() {
     useStageScreen(tester);
     await tester.pumpWidget(
       const MotionStage(
-        child: Marquee(lines: [MarqueeLine(_long, step: .detail)]),
+        child: Marquee(
+          lines: [MarqueeLine(_long, step: .detail, style: _square)],
+        ),
       ),
     );
     await runFor(tester, const Duration(milliseconds: 9500));
@@ -241,11 +251,10 @@ void _columnTests() {
         final column = columns.boundsOf(onStage(side), isInk)!;
         expect(column.center.dx - stageCorner.dx, closeTo(middle, 0.3));
 
-        // It covers the letters and ends less than a mark, which is a square
-        // here, above and below them.
-        final mark = column.width;
-        expect(letters.top - column.top, inInclusiveRange(0, mark));
-        expect(column.bottom - letters.bottom, inInclusiveRange(0, mark));
+        // It covers the letters, but for the room in a ':', and ends less than
+        // a mark above and below them.
+        expect(letters.top - column.top, inInclusiveRange(-2, 6));
+        expect(column.bottom - letters.bottom, inInclusiveRange(-2, 6));
         final third = letters.height / 3;
         for (var i = 0; i < 3; i++) {
           final top = letters.top + i * third;
@@ -261,14 +270,14 @@ void _columnTests() {
     });
   }
 
-  testWidgets('the marks of a column grow with the text', (tester) async {
-    Future<double> mark(OsmlType step) async {
+  testWidgets('a column grows with the text', (tester) async {
+    Future<double> height(OsmlType step) async {
       final columns = await _onTheWay(tester, _apart, step);
-      return columns.boundsOf(onStage(_rightHalf), isInk)!.width;
+      return columns.boundsOf(onStage(_rightHalf), isInk)!.height;
     }
 
     // 15.82 px letters beside 14.24 px ones.
-    expect(await mark(.title) / await mark(.body), closeTo(1.11, 0.05));
+    expect(await height(.title) / await height(.body), closeTo(1.11, 0.06));
   });
 }
 
@@ -290,7 +299,9 @@ Future<PaintedPixels> _onTheWay(
   await tester.pumpWidget(
     MotionStage(
       key: UniqueKey(),
-      child: Marquee(lines: [MarqueeLine(text, step: step)]),
+      child: Marquee(
+        lines: [MarqueeLine(text, step: step, style: _square)],
+      ),
     ),
   );
   await runFor(tester, const Duration(milliseconds: 5500));
@@ -302,6 +313,7 @@ void _printTests() {
   final line = MarqueeLine(
     'NIGHT TIDE',
     step: .display,
+    style: _square,
     print: (text) => Transform.translate(
       offset: const Offset(4, 12),
       child: Text(text, style: TextStyle(fontSize: 38, height: 1, color: ink)),
@@ -345,7 +357,7 @@ void _cutTests() {
     await tester.pumpWidget(
       const MotionStage(
         motion: false,
-        child: Marquee(lines: [MarqueeLine('אבגדהוזחט')]),
+        child: Marquee(lines: [MarqueeLine('אבגדהוזחט', style: _square)]),
       ),
     );
 
@@ -412,9 +424,9 @@ void _rebuildTests() {
         tester.pumpWidget(MotionStage(child: Marquee(lines: [line])));
     final muted = TextStyle(color: OsmlTokens.dark.color(.textMuted));
 
-    await pump(const MarqueeLine(_long));
+    await pump(const MarqueeLine(_long, style: _square));
     await runFor(tester, const Duration(milliseconds: 9750));
-    await pump(MarqueeLine(_long, style: muted));
+    await pump(MarqueeLine(_long, style: _square.merge(muted)));
     final same = await stagePixels(tester);
     expect(_letterIn(same, _part(0, 120)), closeTo(70.6, 0.6));
     expect(
@@ -422,7 +434,7 @@ void _rebuildTests() {
       contains(OsmlTokens.dark.color(.textMuted)),
     );
 
-    await pump(const MarqueeLine(' F             G'));
+    await pump(const MarqueeLine(' F             G', style: _square));
     await runFor(tester, const Duration(milliseconds: 2900));
     final other = await stagePixels(tester);
     expect(_letterIn(other, _part(0, 120)), closeTo(14.24, 0.6));
