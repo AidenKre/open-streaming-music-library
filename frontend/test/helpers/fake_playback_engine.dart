@@ -335,6 +335,11 @@ class FakePlaybackEngine implements PlaybackEngine {
     Duration position = Duration.zero,
     PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
   }) async {
+    final error = seekToItemError;
+    if (error != null) {
+      seekToItemError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     final index = _loadedEntries.indexWhere((entry) => entry.itemId == itemId);
     if (index < 0) {
       throw StateError('Item $itemId is not loaded');
@@ -566,6 +571,9 @@ class FakePlaybackEngine implements PlaybackEngine {
       _loadedEntries.map((entry) => entry.playPosition).toList();
 
   Object? replaceFutureEntriesError;
+
+  /// When set, the next [seekToItem] fails with it (one shot).
+  Object? seekToItemError;
 
   /// The engine moved to [itemId] but its item-change event has not been
   /// processed yet (it is still in flight).

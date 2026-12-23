@@ -1,9 +1,21 @@
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_engine.dart';
 
-enum PlayerStatus { idle, loading, playing, paused }
+enum PlayerStatus {
+  idle,
+  loading,
+  playing,
+  paused;
 
-enum QueueRepeatMode { off, all, one }
+  static PlayerStatus of(EngineTransportState engine) =>
+      switch (engine.processingState) {
+        EngineProcessingState.loading ||
+        EngineProcessingState.buffering => loading,
+        EngineProcessingState.completed || EngineProcessingState.idle => idle,
+        EngineProcessingState.ready => engine.playing ? playing : paused,
+      };
+}
 
 class PlaybackSlice {
   final TrackUI? currentTrack;

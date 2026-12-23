@@ -31,11 +31,11 @@ abstract interface class EditControls {
     EditWriteMode mode,
   );
 
-  Future<void> resolveKeepMine(String uuidId);
+  Future<void> resolveKeepMine(int entryId);
 
-  Future<void> resolveTakeServer(String uuidId);
+  Future<void> resolveTakeServer(int entryId);
 
-  Future<void> dismissRejected(String uuidId);
+  Future<void> dismissRejected(int entryId);
 }
 
 final editControlsProvider = Provider<EditControls>(EditController.new);
@@ -80,31 +80,30 @@ class EditController implements EditControls {
   }
 
   @override
-  Future<void> resolveKeepMine(String uuidId) =>
-      _outbox.resolveKeepMine(uuidId);
+  Future<void> resolveKeepMine(int entryId) => _outbox.resolveKeepMine(entryId);
 
   @override
-  Future<void> resolveTakeServer(String uuidId) =>
-      _outbox.resolveTakeServer(uuidId);
+  Future<void> resolveTakeServer(int entryId) =>
+      _outbox.resolveTakeServer(entryId);
 
   @override
-  Future<void> dismissRejected(String uuidId) =>
-      _outbox.dismissRejected(uuidId);
+  Future<void> dismissRejected(int entryId) => _outbox.dismissRejected(entryId);
 }
 
-/// One conflicted or rejected edit as the pending-edits sheet shows it.
+/// One conflicted or rejected edit as the pending-edits sheet shows it. An
+/// edit of a whole album or artist is one.
 class EditIssue {
   const EditIssue({
-    required this.uuidId,
-    required this.trackName,
+    required this.entryId,
+    required this.name,
     this.rejectionReason,
   });
 
-  /// For the sheet's actions only; never shown to a person.
-  final String uuidId;
+  /// The outbox entry, for the sheet's actions only; never shown to a person.
+  final int entryId;
 
-  /// The name a person reads ([editTrackName]).
-  final String trackName;
+  /// The name a person reads ([editTrackName], [editCollectionName]).
+  final String name;
 
   final String? rejectionReason;
 }
@@ -128,18 +127,23 @@ Future<List<EditIssue>> _issuesFor(Ref ref, List<PendingEdit> rows) async {
   var tracks = const <TrackUI>[];
   try {
     tracks = await ref.read(browseRepositoryProvider).getTracksByUuids([
-      for (final row in rows) row.uuidId,
+      for (final row in rows) ?row.uuidId,
     ]);
   } catch (_) {}
   final byUuid = {for (final track in tracks) track.uuidId: track};
   return [
     for (final row in rows)
       EditIssue(
-        uuidId: row.uuidId,
-        trackName: editTrackName(
-          track: byUuid[row.uuidId],
-          originalValuesJson: row.originalValuesJson,
-        ),
+        entryId: row.id,
+        name: row.batchId == null
+            ? editTrackName(
+                track: byUuid[row.uuidId],
+                originalValuesJson: row.originalValuesJson,
+              )
+            : editCollectionName(
+                isAlbum: row.albumId != null,
+                originalValuesJson: row.originalValuesJson,
+              ),
         rejectionReason: row.rejectionReason,
       ),
   ];

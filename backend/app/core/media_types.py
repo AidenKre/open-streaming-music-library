@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 AUDIO_EXTENSIONS: frozenset[str] = frozenset(
     {
         ".mp3",
@@ -94,6 +96,24 @@ MIME_EXTENSION: dict[str, str] = {
     "audio/wav": "wav",
     "audio/x-wav": "wav",
 }
+
+
+class PictureType(NamedTuple):
+    extension: str
+    mime: str
+
+
+# The picture formats kept as cover art, by Pillow's name for each.
+COVER_ART_TYPES: dict[str, PictureType] = {
+    "JPEG": PictureType(".jpg", "image/jpeg"),
+    "PNG": PictureType(".png", "image/png"),
+    "WEBP": PictureType(".webp", "image/webp"),
+    "GIF": PictureType(".gif", "image/gif"),
+    "BMP": PictureType(".bmp", "image/bmp"),
+    "TIFF": PictureType(".tiff", "image/tiff"),
+}
+
+COVER_ART_MIME: dict[str, str] = {kind.extension: kind.mime for kind in COVER_ART_TYPES.values()}
 
 LOSSLESS_CODECS: frozenset[str] = frozenset(
     {

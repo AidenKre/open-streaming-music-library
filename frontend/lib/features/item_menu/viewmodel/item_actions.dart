@@ -1,0 +1,202 @@
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/library_actions.dart';
+
+/// What an entry of the item menu does. A view gives each its sign.
+enum ItemActionKind {
+  play,
+  shuffle,
+  playNext,
+  addToQueue,
+  goToAlbum,
+  goToArtist,
+  download,
+  downloadAgain,
+  deleteDownload,
+  deleteDamagedFile,
+  getInfo,
+  convert,
+  cancelConversion,
+  removeFromQueue,
+}
+
+/// One entry of the item menu, as plain data.
+final class ItemAction extends ValueEqual {
+  const ItemAction(
+    this.kind, {
+    required this.label,
+    this.isHoverAction = false,
+    this.isOff = false,
+    this.offReason,
+  }) : assert(isOff || offReason == null, 'only an action that is off has one');
+
+  final ItemActionKind kind;
+  final String label;
+
+  /// Whether a row shows it too while the pointer is over it.
+  final bool isHoverAction;
+
+  /// Offered, but it cannot run now.
+  final bool isOff;
+
+  /// Why it is off; null when it is on, or when that is not known yet.
+  final String? offReason;
+
+  @override
+  List<Object?> get fields => [kind, label, isHoverAction, isOff, offReason];
+}
+
+/// What [buildRowActions] has to know of an item.
+final class ItemMenuFacts extends ValueEqual {
+  const ItemMenuFacts({
+    required this.availability,
+    required this.downloadedCount,
+    required this.offersConvert,
+    this.conversion,
+    this.isDamaged = false,
+    this.isCurrentEntry = false,
+  });
+
+  final PlaybackAvailability availability;
+
+  /// How many of its tracks are on this device; null while unknown.
+  final int? downloadedCount;
+
+  final bool offersConvert;
+
+  /// The job that is converting the track, queued or running.
+  final ConversionJob? conversion;
+
+  /// Whether the track's download is damaged.
+  final bool isDamaged;
+
+  /// Whether it is the entry the queue is at, which cannot be removed.
+  final bool isCurrentEntry;
+
+  @override
+  List<Object?> get fields => [
+    availability,
+    downloadedCount,
+    offersConvert,
+    conversion,
+    isDamaged,
+    isCurrentEntry,
+  ];
+}
+
+/// The actions the item menu offers for [subject], in the menu's order. Playing
+/// and queueing are off while nothing of it can play, Download again and Cancel
+/// conversion offline, and Remove from queue for the current entry.
+List<ItemAction> buildRowActions(ItemMenuSubject subject, ItemMenuFacts facts) {
+  final scope = subject.scope;
+  final isCollection = switch (scope) {
+    AlbumScope() || ArtistScope() => true,
+    TrackScope() => false,
+    TracksScope() => subject.refusePickedList(),
+  };
+  return [
+    ..._playActions(facts.availability, offersShuffle: isCollection),
+    if (scope.album != null) _goToAlbum,
+    if (!isCollection && scope.artist != null) _goToArtist,
+    ..._downloadActions(facts, isCollection: isCollection),
+    if (isCollection && scope.artist != null) _goToArtist,
+    if (!isCollection) ...[
+      const ItemAction(ItemActionKind.getInfo, label: 'Get info'),
+      ..._conversionActions(facts),
+    ],
+    if (subject is QueueEntrySubject)
+      ItemAction(
+        ItemActionKind.removeFromQueue,
+        label: 'Remove from queue',
+        isOff: facts.isCurrentEntry,
+        offReason: facts.isCurrentEntry ? 'This is the current track.' : null,
+      ),
+  ];
+}
+
+const _goToAlbum = ItemAction(ItemActionKind.goToAlbum, label: 'Go to album');
+const _goToArtist = ItemAction(
+  ItemActionKind.goToArtist,
+  label: 'Go to artist',
+);
+
+List<ItemAction> _playActions(
+  PlaybackAvailability availability, {
+  required bool offersShuffle,
+}) {
+  final isOff = !availability.canPlay;
+  final offReason = isOff && !availability.isUnknown
+      ? nothingPlaysOfflineMessage
+      : null;
+  ItemAction action(
+    ItemActionKind kind,
+    String label, {
+    bool isHoverAction = false,
+  }) => ItemAction(
+    kind,
+    label: label,
+    isHoverAction: isHoverAction,
+    isOff: isOff,
+    offReason: offReason,
+  );
+  return [
+    action(ItemActionKind.play, 'Play'),
+    if (offersShuffle) action(ItemActionKind.shuffle, 'Shuffle'),
+    action(ItemActionKind.playNext, 'Play next', isHoverAction: true),
+    action(ItemActionKind.addToQueue, 'Add to queue', isHoverAction: true),
+  ];
+}
+
+List<ItemAction> _downloadActions(
+  ItemMenuFacts facts, {
+  required bool isCollection,
+}) {
+  if (facts.isDamaged) {
+    return [
+      _serverAction(
+        ItemActionKind.downloadAgain,
+        'Download again',
+        offline: facts.availability.offline,
+      ),
+      const ItemAction(
+        ItemActionKind.deleteDamagedFile,
+        label: 'Delete damaged file',
+      ),
+    ];
+  }
+  return [
+    if (facts.availability.canDownload)
+      const ItemAction(ItemActionKind.download, label: 'Download'),
+    if ((facts.downloadedCount ?? 0) > 0)
+      ItemAction(
+        ItemActionKind.deleteDownload,
+        label: isCollection ? 'Delete downloads' : 'Delete download',
+      ),
+  ];
+}
+
+List<ItemAction> _conversionActions(ItemMenuFacts facts) => [
+  if (facts.conversion != null)
+    _serverAction(
+      ItemActionKind.cancelConversion,
+      'Cancel conversion',
+      offline: facts.availability.offline,
+    )
+  else if (facts.offersConvert)
+    const ItemAction(ItemActionKind.convert, label: 'Convert'),
+];
+
+ItemAction _serverAction(
+  ItemActionKind kind,
+  String label, {
+  required bool offline,
+}) => ItemAction(
+  kind,
+  label: label,
+  isOff: offline,
+  offReason: offline ? unavailableOfflineMessage : null,
+);

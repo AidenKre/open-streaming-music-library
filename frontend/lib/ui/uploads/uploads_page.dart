@@ -62,11 +62,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
 
   void _reviewTags(UploadRow row) {
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
-        ),
+      openUploadReview(
+        context,
+        UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
       ),
     );
   }
@@ -79,14 +77,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     String? runId,
   }) {
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => UploadReviewPage(
-            batchUuid: batchUuid,
-            moreBatches: more,
-            runId: runId,
-          ),
-        ),
+      openUploadReview(
+        context,
+        UploadReviewPage(batchUuid: batchUuid, moreBatches: more, runId: runId),
       ),
     );
   }
