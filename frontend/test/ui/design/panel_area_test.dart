@@ -1,11 +1,12 @@
 import 'dart:math';
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+
+import '../../helpers/ticking.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -318,39 +319,9 @@ class _FrameState extends State<_Frame> {
     panelArea: _area,
     child: CoveredPage(
       area: _area,
-      child: _Ticking(onTick: () => ticks++, child: const Text('page')),
+      child: Ticking(onTick: () => ticks++, child: const Text('page')),
     ),
   );
-}
-
-class _Ticking extends StatefulWidget {
-  const _Ticking({required this.onTick, required this.child});
-
-  final VoidCallback onTick;
-  final Widget child;
-
-  @override
-  State<_Ticking> createState() => _TickingState();
-}
-
-class _TickingState extends State<_Ticking>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker((_) => widget.onTick());
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker.start().ignore();
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 /// A panel as a route shows it: in its [area] for as long as it is in the

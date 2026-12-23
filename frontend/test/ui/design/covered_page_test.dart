@@ -2,10 +2,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+
+import '../../helpers/ticking.dart';
 
 void main() {
   _pictureTests();
@@ -170,6 +171,19 @@ void _pictureTests() {
     await stage.leave(panel);
     expect(await stage.coloursAt(halves), [_green, _green]);
   });
+
+  testWidgets('a page that comes while a panel is open is covered from its '
+      'first frame', (tester) async {
+    final stage = _Stage(tester);
+    await stage.open(blursPage: true);
+
+    await stage.show(const Size(200, 100));
+    final drawn = stage.drawn;
+    expect(await stage.coloursAt(const [Offset(96, 50)]), isNot([_black]));
+
+    await stage.changeTo(_red);
+    expect(stage.drawn, drawn);
+  });
 }
 
 void _blurTests() {
@@ -218,35 +232,20 @@ void _blurTests() {
     expect(tester.layers.whereType<ImageFilterLayer>(), isEmpty);
     expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
   });
-}
 
-/// Counts its ticks.
-class _Ticking extends StatefulWidget {
-  const _Ticking({super.key});
+  testWidgets('after a resize the blurred picture is that of the page as it '
+      'is now', (tester) async {
+    final stage = _Stage(tester);
+    await stage.show(const Size(200, 100));
+    await stage.open(blursPage: true);
+    await stage.changeTo(_red);
 
-  @override
-  State<_Ticking> createState() => _TickingState();
-}
+    await stage.show(const Size(160, 120));
+    await tester.pump();
 
-class _TickingState extends State<_Ticking>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker((_) => ticks++);
-  int ticks = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker.start().ignore();
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
+    // Far from every edge, where the blur leaves the colour as it is.
+    expect(await stage.coloursAt(const [Offset(40, 30)]), [_red]);
+  });
 }
 
 Future<OpenPanel> _openPanel(WidgetTester tester, PanelArea area) async {
@@ -291,19 +290,19 @@ void _childTests() {
     tester,
   ) async {
     final area = PanelArea();
-    final ticking = GlobalKey<_TickingState>();
+    var ticks = 0;
     await tester.pumpWidget(
       CoveredPage(
         area: area,
-        child: _Ticking(key: ticking),
+        child: Ticking(onTick: () => ticks++),
       ),
     );
     Future<int> ticksInThreeFrames() async {
-      final before = ticking.currentState!.ticks;
+      final before = ticks;
       for (var frame = 0; frame < 3; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
-      return ticking.currentState!.ticks - before;
+      return ticks - before;
     }
 
     expect(await ticksInThreeFrames(), 3);
