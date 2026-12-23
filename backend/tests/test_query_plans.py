@@ -480,7 +480,7 @@ def _seed_deletion_jobs(db: OwnedTestDatabase, owner_id: int, jobs: list[_Deleti
         with conn:
             conn.executemany(
                 "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-                " created_at, result_ref) VALUES (?, ?, 'track_deletion', ?, ?, ?)",
+                " created_at, result) VALUES (?, ?, 'track_deletion', ?, ?, ?)",
                 [
                     (owner_id, operation, "a" * 64, created_at, operation)
                     for operation, created_at, _ in jobs

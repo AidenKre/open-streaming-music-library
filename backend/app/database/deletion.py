@@ -177,7 +177,7 @@ class DeletionPart(DatabaseCore):
                     " LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id",
                     (owner, op, index, revision, uuid_id, owner),
                 )
-            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result_ref=op)
+            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result=op)
         return True
 
     def claim_next_deletion_item(self, *, boot_id: str) -> dict | None:

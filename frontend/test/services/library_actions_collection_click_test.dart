@@ -35,14 +35,23 @@ import '../helpers/test_database.dart';
 /// The audio player, faked: an optional current session that accepts
 /// enqueues, and an activation that always succeeds.
 class ClickPlayer extends QueuePlayer {
-  ClickPlayer(this.sessionId);
+  ClickPlayer(
+    this.sessionId, {
+    this.shuffleOn = false,
+    this.repeatMode = QueueRepeatMode.off,
+  });
   final int? sessionId;
+  final bool shuffleOn;
+  final QueueRepeatMode repeatMode;
   final enqueued = <List<String>>[];
   final activated = <int>[];
   final issues = <Object?>[];
 
   @override
-  AudioState build() => AudioState(queue: QueueSlice(sessionId: sessionId));
+  AudioState build() => AudioState(
+    queue: QueueSlice(sessionId: sessionId, repeatMode: repeatMode),
+    shuffle: ShuffleSlice(shuffleOn: shuffleOn),
+  );
 
   @override
   Future<EnqueueResult> enqueue(
@@ -161,11 +170,13 @@ Future<void> start({
   bool failingMembership = false,
   bool failingBinding = false,
   bool failedServerCheck = false,
+  bool shuffleOn = false,
+  QueueRepeatMode repeatMode = QueueRepeatMode.off,
 }) async {
   db = testDatabase();
   await seedLibrary(db, seed);
   await seedTestBinding(db, instanceId: instanceId, reconciled: reconciled);
-  player = ClickPlayer(sessionId);
+  player = ClickPlayer(sessionId, shuffleOn: shuffleOn, repeatMode: repeatMode);
   existingFiles = {};
   statGate = null;
   container = testContainer(
@@ -237,6 +248,7 @@ void main() {
   _readinessTests();
   _noClickTests();
   _playAndShuffleTests();
+  _pickedListTests();
   _offlineQueueTests();
   _offlineNoQueueTests();
   _offlineSingleTrackTests();
@@ -454,6 +466,105 @@ void _playAndShuffleTests() {
     }
   });
 }
+
+void _pickedListTests() {
+  group('Play on a picked list', () {
+    /// The picked tracks in the order named, as the library shows them now.
+    Future<TracksScope> picked(List<String> uuids) async {
+      final all = await container
+          .read(browseRepositoryProvider)
+          .getTracksForScope(artist, offline: false);
+      return TracksScope([
+        for (final uuid in uuids) all.firstWhere((t) => t.uuidId == uuid),
+      ]);
+    }
+
+    test('queues the list as given while the player shuffles; an empty list '
+        'is refused and leaves that queue', () async {
+      await start(
+        reconciled: true,
+        shuffleOn: true,
+        repeatMode: QueueRepeatMode.all,
+      );
+      final outcome = await actions().play(await picked(['n2', 'a1', 'n1']));
+
+      expect(outcome, isA<Accepted>());
+      final sessionId = (outcome as Accepted).sessionId;
+      expect(player.activated, [sessionId]);
+      final snapshot = await container
+          .read(queueRepositoryProvider)
+          .getSessionSnapshot(sessionId);
+      final session = snapshot!.session;
+      expect(await playOrder(sessionId), ['n2', 'a1', 'n1']);
+      expect(snapshot.currentItem?.uuidId, 'n2');
+      expect(session.shuffleEnabled, isFalse);
+      expect(session.repeatMode, 'all');
+      expect(session.sourceType, 'selection');
+      expect((session.sourceArtistId, session.sourceAlbumId), (null, null));
+
+      final admitted = player.requestRevision;
+      expect(await actions().play(const TracksScope([])), isA<RejectedEmpty>());
+      expect(player.requestRevision, admitted, reason: 'nothing superseded');
+      expect(player.activated, [sessionId]);
+    });
+
+    test('offline it queues only the downloaded tracks, in the order given, '
+        'and refuses a list without any', () async {
+      await start(reconciled: true, offline: true);
+      await download('n1');
+      await download('n2');
+
+      expect(
+        await actions().play(await picked(['n2', 'a1', 'n1'])),
+        isA<Accepted>(),
+      );
+      expect(await playOrder(player.activated.single), ['n2', 'n1']);
+
+      expect(await actions().play(await picked(['a1'])), isA<RejectedEmpty>());
+      expect(player.activated, hasLength(1));
+    });
+
+    test('of two tracks records no click, of one a click on it', () async {
+      await start(reconciled: true);
+      expect(await actions().play(await picked(['n1', 'a1'])), isA<Accepted>());
+      expect(await actions().play(await picked(['n2'])), isA<Accepted>());
+
+      // Clicks are stored in the order they were accepted, so one of the
+      // first list would be the first to arrive.
+      final stored = await db
+          .select(db.historyEvents)
+          .watch()
+          .firstWhere((rows) => rows.isNotEmpty);
+      expect(
+        [for (final e in stored) (e.kind, e.entityType, e.entityRef)],
+        [('clicked', 'track', 'n2')],
+      );
+    });
+
+    test('a single track plays as a picked list of one, with a click on '
+        'it', () async {
+      await start(reconciled: true, shuffleOn: true);
+      final track = (await picked(['a1'])).tracks.single;
+      expect(await actions().play(TrackScope(track)), isA<Accepted>());
+
+      final snapshot = await container
+          .read(queueRepositoryProvider)
+          .getSessionSnapshot(player.activated.single);
+      expect(await playOrder(player.activated.single), ['a1']);
+      expect(snapshot!.session.sourceType, 'selection');
+      expect(snapshot.session.shuffleEnabled, isFalse);
+      expect(await clicks(), [('track', 'a1')]);
+    });
+  });
+}
+
+Future<List<String>> playOrder(int sessionId) async => [
+  for (final entry
+      in await container
+          .read(queueRepositoryProvider)
+          .getSessionTracksInPlayOrder(sessionId))
+    entry.uuidId,
+];
 
 void _offlineQueueTests() {
   // Offline, with a queue already active, Play next / Add to queue on a
