@@ -10,11 +10,8 @@ import '../../helpers/render_capture.dart';
 
 /// The parts of the token sheet, each as high as one screen.
 final _parts = <String, List<Widget> Function(OsmlTokens osml)>{
-  'colours_and_spacing': (osml) => [
-    ..._colourRows(osml),
-    SizedBox(height: osml.space(.lg)),
-    ..._spacingRows(osml),
-  ],
+  'colours': _colourRows,
+  'spacing': _spacingRows,
   'type': (osml) => _typeRows(osml, OsmlType.values.take(_firstLarge)),
   'largest_type': (osml) => _typeRows(osml, OsmlType.values.skip(_firstLarge)),
 };

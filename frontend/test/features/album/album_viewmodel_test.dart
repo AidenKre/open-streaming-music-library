@@ -9,6 +9,7 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download/download_queue.dart';

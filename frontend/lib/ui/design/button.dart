@@ -48,9 +48,9 @@ enum ButtonSize {
     inset: 0,
   ),
 
-  /// Smaller letters, with the sign in the first ink where the label is in
-  /// [OsmlColor.text]. On a wide layout they are a little larger. A
-  /// [ButtonKind.textOnly] button, and one that opens a menu, stay as they are.
+  /// Smaller letters, a little larger on a wide layout. A sign beside a label
+  /// in [OsmlColor.text] is in the first ink. A [ButtonKind.textOnly] button,
+  /// and one that opens a menu, stay as they are.
   small(
     lettering: ButtonLettering.small,
     letteringOnWide: ButtonLettering.smallOnWide,
@@ -87,7 +87,8 @@ enum ButtonSize {
 /// one 12; one that is given a size fills it, with the label in the middle.
 /// Where there is less room, the sides shrink to 6 pixels, and then the label
 /// goes on in more lines and the button grows. A [ButtonKind.textOnly] button
-/// is as wide as its text.
+/// is as wide as its text. One made with [Button.signOnly] shows a sign in the
+/// place of the label, with 10 pixels beside it, and is at least 44 wide.
 ///
 /// While it is pressed, [OsmlColor.tap] shows through its ground, and a primary
 /// one sinks towards its second print. A disabled one has a label in
@@ -108,23 +109,41 @@ class Button extends StatelessWidget {
     this.enabled = true,
     this.isBusy = false,
     required this.onTap,
-  }) : assert(label != '', 'A button needs a label.');
+  }) : _showsLabel = true,
+       assert(label != '', 'A button needs a label.');
+
+  /// A button for what is known by its sign, such as [OsmlSign.more]. The sign
+  /// stands in the place of the label, in its ink.
+  const Button.signOnly({
+    super.key,
+    required OsmlSign this.sign,
+    required this.label,
+    this.kind = ButtonKind.outlined,
+    this.size = ButtonSize.regular,
+    this.enabled = true,
+    this.isBusy = false,
+    required this.onTap,
+  }) : opensMenu = false,
+       _showsLabel = false,
+       assert(label != '', 'A button needs a spoken label.');
 
   /// What it does, as it is spoken: 'Play next'. It is drawn in capitals, but
   /// as it is written on a [ButtonKind.textOnly] button and on one that opens a
-  /// menu.
+  /// menu. A [Button.signOnly] does not draw it.
   final String label;
   final ButtonKind kind;
   final ButtonSize size;
 
   /// Drawn before the label. The signs that lead to another page,
   /// [OsmlSign.back], [OsmlSign.closeDown] and [OsmlSign.forward], are set like
-  /// its letters and two letters away from it, [OsmlSign.forward] after it.
+  /// its letters and two letters away from it, [OsmlSign.forward] after it. In
+  /// a [Button.signOnly] it stands alone in the place of the label.
   final OsmlSign? sign;
 
-  /// Whether a press opens a menu. The label is then set as body text, 12
-  /// pixels from the left, and [OsmlSign.down] stands at the right end, in the
-  /// first ink where the label is in [OsmlColor.text].
+  /// Whether it is drawn as a button that opens a menu: the label is set as
+  /// body text, 12 pixels from the left, and [OsmlSign.down] stands at the
+  /// right end, in the first ink where the label is in [OsmlColor.text]. A
+  /// [Button.signOnly] never is, also where its press opens one.
   final bool opensMenu;
 
   /// Whether it can be pressed. One that cannot takes no press and no focus.
@@ -139,6 +158,8 @@ class Button extends StatelessWidget {
 
   final VoidCallback onTap;
 
+  final bool _showsLabel;
+
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
     child: Pressable(
@@ -150,7 +171,10 @@ class Button extends StatelessWidget {
         label: label,
         excludeSemantics: true,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: BoxConstraints(
+            minWidth: _showsLabel ? 0 : 44,
+            minHeight: 44,
+          ),
           child: Padding(
             padding: EdgeInsets.symmetric(
               vertical: _ground == .none ? 0 : size._inset,
@@ -194,6 +218,7 @@ class Button extends StatelessWidget {
 
   Widget _faceIn(ButtonLettering lettering) => ButtonFace(
     label: label,
+    showsLabel: _showsLabel,
     sign: sign,
     opensMenu: opensMenu,
     isBusy: isBusy,

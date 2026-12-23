@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
-import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sheet.dart';
@@ -12,48 +11,12 @@ import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/switch.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-/// The question before three tracks are deleted, as a narrow sheet.
-Widget deleteQuestion(ui.Image cover) => Sheet(
-  name: 'Delete 3 tracks?',
-  buttons: const [
-    _Button('Cancel', isPrinted: true, width: 177),
-    _Button('Delete', ink: .error, width: 177),
-  ],
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (final (title, length) in const [
-        ('Salt Line', '3:21'),
-        ('Velvet Notes', '2:43'),
-        ('Hollow Road', '4:29'),
-      ])
-        SizedBox(
-          height: 46,
-          child: _Track(
-            cover,
-            title: title,
-            detail: 'Salt and Signal · $length',
-          ),
-        ),
-      const SizedBox(height: 8),
-      const _Remark(
-        OsmlSign.close,
-        'Removed from the server and from every device for good.',
-        ink: .error,
-        indent: 22,
-        signAt: 6,
-        width: 250,
-      ),
-      const SizedBox(height: 18),
-      const _DottedLine(),
-    ],
-  ),
-);
+import 'panel_content.dart';
 
 /// The question about a folder to upload.
-Widget folderQuestion() => Sheet(
+Widget folderQuestion({SheetWidth width = .medium}) => Sheet(
   name: '7 audio files (164 MB) in New Music',
-  width: .medium,
+  width: width,
   buttons: const [_Button('Cancel'), _Button('Upload', isPrinted: true)],
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,7 +30,7 @@ Widget folderQuestion() => Sheet(
       const SizedBox(height: 24),
       const Row(
         children: [
-          Expanded(child: _Words('Import without review', isBold: true)),
+          Expanded(child: PanelWords('Import without review', isBold: true)),
           Switch(label: 'Import without review', isOn: false, onChanged: _drop),
         ],
       ),
@@ -81,7 +44,7 @@ Widget folderQuestion() => Sheet(
 Widget _leftOut({required double indent, required double width}) => Column(
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
-    _Remark(
+    PanelRemark(
       OsmlSign.attention,
       "1 folder couldn't be read in full, so not all of its files are "
       'included.',
@@ -93,7 +56,7 @@ Widget _leftOut({required double indent, required double width}) => Column(
     const SizedBox(height: 6),
     Padding(
       padding: EdgeInsets.only(left: indent),
-      child: const _Words('3 other files ignored', color: .textMuted),
+      child: const PanelWords('3 other files ignored', color: .textMuted),
     ),
   ],
 );
@@ -142,17 +105,17 @@ Widget deletionReview() => const Sheet(
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _Words(
+      PanelWords(
         'Delete 3 tracks from the server permanently',
         color: .error,
         isBold: true,
       ),
       SizedBox(height: 12),
-      _Words('·  Salt Line'),
-      _Words('·  Velvet Notes'),
-      _Words('·  Hollow Road'),
+      PanelWords('·  Salt Line'),
+      PanelWords('·  Velvet Notes'),
+      PanelWords('·  Hollow Road'),
       SizedBox(height: 12),
-      _Words(
+      PanelWords(
         'This removes these tracks from the server. Each device removes its '
         'downloads of these tracks when it next syncs.',
         step: .detail,
@@ -162,112 +125,13 @@ Widget deletionReview() => const Sheet(
         seed: 5,
         child: Padding(
           padding: EdgeInsets.all(12),
-          child: _Words('Type 3 to confirm', color: .textMuted),
+          child: PanelWords('Type 3 to confirm', color: .textMuted),
         ),
       ),
       SizedBox(height: 12),
     ],
   ),
 );
-
-class _Words extends StatelessWidget {
-  const _Words(
-    this.words, {
-    this.step = OsmlType.body,
-    this.color = OsmlColor.text,
-    this.isBold = false,
-  });
-
-  final String words;
-  final OsmlType step;
-  final OsmlColor color;
-  final bool isBold;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = context.osml.type(step);
-    return Text(
-      words,
-      style: style.copyWith(
-        color: context.osml.color(color),
-        fontWeight: isBold ? FontWeight.w600 : null,
-      ),
-    );
-  }
-}
-
-/// A sentence behind a sign.
-class _Remark extends StatelessWidget {
-  const _Remark(
-    this.sign,
-    this.words, {
-    this.ink = OsmlColor.text,
-    OsmlColor? signInk,
-    required this.indent,
-    required this.signAt,
-    required this.width,
-  }) : _signInk = signInk ?? ink;
-
-  final OsmlSign sign;
-  final String words;
-  final OsmlColor ink;
-  final OsmlColor _signInk;
-
-  /// Where the words begin, and where the middle of the sign is.
-  final double indent;
-  final double signAt;
-
-  /// How wide a line of the words may be, at the text scale 1.
-  final double width;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      SizedBox(
-        width: 2 * signAt,
-        child: Center(
-          child: Sign(sign, label: sign.name, ink: _signInk),
-        ),
-      ),
-      SizedBox(width: indent - 2 * signAt),
-      Flexible(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.textScalerOf(context).scale(width),
-          ),
-          child: _Words(words, color: ink),
-        ),
-      ),
-    ],
-  );
-}
-
-class _Track extends StatelessWidget {
-  const _Track(this.cover, {required this.title, required this.detail});
-
-  final ui.Image cover;
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      RawImage(image: cover, width: 40, height: 40),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _Words(title, isBold: true),
-            _Words(detail, step: .detail, color: .textMuted),
-          ],
-        ),
-      ),
-    ],
-  );
-}
 
 class _ChangedDownload extends StatelessWidget {
   const _ChangedDownload(this.cover, {required this.title, required this.what});
@@ -278,7 +142,7 @@ class _ChangedDownload extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final track = _Track(
+    final track = PanelTrack(
       cover,
       title: title,
       detail: 'Server changed the $what. Yours: 192 kbps',
@@ -317,15 +181,11 @@ class _Button extends StatelessWidget {
     this.label, {
     this.isPrinted = false,
     this.ink = OsmlColor.text,
-    this.width,
   });
 
   final String label;
   final bool isPrinted;
   final OsmlColor ink;
-
-  /// Null for as wide as [label] needs.
-  final double? width;
 
   @override
   Widget build(BuildContext context) {
@@ -335,7 +195,7 @@ class _Button extends StatelessWidget {
         .copyWith(fontWeight: FontWeight.w700, letterSpacing: 1.4);
     final words = label.toUpperCase();
     final ground = SizedBox(
-      width: width ?? math.max(120, label.length * 9.4 + 44),
+      width: math.max(120, label.length * 9.4 + 44),
       height: 48,
       child: Center(
         child: isPrinted
@@ -357,35 +217,4 @@ class _Button extends StatelessWidget {
             ),
     );
   }
-}
-
-class _DottedLine extends StatelessWidget {
-  const _DottedLine();
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size(double.infinity, 14),
-    painter: _DotsPainter(context.osml.color(.borderStrong)),
-  );
-}
-
-class _DotsPainter extends CustomPainter {
-  const _DotsPainter(this.ink);
-
-  final Color ink;
-
-  @override
-  void paint(Canvas canvas, Size size) =>
-      InkMarks(canvas, weight: FontWeight.w600)
-        ..strikeLine(
-          const MarkLine('.', gap: 6, size: 10),
-          Offset.zero,
-          size.topRight(Offset.zero),
-          ink: ink,
-          seed: 1,
-        )
-        ..dispose();
-
-  @override
-  bool shouldRepaint(_DotsPainter oldDelegate) => ink != oldDelegate.ink;
 }

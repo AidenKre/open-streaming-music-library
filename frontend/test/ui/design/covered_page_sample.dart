@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -197,30 +198,128 @@ class _SamplePainter extends CustomPainter {
       osml != oldDelegate.osml || textScaler != oldDelegate.textScaler;
 }
 
-/// The cover of the approved album: a pale moon before a yellow band, with a
-/// lighter band of sky above it.
-ui.Image sampleCover() {
+/// The albums whose covers are on the approved pages. Each has a simple
+/// stand-in, 100 by 100, in the colours and the shape of its cover there.
+enum SampleAlbum {
+  saltAndSignal(_paintMoon),
+  glassHarbour(_paintLattice),
+  lowTideHymns(_paintRays),
+  paperOrchard(_paintWaves),
+  cinderRoad(_paintRings);
+
+  const SampleAlbum(this._paintCover);
+
+  final void Function(Canvas canvas) _paintCover;
+}
+
+/// The cover of [album], for as long as the test runs.
+ui.Image sampleCover([SampleAlbum album = .saltAndSignal]) {
   final recorder = ui.PictureRecorder();
-  Canvas(recorder)
-    ..drawColor(const Color(0xFF28223C), BlendMode.src)
-    ..drawRect(
-      const Rect.fromLTWH(0, 26, 100, 19),
-      Paint()..color = const Color(0xFF40346A),
-    )
-    ..drawRect(
-      const Rect.fromLTWH(0, 45, 100, 12),
-      Paint()..color = const Color(0xFFD6BA79),
-    )
-    ..drawCircle(
-      const Offset(50, 38),
-      22,
-      Paint()..color = const Color(0xFFCDE3C2),
-    );
+  final canvas = Canvas(recorder)..clipRect(_coverArea);
+  album._paintCover(canvas);
   final picture = recorder.endRecording();
   final image = picture.toImageSync(100, 100);
   picture.dispose();
   addTearDown(image.dispose);
   return image;
+}
+
+const _coverArea = Rect.fromLTWH(0, 0, 100, 100);
+
+/// A pale moon before a yellow band, with a lighter band of sky above it.
+void _paintMoon(Canvas canvas) => canvas
+  ..drawColor(const Color(0xFF28223C), BlendMode.src)
+  ..drawRect(
+    const Rect.fromLTWH(0, 26, 100, 19),
+    Paint()..color = const Color(0xFF40346A),
+  )
+  ..drawRect(
+    const Rect.fromLTWH(0, 45, 100, 12),
+    Paint()..color = const Color(0xFFD6BA79),
+  )
+  ..drawCircle(
+    const Offset(50, 38),
+    22,
+    Paint()..color = const Color(0xFFCDE3C2),
+  );
+
+/// A pink disc on green stripes that cross blue ones.
+void _paintLattice(Canvas canvas) {
+  canvas.drawColor(const Color(0xFF252A24), BlendMode.src);
+  final green = Paint()
+    ..color = const Color(0xFF5E7A3A)
+    ..strokeWidth = 12;
+  final blue = Paint()
+    ..color = const Color(0xFF4A6388)
+    ..strokeWidth = 7;
+  for (var x = -80.0; x <= 100; x += 40) {
+    canvas.drawLine(Offset(x, 0), Offset(x + 100, 100), green);
+  }
+  for (var x = 0.0; x <= 200; x += 31) {
+    canvas.drawLine(Offset(x, 0), Offset(x - 100, 100), blue);
+  }
+  canvas.drawCircle(
+    const Offset(65, 40),
+    22,
+    Paint()..color = const Color(0xFFE3B9D3),
+  );
+}
+
+/// Eight violet rays round a small pink disc.
+void _paintRays(Canvas canvas) {
+  const middle = Offset(50, 50);
+  const step = math.pi / 8;
+  canvas.drawColor(const Color(0xFF14201E), BlendMode.src);
+  final violet = Paint()..color = const Color(0xFF7468CF);
+  for (var ray = 0; ray < 8; ray++) {
+    canvas.drawArc(
+      Rect.fromCircle(center: middle, radius: 75),
+      2 * ray * step,
+      step,
+      true,
+      violet,
+    );
+  }
+  canvas.drawCircle(middle, 10, Paint()..color = const Color(0xFFD9B2A8));
+}
+
+/// Green, lilac and brown waves, one below the other.
+void _paintWaves(Canvas canvas) {
+  canvas.drawColor(const Color(0xFF2C2315), BlendMode.src);
+  const inks = [Color(0xFF80632E), Color(0xFF72CF69), Color(0xFFC7AEE0)];
+  for (final top in const [-37.0, 20.0, 77.0]) {
+    for (final (band, ink) in inks.indexed) {
+      final y = top + 14 * band;
+      canvas.drawPath(
+        Path()
+          ..moveTo(0, y)
+          ..cubicTo(30, y + 34, 26, y - 26, 44, y - 8)
+          ..cubicTo(58, y + 6, 60, y + 20, 100, y + 4),
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 14,
+      );
+    }
+  }
+}
+
+/// A mint ring round a red one.
+void _paintRings(Canvas canvas) {
+  canvas.drawColor(const Color(0xFF2A1C46), BlendMode.src);
+  for (final (radius, width, color) in const [
+    (37.0, 11.0, Color(0xFFB4DBC4)),
+    (27.0, 9.0, Color(0xFFA0486A)),
+  ]) {
+    canvas.drawCircle(
+      const Offset(47, 50),
+      radius,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width,
+    );
+  }
 }
 
 const albumOnCompact = SamplePage(

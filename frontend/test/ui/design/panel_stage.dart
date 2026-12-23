@@ -287,3 +287,19 @@ Future<void> goBack(WidgetTester tester) async {
   await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
 }
+
+/// What a screen reader says of the route that has come: the label that names
+/// it.
+String? spokenOnOpening() {
+  SemanticsFlags flagsOf(SemanticsNode node) =>
+      node.getSemanticsData().flagsCollection;
+  final names = find.semantics
+      .byPredicate((node) => flagsOf(node).namesRoute)
+      .evaluate();
+  for (final name in names) {
+    for (SemanticsNode? node = name; node != null; node = node.parent) {
+      if (flagsOf(node).scopesRoute) return name.label;
+    }
+  }
+  return null;
+}

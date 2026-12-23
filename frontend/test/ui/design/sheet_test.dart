@@ -1,4 +1,3 @@
-import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/display.dart';
@@ -292,7 +291,7 @@ void _nameTests() {
       );
 
       final reason = '${place.name}, shows its name: $showsName';
-      expect(_spokenOnOpening(), 'Pick a year', reason: reason);
+      expect(spokenOnOpening(), 'Pick a year', reason: reason);
       expect(
         [for (final it in tester.widgetList<Display>(_titles)) it.text],
         [if (isPrinted) 'Pick a year'],
@@ -304,22 +303,6 @@ void _nameTests() {
 }
 
 final _titles = find.byType(Display);
-
-/// What a screen reader says of the route that has come: the label that names
-/// it.
-String? _spokenOnOpening() {
-  SemanticsFlags flagsOf(SemanticsNode node) =>
-      node.getSemanticsData().flagsCollection;
-  final names = find.semantics
-      .byPredicate((node) => flagsOf(node).namesRoute)
-      .evaluate();
-  for (final name in names) {
-    for (SemanticsNode? node = name; node != null; node = node.parent) {
-      if (flagsOf(node).scopesRoute) return name.label;
-    }
-  }
-  return null;
-}
 
 void _pressTests() {
   testWidgets('a press on the bare paper leaves the sheet open, one beside it '

@@ -99,7 +99,7 @@ class RoundButton extends StatelessWidget {
   Widget _signInRing(BuildContext context) {
     final osml = context.osml;
     final isMain = sign == .play || sign == .pause;
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     final radius = (size._ringRadius + (isMain ? 1 : 0)) * scale;
 
     final (OsmlColor signInk, Color ringInk) = switch (isOn ?? false) {
