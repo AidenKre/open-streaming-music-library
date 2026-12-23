@@ -7,7 +7,7 @@ from uuid import UUID
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.datastructures import State
 from starlette.requests import ClientDisconnect
 
@@ -191,6 +191,16 @@ def preview_upload_item(
             )
         except HTTPException as exc:
             raise range_not_satisfiable(exc.headers) from None
+
+
+@router.get("/items/{item_uuid:uuid}/cover")
+def get_upload_item_cover(
+    item_uuid: UUID,
+    request: Request,
+    library: Library = Depends(current_library),
+) -> Response:
+    """The picture inside the owner's own review-ready staged file."""
+    raise NotImplementedError
 
 
 @router.get("/items/{item_uuid:uuid}", response_model=UploadItemOut)
