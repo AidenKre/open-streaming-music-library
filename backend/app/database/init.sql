@@ -86,14 +86,22 @@ CREATE TABLE IF NOT EXISTS tracks (
     "file_folder_fold" TEXT NOT NULL,
     -- Size in bytes of the master file; NULL = unknown (not zero).
     file_size INTEGER CHECK (file_size IS NULL OR file_size >= 0),
+    -- Bit depth of the master file; NULL = lossy, or not analysed yet.
+    bits_per_sample INTEGER,
     "created_at" INTEGER NOT NULL DEFAULT (unixepoch()),
     "last_updated" INTEGER NOT NULL DEFAULT (unixepoch()),
-    -- Monotonic sync watermark, assigned from revision_counter on add/update.
+    -- The track's own version, assigned from revision_counter on add/update: the
+    -- base an edit names and what a download is compared with.
     "revision" INTEGER NOT NULL DEFAULT 0,
+    -- The change stream's watermark, from the same counter: equal to revision
+    -- after an add/update, above it after a write of file_size or
+    -- bits_per_sample alone.
+    "change_revision" INTEGER NOT NULL DEFAULT 0,
     "owner_id" INTEGER NOT NULL REFERENCES users("id")
 );
 
-CREATE INDEX IF NOT EXISTS idx_tracks_owner_revision ON tracks("owner_id", "revision");
+CREATE INDEX IF NOT EXISTS idx_tracks_owner_change_revision
+    ON tracks("owner_id", "change_revision");
 CREATE INDEX IF NOT EXISTS idx_tracks_owner_size ON tracks(owner_id, file_size);
 -- No two tracks name one file (stored paths are absolute and lie in their
 -- owner's library folder, so this holds across owners), and "is this path
