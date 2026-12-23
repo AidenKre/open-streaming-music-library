@@ -116,6 +116,7 @@ void _connectTests() {
       final c = _scope();
       final session = c.read(sessionServiceProvider);
       await session.connect('http://s');
+      expect(c.read(serverNeedsNewerAppProvider), isTrue);
       _minimum = null;
       await session.connect('http://s');
       expect(c.read(serverNeedsNewerAppProvider), isFalse);
