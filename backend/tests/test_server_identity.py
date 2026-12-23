@@ -48,7 +48,7 @@ def test_app_info_advertises_the_server_block(open_app_client: OpenAppClient) ->
     with open_app_client(music_dir="data-music", import_dir="data-import") as client:
         info = client.get("/app/info").json()
         stored = client.app.state.database.get_server_instance_id()
-    assert info["server"] == {"instance_id": stored}
+    assert info["server"] == {"instance_id": stored, "min_app_number": 1}
     _assert_uuid4(info["server"]["instance_id"])
     # Existing blocks are unchanged.
     assert "track" in info["entities"]
