@@ -11,6 +11,8 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
+part 'refused_play.dart';
+
 /// The only adapter onto just_audio. Maps plugin types onto the
 /// [PlaybackEngine] API.
 ///
@@ -856,9 +858,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   @override
   bool hasItem(int itemId) => _indexOf(_issued, itemId) != null;
 
-  /// Ordered after queued native work, but never awaited: just_audio's
-  /// play() future lives as long as playback. A pause/stop issued meanwhile
-  /// cancels it.
+  /// Ordered after queued native work, never awaited: just_audio's play()
+  /// future lives as long as playback. A pause/stop meanwhile cancels it.
   @override
   Future<void> play() async {
     if (_isDisposed) return;
@@ -869,8 +870,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (!_wantPlaying) return;
       final beforePlay = _beforePlay;
       if (beforePlay != null && !await beforePlay()) {
-        // Focus refused: no audio, so no desired play either (unless a newer
-        // seed has taken over meanwhile).
+        // Focus refused: nothing is desired, unless a newer seed took over.
         if (!_live(generation)) return;
         _wantPlaying = false;
         _emitTransport();
@@ -879,7 +879,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (!_wantPlaying || !_live(generation)) return;
       _playIssued = true;
       unawaited(
-        _player.play().catchError((Object error) {
+        _playReleasingRefusal(_player).catchError((Object error) {
           _logError('Failed to start playback', error);
           if (token != _playToken || !_live(generation)) return;
           _wantPlaying = false;
@@ -2063,9 +2063,9 @@ class JustAudioPreviewEngine implements PreviewEngine {
   @override
   Future<void> play() async {
     unawaited(
-      _player.play().catchError(
-        (Object error) => _logError('preview play failed', error),
-      ),
+      _playReleasingRefusal(
+        _player,
+      ).catchError((Object error) => _logError('preview play failed', error)),
     );
   }
 
