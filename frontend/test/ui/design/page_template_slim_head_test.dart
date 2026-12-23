@@ -305,7 +305,8 @@ void _keptStateTests() {
     expect(runs, hasLength(1));
 
     runs.single.complete();
-    await tester.pump();
+    // Heard first, then drawn: a pump without a time does not do both.
+    await tester.pump(Duration.zero);
     await press();
     expect(runs, hasLength(2));
   });

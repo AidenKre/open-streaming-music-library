@@ -25,6 +25,7 @@ class _Scene {
     this.bell,
     this.enter = _asOpened,
     this.times = const {'': Duration.zero},
+    this.hasTargets = true,
   });
 
   final String state;
@@ -37,6 +38,9 @@ class _Scene {
 
   /// When a picture is taken, each by the end of its name.
   final Map<String, Duration> times;
+
+  /// Whether anything in sight can be pressed.
+  final bool hasTargets;
 }
 
 Future<void> _asOpened(WidgetTester _) async {}
@@ -64,7 +68,12 @@ Future<void> _endless() => Completer<void>().future;
 final _scenes = [
   _Scene('library', (pages) => pages.library()),
   _Scene('library_selecting', (pages) => pages.library(isSelecting: true)),
-  _Scene('library_scrolled', (pages) => pages.library(), enter: _scrollDown),
+  _Scene(
+    'library_scrolled',
+    (pages) => pages.library(),
+    enter: _scrollDown,
+    hasTargets: false,
+  ),
   _Scene(
     'album',
     (pages) => pages.album,
@@ -95,7 +104,7 @@ final _scenes = [
     windows: const [compactWindow],
     bell: const SampleBell(),
   ),
-  _Scene('title_only', (pages) => pages.titleOnly),
+  _Scene('title_only', (pages) => pages.titleOnly, hasTargets: false),
   _Scene('large_title', (pages) => pages.largeTitle(onRefresh: _endless)),
   _Scene(
     'large_title_busy',
@@ -161,18 +170,22 @@ Future<void> _draw(
         await scene.enter(tester);
         await tester.pump(time);
         expect(tester.takeException(), isNull);
-        _expectInWindow(tester, window);
+        _expectInWindow(tester, window, hasTargets: scene.hasTargets);
       },
     );
   }
 }
 
 /// All that can be pressed is whole between the sides of the window.
-void _expectInWindow(WidgetTester tester, Size window) {
+void _expectInWindow(
+  WidgetTester tester,
+  Size window, {
+  required bool hasTargets,
+}) {
   final places = placesOn(tester.element(find.byType(SampleFrame)));
   final targets = (places['targets']! as List<Object>)
       .cast<Map<String, Object>>();
-  expect(targets, isNotEmpty);
+  expect(targets, hasTargets ? isNotEmpty : isEmpty);
   for (final target in targets) {
     final [left, _, width, _] = target['rect']! as List<double>;
     final name = target['name']! as String;

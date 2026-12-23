@@ -56,7 +56,8 @@ void _pressTests() {
       expect(refresh.runs, hasLength(index + 1), reason: 'busy');
 
       refresh.runs.last.complete();
-      await tester.pump();
+      // Heard first, then drawn: a pump without a time does not do both.
+      await tester.pump(Duration.zero);
     }
   });
 
