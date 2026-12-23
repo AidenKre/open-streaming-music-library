@@ -1,7 +1,12 @@
-import 'package:flutter/widgets.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/session/go_back_on_escape.dart';
+import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
 /// The shown tab: its root and the pages above it, as [navigationProvider] has
@@ -35,13 +40,160 @@ class TabNavigators extends ConsumerStatefulWidget {
 }
 
 class TabNavigatorsState extends ConsumerState<TabNavigators> {
+  final _navigators = {
+    for (final tab in ShellTab.values)
+      tab: GlobalKey<NavigatorState>(debugLabel: 'tab ${tab.name}'),
+  };
+
+  /// How often the root of each tab was told to go to its top.
+  final _toTopCounts = {for (final tab in ShellTab.values) tab: 0};
+
   /// Does what a press on [tab] in the bar does. Another tab than the shown
   /// one is shown as it was left. The shown one goes to its root, without
   /// asking its pages; at its root already, the [PageFrameScope.toTopCount] of
   /// the root rises. The queue's tab does what [openDestination] does for the
   /// queue, whichever tab is shown.
-  void pressTab(ShellTab tab) => throw UnimplementedError();
+  void pressTab(ShellTab tab) {
+    if (tab == ShellTab.queue) {
+      openDestination(context, ref, const OpenQueue());
+      return;
+    }
+    final commands = ref.read(navigationCommandsProvider);
+    final state = ref.read(navigationProvider);
+    if (tab != state.tab) {
+      commands.selectTab(tab);
+      return;
+    }
+    final navigator = _navigators[tab]!.currentState;
+    final isAtRoot = state.pages.isEmpty && !(navigator?.canPop() ?? false);
+    if (isAtRoot) {
+      setState(() => _toTopCounts.update(tab, (count) => count + 1));
+      return;
+    }
+    commands.popToRoot(tab);
+    // An open menu, and what an old page has pushed itself, is on no stack.
+    navigator?.popUntil((route) => route.isFirst);
+  }
+
+  void _goBack() {
+    final shown = ref.read(navigationProvider).tab;
+    unawaited(_navigators[shown]!.currentState?.maybePop());
+  }
+
+  /// Takes a page that its navigator has popped out of the navigation, which
+  /// may have closed it first.
+  void _didPop(OpenPage page) {
+    final state = ref.read(navigationProvider);
+    if (state.openPagesOf(page.tab).lastOrNull != page) return;
+    // Only the shown tab can be popped, and a page of a hidden one may close
+    // itself.
+    ref.read(navigationCommandsProvider)
+      ..selectTab(page.tab)
+      ..pop()
+      ..selectTab(state.tab);
+  }
+
+  Widget _pageFor(Destination destination) =>
+      switch (ref.watch(destinationSwitchProvider)(destination)) {
+        OpensPage(:final page) => page,
+        ShowsTabRoot() || RunsAction() => throw StateError(
+          '${destination.runtimeType} is no page and cannot be on a tab.',
+        ),
+      };
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    // Not the offsets, which change while a page scrolls.
+    final (shown, _) = ref.watch(
+      navigationProvider.select((state) => (state.tab, state.stacks)),
+    );
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goBack();
+      },
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, event) => goBackOnEscape(event, goBack: _goBack),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final tab in ShellTab.values)
+              if (tab == shown || widget.mountedTabs.contains(tab))
+                Visibility(
+                  key: ValueKey(tab),
+                  visible: tab == shown,
+                  maintainState: true,
+                  child: _buildNavigator(tab),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNavigator(ShellTab tab) {
+    final state = ref.read(navigationProvider);
+    final commands = ref.watch(navigationCommandsProvider);
+    return Navigator(
+      key: _navigators[tab],
+      onDidRemovePage: (removed) {
+        if (removed.key case ValueKey<OpenPage>(value: final page)) {
+          _didPop(page);
+        }
+      },
+      pages: [
+        MaterialPage<void>(
+          key: ValueKey(tab),
+          child: _KeptOffset(
+            startOffset: state.rootOffsetOf(tab),
+            onOffset: (offset) => commands.setRootScrollOffset(tab, offset),
+            toTopCount: _toTopCounts[tab],
+            child: widget.rootOf(tab),
+          ),
+        ),
+        for (final page in state.openPagesOf(tab))
+          MaterialPage<void>(
+            key: ValueKey(page),
+            child: _KeptOffset(
+              startOffset: state.offsetOf(page),
+              onOffset: (offset) => commands.setScrollOffset(page, offset),
+              child: _pageFor(page.destination),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The [PageFrameScope] of one page. The page starts at the first
+/// [startOffset]; a later one is where it has scrolled itself.
+class _KeptOffset extends StatefulWidget {
+  const _KeptOffset({
+    required this.startOffset,
+    required this.onOffset,
+    this.toTopCount,
+    required this.child,
+  });
+
+  final double startOffset;
+  final ValueChanged<double> onOffset;
+  final int? toTopCount;
+  final Widget child;
+
+  @override
+  State<_KeptOffset> createState() => _KeptOffsetState();
+}
+
+class _KeptOffsetState extends State<_KeptOffset> {
+  late final double _startOffset = widget.startOffset;
+
+  @override
+  Widget build(BuildContext context) => PageFrameScope(
+    startOffset: _startOffset,
+    onOffset: widget.onOffset,
+    toTopCount: widget.toTopCount,
+    child: widget.child,
+  );
 }

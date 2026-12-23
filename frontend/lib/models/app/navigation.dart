@@ -76,7 +76,10 @@ final class NavigationState {
       stacks[tab] ?? const <Destination>[];
 
   /// The same pages as [stackOf], each with its place.
-  List<OpenPage> openPagesOf(ShellTab tab) => throw UnimplementedError();
+  List<OpenPage> openPagesOf(ShellTab tab) => [
+    for (final (place, destination) in stackOf(tab).indexed)
+      OpenPage(tab, place, destination),
+  ];
 
   /// The pages to build above the shown tab's root. Other tabs' pages are
   /// not built.
@@ -93,10 +96,10 @@ final class NavigationState {
   /// How often [destination] came to the front since it was opened, on any tab
   /// and at any place. It is 0 again once it is open on none, so a listener
   /// acts only when this rises.
-  int frontCountOf(Destination destination) => throw UnimplementedError();
+  int frontCountOf(Destination destination) => frontCounts[destination] ?? 0;
 
   /// How often the root of [tab] came to the front.
-  int rootFrontCountOf(ShellTab tab) => throw UnimplementedError();
+  int rootFrontCountOf(ShellTab tab) => rootFrontCounts[tab] ?? 0;
 }
 
 abstract interface class NavigationCommands {
@@ -131,7 +134,7 @@ class Navigation extends Notifier<NavigationState>
   @override
   void selectTab(ShellTab tab) {
     if (tab == state.tab) return;
-    _replace(tab: tab);
+    _replace(tab: tab, reveals: true);
   }
 
   @override
@@ -143,21 +146,16 @@ class Navigation extends Notifier<NavigationState>
 
   @override
   bool pop() {
-    final stack = state.pages;
-    if (stack.isEmpty) return false;
-    final stacks = _withStack(state.tab, stack.sublist(0, stack.length - 1));
-    final closed = OpenPage(state.tab, stack.length - 1, stack.last);
-    _replace(
-      stacks: stacks,
-      offsets: Map<OpenPage, double>.unmodifiable(
-        Map.of(state.offsets)..remove(closed),
-      ),
-    );
+    final count = state.pages.length;
+    if (count == 0) return false;
+    _closeFrom(count - 1, state.tab);
     return true;
   }
 
   @override
-  void popToRoot(ShellTab tab) => throw UnimplementedError();
+  void popToRoot(ShellTab tab) {
+    if (state.stackOf(tab).isNotEmpty) _closeFrom(0, tab);
+  }
 
   @override
   void setScrollOffset(OpenPage page, double offset) {
@@ -180,6 +178,18 @@ class Navigation extends Notifier<NavigationState>
     );
   }
 
+  /// Closes the pages of [tab] from [place] up.
+  void _closeFrom(int place, ShellTab tab) {
+    _replace(
+      stacks: _withStack(tab, state.stackOf(tab).sublist(0, place)),
+      offsets: Map<OpenPage, double>.unmodifiable({
+        for (final MapEntry(key: page, value: offset) in state.offsets.entries)
+          if (page.tab != tab || page.place < place) page: offset,
+      }),
+      reveals: tab == state.tab,
+    );
+  }
+
   Map<ShellTab, List<Destination>> _withStack(
     ShellTab tab,
     List<Destination> stack,
@@ -188,19 +198,37 @@ class Navigation extends Notifier<NavigationState>
     tab: List<Destination>.unmodifiable(stack),
   });
 
+  /// Changes what is given. With [reveals], what is then in front has come to
+  /// the front.
   void _replace({
     ShellTab? tab,
     Map<ShellTab, List<Destination>>? stacks,
     Map<OpenPage, double>? offsets,
     Map<ShellTab, double>? rootOffsets,
+    bool reveals = false,
   }) {
-    state = NavigationState(
+    final next = NavigationState(
       tab: tab ?? state.tab,
       stacks: stacks ?? state.stacks,
+    );
+    final front = next.pages.lastOrNull;
+    state = NavigationState(
+      tab: next.tab,
+      stacks: next.stacks,
       offsets: offsets ?? state.offsets,
       rootOffsets: rootOffsets ?? state.rootOffsets,
-      frontCounts: state.frontCounts,
-      rootFrontCounts: state.rootFrontCounts,
+      frontCounts: Map<Destination, int>.unmodifiable({
+        for (final MapEntry(key: destination, value: count)
+            in state.frontCounts.entries)
+          if (next.isOpen(destination)) destination: count,
+        if (reveals && front != null) front: state.frontCountOf(front) + 1,
+      }),
+      rootFrontCounts: reveals && front == null
+          ? Map<ShellTab, int>.unmodifiable({
+              ...state.rootFrontCounts,
+              next.tab: state.rootFrontCountOf(next.tab) + 1,
+            })
+          : state.rootFrontCounts,
     );
   }
 }
