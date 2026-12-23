@@ -250,6 +250,10 @@ void _buttonTests() {
     final row = _failed([
       for (final label in _three) _button(label, () => pressed.add(label)),
     ]);
+    // A press past the edge of the screen reaches nothing.
+    tester.view.physicalSize =
+        const Size(1400, 600) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
 
     await _show(tester, row, room: _onWide);
     final [first, second, third] = [
