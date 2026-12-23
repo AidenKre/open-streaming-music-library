@@ -1,14 +1,8 @@
-import 'dart:convert';
-
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/sync_service.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 import 'server_binding.dart';
 import 'test_sync_service.dart';
@@ -36,31 +30,8 @@ Future<SyncResult> applySyncTombstone(
       (await ServerBindingRepository(db).current())?.localBindingId ??
       await seedTestBinding(db);
   final revision = await SyncCursorStore(db).read(SyncStream.catalog) + 1;
-  final page = {
-    'changes': [
-      for (final u in uuids)
-        {'type': 'delete', 'revision': revision, 'uuid_id': u, 'track': null},
-    ],
-    'nextCursor': null,
-    'latestRevision': revision,
-  };
-  final api = testApiClient(
-    'http://test',
-    MockClient((request) async {
-      if (request.url.path == '/changes') {
-        return http.Response(
-          jsonEncode(page),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      }
-      throw StateError('Unexpected tombstone request: ${request.url}');
-    }),
-  );
-  return testSyncService(
-    db,
-    TracksApi(api: api),
-    token,
-    queueRepository: queueRepository,
-  ).syncChanges();
+  return syncEntries(db, token, [
+    for (final u in uuids)
+      {'type': 'delete', 'revision': revision, 'uuid_id': u, 'track': null},
+  ], queueRepository: queueRepository);
 }

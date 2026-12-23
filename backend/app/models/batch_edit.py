@@ -1,10 +1,11 @@
 """Batch edit DTOs: one metadata edit applied to every track of one album or one
 artist, saved all or nothing (``POST /tracks/batch-edit``)."""
 
+import unicodedata
 from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.models.edit_fields import EditableFields
@@ -29,6 +30,10 @@ class TrackBatchEditRequest(EditableFields):
     Exactly one of ``album_id`` and ``artist_id`` is given, and no track is
     listed twice; anything else is a 422.
 
+    ``new_artist_name`` renames the artist ``artist_id`` instead of setting a
+    field: the target is then every live track with the old name as its Artist or
+    its Album artist, whichever artist the track is under. It stands alone.
+
     ``batch_id`` is made by the client and names this one batch: it is the
     operation uuid of its receipt."""
 
@@ -37,8 +42,20 @@ class TrackBatchEditRequest(EditableFields):
     batch_id: UUID
     album_id: int | None = Field(default=None, ge=1, le=SQLITE_INTEGER_MAX)
     artist_id: int | None = Field(default=None, ge=1, le=SQLITE_INTEGER_MAX)
+    new_artist_name: str | None = None
     tracks: list[BatchEditTrack] = Field(min_length=1)
     write_mode: WriteMode = WriteMode.db_only
+
+    @field_validator("new_artist_name")
+    @classmethod
+    def _as_saved(cls, v: str | None) -> str | None:
+        """The name as an artist's name is saved: NFC, surrounding white space gone."""
+        if v is None:
+            return None
+        name = unicodedata.normalize("NFC", v).strip()
+        if not name:
+            raise ValueError("an artist's name cannot be blank")
+        return name
 
     @model_validator(mode="after")
     def _valid_batch(self) -> Self:
@@ -46,7 +63,15 @@ class TrackBatchEditRequest(EditableFields):
             raise ValueError("give exactly one of album_id and artist_id")
         if len({t.uuid_id for t in self.tracks}) != len(self.tracks):
             raise ValueError("a track is listed twice")
+        if self.new_artist_name is not None and (self.artist_id is None or self.edit_fields()):
+            raise ValueError("new_artist_name needs artist_id and no other edit")
         return self
+
+    def renamed_artist(self) -> tuple[int, str]:
+        """The id and the new name of the artist a rename is about."""
+        if self.artist_id is None or self.new_artist_name is None:
+            raise ValueError("the batch renames no artist")
+        return self.artist_id, self.new_artist_name
 
     def receipt_model(self) -> BaseModel:
         """The hashed request: every target id, base revision, edited field and the
@@ -63,7 +88,17 @@ class BatchEditedTrack(BaseModel):
     master_written: bool
 
 
+class RenamedAlbum(BaseModel):
+    """An album that kept its id and got another name."""
+
+    album_id: int
+    old_name: str
+    new_name: str
+
+
 class BatchEditResponse(BaseModel):
     batch_id: str
+    changed_count: int
+    renamed_albums: list[RenamedAlbum]
     # Every changed track with its new revision, ordered by uuid.
     tracks: list[BatchEditedTrack]

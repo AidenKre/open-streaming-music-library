@@ -4,10 +4,14 @@ import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/torn_sheet.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/image_ledger.dart';
 import 'print_piece.dart';
 
 const _size = Size(300, 200);
 const _sheet = TornSheet(child: SizedBox(width: 300, height: 200));
+const _fromBottom = TornSheet.fromBottom(
+  child: SizedBox(width: 300, height: 200),
+);
 
 Future<Painting> _paint(
   WidgetTester tester, {
@@ -25,6 +29,8 @@ void main() {
   _shadowTests();
   _updateTests();
   _pressTests();
+  _fromBottomTests();
+  _grainTests();
 }
 
 void _hatchTests() {
@@ -84,7 +90,7 @@ void _paperTests() {
     expect(
       painting.boundsOf(
         yellowInk,
-        within: const Rect.fromLTRB(8, 14, 292, 186),
+        within: Rect.fromLTRB(8, TornSheet.edgeRoom.height!, 292, 186),
       ),
       isNull,
     );
@@ -163,5 +169,111 @@ void _pressTests() {
     await tester.tapAt(tester.getCenter(find.byType(TornSheet)));
 
     expect(presses, 0);
+  });
+}
+
+void _fromBottomTests() {
+  testWidgets(
+    'the print behind a sheet from the bottom shows 5 pixels past its '
+    'right and its top edge only',
+    (tester) async {
+      await pumpPiece(tester, _fromBottom, tokens: plainInks);
+      final painting = await paintingOf(tester);
+
+      expect(tester.getSize(find.byType(TornSheet)), _size);
+      final hatch = painting.boundsOf(blueInk)!;
+      expect(hatch.right, closeTo(304, 2));
+      expect(hatch.top, closeTo(-4, 2));
+      expect(hatch.bottom, lessThanOrEqualTo(201));
+      expect(hatch.left, inInclusiveRange(2, 16));
+      expect(
+        painting.boundsOf(blueInk, within: const Rect.fromLTRB(0, 6, 297, 200)),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('a sheet from the bottom is torn and marked along its top only, '
+      'and casts no soft shadow', (tester) async {
+    await pumpPiece(tester, _fromBottom, tokens: plainInks);
+    final painting = await paintingOf(tester);
+
+    final paper = painting.boundsOf(plainPaper)!;
+    expect(paper.top, inInclusiveRange(-4, -2));
+    expect(paper.bottom, inInclusiveRange(199, 201));
+    const top = Rect.fromLTRB(-5, -8, 305, 9);
+    expect(painting.boundsOf(yellowInk, within: top)!.width, greaterThan(260));
+    expect(
+      painting.boundsOf(
+        yellowInk,
+        within: Rect.fromLTRB(-5, TornSheet.edgeRoom.height!, 305, 210),
+      ),
+      isNull,
+    );
+
+    const ground = Color(0xFF505050);
+    await pumpPiece(
+      tester,
+      _fromBottom,
+      tokens: OsmlTokens(
+        color: (token) =>
+            token == .background ? ground : OsmlTokens.dark.color(token),
+      ),
+    );
+    final onGrey = await paintingOf(tester);
+    for (final beside in const [Offset(150, 212), Offset(-12, 150)]) {
+      expect(onGrey.colorAt(beside), ground, reason: '$beside');
+    }
+  });
+}
+
+/// Whether the pixel is paper of [plainInks] with some of the text colour on
+/// it.
+bool _grain(int red, int green, int blue) => green > red + 6 && red == blue;
+
+void _grainTests() {
+  testWidgets('the whole paper of a sheet from the bottom has a faint print in '
+      'the colour of the text, that of a centred sheet has none', (
+    tester,
+  ) async {
+    const paper = Rect.fromLTRB(6, 9, 294, 197);
+    await pumpPiece(tester, _fromBottom, tokens: plainInks);
+    final fromBottom = await paintingOf(tester);
+
+    final grain = fromBottom.boundsOf(_grain, within: paper)!;
+    expect(grain.width, greaterThan(270));
+    expect(grain.height, greaterThan(170));
+    expect(
+      fromBottom.boundsOf(
+        (red, green, blue) => green > red + 110,
+        within: paper,
+      ),
+      isNull,
+      reason: 'a strong mark',
+    );
+
+    final centred = await _paint(tester, tokens: plainInks);
+    expect(centred.boundsOf(_grain, within: paper), isNull);
+  });
+
+  testWidgets('the print on a sheet from the bottom is made once, also when '
+      'the sheet is painted again, and anew for another theme', (tester) async {
+    final images = ImageLedger();
+    await pumpPiece(tester, _fromBottom);
+    expect(images.made, 1);
+
+    tester.renderObject(find.byType(TornSheet)).markNeedsPaint();
+    await tester.pump();
+    expect(images.made, 1);
+
+    await pumpPiece(tester, _fromBottom, tokens: OsmlTokens.light);
+    expect(images.made, 2);
+    expect(images.live, hasLength(1));
+    final changed = await paintingOf(tester);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(images.live, isEmpty);
+    await pumpPiece(tester, _fromBottom, tokens: OsmlTokens.light);
+    expect(changed.looksLike(await paintingOf(tester)), isTrue);
   });
 }

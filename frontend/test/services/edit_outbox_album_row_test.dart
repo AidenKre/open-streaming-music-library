@@ -1,12 +1,6 @@
 // An album's own row and search entry while an edit of the whole album waits
 // in the edit outbox.
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/tracks_api.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/server_binding.dart';
@@ -48,7 +42,7 @@ void _renameTests() {
     expect(await h.albumRows(), {..._asSynced, 3: ('Sunrise', 1971)});
     expect(await h.foundAlbums('Elsewhere'), isEmpty);
 
-    await h.outbox.takeBackBatch(id);
+    await h.takeBack(id);
     expect(await listed(), ['Morning']);
     expect(await h.albumRows(), _asSynced);
     expect(await h.foundAlbums('Morning'), {3});
@@ -108,7 +102,7 @@ void _rowStaysTests() {
       expect(await h.albumRows(), _asSynced);
       expect(await h.foundAlbums('Morning'), {3});
 
-      await h.outbox.takeBackBatch(id);
+      await h.takeBack(id);
       expect(await h.shown('a', 'album'), 'Morning');
       expect(await h.albumRows(), _asSynced);
     });
@@ -137,10 +131,10 @@ void _sharedNameTests() {
       final second = await h.editAll(otherAlbum, ['c'], {'album': 'new'});
       expect(await h.albumRows(), {3: ('New', 1970), 2: ('Evening', 1980)});
 
-      await h.outbox.takeBackBatch(first);
+      await h.takeBack(first);
       expect(await h.albumRows(), {3: ('Morning', 1970), 2: ('new', 1980)});
       expect(await h.foundAlbums('new'), {2});
-      await h.outbox.takeBackBatch(second);
+      await h.takeBack(second);
       expect(await h.albumRows(), _asSynced);
     });
 
@@ -149,7 +143,7 @@ void _sharedNameTests() {
       await h.editAll(otherAlbum, ['c'], {'album': 'Morning'});
       expect(await h.albumRows(), {3: ('New', 1970), 2: ('Morning', 1980)});
 
-      await h.outbox.takeBackBatch(first);
+      await h.takeBack(first);
       expect(await h.albumRows(), _asSynced);
       expect(await h.shown('c', 'album'), 'Morning');
     });
@@ -173,32 +167,9 @@ void _syncTests() {
       'artist_id': 7,
       'album_id': albumId,
     };
-    final api = testApiClient(
-      'http://test',
-      MockClient(
-        (_) async => http.Response(
-          jsonEncode({
-            'changes': [
-              {
-                'type': 'upsert',
-                'revision': 20,
-                'uuid_id': uuid,
-                'track': track,
-              },
-            ],
-            'nextCursor': null,
-            'latestRevision': 20,
-          }),
-          200,
-          headers: {'content-type': 'application/json'},
-        ),
-      ),
-    );
-    await testSyncService(
-      h.db,
-      TracksApi(api: api),
-      await seedTestBinding(h.db),
-    ).syncChanges();
+    await syncEntries(h.db, await seedTestBinding(h.db), [
+      {'type': 'upsert', 'revision': 20, 'uuid_id': uuid, 'track': track},
+    ]);
   }
 
   test('a sync that gives another album the new name is saved, and the edited '
@@ -216,7 +187,7 @@ void _syncTests() {
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'album': 'Sunrise'});
     await syncTrack(h, 'n', albumId: 3, album: 'Good Morning');
     expect(await h.albumRows(), {..._asSynced, 3: ('Sunrise', 1990)});
-    await h.outbox.takeBackBatch(id);
+    await h.takeBack(id);
     expect(await h.albumRows(), {..._asSynced, 3: ('Good Morning', 1990)});
     expect(await h.foundAlbums('Good'), {3});
   });

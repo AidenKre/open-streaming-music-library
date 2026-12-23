@@ -5,8 +5,10 @@ nothing from ``app.services`` at its top.
 """
 
 import sqlite3
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from sqlite3 import Connection
+from typing import NamedTuple
 
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
@@ -14,10 +16,31 @@ from app.database.errors import CoverArtGone, OwnerMismatch, TrackAlreadyDeleted
 from app.database.identity_writes import IdentityWrites
 from app.database.revisions import Revisions
 from app.database.track_paths import TrackPathTaken, _is_taken_path, track_path_values
-from app.database.track_rows import _library_identity, _track_search_text
+from app.database.track_rows import _library_identity, _track_search_text, tag_match_key
 from app.database.track_writes import SIZE_UNCHANGED, AudioColumns, _SizeUnchanged, _with_path
+from app.models.batch_edit import RenamedAlbum
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
+
+
+class _AlbumPlace(NamedTuple):
+    """Where a track's tags put it: an artist and an album, or for a track with no
+    album (``name`` None) the artist's singles of a year."""
+
+    artist: str
+    name: str | None
+    year: int | None
+
+
+def other_artist_named(
+    conn: Connection, name: str, *, artist_id: int, owner_id: int
+) -> sqlite3.Row | None:
+    """The id and name of the owner's artist, other than ``artist_id``, a track with
+    the artist ``name`` belongs to."""
+    return conn.execute(
+        "SELECT id, name FROM artists WHERE owner_id = ? AND name_lower = LOWER(?) AND id != ?",
+        (owner_id, name, artist_id),
+    ).fetchone()
 
 
 class LibraryWrites(IdentityWrites, Revisions):
@@ -231,10 +254,7 @@ class LibraryWrites(IdentityWrites, Revisions):
         artist_id = row["id"]
 
         if was_new_artist:
-            conn.execute(
-                "INSERT INTO fts_artists(rowid, name) VALUES (?, ?)",
-                (artist_id, effective_artist),
-            )
+            self._fts_add_artist_in(conn, artist_id, effective_artist)
 
         return artist_id
 
@@ -259,18 +279,6 @@ class LibraryWrites(IdentityWrites, Revisions):
                 "AND (year IS NULL OR year < ?)",
                 (year, album_name, artist_id, year),
             )
-            row = conn.execute(
-                "SELECT id FROM albums WHERE name_lower = LOWER(?) AND artist_id = ? "
-                "AND is_single_grouping = 0",
-                (album_name, artist_id),
-            ).fetchone()
-            album_id = row["id"]
-
-            if was_new_album:
-                conn.execute(
-                    "INSERT INTO fts_albums(rowid, name, artist_name) VALUES (?, ?, ?)",
-                    (album_id, album_name, effective_artist),
-                )
         else:
             conn.execute(
                 'INSERT OR IGNORE INTO albums ("name", "artist_id", "year", "is_single_grouping") '
@@ -278,20 +286,129 @@ class LibraryWrites(IdentityWrites, Revisions):
                 (artist_id, year),
             )
             was_new_album = conn.execute("SELECT changes()").fetchone()[0] > 0
+
+        album_id = not_none(self._find_album(conn, album_name, artist_id, year), "the album's id")
+        if was_new_album:
+            self._fts_add_album_in(conn, album_id, album_name, effective_artist)
+        return album_id
+
+    @staticmethod
+    def _find_album(
+        conn: Connection, album_name: str | None, artist_id: int, year: int | None
+    ) -> int | None:
+        """The artist's album of that name, or with no name the artist's singles of ``year``."""
+        if album_name is not None:
+            row = conn.execute(
+                "SELECT id FROM albums WHERE name_lower = LOWER(?) AND artist_id = ? "
+                "AND is_single_grouping = 0",
+                (album_name, artist_id),
+            ).fetchone()
+        else:
             row = conn.execute(
                 "SELECT id FROM albums WHERE artist_id = ? "
                 "AND COALESCE(year, -1) = COALESCE(?, -1) AND is_single_grouping = 1",
                 (artist_id, year),
             ).fetchone()
-            album_id = row["id"]
+        return None if row is None else row["id"]
 
-            if was_new_album:
-                conn.execute(
-                    "INSERT INTO fts_albums(rowid, name, artist_name) VALUES (?, ?, ?)",
-                    (album_id, "", effective_artist),
+    def _rename_whole_artist_in(
+        self,
+        conn: Connection,
+        artist_id: int,
+        name: str,
+        edited: Collection[str],
+        *,
+        owner_id: int,
+    ) -> None:
+        """Change the name in the artist's own row, before its tracks are ``edited``.
+        Nothing when another artist has the name, or when a track that is not edited
+        (it is being deleted) is under the artist: it must still fit its row if the
+        deletion is taken back."""
+        if other_artist_named(conn, name, artist_id=artist_id, owner_id=owner_id) is not None:
+            return
+        tracks = conn.execute(
+            "SELECT uuid_id FROM trackmetadata WHERE artist_id = ?", (artist_id,)
+        ).fetchall()
+        if any(track["uuid_id"] not in edited for track in tracks):
+            return
+        albums = conn.execute(
+            "SELECT id, name FROM albums WHERE artist_id = ?", (artist_id,)
+        ).fetchall()
+        # The search rows are removed by the text they hold: before the name changes.
+        for album in albums:
+            self._fts_delete_album_in(conn, album["id"])
+        self._fts_delete_artist_in(conn, artist_id)
+        conn.execute("UPDATE artists SET name = ? WHERE id = ?", (name, artist_id))
+        self._fts_add_artist_in(conn, artist_id, name)
+        for album in albums:
+            self._fts_add_album_in(conn, album["id"], album["name"], name)
+
+    def _change_whole_albums_in(
+        self, conn: Connection, edits: Mapping[str, dict], *, owner_id: int
+    ) -> list[RenamedAlbum]:
+        """Give each album whose tracks all go to one album that is not there yet that
+        name and artist in its own row, before the ``edits`` (fields by uuid) are made:
+        they then find the album and it keeps its id. The albums with another name."""
+        renamed = []
+        for album_id, place in self._new_album_places_in(conn, edits):
+            old = conn.execute(
+                "SELECT name, artist_id, year FROM albums WHERE id = ?", (album_id,)
+            ).fetchone()
+            if (old["name"] is None) != (place.name is None):
+                continue
+            artist_id = self._upsert_artist(conn, place.artist, owner_id)
+            if self._find_album(conn, place.name, artist_id, place.year) not in (None, album_id):
+                continue
+            year = old["year"] if place.name is not None else place.year
+            if (place.name, artist_id, year) == tuple(old):
+                continue
+            artist = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
+            self._fts_delete_album_in(conn, album_id)
+            conn.execute(
+                "UPDATE albums SET name = ?, artist_id = ?, year = ? WHERE id = ?",
+                (place.name, artist_id, year, album_id),
+            )
+            self._fts_add_album_in(conn, album_id, place.name, artist["name"])
+            if place.name is not None and place.name != old["name"]:
+                renamed.append(
+                    RenamedAlbum(album_id=album_id, old_name=old["name"], new_name=place.name)
                 )
+        return renamed
 
-        return album_id
+    @staticmethod
+    def _new_album_places_in(
+        conn: Connection, edits: Mapping[str, dict]
+    ) -> list[tuple[int, _AlbumPlace]]:
+        """By id, the albums whose tracks are all given another album or artist, and
+        all go to one place."""
+        places: dict[int, list[_AlbumPlace | None]] = {}
+        for uuid_id, fields in edits.items():
+            if fields.keys().isdisjoint(("artist", "album", "album_artist")):
+                continue
+            # The album's name is its row's: the tags may spell it otherwise.
+            row = conn.execute(
+                "SELECT m.artist, a.name AS album, m.album_artist, m.year, m.album_id "
+                "FROM trackmetadata m JOIN albums a ON a.id = m.album_id WHERE m.uuid_id = ?",
+                (uuid_id,),
+            ).fetchone()
+            if row is None:
+                continue
+            tags = dict(row) | fields
+            artist, name = _library_identity(tags["artist"], tags["album"], tags["album_artist"])
+            places.setdefault(row["album_id"], []).append(
+                None
+                if artist is None
+                else _AlbumPlace(artist, name, tags["year"] if name is None else None)
+            )
+        whole = []
+        for album_id, found in sorted(places.items()):
+            count = conn.execute(
+                "SELECT COUNT(*) FROM trackmetadata WHERE album_id = ?", (album_id,)
+            ).fetchone()[0]
+            keys = {place and (tag_match_key(place.artist), *place[1:]) for place in found}
+            if len(found) == count and len(keys) == 1 and found[0] is not None:
+                whole.append((album_id, found[0]))
+        return whole
 
     @staticmethod
     def _recompute_named_album_year(conn: Connection, album_id: int | None) -> None:
@@ -325,6 +442,15 @@ class LibraryWrites(IdentityWrites, Revisions):
         conn.execute("DELETE FROM albums WHERE id = ?", (album_id,))
 
     @staticmethod
+    def _fts_add_album_in(
+        conn: Connection, album_id: int, album_name: str | None, artist_name: str
+    ) -> None:
+        conn.execute(
+            "INSERT INTO fts_albums(rowid, name, artist_name) VALUES (?, ?, ?)",
+            (album_id, album_name or "", artist_name),
+        )
+
+    @staticmethod
     def _fts_delete_album_in(conn: Connection, album_id: int) -> None:
         row = conn.execute(
             "SELECT a.name AS album_name, ar.name AS artist_name "
@@ -353,6 +479,10 @@ class LibraryWrites(IdentityWrites, Revisions):
             return
         LibraryWrites._fts_delete_artist_in(conn, artist_id)
         conn.execute("DELETE FROM artists WHERE id = ?", (artist_id,))
+
+    @staticmethod
+    def _fts_add_artist_in(conn: Connection, artist_id: int, name: str) -> None:
+        conn.execute("INSERT INTO fts_artists(rowid, name) VALUES (?, ?)", (artist_id, name))
 
     @staticmethod
     def _fts_delete_artist_in(conn: Connection, artist_id: int) -> None:

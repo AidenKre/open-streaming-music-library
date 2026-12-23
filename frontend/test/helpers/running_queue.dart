@@ -7,6 +7,7 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
@@ -32,14 +33,25 @@ import 'test_container.dart';
 import 'test_database.dart';
 import 'test_offline.dart';
 
-/// The stored queue, of which one read can be made to fail.
+/// The stored queue. One read or write of it can be made to fail, and a test
+/// can act as its next edit begins.
 class _QueueStore extends QueueRepository {
-  _QueueStore(super.db);
+  _QueueStore(super.db, {super.random});
 
   bool failMetadataReadAfterRemoval = false;
   bool failMetadataReadAfterAdd = false;
   bool _failMetadataRead = false;
   int? failTrackReadExceptOf;
+  bool failOrderWrite = false;
+  void Function()? asNextWriteBegins;
+
+  @override
+  Future<T> writeAtomically<T>(Future<T> Function() body) =>
+      super.writeAtomically(() {
+        asNextWriteBegins?.call();
+        asNextWriteBegins = null;
+        return body();
+      });
 
   @override
   Future<void> removeItems(int sessionId, List<int> itemIds) async {
@@ -50,6 +62,10 @@ class _QueueStore extends QueueRepository {
 
   @override
   Future<void> replacePlayOrder(int sessionId, List<int> itemIds) async {
+    if (failOrderWrite) {
+      failOrderWrite = false;
+      throw StateError('order write refused');
+    }
     await super.replacePlayOrder(sessionId, itemIds);
     _failMetadataRead = failMetadataReadAfterAdd;
     failMetadataReadAfterAdd = false;
@@ -78,6 +94,10 @@ class _QueueStore extends QueueRepository {
   }
 }
 
+/// Tracks `f0` to `f59`: more than the engine is ever given ahead of the
+/// playing one.
+final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
+
 /// The real queue player and its requests over an in-memory library, with a
 /// fake engine. The track with the uuid `x` has the title `Track x`.
 class RunningQueue {
@@ -87,9 +107,13 @@ class RunningQueue {
   final engine = FakePlaybackEngine();
   final clock = FakeClock();
   final _offline = TestOffline(false);
+
+  /// The lowest draws give a shuffle an order that can be worked out by hand:
+  /// c d e becomes d e c.
+  final _lowestDraws = FixedRandom(0);
   final _downloaded = <String>{};
   final _tasks = <Future<void>>[];
-  late final _store = _QueueStore(db);
+  late final _store = _QueueStore(db, random: _lowestDraws);
   QueueRepository get repo => _store;
   late final fixture = LibraryFixture(db);
   late final ProviderContainer container;
@@ -121,9 +145,7 @@ class RunningQueue {
         offlineModeProvider.overrideWith(() => _offline),
         playbackEngineProvider.overrideWithValue(engine),
         audioSessionPortProvider.overrideWithValue(session),
-        // The lowest draws give a shuffle an order that can be worked out by
-        // hand: c d e becomes d e c.
-        queueRandomProvider.overrideWithValue(FixedRandom(0)),
+        queueRandomProvider.overrideWithValue(_lowestDraws),
         queueRepositoryProvider.overrideWithValue(repo),
         playbackTargetResolverProvider.overrideWithValue(
           PlaybackTargetResolver(
@@ -141,6 +163,17 @@ class RunningQueue {
 
   QueuePlayer get player => container.read(queuePlayerProvider.notifier);
   AudioState get state => container.read(queuePlayerProvider);
+
+  /// The playback issues published from now on.
+  List<PlaybackIssue> collectIssues() {
+    final issues = <PlaybackIssue>[];
+    final heard = container
+        .read(playbackIssueBusProvider)
+        .issues
+        .listen(issues.add);
+    addTearDown(heard.cancel);
+    return issues;
+  }
 
   /// Waits until every task the player started on its own has ended.
   Future<void> settled() async {
@@ -221,6 +254,11 @@ class RunningQueue {
     }
   }
 
+  /// The engine plays on to the entry [itemId] while the store begins the next
+  /// queue edit. The player has not heard of it yet.
+  void moveOnAsNextWriteBegins(int itemId) =>
+      _store.asNextWriteBegins = () => engine.commitSilently(itemId);
+
   /// The stored queue in play order.
   Future<List<QueuePlaybackEntry>> entries() async {
     final sessionId = state.queue.sessionId;
@@ -274,6 +312,9 @@ class RunningQueue {
   Future<void> refuseRemovalOf(int itemId) => refuseQueueRemoval(db, itemId);
 
   Future<void> allowRemovals() => allowQueueRemovals(db);
+
+  /// The next write of a play order fails.
+  void failNextOrderWrite() => _store.failOrderWrite = true;
 
   /// After the next removal, the first read of what the store holds of the
   /// loaded entries fails.
