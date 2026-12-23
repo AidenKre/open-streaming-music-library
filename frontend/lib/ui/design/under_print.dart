@@ -29,13 +29,14 @@ void paintUnderSheet(
   );
 }
 
-/// Paints the hatched print in [ink] that shows where [sheet], moved by [slip],
-/// reaches past the paper, before the paper itself.
+/// Paints the hatched print of [character] in [ink] that shows where [sheet],
+/// moved by [slip], reaches past the paper, before the paper itself.
 void paintHatchUnder(
   Canvas canvas,
   Rect sheet, {
   required Offset slip,
   required Color ink,
+  String character = '/',
 }) {
   final print = sheet.shift(slip);
   canvas
@@ -43,7 +44,7 @@ void paintHatchUnder(
     ..clipRect(print);
   InkMarks(canvas, weight: FontWeight.w700)
     ..strikeScreen(
-      '/',
+      character,
       // Down to the row whose marks only reach into the print.
       Rect.fromLTRB(print.left, print.top + 2, print.right, print.bottom + 9),
       ink: ink,

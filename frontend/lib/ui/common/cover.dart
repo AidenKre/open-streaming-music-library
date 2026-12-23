@@ -63,14 +63,17 @@ class Cover extends StatelessWidget {
 
 /// The place of a picture there is none of: a typed frame along the edges of
 /// the box it is given, crossed from corner to corner. From a width of 100
-/// pixels on it has the words 'No cover' in its middle.
+/// pixels on it has the words 'No cover' in its middle, where it [saysSo].
 ///
 /// A screen reader skips it.
 class CoverPlaceholder extends StatelessWidget {
-  const CoverPlaceholder({super.key, this.seed = 0});
+  const CoverPlaceholder({super.key, this.seed = 0, this.saysSo = true});
 
   /// Picks the marks of the frame and the cross.
   final int seed;
+
+  /// Whether it has its words. Not where words beside it say what is missing.
+  final bool saysSo;
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +82,7 @@ class CoverPlaceholder extends StatelessWidget {
       child: OsmlTextScaleCap(
         child: LayoutBuilder(
           builder: (context, room) {
-            final hasWords = room.maxWidth >= 100;
+            final hasWords = saysSo && room.maxWidth >= 100;
             return CustomPaint(
               size: Size.infinite,
               painter: _PlaceholderPainter(

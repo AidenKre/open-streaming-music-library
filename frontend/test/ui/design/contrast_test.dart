@@ -49,8 +49,10 @@ const _pairs =
         steps: [
           .heading,
           .displaySmall,
+          .displayEmptyCompact,
           .displayCompact,
           .display,
+          .displayEmpty,
           .displayLarge,
           .displayPlayer,
         ],

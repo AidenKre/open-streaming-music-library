@@ -91,25 +91,11 @@ class _PressableState extends State<Pressable> {
   bool _pressed = false;
 
   @override
-  void initState() {
-    super.initState();
-    FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
-  }
-
-  @override
   void didUpdateWidget(Pressable oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A disabled recognizer does not report that its press has ended.
     if (!widget.enabled) _pressed = false;
   }
-
-  @override
-  void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
-    super.dispose();
-  }
-
-  void _highlightModeChanged(FocusHighlightMode _) => setState(() {});
 
   void _setHovered(bool hovered) => setState(() => _hovered = hovered);
 
@@ -157,7 +143,10 @@ class _PressableState extends State<Pressable> {
           autofocus: widget.autofocus,
           canRequestFocus: widget.enabled,
           onKeyEvent: _keyPressed,
-          child: Builder(builder: _buildTarget),
+          child: KeyboardFocusRing(
+            outside: widget.ringOutside,
+            builder: _buildTarget,
+          ),
         ),
       ),
     ),
@@ -187,29 +176,18 @@ class _PressableState extends State<Pressable> {
           ),
   };
 
-  /// [context] is below the [Focus], so this runs again when the focus moves.
-  Widget _buildTarget(BuildContext context) {
-    final focus = Focus.of(context);
-    final showsFocus = widget.enabled && isFocusShown;
-    final states = {
+  Widget _buildTarget(BuildContext context, FocusNode focus) => TouchTarget(
+    minHeight: widget.minHeight,
+    child: widget.builder(context, {
       if (!widget.enabled)
         WidgetState.disabled
       else ...{
         if (_hovered) WidgetState.hovered,
-        if (showsFocus && focus.hasFocus) WidgetState.focused,
+        if (isFocusShown && focus.hasFocus) WidgetState.focused,
         if (_pressed) WidgetState.pressed,
       },
-    };
-
-    return FocusRing(
-      isShown: showsFocus && focus.hasPrimaryFocus,
-      outside: widget.ringOutside,
-      child: TouchTarget(
-        minHeight: widget.minHeight,
-        child: widget.builder(context, states),
-      ),
-    );
-  }
+    }),
+  );
 }
 
 class _TargetTapRecognizer extends TapGestureRecognizer with _TargetPress {}

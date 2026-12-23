@@ -4,22 +4,25 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'shrinking_sides.dart';
+
 /// [children] side by side, or each on a line of its own when they do not fit
-/// at the width they need. Then the last one is on top, or the first of those
-/// that begin at the left.
+/// at the width they need.
 class ButtonLines extends MultiChildRenderObjectWidget {
   const ButtonLines({
     super.key,
     required this.shareWidth,
     required this.spacing,
     this.minHeight = 0,
+    this.narrows = false,
+    this.firstOnTop = false,
     required super.children,
   }) : widths = null;
 
   /// [children] that begin at the left, each as wide as its entry in [widths],
   /// or as its longest word needs where that is more. In less room each loses
-  /// the same part of what it can spare, and they have a line each before a
-  /// word is broken.
+  /// the same part of what it can spare, and they have a line each, the first
+  /// one on top, before a word is broken.
   const ButtonLines.fromLeft({
     super.key,
     required List<double> this.widths,
@@ -27,7 +30,9 @@ class ButtonLines extends MultiChildRenderObjectWidget {
     required super.children,
   }) : assert(widths.length == children.length, 'Each has a width.'),
        shareWidth = false,
-       minHeight = 0;
+       minHeight = 0,
+       narrows = false,
+       firstOnTop = true;
 
   /// Whether those side by side are equally wide and fill the line. Otherwise
   /// they stand at the right, or with [widths] at the left.
@@ -43,12 +48,23 @@ class ButtonLines extends MultiChildRenderObjectWidget {
   /// How high each of them is at least.
   final double minHeight;
 
+  /// Whether those that [shareWidth] stay side by side for as long as no label
+  /// breaks, with less room beside it. Otherwise each has a line of its own as
+  /// soon as one is narrower than it asks to be.
+  final bool narrows;
+
+  /// Whether the first is on top when each has a line of its own. Otherwise the
+  /// last one is.
+  final bool firstOnTop;
+
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderButtonLines(
     shareWidth: shareWidth,
     widths: widths,
     spacing: spacing,
     minHeight: minHeight,
+    narrows: narrows,
+    firstOnTop: firstOnTop,
   );
 
   @override
@@ -57,7 +73,9 @@ class ButtonLines extends MultiChildRenderObjectWidget {
         ..shareWidth = shareWidth
         ..widths = widths
         ..spacing = spacing
-        ..minHeight = minHeight;
+        ..minHeight = minHeight
+        ..narrows = narrows
+        ..firstOnTop = firstOnTop;
 }
 
 class _ButtonPlace extends ContainerBoxParentData<RenderBox> {}
@@ -71,10 +89,14 @@ class _RenderButtonLines extends RenderBox
     required List<double>? widths,
     required double spacing,
     required double minHeight,
+    required bool narrows,
+    required bool firstOnTop,
   }) : _shareWidth = shareWidth,
        _widths = widths,
        _spacing = spacing,
-       _minHeight = minHeight;
+       _minHeight = minHeight,
+       _narrows = narrows,
+       _firstOnTop = firstOnTop;
 
   static const _lineSpacing = 8.0;
 
@@ -106,6 +128,20 @@ class _RenderButtonLines extends RenderBox
     markNeedsLayout();
   }
 
+  bool _narrows;
+  set narrows(bool value) {
+    if (value == _narrows) return;
+    _narrows = value;
+    markNeedsLayout();
+  }
+
+  bool _firstOnTop;
+  set firstOnTop(bool value) {
+    if (value == _firstOnTop) return;
+    _firstOnTop = value;
+    markNeedsLayout();
+  }
+
   @override
   void setupParentData(RenderBox child) {
     if (child.parentData is! _ButtonPlace) child.parentData = _ButtonPlace();
@@ -129,10 +165,9 @@ class _RenderButtonLines extends RenderBox
     for (final button in buttons) {
       button.layout(loose, parentUsesSize: true);
     }
-    final widths = [for (final button in buttons) button.size.width];
-    final needed = widths.fold(gaps, (sum, width) => sum + width);
+    final needed = buttons.fold(gaps, (sum, button) => sum + button.size.width);
     final fit = _shareWidth
-        ? widths.every((width) => width <= share)
+        ? buttons.every((button) => _leastWidthOf(button) <= share)
         : needed <= width;
 
     if (_shareWidth || !fit) {
@@ -143,9 +178,13 @@ class _RenderButtonLines extends RenderBox
     }
     final height = fit
         ? _placeInLine(buttons, left: _shareWidth ? 0 : width - needed)
-        : _stack(buttons.reversed);
+        : _stack(_firstOnTop ? buttons : buttons.reversed);
     return Size(width, height);
   }
+
+  /// How narrow [button] may be beside the others.
+  double _leastWidthOf(RenderBox button) =>
+      _narrows ? leastUnbrokenWidthOf(button) : button.size.width;
 
   Size _layOutFromLeft(List<RenderBox> buttons, List<double> widths) {
     final room = constraints.maxWidth;
