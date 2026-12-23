@@ -141,7 +141,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('Dismiss goes through EditControls (SC-26)', (tester) async {
+  testWidgets('Dismiss goes through EditControls', (tester) async {
     final db = testDatabase();
     await seedTestBinding(db); // queue/outbox writes are fenced
     await db.customStatement(
@@ -173,7 +173,7 @@ void main() {
   // Counts in words; a track is named for a person (Title — Artist, else
   // the edit's original values, else Unknown track), never by its internal
   // ID.
-  group('D4', () {
+  group('the words of the banner and its conflicts', () {
     const id = '3f2c9a00-0000-4000-8000-000000000001';
 
     Future<AppDatabase> openDb() async {
