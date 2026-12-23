@@ -22,12 +22,16 @@ class Display extends StatelessWidget {
     this.text, {
     super.key,
     required this.step,
+    this.textAlign = TextAlign.start,
     this.maxLines,
     this.error = false,
   });
 
   final String text;
   final OsmlType step;
+
+  /// Where the lines of a title that wraps stand in its box.
+  final TextAlign textAlign;
 
   /// A longer title ends in '…' on the last of these lines; null for no limit.
   final int? maxLines;
@@ -48,6 +52,7 @@ class Display extends StatelessWidget {
         step: step,
         ink: context.osml.color(error ? .error : .text),
         print: _print,
+        textAlign: textAlign,
         maxLines: maxLines,
       ),
     ),

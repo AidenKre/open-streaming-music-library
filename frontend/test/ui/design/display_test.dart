@@ -9,15 +9,22 @@ import 'print_piece.dart';
 
 final _display = find.byType(Display);
 
-/// How wide the letters of 'Library' are drawn in each step that titles use.
-const _libraryWidths = {
-  OsmlType.headingCompact: 55.9,
-  OsmlType.heading: 68.4,
-  OsmlType.displaySmall: 87.0,
-  OsmlType.displayCompact: 99.5,
-  OsmlType.display: 118.1,
-  OsmlType.displayLarge: 167.8,
-  OsmlType.displayPlayer: 192.7,
+final _titleSteps = [
+  for (final step in OsmlType.values)
+    if (step.typeface == .headline) step,
+];
+
+/// How wide the letters of 'Library' are in [step], and whether they are
+/// printed twice; null for a step that no title uses.
+({double width, bool twice})? _libraryIn(OsmlType step) => switch (step) {
+  .label || .detail || .body || .title => null,
+  .headingCompact => (width: 55.9, twice: false),
+  .heading => (width: 68.4, twice: false),
+  .displaySmall => (width: 87.0, twice: true),
+  .displayCompact => (width: 99.5, twice: true),
+  .display => (width: 118.1, twice: true),
+  .displayLarge => (width: 167.8, twice: true),
+  .displayPlayer => (width: 192.7, twice: true),
 };
 
 List<String> _textsOf(WidgetTester tester) => [
@@ -35,6 +42,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _wrapTests();
+  _alignTests();
   _cutTests();
   _parentTests();
   _textScaleTests();
@@ -73,6 +81,38 @@ void _wrapTests() {
   });
 }
 
+void _alignTests() {
+  testWidgets('the lines of a wrapped title stand and are painted at the left, '
+      'or round the middle of its box when it is centred', (tester) async {
+    const text = 'Set stream quality to 256 kbps?';
+    for (final (title, lefts) in const [
+      (Display(text, step: .displaySmall), [0.0, 0.0, 0.0]),
+      (
+        Display(text, step: .displaySmall, textAlign: .center),
+        [22.9, 22.9, 29.1],
+      ),
+    ]) {
+      await pumpPiece(tester, title, width: 170, tokens: plainInks);
+      final painting = await paintingOf(tester);
+
+      expect(_textsOf(tester), ['SET STREAM', 'QUALITY TO', '256 KBPS?']);
+      expect(tester.getSize(_display).width, closeTo(170, 0.1));
+      for (final (i, line) in linesOf(tester, _display).indexed) {
+        expect(line.rect.left, closeTo(lefts[i], 0.2), reason: line.text);
+        // Across the whole box, but clear of the lines above and below.
+        final across = Rect.fromCenter(
+          center: Offset(85, line.rect.center.dy),
+          width: 230,
+          height: 14,
+        );
+        final painted = painting.boundsOf(_letters, within: across)!;
+        expect(painted.left, closeTo(line.rect.left, 4), reason: line.text);
+        expect(painted.right, closeTo(line.rect.right, 4), reason: line.text);
+      }
+    }
+  });
+}
+
 void _cutTests() {
   testWidgets('a title is cut on its last line where its narrow letters no '
       'longer fit', (tester) async {
@@ -105,6 +145,18 @@ void _cutTests() {
     expect(await heightAt(null), closeTo(174.8, 1.5));
     expect(_textsOf(tester), ['ONE', 'TWO', 'THREE', 'FOUR']);
     expect(await heightAt(2), closeTo(91.2, 1));
+  });
+
+  testWidgets('every line a title may take is painted', (tester) async {
+    await pumpPiece(
+      tester,
+      const Display('One two three four', step: .display, maxLines: 2),
+      width: 90,
+      tokens: plainInks,
+    );
+
+    final letters = (await paintingOf(tester)).boundsOf(_letters)!;
+    expect(letters.bottom, inInclusiveRange(65, 92));
   });
 
   testWidgets('the accents and the feet of a title that is cut are painted '
@@ -151,7 +203,8 @@ void _parentTests() {
 
 void _textScaleTests() {
   testWidgets('each step grows with the text up to 130%', (tester) async {
-    for (final MapEntry(key: step, value: width) in _libraryWidths.entries) {
+    for (final step in _titleSteps) {
+      final width = _libraryIn(step)!.width;
       final title = Display('Library', step: step);
       final sizes = <Size>[];
       for (final scale in [1.0, 1.3, 2.0]) {
@@ -215,9 +268,31 @@ void _semanticsTests() {
 }
 
 void _inkTests() {
+  testWidgets('the letters of a title are painted as wide as its box', (
+    tester,
+  ) async {
+    for (final step in _titleSteps) {
+      // The end of an error is not dragged off.
+      await pumpPiece(
+        tester,
+        Display('Library', step: step, error: true),
+        tokens: plainInks,
+      );
+      final letters = (await paintingOf(tester)).boundsOf(_errorLetters)!;
+
+      expect(letters.left, closeTo(0, 5), reason: step.name);
+      expect(
+        letters.right,
+        closeTo(tester.getSize(_display).width, 5),
+        reason: step.name,
+      );
+    }
+  });
+
   testWidgets('a title above the steps of a section is printed again in the '
       'second ink', (tester) async {
-    for (final step in _libraryWidths.keys) {
+    for (final step in _titleSteps) {
+      final twice = _libraryIn(step)!.twice;
       await pumpPiece(
         tester,
         Display('Library', step: step),
@@ -226,13 +301,9 @@ void _inkTests() {
       final painting = await paintingOf(tester);
 
       expect(painting.boundsOf(_letters), isNotNull, reason: step.name);
-      final again = switch (step) {
-        .headingCompact || .heading => painting.boundsOf(_anyRed),
-        _ => painting.boundsOf(_secondPrint),
-      };
       expect(
-        again,
-        step.index > OsmlType.heading.index ? isNotNull : isNull,
+        painting.boundsOf(twice ? _secondPrint : _anyRed),
+        twice ? isNotNull : isNull,
         reason: step.name,
       );
     }
@@ -257,21 +328,22 @@ void _updateTests() {
   testWidgets('a title that changes is painted as a new one is', (
     tester,
   ) async {
-    const first = Display('Library', step: .display);
+    const first = Display('Night Drive', step: .display);
     final [dark, light] = osmlThemes.values.toList();
     for (final (title, tokens) in [
-      (const Display('Night Drive', step: .display), dark),
-      (const Display('Library', step: .displayLarge), dark),
-      (const Display('Library', step: .display, error: true), dark),
+      (const Display('Library', step: .display), dark),
+      (const Display('Night Drive', step: .displayLarge), dark),
+      (const Display('Night Drive', step: .display, error: true), dark),
+      (const Display('Night Drive', step: .display, textAlign: .center), dark),
       (first, light),
     ]) {
-      await pumpPiece(tester, first);
+      await pumpPiece(tester, first, width: 176);
       final before = await paintingOf(tester);
-      await pumpPiece(tester, title, tokens: tokens);
+      await pumpPiece(tester, title, width: 176, tokens: tokens);
       final changed = await paintingOf(tester);
 
       await tester.pumpWidget(const SizedBox());
-      await pumpPiece(tester, title, tokens: tokens);
+      await pumpPiece(tester, title, width: 176, tokens: tokens);
       expect(changed.looksLike(await paintingOf(tester)), isTrue);
       expect(changed.looksLike(before), isFalse);
     }

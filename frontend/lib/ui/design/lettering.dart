@@ -16,6 +16,7 @@ class Lettering extends StatelessWidget {
     required this.step,
     required this.ink,
     this.print = LetterPrint.plain,
+    this.textAlign = TextAlign.start,
     this.maxLines,
   });
 
@@ -23,6 +24,7 @@ class Lettering extends StatelessWidget {
   final OsmlType step;
   final Color ink;
   final LetterPrint print;
+  final TextAlign textAlign;
 
   /// A longer text ends in '…' on the last of these lines; null for no limit.
   final int? maxLines;
@@ -30,12 +32,18 @@ class Lettering extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _PrintedLetters(
     horizontalScale: context.osml.horizontalScale(step),
-    look: (ink: ink, secondInk: context.osml.color(.secondInk), print: print),
+    look: (
+      ink: ink,
+      secondInk: context.osml.color(.secondInk),
+      print: print,
+      textAlign: textAlign,
+    ),
     child: RichText(
       text: TextSpan(
         text: text,
         style: context.osml.type(step).copyWith(height: 1.1),
       ),
+      textAlign: textAlign,
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: maxLines,
       overflow: maxLines == null ? .clip : .ellipsis,
@@ -48,7 +56,13 @@ class Lettering extends StatelessWidget {
   );
 }
 
-typedef _Look = ({Color ink, Color secondInk, LetterPrint print});
+/// What is printed anew in the same layout when it changes.
+typedef _Look = ({
+  Color ink,
+  Color secondInk,
+  LetterPrint print,
+  TextAlign textAlign,
+});
 
 class _PrintedLetters extends SingleChildRenderObjectWidget {
   const _PrintedLetters({
@@ -165,7 +179,7 @@ class _RenderPrintedLetters extends RenderBox
   }
 
   Picture _print() {
-    final (:ink, :secondInk, :print) = _look;
+    final (:ink, :secondInk, :print, :textAlign) = _look;
     final paragraph = child!;
     final room = paragraph.constraints;
     final letters = TextPainter(
@@ -173,6 +187,7 @@ class _RenderPrintedLetters extends RenderBox
         text: paragraph.text.toPlainText(),
         style: paragraph.text.style!.copyWith(color: ink),
       ),
+      textAlign: textAlign,
       textDirection: paragraph.textDirection,
       textScaler: paragraph.textScaler,
       maxLines: paragraph.maxLines,

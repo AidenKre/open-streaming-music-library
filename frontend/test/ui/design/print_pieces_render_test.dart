@@ -31,8 +31,8 @@ typedef _Title = ({
 });
 
 /// Titles of the approved pages, each where it stands there. The width of a
-/// title in one line is that of the approved drawing, without the offset of
-/// the second print.
+/// line is that of its letters in the step of the title, without the offset of
+/// the second print. The drawing has the same width where it uses that size.
 const _titles = <_Title>[
   (
     state: 'section',
@@ -98,6 +98,31 @@ const _titles = <_Title>[
     lines: [('NIGHT', 84.4), ('DRIVE', 84.4)],
   ),
   (
+    state: 'home_docked',
+    screen: _desktop,
+    title: Display('Night Drive', step: .displayLarge),
+    place: Rect.fromLTWH(352, 117.5, 420, 80),
+    lines: [('NIGHT DRIVE', 263.7)],
+  ),
+  (
+    state: 'album_docked',
+    screen: _desktop,
+    title: Display('Salt and Signal', step: .displayLarge),
+    place: Rect.fromLTWH(334, 118.2, 540, 80),
+    lines: [('SALT AND SIGNAL', 359.6)],
+  ),
+  (
+    state: 'dialog',
+    screen: _phone,
+    title: Display(
+      'Set stream quality to 256 kbps?',
+      step: .displaySmall,
+      textAlign: .center,
+    ),
+    place: Rect.fromLTWH(110, 203, 170, 100),
+    lines: [('SET STREAM', 124.3), ('QUALITY TO', 124.3), ('256 KBPS?', 111.9)],
+  ),
+  (
     state: 'cut',
     screen: _phone,
     title: Display(_longTitle, step: .displaySmall, maxLines: 3),
@@ -144,8 +169,8 @@ void main() {
 void _titleTests(String theme, OsmlTokens tokens) {
   for (final (:state, :screen, :title, :place, :lines) in _titles) {
     testWidgets(
-      'the lines of the $state title at ${screen.width.toInt()} are as wide '
-      'as they are drawn, in the $theme theme',
+      'the lines of the $state title at ${screen.width.toInt()} have the '
+      'width of their step, in the $theme theme',
       (tester) async {
         await captureRenders(
           tester,
@@ -181,35 +206,39 @@ void _titleTests(String theme, OsmlTokens tokens) {
 
 /// A cover of Home and a dialog, each where it stands on the approved page,
 /// as plain areas.
-const _taped = [
+final _taped = [
   (
     state: 'cover',
+    tape: (Widget child) => Tape.onCover(child: child),
     screen: _phone,
-    place: Rect.fromLTWH(26, 146, 136, 136),
+    place: const Rect.fromLTWH(26, 146, 136, 136),
     degrees: -1.8,
   ),
   (
     state: 'cover',
+    tape: (Widget child) => Tape.onCover(child: child),
     screen: _desktop,
-    place: Rect.fromLTWH(64, 100, 236, 236),
+    place: const Rect.fromLTWH(64, 100, 236, 236),
     degrees: -1.4,
   ),
   (
     state: 'sheet',
+    tape: (Widget child) => Tape.onSheet(child: child),
     screen: _phone,
-    place: Rect.fromLTWH(16, 172, 342, 480),
+    place: const Rect.fromLTWH(16, 172, 342, 480),
     degrees: 0.0,
   ),
   (
     state: 'sheet',
+    tape: (Widget child) => Tape.onSheet(child: child),
     screen: _desktop,
-    place: Rect.fromLTWH(430, 143, 420, 494),
+    place: const Rect.fromLTWH(430, 143, 420, 494),
     degrees: 0.0,
   ),
 ];
 
 void _tapeTests(String theme, OsmlTokens tokens) {
-  for (final (:state, :screen, :place, :degrees) in _taped) {
+  for (final (:state, :tape, :screen, :place, :degrees) in _taped) {
     testWidgets(
       'tape holds the $state at ${screen.width.toInt()} without moving it, '
       'in the $theme theme',
@@ -232,9 +261,7 @@ void _tapeTests(String theme, OsmlTokens tokens) {
                   rect: place,
                   child: RotationTransition(
                     turns: AlwaysStoppedAnimation(degrees / 360),
-                    child: state == 'cover'
-                        ? Tape.onCover(child: paper)
-                        : Tape.onSheet(child: paper),
+                    child: tape(paper),
                   ),
                 ),
               ],
@@ -294,8 +321,8 @@ void _stillTests() {
     (_desktop, OsmlType.displayLarge, Rect.fromLTWH(352, 117.5, 420, 80)),
   ]) {
     testWidgets(
-      'the title of the playing track at ${screen.width.toInt()} asks for no '
-      'frame as time passes',
+      'the title of the playing track at ${screen.width.toInt()} stands still, '
+      'where the second print of the drawn one slips by up to a pixel',
       (tester) async {
         for (final (name, milliseconds) in [
           ('t00', 0),

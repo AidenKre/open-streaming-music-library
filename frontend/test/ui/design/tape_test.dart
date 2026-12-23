@@ -122,6 +122,21 @@ void _childTests() {
 }
 
 void _updateTests() {
+  testWidgets('a strip whose seed changes is painted as a new one is', (
+    tester,
+  ) async {
+    const other = Tape.onCover(seed: 4, child: _cover);
+    final before = await _paint(
+      tester,
+      const Tape.onCover(seed: 3, child: _cover),
+    );
+    final changed = await _paint(tester, other);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(changed.looksLike(await _paint(tester, other)), isTrue);
+    expect(changed.looksLike(before), isFalse);
+  });
+
   testWidgets('a strip whose ink changes is painted in the new one', (
     tester,
   ) async {
