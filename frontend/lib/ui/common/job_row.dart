@@ -9,22 +9,16 @@ import 'job_row_words.dart';
 /// How a job stands. Each has a sign in an ink of its own, and a word that a
 /// screen reader says after the title.
 enum JobStatus {
-  /// `OsmlSign.pending` in `OsmlColor.firstInk`, 'In progress'.
   running,
-
-  /// `OsmlSign.done` in `OsmlColor.success`, 'Done'.
   done,
 
-  /// Left out for a reason, such as a file that the server has already:
-  /// `OsmlSign.pending` in `OsmlColor.warning`, 'Skipped'.
+  /// Left out for a reason, such as a file that the server has already.
   skipped,
 
-  /// Over, with a part of it not done: `OsmlSign.attention` in
-  /// `OsmlColor.warning`, 'Warning'.
+  /// Over, with a part of it not done.
   incomplete,
 
-  /// `OsmlSign.close` in `OsmlColor.error`, 'Error'. The details of the job are
-  /// in that ink too.
+  /// The details of the job are in the ink of its sign too.
   failed,
 }
 
