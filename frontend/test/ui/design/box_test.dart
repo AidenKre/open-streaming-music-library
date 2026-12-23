@@ -20,6 +20,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _frameTests();
+  _edgesTests();
   _paperTests();
   _seedTests();
   _updateTests();
@@ -58,6 +59,34 @@ void _frameTests() {
       }
       expect(painting.boundsOf(other), isNull, reason: color.name);
     }
+  });
+}
+
+void _edgesTests() {
+  testWidgets('a dashed frame has a mark on each corner and more gaps along '
+      'its edges than a solid one', (tester) async {
+    int marksOn(Painting painting) => [
+      for (var x = 8.0; x < 138; x++)
+        if (painting.boundsOf(yellowInk, within: Rect.fromLTWH(x, -5, 1, 10)) !=
+            null)
+          x,
+    ].length;
+
+    final dashed = await _paint(
+      tester,
+      const Box(edges: .dashed, child: _child),
+    );
+    for (final corner in const [
+      Offset.zero,
+      Offset(146, 0),
+      Offset(0, 44),
+      Offset(146, 44),
+    ]) {
+      final at = Rect.fromCenter(center: corner, width: 8, height: 8);
+      expect(dashed.boundsOf(yellowInk, within: at), isNotNull);
+    }
+    final solid = await _paint(tester, const Box(child: _child));
+    expect(marksOn(dashed), lessThan(marksOn(solid) * 0.8));
   });
 }
 

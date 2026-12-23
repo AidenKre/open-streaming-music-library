@@ -1,26 +1,52 @@
 import 'package:flutter/widgets.dart';
 
+import 'box.dart';
+import 'button_face.dart';
+import 'layout.dart';
+import 'pressable.dart';
+import 'pressed_ground.dart';
 import 'sign.dart';
 import 'slab.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 /// What a [Button] is for, which is how it looks.
 enum ButtonKind {
   /// The main action of several, on a [Slab].
-  primary,
+  primary(ink: OsmlColor.textInverse),
 
   /// Any other action, in a typed frame.
-  outlined,
+  outlined(ink: OsmlColor.text, frame: OsmlColor.borderStrong),
 
   /// What only leads away, such as the way back or out of a mode: a faint
   /// frame and a muted label.
-  quiet,
+  quiet(
+    ink: OsmlColor.textMuted,
+    disabledInk: OsmlColor.borderStrong,
+    frame: OsmlColor.border,
+  ),
 
   /// What cannot be undone: frame and label in [OsmlColor.error].
-  destructive,
+  destructive(ink: OsmlColor.error, frame: OsmlColor.error),
 
   /// Without a frame, in the first ink, for the end of a line: 'Change  >'.
-  textOnly,
+  textOnly(ink: OsmlColor.firstInk);
+
+  const ButtonKind({
+    required OsmlColor ink,
+    OsmlColor disabledInk = OsmlColor.textMuted,
+    OsmlColor? frame,
+  }) : _ink = ink,
+       _disabledInk = disabledInk,
+       _frame = frame;
+
+  /// What the label is in.
+  final OsmlColor _ink;
+  final OsmlColor _disabledInk;
+
+  /// What the frame of an enabled one is in; null for none. A disabled one has
+  /// a faint frame, but for [textOnly].
+  final OsmlColor? _frame;
 }
 
 enum ButtonSize {
@@ -91,5 +117,81 @@ class Button extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: Pressable(
+      enabled: enabled && !isBusy,
+      onTap: onTap,
+      builder: (_, states) => Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: _ButtonGround(
+          button: this,
+          isPressed: states.contains(WidgetState.pressed),
+          child: _isSmall
+              ? OsmlLayoutBuilder(
+                  builder: (_, layout) => _faceIn(
+                    layout.responsive(compact: .small, wide: .smallOnWide),
+                  ),
+                )
+              : _faceIn(_lettering),
+        ),
+      ),
+    ),
+  );
+
+  bool get _isSmall => size == .small && !opensMenu && kind != .textOnly;
+
+  bool get _isOnSlab => enabled && kind == .primary;
+
+  ButtonLettering get _lettering {
+    if (kind == .textOnly) return .bare;
+    return opensMenu ? .menu : .regular;
+  }
+
+  Widget _faceIn(ButtonLettering lettering) => ButtonFace(
+    label: label,
+    sign: sign,
+    opensMenu: opensMenu,
+    isBusy: isBusy,
+    isHeavy: _isOnSlab,
+    ink: enabled ? kind._ink : kind._disabledInk,
+    lettering: lettering,
+  );
+}
+
+/// What the label of [button] stands on.
+class _ButtonGround extends StatelessWidget {
+  const _ButtonGround({
+    required this.button,
+    required this.isPressed,
+    required this.child,
+  });
+
+  final Button button;
+  final bool isPressed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = PressedGround(isPressed: isPressed, child: child);
+    final seed = button.label.length;
+    if (button._isOnSlab) {
+      // The second print is nearer by as much as the slab sinks, so it stays
+      // where it is.
+      return Transform.translate(
+        offset: isPressed ? const Offset(2, 2) : Offset.zero,
+        child: Slab(nearSecondPrint: isPressed, seed: seed, child: ground),
+      );
+    }
+    final hasOwnFrame = button.enabled || button.kind == .textOnly;
+    final OsmlColor? frame = hasOwnFrame ? button.kind._frame : .border;
+    if (frame == null) return ground;
+    return Box(
+      color: frame,
+      edges: button.opensMenu ? .dashed : .solid,
+      seed: seed,
+      child: ground,
+    );
+  }
 }

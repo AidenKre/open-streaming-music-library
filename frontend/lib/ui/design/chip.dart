@@ -1,5 +1,11 @@
 import 'package:flutter/widgets.dart';
 
+import 'osml_theme.dart';
+import 'pressable.dart';
+import 'pressed_ground.dart';
+import 'sign.dart';
+import 'text_scale_cap.dart';
+import 'tick_box.dart';
 import 'tokens.dart';
 
 /// Narrows a list to one kind of thing: a tick box and its name,
@@ -34,5 +40,56 @@ class Chip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final words = [label, ?count].join(' ');
+    return OsmlTextScaleCap(
+      child: Pressable(
+        enabled: enabled,
+        onTap: onTap,
+        builder: (context, states) => Semantics(
+          label: words,
+          checked: isChosen,
+          excludeSemantics: true,
+          child: PressedGround(
+            isPressed: states.contains(WidgetState.pressed),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: _boxAndWords(context.osml, words),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _boxAndWords(OsmlTokens osml, String words) {
+    final look = isChosen ? TickBoxLook.ticked : TickBoxLook.empty;
+    final OsmlColor wordInk = isChosen ? .text : .textMuted;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: osml.space(.sm),
+      children: [
+        Sign(
+          look.sign,
+          label: label,
+          weight: look.weight,
+          ink: enabled ? look.ink : .borderStrong,
+        ),
+        Flexible(
+          child: Text(
+            words,
+            style: osml
+                .type(.body)
+                .copyWith(
+                  fontWeight: isChosen ? FontWeight.w600 : FontWeight.w400,
+                  color: osml.color(enabled ? wordInk : .borderStrong),
+                ),
+          ),
+        ),
+      ],
+    );
+  }
 }

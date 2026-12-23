@@ -5,6 +5,28 @@ import 'osml_theme.dart';
 import 'rough_cut.dart';
 import 'tokens.dart';
 
+/// What the edges of a [Box] are typed in.
+enum BoxEdges {
+  /// Closed lines.
+  solid(
+    level: MarkLine('------=--~-', gap: 6, size: 10.5, missing: 0.04),
+    upright: MarkLine('||||:|!|', gap: 9, size: 10.5),
+  ),
+
+  /// Lines with gaps, around a choice that can be changed.
+  dashed(
+    level: MarkLine('- - - - -=- -', gap: 6, size: 10.5, missing: 0.04),
+    upright: MarkLine(':', gap: 9, size: 10.5),
+  );
+
+  const BoxEdges({required MarkLine level, required MarkLine upright})
+    : _level = level,
+      _upright = upright;
+
+  final MarkLine _level;
+  final MarkLine _upright;
+}
+
 /// A frame typed along the four edges of [child], with a '+' on each corner.
 ///
 /// The marks stand on the edges, half of each outside. The frame takes no room
@@ -13,6 +35,7 @@ class Box extends StatelessWidget {
   const Box({
     super.key,
     this.color = OsmlColor.borderStrong,
+    this.edges = BoxEdges.solid,
     this.filled = false,
     this.seed = 0,
     required this.child,
@@ -20,6 +43,7 @@ class Box extends StatelessWidget {
 
   /// What the frame is typed in.
   final OsmlColor color;
+  final BoxEdges edges;
 
   /// Whether paper in [OsmlColor.panel] lies under [child]; without it what is
   /// behind the box shows.
@@ -37,6 +61,7 @@ class Box extends StatelessWidget {
         : null,
     foregroundPainter: _FramePainter(
       ink: context.osml.color(color),
+      edges: edges,
       seed: seed,
     ),
     child: child,
@@ -64,9 +89,14 @@ class _PaperPainter extends CustomPainter {
 }
 
 class _FramePainter extends CustomPainter {
-  const _FramePainter({required this.ink, required this.seed});
+  const _FramePainter({
+    required this.ink,
+    required this.edges,
+    required this.seed,
+  });
 
   final Color ink;
+  final BoxEdges edges;
   final int seed;
 
   @override
@@ -80,7 +110,7 @@ class _FramePainter extends CustomPainter {
       (frame.bottomLeft, frame.bottomRight),
     ].indexed) {
       marks.strikeLine(
-        const MarkLine('------=--~-', gap: 6, size: 10.5, missing: 0.04),
+        edges._level,
         left + fromCorner,
         right - fromCorner,
         ink: ink,
@@ -94,7 +124,7 @@ class _FramePainter extends CustomPainter {
       (frame.topRight, frame.bottomRight),
     ].indexed) {
       marks.strikeLine(
-        const MarkLine('||||:|!|', gap: 9, size: 10.5),
+        edges._upright,
         top + belowCorner,
         bottom - belowCorner,
         ink: ink,
@@ -116,5 +146,6 @@ class _FramePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FramePainter old) => ink != old.ink || seed != old.seed;
+  bool shouldRepaint(_FramePainter old) =>
+      ink != old.ink || edges != old.edges || seed != old.seed;
 }
