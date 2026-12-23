@@ -5,6 +5,7 @@
 // shows the existing "could not be removed" notice.
 import 'dart:io';
 
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
@@ -42,7 +43,7 @@ void main() {
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
     // The sign-in landed in the fallback file (the secure write failed);
     // the secure store works again by the time the user logs out.
-    secure.writeError = StateError('keychain write failed');
+    secure.writeError = MissingPluginException();
     await CredentialStore(
       secure: secure,
       directory: dir,
