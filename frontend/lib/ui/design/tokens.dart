@@ -1,0 +1,148 @@
+import 'package:flutter/widgets.dart';
+
+/// The colours, each declared here and nowhere else, with its value in every
+/// theme.
+enum OsmlColor {
+  background(dark: Color(0xFF09090B)),
+  panel(dark: Color(0xFF101014)),
+  panelAlt(dark: Color(0xFF18181E)),
+  selection(dark: Color(0xFF1A1E2C)),
+  border(dark: Color(0xFF33343E)),
+  borderStrong(dark: Color(0xFF6A6B7A)),
+  text(dark: Color(0xFFDAD7D0)),
+  textMuted(dark: Color(0xFF9A98A2)),
+
+  /// Text on a filled ground of [text] or a print ink.
+  textInverse(dark: Color(0xFF09090B)),
+
+  /// The blue print ink.
+  firstInk(dark: Color(0xFF7898D4)),
+
+  /// The mauve print ink.
+  secondInk(dark: Color(0xFFB27AAA)),
+
+  /// [firstInk] as the ground of a large printed area.
+  firstInkPlate(dark: Color(0xFF4F72C4)),
+
+  /// [secondInk] as the ground of a large printed area.
+  secondInkPlate(dark: Color(0xFF9C5296)),
+
+  /// What shows under a press.
+  tap(dark: Color(0xFFA9C4EE)),
+  error(dark: Color(0xFFD08C9E)),
+  success(dark: Color(0xFF8FB0B4)),
+  warning(dark: Color(0xFFC3B6CE));
+
+  const OsmlColor({required Color dark}) : _dark = dark;
+
+  final Color _dark;
+}
+
+/// The distances, smallest first, in logical pixels; the same in every theme.
+enum OsmlSpace {
+  xxs(2),
+  xs(4),
+  sm(8),
+  md(12),
+  lg(18),
+  xl(24),
+  xxl(36);
+
+  const OsmlSpace(this._pixels);
+
+  final double _pixels;
+}
+
+/// The typefaces the app ships, each with its family in `pubspec.yaml` and the
+/// asset that holds its licence.
+enum OsmlTypeface {
+  /// One file with a weight axis.
+  text(
+    'Atkinson Hyperlegible Mono',
+    licence: 'assets/fonts/AtkinsonHyperlegibleMono-OFL.txt',
+  ),
+
+  /// A typewriter slab, in a regular and a bold file.
+  headline(
+    'IBM Plex Mono',
+    licence: 'assets/fonts/IBMPlexMono-OFL.txt',
+    horizontalScale: 0.74,
+  );
+
+  const OsmlTypeface(
+    this.family, {
+    required this.licence,
+    double horizontalScale = 1,
+  }) : _horizontalScale = horizontalScale;
+
+  final String family;
+  final String licence;
+  final double _horizontalScale;
+}
+
+/// The text styles, smallest first; the same in every theme. They carry no
+/// colour.
+enum OsmlType {
+  label(OsmlTypeface.text, 11, FontWeight.w700),
+  detail(OsmlTypeface.text, 12.66, FontWeight.w400),
+  body(OsmlTypeface.text, 14.24, FontWeight.w400),
+  title(OsmlTypeface.text, 15.82, FontWeight.w700),
+
+  /// The heading of a section on compact.
+  headingCompact(OsmlTypeface.headline, 18, FontWeight.w700),
+
+  /// The heading of a section on wide.
+  heading(OsmlTypeface.headline, 22, FontWeight.w700),
+
+  /// The title of an album, an artist or a dialog on compact.
+  displaySmall(OsmlTypeface.headline, 28, FontWeight.w700),
+
+  /// The title of a page on compact.
+  displayCompact(OsmlTypeface.headline, 32, FontWeight.w700),
+
+  /// The title of a page on wide, and of the playing track on compact.
+  display(OsmlTypeface.headline, 38, FontWeight.w700),
+
+  /// The title of an album or an artist on wide, and of Home's playing track.
+  displayLarge(OsmlTypeface.headline, 54, FontWeight.w700),
+
+  /// The title of the playing track on the wide player.
+  displayPlayer(OsmlTypeface.headline, 62, FontWeight.w700);
+
+  const OsmlType(this.typeface, this._size, this._weight);
+
+  final OsmlTypeface typeface;
+  final double _size;
+  final FontWeight _weight;
+
+  TextStyle get _style => TextStyle(
+    fontFamily: typeface.family,
+    fontSize: _size,
+    fontWeight: _weight,
+    height: 1.3,
+    // Under a Material widget a text would take over the spacing set there.
+    letterSpacing: 0,
+  );
+}
+
+/// What the tokens are in one theme: `context.osml.color(.panel)`,
+/// `context.osml.space(.md)`, `context.osml.type(.title)`.
+@immutable
+class OsmlTokens {
+  const OsmlTokens({required this.color});
+
+  /// The dark 'overprint zine' theme.
+  static const dark = OsmlTokens(color: _darkColor);
+
+  final Color Function(OsmlColor token) color;
+
+  double space(OsmlSpace step) => step._pixels;
+
+  TextStyle type(OsmlType step) => step._style;
+
+  /// The width the letters of [step] are drawn at, as a part of their width in
+  /// the font. A [TextStyle] cannot carry it.
+  double horizontalScale(OsmlType step) => step.typeface._horizontalScale;
+}
+
+Color _darkColor(OsmlColor token) => token._dark;

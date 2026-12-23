@@ -363,7 +363,7 @@ void main() {
       },
     );
 
-    test('review: a fence right after the commit write still removes the '
+    test('a fence right after the commit write still removes the '
         'damaged copy', () async {
       await _insertTrack(db, 'abc');
       // A clean run counts the generation checks; the last one follows the
