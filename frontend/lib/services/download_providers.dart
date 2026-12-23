@@ -237,8 +237,7 @@ final playbackAvailabilityProvider = Provider.autoDispose
       // Under a failed server check a track that is not downloaded shows what
       // it shows offline.
       final offline = ref.watch(streamsUnavailableNowProvider);
-      ({int total, int downloaded})? counts;
-      var undecodable = 0;
+      final ({int total, int downloaded})? counts;
       switch (scope) {
         case AlbumScope(:final albumId):
           final map = ref.watch(_albumDownloadCountsMapProvider).value;
@@ -252,29 +251,21 @@ final playbackAvailabilityProvider = Provider.autoDispose
             return PlaybackAvailability.unknown(offline: offline);
           }
           counts = map[artistId];
-        // A download in a codec this device can't decode is still a
-        // download (Delete applies) but doesn't play offline.
-        // Album/artist counts above are by download only; offline
-        // playback skips such a track.
         case TrackScope(:final track):
-          final codecs = ref.watch(codecSupportProvider);
-          counts = (total: 1, downloaded: track.isDownloaded ? 1 : 0);
-          undecodable = track.isDownloaded && !codecs.playsDownload(track)
-              ? 1
-              : 0;
+          return ref.watch(codecSupportProvider).availabilityOf([
+            track,
+          ], offline: offline);
         case TracksScope(:final tracks):
-          final codecs = ref.watch(codecSupportProvider);
-          final downloaded = tracks.where((t) => t.isDownloaded).toList();
-          counts = (total: tracks.length, downloaded: downloaded.length);
-          undecodable = downloaded
-              .where((t) => !codecs.playsDownload(t))
-              .length;
+          return ref
+              .watch(codecSupportProvider)
+              .availabilityOf(tracks, offline: offline);
       }
       if (counts == null) return PlaybackAvailability.unknown(offline: offline);
+      // Album and artist counts are by download only: offline playback skips
+      // a download that this device can't decode.
       return PlaybackAvailability.of(
         offline: offline,
         downloaded: counts.downloaded,
         total: counts.total,
-        undecodable: undecodable,
       );
     });
