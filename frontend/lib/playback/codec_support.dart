@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:riverpod/riverpod.dart';
@@ -90,6 +91,22 @@ class CodecSupport {
   /// Whether [track] can play from its download on this device.
   bool playsDownload(TrackUI track) =>
       track.isDownloaded && canDecode(track.downloadedCodec);
+
+  /// Whether [tracks] can play now, and what of them can be downloaded. A
+  /// download this device can't decode is still a download, but does not play
+  /// offline.
+  PlaybackAvailability availabilityOf(
+    List<TrackUI> tracks, {
+    required bool offline,
+  }) {
+    final downloaded = tracks.where((track) => track.isDownloaded);
+    return PlaybackAvailability.of(
+      offline: offline,
+      downloaded: downloaded.length,
+      total: tracks.length,
+      undecodable: downloaded.where((track) => !playsDownload(track)).length,
+    );
+  }
 
   @visibleForTesting
   static const channel = MethodChannel('osml/codecs');

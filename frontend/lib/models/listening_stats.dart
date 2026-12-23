@@ -30,12 +30,6 @@ sealed class StatsRange {
   });
 }
 
-/// The date [utcMs] falls on in [offsetAt]'s zone, as a UTC midnight.
-DateTime localDateOf(int utcMs, {ZoneOffsetAt offsetAt = deviceZoneOffset}) {
-  final wall = wallClockAt(utcMs, offsetAt);
-  return DateTime.utc(wall.year, wall.month, wall.day);
-}
-
 /// The UTC instant of local midnight at the start of [date]'s wall-clock day.
 /// The offset is asked again at the guessed instant, so a day that starts in
 /// the other offset of a daylight-saving change still lands on its midnight.

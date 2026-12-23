@@ -58,29 +58,6 @@ void _dayTests() {
       expect(leap.next.firstDate, DateTime.utc(2028, 3, 1));
       expect(leap, isNot(first));
     });
-
-    test('23:30 and 00:30 local are two dates in each of two zones', () {
-      final east = fixedZone(const Duration(hours: 10));
-      final west = fixedZone(const Duration(hours: -7));
-      // East: 16 Jun 23:30 and 17 Jun 00:30, both on 16 Jun in UTC.
-      expect(
-        localDateOf(utcMs(2026, 6, 16, 13, 30), offsetAt: east),
-        DateTime.utc(2026, 6, 16),
-      );
-      expect(
-        localDateOf(utcMs(2026, 6, 16, 14, 30), offsetAt: east),
-        DateTime.utc(2026, 6, 17),
-      );
-      // West: 23 Jun 23:30 and 24 Jun 00:30, both on 24 Jun in UTC.
-      expect(
-        localDateOf(utcMs(2026, 6, 24, 6, 30), offsetAt: west),
-        DateTime.utc(2026, 6, 23),
-      );
-      expect(
-        localDateOf(utcMs(2026, 6, 24, 7, 30), offsetAt: west),
-        DateTime.utc(2026, 6, 24),
-      );
-    });
   });
 }
 

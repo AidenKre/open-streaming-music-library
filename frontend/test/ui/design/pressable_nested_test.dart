@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/mouse.dart';
 import '../../helpers/pressables.dart';
 
 /// A row with [inside] in its middle.
@@ -40,9 +41,8 @@ void _pointerTests() {
     await rightClick(tester, 'button');
     expect(pressable.reports, ['button: tap', 'row: right-click']);
 
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    final mouse = await mouseAt(tester, targetOf(tester, 'button').center);
     addTearDown(mouse.removePointer);
-    await mouse.addPointer(location: targetOf(tester, 'button').center);
     await tester.pump();
     expect(pressable.states, {
       'row': {WidgetState.hovered},
@@ -69,9 +69,8 @@ void _disabledTests() {
     expect(pressable.states, states);
     expect(pressable.reports, isEmpty);
 
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    final mouse = await mouseAt(tester, targetOf(tester, 'button').center);
     addTearDown(mouse.removePointer);
-    await mouse.addPointer(location: targetOf(tester, 'button').center);
     await tester.pump();
     expect(
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),

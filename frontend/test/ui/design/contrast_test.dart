@@ -55,7 +55,7 @@ const _pairs =
     ];
 
 /// What carries no meaning, so that nobody has to see it.
-const _decoration = {OsmlColor.border};
+const _decoration = {OsmlColor.border, OsmlColor.shadow};
 
 /// The least contrast a text in [step] needs: large headlines need less.
 double _leastFor(OsmlType step, OsmlTokens osml) =>

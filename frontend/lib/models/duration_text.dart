@@ -1,3 +1,8 @@
+/// [seconds] as a [Duration], to the millisecond. Unknown stays null, never
+/// zero.
+Duration? durationOfSeconds(double? seconds) =>
+    seconds == null ? null : Duration(milliseconds: (seconds * 1000).round());
+
 /// `m:ss`, `h:mm:ss` from one hour, or `d:hh:mm:ss` from one day. Whole
 /// seconds are truncated, not rounded.
 String formatTrackDuration(double seconds) {
