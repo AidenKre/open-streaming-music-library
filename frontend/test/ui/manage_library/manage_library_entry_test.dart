@@ -11,17 +11,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/ui/manage_library/manage_library_controller.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
 import '../../helpers/lib_sources.dart';
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
+import '../shell/destination_switch_harness.dart' show pageOf;
 import 'fake_manage_library_controls.dart';
 
 SettingsRow _manageRow(ProviderContainer c) => c
@@ -64,7 +66,7 @@ void main() {
       c.dispose();
       await tester.pumpWidget(
         h.wrap(
-          SessionHost(
+          signedInApp(
             root: Scaffold(body: Builder(builder: row.build)),
           ),
           overrides: [
@@ -90,10 +92,7 @@ void main() {
   });
 
   test('the destination builds the Manage library page', () {
-    expect(
-      sessionDestinationPage(SessionDestination.manageLibrary),
-      isA<ManageLibraryPage>(),
-    );
+    expect(pageOf(const OpenManageLibrary()), isA<ManageLibraryPage>());
   });
 
   group('no server delete anywhere else (grep)', () {

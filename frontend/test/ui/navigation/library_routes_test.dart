@@ -18,8 +18,6 @@ void main() {
   late AppDatabase db;
   late BrowseHarness harness;
 
-  setUpAll(() {});
-
   setUp(() async {
     db = testDatabase();
     await seedLibrary(db, const [
@@ -31,6 +29,14 @@ void main() {
         albumId: 9,
         album: 'Ann - Singles',
         albumIsSingles: true,
+      ),
+      SeedTrack(
+        uuid: 'u2',
+        title: 'Sky',
+        artistId: 4,
+        artist: 'Ann',
+        albumId: 10,
+        album: 'Blue',
       ),
     ]);
     harness = await BrowseHarness.create(db);
@@ -72,7 +78,7 @@ void main() {
 
   testWidgets('a named album uses its name', (tester) async {
     final context = await pumpHost(tester);
-    openAlbumDetail(context, const AlbumUI(id: 9, artistId: 4, name: 'Blue'));
+    openAlbumDetail(context, const AlbumUI(id: 10, artistId: 4, name: 'Blue'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Blue'), findsOneWidget);
     await teardownTree(tester);
@@ -85,6 +91,56 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Ann'), findsOneWidget);
     expect(tester.widget<AlbumsPage>(find.byType(AlbumsPage)).artistId, 4);
     await teardownTree(tester);
+  });
+
+  testWidgets('a page has the name that the library holds, not the one its '
+      'opener had', (tester) async {
+    for (final (open, name) in <(void Function(BuildContext), String)>[
+      (
+        (context) => openAlbumDetail(
+          context,
+          const AlbumUI(id: 10, artistId: 4, name: 'Old name'),
+        ),
+        'Blue',
+      ),
+      (
+        (context) =>
+            openArtistDetail(context, const ArtistUI(id: 4, name: 'Old name')),
+        'Ann',
+      ),
+    ]) {
+      open(await pumpHost(tester));
+      await tester.pump();
+      expect(find.text('Old name'), findsNothing, reason: '$name: at first');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, name), findsOneWidget);
+      expect(find.text('Old name'), findsNothing, reason: name);
+      await teardownTree(tester);
+    }
+  });
+
+  testWidgets('an album or artist that has left the library gives way to a '
+      'sentence', (tester) async {
+    for (final (open, message) in <(void Function(BuildContext), String)>[
+      (
+        (context) => openAlbumDetail(
+          context,
+          const AlbumUI(id: 11, artistId: 4, name: 'Gone'),
+        ),
+        'This album is no longer in your library.',
+      ),
+      (
+        (context) =>
+            openArtistDetail(context, const ArtistUI(id: 5, name: 'Gone')),
+        'This artist is no longer in your library.',
+      ),
+    ]) {
+      open(await pumpHost(tester));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget, reason: message);
+      await teardownTree(tester);
+    }
   });
 
   testWidgets('Get info opens the track inspector', (tester) async {

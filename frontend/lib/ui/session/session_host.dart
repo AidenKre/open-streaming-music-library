@@ -45,18 +45,16 @@ enum SessionDestination {
   integrations,
 }
 
-/// The page for a [SessionDestination].
-Widget sessionDestinationPage(SessionDestination destination) =>
-    switch (destination) {
-      SessionDestination.settings => const SettingsPage(),
-      SessionDestination.downloadProgress => const DownloadingPage(),
-      SessionDestination.conversions => const ConversionsPage(),
-      SessionDestination.syncDiagnostics => const SyncDiagnosticsPage(),
-      SessionDestination.uploads => const UploadsPage(),
-      SessionDestination.manageLibrary => const ManageLibraryPage(),
-      SessionDestination.duplicates => const DuplicatesPage(),
-      SessionDestination.integrations => const IntegrationsPage(),
-    };
+Widget _pageOf(SessionDestination destination) => switch (destination) {
+  SessionDestination.settings => const SettingsPage(),
+  SessionDestination.downloadProgress => const DownloadingPage(),
+  SessionDestination.conversions => const ConversionsPage(),
+  SessionDestination.syncDiagnostics => const SyncDiagnosticsPage(),
+  SessionDestination.uploads => const UploadsPage(),
+  SessionDestination.manageLibrary => const ManageLibraryPage(),
+  SessionDestination.duplicates => const DuplicatesPage(),
+  SessionDestination.integrations => const IntegrationsPage(),
+};
 
 /// The session route host: a navigator above the shell (its root
 /// route) and below the live-session scope. Session destinations and
@@ -80,7 +78,7 @@ class SessionHost extends ConsumerStatefulWidget {
     await navigator.push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: 'session/${destination.name}'),
-        builder: (_) => sessionDestinationPage(destination),
+        builder: (_) => _pageOf(destination),
       ),
     );
   }

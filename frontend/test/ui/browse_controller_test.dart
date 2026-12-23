@@ -2,20 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/main.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/browse_controller.dart';
+import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 import '../helpers/fake_session_service.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/signed_in_app.dart';
 import '../helpers/stub_track_sync.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
+import 'fake_session_controls.dart';
 import 'fake_track_selection_controls.dart';
 
 class _FakeBrowse implements BrowseControls {
@@ -54,7 +56,10 @@ void main() {
     await tester.pumpWidget(
       harness.wrap(
         page,
-        overrides: [browseControlsProvider.overrideWithValue(browse)],
+        overrides: [
+          browseControlsProvider.overrideWithValue(browse),
+          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+        ],
       ),
     );
     await tester.pumpAndSettle();
@@ -111,7 +116,7 @@ void main() {
 
   testWidgets('opening Tracks browse from Home refreshes; re-tapping Home '
       'does not', (tester) async {
-    await pump(tester, const AppShell());
+    await pump(tester, signedInApp());
     expect(browse.refreshes, 0);
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
