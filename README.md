@@ -24,8 +24,9 @@ instead of renting it from a big streaming service.
    into its library folder (`backend/music/` by default), so put in copies,
    not your only files.
 3. Build and run the app: [`frontend/README.md`](frontend/README.md). On its
-   first screen, enter the server's address (for example
-   `http://192.168.1.20:8000`) and log in as the master admin.
+   first screen, enter the server's address and log in as the master admin.
+   iPhone, iPad and Mac need an `https://` address for a server on another
+   computer; for a server on the same computer, `http://localhost:8000` works.
 
 ## Checks
 
