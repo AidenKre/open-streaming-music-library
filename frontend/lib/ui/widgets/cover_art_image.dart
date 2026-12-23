@@ -1,13 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
-
-/// For scroll views of covers: they build one screen past the visible one, so
-/// those covers load ahead and no others.
-const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
 
 /// Displays cover art from the backend when [hasAlbumArt] is true and
 /// [coverArtId] is non-null. Falls back to [fallback] while loading, on error,

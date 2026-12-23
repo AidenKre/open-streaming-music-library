@@ -314,19 +314,8 @@ void _pointerKindTests() {
       await mouse.removePointer();
     }
 
-    Future<void> wheel() async {
-      final wheel = TestPointer(90, PointerDeviceKind.mouse)..hover(place);
-      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 10)));
-    }
-
-    Future<void> trackpad() async {
-      final fingers = await tester.createGesture(
-        kind: PointerDeviceKind.trackpad,
-      );
-      await fingers.panZoomStart(place);
-      await fingers.panZoomUpdate(place, pan: const Offset(0, -40));
-      await fingers.panZoomEnd();
-    }
+    Future<void> wheel() => turnWheel(tester, place, by: 10);
+    Future<void> trackpad() => swipeTrackpad(tester, place, by: 40);
 
     expect(await _look(tester), isEmpty);
     for (final (index, (use, :shown)) in [

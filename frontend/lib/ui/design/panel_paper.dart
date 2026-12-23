@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'display.dart';
 import 'layout.dart';
-import 'scrollbar.dart';
+import 'scrolling_content.dart';
 import 'tape.dart';
 import 'tokens.dart';
 import 'torn_sheet.dart';
@@ -106,7 +106,7 @@ class PanelPaper extends StatelessWidget {
         children: [
           TornSheet.edgeRoom,
           Flexible(
-            child: PanelScroll(
+            child: ScrollingContent(
               padding: EdgeInsets.fromLTRB(
                 margins.side,
                 margins.top,
@@ -137,42 +137,6 @@ class PanelPaper extends StatelessWidget {
           SizedBox(height: margins.bottom),
         ],
       ),
-    ),
-  );
-}
-
-/// The part of a panel that scrolls where it does not fit.
-class PanelScroll extends StatefulWidget {
-  const PanelScroll({
-    super.key,
-    this.padding = EdgeInsets.zero,
-    required this.child,
-  });
-
-  final EdgeInsets padding;
-  final Widget child;
-
-  @override
-  State<PanelScroll> createState() => _PanelScrollState();
-}
-
-class _PanelScrollState extends State<PanelScroll> {
-  final _controller = ScrollController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => OsmlScrollbar(
-    controller: _controller,
-    shownAtFirst: false,
-    child: SingleChildScrollView(
-      controller: _controller,
-      padding: widget.padding,
-      child: widget.child,
     ),
   );
 }
