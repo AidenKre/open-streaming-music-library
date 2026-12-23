@@ -1,7 +1,9 @@
 """Offline hard delete of one user (``users delete``).
 
 Five idempotent steps; the ``users`` row goes last so a rerun always finds
-the user. Only ever run with the server stopped.
+the user. Only ever run with the server stopped. The disk marks
+(``disk_marks``) are checked before every step, and a deletion stops while they
+are not proven.
 """
 
 import logging
@@ -16,11 +18,13 @@ from typing import Self
 
 from app.config import Settings
 from app.core.internal_dirs import DELETING, IMPORT_UNPACK_DIR, STAGING, UPLOADS
+from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.database.table_registry import delete_order
 from app.library import library_root
 from app.library_folders import matching_import_dirs
 from app.services.cover_art_manager import _FORMAT_TO_EXT
+from app.services.disk_marks import disk_mark_problem, write_disk_marks_once
 from app.services.path_sanitize import PathEscapesRoot
 
 # Roots the server records at startup so `users delete` can refuse to run
@@ -29,6 +33,10 @@ RECORDED_ROOT_KEYS = ("music_library_dir", "import_dir", "user_import_dir")
 
 
 class DeleteRefused(Exception):
+    pass
+
+
+class DiskNotProven(DeleteRefused):
     pass
 
 
@@ -129,6 +137,15 @@ def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] =
                 raise DeleteRefused(f"{root} is, or contains, {other}; refusing to delete it")
 
 
+def require_disk_marks(db: Database, paths: DeletePaths) -> None:
+    problem = disk_mark_problem(db, paths.music_library_dir, paths.user_import_dir)
+    if problem:
+        raise DiskNotProven(
+            f"Account deletion is stopped: {problem}. Check that the music disk is mounted. If the "
+            "music was moved on purpose, stop the server and run `library write-marks`."
+        )
+
+
 def mark(db: Database, user: dict, paths: DeletePaths) -> None:
     db.mark_user_deleting(user["id"], int(time.time()))
 
@@ -204,21 +221,41 @@ def run_user_delete(db: Database, user_id: int, paths: DeletePaths) -> None:
     user = db.get_user(user_id)
     if user is None:
         return
+    require_disk_marks(db, paths)
     others = [u for u in db.list_user_folders() if u["id"] != user_id]
     check_delete_guards(user, paths, others=others)
     for step in STEPS:
+        # A disk that went away looks like folders already removed.
+        require_disk_marks(db, paths)
         step(db, user, paths)
 
 
 def resume_user_deletes(db: Database, paths: DeletePaths) -> None:
     """Finish every delete a crash interrupted. Never blocks the boot."""
-    for user in db.list_user_folders():
-        if user["deleting_at"] is None:
-            continue
-        try:
-            run_user_delete(db, user["id"], paths)
-        # Reason: One user's interrupted delete must never block the boot.
-        except Exception as exc:  # noqa: BLE001
-            logging.getLogger(__name__).error(
-                "Could not finish deleting user %s: %s", user["username"], exc
-            )
+    try:
+        # Checked with no delete waiting too, so every start says so.
+        require_disk_marks(db, paths)
+        for user in db.list_user_folders():
+            if user["deleting_at"] is None:
+                continue
+            try:
+                run_user_delete(db, user["id"], paths)
+            except DiskNotProven:  # the disk went away: stop, and say so once
+                raise
+            # Reason: One user's interrupted delete must never block the boot.
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).error(
+                    "Could not finish deleting user %s: %s", user["username"], exc
+                )
+    except DiskNotProven as exc:
+        operator_logger.error("%s", exc)
+
+
+def start_user_deletes(db: Database, settings: Settings) -> None:
+    """At start-up: record the roots ``users delete`` compares with, write the
+    disk marks if none are stored, then finish interrupted deletes."""
+    for key in RECORDED_ROOT_KEYS:
+        db.set_setting(key, str(Path(getattr(settings, key)).resolve()))
+    paths = DeletePaths.from_settings(settings)
+    write_disk_marks_once(db, paths.music_library_dir, paths.user_import_dir)
+    resume_user_deletes(db, paths)

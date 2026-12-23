@@ -42,9 +42,9 @@ native SQLite.
 ### iOS and macOS signing
 
 - **iOS:** the project names its owner's development team and the bundle
-  identifier `com.aidenkre.omsl`. Open `ios/Runner.xcworkspace` in Xcode,
-  select the Runner target, and under Signing & Capabilities choose your own
-  team and change the bundle identifier to one of yours.
+  identifier `com.aidenkre.aidenmusic`. Open `ios/Runner.xcworkspace` in
+  Xcode, select the Runner target, and under Signing & Capabilities choose your
+  own team and change the bundle identifier to one of yours.
 - **macOS:** the project signs ad-hoc and names no team. To use the macOS
   Keychain, see "Platform notes" below.
 

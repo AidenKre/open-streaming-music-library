@@ -20,6 +20,7 @@ import pytest
 from app.config import Settings
 from app.database.database import Database
 from app.services import user_delete
+from app.services.disk_marks import MARK_FILE, write_disk_marks_once
 from app.services.user_delete import DeletePaths, DeleteRefused, run_user_delete
 from tests.cli_fixtures import ADMIN, add_user, cli_settings, open_server_database
 from tests.rows import must
@@ -34,6 +35,8 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Setup:
     db = open_server_database(settings)
     add_user(db, ADMIN, master=True)
     sam = add_user(db, "sam")  # library_folder "sam"
+    settings.music_library_dir.mkdir()
+    write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
     removed = []
     real_rmtree = shutil.rmtree
 
@@ -56,7 +59,7 @@ def test_an_adopted_import_folder_is_removed_by_its_on_disk_name(setup: _Setup) 
     run_user_delete(db, sam, DeletePaths.from_settings(settings))
 
     assert str(adopted) in removed
-    assert [p.name for p in settings.user_import_dir.iterdir()] == []
+    assert [p.name for p in settings.user_import_dir.iterdir()] == [MARK_FILE]
     assert db.get_user(sam) is None
 
 
@@ -90,7 +93,6 @@ def test_a_symlinked_case_variant_is_refused_before_anything_is_removed(
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "keep.flac").write_bytes(b"x")
-    settings.user_import_dir.mkdir(parents=True)
     (settings.user_import_dir / "Sam").symlink_to(elsewhere, target_is_directory=True)
 
     with pytest.raises(DeleteRefused):

@@ -30,6 +30,7 @@ from app.database.schema import (
     DatabaseUnreadable,
     SchemaVersionRefused,
 )
+from app.services.disk_marks import write_disk_marks
 from app.services.library_check import (
     ReportNotWritten,
     ReportOutput,
@@ -41,6 +42,7 @@ from app.services.user_delete import (
     DeletePaths,
     DeleteRefused,
     check_delete_guards,
+    require_disk_marks,
     run_user_delete,
 )
 from app.services.work_monitor import (
@@ -100,7 +102,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "purge",
         "Delete every user's Last.fm connection and queued scrobbles; the server must be stopped.",
     )
-    library = command(sub, "library", "Check users' music folders against their tracks.")
+    library = command(
+        sub, "library", "Check users' music folders against their tracks, or mark the music disk."
+    )
     library_cmds = library.add_subparsers(dest="command", required=True, parser_class=_Parser)
     command(
         library_cmds,
@@ -110,6 +114,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "the server. It lists the files no track uses, the tracks whose file is "
         "missing and what could not be read, for one user or every user.",
     ).add_argument("name", nargs="?", help="the username (default: every user)")
+    command(
+        library_cmds,
+        "write-marks",
+        "Write the disk marks again, after the music was moved to another disk on purpose; "
+        "the server must be stopped. The server deletes no account while a mark is missing "
+        "or different.",
+    )
     work = command(sub, "work", "Look at the server's background work.")
     work_cmds = work.add_subparsers(dest="command", required=True, parser_class=_Parser)
     command(
@@ -125,6 +136,7 @@ def _build_parser() -> argparse.ArgumentParser:
 # it, with what the refusal says was left undone.
 _LOCKED_COMMANDS = {
     ("users", "delete"): "deleted",
+    ("library", "write-marks"): "written",
     ("lastfm", "purge"): "purged",
 }
 
@@ -482,6 +494,7 @@ def _delete(
         return 1
     paths = DeletePaths.from_settings(settings)
     try:
+        require_disk_marks(db, paths)
         listing = db.list_users()
         others = [u for u in db.list_user_folders() if u["id"] != user["id"]]
         check_delete_guards(user, paths, others=others)
@@ -608,6 +621,31 @@ def _check_users(
     return 0 if in_full else 1
 
 
+def _write_marks(db: Database, settings: Settings, out: TextIO, err: TextIO) -> int:
+    if not _roots_match_server(db, settings, err, ending="nothing was written"):
+        return 1
+    music, imports = Path(settings.music_library_dir), Path(settings.user_import_dir)
+    try:
+        write_disk_marks(db, music, imports)
+    except (DatabaseError, OSError) as exc:
+        print(
+            f"The marks could not be written ({exc}). The server deletes no account while "
+            "they do not match; fix it and run library write-marks again.",
+            file=err,
+        )
+        return 1
+    print(f"Wrote new disk marks in {music} and {imports}.", file=out)
+    return 0
+
+
+def _library(
+    args: argparse.Namespace, db: Database, settings: Settings, out: TextIO, err: TextIO
+) -> int:
+    if args.command == "write-marks":
+        return _write_marks(db, settings, out, err)
+    return _library_check(db, settings, args.name, out, err)
+
+
 def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -622,7 +660,7 @@ def _run(
     if args.group == "lastfm":
         return _lastfm_purge(db, out, err, confirm)
     if args.group == "library":
-        return _library_check(db, settings, args.name, out, err)
+        return _library(args, db, settings, out, err)
     if args.group == "work":
         return _work_status(db, out, err)
     if args.command == "list":

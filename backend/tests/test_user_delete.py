@@ -34,7 +34,7 @@ from tests.user_delete_world import (
     USER_ROWS,
     BareUser,
     World,
-    build_world,
+    build_marked_world,
     dump,
     exists,
     fts_snapshot,
@@ -522,7 +522,7 @@ def _overlapping_world(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **overrides: object
 ) -> tuple[World, DeletePaths]:
     monkeypatch.chdir(tmp_path)
-    world = build_world(cli_settings(tmp_path, **overrides))
+    world = build_marked_world(cli_settings(tmp_path, **overrides))
     return world, DeletePaths.from_settings(world.settings)
 
 
