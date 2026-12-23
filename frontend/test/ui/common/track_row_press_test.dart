@@ -148,57 +148,67 @@ void _menuTests() {
 
 void _noMenuTests() {
   for (final alwaysShowsMore in [true, false]) {
-    testWidgets('a row whose page wants no "..." never has one, and its menu '
-        'still opens, always shown: $alwaysShowsMore', (tester) async {
+    testWidgets(
+      'a row whose page wants no menu button never has one, and its menu '
+      'still opens, always shown: $alwaysShowsMore',
+      (tester) async {
+        final reports = RowReports();
+        await showRow(
+          tester,
+          TrackRow(
+            id: 't7',
+            title: 'Salt Line',
+            actions: [reports.action('Play next')],
+            alwaysShowsMore: alwaysShowsMore,
+            onTap: reports.tap,
+            onLongPress: reports.longPress,
+            onRightClick: reports.rightClick,
+          ),
+        );
+        expect(typedOnRow(tester), 'Salt Line');
+
+        final mouse = await mouseAt(tester, rowPlace(tester).center);
+        await tester.pump();
+        expect(typedOnRow(tester), contains('PLAY NEXT'));
+        expect(typedOnRow(tester), isNot(contains('...')));
+        await mouse.removePointer();
+        await tester.pump();
+
+        await tester.longPressAt(rowPlace(tester).center);
+        await rightClickAt(tester, rowPlace(tester).center);
+        askSpokenRowForMoreActions(tester, 'Salt Line');
+        expect(reports.all, [
+          'long press t7',
+          'right-click t7',
+          'long press t7',
+        ]);
+      },
+    );
+  }
+
+  testWidgets(
+    'a row without a menu has no menu button and offers a screen reader '
+    'none',
+    (tester) async {
       final reports = RowReports();
       await showRow(
         tester,
-        TrackRow(
-          id: 't7',
-          title: 'Salt Line',
-          actions: [reports.action('Play next')],
-          alwaysShowsMore: alwaysShowsMore,
-          onTap: reports.tap,
-          onLongPress: reports.longPress,
-          onRightClick: reports.rightClick,
-        ),
+        TrackRow(id: 't7', title: 'Salt Line', onTap: reports.tap),
       );
+
       expect(typedOnRow(tester), 'Salt Line');
-
-      final mouse = await mouseAt(tester, rowPlace(tester).center);
-      await tester.pump();
-      expect(typedOnRow(tester), contains('PLAY NEXT'));
-      expect(typedOnRow(tester), isNot(contains('...')));
-      await mouse.removePointer();
-      await tester.pump();
-
-      await tester.longPressAt(rowPlace(tester).center);
+      expect(offersMoreActions(spokenRow(tester, 'Salt Line')), isFalse);
       await rightClickAt(tester, rowPlace(tester).center);
-      askSpokenRowForMoreActions(tester, 'Salt Line');
-      expect(reports.all, ['long press t7', 'right-click t7', 'long press t7']);
-    });
-  }
-
-  testWidgets('a row without a menu has no "..." and offers a screen reader '
-      'none', (tester) async {
-    final reports = RowReports();
-    await showRow(
-      tester,
-      TrackRow(id: 't7', title: 'Salt Line', onTap: reports.tap),
-    );
-
-    expect(typedOnRow(tester), 'Salt Line');
-    expect(offersMoreActions(spokenRow(tester, 'Salt Line')), isFalse);
-    await rightClickAt(tester, rowPlace(tester).center);
-    expect(reports.all, isEmpty);
-  });
+      expect(reports.all, isEmpty);
+    },
+  );
 }
 
 void _removedTests() {
   for (final (what, words, buttons) in [
     ('it is pressed', 'Salt Line', kPrimaryButton),
     ('it is right-clicked', 'Salt Line', kSecondaryButton),
-    ('its "..." is pressed', '...', kPrimaryButton),
+    ('its menu button is pressed', '...', kPrimaryButton),
     ('its Download is pressed', 'Download', kPrimaryButton),
   ]) {
     testWidgets('a row that is removed while $what reports '

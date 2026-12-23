@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/tooltip.dart';
 
 /// One thing a row says, in a line with others.
 @immutable
@@ -57,7 +57,8 @@ class RowWords extends StatelessWidget {
   final OsmlType step;
   final OsmlColor ink;
 
-  /// Shown under a pointer that rests on the words; null for none.
+  /// Shown beside the words while a mouse is over them; null for none. The row
+  /// speaks it.
   final String? explanation;
 
   /// How [words] are typed.
@@ -88,42 +89,7 @@ class RowWords extends StatelessWidget {
     );
     final explanation = this.explanation;
     if (explanation == null) return line;
-    return RawTooltip(
-      // The row that shows the words speaks it.
-      semanticsTooltip: null,
-      hoverDelay: const Duration(milliseconds: 400),
-      triggerMode: TooltipTriggerMode.manual,
-      tooltipBuilder: (context, animation) =>
-          FadeTransition(opacity: animation, child: _Explanation(explanation)),
-      child: line,
-    );
-  }
-}
-
-class _Explanation extends StatelessWidget {
-  const _Explanation(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final osml = context.osml;
-    return Padding(
-      padding: EdgeInsets.all(osml.space(.sm)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 300),
-        child: Box(
-          filled: true,
-          child: Padding(
-            padding: EdgeInsets.all(osml.space(.md)),
-            child: Text(
-              text,
-              style: osml.type(.detail).copyWith(color: osml.color(.text)),
-            ),
-          ),
-        ),
-      ),
-    );
+    return Tooltip(message: explanation, child: line);
   }
 }
 

@@ -77,7 +77,7 @@ void _shownTests() {
     final atRest = ['Download', if (alwaysShowsMore) '...'];
 
     testWidgets('a wide row shows its actions while a mouse is over it, always '
-        'shows "...": $alwaysShowsMore', (tester) async {
+        'shows the menu button: $alwaysShowsMore', (tester) async {
       await showRow(
         tester,
         _row(RowReports(), alwaysShowsMore: alwaysShowsMore),
@@ -97,7 +97,7 @@ void _shownTests() {
     });
 
     testWidgets('a wide row shows its actions while the keyboard is in it, '
-        'always shows "...": $alwaysShowsMore', (tester) async {
+        'always shows the menu button: $alwaysShowsMore', (tester) async {
       await showRow(
         tester,
         _row(RowReports(), alwaysShowsMore: alwaysShowsMore),
@@ -163,47 +163,53 @@ void _pressTests() {
 }
 
 void _dimmedTests() {
-  testWidgets('a track that cannot play now shows its action and "..." under a '
-      'mouse where "..." is its only way to the menu', (tester) async {
-    final reports = RowReports();
-    await showRow(
-      tester,
-      TrackRow(
-        id: 't7',
-        title: 'Salt Line',
-        canPlay: false,
-        actions: [reports.action('Play next')],
-        alwaysShowsMore: false,
-        onTap: reports.tap,
-        onMore: reports.more,
-      ),
-    );
-    expect(_typedOf(tester, _buttons), isEmpty);
+  testWidgets(
+    'a track that cannot play now shows its action and menu button under a '
+    'mouse where that button is its only way to the menu',
+    (tester) async {
+      final reports = RowReports();
+      await showRow(
+        tester,
+        TrackRow(
+          id: 't7',
+          title: 'Salt Line',
+          canPlay: false,
+          actions: [reports.action('Play next')],
+          alwaysShowsMore: false,
+          onTap: reports.tap,
+          onMore: reports.more,
+        ),
+      );
+      expect(_typedOf(tester, _buttons), isEmpty);
 
-    final mouse = await _hover(tester);
-    expect(_typedOf(tester, _buttons), ['PLAY NEXT', '...']);
+      final mouse = await _hover(tester);
+      expect(_typedOf(tester, _buttons), ['PLAY NEXT', '...']);
 
-    final more = placeOf(tester, '...').center;
-    await mouse.moveTo(more);
-    await mouse.down(more);
-    await mouse.up();
-    await tester.pump();
-    expect(reports.all, ['more t7']);
-  });
+      final more = placeOf(tester, '...').center;
+      await mouse.moveTo(more);
+      await mouse.down(more);
+      await mouse.up();
+      await tester.pump();
+      expect(reports.all, ['more t7']);
+    },
+  );
 }
 
 void _absentTests() {
-  testWidgets('on a compact layout "..." is the only button, also under a '
-      'mouse and the keyboard', (tester) async {
-    await showRow(tester, _row(RowReports()), screen: .compact);
-    expect(_typedOf(tester, _buttons), ['...']);
+  testWidgets(
+    'on a compact layout the menu button is the only button, also under a '
+    'mouse and the keyboard',
+    (tester) async {
+      await showRow(tester, _row(RowReports()), screen: .compact);
+      expect(_typedOf(tester, _buttons), ['...']);
 
-    await pressKey(tester, LogicalKeyboardKey.tab);
-    expect(_typedOf(tester, _buttons), ['...']);
+      await pressKey(tester, LogicalKeyboardKey.tab);
+      expect(_typedOf(tester, _buttons), ['...']);
 
-    await _hover(tester);
-    expect(_typedOf(tester, _buttons), ['...']);
-  });
+      await _hover(tester);
+      expect(_typedOf(tester, _buttons), ['...']);
+    },
+  );
 
   testWidgets('a finger on a wide row does not bring its actions', (
     tester,
