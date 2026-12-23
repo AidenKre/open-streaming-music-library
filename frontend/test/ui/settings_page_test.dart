@@ -720,8 +720,8 @@ void main() {
     expect(prefs.getString('settings.streamQuality'), isNull);
   });
 
-  group('SC-21 registry', () {
-    testWidgets('renders Phase 4\'s sections in order', (tester) async {
+  group('the settings registry', () {
+    testWidgets('renders the sections in order', (tester) async {
       // Tall enough that the lazy list builds every section, including
       // "Sync & storage" before Connection.
       tester.view.physicalSize = const Size(800, 2400);
@@ -756,21 +756,21 @@ void main() {
             sharedPreferencesProvider.overrideWith((_) async => prefs),
             credentialStoreTestOverride(),
             offlineModeProvider.overrideWith(() => TestOffline(false)),
-            settingsSectionsProvider.overrideWithValue(const [
-              SettingsSection(id: 'a', order: 0, title: 'Shown'),
-              SettingsSection(id: 'b', order: 1, title: 'Empty'),
-            ]),
-            settingsRowsProvider.overrideWithValue([
-              SettingsRowContribution(
-                sectionId: 'a',
-                order: 0,
-                build: (_) => const Text('row a'),
+            settingsSectionsProvider.overrideWithValue([
+              SettingsSection(
+                id: 'a',
+                title: 'Shown',
+                rows: [SettingsRow(build: (_) => const Text('row a'))],
               ),
-              SettingsRowContribution(
-                sectionId: 'b',
-                order: 0,
-                isAvailable: hidden,
-                build: (_) => const Text('row b'),
+              SettingsSection(
+                id: 'b',
+                title: 'Empty',
+                rows: [
+                  SettingsRow(
+                    isAvailable: hidden,
+                    build: (_) => const Text('row b'),
+                  ),
+                ],
               ),
             ]),
           ],
@@ -785,7 +785,7 @@ void main() {
     });
   });
 
-  group('inputs go to SettingsControls (SC-26)', () {
+  group('inputs go to SettingsControls', () {
     late _FakeSettings fake;
     Future<void> pump(WidgetTester tester) async {
       final prefs = await SharedPreferences.getInstance();
@@ -900,7 +900,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(fake.calls, ['download 128', 'notify false']);
+      expect(fake.calls, ['downloadQuality 128', 'notifyStaleDownloads false']);
     });
   });
 }
@@ -917,14 +917,8 @@ class _FakeSettings implements SettingsControls {
   void setStreamQualityForSession(String quality) =>
       calls.add('session $quality');
   @override
-  Future<void> setDownloadQuality(String quality) async =>
-      calls.add('download $quality');
-  @override
-  Future<void> setNotifyStaleDownloads(bool notify) async =>
-      calls.add('notify $notify');
-  @override
-  Future<void> setHomeSectionHidden(String key, bool hidden) async =>
-      calls.add('home $key $hidden');
+  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
+      calls.add('${setting.name} $value');
   int opened = 0;
   @override
   void onSettingsOpened() => opened++;

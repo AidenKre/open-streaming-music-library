@@ -1,8 +1,8 @@
 // The seam for review actions (commit, resolve-duplicate). The manager sends
 // through this interface; the default is the HTTP transport over
 // [UploadsApi].
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/uploads_api.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Which review action a request is, with the submission kind its request
 /// record is stored under (and the record pruner reaches).
