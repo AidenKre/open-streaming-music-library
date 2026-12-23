@@ -288,8 +288,8 @@ class CredentialStore implements LocalResettable {
   }
 
   /// The file is used only where [secureStorageIsUnusable]. Any other error is
-  /// thrown with nothing changed: the token is not written in plain text for a
-  /// problem that passes.
+  /// thrown and the store changes nothing: the token is not written in plain
+  /// text for a problem that passes.
   Future<void> save(Credentials credentials) async {
     final json = jsonEncode(credentials.toJson());
     try {

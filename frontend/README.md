@@ -76,11 +76,12 @@ nothing upgrades it.
 - **Linux** (if you try a Linux build): the app stores your sign-in in the
   system keyring through `flutter_secure_storage`, so building it needs the
   libsecret development package (`libsecret-1-dev` on Debian/Ubuntu), and
-  signing in uses a running Secret Service (for example GNOME Keyring). When
-  no Secret Service is installed at all, the app uses an owner-only file in
-  its app-support folder instead, only then, and says so under Settings → Sync
-  & storage. Any other keyring problem when
-  reading (for example a locked keyring or a timeout) is treated as
+  signing in uses a running Secret Service (for example GNOME Keyring). The
+  app uses an owner-only file in its app-support folder only when no Secret
+  Service is installed at all, and says so under Settings → Sync & storage.
+  Any other keyring problem while signing in fails the sign-in with "Your
+  sign-in could not be saved on this device." When reading, any other keyring
+  problem (for example a locked keyring or a timeout) is treated as
   temporary: the app shows "Your sign-in could not be read." with **Try
   again** and **Log in again** instead of signing you out. The app recognises
   a missing Secret Service by the D-Bus error
