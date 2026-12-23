@@ -68,7 +68,6 @@ Future<void> smokePage<S>(
           room,
           state: name,
           page: () => ProviderScope(
-            key: UniqueKey(),
             overrides: overridesFor(state),
             child: osmlApp(.dark, _Frame(pageWidth: room.page, child: page)),
           ),
@@ -129,13 +128,14 @@ Future<void> _smokeIn(
   required String state,
   required Widget Function() page,
 }) async {
+  final isWide = OsmlLayout.forWidth(room.window).atLeast(.wide);
   final sizes = <double, _TextSizes>{};
   for (final textScale in [1.0, _largestText, 2.0]) {
     // The page before must not see the new window.
     await teardownTree(tester);
     tester.view
       ..devicePixelRatio = 1
-      ..physicalSize = Size(room.window, room.window < 1000 ? 844 : 800);
+      ..physicalSize = Size(room.window, isWide ? 800 : 844);
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     final errors = await _show(tester, page());
 

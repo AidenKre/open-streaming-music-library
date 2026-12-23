@@ -96,7 +96,7 @@ final class SampleLibrary {
 /// follow from its place, as in the drawing.
 Map<int, List<TrackUI>> _tracksOfAlbums(List<AlbumUI> albums) {
   final titles = _freeTitles().iterator;
-  _DrawnTrack drawnAt(int album, int place) {
+  _DrawnTrack unnamedAt(int album, int place) {
     titles.moveNext();
     return (
       title: titles.current,
@@ -106,18 +106,18 @@ Map<int, List<TrackUI>> _tracksOfAlbums(List<AlbumUI> albums) {
   }
 
   List<TrackUI> tracksOf(int index, AlbumUI album) {
-    final _DrawnAlbum(:artist, :trackCount, :named) = _drawnAlbums[index];
+    final _DrawnAlbum(:artist, :year, :trackCount, :named) =
+        _drawnAlbums[index];
     return List.unmodifiable([
       for (var place = 0; place < trackCount; place++)
-        if (named[place] ?? drawnAt(index, place) case final drawn)
-          _track(
-            drawn,
-            id: 'album-${album.id}-${place + 1}',
-            artist: artist,
-            album: album,
-            number: place + 1,
-            year: album.year!,
-          ),
+        _track(
+          named[place] ?? unnamedAt(index, place),
+          id: 'album-${album.id}-${place + 1}',
+          artist: artist,
+          album: album,
+          number: place + 1,
+          year: year,
+        ),
     ]);
   }
 
