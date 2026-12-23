@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/known_total.dart';
 
 class TrackUI {
   final String uuidId;
@@ -198,14 +199,7 @@ class TrackUI {
   }
 }
 
-/// The size in bytes of the files of [tracks] on the server; null when any of
-/// them is unknown, because the sum of the others would be too small.
-int? totalMasterSizeBytes(Iterable<TrackUI> tracks) {
-  var total = 0;
-  for (final track in tracks) {
-    final size = track.masterSizeBytes;
-    if (size == null) return null;
-    total += size;
-  }
-  return total;
-}
+/// The size in bytes of the files of [tracks] on the server; null when that of
+/// any of them is unknown.
+int? totalMasterSizeBytes(Iterable<TrackUI> tracks) =>
+    knownTotal(tracks.map((track) => track.masterSizeBytes));

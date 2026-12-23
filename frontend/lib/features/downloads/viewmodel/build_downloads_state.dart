@@ -2,6 +2,7 @@ import 'package:frontend/features/downloads/viewmodel/downloads_reading.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
+import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download/download_queue.dart';
@@ -109,19 +110,8 @@ QueuedAlbumRow _queuedAlbumRow(
   coverArtId: jobs.map((job) => job.coverArtId).nonNulls.firstOrNull,
   queuedCount: jobs.length,
   trackCount: trackCount,
-  expectedBytes: _totalExpectedBytes(jobs),
+  expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
 );
-
-/// Null while that of one of [jobs] is not known: never a partial sum.
-int? _totalExpectedBytes(List<DownloadJob> jobs) {
-  var total = 0;
-  for (final job in jobs) {
-    final bytes = job.expectedBytes;
-    if (bytes == null) return null;
-    total += bytes;
-  }
-  return total;
-}
 
 /// Null for a job that has not ended.
 FinishedDownloadRow? _finishedRow(DownloadJob job, {required bool isOffline}) =>
