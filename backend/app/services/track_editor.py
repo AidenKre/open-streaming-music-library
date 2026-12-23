@@ -18,7 +18,7 @@ from app.core.permission_refusal import (
     report_permission_refusal,
 )
 from app.database import DatabaseError, DatabaseRefused
-from app.database.batch_edits import PreparedCopy, SavedTrack
+from app.database.batch_edits import PreparedCopy, SavedBatch
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
 from app.database.tracks import (
@@ -196,39 +196,48 @@ class TrackEditor:
         if request.write_mode is WriteMode.db_only:
             saved = library.apply_batch_metadata_edit(request, now=int(time.time()))
         else:
-            saved = library.find_saved_batch_edit(request)
-            if saved is None:
-                saved = self._apply_batch_with_masters(library, request, slot)
+            plan = library.plan_batch_edit(request)
+            saved = (
+                plan
+                if isinstance(plan, SavedBatch)
+                else self._apply_batch_with_masters(library, request, plan, slot)
+            )
         return self._batch_answer(library, request, saved)
 
     @staticmethod
     def _batch_answer(
-        library: Library, request: TrackBatchEditRequest, saved: dict[str, SavedTrack]
+        library: Library, request: TrackBatchEditRequest, saved: SavedBatch
     ) -> BatchEditResponse:
         # A track's file is written once its journal row is gone.
         unfinished = (
             {row["uuid_id"] for row in library.list_journal_entries()}
-            if any(track.copied for track in saved.values())
+            if any(track.copied for track in saved.tracks.values())
             else set()
         )
         return BatchEditResponse(
             batch_id=str(request.batch_id),
+            changed_count=len(saved.tracks),
+            renamed_albums=saved.renamed_albums,
             tracks=[
                 BatchEditedTrack(
                     uuid_id=uuid_id,
                     revision=track.revision,
                     master_written=track.copied and uuid_id not in unfinished,
                 )
-                for uuid_id, track in sorted(saved.items())
+                for uuid_id, track in sorted(saved.tracks.items())
             ],
         )
 
     def _apply_batch_with_masters(
-        self, library: Library, request: TrackBatchEditRequest, slot: Slot | None
-    ) -> dict[str, SavedTrack]:
-        fields = normalize_edit_fields(request.edit_fields())
+        self,
+        library: Library,
+        request: TrackBatchEditRequest,
+        edits: dict[str, dict],
+        slot: Slot | None,
+    ) -> SavedBatch:
+        """``edits``: the fields of each track, by uuid."""
         copies: list[_PlannedCopy] = []
-        for uuid_id in sorted(str(t.uuid_id) for t in request.tracks):
+        for uuid_id, fields in edits.items():
             track = library.get_track_by_uuid(uuid_id)
             if track is None:
                 raise TrackNotFound(uuid_id)
@@ -243,7 +252,7 @@ class TrackEditor:
         reservation = self._reserve(library, str(request.batch_id), copies)
         try:
             staged = self._stage_batch(copies, slot)
-            saved = self._save_batch(library, request, copies, staged)
+            saved = self._save_batch(library, request, edits, copies, staged)
         finally:
             if reservation is not None:
                 self._release(reservation)
@@ -266,9 +275,10 @@ class TrackEditor:
         self,
         library: Library,
         request: TrackBatchEditRequest,
+        edits: dict[str, dict],
         copies: Sequence[_PlannedCopy],
         staged: dict[str, Path],
-    ) -> dict[str, SavedTrack]:
+    ) -> SavedBatch:
         """Place the copies that move, save every track, then swap in the others."""
         root = not_none(library.root, "the library's root")
         moves = [
@@ -277,7 +287,7 @@ class TrackEditor:
             if c.moves
         ]
         swaps = [(c, staged[c.uuid_id]) for c in copies if not c.moves]
-        saved: dict[str, SavedTrack] = {}
+        saved: SavedBatch | None = None
 
         def prepared(copy: _PlannedCopy) -> PreparedCopy:
             now_at = copy.dest if copy.moves else staged[copy.uuid_id]
@@ -287,22 +297,27 @@ class TrackEditor:
                 staged=None if copy.moves else str(now_at),
             )
 
-        def save() -> None:
-            saved.update(
-                library.apply_batch_metadata_edit(
-                    request, now=int(time.time()), copies={c.uuid_id: prepared(c) for c in copies}
-                )
+        def save() -> SavedBatch:
+            nonlocal saved
+            answer: SavedBatch = library.apply_batch_metadata_edit(
+                request,
+                now=int(time.time()),
+                copies={c.uuid_id: prepared(c) for c in copies},
+                planned=edits,
             )
+            saved = answer
+            return answer
 
         def swap_all() -> None:
+            tracks = not_none(saved, "the saved batch").tracks
             for copy, temp in swaps:
-                entry = not_none(saved[copy.uuid_id].journal_id, "the swap's journal row")
+                entry = not_none(tracks[copy.uuid_id].journal_id, "the swap's journal row")
                 # The row of a refused swap stays: runtime recovery makes the swap.
                 with contextlib.suppress(OSError):
                     self._swap_in(library, copy.uuid_id, copy.source, temp, entry)
 
         try:
-            move_all_to_new_paths(
+            return move_all_to_new_paths(
                 library,
                 moves,
                 root=root,
@@ -312,7 +327,7 @@ class TrackEditor:
                 after_commit=swap_all,
             )
         except BaseException as e:
-            if saved:
+            if saved is not None:
                 raise
             # Nothing was saved, so no journal row names these.
             for _, temp in swaps:
@@ -322,7 +337,6 @@ class TrackEditor:
             if isinstance(e, DatabaseRefused) and is_disk_full(e):
                 raise TagEditDiskFull() from e
             raise
-        return saved
 
     def _without_master(
         self,

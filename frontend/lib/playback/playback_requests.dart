@@ -139,6 +139,15 @@ final class PlaySelection extends PlaybackRequest {
   final List<String> uuids;
 }
 
+/// Play every track of a list a page shows (a replacement): [uuids] in the
+/// order of the list, by its own [shuffle] start, not the sticky shuffle.
+final class PlayWholeList extends PlaybackRequest {
+  const PlayWholeList(this.uuids, this.source, {required this.shuffle});
+  final List<String> uuids;
+  final QueueSource source;
+  final ShuffleStart shuffle;
+}
+
 /// Play next / add to queue. With no session it starts one (a replacement).
 /// Offline, into an active queue, only the members that play from a local
 /// file are enqueued; none playable is [RejectedUnplayableOffline].
@@ -297,6 +306,14 @@ final class RejectedUnplayableOffline extends PlaybackOutcome {
   String toString() => 'RejectedUnplayableOffline';
 }
 
+/// The list to play was a snapshot of the history that has expired. Nothing
+/// was submitted; the page can take a new snapshot.
+final class RejectedExpiredSnapshot extends PlaybackOutcome {
+  const RejectedExpiredSnapshot();
+  @override
+  String toString() => 'RejectedExpiredSnapshot';
+}
+
 final class Failed extends PlaybackOutcome {
   const Failed(this.error);
   final Object error;
@@ -332,7 +349,8 @@ final class Failed extends PlaybackOutcome {
 /// (canonical, or a full random permutation from the injected generator
 /// written before activation) and keeps the current repeat mode. The caller
 /// resolves the membership; the playback model never queries the library.
-/// [PlaySelection] is the same with a canonical start.
+/// [PlayWholeList] is the same for a list a page shows, and [PlaySelection]
+/// for picked tracks, always with a canonical start.
 class PlaybackRequests {
   PlaybackRequests(this._ref);
   final Ref _ref;
@@ -408,6 +426,11 @@ class PlaybackRequests {
           const SelectionSource(),
           request.uuids,
           ShuffleStart.canonical,
+        ),
+        PlayWholeList() => await _playMembers(
+          request.source,
+          request.uuids,
+          request.shuffle,
         ),
       };
     } catch (error) {
