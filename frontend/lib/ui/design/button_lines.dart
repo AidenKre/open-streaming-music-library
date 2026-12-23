@@ -3,14 +3,16 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// [children] side by side, or each on a line of its own, the last one on top,
-/// when they do not fit at the width they need.
+/// [children] side by side, or each on a line of its own when they do not fit
+/// at the width they need.
 class ButtonLines extends MultiChildRenderObjectWidget {
   const ButtonLines({
     super.key,
     required this.shareWidth,
     required this.spacing,
     this.minHeight = 0,
+    this.give = 0,
+    this.firstOnTop = false,
     required super.children,
   });
 
@@ -24,11 +26,22 @@ class ButtonLines extends MultiChildRenderObjectWidget {
   /// How high each of them is at least.
   final double minHeight;
 
+  /// How much narrower than it likes to be a button may get before each has a
+  /// line of its own, for its sides shrink first. Only where they
+  /// [shareWidth].
+  final double give;
+
+  /// Whether the first is on top when each has a line of its own. Otherwise the
+  /// last one is.
+  final bool firstOnTop;
+
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderButtonLines(
     shareWidth: shareWidth,
     spacing: spacing,
     minHeight: minHeight,
+    give: give,
+    firstOnTop: firstOnTop,
   );
 
   @override
@@ -36,7 +49,9 @@ class ButtonLines extends MultiChildRenderObjectWidget {
       (renderObject as _RenderButtonLines)
         ..shareWidth = shareWidth
         ..spacing = spacing
-        ..minHeight = minHeight;
+        ..minHeight = minHeight
+        ..give = give
+        ..firstOnTop = firstOnTop;
 }
 
 class _ButtonPlace extends ContainerBoxParentData<RenderBox> {}
@@ -49,9 +64,13 @@ class _RenderButtonLines extends RenderBox
     required bool shareWidth,
     required double spacing,
     required double minHeight,
+    required double give,
+    required bool firstOnTop,
   }) : _shareWidth = shareWidth,
        _spacing = spacing,
-       _minHeight = minHeight;
+       _minHeight = minHeight,
+       _give = give,
+       _firstOnTop = firstOnTop;
 
   static const _lineSpacing = 8.0;
 
@@ -76,6 +95,20 @@ class _RenderButtonLines extends RenderBox
     markNeedsLayout();
   }
 
+  double _give;
+  set give(double value) {
+    if (value == _give) return;
+    _give = value;
+    markNeedsLayout();
+  }
+
+  bool _firstOnTop;
+  set firstOnTop(bool value) {
+    if (value == _firstOnTop) return;
+    _firstOnTop = value;
+    markNeedsLayout();
+  }
+
   @override
   void setupParentData(RenderBox child) {
     if (child.parentData is! _ButtonPlace) child.parentData = _ButtonPlace();
@@ -94,7 +127,7 @@ class _RenderButtonLines extends RenderBox
     }
     final widths = [for (final button in buttons) button.size.width];
     final fit = _shareWidth
-        ? widths.every((width) => width <= share)
+        ? widths.every((width) => width - _give <= share)
         : widths.fold(gaps, (sum, width) => sum + width) <= width;
 
     if (_shareWidth || !fit) {
@@ -119,11 +152,10 @@ class _RenderButtonLines extends RenderBox
     return height;
   }
 
-  /// Puts [buttons] below each other, the last one on top, and answers how high
-  /// they are together.
+  /// Puts [buttons] below each other and answers how high they are together.
   double _stack(List<RenderBox> buttons) {
     var y = 0.0;
-    for (final button in buttons.reversed) {
+    for (final button in _firstOnTop ? buttons : buttons.reversed) {
       _placeOf(button).offset = Offset(0, y);
       y += button.size.height + _lineSpacing;
     }

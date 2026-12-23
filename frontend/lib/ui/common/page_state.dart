@@ -1,5 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+
+import 'page_empty.dart';
+import 'page_error.dart';
+import 'page_loading.dart';
+import 'status_line.dart';
 
 /// What the shimmer of a page that loads stands for.
 enum LoadingShape {
@@ -79,7 +88,48 @@ class PageState extends StatelessWidget {
   final List<Widget> slivers;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => switch (status) {
+    ReadyStatus() => SliverMainAxisGroup(slivers: slivers),
+    final LoadingStatus status => _RestOfWindow(
+      child: PageLoading(status: status, look: loading),
+    ),
+    final EmptyStatus status => _RestOfWindow(
+      child: PageEmpty(status: status, onAction: onAction),
+    ),
+    final ErrorStatus status => _RestOfWindow(
+      child: PageError(
+        status: status,
+        onAction: onAction,
+        onTryAgain: onTryAgain,
+      ),
+    ),
+  };
+}
+
+/// [child] as a sliver that is as high as what the slivers before it leave of
+/// the window, or as the child where that is higher.
+class _RestOfWindow extends StatelessWidget {
+  const _RestOfWindow({required this.child});
+
+  final Widget child;
+
+  // A SliverFillRemaining would ask the child for its height before it is laid
+  // out, which one with a LayoutBuilder in it cannot tell.
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+    builder: (context, constraints) => SliverToBoxAdapter(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: math.max(
+            0,
+            constraints.viewportMainAxisExtent -
+                constraints.precedingScrollExtent,
+          ),
+        ),
+        child: OsmlTextScaleCap(child: child),
+      ),
+    ),
+  );
 }
 
 /// The end of a list that is read in parts, as a sliver after its rows.
@@ -97,5 +147,34 @@ class ListEnd extends StatelessWidget {
   final VoidCallback onTryAgain;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+    child: switch (status) {
+      LoadingStatus() => const _InMargins(StatusLine.running('Loading more…')),
+      ErrorStatus(:final message, :final canRetry) => _InMargins(
+        StatusLine.failed(
+          message,
+          action: canRetry ? (label: 'Try again', onTap: onTryAgain) : null,
+        ),
+      ),
+      EmptyStatus() || ReadyStatus() => const SizedBox.shrink(),
+    },
+  );
+}
+
+/// The [line] at the end of a list, with the margins of a page.
+class _InMargins extends StatelessWidget {
+  const _InMargins(this.line);
+
+  final StatusLine line;
+
+  @override
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, layout) {
+      final side = layout.responsive<double>(compact: 18, wide: 40);
+      return Padding(
+        padding: EdgeInsets.fromLTRB(side, 4, side, 0),
+        child: line,
+      );
+    },
+  );
 }

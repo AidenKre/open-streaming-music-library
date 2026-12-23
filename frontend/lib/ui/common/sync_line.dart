@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app/sync_line.dart';
 
+import 'status_line.dart';
+
 /// What [line] says about the library sync, for the place above a list. It is a
 /// box as wide as its room; a long message goes on in more lines.
 ///
@@ -20,5 +22,17 @@ class SyncLineView extends StatelessWidget {
   final VoidCallback onOpenSettings;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => switch (line) {
+    NoSyncLine() => const SizedBox.shrink(),
+    SyncingLine() => const StatusLine.running(SyncingLine.sentence),
+    SyncFailedLine() => StatusLine.failed(
+      SyncFailedLine.sentence,
+      action: (label: 'Try again', onTap: onTryAgain),
+    ),
+    SyncRefusedLine(:final message) => StatusLine.failed(message!),
+    ServerRestoredLine() => StatusLine.failed(
+      ServerRestoredLine.sentence,
+      action: (label: 'Settings', onTap: onOpenSettings),
+    ),
+  };
 }
