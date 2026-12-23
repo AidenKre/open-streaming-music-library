@@ -32,6 +32,11 @@ class FakeLibraryActions implements LibraryActionControls {
   }
 
   @override
+  Future<void> undoPlayNext(PlayNextReceipt receipt) async => calls.add(
+    'undoPlayNext ${receipt.sessionId} ${receipt.itemIds.join(',')}',
+  );
+
+  @override
   Future<PlaybackOutcome> play(LibraryScope collection) async {
     calls.add('play ${describe(collection)}');
     return const Accepted(1);

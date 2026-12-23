@@ -71,7 +71,8 @@ class PendingEditsBanner extends ConsumerWidget {
   }
 }
 
-/// Opens the sheet that resolves edit conflicts and rejections.
+/// Opens the sheet that resolves edit conflicts and rejections, and says what
+/// the waiting edits wait for.
 void showEditIssues(BuildContext context) => unawaited(
   showModalBottomSheet<void>(
     context: context,
@@ -79,8 +80,9 @@ void showEditIssues(BuildContext context) => unawaited(
   ),
 );
 
-/// Conflicts (keep-mine / take-server) and rejections (reason + dismiss) in
-/// one sheet, both driven by live outbox streams.
+/// Conflicts (keep-mine / take-server), rejections (reason + dismiss) and the
+/// server's sentences of waiting edits in one sheet, driven by live outbox
+/// streams.
 class _OutboxIssuesList extends ConsumerWidget {
   const _OutboxIssuesList();
 
@@ -88,6 +90,8 @@ class _OutboxIssuesList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final conflicts = ref.watch(conflictedEditIssuesProvider).value ?? const [];
     final rejected = ref.watch(rejectedEditIssuesProvider).value ?? const [];
+    final waiting =
+        ref.watch(waitingEditSentencesProvider).value ?? const <String>[];
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -128,7 +132,9 @@ class _OutboxIssuesList extends ConsumerWidget {
                 ),
               ),
           ],
-          if (conflicts.isEmpty && rejected.isEmpty)
+          for (final sentence in waiting)
+            ListTile(leading: const Icon(Icons.sync), title: Text(sentence)),
+          if (conflicts.isEmpty && rejected.isEmpty && waiting.isEmpty)
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text('Nothing to review'),

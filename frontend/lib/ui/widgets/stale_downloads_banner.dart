@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
 import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -72,14 +73,6 @@ class StaleDownloadsBanner extends ConsumerWidget {
     );
   }
 }
-
-/// Banner copy. Deliberately names all three kinds of server-side change:
-/// staleness is revision-derived, so a tag or artwork edit made elsewhere
-/// flags a download just like a master conversion does.
-String staleDownloadsBannerLabel(int count) =>
-    '$count downloaded track${count == 1 ? '' : 's'} changed on the server '
-    'since you downloaded ${count == 1 ? 'it' : 'them'} '
-    '(audio, tags, or artwork).';
 
 /// The per-track "what changed" line: the downloaded copy's codec, bitrate
 /// and file size (each when known) against the current master's codec and

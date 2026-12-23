@@ -1,7 +1,12 @@
+import 'dart:developer' as developer;
+
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
@@ -24,6 +29,12 @@ abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playNext(LibraryScope scope);
 
   Future<PlaybackOutcome> addToQueue(LibraryScope scope);
+
+  /// Takes back the Play next that gave [receipt], as
+  /// `QueuePlayer.undoPlayNext` does. Never throws: a failure puts
+  /// [undoPlayNextFailedMessage] on the effects queue. Does nothing once the
+  /// session has ended.
+  Future<void> undoPlayNext(PlayNextReceipt receipt);
 
   /// Replace the queue with an album or artist [collection] in its canonical
   /// order, or with a picked [TracksScope] in the order given; a [TrackScope]
@@ -92,6 +103,23 @@ class LibraryActions implements LibraryActionControls {
   @override
   Future<PlaybackOutcome> addToQueue(LibraryScope scope) =>
       _enqueue(scope, EnqueuePosition.end);
+
+  @override
+  Future<void> undoPlayNext(PlayNextReceipt receipt) async {
+    if (!_ref.mounted) return;
+    final effects = _ref.read(effectsCommandsProvider);
+    try {
+      await _ref.read(queuePlayerProvider.notifier).undoPlayNext(receipt);
+    } catch (error, stack) {
+      developer.log(
+        'Undo of Play next failed',
+        name: 'LibraryActions',
+        error: error,
+        stackTrace: stack,
+      );
+      effects.showToast(ToastMessage(undoPlayNextFailedMessage(receipt)));
+    }
+  }
 
   @override
   Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
@@ -249,8 +277,9 @@ extension StatsTrackPlay on LibraryActionControls {
 /// collection header's disabled note and the menu actions' message).
 const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
 
-/// The one outcome to user-facing text mapping for playback requests; null
-/// when there is nothing to say.
+/// Why a playback request did not play; null when it was accepted or
+/// superseded. What an accepted request added to the queue is told by
+/// [playbackOutcomeToast].
 String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
   Accepted() || Superseded() => null,
   RejectedEmpty() => 'Nothing to play here right now.',
@@ -260,11 +289,16 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
 
 /// The toast that says how a playback action went; null when there is nothing
 /// to say. Only a failed start offers Try again, which calls [tryAgain]: the
-/// other answers would be the same again.
+/// other answers would be the same again. Only a Play next into a running
+/// queue offers Undo, which calls [undo] with its receipt.
 ToastMessage? playbackOutcomeToast(
   PlaybackOutcome outcome, {
   required void Function() tryAgain,
+  required void Function(PlayNextReceipt receipt) undo,
 }) {
+  if (outcome case Accepted(:final addition?)) {
+    return _queueAdditionToast(addition, undo);
+  }
   final message = playbackOutcomeMessage(outcome);
   if (message == null) return null;
   return ToastMessage(
@@ -274,6 +308,30 @@ ToastMessage? playbackOutcomeToast(
         : null,
   );
 }
+
+ToastMessage _queueAdditionToast(
+  QueueAddition addition,
+  void Function(PlayNextReceipt receipt) undo,
+) {
+  final QueueAddition(:count, :title) = addition;
+  final added = title == null
+      ? countText(count, '1 track', 'tracks')
+      : '“$title”';
+  return switch (addition) {
+    PlaysNext(:final receipt, :final playingTitle) => ToastMessage(
+      '$added ${count == 1 ? 'plays' : 'play'} next.',
+      detail: playingTitle == null ? null : 'After “$playingTitle”.',
+      action: ToastAction(label: 'Undo', onPressed: () => undo(receipt)),
+    ),
+    AddedToQueue() => ToastMessage('$added added to the queue.'),
+  };
+}
+
+/// Shown when an Undo of Play next could not be stored.
+String undoPlayNextFailedMessage(PlayNextReceipt receipt) =>
+    receipt.itemIds.length == 1
+    ? "Couldn't undo. The track stays in the queue."
+    : "Couldn't undo. The tracks stay in the queue.";
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known

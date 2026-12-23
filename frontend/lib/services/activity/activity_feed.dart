@@ -16,7 +16,9 @@ abstract interface class ActivityFeedCommands {
 /// - An item a source still reports takes that report's fields and keeps its
 ///   place and its [ActivityItem.dismissedFromBanner].
 /// - One no source reports any more leaves if its banner was dismissed.
-///   Otherwise it stays, [ActivityItem.cleared], with no progress.
+///   Otherwise it stays, [ActivityItem.cleared], under its
+///   [ActivityItem.endedTitle].
+/// - One whose id is in `activityWithdrawnIdsProvider` leaves at once.
 /// - A cleared item that is reported again is no longer cleared. One that
 ///   had left comes back as a new item, its banner not dismissed.
 /// - A dismissed item whose report is more severe than before shows its
@@ -29,13 +31,18 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
     for (final source in ref.watch(activitySourcesProvider)) {
       ref.listen(source, (_, _) => _update());
     }
-    return _merge(const [], _reports());
+    ref.listen(activityWithdrawnIdsProvider, (_, _) => _update());
+    return _reports();
   }
 
   /// Assigns only when the merged list differs, so watchers of an unchanged
   /// feed do not rebuild on every progress tick.
   void _update() {
-    final next = _merge(state, _reports());
+    final next = _merge(
+      state,
+      _reports(),
+      withdrawn: ref.read(activityWithdrawnIdsProvider),
+    );
     if (!listEquals(next, state)) state = next;
   }
 
@@ -60,8 +67,9 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
 
 List<ActivityItem> _merge(
   List<ActivityItem> previous,
-  List<ActivityItem> reports,
-) {
+  List<ActivityItem> reports, {
+  required Set<String> withdrawn,
+}) {
   final reported = {for (final report in reports) report.id: report};
   final merged = <ActivityItem>[];
   for (final old in previous) {
@@ -74,7 +82,7 @@ List<ActivityItem> _merge(
           dismissedFromBanner: old.dismissedFromBanner && !risen,
         ),
       );
-    } else if (!old.dismissedFromBanner) {
+    } else if (!old.dismissedFromBanner && !withdrawn.contains(old.id)) {
       merged.add(old.flagged(cleared: true, dismissedFromBanner: false));
     }
   }
