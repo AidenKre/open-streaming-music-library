@@ -158,7 +158,7 @@ void main() {
       final files = audioFiles();
       expect(files, hasLength(1));
       final kept = (await _cleanupRows(db)).single;
-      expect((kept['path'], kept['attempts']), (files.single.path, 1));
+      expect((kept['path'], kept['attempts']), ('u1.m4a', 1));
       expect(retryRequests, greaterThan(0));
 
       unlinkError = null;
@@ -193,7 +193,7 @@ void main() {
     expect(row.filePath, isNull);
     final files = audioFiles();
     expect(files, hasLength(1), reason: 'the unlink failed');
-    expect((await _cleanupRows(db)).map((r) => r['path']), [files.single.path]);
+    expect((await _cleanupRows(db)).map((r) => r['path']), ['u1.m4a']);
 
     unlinkError = null;
     await seedTestBinding(db); // a pass fences on a session's binding
@@ -227,7 +227,7 @@ void main() {
 
     await seedTestBinding(db); // a pass fences on a session's binding
     await cleanup.runPass({'retry'});
-    expect(File(row.filePath!).existsSync(), isTrue);
+    expect(disk(docs, row.filePath!).existsSync(), isTrue);
     expect(await _cleanupRows(db), isEmpty, reason: 'stale row retired');
   });
 
@@ -270,7 +270,7 @@ void main() {
     final row = await (db.select(
       db.tracks,
     )..where((t) => t.uuidId.equals('u1'))).getSingle();
-    expect(row.filePath, path);
+    expect(row.filePath, 'u1.m4a');
   });
   // A re-download at another quality (a replacement) drops the reference to the
   // old file, and to a superseded damaged copy, in the swap itself; both go
@@ -329,11 +329,11 @@ void main() {
 
       final now = await row('u1');
       expect(now.filePath, isNot(old));
-      expect(File(now.filePath!).existsSync(), isTrue);
+      expect(disk(docs, now.filePath!).existsSync(), isTrue);
       expect(File(old).existsSync(), isTrue, reason: 'the unlink failed');
       expect(
         [for (final r in await _cleanupRows(db)) (r['path'], r['attempts'])],
-        [(old, 1)],
+        [('u1.mp3', 1)],
       );
       expect(retryRequests, greaterThan(0));
 
@@ -341,7 +341,7 @@ void main() {
       await seedTestBinding(db); // a pass fences on a session's binding
       await cleanup.runPass({'retry'});
       expect(File(old).existsSync(), isFalse);
-      expect(File(now.filePath!).existsSync(), isTrue);
+      expect(disk(docs, now.filePath!).existsSync(), isTrue);
       expect(await _cleanupRows(db), isEmpty);
     });
 
@@ -387,7 +387,7 @@ void main() {
       expect((now.filePath == old, now.damagedFilePath), (false, null));
       expect(
         {for (final r in await _cleanupRows(db)) r['path']},
-        {old, damaged},
+        {'u1.mp3', 'u1.bad.mp3'},
       );
 
       unlinkError = null;

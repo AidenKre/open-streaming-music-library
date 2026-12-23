@@ -794,7 +794,7 @@ void main() {
       final path = await recordedPath('a');
       expect(path, isNotNull);
       expect(path, isNot(old.path));
-      expect(File(path!).existsSync(), isTrue);
+      expect(disk(tempDir, path!).existsSync(), isTrue);
       expect(old.existsSync(), isFalse, reason: 'the replaced file goes');
     });
 
@@ -832,7 +832,7 @@ void main() {
       expect(queue.state.jobs.single.isCompleted, isTrue);
       final path = await recordedPath('a');
       expect(path, isNotNull);
-      expect(File(path!).existsSync(), isTrue);
+      expect(disk(tempDir, path!).existsSync(), isTrue);
       expect(trackFiles(), ['a.m4a']);
     });
 
