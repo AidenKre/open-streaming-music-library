@@ -18,6 +18,8 @@ final drawnCharacters = <({String what, OsmlType step, String characters})>[
     step: .body,
     characters: r""".:;+x%#@,coO08*?&$M-~='`^"/(X\)Y!|][H1lI{}""",
   ),
+  (what: 'slabs', step: .body, characters: "#=MW8:'"),
+  (what: 'grain and streaks', step: .body, characters: ".,'`:;*+~-|!"),
   (
     what: 'signs',
     step: .body,
