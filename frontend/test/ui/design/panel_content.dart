@@ -27,6 +27,8 @@ class DeletedTracks extends StatelessWidget {
             height: 46,
             child: PanelTrack(
               cover,
+              coverSize: 36,
+              gap: 14,
               title: title,
               detail: 'Salt and Signal · $length',
             ),
@@ -134,6 +136,7 @@ class PanelTrack extends StatelessWidget {
     this.cover, {
     super.key,
     this.coverSize = 40,
+    this.gap = 12,
     this.lineGap = 0,
     required this.title,
     required this.detail,
@@ -141,6 +144,9 @@ class PanelTrack extends StatelessWidget {
 
   final ui.Image cover;
   final double coverSize;
+
+  /// The room between the cover and the words.
+  final double gap;
 
   /// The room between the lines of [title] and [detail].
   final double lineGap;
@@ -152,7 +158,7 @@ class PanelTrack extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       RawImage(image: cover, width: coverSize, height: coverSize),
-      const SizedBox(width: 12),
+      SizedBox(width: gap),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

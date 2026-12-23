@@ -49,7 +49,7 @@ Widget masterFileDialog() => const Dialog(
         signAt: 6,
         width: 250,
       ),
-      SizedBox(height: 28),
+      SizedBox(height: 40),
     ],
   ),
 );
