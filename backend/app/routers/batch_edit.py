@@ -59,7 +59,8 @@ def batch_edit_tracks(
     A batch of more than ``BATCH_EDIT_INLINE_LIMIT`` tracks is answered 202 with its
     batch id, before any check of its tracks; ``GET /tracks/batch-edit/{batch_id}``
     says where it stands. The same request again gets the same 202 until the batch
-    has ended, and its result once it is saved.
+    has ended, and its result once it is saved. It takes a slot and one track's lock for
+    each of its files, and the lock of every listed track only for the save.
 
     Errors, each saving nothing:
 

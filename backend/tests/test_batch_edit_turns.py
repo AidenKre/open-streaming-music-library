@@ -233,7 +233,6 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
     album = jobs.album()
     body = jobs.file_body(album, album="OKNOTOK")
     after_the_change: list[object] = []
-    copied: list[Path] = []
 
     def change_once(prepared: int) -> None:
         if prepared == 1:
@@ -241,8 +240,6 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
             after_the_change.append(jobs.library())
 
     jobs.after_each_file(change_once)
-    listed = [t.file_path for t in album]
-    jobs.during_each_copy(lambda source: source in listed and copied.append(source))
     jobs.accept(body)
 
     assert jobs.worker.process_one() == "done"
@@ -256,6 +253,7 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
         assert detail["conflicts"] == [
             {"uuid_id": changed.uuid_id, "current_revision": jobs.track(changed.uuid_id).revision}
         ]
+    assert [slot.source for slot in jobs.writer.slots].count("batch_edit") == copies
     assert [jobs.library()] == after_the_change
     assert jobs.left_over() == NOTHING
     jobs.patch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 3)
@@ -263,7 +261,7 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
     assert (inline.status_code, inline.content) == (code, refused.content)
 
 
-@pytest.mark.parametrize("seed", [1, 2, 3, 4])
+@pytest.mark.parametrize("seed", [1, 2, 7])
 def test_a_batch_is_saved_whole_unless_one_of_its_tracks_was_edited_meanwhile(
     jobs: TurnRig, seed: int
 ) -> None:

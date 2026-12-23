@@ -72,8 +72,8 @@ class TagEditCounts:
 def tag_edit_slot(
     http_request: Request, library: Library, write_mode: WriteMode
 ) -> Iterator[Slot | None]:
-    """The pool slot of an edit, of one track or of a batch, that writes files;
-    None for one that writes only the database. A file write is an interactive
+    """The pool slot of an edit, of one track or of a batch answered at once, that writes
+    files; None for one that writes only the database. A file write is an interactive
     pool job: its slot is asked for before any track lock (no thread waits for a
     slot holding one), and the wait is bounded. The slot is released, and the
     user's count given back, however the edit ends."""
