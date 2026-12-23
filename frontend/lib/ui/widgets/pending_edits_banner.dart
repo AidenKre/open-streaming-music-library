@@ -33,7 +33,7 @@ class PendingEditsBanner extends ConsumerWidget {
     return Material(
       color: attention ? colors.errorContainer : colors.secondaryContainer,
       child: InkWell(
-        onTap: needsAttention ? () => _openIssues(context, ref) : null,
+        onTap: needsAttention ? () => showEditIssues(context) : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
@@ -69,16 +69,15 @@ class PendingEditsBanner extends ConsumerWidget {
       ),
     );
   }
-
-  void _openIssues(BuildContext context, WidgetRef ref) {
-    unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        builder: (ctx) => const _OutboxIssuesList(),
-      ),
-    );
-  }
 }
+
+/// Opens the sheet that resolves edit conflicts and rejections.
+void showEditIssues(BuildContext context) => unawaited(
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (ctx) => const _OutboxIssuesList(),
+  ),
+);
 
 /// Conflicts (keep-mine / take-server) and rejections (reason + dismiss) in
 /// one sheet, both driven by live outbox streams.

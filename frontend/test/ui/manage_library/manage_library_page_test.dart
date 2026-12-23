@@ -127,7 +127,7 @@ void main() {
         bannerText(tester),
         unavailableText(DeleteJobsUnavailableReason.switchedOff),
       );
-      expect(find.byKey(_review), findsNothing, reason: 'exit proof');
+      expect(find.byKey(_review), findsNothing);
       await teardownTree(tester);
     });
 

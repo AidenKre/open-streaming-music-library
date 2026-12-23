@@ -4,13 +4,14 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
+import json
 import re
 import sqlite3
 import unicodedata
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from sqlite3 import Connection
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -24,6 +25,8 @@ from app.database.core import (
     _row_to_track,
     _track_select_columns,
 )
+from app.database.errors import TrackPendingDeletion
+from app.database.operation_receipts import Replay
 from app.database.track_writes import (
     SIZE_UNCHANGED,
     AudioColumns,
@@ -32,6 +35,7 @@ from app.database.track_writes import (
     _SizeUnchanged,
     _with_path,
 )
+from app.models.batch_edit import TrackBatchEditRequest
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track import Track
 
@@ -63,6 +67,16 @@ class TrackFile:
     size: int | None
 
 
+@dataclass
+class _ParentChanges:
+    """The albums and artists that edited tracks may have left empty or with
+    another year, collected so that each is looked at once per transaction."""
+
+    left_albums: set[int | None] = field(default_factory=set)
+    left_artists: set[int | None] = field(default_factory=set)
+    recount_albums: set[int | None] = field(default_factory=set)
+
+
 class EmptyTrackEdit(Exception):
     """Raised when an edit would blank a track's whole identity (title, artist,
     and album all empty). Distinct from ``add_track``'s ``is_empty`` audio-field
@@ -80,6 +94,28 @@ class RevisionConflict(Exception):
         super().__init__(
             f"revision conflict on {uuid_id}: base={base_revision} current={current_revision}"
         )
+
+
+class BatchRevisionConflict(Exception):
+    """Tracks of a batch edit whose base revision is not the stored one, as
+    ``(uuid_id, current_revision)`` ordered by uuid. A track of the target that
+    the batch does not list counts: its base is unknown."""
+
+    def __init__(self, conflicts: list[tuple[str, int]]) -> None:
+        self.conflicts = conflicts
+        super().__init__(f"revision conflict on {len(conflicts)} tracks")
+
+
+class BatchTargetNotFound(Exception):
+    """The owner has no live track under the batch edit's album or artist."""
+
+    def __init__(self, entity: Literal["album", "artist"]) -> None:
+        self.entity = entity
+        super().__init__(f"{entity} not found")
+
+
+class BatchTargetMismatch(Exception):
+    """A batch edit lists a track that is not under its album or artist."""
 
 
 # Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019").
@@ -113,9 +149,8 @@ def normalize_edit_fields(fields: dict) -> dict:
       cleared -> ``year`` cleared); editing only ``year`` sets ``date`` to the
       bare year.
 
-    Lives in the spine so every caller of ``apply_track_metadata_edit`` (PATCH
-    today; conversion and bulk edit later) gets the invariants without knowing
-    about them."""
+    Applied by the database layer, so every edit gets the invariants without its
+    caller knowing about them."""
     out = {
         k: unicodedata.normalize("NFC", v) if isinstance(v, str) else v for k, v in fields.items()
     }
@@ -189,11 +224,14 @@ class TracksPart(DatabaseCore):
         fields: dict[str, str | int | None],
         new_file_path: str | None = None,
         file_size: "int | _SizeUnchanged | None" = SIZE_UNCHANGED,
+        *,
+        parents: _ParentChanges,
     ) -> int:
         """Pure-DB metadata edit — no file I/O. ``fields`` is the validated,
         present subset of ``EDITABLE_METADATA_COLUMNS`` (an explicit ``None``
-        means "clear"). Reassigns artist/album identity, reconciles orphaned
-        parents + FTS, and bumps the track revision. When ``new_file_path`` is
+        means "clear"). Reassigns artist/album identity and FTS, adds the parents
+        to reconcile to ``parents`` (the caller runs ``_reconcile_parents_in``
+        after its last track), and bumps the track revision. When ``new_file_path`` is
         given (a master relocation already moved the file), the ``tracks.file_path``
         is updated to match — still pure-DB. ``file_size`` (an int, None for unknown)
         is written with the path; ``SIZE_UNCHANGED`` writes none. Reused by the PATCH
@@ -274,21 +312,16 @@ class TracksPart(DatabaseCore):
             ),
         )
 
-        # Reconcile parents with the row already reassigned: GC the old ones if
-        # now empty, then recompute year for any surviving named album whose
-        # membership changed.
-        if old_album_id != new_album_id:
-            self._orphan_gc_album(conn, old_album_id)
+        # The old parents may now be empty; a named album's year may move when
+        # its membership changed or year/date was itself touched.
+        moved = old_album_id != new_album_id
+        if moved:
+            parents.left_albums.add(old_album_id)
+            parents.recount_albums.add(new_album_id)
+        if moved or not fields.keys().isdisjoint(("year", "date")):
+            parents.recount_albums.add(old_album_id)
         if old_artist_id != new_artist_id:
-            self._orphan_gc_artist(conn, old_artist_id)
-        # Only recompute the old album's year when this edit could actually
-        # move it: membership changed, or year/date was itself touched.
-        if old_album_id is not None and (
-            old_album_id != new_album_id or not fields.keys().isdisjoint(("year", "date"))
-        ):
-            self._recompute_named_album_year(conn, old_album_id)
-        if new_album_id != old_album_id:
-            self._recompute_named_album_year(conn, new_album_id)
+            parents.left_artists.add(old_artist_id)
 
         self._fts_delete_track_in(conn, cur)
         self._fts_add_track_in(
@@ -306,6 +339,16 @@ class TracksPart(DatabaseCore):
             conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
 
         return self._bump_track_revision(conn, uuid_id)
+
+    def _reconcile_parents_in(self, conn: Connection, parents: _ParentChanges) -> None:
+        """Delete the emptied parents (albums first: an album row references an
+        artist), then recompute the year of each surviving named album."""
+        for album_id in parents.left_albums:
+            self._orphan_gc_album(conn, album_id)
+        for artist_id in parents.left_artists:
+            self._orphan_gc_artist(conn, artist_id)
+        for album_id in parents.recount_albums:
+            self._recompute_named_album_year(conn, album_id)
 
     def apply_track_metadata_edit(
         self,
@@ -353,7 +396,11 @@ class TracksPart(DatabaseCore):
             if base_revision is None or base_revision != current_revision:
                 raise RevisionConflict(uuid_id, base_revision, current_revision)
 
-            revision = self._update_track_metadata(conn, uuid_id, fields, new_file_path, file_size)
+            parents = _ParentChanges()
+            revision = self._update_track_metadata(
+                conn, uuid_id, fields, new_file_path, file_size, parents=parents
+            )
+            self._reconcile_parents_in(conn, parents)
             if master_rewritten:
                 self._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
             if journal is None:
@@ -363,6 +410,88 @@ class TracksPart(DatabaseCore):
                 conn, "inplace", uuid_id, old_path, None, temp_path, owner_id=owner_id
             )
             return EditApplied(revision, entry)
+
+    def apply_batch_metadata_edit(
+        self,
+        request: TrackBatchEditRequest,
+        *,
+        owner_id: int,
+        now: int,
+        timeout: float = 5,
+    ) -> dict[str, int]:
+        """One edit on every live track of one album or artist, in one
+        ``BEGIN IMMEDIATE`` transaction: every check comes before any write, and
+        any error rolls back everything, the receipt included. Returns each
+        changed track's new revision by uuid.
+
+        The receipt (kind ``track_batch_edit``, operation uuid = the batch id,
+        result = these revisions as JSON) is read first: a replay returns the
+        stored result, also when the target is gone by then; another request
+        under the id raises ``OperationConflict``. Then, in this order:
+        ``TrackNotFound`` / ``TrackPendingDeletion`` for a listed track,
+        ``BatchRevisionConflict``, ``BatchTargetNotFound``,
+        ``BatchTargetMismatch``, and ``EmptyTrackEdit`` from the edit itself."""
+        owner = _require_owner(owner_id)
+        fields = normalize_edit_fields(request.edit_fields())
+        batch = str(request.batch_id)
+        with self._connection(commit=True, timeout=timeout, immediate=True) as conn:
+            outcome = self._with_operation_in(
+                conn,
+                owner_id=owner,
+                operation_uuid=batch,
+                kind="track_batch_edit",
+                request_model=request.receipt_model(),
+                now=now,
+            )
+            if isinstance(outcome, Replay):
+                return json.loads(not_none(outcome.result, "the batch edit's result"))
+            uuids = self._checked_batch_in(conn, request, owner)
+            parents = _ParentChanges()
+            revisions = {
+                u: self._update_track_metadata(conn, u, fields, parents=parents) for u in uuids
+            }
+            self._reconcile_parents_in(conn, parents)
+            self._set_operation_result_in(
+                conn, owner_id=owner, operation_uuid=batch, result=json.dumps(revisions)
+            )
+            return revisions
+
+    @staticmethod
+    def _checked_batch_in(
+        conn: Connection, request: TrackBatchEditRequest, owner_id: int
+    ) -> list[str]:
+        """The uuids a batch edit changes, ordered. Writes nothing; raises for a
+        batch that cannot be saved whole."""
+        listed = {str(t.uuid_id): t.base_revision for t in request.tracks}
+        stored = {}
+        for uuid_id in sorted(listed):
+            row = conn.execute(
+                "SELECT t.revision, l.id AS live FROM tracks t "
+                "LEFT JOIN live_tracks l ON l.id = t.id WHERE t.uuid_id = ? AND t.owner_id = ?",
+                (uuid_id, owner_id),
+            ).fetchone()
+            if row is None:
+                raise TrackNotFound(uuid_id)
+            if row["live"] is None:
+                raise TrackPendingDeletion(uuid_id)
+            stored[uuid_id] = row["revision"]
+        # The id that was not given is NULL, which matches no track.
+        target = dict(
+            conn.execute(
+                "SELECT t.uuid_id, t.revision FROM live_tracks l "
+                "JOIN tracks t ON t.id = l.id JOIN trackmetadata m ON m.uuid_id = t.uuid_id "
+                "WHERE l.owner_id = ? AND (m.album_id = ? OR m.artist_id = ?)",
+                (owner_id, request.album_id, request.artist_id),
+            )
+        )
+        conflicts = [(u, r) for u, r in sorted((target | stored).items()) if listed.get(u) != r]
+        if conflicts:
+            raise BatchRevisionConflict(conflicts)
+        if not target:
+            raise BatchTargetNotFound("album" if request.album_id is not None else "artist")
+        if not listed.keys() <= target.keys():
+            raise BatchTargetMismatch()
+        return sorted(target)
 
     # ── Edit journal (crash-safety for master-file writes) ──────────────────
 
