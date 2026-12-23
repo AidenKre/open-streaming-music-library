@@ -129,9 +129,7 @@ List<ItemAction> _playActions(
   required bool offersShuffle,
 }) {
   final isOff = !availability.canPlay;
-  final offReason = isOff && !availability.isUnknown
-      ? nothingPlaysOfflineMessage
-      : null;
+  final offReason = playOffReasonOf(availability);
   ItemAction action(
     ItemActionKind kind,
     String label, {

@@ -10,7 +10,8 @@ import 'tokens.dart';
 String pickCharacter(String characters, double part) =>
     characters[(part * characters.length).floor()];
 
-/// How a line is typed: each mark is one of [characters], picked at random.
+/// How a line is typed: each mark is one of [characters], picked at random, or
+/// with [inTurn] one after the other from the first on.
 class MarkLine {
   const MarkLine(
     this.characters, {
@@ -18,6 +19,7 @@ class MarkLine {
     required this.size,
     this.missing = 0,
     this.offLine = 0,
+    this.inTurn = false,
   });
 
   final String characters;
@@ -32,51 +34,86 @@ class MarkLine {
 
   /// How far above or below the line a mark may stand.
   final double offLine;
+
+  final bool inTurn;
 }
 
-/// Prints single characters on a canvas as marks of ink.
-class InkMarks {
-  /// For inks that vary freely: [dispose] frees the marks.
-  InkMarks(this._canvas, {required FontWeight weight})
-    : _weight = weight,
-      _painters = {};
-
-  /// For a few inks that are printed again and again: each mark is laid out
-  /// once for all prints, and [dispose] leaves it.
-  InkMarks.kept(this._canvas, {required FontWeight weight})
-    : _weight = weight,
-      _painters = _kept;
-
-  static final _kept = <(String, FontWeight, Color), TextPainter>{};
-
-  /// The size each character is laid out in, once for all its marks.
+/// Lays each character out once and keeps it for all its marks, on every
+/// canvas. Whoever holds it disposes of it.
+class InkCharacters {
+  /// The size each character is laid out in.
   static const _fontSize = 10.0;
 
-  final Canvas _canvas;
-  final FontWeight _weight;
-  final Map<(String, FontWeight, Color), TextPainter> _painters;
+  final _painters = <(String, Color, FontWeight), TextPainter>{};
 
-  /// Prints [character] in the type size [size] with its middle at [center].
-  void strike(String character, Offset center, double size, Color ink) {
-    final painter = _painters[(character, _weight, ink)] ??= TextPainter(
+  /// Prints [character] on [canvas] in the type size [size], with its middle at
+  /// [center] and turned clockwise by [turn] radians.
+  void strike(
+    Canvas canvas,
+    String character,
+    Offset center,
+    double size,
+    Color ink, {
+    required FontWeight weight,
+    double turn = 0,
+  }) {
+    final painter = _painters[(character, ink, weight)] ??= TextPainter(
       text: TextSpan(
         text: character,
         style: TextStyle(
           fontFamily: OsmlTypeface.text.family,
           fontSize: _fontSize,
-          fontWeight: _weight,
+          fontWeight: weight,
           color: ink,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    _canvas
+    canvas
       ..save()
       ..translate(center.dx, center.dy)
+      ..rotate(turn)
       ..scale(size / _fontSize);
-    painter.paint(_canvas, -painter.size.center(Offset.zero));
-    _canvas.restore();
+    painter.paint(canvas, -painter.size.center(Offset.zero));
+    canvas.restore();
   }
+
+  void dispose() {
+    for (final painter in _painters.values) {
+      painter.dispose();
+    }
+  }
+}
+
+/// Prints characters on one canvas as marks of ink, all in one weight.
+class InkMarks {
+  /// For inks that vary freely: [dispose] frees the marks.
+  InkMarks(this._canvas, {required FontWeight weight})
+    : _weight = weight,
+      _characters = InkCharacters();
+
+  /// For a few inks that are printed again and again: each mark is laid out
+  /// once for all prints, and [dispose] leaves it.
+  InkMarks.kept(this._canvas, {required FontWeight weight})
+    : _weight = weight,
+      _characters = _kept;
+
+  static final _kept = InkCharacters();
+
+  final Canvas _canvas;
+  final FontWeight _weight;
+  final InkCharacters _characters;
+
+  /// Prints [character] in the type size [size] with its middle at [center].
+  void strike(String character, Offset center, double size, Color ink) =>
+      _characters.strike(
+        _canvas,
+        character,
+        center,
+        size,
+        ink,
+        weight: _weight,
+      );
 
   /// Prints [line] from [from] to [to], its marks picked by [seed].
   void strikeLine(
@@ -91,8 +128,11 @@ class InkMarks {
     for (var i = 0; i <= gaps; i++) {
       if (noiseAt(i, seed, 7) < line.missing) continue;
       final off = (noiseAt(i, seed, 5) - 0.5) * 2 * line.offLine;
+      final characters = line.characters;
       strike(
-        pickCharacter(line.characters, noiseAt(i, seed, 3)),
+        line.inTurn
+            ? characters[i % characters.length]
+            : pickCharacter(characters, noiseAt(i, seed, 3)),
         from + along * (i / gaps) + Offset(0, off),
         line.size,
         ink,
@@ -120,9 +160,6 @@ class InkMarks {
   }
 
   void dispose() {
-    if (identical(_painters, _kept)) return;
-    for (final painter in _painters.values) {
-      painter.dispose();
-    }
+    if (!identical(_characters, _kept)) _characters.dispose();
   }
 }
