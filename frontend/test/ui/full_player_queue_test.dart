@@ -881,9 +881,7 @@ void main() {
     });
   });
 
-  testWidgets('queue row tap and remove go to PlayerControls (SC-27)', (
-    tester,
-  ) async {
+  testWidgets('queue row tap and remove go to PlayerControls', (tester) async {
     await _seedQueueTracks(db, ['a', 'b', 'c']);
     final sessionId = await repo.createSessionFromExplicitList(
       sourceType: 'search',
