@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/player/player_viewmodel.dart'
+    show unsupportedCodecSentence;
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -227,8 +229,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
               if (unsupportedCodec != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Unsupported codec: this device can\u2019t play '
-                  '$unsupportedCodec, so a transcoded copy plays',
+                  unsupportedCodecSentence(unsupportedCodec),
                   key: const Key('now_playing_unsupported_codec'),
                   style: textTheme.bodySmall?.copyWith(color: colors.error),
                   textAlign: TextAlign.center,

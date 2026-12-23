@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/now_playing_publisher.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/queue_warm_listener.dart';
@@ -26,18 +28,27 @@ class PlaybackWiring {
   PlaybackWiring._();
 }
 
+/// A press of a headset or media key. What `media` toggles is decided from the
+/// state of [player], never from what the OS was last told.
+Future<void> _click(QueuePlayer player, MediaButton button) => switch (button) {
+  MediaButton.media => player.togglePlayPause(),
+  MediaButton.next => player.skipNext(),
+  MediaButton.previous => player.skipPrevious(),
+};
+
 final playbackWiringProvider = Provider<PlaybackWiring>((ref) {
   final bridge = ref.read(audioServiceProvider);
   final wiring = PlaybackWiring._();
+  QueuePlayer player() => ref.read(queuePlayerProvider.notifier);
   bridge.bindCallbacks(
     owner: wiring,
-    onPlay: () => throw UnimplementedError(),
-    onPause: () => throw UnimplementedError(),
-    onSkipToNext: () => throw UnimplementedError(),
-    onSkipToPrevious: () => throw UnimplementedError(),
-    onSeek: (position) => throw UnimplementedError(),
-    onStop: () => throw UnimplementedError(),
-    onClick: (button) => throw UnimplementedError(),
+    onPlay: () => player().resume(),
+    onPause: () => player().pause(),
+    onSkipToNext: () => player().skipNext(),
+    onSkipToPrevious: () => player().skipPrevious(),
+    onSeek: (position) => player().seek(position),
+    onStop: () => player().stop(),
+    onClick: (button) => _click(player(), button),
   );
   ref.onDispose(() => bridge.clearCallbacks(wiring));
   unawaited(

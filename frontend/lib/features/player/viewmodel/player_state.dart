@@ -1,3 +1,4 @@
+import 'package:frontend/features/player/viewmodel/seekable_length.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 
@@ -74,7 +75,7 @@ final class PlayerTrack extends ValueEqual {
   final String? unsupportedCodec;
 
   /// False while the length is unknown or zero.
-  bool get canSeek => throw UnimplementedError();
+  bool get canSeek => isSeekableLength(length);
 
   @override
   List<Object?> get fields => [
@@ -115,4 +116,6 @@ enum NothingPlayingHint {
 }
 
 /// Says that this device cannot decode [codec], named as the user reads it.
-String unsupportedCodecSentence(String codec) => throw UnimplementedError();
+String unsupportedCodecSentence(String codec) =>
+    'Unsupported codec: this device can\u2019t play $codec, '
+    'so a transcoded copy plays';
