@@ -20,6 +20,8 @@ MAX_ATTEMPTS = 20
 WINDOW_SECONDS = 300
 # Beyond this many callers, the one unheard from longest is forgotten.
 MAX_CALLERS = 10_000
+# An IPv6 address with a zone fits; the web server passes a header's text on unchecked.
+MAX_CALLER_LENGTH = 64
 
 
 class TooManyAttempts(Exception):
@@ -99,7 +101,12 @@ def _is_this_computer(address: str) -> bool:
 
 
 def caller_address(connection: str | None, forwarded_for: Sequence[str]) -> str:
-    """The address an attempt is counted against. ``X-Forwarded-For`` is believed
+    """The key an attempt is counted against: an address, cut to a bounded length."""
+    return _address(connection, forwarded_for)[:MAX_CALLER_LENGTH]
+
+
+def _address(connection: str | None, forwarded_for: Sequence[str]) -> str:
+    """``X-Forwarded-For`` is believed
     only from a connection made by this computer (a proxy), and only its last
     entry, which that proxy wrote; whatever precedes it came from the client."""
     if connection is None:

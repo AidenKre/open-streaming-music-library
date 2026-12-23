@@ -181,6 +181,16 @@ def test_a_connection_without_an_address_ignores_the_header() -> None:
     assert caller_address(None, ["203.0.113.7"]) == "unknown"
 
 
+def test_a_long_caller_is_cut_so_the_stored_key_stays_small() -> None:
+    limit = LoginLimit(ManualClock())
+    start = "x" * login_limit.MAX_CALLER_LENGTH
+
+    assert caller_address(start + "y" * 16_000, []) == start
+    _fill(limit, caller_address(start + "one", []))
+    with pytest.raises(TooManyAttempts):
+        _ask(limit, caller_address(start + "two", []))
+
+
 # ── the routes ──────────────────────────────────────────────────────────────
 
 
