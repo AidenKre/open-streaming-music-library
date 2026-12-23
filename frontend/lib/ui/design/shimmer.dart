@@ -32,9 +32,7 @@ const _weights = [
 ];
 
 /// How strongly a loading place is printed at [time], from 0.3 to 1: one wave
-/// of 2 s that crosses all places with the same [time]. The places below count
-/// theirs from when they appear, so only those that appear in the same frame
-/// share a wave.
+/// of 2 s that crosses all places with the same [time].
 ///
 /// [seed] is the number of the row or tile; the wave reaches each one 0.44 s
 /// after the one before. [along] is the position in it, from 0 to 1.
@@ -47,6 +45,32 @@ double _wave(Duration time, double ahead) {
   final passed = time.inMicroseconds / (2 * Duration.microsecondsPerSecond);
   final height = 0.5 + 0.5 * sin(2 * pi * (ahead - passed));
   return height * height;
+}
+
+/// Lets all loading places below it share one wave, whenever each of them
+/// appears. A place without a group above it has a wave of its own, which
+/// starts when the place appears.
+///
+/// It reads [OsmlMotion] and the ticker mode for its places, so both have to be
+/// set above it. While none of them is there it asks for no frame.
+class ShimmerGroup extends StatelessWidget {
+  const ShimmerGroup({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MotionClock(
+    builder: (context, time) => _GroupTime(time: time, child: child),
+  );
+}
+
+class _GroupTime extends InheritedWidget {
+  const _GroupTime({required this.time, required super.child});
+
+  final ValueListenable<Duration> time;
+
+  @override
+  bool updateShouldNotify(_GroupTime oldWidget) => time != oldWidget.time;
 }
 
 /// The place of a cover that loads: a field of typed characters, in the muted
@@ -116,17 +140,23 @@ class RowShimmer extends StatelessWidget {
   }
 }
 
-/// Fills its room with a print that changes with the time.
+/// Fills its room with a print that changes with the time of its group, or its
+/// own.
 class _Shimmer extends StatelessWidget {
   const _Shimmer({required this.painter});
 
   final _ShimmerPainter Function(ValueListenable<Duration> time) painter;
 
   @override
-  Widget build(BuildContext context) => MotionClock(
-    builder: (context, time) => RepaintBoundary(
-      child: CustomPaint(size: Size.infinite, painter: painter(time)),
-    ),
+  Widget build(BuildContext context) {
+    final group = context.dependOnInheritedWidgetOfExactType<_GroupTime>();
+    return group == null
+        ? MotionClock(builder: (context, time) => _printAt(time))
+        : _printAt(group.time);
+  }
+
+  Widget _printAt(ValueListenable<Duration> time) => RepaintBoundary(
+    child: CustomPaint(size: Size.infinite, painter: painter(time)),
   );
 }
 

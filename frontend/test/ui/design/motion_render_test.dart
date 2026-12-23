@@ -91,7 +91,7 @@ Widget _ground(_Page page, OsmlTokens tokens) => OsmlTheme(
       style: TextStyle(color: tokens.color(.text)),
       child: ColoredBox(
         color: tokens.color(.background),
-        child: Stack(children: page.parts(tokens)),
+        child: ShimmerGroup(child: Stack(children: page.parts(tokens))),
       ),
     ),
   ),
@@ -166,11 +166,7 @@ List<Widget> _playerWide(OsmlTokens osml) => [
   _headlineOverArtist(
     const Rect.fromLTRB(540, 122.4, 1216, 196),
     step: .displayPlayer,
-    artist: const MarqueeLine(
-      _artist,
-      step: .title,
-      style: TextStyle(fontWeight: FontWeight.w500),
-    ),
+    artist: const MarqueeLine(_artist, step: .artistPlayer),
     artistIndent: 2,
   ),
 ];

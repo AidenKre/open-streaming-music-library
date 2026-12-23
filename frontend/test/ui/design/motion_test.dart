@@ -63,8 +63,10 @@ void _valueTests() {
   });
 }
 
-/// A clock whose time and number of builds can be read.
+/// A clock whose time and number of builds can be read. Something listens to
+/// the time while it is [shown].
 class _ReadClock {
+  final shown = ValueNotifier(true);
   late ValueListenable<Duration> time;
   int builds = 0;
 
@@ -73,7 +75,15 @@ class _ReadClock {
     builder: (context, time) {
       this.time = time;
       builds++;
-      return const SizedBox();
+      return ValueListenableBuilder(
+        valueListenable: shown,
+        builder: (context, shown, _) => shown
+            ? ValueListenableBuilder(
+                valueListenable: time,
+                builder: (context, _, _) => const SizedBox(),
+              )
+            : const SizedBox(),
+      );
     },
   );
 }
@@ -142,6 +152,23 @@ void _pauseTests() {
       await runFor(tester, const Duration(seconds: 1));
       expect(clock.time.value, Duration(seconds: pause + 1));
     }
+  });
+
+  testWidgets('a clock holds its time without a frame while nothing listens '
+      'to it', (tester) async {
+    final clock = _ReadClock();
+    await tester.pumpWidget(MotionStage(child: clock()));
+    await runFor(tester, const Duration(seconds: 1));
+
+    clock.shown.value = false;
+    await tester.pump();
+    await expectNoMoreFrames(tester);
+    await tester.pump(const Duration(seconds: 10));
+    expect(clock.time.value, const Duration(seconds: 1));
+
+    clock.shown.value = true;
+    await runFor(tester, const Duration(seconds: 1));
+    expect(clock.time.value, const Duration(seconds: 2));
   });
 
   for (final (what, still) in [

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/shimmer.dart';
@@ -13,6 +14,7 @@ void main() {
   _waveTests();
   _coverTests();
   _dashTests();
+  _groupTests();
 }
 
 void _waveTests() {
@@ -181,5 +183,44 @@ void _dashTests() {
       const MotionStage(child: SizedBox(width: 102, child: NameShimmer())),
     );
     expect(tester.getSize(find.byType(NameShimmer)), const Size(102, 36));
+  });
+}
+
+void _groupTests() {
+  testWidgets('a place that a group gets later is printed at the same phase as '
+      'the first', (tester) async {
+    useStageScreen(tester);
+    const first = Rect.fromLTWH(0, 0, 300, 46);
+    final second = first.translate(0, 46);
+    Future<void> pump({required int rows}) => tester.pumpWidget(
+      MotionStage(
+        room: const BoxConstraints(maxWidth: 300),
+        child: ShimmerGroup(
+          child: Column(
+            children: [for (var i = 0; i < rows; i++) const RowShimmer()],
+          ),
+        ),
+      ),
+    );
+
+    await pump(rows: 1);
+    await runFor(tester, const Duration(milliseconds: 700));
+    await pump(rows: 2);
+    for (final further in const [Duration.zero, Duration(milliseconds: 600)]) {
+      await tester.pump(further);
+      final pixels = await stagePixels(tester);
+      expect(pixels.coloursIn(onStage(first)).any(isInk), isTrue);
+      expect(
+        listEquals(
+          pixels.bytesIn(onStage(first)),
+          pixels.bytesIn(onStage(second)),
+        ),
+        isTrue,
+        reason: '$further after the second place appeared',
+      );
+    }
+
+    await pump(rows: 0);
+    await expectNoMoreFrames(tester);
   });
 }

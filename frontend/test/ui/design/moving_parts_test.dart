@@ -19,6 +19,10 @@ const _parts = <String, Widget>{
   ),
   'the shimmer of names': SizedBox(width: 102, child: NameShimmer()),
   'the shimmer of a row': SizedBox(width: 300, child: RowShimmer()),
+  'a shimmer in a group': SizedBox(
+    width: 300,
+    child: ShimmerGroup(child: RowShimmer()),
+  ),
 };
 
 /// A marquee is on its way by then, and no wave is where it began.

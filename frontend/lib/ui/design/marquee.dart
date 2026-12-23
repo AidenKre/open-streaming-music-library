@@ -412,14 +412,13 @@ class _Columns extends CustomPainter {
     }
   }
 
-  /// A fainter column as high as the letters. In a step larger than body its
-  /// marks stay as small as in body, for they have to stand beside the box.
+  /// A fainter column as high as the letters.
   _Column _besideText() {
     final pitch = 0.395 * line.fontSize;
     final color = line.style.color!;
     return (
       fromBox: 4,
-      size: pitch / 0.75 / line.pace,
+      size: pitch / 0.75,
       color: color.withValues(alpha: color.a * 0.6),
       places: [pitch, 2 * pitch, 3 * pitch],
     );

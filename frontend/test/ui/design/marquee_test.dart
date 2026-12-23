@@ -166,8 +166,9 @@ void _positionTests() {
     await runFor(tester, const Duration(milliseconds: 9500));
     final pixels = await stagePixels(tester);
 
-    // The last letter starts at 237.3 px and has gone 152.76 px.
-    expect(_letterIn(pixels, _part(0, 120)), closeTo(84.5, 0.6));
+    // The last letter starts at 237.3 px and has gone 152.76 px. The marks at
+    // the left side reach a little into the box.
+    expect(_letterIn(pixels, _part(20, 120)), closeTo(84.5, 0.6));
   });
 
   testWidgets('a line in a smaller step scrolls as fast as one in body', (
@@ -217,41 +218,83 @@ void _columnTests() {
 
   for (final (what, step, fromBox, past) in [
     ('text', OsmlType.body, 4.0, 0.0),
+    ('larger text', OsmlType.title, 4.0, 0.0),
     ('a headline', OsmlType.display, 6.0, 2.0),
   ]) {
-    testWidgets('the columns beside $what stand $fromBox px outside the box, '
-        'and its letters are cut $past px outside', (tester) async {
-      useStageScreen(tester);
-      Future<PaintedPixels> onTheWay(String text) async {
-        await tester.pumpWidget(
-          MotionStage(
-            key: UniqueKey(),
-            child: Marquee(lines: [MarqueeLine(text, step: step)]),
-          ),
-        );
-        await runFor(tester, const Duration(milliseconds: 5500));
-        return stagePixels(tester);
-      }
+    testWidgets('the columns beside $what stand $fromBox px outside the box '
+        'along the whole line, and its letters are cut $past px outside', (
+      tester,
+    ) async {
+      final pixels = await _onTheWay(tester, 'ABCDEFGHIJKLMNOPQRST', step);
+      final letters = pixels.boundsOf(
+        onStage(const Rect.fromLTRB(-20, 0, 140, 60)),
+        (color) => color == _textColour,
+      )!;
+      expect(letters.left - stageCorner.dx, -past);
+      expect(letters.right - stageCorner.dx, 120 + past);
 
-      // Both ends of the box are in the space between the letters.
-      final columns = await onTheWay('A                    B');
+      final columns = await _onTheWay(tester, _apart, step);
       for (final (side, middle) in [
-        (const Rect.fromLTRB(-20, 0, 60, 49), -fromBox),
-        (const Rect.fromLTRB(60, 0, 140, 49), 120 + fromBox),
+        (_leftHalf, -fromBox),
+        (_rightHalf, 120 + fromBox),
       ]) {
         final column = columns.boundsOf(onStage(side), isInk)!;
         expect(column.center.dx - stageCorner.dx, closeTo(middle, 0.3));
-      }
 
-      final letters = await onTheWay('ABCDEFGHIJKLMNOPQRST');
-      final shown = letters.boundsOf(
-        onStage(const Rect.fromLTRB(-20, 0, 140, 49)),
-        (color) => color == _textColour,
-      )!;
-      expect(shown.left - stageCorner.dx, -past);
-      expect(shown.right - stageCorner.dx, 120 + past);
+        // It covers the letters and ends less than a mark, which is a square
+        // here, above and below them.
+        final mark = column.width;
+        expect(letters.top - column.top, inInclusiveRange(0, mark));
+        expect(column.bottom - letters.bottom, inInclusiveRange(0, mark));
+        final third = letters.height / 3;
+        for (var i = 0; i < 3; i++) {
+          final top = letters.top + i * third;
+          final part = Rect.fromLTRB(
+            column.left,
+            top,
+            column.right,
+            top + third,
+          );
+          expect(columns.coloursIn(part).any(isInk), isTrue, reason: 'part $i');
+        }
+      }
     });
   }
+
+  testWidgets('the marks of a column grow with the text', (tester) async {
+    Future<double> mark(OsmlType step) async {
+      final columns = await _onTheWay(tester, _apart, step);
+      return columns.boundsOf(onStage(_rightHalf), isInk)!.width;
+    }
+
+    // 15.82 px letters beside 14.24 px ones.
+    expect(await mark(.title) / await mark(.body), closeTo(1.11, 0.05));
+  });
+}
+
+/// Two letters so far apart that both ends of the box are between them, once
+/// [_onTheWay].
+const _apart = 'A                    B';
+
+const _leftHalf = Rect.fromLTRB(-20, 0, 60, 60);
+const _rightHalf = Rect.fromLTRB(60, 0, 140, 60);
+
+/// Shows [text] in [step] on a stage of its own, 2.5 s after it has begun to
+/// glide.
+Future<PaintedPixels> _onTheWay(
+  WidgetTester tester,
+  String text,
+  OsmlType step,
+) async {
+  useStageScreen(tester);
+  await tester.pumpWidget(
+    MotionStage(
+      key: UniqueKey(),
+      child: Marquee(lines: [MarqueeLine(text, step: step)]),
+    ),
+  );
+  await runFor(tester, const Duration(milliseconds: 5500));
+  return stagePixels(tester);
 }
 
 void _printTests() {
