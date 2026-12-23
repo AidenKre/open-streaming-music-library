@@ -17,6 +17,7 @@ import '../../helpers/render_capture.dart';
 import '../design/covered_page_sample.dart' show sampleCover;
 import '../design/print_piece.dart' show linesOf;
 import 'app_frame_samples.dart';
+import 'app_frame_stage.dart' show buttonNamed;
 import 'app_frame_wide_samples.dart';
 
 /// What a picture shows of the frame.
@@ -59,6 +60,7 @@ const _scenes = [
   _Scene('search_queue_open', 'Search', isQueueOpen: true),
   _Scene('settings_queue_open', 'Settings', isQueueOpen: true),
   _Scene('one_banner', 'Home', bannerCount: 1),
+  _Scene('banner_queue_open', 'Home', isQueueOpen: true, bannerCount: 1),
   _Scene('three_banners', 'Library', bannerCount: 3),
   _Scene('offline', 'Home', bannerCount: 1, isOffline: true),
   _Scene('page_bar', 'Library', hasSelectBar: true),
@@ -87,6 +89,7 @@ void _renderTests() {
           expectInState: () {
             _expectTopBar(tester, scene);
             _expectBottomBar(tester, scene);
+            _expectBanners(tester, scene);
           },
         );
       });
@@ -95,8 +98,9 @@ void _renderTests() {
 }
 
 void _narrowRenderTests() {
-  testWidgets('a frame 1000 wide has all its parts at both text sizes and no '
-      'docked queue, though it is open', (tester) async {
+  testWidgets('a frame 1000 wide has no docked queue, though it is open, and '
+      'all its other parts; with the text at 130% Shuffle library and the '
+      'connection are left out whole', (tester) async {
     await _drawScene(
       tester,
       const _Scene('narrow', 'Library', isQueueOpen: true),
@@ -106,7 +110,20 @@ void _narrowRenderTests() {
       expectInState: () {
         expect(find.byType(SampleDockedQueue), findsNothing);
         expect(find.byType(SampleBell).hitTestable(), findsOneWidget);
-        expect(_buttonOf('Queue 7').hitTestable(), findsOneWidget);
+        expect(buttonNamed('Queue 7').hitTestable(), findsOneWidget);
+
+        final isTextUnscaled = tester.platformDispatcher.textScaleFactor == 1;
+        final shuffle = find.byType(SampleShuffleButton);
+        final connection = find.text('219 tracks');
+        for (final extra in [shuffle, connection]) {
+          expect(
+            extra.hitTestable(),
+            isTextUnscaled ? findsOneWidget : findsNothing,
+          );
+        }
+        if (isTextUnscaled) {
+          expect(tester.getRect(connection).right, closeTo(960, 1));
+        }
       },
     );
   });
@@ -204,21 +221,8 @@ class _SceneFrame extends ConsumerWidget {
   }
 }
 
-Finder _buttonOf(String label) =>
-    find.byWidgetPredicate((part) => part is Button && part.label == label);
-
-/// Expects [rect] to be as the approved page has it, but for [within] a pixel
-/// or two.
-void _expectAt(Rect rect, Rect approved, String name, {double within = 1.5}) {
-  expect(rect.left, closeTo(approved.left, within), reason: '$name, left');
-  expect(rect.top, closeTo(approved.top, within), reason: '$name, top');
-  expect(rect.right, closeTo(approved.right, within), reason: '$name, right');
-  expect(
-    rect.bottom,
-    closeTo(approved.bottom, within),
-    reason: '$name, bottom',
-  );
-}
+/// How far a part may be from its approved place.
+const _tolerance = 1.5;
 
 /// Where the approved pages have the words of the links.
 const _links = {
@@ -233,7 +237,8 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
   for (final MapEntry(key: link, value: approved) in _links.entries) {
     final word = lines.singleWhere((line) => line.text == link).rect;
     // The marked one is turned a little with its slab.
-    _expectAt(word, approved, link, within: link == scene.link ? 2.5 : 1.5);
+    final within = link == scene.link ? 2.5 : _tolerance;
+    expect(word, rectMoreOrLessEquals(approved, epsilon: within), reason: link);
   }
 
   final slab = find.ancestor(
@@ -260,9 +265,17 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
           const Rect.fromLTWH(848.8, 8, 201.2, 44),
         );
   final shuffleButton = tester.getRect(find.byType(SampleShuffleButton));
-  _expectAt(shuffleButton, shuffle, 'Shuffle library', within: 4);
+  expect(
+    shuffleButton,
+    rectMoreOrLessEquals(shuffle, epsilon: 4),
+    reason: 'Shuffle library',
+  );
   final bellButton = tester.getRect(find.byType(SampleBell));
-  _expectAt(bellButton, bell, 'the bell', within: 4);
+  expect(
+    bellButton,
+    rectMoreOrLessEquals(bell, epsilon: 4),
+    reason: 'the bell',
+  );
   expect(shuffleButton.left - bellButton.right, closeTo(12, 1));
   final connection = tester.getRect(find.byType(SampleConnection));
   expect(connection.right, closeTo(1240, 1));
@@ -274,19 +287,25 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
 
 void _expectBottomBar(WidgetTester tester, _Scene scene) {
   if (scene.hasSelectBar) {
-    _expectAt(
+    expect(
       tester.getRect(find.byType(SampleWideSelectBar)),
-      const Rect.fromLTRB(0, 726, 1280, 800),
-      'the bar of the page',
+      rectMoreOrLessEquals(
+        const Rect.fromLTRB(0, 726, 1280, 800),
+        epsilon: _tolerance,
+      ),
+      reason: 'the bar of the page',
     );
     return;
   }
 
-  final queue = _buttonOf(scene.isPlaying ? 'Queue 7' : 'Queue');
-  _expectAt(
+  final queue = buttonNamed(scene.isPlaying ? 'Queue 7' : 'Queue');
+  expect(
     tester.getRect(queue),
-    const Rect.fromLTWH(1090, 747, 126, 44),
-    'Queue',
+    rectMoreOrLessEquals(
+      const Rect.fromLTWH(1090, 747, 126, 44),
+      epsilon: _tolerance,
+    ),
+    reason: 'Queue',
   );
   expect(tester.widget<Button>(queue).kind, switch (scene) {
     _Scene(isQueueOpen: true) => ButtonKind.primary,
@@ -294,19 +313,35 @@ void _expectBottomBar(WidgetTester tester, _Scene scene) {
     _ => ButtonKind.outlined,
   });
   if (scene.isPlaying) {
-    _expectAt(
-      tester.getRect(_buttonOf('Now playing')),
-      const Rect.fromLTWH(912, 747, 164, 44),
-      'Now playing',
+    expect(
+      tester.getRect(buttonNamed('Now playing')),
+      rectMoreOrLessEquals(
+        const Rect.fromLTWH(912, 747, 164, 44),
+        epsilon: _tolerance,
+      ),
+      reason: 'Now playing',
     );
-    _expectAt(
+    expect(
       tester.getRect(find.byType(SamplePlayerControls)),
-      const Rect.fromLTRB(40, 738, 898, 800),
-      'the controls',
+      rectMoreOrLessEquals(
+        const Rect.fromLTRB(40, 738, 898, 800),
+        epsilon: _tolerance,
+      ),
+      reason: 'the controls',
     );
   }
   if (scene.hasDialog) {
     final dimmed = find.byKey(const ValueKey('dimmed'));
     expect(tester.getRect(dimmed).bottom, 738);
   }
+}
+
+void _expectBanners(WidgetTester tester, _Scene scene) {
+  final banners = find.byType(SampleBanner);
+  expect(banners, findsNWidgets(scene.bannerCount));
+  if (scene.bannerCount == 0) return;
+  final (left, right) = scene.isQueueOpen ? (556.0, 840.0) : (880.0, 1216.0);
+  expect(tester.getRect(banners.last).left, left);
+  expect(tester.getRect(banners.last).right, right);
+  expect(tester.getRect(banners.last).bottom, 738);
 }

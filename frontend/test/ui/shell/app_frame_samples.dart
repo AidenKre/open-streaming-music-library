@@ -177,7 +177,7 @@ class SampleSelectBar extends StatelessWidget {
       children: [
         const Positioned.fill(
           top: 9,
-          child: TabsGround(child: SizedBox.expand()),
+          child: BottomBarGround(child: SizedBox.expand()),
         ),
         const Positioned(
           left: 18,

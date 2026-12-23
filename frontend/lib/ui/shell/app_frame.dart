@@ -8,31 +8,19 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/frame_bottom_bar.dart';
 import 'package:frontend/ui/shell/frame_insets.dart';
 import 'package:frontend/ui/shell/frame_page_area.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
-import 'package:frontend/ui/shell/shell_banner_region.dart';
+import 'package:frontend/ui/shell/queue_place.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
 /// Builds what a frame shows of the player. It calls [openPlayer] for a tap
 /// that opens the player; its buttons do their work without it.
 typedef PlayerPartBuilder =
     Widget Function(BuildContext context, VoidCallback openPlayer);
-
-/// Where a frame has a place for the queue, whether it is open or not.
-enum QueuePlace {
-  /// In a tab of its own: the frame is below the wide class.
-  tab,
-
-  /// Docked beside the page.
-  docked,
-
-  /// Nowhere: the frame is wide, but a page beside the queue would be too
-  /// narrow.
-  none,
-}
 
 /// What stands around the pages of someone who is signed in.
 ///
@@ -192,9 +180,6 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   /// The room that a page needs for a line of input.
   static const _lineOfInput = 48.0;
 
-  static const _dockedWidth = 414.0;
-  static const _leastPageWidth = 760.0;
-
   final _area = PanelArea();
   final _pageBarPlace = BottomSlotPlace();
   final _bannersKey = GlobalKey();
@@ -246,12 +231,6 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     widget.onBottomHeightChanged(height);
   }
 
-  QueuePlace _placeIn(double width, {required bool isWide}) {
-    if (!isWide) return .tab;
-    final pageWidth = width - _dockedWidth - MediaQuery.paddingOf(context).left;
-    return pageWidth >= _leastPageWidth ? .docked : .none;
-  }
-
   /// Runs once the frame is drawn: what it calls may build the app anew.
   void _tellPlace(Duration _) {
     if (!mounted) return;
@@ -259,7 +238,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
       _toldPlace = _place;
       widget.onQueuePlaceChanged(_place);
     }
+    _leaveQueueTab();
+  }
 
+  /// A wide frame has no tab for the queue: Home is selected in its place.
+  void _leaveQueueTab() {
     final leavesQueueTab = _isWide && widget.tab == .queue;
     if (leavesQueueTab == _hasLeftQueueTab) return;
     _hasLeftQueueTab = leavesQueueTab;
@@ -274,7 +257,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, constraints) => OsmlLayoutBuilder(
       builder: (context, layout) {
-        _place = _placeIn(constraints.maxWidth, isWide: layout.atLeast(.wide));
+        _place = QueuePlace.of(
+          constraints.maxWidth,
+          isWide: layout.atLeast(.wide),
+          leftInset: MediaQuery.paddingOf(context).left,
+        );
         SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
         return _buildParts(context, constraints.maxHeight);
       },
@@ -315,7 +302,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
             isHidden: isTyping,
             child: _isWide
                 ? const SizedBox.shrink()
-                : TabsGround(
+                : BottomBarGround(
                     child: FrameInsets(
                       insets: sidesAndBottom,
                       child: FrameTabs(
@@ -354,7 +341,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
       page: _buildPage(inPageArea.removePadding(removeRight: _isDocked)),
       docked: _isDocked
           ? SizedBox(
-              width: _dockedWidth,
+              width: QueuePlace.dockedWidth,
               child: MediaQuery(
                 data: inPageArea.removePadding(removeLeft: true),
                 child: widget.dockedQueue,
@@ -372,7 +359,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
             right: _isDocked ? 0 : null,
             bottom: 0,
           ),
-          child: _buildBannerColumn(context),
+          child: FrameBannerColumn(
+            isWide: _isWide,
+            isQueueDocked: _isDocked,
+            banners: widget.banners,
+          ),
         ),
       ),
     );
@@ -423,7 +414,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     place: _pageBarPlace,
     empty: Builder(
       builder: (context) => _isWide
-          ? TabsGround(child: _buildWideBar(context))
+          ? BottomBarGround(child: _buildWideBar(context))
           : widget.miniPlayer(context, _openPlayer),
     ),
   );
@@ -438,35 +429,6 @@ class _AppFrameState extends ConsumerState<AppFrame> {
           ? null
           : () => _closePanelsThen(pressNowPlaying),
       onPressQueue: () => _closePanelsThen(widget.onPressQueue),
-    );
-  }
-
-  /// The banners across the page area, or in the right column of a wide page.
-  Widget _buildBannerColumn(BuildContext context) {
-    final (:width, :right) = switch (_isWide) {
-      false => (width: double.infinity, right: 0.0),
-      true when _isDocked => (width: 284.0, right: 26.0),
-      true => (width: 336.0, right: 64.0),
-    };
-    return Padding(
-      padding: EdgeInsets.only(right: right),
-      child: Align(
-        alignment: Alignment.topRight,
-        heightFactor: 1,
-        child: SizedBox(width: width, child: _buildBanners(context)),
-      ),
-    );
-  }
-
-  Widget _buildBanners(BuildContext context) {
-    final osml = context.osml;
-    return LayoutBuilder(
-      builder: (_, room) => ShellBannerRegion(
-        maxHeight: room.maxHeight,
-        ground: osml.color(.background),
-        countStyle: osml.type(.detail).copyWith(color: osml.color(.textMuted)),
-        banners: widget.banners,
-      ),
     );
   }
 

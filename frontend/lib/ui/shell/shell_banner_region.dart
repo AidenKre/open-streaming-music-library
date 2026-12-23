@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
-/// The banners above the mini player. Each banner decides its own
+/// The banners above the bar at the bottom. Each banner decides its own
 /// visibility; their MEASURED heights tell the region whether it fits in
 /// [maxHeight]. When it doesn't, the region is capped, scrolls, and shows a
 /// 'Notifications (n)' label counting the banners actually shown, in

@@ -182,8 +182,8 @@ class _Tab extends StatelessWidget {
 
 /// The paper under a bar at the bottom of the window, torn along its top. The
 /// tear reaches a few pixels past the top of [child].
-class TabsGround extends StatelessWidget {
-  const TabsGround({super.key, required this.child});
+class BottomBarGround extends StatelessWidget {
+  const BottomBarGround({super.key, required this.child});
 
   final Widget child;
 
@@ -191,7 +191,7 @@ class TabsGround extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = context.osml.color;
     return CustomPaint(
-      painter: _TabsGroundPainter(
+      painter: _BottomBarGroundPainter(
         behind: color(.background),
         paper: color(.panel),
         edgeInk: color(.borderStrong),
@@ -201,8 +201,8 @@ class TabsGround extends StatelessWidget {
   }
 }
 
-class _TabsGroundPainter extends CustomPainter {
-  const _TabsGroundPainter({
+class _BottomBarGroundPainter extends CustomPainter {
+  const _BottomBarGroundPainter({
     required this.behind,
     required this.paper,
     required this.edgeInk,
@@ -242,6 +242,6 @@ class _TabsGroundPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TabsGroundPainter old) =>
+  bool shouldRepaint(_BottomBarGroundPainter old) =>
       behind != old.behind || paper != old.paper || edgeInk != old.edgeInk;
 }

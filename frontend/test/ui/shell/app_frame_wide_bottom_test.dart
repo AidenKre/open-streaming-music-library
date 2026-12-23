@@ -21,14 +21,11 @@ void main() {
   _roomTests();
 }
 
-Finder _button(String label) =>
-    find.byWidgetPredicate((part) => part is Button && part.label == label);
-
 Future<List<String>> _press(
   WidgetTester tester,
   FrameStage stage,
   String label,
-) => stage.pressAt(tester.getCenter(_button(label)));
+) => stage.pressAt(tester.getCenter(buttonNamed(label)));
 
 void _buttonTests() {
   testWidgets('beside the controls of the player the bottom bar has the '
@@ -64,7 +61,7 @@ void _buttonTests() {
     expect(controls.bottom, 800);
     expect(
       controls.right,
-      lessThanOrEqualTo(tester.getRect(_button('Now playing')).left),
+      lessThanOrEqualTo(tester.getRect(buttonNamed('Now playing')).left),
     );
   });
 
@@ -74,8 +71,8 @@ void _buttonTests() {
     final stage = FrameStage(tester)..isPlaying = false;
     await stage.show();
 
-    expect(_button('Now playing'), findsNothing);
-    expect(tester.widget<Button>(_button('Queue')).kind, ButtonKind.quiet);
+    expect(buttonNamed('Now playing'), findsNothing);
+    expect(tester.widget<Button>(buttonNamed('Queue')).kind, ButtonKind.quiet);
     expect(await _press(tester, stage, 'Queue'), ['queue']);
   });
 }
@@ -92,7 +89,7 @@ void _pageBarTests() {
     expect(stage.placeOf('select bar'), const Rect.fromLTRB(0, 726, 1280, 800));
     expect(stage.placeOf('page').bottom, 726);
     for (final label in ['Now playing', 'Queue']) {
-      expect(_button(label).hitTestable(), findsNothing, reason: label);
+      expect(buttonNamed(label).hitTestable(), findsNothing, reason: label);
     }
     expect(stage.canPress('controls'), isFalse);
     expect(await stage.press('add'), ['add']);
@@ -171,9 +168,10 @@ void _bannerTests() {
     expect(await stage.press('dismiss 2'), ['dismiss 2']);
 
     await stage.openQueue(isOpen: true);
+    expect(stage.placeOf('banner 0'), const Rect.fromLTRB(556, 636, 840, 694));
+    expect(stage.placeOf('banner 2'), const Rect.fromLTRB(556, 694, 840, 738));
     expect(tester.getRect(region).left, greaterThanOrEqualTo(433));
     expect(tester.getRect(region).right, lessThanOrEqualTo(866));
-    expect(stage.placeOf('banner 2').bottom, 738);
     expect(await stage.press('dismiss 0'), ['dismiss 0']);
   });
 
@@ -227,7 +225,7 @@ void _roomTests() {
       await tester.pumpAndSettle();
 
       expect(stage.canPress('dismiss 0'), isFalse);
-      expect(_button('Now playing').hitTestable(), findsNothing);
+      expect(buttonNamed('Now playing').hitTestable(), findsNothing);
       expect(stage.canPress('bell'), hasTopBar, reason: '$left');
       expect(stage.placeOf('page').bottom, left);
       expect(stage.placeOf('docked queue').bottom, left);
@@ -262,7 +260,7 @@ void _roomTests() {
     expect(stage.placeOf('controls').top, 718);
     expect(stage.placeOf('controls').bottom, 780);
     expect(stage.placeOf('controls').left, greaterThanOrEqualTo(30));
-    expect(tester.getRect(_button('Queue')).right, lessThanOrEqualTo(1230));
+    expect(tester.getRect(buttonNamed('Queue')).right, lessThanOrEqualTo(1230));
     expect(stage.bottomHeights.last, 82);
     expect(stage.area.clearHeights.value, (bar: 82.0, tabs: 0.0));
 
@@ -289,6 +287,6 @@ void _roomTests() {
     expect(await _press(tester, stage, 'Now playing'), ['now playing']);
     expect(await _press(tester, stage, 'Queue 48000'), ['queue']);
     expect(await stage.press('pause'), ['pause']);
-    expect(tester.getRect(_button('Queue 48000')).height, closeTo(44, 0.1));
+    expect(tester.getRect(buttonNamed('Queue 48000')).height, closeTo(44, 0.1));
   });
 }

@@ -147,7 +147,8 @@ class SampleShuffleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: isOffline ? 233.4 : 201.2,
+    width:
+        (isOffline ? 233.4 : 201.2) * MediaQuery.textScalerOf(context).scale(1),
     child: Button(
       label: isOffline ? 'Shuffle downloaded' : 'Shuffle library',
       sign: .shuffle,
@@ -226,7 +227,7 @@ class SampleWideSelectBar extends StatelessWidget {
     height: 74,
     child: Stack(
       children: [
-        const Positioned.fill(child: TabsGround(child: SizedBox.expand())),
+        const Positioned.fill(child: BottomBarGround(child: SizedBox.expand())),
         const Positioned(
           left: 44,
           top: 16,

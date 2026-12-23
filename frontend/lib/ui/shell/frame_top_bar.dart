@@ -73,7 +73,7 @@ class WideTopBar extends ConsumerWidget {
                 if (shuffleButton case final button?)
                   BarLinePart(button, gap: 12, leastGap: 8),
                 if (connection case final connection?)
-                  BarLinePart(connection, gap: 20, leastGap: 12),
+                  BarLinePart(connection, gap: 20, leastGap: 8),
               ],
             ),
           ),

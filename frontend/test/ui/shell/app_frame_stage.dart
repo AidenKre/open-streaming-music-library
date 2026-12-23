@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
+import 'package:frontend/ui/shell/queue_place.dart';
 
 import '../../helpers/osml_app.dart';
 import '../../helpers/pressables.dart';
@@ -36,6 +38,10 @@ void setWindow(
     ..viewInsets = FakeViewPadding(bottom: keyboard);
   addTearDown(tester.view.reset);
 }
+
+/// The design's button with the label [label].
+Finder buttonNamed(String label) =>
+    find.byWidgetPredicate((part) => part is Button && part.label == label);
 
 /// An [AppFrame] with stand-ins for all that is given to it.
 ///
@@ -66,10 +72,8 @@ class FrameStage {
   /// The buttons in the top bar that are given as its actions.
   List<String> actions = ['settings'];
 
-  /// The widths of the stand-ins in the top bar.
+  /// The width of the stand-in for the bell.
   double bellWidth = 64;
-  double shuffleWidth = 201;
-  double connectionWidth = 156;
 
   /// The heights of the stand-ins. A change draws only that one again, not the
   /// frame.
@@ -169,8 +173,8 @@ class FrameStage {
         _button(action, size: const Size.square(44)),
     ],
     bell: _button('bell', size: Size(bellWidth, 44)),
-    shuffleButton: _button('shuffle', size: Size(shuffleWidth, 44)),
-    connection: _button('connection', size: Size(connectionWidth, 18)),
+    shuffleButton: _button('shuffle', size: const Size(201, 44)),
+    connection: _button('connection', size: const Size(171, 18)),
     banners: [
       for (final (index, height) in banners.indexed)
         _Strip(

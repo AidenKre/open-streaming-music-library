@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/button.dart';
-import 'package:frontend/ui/shell/app_frame.dart';
+import 'package:frontend/ui/shell/queue_place.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
@@ -22,13 +22,8 @@ void main() {
   _manyStepsTests();
 }
 
-ButtonKind _kindOfQueueButton(WidgetTester tester) => tester
-    .widget<Button>(
-      find.byWidgetPredicate(
-        (part) => part is Button && part.label.startsWith('Queue'),
-      ),
-    )
-    .kind;
+ButtonKind _kindOfQueueButton(WidgetTester tester) =>
+    tester.widget<Button>(buttonNamed('Queue')).kind;
 
 void _dockTests() {
   testWidgets('the queue is closed at first; opened it stands beside a '
@@ -88,6 +83,23 @@ void _dockTests() {
       );
     });
   }
+
+  testWidgets('a safe area at the left is no room for the page beside the '
+      'docked queue', (tester) async {
+    const safeArea = EdgeInsets.only(left: 30);
+    setWindow(tester, const Size(1203, 800), safeArea: safeArea);
+    final stage = FrameStage(tester);
+    stage.isQueueOpen.value = true;
+    await stage.show();
+    expect(named('docked queue'), findsNothing);
+    expect(stage.queuePlaces.last, QueuePlace.none);
+
+    setWindow(tester, const Size(1204, 800), safeArea: safeArea);
+    await tester.pumpAndSettle();
+    expect(named('docked queue'), findsOneWidget);
+    expect(stage.queuePlaces.last, QueuePlace.docked);
+    expect(stage.placeOf('page').width, 760);
+  });
 }
 
 void _placeTests() {
