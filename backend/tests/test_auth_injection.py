@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from app.auth.login_limit import LoginLimit
 from tests.conftest import TEST_ADMIN_PASSWORD, AppClient, OpenAppClient
+from tests.manual_clock import ManualClock
 from tests.rows import must
 from tests.sqlite_helpers import sql_rows
 
@@ -28,6 +30,14 @@ HOSTILE_USERNAMES = [
     "adm\u0131n",  # dotless i
     "ADMİN",  # dotted capital I; lower() gives "admi̇n"
 ]
+
+
+@pytest.fixture
+def module_app_client(module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch) -> AppClient:
+    """The shared app with no sign-in attempt counted yet, as each test finds it."""
+    limit = LoginLimit(ManualClock())
+    monkeypatch.setattr(module_app_client.app.state, "login_limit", limit, raising=False)
+    return module_app_client
 
 
 def _users(client: AppClient) -> list[str]:
