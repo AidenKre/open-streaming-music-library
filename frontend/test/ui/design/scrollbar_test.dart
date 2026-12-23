@@ -313,9 +313,17 @@ void _pointerKindTests() {
     }
   });
 
-  for (final (:name, :start) in const [
-    (name: 'beside the bar', start: Offset(377, 80)),
-    (name: 'on the thumb', start: Offset(393, 80)),
+  for (final (:name, :start, :offset) in [
+    (
+      name: 'beside the bar',
+      start: const Offset(377, 80),
+      offset: lessThan(100),
+    ),
+    (
+      name: 'on the thumb',
+      start: const Offset(393, 80),
+      offset: lessThanOrEqualTo(100),
+    ),
   ]) {
     testWidgets('a finger $name hides it for as long as it scrolls and never '
         'drags the thumb, which a mouse then can', (tester) async {
@@ -334,10 +342,7 @@ void _pointerKindTests() {
       await finger.up();
       await tester.pumpAndSettle();
       expect(await _look(tester), isEmpty);
-      expect(
-        list.controller.offset,
-        name == 'beside the bar' ? lessThan(100) : lessThanOrEqualTo(100),
-      );
+      expect(list.controller.offset, offset);
 
       list.controller.jumpTo(0);
       final mouse = await _mouseOver(tester, _onThumb);
