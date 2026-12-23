@@ -136,12 +136,13 @@ class BrowseRepository {
   }) {
     _checkKind(query, const {MediaKind.artists});
     return _db
-        .watchArtistList(
+        .selectArtistList(
           query,
           orderBy: CollectionOrdering.artistsSortedBy(query.sort),
           limit: limit,
           offset: offset,
         )
+        .watch()
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
   }
 
@@ -152,12 +153,13 @@ class BrowseRepository {
   }) {
     _checkKind(query, const {MediaKind.albums});
     return _db
-        .watchAlbumList(
+        .selectAlbumList(
           query,
           orderBy: CollectionOrdering.albumsSortedBy(query.sort),
           limit: limit,
           offset: offset,
         )
+        .watch()
         .map((rows) => rows.map(AlbumUI.fromQueryRow).toList(growable: false));
   }
 
@@ -198,13 +200,14 @@ class BrowseRepository {
   }) => switch (query.kind) {
     MediaKind.artists =>
       _db
-          .watchArtistList(
+          .selectArtistList(
             query,
             orderBy: CollectionOrdering.artistsSortedBy(query.sort),
             withAddedAt: true,
             limit: limit,
             offset: offset,
           )
+          .watch()
           .map(
             (rows) => [
               for (final row in rows)
@@ -216,13 +219,14 @@ class BrowseRepository {
           ),
     MediaKind.albums =>
       _db
-          .watchAlbumList(
+          .selectAlbumList(
             query,
             orderBy: CollectionOrdering.albumsSortedBy(query.sort),
             withAddedAt: true,
             limit: limit,
             offset: offset,
           )
+          .watch()
           .map(
             (rows) => [
               for (final row in rows)
@@ -238,6 +242,73 @@ class BrowseRepository {
       offset: offset,
     ).map((rows) => [for (final track in rows) RecentlyAddedTrack(track)]),
   };
+
+  /// Whether the list of [query] has a track, and whether it has a downloaded
+  /// one. Live.
+  Stream<({bool any, bool downloaded})> watchTracksInList(ListQuery query) =>
+      _db.watchTracksInList(query);
+
+  /// The uuids of the whole list of [query], of tracks or singles.
+  Future<List<String>> getListTrackUuids(ListQuery query) {
+    _checkKind(query, const {MediaKind.singles, MediaKind.tracks});
+    final order = CollectionOrdering.tracksListedBy(query);
+    return _db.getListTrackUuids(
+      query,
+      albumOrder: order.albums,
+      orderBy: order.tracks,
+    );
+  }
+
+  /// The ids of the whole list of [query], of artists.
+  Future<List<int>> getListArtistIds(ListQuery query) async {
+    _checkKind(query, const {MediaKind.artists});
+    final rows = await _db
+        .selectArtistList(
+          query,
+          orderBy: CollectionOrdering.artistsSortedBy(query.sort),
+          idsOnly: true,
+        )
+        .get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
+  /// The ids of the whole list of [query], of albums.
+  Future<List<int>> getListAlbumIds(ListQuery query) async {
+    _checkKind(query, const {MediaKind.albums});
+    final rows = await _db
+        .selectAlbumList(
+          query,
+          orderBy: CollectionOrdering.albumsSortedBy(query.sort),
+          idsOnly: true,
+        )
+        .get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
+  /// For each of [artistIds] the uuids of the tracks [getTracksForScope] gives
+  /// for that artist, in its order; an artist without one is left out.
+  Future<Map<int, List<String>>> getTrackUuidsByArtist(
+    List<int> artistIds, {
+    required bool downloadedOnly,
+  }) {
+    final order = CollectionOrdering.artistTracks;
+    return _db.getTrackUuidsByArtist(
+      artistIds,
+      albumOrder: order.albums,
+      orderBy: order.tracks,
+      downloadedOnly: downloadedOnly,
+    );
+  }
+
+  /// [getTrackUuidsByArtist] for albums, each with its own artist.
+  Future<Map<int, List<String>>> getTrackUuidsByAlbum(
+    List<int> albumIds, {
+    required bool downloadedOnly,
+  }) => _db.getTrackUuidsByAlbum(
+    albumIds,
+    orderBy: CollectionOrdering.albumTracks,
+    downloadedOnly: downloadedOnly,
+  );
 
   // ── Tracks ──────────────────────────────────────────────────────────────
 

@@ -3,6 +3,7 @@
 // `seedPlayableLibrary`; expected queues are written out by hand.
 import 'dart:async';
 
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_sort.dart';
@@ -289,7 +290,8 @@ void _recordTests() {
       ),
     };
     final taps = queue.db.select(queue.db.historyEvents)
-      ..where((e) => e.kind.equals('clicked'));
+      ..where((e) => e.kind.equals('clicked'))
+      ..orderBy([(e) => OrderingTerm(expression: e.localId)]);
     final before = (await taps.get()).length;
 
     for (final MapEntry(key: list, value: source) in lists.entries) {

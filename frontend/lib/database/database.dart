@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:drift/native.dart';
@@ -18,6 +19,7 @@ part 'browse_queries.dart';
 part 'database.g.dart';
 part 'download_state_queries.dart';
 part 'edit_outbox_queries.dart';
+part 'list_track_queries.dart';
 part 'query_parameters.dart';
 part 'search_index.dart';
 part 'tables.dart';
@@ -158,6 +160,7 @@ class AppDatabase extends _$AppDatabase
         _DownloadStateQueries,
         _SearchIndex,
         _BrowseQueries,
+        _ListTrackQueries,
         // Must follow _SearchIndex: its 'on' clause needs that mixin.
         _EditOutboxQueries
     implements LocalResettable {

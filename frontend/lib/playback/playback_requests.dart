@@ -331,7 +331,8 @@ final class Failed extends PlaybackOutcome {
 /// (canonical, or a full random permutation from the injected generator
 /// written before activation) and keeps the current repeat mode. The caller
 /// resolves the membership; the playback model never queries the library.
-/// [PlaySelection] is the same with a canonical start.
+/// [PlayWholeList] is the same for a list a page shows, and [PlaySelection]
+/// for picked tracks, always with a canonical start.
 class PlaybackRequests {
   PlaybackRequests(this._ref);
   final Ref _ref;
@@ -408,7 +409,11 @@ class PlaybackRequests {
           request.uuids,
           ShuffleStart.canonical,
         ),
-        PlayWholeList() => throw UnimplementedError(),
+        PlayWholeList() => await _playMembers(
+          request.source,
+          request.uuids,
+          request.shuffle,
+        ),
       };
     } catch (error) {
       return Failed(error);

@@ -71,12 +71,11 @@ class RecentlyPlayedRepository {
   final BrowseRepository _browse;
 
   /// The SQL stage alone: deduped, eligible refs in tuple order, before the
-  /// Dart re-validation and hydration.
-  @visibleForTesting
+  /// Dart re-validation and hydration; at most [limit], or all when it is null.
   Future<List<RecentRef>> eligibleRefs({
     int? boundaryLocalId,
     RecentRef? after,
-    required int limit,
+    int? limit,
     bool downloadedOnly = false,
     MediaKind? kind,
   }) async {
@@ -401,7 +400,7 @@ const _afterEveryEvent = 9007199254740991;
 (String, List<Variable>) _eligibleRefsSql({
   required int? boundaryLocalId,
   required RecentRef? after,
-  required int limit,
+  required int? limit,
   required bool downloadedOnly,
   required MediaKind? kind,
 }) {
@@ -422,7 +421,8 @@ const _afterEveryEvent = 9007199254740991;
       ..add(Variable.withString(after.type.name))
       ..add(Variable.withString(after.ref));
   }
-  vars.add(Variable.withInt(limit));
+  // SQLite reads a negative LIMIT as "no limit".
+  vars.add(Variable.withInt(limit ?? -1));
   final sql =
       'WITH ranked AS ('
       'SELECT entity_type, entity_ref, occurred_at, event_uuid, '

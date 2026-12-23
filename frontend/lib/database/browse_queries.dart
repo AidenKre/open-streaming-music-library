@@ -67,6 +67,7 @@ mixin _BrowseQueries on _$AppDatabase {
   /// album follows, then one on no album.
   Selectable<QueryRow> _selectTracks(
     _TrackFilter filter, {
+    String columns = trackSelectColumns,
     List<AlbumOrderParameter> albumOrder = const [],
     List<OrderParameter> orderBy = const [],
     int? limit,
@@ -78,16 +79,9 @@ mixin _BrowseQueries on _$AppDatabase {
       withAlbums: albumOrder.isNotEmpty,
       orderJoins: byPlayed ? _playedJoin('uuid_id', 'tm.uuid_id') : '',
     );
-    var sql = 'SELECT $trackSelectColumns $rows';
+    var sql = 'SELECT $columns $rows';
 
-    final terms = [
-      if (albumOrder.isNotEmpty) ...[
-        'a.id IS NULL',
-        'a.artist_id IS NOT tm.artist_id',
-        for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
-      ],
-      if (orderBy.isNotEmpty) trackOrderClause(orderBy),
-    ];
+    final terms = _trackOrderTerms(albumOrder, orderBy);
     if (terms.isNotEmpty) sql += ' ORDER BY ${terms.join(', ')}';
 
     if (limit != null || offset > 0) {
@@ -187,20 +181,23 @@ mixin _BrowseQueries on _$AppDatabase {
     ).watch();
   }
 
-  /// Reactive page of a list of albums. [withAddedAt] adds the column
-  /// `added_at` (see [_newestJoin]) in an order that does not need it.
-  Stream<List<QueryRow>> watchAlbumList(
+  /// A page of a list of albums. [withAddedAt] adds the column `added_at` (see
+  /// [_newestJoin]) in an order that does not need it; with [idsOnly] a row is
+  /// the `id` alone.
+  Selectable<QueryRow> selectAlbumList(
     ListQuery query, {
     required List<AlbumOrderParameter> orderBy,
     bool withAddedAt = false,
+    bool idsOnly = false,
     int? limit,
     int offset = 0,
   }) {
-    return _watchParents(
+    return _selectParents(
       query,
       _albumProjection(
         downloadedOnly: query.filter == LibraryFilter.downloaded,
       ),
+      idsOnly: idsOnly,
       orderColumns: {
         for (final o in orderBy) o.column,
         if (withAddedAt) 'added_at',
@@ -211,19 +208,21 @@ mixin _BrowseQueries on _$AppDatabase {
     );
   }
 
-  /// The artists' form of [watchAlbumList].
-  Stream<List<QueryRow>> watchArtistList(
+  /// The artists' form of [selectAlbumList].
+  Selectable<QueryRow> selectArtistList(
     ListQuery query, {
     required List<ArtistOrderParameter> orderBy,
     bool withAddedAt = false,
+    bool idsOnly = false,
     int? limit,
     int offset = 0,
   }) {
-    return _watchParents(
+    return _selectParents(
       query,
       _artistProjection(
         downloadedOnly: query.filter == LibraryFilter.downloaded,
       ),
+      idsOnly: idsOnly,
       orderColumns: {
         for (final o in orderBy) o.column,
         if (withAddedAt) 'added_at',
@@ -235,9 +234,10 @@ mixin _BrowseQueries on _$AppDatabase {
   }
 
   /// The [projection] rows of [query], with what [orderColumns] need joined.
-  Stream<List<QueryRow>> _watchParents(
+  Selectable<QueryRow> _selectParents(
     ListQuery query,
     String projection, {
+    required bool idsOnly,
     required Set<String> orderColumns,
     required List<String> orderBy,
     required int? limit,
@@ -254,8 +254,11 @@ mixin _BrowseQueries on _$AppDatabase {
         if (byPlayed) _playedJoin(column, 'a.id'),
       ].join(),
     );
+    final columns = idsOnly
+        ? 'a.id'
+        : 'a.*${withAddedAt ? ', newest.added_at' : ''}';
     return customSelect(
-      'SELECT a.*${withAddedAt ? ', newest.added_at' : ''} $rows '
+      'SELECT $columns $rows '
       'ORDER BY ${orderBy.join(', ')} LIMIT ? OFFSET ?',
       variables: [...vars, ..._pageVariables(limit, offset)],
       readsFrom: {
@@ -265,7 +268,7 @@ mixin _BrowseQueries on _$AppDatabase {
         tracks,
         if (byPlayed) historyEvents,
       },
-    ).watch();
+    );
   }
 
   /// The rows of a list of albums or artists as `FROM ... WHERE ...` with its
@@ -314,14 +317,17 @@ mixin _BrowseQueries on _$AppDatabase {
     MediaKind.tracks => throw ArgumentError.value(kind, 'kind'),
   };
 
+  /// The rows of the whole list of [query], of any kind, as [_trackRows] and
+  /// [_parentRows] give them.
+  (String, List<Variable>) _listRows(ListQuery query) => switch (query.kind) {
+    MediaKind.singles || MediaKind.tracks => _trackRows(_TrackFilter.of(query)),
+    MediaKind.artists ||
+    MediaKind.albums => _parentRows(query, _parentOf(query.kind).table),
+  };
+
   /// Reactive number of rows of the whole list of [query].
   Stream<int> watchListCount(ListQuery query) {
-    final (rows, vars) = switch (query.kind) {
-      MediaKind.singles ||
-      MediaKind.tracks => _trackRows(_TrackFilter.of(query)),
-      MediaKind.artists ||
-      MediaKind.albums => _parentRows(query, _parentOf(query.kind).table),
-    };
+    final (rows, vars) = _listRows(query);
     return customSelect(
       'SELECT COUNT(*) AS n $rows',
       variables: vars,
@@ -373,21 +379,15 @@ mixin _BrowseQueries on _$AppDatabase {
     ];
   }
 
-  /// The uuids one statement asks about: well under SQLite's limit on
+  /// The ids one statement asks about: well under SQLite's limit on
   /// variables, which a long list would pass.
-  static const _uuidsPerRead = 500;
+  static const _idsPerRead = 500;
 
   Future<List<QueryRow>> getTracksByUuids(List<String> uuids) async {
     if (uuids.isEmpty) return [];
 
     final rowsByUuid = <String, QueryRow>{};
-    for (var start = 0; start < uuids.length; start += _uuidsPerRead) {
-      final chunk = uuids.sublist(
-        start,
-        start + _uuidsPerRead < uuids.length
-            ? start + _uuidsPerRead
-            : uuids.length,
-      );
+    for (final chunk in uuids.slices(_idsPerRead)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final sql =
           'SELECT $trackSelectColumns '

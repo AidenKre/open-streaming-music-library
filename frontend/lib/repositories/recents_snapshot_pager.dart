@@ -54,6 +54,22 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
     return key;
   }
 
+  /// Whether [token] was captured with the Downloaded selection.
+  bool downloadedOnly(HistorySnapshotToken token) =>
+      _keyOf(token).downloadedOnly;
+
+  /// Every ref of the snapshot of [token], in the order of its pages. It does
+  /// not ask whether [token] has expired: read it under
+  /// `HistorySnapshotService.readUnder` for that.
+  Future<List<RecentRef>> allRefs(HistorySnapshotToken token) {
+    final key = _keyOf(token);
+    return _recents.eligibleRefs(
+      boundaryLocalId: token.boundaryLocalId,
+      downloadedOnly: key.downloadedOnly,
+      kind: key.kind,
+    );
+  }
+
   @override
   Future<SnapshotPageResult<ResolvedRecent, RecentRef>> page(
     HistorySnapshotToken token,
