@@ -166,7 +166,7 @@ void main() {
       expect(await trackUuids(), isEmpty);
       expect(f.existsSync(), isTrue);
       expect(await _cleanupRows(db), [
-        {'path': f.path, 'local_binding_id': token, 'attempts': 1},
+        {'path': p.basename(f.path), 'local_binding_id': token, 'attempts': 1},
       ]);
 
       unlinkError = null;
@@ -257,7 +257,7 @@ void main() {
       expect(await trackUuids(), ['u2']);
       expect(
         [for (final r in await _cleanupRows(db)) r['path']],
-        [f.path, d.path],
+        [p.basename(f.path), p.basename(d.path)],
       );
     });
   });
@@ -436,7 +436,7 @@ void main() {
       expect(await trackUuids(), isEmpty);
       expect(f.existsSync(), isTrue);
       expect(await _cleanupRows(db), [
-        {'path': f.path, 'local_binding_id': token, 'attempts': 1},
+        {'path': p.basename(f.path), 'local_binding_id': token, 'attempts': 1},
       ]);
     });
   });

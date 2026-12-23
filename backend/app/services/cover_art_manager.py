@@ -2,7 +2,7 @@ import contextlib
 import hashlib
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, wait
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -215,6 +215,13 @@ class CoverArtManager:
         self._owed_ids: frozenset[str] = frozenset()
         # The pass last handed to the pool (None before the first).
         self._running_pass: Future | None = None
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        """No cover is saved or released while held. Taken before a database
+        transaction, never inside one."""
+        with self._lock:
+            yield
 
     def add_album_art(self, image_bytes: bytes, *, owner_id: int) -> int:
         return self.add_album_art_with_status(image_bytes, owner_id=owner_id).cover_art_id
