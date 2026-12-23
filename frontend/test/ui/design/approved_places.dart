@@ -23,7 +23,8 @@ Map<String, OsmlTokens> approvedThemes({required bool isApprovedInLight}) => {
 
 /// Registers a test for each of [themes] that draws [parts] on [ground], each
 /// at the place that [placeOf] tells, and hands every one of them as it is
-/// shown to [expectAsApproved].
+/// shown to [expectAsApproved]. From [barTop] down the page has the ground of a
+/// bar.
 ///
 /// Each test is called what [nameIn] says for its theme. The pictures are named
 /// for [page] and the theme as [captureRenders] does.
@@ -36,6 +37,7 @@ void testApprovedPlaces<P>(
   required void Function(WidgetTester tester, Finder shown, P part)
   expectAsApproved,
   OsmlColor ground = .background,
+  double? barTop,
   Map<String, OsmlTokens> themes = osmlThemes,
 }) {
   for (final MapEntry(key: theme, value: tokens) in themes.entries) {
@@ -48,7 +50,11 @@ void testApprovedPlaces<P>(
         height: screen.height,
         builder: (_) => osmlApp(
           tokens,
-          _ApprovedPlaces([for (final part in parts) placeOf(part)], ground),
+          _ApprovedPlaces(
+            [for (final part in parts) placeOf(part)],
+            ground: ground,
+            barTop: barTop,
+          ),
         ),
         beforeCapture: (tester) => tester.pump(),
       );
@@ -63,10 +69,11 @@ void testApprovedPlaces<P>(
 
 /// The [parts] on [ground], each at its place and with its index as the key.
 class _ApprovedPlaces extends StatelessWidget {
-  const _ApprovedPlaces(this.parts, this.ground);
+  const _ApprovedPlaces(this.parts, {required this.ground, this.barTop});
 
   final List<PlacedPart> parts;
   final OsmlColor ground;
+  final double? barTop;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
@@ -74,6 +81,11 @@ class _ApprovedPlaces extends StatelessWidget {
     child: OsmlLayoutBuilder(
       builder: (_, _) => Stack(
         children: [
+          if (barTop case final top?)
+            Positioned.fill(
+              top: top,
+              child: ColoredBox(color: context.osml.color(.panel)),
+            ),
           for (final (index, (:at, :part)) in parts.indexed)
             Positioned.fromRect(key: ValueKey(index), rect: at, child: part),
         ],

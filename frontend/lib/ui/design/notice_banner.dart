@@ -148,7 +148,12 @@ typedef _Look = ({
 });
 
 _Look _lookOf(NoticeSeverity severity) => switch (severity) {
-  .info => (sign: .info, signSize: .chip, ink: .firstInk, word: 'Information'),
+  .info => (
+    sign: .info,
+    signSize: .extraSmall,
+    ink: .firstInk,
+    word: 'Information',
+  ),
   .warning => (
     sign: .close,
     signSize: .extraLarge,

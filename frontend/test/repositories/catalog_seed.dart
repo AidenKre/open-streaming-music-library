@@ -1,4 +1,4 @@
-// Explicit-ID catalog and click seeding for the recents and resolver
+// Explicit-ID catalog, click and listen seeding for the recents and resolver
 // tests. Every ID, name and timestamp is chosen by the test, so expected
 // results come from the test's own manifest, never from production SQL.
 import 'package:drift/drift.dart';
@@ -96,6 +96,27 @@ class CatalogSeed {
 
   var _seq = 0;
 
+  /// One finished listen of track [uuid].
+  Future<void> play(
+    String uuid, {
+    required double seconds,
+    double length = 180,
+    int at = 1,
+  }) => db
+      .into(db.historyEvents)
+      .insert(
+        HistoryEventsCompanion.insert(
+          eventUuid: 'ev-${(_seq++).toString().padLeft(6, '0')}',
+          kind: 'play',
+          entityType: 'track',
+          entityRef: uuid,
+          occurredAt: at,
+          secondsPlayed: Value(seconds),
+          trackLength: Value(length),
+          pendingUpload: false,
+        ),
+      );
+
   /// One `clicked` history row. [eventUuid] defaults to a fresh unique
   /// value; pass it to pin tie order.
   Future<void> click(
@@ -114,6 +135,29 @@ class CatalogSeed {
           entityRef: ref,
           occurredAt: at,
           pendingUpload: false,
+        ),
+      );
+
+  /// One listen of [seconds] that started at [at], to a [track] of [length]
+  /// seconds.
+  Future<void> listen(
+    int at,
+    double seconds, {
+    String track = 't-1',
+    double length = 200,
+    bool pending = false,
+  }) => db
+      .into(db.historyEvents)
+      .insert(
+        HistoryEventsCompanion.insert(
+          eventUuid: 'listen-${_seq++}',
+          kind: 'play',
+          entityType: 'track',
+          entityRef: track,
+          occurredAt: at,
+          secondsPlayed: Value(seconds),
+          trackLength: Value(length),
+          pendingUpload: pending,
         ),
       );
 }

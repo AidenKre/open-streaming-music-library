@@ -147,9 +147,7 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
 /// variants so a fix can't land in one and miss the other.
 bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
   final manager = ref.watch(downloadManagerListenableProvider);
-  return manager.state.jobs.any(
-    (j) => scopeId(j) == id && (j.isQueued || j.isActive),
-  );
+  return manager.state.jobs.any((j) => scopeId(j) == id && j.isPending);
 }
 
 /// True iff any queued/active jobs belong to the given album.
@@ -191,6 +189,16 @@ final _artistDownloadCountsMapProvider =
       return ref.watch(databaseProvider).getAllArtistDownloadCounts();
     });
 
+/// [id]'s counts in [read]. While they are counted again it has the last known
+/// ones.
+AsyncValue<({int downloaded, int total})?> _countsOf(
+  AsyncValue<Map<int, ({int total, int downloaded})>> read,
+  int id,
+) => switch (read.value) {
+  final map? => AsyncData(_sliceCounts(map, id)),
+  null => read.whenData((map) => _sliceCounts(map, id)),
+};
+
 /// [id]'s counts, or null when the map has no entry (unknown, not 0/0).
 ({int downloaded, int total})? _sliceCounts(
   Map<int, ({int total, int downloaded})> map,
@@ -206,9 +214,8 @@ final _artistDownloadCountsMapProvider =
 /// map provider.
 final albumDownloadCountsProvider =
     Provider.family<AsyncValue<({int downloaded, int total})?>, int>(
-      (ref, albumId) => ref
-          .watch(_albumDownloadCountsMapProvider)
-          .whenData((map) => _sliceCounts(map, albumId)),
+      (ref, albumId) =>
+          _countsOf(ref.watch(_albumDownloadCountsMapProvider), albumId),
     );
 
 /// DB-backed (downloaded, total) counts for an artist; refreshes on each
@@ -216,9 +223,8 @@ final albumDownloadCountsProvider =
 /// map provider.
 final artistDownloadCountsProvider =
     Provider.family<AsyncValue<({int downloaded, int total})?>, int>(
-      (ref, artistId) => ref
-          .watch(_artistDownloadCountsMapProvider)
-          .whenData((map) => _sliceCounts(map, artistId)),
+      (ref, artistId) =>
+          _countsOf(ref.watch(_artistDownloadCountsMapProvider), artistId),
     );
 
 /// Whether [LibraryScope] can play/queue now and what its download actions

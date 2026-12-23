@@ -28,8 +28,9 @@ const _menuKeys = [
 /// - `pressed` while a press may still become a tap;
 /// - `disabled`, then the only one.
 ///
-/// Its only look is the [FocusRing] along the edge of the target. It shows
-/// while the focus is shown and is on this target itself.
+/// Its only look is the [FocusRing] along the edge of the target, or
+/// [ringOutside] beyond it. It shows while the focus is shown and is on this
+/// target itself.
 ///
 /// In one that stands inside another, the inner one takes the input it has a
 /// callback for, and the outer one gets the rest. A disabled inner one takes
@@ -45,6 +46,7 @@ class Pressable extends StatefulWidget {
     required this.onTap,
     this.onLongPress,
     this.onRightClick,
+    this.ringOutside = 0,
     required this.builder,
   });
 
@@ -63,6 +65,10 @@ class Pressable extends StatefulWidget {
 
   /// Called for a right-click, and for the menu key and Shift+F10.
   final VoidCallback? onRightClick;
+
+  /// How far outside the target the focus ring is drawn, for a drawing with
+  /// letters at its very edge. The target stays as large as it is.
+  final double ringOutside;
 
   final Widget Function(BuildContext context, Set<WidgetState> states) builder;
 
@@ -186,6 +192,7 @@ class _PressableState extends State<Pressable> {
 
     return FocusRing(
       isShown: showsFocus && focus.hasPrimaryFocus,
+      outside: widget.ringOutside,
       child: TouchTarget(child: widget.builder(context, states)),
     );
   }

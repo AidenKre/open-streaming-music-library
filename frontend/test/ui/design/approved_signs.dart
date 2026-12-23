@@ -3,8 +3,7 @@ import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-const compact = Size(390, 844);
-const wide = Size(1280, 800);
+import 'approved_screens.dart';
 
 /// Where an approved page has the characters of a sign, how wide they are
 /// together, and the text size they are set in. The size is null for a sign of
@@ -167,15 +166,6 @@ final _playerCompact = DrawnPage(
   compact,
   signs: [
     DrawnSign(
-      .closeDown,
-      'Close',
-      _letters(25, 17, 9.4, 16),
-      target: _at(10, 4, 105.2, 44),
-      size: .word,
-      weight: .regular,
-      ink: .textMuted,
-    ),
-    DrawnSign(
       .more,
       '...',
       _letters(341.9, 17, 28.2, 16),
@@ -201,7 +191,7 @@ final _playerCompact = DrawnPage(
       'ALBUM',
       _letters(38.8, 593, 22.8, 14.2),
       target: _at(16, 580, 114, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -209,7 +199,7 @@ final _playerCompact = DrawnPage(
       'ARTIST',
       _letters(157, 593, 22.8, 14.2),
       target: _at(138, 580, 114, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -217,13 +207,12 @@ final _playerCompact = DrawnPage(
       'DOWNLOAD',
       _letters(275.2, 593, 15.2, 14.2),
       target: _at(260, 580, 114, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     ..._bottomBar(),
   ],
   words: {
-    _at(53.2, 17, 47, 16): 'CLOSE',
     _at(69.2, 593, 38, 14.2): 'ALBUM',
     _at(187.4, 593, 45.6, 14.2): 'ARTIST',
     _at(298, 593, 60.8, 14.2): 'DOWNLOAD',
@@ -290,15 +279,6 @@ final _settingsCompact = DrawnPage(
   compact,
   signs: [
     DrawnSign(
-      .back,
-      'Back',
-      _letters(25, 17, 9.4, 16),
-      target: _at(10, 4, 95.8, 44),
-      size: .word,
-      weight: .regular,
-      ink: .textMuted,
-    ),
-    DrawnSign(
       .search,
       'Search settings',
       _around(40, 80),
@@ -306,7 +286,6 @@ final _settingsCompact = DrawnPage(
       ink: .textMuted,
     ),
   ],
-  words: {_at(53.2, 17, 37.6, 16): 'BACK'},
   switches: {
     _at(290, 361, 36.6, 25.3): (label: 'Wi-Fi-only downloads', isOn: true),
     _at(290, 415, 36.6, 25.3): (label: 'Notify about changes', isOn: true),
@@ -406,7 +385,7 @@ final _homeWide = DrawnPage(
       'GO TO ALBUM',
       _letters(364, 359, 24.6, 15.2),
       target: _at(352, 346, 147, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -414,7 +393,7 @@ final _homeWide = DrawnPage(
       'GO TO ARTIST',
       _letters(525, 359, 24.6, 15.2),
       target: _at(513, 346, 155.2, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     ..._controls(
@@ -446,7 +425,7 @@ final _searchCompact = DrawnPage(
       'SHUFFLE RESULTS',
       _letters(26, 89, 22.8, 14.2),
       target: _at(14, 76, 168.4, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -454,7 +433,7 @@ final _searchCompact = DrawnPage(
       'SORT',
       _letters(208.4, 89, 15.2, 14.2),
       target: _at(196.4, 76, 77.2, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -462,7 +441,7 @@ final _searchCompact = DrawnPage(
       'SELECT',
       _letters(299.6, 89, 22.8, 14.2),
       target: _at(287.6, 76, 100, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -506,7 +485,7 @@ final _searchWide = DrawnPage(
       'SHUFFLE RESULTS',
       _letters(76, 159, 24.6, 15.2),
       target: _at(64, 146, 179.8, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -514,7 +493,7 @@ final _searchWide = DrawnPage(
       'SORT',
       _letters(269.8, 159, 16.4, 15.2),
       target: _at(257.8, 146, 81.4, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
     DrawnSign(
@@ -522,7 +501,7 @@ final _searchWide = DrawnPage(
       'SELECT',
       _letters(365.2, 159, 24.6, 15.2),
       target: _at(353.2, 146, 106, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
   ],
@@ -563,7 +542,7 @@ List<DrawnSign> _bannerSigns({
       'dismiss',
       _around(corner.dx + 22, corner.dy + 22.6, size: 12),
       target: corner & const Size(44, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .textMuted,
     ),
 ];
@@ -703,7 +682,7 @@ final _undo = DrawnPage(
       'UNDO',
       _letters(304.8, 668, 15.2, 14.2),
       target: _at(292.8, 655, 77.2, 44),
-      size: .chip,
+      size: .extraSmall,
       ink: .firstInk,
     ),
   ],

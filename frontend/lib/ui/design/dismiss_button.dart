@@ -44,7 +44,7 @@ class DismissButton extends StatelessWidget {
                   child: Sign(
                     .close,
                     label: label,
-                    size: .chip,
+                    size: .extraSmall,
                     ink: .textMuted,
                   ),
                 ),

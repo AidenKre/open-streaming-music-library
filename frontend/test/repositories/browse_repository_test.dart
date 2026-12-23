@@ -821,10 +821,7 @@ void main() {
         const TracksCompanion(filePath: Value('/dl/p3.flac')),
       );
       final before = await loadTracks();
-      await (db.delete(
-        db.trackmetadata,
-      )..where((t) => t.uuidId.equals('p3'))).go();
-      await (db.delete(db.tracks)..where((t) => t.uuidId.equals('p3'))).go();
+      await fixture.remove(['p3']);
 
       final after = await repo.withFreshDownloadState(before);
       expect(after, hasLength(3));

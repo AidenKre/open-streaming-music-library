@@ -19,18 +19,20 @@ enum ButtonLettering {
     fontSize: 11.2,
     letterSpacing: 0.54,
     weight: FontWeight(540),
-    sign: SignSize.chip,
+    sign: SignSize.extraSmall,
     signGap: 8.5,
     side: 12,
+    lift: 2,
     signsStandOut: true,
   ),
   smallOnWide(
     fontSize: 12,
     letterSpacing: 0.64,
     weight: FontWeight(540),
-    sign: SignSize.chip,
+    sign: SignSize.extraSmall,
     signGap: 10,
     side: 12,
+    lift: 1,
     signsStandOut: true,
   ),
 
@@ -51,6 +53,7 @@ enum ButtonLettering {
     sign: SignSize.small,
     signGap: 9,
     side: 0,
+    lift: 2,
     inCapitals: false,
   );
 
@@ -61,6 +64,7 @@ enum ButtonLettering {
     required SignSize sign,
     required double signGap,
     required double side,
+    double lift = 0,
     bool inCapitals = true,
     bool signsStandOut = false,
   }) : _fontSize = fontSize,
@@ -69,6 +73,7 @@ enum ButtonLettering {
        _sign = sign,
        _signGap = signGap,
        _side = side,
+       _lift = lift,
        _inCapitals = inCapitals,
        _signsStandOut = signsStandOut;
 
@@ -80,13 +85,16 @@ enum ButtonLettering {
 
   /// The room at each side of the label.
   final double _side;
+
+  /// How far the label and the signs stand above the middle.
+  final double _lift;
   final bool _inCapitals;
 
   /// Whether signs are in the first ink beside a label in [OsmlColor.text].
   final bool _signsStandOut;
 }
 
-/// The label of a button with its signs, in a room at least 44 pixels high.
+/// The label of a button with its signs.
 class ButtonFace extends StatelessWidget {
   const ButtonFace({
     super.key,
@@ -125,14 +133,16 @@ class ButtonFace extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: 44),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: ShrinkingSides(
-        widest: lettering._side,
-        child: opensMenu ? _withMenuSign(context) : _withSign(context),
-      ),
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(
+      top: 6 - lettering._lift,
+      bottom: 6 + lettering._lift,
+    ),
+    child: ShrinkingSides(
+      widest: lettering._side,
+      fillsWidth: opensMenu,
+      mark: isBusy && sign == null ? _draw(.pending) : null,
+      child: opensMenu ? _withMenuSign(context) : _withSign(context),
     ),
   );
 
@@ -146,19 +156,14 @@ class ButtonFace extends StatelessWidget {
     ],
   );
 
-  Widget _withSign(BuildContext context) {
-    final words = _words(context.osml);
-    final hasMarkBefore = isBusy && sign == null;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      spacing: MediaQuery.textScalerOf(context).scale(lettering._signGap),
-      children: [
-        if (sign case final sign? when !_isLetter) _signOrMark(sign),
-        Flexible(child: hasMarkBefore ? _markBefore(words) : words),
-      ],
-    );
-  }
+  Widget _withSign(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: MediaQuery.textScalerOf(context).scale(lettering._signGap),
+    children: [
+      if (sign case final sign? when !_isLetter) _signOrMark(sign),
+      Flexible(child: _words(context.osml)),
+    ],
+  );
 
   /// The label, with [sign] in the same line where it is set like the letters.
   Widget _words(OsmlTokens osml) {
@@ -201,30 +206,4 @@ class ButtonFace extends StatelessWidget {
           ],
         )
       : _draw(sign);
-
-  /// [words] with the busy mark before them, which takes no room: in the
-  /// middle of the side, or as close as a letter where there is no side.
-  Widget _markBefore(Widget words) {
-    final side = lettering._side;
-    final mark = _draw(.pending);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        words,
-        Positioned(
-          left: -side,
-          width: side > 0 ? side : null,
-          top: 0,
-          bottom: 0,
-          child: side > 0
-              ? Center(child: mark)
-              // Only the blank edge of its cell lies over the words.
-              : FractionalTranslation(
-                  translation: const Offset(-0.94, 0),
-                  child: mark,
-                ),
-        ),
-      ],
-    );
-  }
 }

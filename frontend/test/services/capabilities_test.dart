@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,8 +94,44 @@ Set<TargetPlatform> _yesOn(_Answer answer, {required bool isWeb}) => {
     if (answer(Capabilities(platform: platform, isWeb: isWeb))) platform,
 };
 
+void _localeTests() {
+  group('localeName', () {
+    tearDown(
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .platformDispatcher
+          .clearLocaleTestValue,
+    );
+
+    test("is the device's own at the time it is asked", () {
+      final device =
+          TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+      const capabilities = Capabilities(platform: _iOS);
+
+      device.localeTestValue = const Locale('en', 'US');
+      expect(capabilities.localeName, 'en_US');
+      device.localeTestValue = const Locale('de', 'DE');
+      expect(capabilities.localeName, 'de_DE');
+    });
+
+    test('is the one passed in, whatever the device has', () {
+      TestWidgetsFlutterBinding.ensureInitialized()
+          .platformDispatcher
+          .localeTestValue = const Locale(
+        'en',
+        'US',
+      );
+
+      expect(
+        const Capabilities(platform: _iOS, localeName: 'en_GB').localeName,
+        'en_GB',
+      );
+    });
+  });
+}
+
 void main() {
   _readsTests();
+  _localeTests();
 
   for (final MapEntry(key: name, value: (answer, :app, :web))
       in _answers.entries) {

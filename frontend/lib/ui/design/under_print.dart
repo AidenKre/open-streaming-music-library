@@ -21,8 +21,23 @@ void paintUnderSheet(
       ..color = shadow
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, lift.blur),
   );
+  paintHatchUnder(
+    canvas,
+    sheet,
+    slip: Offset(lift.slip, lift.slip),
+    ink: hatchInk,
+  );
+}
 
-  final print = sheet.translate(lift.slip, lift.slip);
+/// Paints the hatched print in [ink] that shows where [sheet], moved by [slip],
+/// reaches past the paper, before the paper itself.
+void paintHatchUnder(
+  Canvas canvas,
+  Rect sheet, {
+  required Offset slip,
+  required Color ink,
+}) {
+  final print = sheet.shift(slip);
   canvas
     ..save()
     ..clipRect(print);
@@ -31,7 +46,7 @@ void paintUnderSheet(
       '/',
       // Down to the row whose marks only reach into the print.
       Rect.fromLTRB(print.left, print.top + 2, print.right, print.bottom + 9),
-      ink: hatchInk,
+      ink: ink,
       // A mark this far inside the sheet lies wholly under the paper.
       hidden: sheet.deflate(12),
     )

@@ -9,7 +9,7 @@ Widget onGround(OsmlTokens tokens, Widget child) => OsmlTheme(
 );
 
 /// An app that shows [child] on the ground of [tokens] and moves the focus by
-/// key. It has nothing of Material.
+/// key. Every route has the theme. It has nothing of Material.
 Widget osmlApp(OsmlTokens tokens, Widget child) => WidgetsApp(
   color: tokens.color(.background),
   debugShowCheckedModeBanner: false,
@@ -17,5 +17,6 @@ Widget osmlApp(OsmlTokens tokens, Widget child) => WidgetsApp(
     settings: settings,
     pageBuilder: (context, _, _) => builder(context),
   ),
-  home: onGround(tokens, child),
+  builder: (_, navigator) => OsmlTheme(tokens: tokens, child: navigator!),
+  home: ColoredBox(color: tokens.color(.background), child: child),
 );
