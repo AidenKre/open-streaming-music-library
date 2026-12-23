@@ -13,40 +13,20 @@ import 'tokens.dart';
 /// What a [Button] is for, which is how it looks.
 enum ButtonKind {
   /// The main action of several, on a [Slab].
-  primary(ink: OsmlColor.textInverse),
+  primary,
 
   /// Any other action, in a typed frame.
-  outlined(ink: OsmlColor.text, frame: OsmlColor.borderStrong),
+  outlined,
 
   /// What only leads away, such as the way back or out of a mode: a faint
   /// frame and a muted label.
-  quiet(
-    ink: OsmlColor.textMuted,
-    disabledInk: OsmlColor.borderStrong,
-    frame: OsmlColor.border,
-  ),
+  quiet,
 
   /// What cannot be undone: frame and label in [OsmlColor.error].
-  destructive(ink: OsmlColor.error, frame: OsmlColor.error),
+  destructive,
 
   /// Without a frame, in the first ink, for the end of a line: 'Change  >'.
-  textOnly(ink: OsmlColor.firstInk);
-
-  const ButtonKind({
-    required OsmlColor ink,
-    OsmlColor disabledInk = OsmlColor.textMuted,
-    OsmlColor? frame,
-  }) : _ink = ink,
-       _disabledInk = disabledInk,
-       _frame = frame;
-
-  /// What the label is in.
-  final OsmlColor _ink;
-  final OsmlColor _disabledInk;
-
-  /// What the frame of an enabled one is in; null for none. A disabled one has
-  /// a faint frame, but for [textOnly].
-  final OsmlColor? _frame;
+  textOnly,
 }
 
 enum ButtonSize {
@@ -144,6 +124,16 @@ class Button extends StatelessWidget {
 
   bool get _isOnSlab => enabled && kind == .primary;
 
+  /// What the label and the frame are in; without a frame that is null.
+  ({OsmlColor label, OsmlColor? frame}) get _inks => switch (kind) {
+    .textOnly => (label: enabled ? .firstInk : .textMuted, frame: null),
+    .quiet => (label: enabled ? .textMuted : .borderStrong, frame: .border),
+    _ when !enabled => (label: .textMuted, frame: .border),
+    .primary => (label: .textInverse, frame: null),
+    .outlined => (label: .text, frame: .borderStrong),
+    .destructive => (label: .error, frame: .error),
+  };
+
   ButtonLettering get _lettering {
     if (kind == .textOnly) return .bare;
     return opensMenu ? .menu : .regular;
@@ -155,7 +145,7 @@ class Button extends StatelessWidget {
     opensMenu: opensMenu,
     isBusy: isBusy,
     isHeavy: _isOnSlab,
-    ink: enabled ? kind._ink : kind._disabledInk,
+    ink: _inks.label,
     lettering: lettering,
   );
 }
@@ -184,8 +174,7 @@ class _ButtonGround extends StatelessWidget {
         child: Slab(nearSecondPrint: isPressed, seed: seed, child: ground),
       );
     }
-    final hasOwnFrame = button.enabled || button.kind == .textOnly;
-    final OsmlColor? frame = hasOwnFrame ? button.kind._frame : .border;
+    final frame = button._inks.frame;
     if (frame == null) return ground;
     return Box(
       color: frame,

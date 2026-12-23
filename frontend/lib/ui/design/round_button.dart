@@ -13,24 +13,13 @@ import 'tokens.dart';
 
 enum RoundButtonSize {
   /// In a player bar: a ring with a radius of 14 pixels.
-  small(14, sign: SignSize.mini, mainSign: SignSize.small),
+  small,
 
   /// On the compact player: a ring with a radius of 18 pixels.
-  regular(18, sign: SignSize.small, mainSign: SignSize.large),
+  regular,
 
   /// On the wide player, and beside a name: a ring with a radius of 20 pixels.
-  large(20, sign: SignSize.regular, mainSign: SignSize.extraLarge);
-
-  const RoundButtonSize(
-    this._radius, {
-    required SignSize sign,
-    required SignSize mainSign,
-  }) : _sign = sign,
-       _mainSign = mainSign;
-
-  final double _radius;
-  final SignSize _sign;
-  final SignSize _mainSign;
+  large,
 }
 
 /// A sign in a thin typed ring, for what is known by its sign: the controls of
@@ -97,7 +86,16 @@ class RoundButton extends StatelessWidget {
     final osml = context.osml;
     final isMain = sign == .play || sign == .pause;
     final scale = MediaQuery.textScalerOf(context).scale(1);
-    final radius = (size._radius + (isMain ? 1 : 0)) * scale;
+    final (
+      double ringRadius,
+      SignSize otherSign,
+      SignSize mainSign,
+    ) = switch (size) {
+      .small => (14, .mini, .small),
+      .regular => (18, .small, .large),
+      .large => (20, .regular, .extraLarge),
+    };
+    final radius = (isMain ? ringRadius + 1 : ringRadius) * scale;
 
     final (OsmlColor signInk, Color ringInk) = switch (isOn ?? false) {
       _ when !enabled => (.textMuted, osml.color(.border)),
@@ -119,7 +117,7 @@ class RoundButton extends StatelessWidget {
           child: Sign(
             isBusy ? .pending : sign,
             label: label,
-            size: isMain ? size._mainSign : size._sign,
+            size: isMain ? mainSign : otherSign,
             ink: signInk,
             isPrintedTwice: enabled,
           ),

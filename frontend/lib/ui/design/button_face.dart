@@ -12,9 +12,7 @@ enum ButtonLettering {
     letterSpacing: 1.4,
     weight: FontWeight(560),
     sign: SignSize.small,
-    letterSign: SignSize.word,
     signGap: 9,
-    twoLetters: 18.8,
     side: 15,
   ),
   small(
@@ -22,9 +20,7 @@ enum ButtonLettering {
     letterSpacing: 0.54,
     weight: FontWeight(540),
     sign: SignSize.chip,
-    letterSign: SignSize.chip,
     signGap: 8.5,
-    twoLetters: 15.2,
     side: 12,
     signsStandOut: true,
   ),
@@ -33,9 +29,7 @@ enum ButtonLettering {
     letterSpacing: 0.64,
     weight: FontWeight(540),
     sign: SignSize.chip,
-    letterSign: SignSize.chip,
     signGap: 10,
-    twoLetters: 16.4,
     side: 12,
     signsStandOut: true,
   ),
@@ -45,9 +39,7 @@ enum ButtonLettering {
     fontSize: 14.24,
     weight: FontWeight(520),
     sign: SignSize.small,
-    letterSign: SignSize.small,
     signGap: 9,
-    twoLetters: 18,
     side: 12,
     inCapitals: false,
   ),
@@ -57,9 +49,7 @@ enum ButtonLettering {
     fontSize: 14.24,
     weight: FontWeight(520),
     sign: SignSize.small,
-    letterSign: SignSize.small,
     signGap: 9,
-    twoLetters: 18,
     side: 0,
     inCapitals: false,
   );
@@ -69,9 +59,7 @@ enum ButtonLettering {
     double letterSpacing = 0,
     required FontWeight weight,
     required SignSize sign,
-    required SignSize letterSign,
     required double signGap,
-    required double twoLetters,
     required double side,
     bool inCapitals = true,
     bool signsStandOut = false,
@@ -79,9 +67,7 @@ enum ButtonLettering {
        _letterSpacing = letterSpacing,
        _weight = weight,
        _sign = sign,
-       _letterSign = letterSign,
        _signGap = signGap,
-       _twoLetters = twoLetters,
        _side = side,
        _inCapitals = inCapitals,
        _signsStandOut = signsStandOut;
@@ -90,13 +76,7 @@ enum ButtonLettering {
   final double _letterSpacing;
   final FontWeight _weight;
   final SignSize _sign;
-
-  /// The size of a sign that is set like the letters.
-  final SignSize _letterSign;
   final double _signGap;
-
-  /// How far a sign that is set like the letters is from the label.
-  final double _twoLetters;
 
   /// The room at each side of the label.
   final double _side;
@@ -168,41 +148,48 @@ class ButtonFace extends StatelessWidget {
 
   Widget _withSign(BuildContext context) {
     final words = _words(context.osml);
-    final parts = [
-      if (sign case final sign?) _signOrMark(sign),
-      Flexible(child: isBusy && sign == null ? _markBefore(words) : words),
-    ];
+    final hasMarkBefore = isBusy && sign == null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
-      spacing: MediaQuery.textScalerOf(
-        context,
-      ).scale(_isLetter ? lettering._twoLetters : lettering._signGap),
-      children: sign == .forward ? parts.reversed.toList() : parts,
+      spacing: MediaQuery.textScalerOf(context).scale(lettering._signGap),
+      children: [
+        if (sign case final sign? when !_isLetter) _signOrMark(sign),
+        Flexible(child: hasMarkBefore ? _markBefore(words) : words),
+      ],
     );
   }
 
-  Widget _words(OsmlTokens osml) => Text(
-    lettering._inCapitals ? label.toUpperCase() : label,
-    textAlign: opensMenu ? TextAlign.start : TextAlign.center,
-    textWidthBasis: TextWidthBasis.longestLine,
-    style: osml
-        .type(.body)
-        .copyWith(
-          fontSize: lettering._fontSize,
-          letterSpacing: lettering._letterSpacing,
-          fontWeight: isHeavy ? const FontWeight(750) : lettering._weight,
-          color: osml.color(ink),
-        ),
-  );
+  /// The label, with [sign] in the same line where it is set like the letters.
+  Widget _words(OsmlTokens osml) {
+    final letter = TextSpan(
+      text: (isBusy ? OsmlSign.pending : sign)?.characters,
+      style: TextStyle(color: osml.color(_signInk)),
+    );
+    const twoLetters = TextSpan(text: '  ');
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (_isLetter && sign != .forward) ...[letter, twoLetters],
+          TextSpan(text: lettering._inCapitals ? label.toUpperCase() : label),
+          if (sign == .forward) ...[twoLetters, letter],
+        ],
+      ),
+      textAlign: opensMenu ? TextAlign.start : TextAlign.center,
+      textWidthBasis: TextWidthBasis.longestLine,
+      style: osml
+          .type(.body)
+          .copyWith(
+            fontSize: lettering._fontSize,
+            letterSpacing: lettering._letterSpacing,
+            fontWeight: isHeavy ? const FontWeight(750) : lettering._weight,
+            color: osml.color(ink),
+          ),
+    );
+  }
 
-  Sign _draw(OsmlSign sign) => Sign(
-    sign,
-    label: label,
-    size: _isLetter ? lettering._letterSign : lettering._sign,
-    weight: _isLetter ? .regular : .heavy,
-    ink: _signInk,
-  );
+  Sign _draw(OsmlSign sign) =>
+      Sign(sign, label: label, size: lettering._sign, ink: _signInk);
 
   /// [sign], or the busy mark in the middle of the room that [sign] takes.
   Widget _signOrMark(OsmlSign sign) => isBusy
