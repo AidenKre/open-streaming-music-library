@@ -324,6 +324,7 @@ class LibraryActions implements LibraryActionControls {
     late final StreamSubscription<TracksInList> held;
     TracksInList? latest;
     void answer() {
+      if (!_ref.mounted) return;
       if (latest case final tracks?) {
         answers.add(unavailable.read() ? tracks.downloaded : tracks.any);
       }

@@ -150,7 +150,7 @@ void _shuffleTests() {
     final recents = await captureRecents(queue.container);
 
     // The list is f h d e b a g c. The lowest draws take its first track, then
-    // the others with the first of them, h, moved to the end.
+    // the others with the first of them, h, put last.
     expect(await queue.shuffle(recents), isA<Accepted>());
     expect(await queue.now(), ('fdebagch', 'f'));
     expect(queue.state.shuffle.shuffleOn, isTrue);
