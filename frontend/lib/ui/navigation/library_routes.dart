@@ -11,6 +11,7 @@ import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
+import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 /// Library navigation, defined once: every surface opens
@@ -30,12 +31,6 @@ void openArtistDetail(BuildContext context, ArtistUI artist) {
     ),
   );
 }
-
-/// The title of an album's detail page; a Singles grouping is named after
-/// its artist.
-String albumDetailTitle(AlbumUI album) => album.isSingleGrouping
-    ? '${album.artist ?? "Unknown Artist"} - Singles'
-    : (album.name ?? 'Unknown Album');
 
 /// An album's track list. Carries both the album id and its artist id (the
 /// track query requires the artist with an album).
@@ -60,6 +55,20 @@ void openTrackInfo(BuildContext context, TrackUI track) {
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => GetInfoPage(track: track))),
+  );
+}
+
+/// The Search tab's page under a back bar, on the caller's navigator.
+void openSearchPage(BuildContext context) {
+  unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Search')),
+          body: const SearchPage(underAppBar: true),
+        ),
+      ),
+    ),
   );
 }
 
