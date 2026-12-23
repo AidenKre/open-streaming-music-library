@@ -3,8 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/library_scope.dart';
 
 import 'item_menu_harness.dart';
 
@@ -107,6 +109,33 @@ void _trackFactTests() {
       song,
       _offers(menuWith(['downloadAgain', 'deleteDamagedFile'])),
     );
+  });
+
+  test('Go to album follows the album a sync gives the track while the menu is '
+      'open', () async {
+    final h = await ItemMenuHarness.create();
+    const rest = ['goToArtist', 'download', 'getInfo', 'convert'];
+    for (final subject in [await h.song('a4'), await h.entry(71, 'a5')]) {
+      final uuid = (subject.scope as TrackScope).track.uuidId;
+      final all = [
+        ...rest,
+        if (subject is QueueEntrySubject) 'removeFromQueue',
+      ];
+      Future<void> syncAlbum(int? albumId) =>
+          (h.db.update(h.db.trackmetadata)..where((t) => t.uuidId.equals(uuid)))
+              .write(TrackmetadataCompanion(albumId: Value(albumId)));
+      h.container.listen(itemMenuProvider(subject), (_, _) {});
+      await h.shows(subject, _offers(['goToAlbum', ...all]));
+
+      await syncAlbum(null);
+      await h.shows(subject, _offers(all));
+
+      await syncAlbum(moth.albumId);
+      await h.shows(subject, _offers(['goToAlbum', ...all]));
+      h.commands(subject).pressAction(ItemActionKind.goToAlbum);
+      expect(h.destinations.last, const OpenAlbum(moth));
+    }
+    expect(h.destinations, hasLength(2));
   });
 
   test('Convert is asked for the codec of the track', () async {

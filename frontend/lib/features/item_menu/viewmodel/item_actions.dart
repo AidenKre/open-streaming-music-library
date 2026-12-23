@@ -90,20 +90,20 @@ final class ItemMenuFacts extends ValueEqual {
 
 /// The actions the item menu offers for [subject], in the menu's order. Playing
 /// and queueing are off while nothing of it can play, Download again and Cancel
-/// conversion offline, and Remove from queue for the current entry. A picked
-/// list has no menu: a `TracksScope` is an [ArgumentError].
+/// conversion offline, and Remove from queue for the current entry.
 List<ItemAction> buildRowActions(ItemMenuSubject subject, ItemMenuFacts facts) {
   final scope = subject.scope;
-  if (scope is TracksScope) {
-    throw ArgumentError.value(scope, 'subject', 'a picked list has no menu');
-  }
-  final isCollection = scope is AlbumScope || scope is ArtistScope;
+  final isCollection = switch (scope) {
+    AlbumScope() || ArtistScope() => true,
+    TrackScope() => false,
+    TracksScope() => subject.refusePickedList(),
+  };
   return [
     ..._playActions(facts.availability, offersShuffle: isCollection),
     if (scope.album != null) _goToAlbum,
     if (!isCollection && scope.artist != null) _goToArtist,
     ..._downloadActions(facts, isCollection: isCollection),
-    if (scope is AlbumScope) _goToArtist,
+    if (isCollection && scope.artist != null) _goToArtist,
     if (!isCollection) ...[
       const ItemAction(ItemActionKind.getInfo, label: 'Get info'),
       ..._conversionActions(facts),

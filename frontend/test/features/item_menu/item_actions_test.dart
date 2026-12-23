@@ -326,6 +326,7 @@ final _unknownCases = <_Case>[
 
 void main() {
   _listTests();
+  _pickedListTests();
   _hoverTests();
 }
 
@@ -343,6 +344,13 @@ void _listTests() {
         expect(buildRowActions(subject, facts).map(_line), expected);
       });
     }
+  });
+}
+
+void _pickedListTests() {
+  test('a picked list has no menu', () {
+    final picked = LibraryItemSubject(TracksScope([_track()]));
+    expect(() => buildRowActions(picked, _facts(0)), throwsArgumentError);
   });
 }
 

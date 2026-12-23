@@ -42,6 +42,10 @@ sealed class ItemMenuSubject extends ValueEqual {
   const ItemMenuSubject();
 
   LibraryScope get scope;
+
+  /// The answer to a [TracksScope], which the item menu does not take.
+  Never refusePickedList() =>
+      throw ArgumentError.value(this, 'subject', 'a picked list has no menu');
 }
 
 /// A track, album or artist row.

@@ -60,7 +60,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     if (_item.isGone) _isOpen = false;
     return ItemMenuState(
       head: _item.head,
-      actions: buildRowActions(subject, _item.facts),
+      actions: buildRowActions(_item.subject, _item.facts),
       isAnchored: ref.watch(capabilitiesProvider).anchorsMenus,
       isOpen: _isOpen,
     );
@@ -71,7 +71,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     final ItemMenuState(:isOpen, :actions) = state;
     if (!isOpen || !actions.any((a) => a.kind == kind && !a.isOff)) return;
     _close();
-    _perform(kind, _item.scope);
+    _perform(kind, _item.subject.scope);
   }
 
   @override

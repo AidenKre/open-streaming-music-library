@@ -17,8 +17,8 @@ import 'package:riverpod/riverpod.dart';
 
 /// What the app knows now of the item of a menu.
 typedef ItemMenuReading = ({
-  /// The item as the library holds it now.
-  LibraryScope scope,
+  /// What the menu was opened on, as the library holds it now.
+  ItemMenuSubject subject,
   ItemMenuHead? head,
   ItemMenuFacts facts,
 
@@ -30,18 +30,10 @@ typedef ItemMenuReading = ({
 /// any of it changes.
 ItemMenuReading watchItemMenuReading(Ref ref, ItemMenuSubject subject) =>
     switch (subject.scope) {
-      final TrackScope scope => _watchTrack(
-        ref,
-        scope,
-        isCurrentEntry: _watchIsCurrentEntry(ref, subject),
-      ),
-      final AlbumScope scope => _watchAlbum(ref, scope),
-      final ArtistScope scope => _watchArtist(ref, scope),
-      TracksScope() => throw ArgumentError.value(
-        subject,
-        'subject',
-        'a picked list has no menu',
-      ),
+      final TrackScope scope => _watchTrack(ref, subject, scope),
+      final AlbumScope scope => _watchAlbum(ref, subject, scope),
+      final ArtistScope scope => _watchArtist(ref, subject, scope),
+      TracksScope() => subject.refusePickedList(),
     };
 
 bool _watchIsCurrentEntry(Ref ref, ItemMenuSubject subject) =>
@@ -54,15 +46,21 @@ bool _watchIsCurrentEntry(Ref ref, ItemMenuSubject subject) =>
 
 ItemMenuReading _watchTrack(
   Ref ref,
-  TrackScope opened, {
-  required bool isCurrentEntry,
-}) {
+  ItemMenuSubject subject,
+  TrackScope opened,
+) {
   final uuid = opened.track.uuidId;
   final read = ref.watch(libraryTrackProvider(uuid));
   final track = read.value ?? opened.track;
   final scope = TrackScope(track);
   return (
-    scope: scope,
+    subject: switch (subject) {
+      LibraryItemSubject() => LibraryItemSubject(scope),
+      QueueEntrySubject(:final entryId) => QueueEntrySubject(
+        entryId: entryId,
+        scope: scope,
+      ),
+    },
     head: ItemMenuHead(
       title: trackTitleOrUnknown(track.title),
       subtitle: joinKnownFacts([track.artist, track.album]),
@@ -80,17 +78,21 @@ ItemMenuReading _watchTrack(
         ),
       ),
       isDamaged: track.isDownloadDamaged,
-      isCurrentEntry: isCurrentEntry,
+      isCurrentEntry: _watchIsCurrentEntry(ref, subject),
     ),
     isGone: _isGone(read),
   );
 }
 
-ItemMenuReading _watchAlbum(Ref ref, AlbumScope scope) {
+ItemMenuReading _watchAlbum(
+  Ref ref,
+  ItemMenuSubject subject,
+  AlbumScope scope,
+) {
   final read = ref.watch(_albumProvider(scope));
   final counts = ref.watch(albumDownloadCountsProvider(scope.albumId)).value;
   return (
-    scope: scope,
+    subject: subject,
     head: switch (read.value) {
       AlbumSummary(:final album, :final trackCount) => ItemMenuHead(
         title: albumDetailTitle(album),
@@ -108,11 +110,15 @@ ItemMenuReading _watchAlbum(Ref ref, AlbumScope scope) {
   );
 }
 
-ItemMenuReading _watchArtist(Ref ref, ArtistScope scope) {
+ItemMenuReading _watchArtist(
+  Ref ref,
+  ItemMenuSubject subject,
+  ArtistScope scope,
+) {
   final read = ref.watch(_artistProvider(scope.artistId));
   final counts = ref.watch(artistDownloadCountsProvider(scope.artistId)).value;
   return (
-    scope: scope,
+    subject: subject,
     head: switch (read.value) {
       (:final artist, :final albums, :final singles) => ItemMenuHead(
         title: artist.name,
