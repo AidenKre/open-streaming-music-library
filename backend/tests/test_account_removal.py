@@ -7,6 +7,7 @@ import logging
 import shutil
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Self, cast
 
 import pytest
@@ -14,7 +15,7 @@ import pytest
 from app.services import account_removal
 from app.services.account_removal import QUIET_PASSES, AccountRemovalWorker
 from app.services.disk_marks import MARK_FILE
-from app.services.user_delete import DeletePaths, resume_user_deletes
+from app.services.user_delete import RECORDED_ROOT_KEYS, DeletePaths, resume_user_deletes
 from tests.account_removal_world import (
     Removal,
     assert_only_sam_went,
@@ -22,7 +23,7 @@ from tests.account_removal_world import (
     picture,
     removal,
 )
-from tests.cli_fixtures import add_track, sql
+from tests.cli_fixtures import add_track, run_cli, sql
 from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.rows import must
@@ -411,6 +412,123 @@ def test_the_import_folder_is_emptied_once(removal: Removal) -> None:
 
     assert removal.sam_row() is None
     assert (folder / "new.flac").read_bytes() == b"a new friend's"
+
+
+# ── the folder guards, before and after the import folder was emptied ──────
+
+
+def _link_over(folder: Path, target: Path) -> None:
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.symlink_to(target, target_is_directory=True)
+
+
+def _linked(removal: Removal, base: Path) -> Path:
+    """The closed account's folder under ``base`` becomes a link; answers the
+    file behind it."""
+    target = removal.world.settings.music_library_dir.parent / "elsewhere"
+    target.mkdir()
+    (target / "song.flac").write_bytes(b"behind the link")
+    _link_over(base / "sam", target)
+    return target / "song.flac"
+
+
+def _holds_alexs(removal: Removal, base: Path) -> Path:
+    """Alex's folder under ``base`` is a link into the closed account's; answers
+    the file in it. Only the guards see this."""
+    inside = base / "sam" / "inside"
+    inside.mkdir(parents=True)
+    (inside / "song.flac").write_bytes(b"Alex's")
+    _link_over(base / "sam-2", inside)
+    return inside / "song.flac"
+
+
+_Arrange = Callable[[Removal, Path], Path]
+
+
+@pytest.mark.parametrize("arrange", [_linked, _holds_alexs])
+def test_an_import_folder_still_to_be_emptied_is_guarded(
+    removal: Removal, arrange: _Arrange
+) -> None:
+    removal.close_sam()
+    song = arrange(removal, removal.world.settings.user_import_dir)
+    content, files = song.read_bytes(), removal.files()
+    rows = dump(removal.world.db)
+
+    _passes(removal.worker(), 2)
+
+    assert song.read_bytes() == content
+    assert removal.files() == files
+    assert dump(removal.world.db) == rows
+
+
+@pytest.mark.parametrize("arrange", [_linked, _holds_alexs])
+def test_the_music_folder_stays_guarded_after_the_import_folder_was_emptied(
+    removal: Removal, arrange: _Arrange
+) -> None:
+    removal.close_sam()
+    worker = removal.worker()
+    worker.run_pass()
+    late = removal.world.settings.music_library_dir / ".uploads" / str(removal.world.sam) / "late"
+    late.parent.mkdir(parents=True)
+    late.write_bytes(b"late")
+    song = arrange(removal, removal.world.settings.music_library_dir)
+    content = song.read_bytes()
+
+    _passes(worker, QUIET_PASSES + 1)
+
+    assert song.read_bytes() == content
+    assert late.exists()
+    assert removal.sam_row() is not None
+
+
+def _close_and_link_a_new_import_folder(removal: Removal) -> tuple[Path, Path]:
+    """The account is removed, then a new person's linked import folder stands
+    where its own was."""
+    removal.close_sam()
+    removal.worker().run_pass()
+    imports = removal.world.settings.user_import_dir
+    song = _linked(removal, imports)
+    return imports / "sam", song
+
+
+def test_a_link_put_where_the_import_folder_was_does_not_hold_the_row(removal: Removal) -> None:
+    link, song = _close_and_link_a_new_import_folder(removal)
+    worker = removal.worker()
+
+    _passes(worker, QUIET_PASSES)
+
+    assert removal.sam_row() is None
+    assert link.is_symlink()
+    assert song.read_bytes() == b"behind the link"
+
+
+def test_a_link_put_where_the_import_folder_was_does_not_stop_a_restart(
+    removal: Removal,
+) -> None:
+    link, song = _close_and_link_a_new_import_folder(removal)
+
+    resume_user_deletes(removal.world.db, removal.paths)
+
+    assert removal.sam_row() is None
+    assert link.is_symlink()
+    assert song.read_bytes() == b"behind the link"
+
+
+def test_a_link_put_where_the_import_folder_was_does_not_stop_users_delete(
+    removal: Removal, tmp_path: Path
+) -> None:
+    link, song = _close_and_link_a_new_import_folder(removal)
+    settings = removal.world.settings
+    for key in RECORDED_ROOT_KEYS:
+        removal.world.db.set_setting(key, str(Path(getattr(settings, key)).resolve()))
+
+    done = run_cli(settings, tmp_path, "users", "delete", "sam", confirm=lambda _: "sam")
+
+    assert done.code == 0, done.err
+    assert removal.sam_row() is None
+    assert link.is_symlink()
+    assert song.read_bytes() == b"behind the link"
 
 
 # ── the empty row ──────────────────────────────────────────────────────────

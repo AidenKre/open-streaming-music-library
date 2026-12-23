@@ -83,11 +83,13 @@ def _import_root_names(folder: str, paths: DeletePaths, match_case: bool) -> lis
     return [(paths.user_import_dir, name) for name in names or [folder]]
 
 
-def _user_roots(user: dict, paths: DeletePaths, match_case: bool = True) -> list[tuple[Path, str]]:
+def _user_roots(
+    user: dict, paths: DeletePaths, match_case: bool = True, *, import_folder: bool = True
+) -> list[tuple[Path, str]]:
     folder = user["library_folder"]
     return [
         (paths.music_library_dir, folder),
-        *_import_root_names(folder, paths, match_case),
+        *(_import_root_names(folder, paths, match_case) if import_folder else []),
         (paths.workspace_root, f"u{user['id']}"),
         (paths.uploads_dir, str(user["id"])),  # the user's staged uploads
         (paths.deleting_dir, str(user["id"])),  # the user's deletion quarantine
@@ -109,7 +111,11 @@ def _configured_dirs(paths: DeletePaths) -> list[Path]:
     ]
 
 
-def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] = ()) -> None:
+def check_delete_guards(
+    user: dict, paths: DeletePaths, others: Iterable[dict] = (), *, import_folder: bool = True
+) -> None:
+    """``import_folder`` is False once the account's import folder was emptied:
+    it is left alone from then on, so whatever stands there is not examined."""
     try:
         library_root(paths.music_library_dir, user)
     except PathEscapesRoot as exc:
@@ -117,7 +123,7 @@ def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] =
     folder = user["library_folder"]
     if folder.startswith("."):
         raise DeleteRefused(f"library_folder {folder!r} is an internal directory name")
-    for base, name in _user_roots(user, paths):
+    for base, name in _user_roots(user, paths, import_folder=import_folder):
         root = base / name
         if os.path.islink(root):
             raise DeleteRefused(f"{root} is a symlink")
@@ -128,7 +134,8 @@ def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] =
         cover.exists() and cover.resolve() != paths.app_data_dir.resolve() / "cover_art"
     ):
         raise DeleteRefused(f"{cover} is not the cover_art directory under the data dir")
-    roots = [(base / name).resolve() for base, name in _user_roots(user, paths)]
+    own = _user_roots(user, paths, import_folder=import_folder)
+    roots = [(base / name).resolve() for base, name in own]
     protected = [d.resolve() for d in _configured_dirs(paths)]
     for other in others:
         protected += [
@@ -272,7 +279,8 @@ def run_user_delete(db: Database, user_id: int, paths: DeletePaths) -> None:
         return
     require_disk_marks(db, paths)
     others = [u for u in db.list_user_folders() if u["id"] != user_id]
-    check_delete_guards(user, paths, others=others)
+    in_use = not db.import_folder_removed(user_id)
+    check_delete_guards(user, paths, others=others, import_folder=in_use)
     for step in STEPS:
         # A disk that went away looks like folders already removed.
         require_disk_marks(db, paths)
