@@ -221,9 +221,8 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     super.dispose();
   }
 
-  void _selectTab(ShellTab tab) {
-    if (_area.close()) widget.onSelectTab(tab);
-  }
+  void _selectTab(ShellTab tab) =>
+      _closePanelsThen(() => widget.onSelectTab(tab));
 
   void _openPlayer() => _closePanelsThen(widget.onOpenPlayer);
 
@@ -286,8 +285,8 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final media = MediaQuery.of(context);
     final keyboard = media.viewInsets.bottom;
     final isTyping = keyboard > 0;
-    final aboveSafeArea = media.padding.copyWith(top: 0);
-    final sides = aboveSafeArea.copyWith(bottom: 0);
+    final sidesAndBottom = media.padding.copyWith(top: 0);
+    final sides = sidesAndBottom.copyWith(bottom: 0);
 
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
@@ -306,7 +305,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
             child: ColoredBox(
               color: context.osml.color(_isWide ? .panel : .background),
               child: FrameInsets(
-                insets: _isWide ? aboveSafeArea : sides,
+                insets: _isWide ? sidesAndBottom : sides,
                 child: _buildBar(),
               ),
             ),
@@ -318,7 +317,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
                 ? const SizedBox.shrink()
                 : TabsGround(
                     child: FrameInsets(
-                      insets: aboveSafeArea,
+                      insets: sidesAndBottom,
                       child: FrameTabs(
                         shown: widget.tab,
                         queueCount: widget.queueCount,

@@ -49,10 +49,7 @@ class _FrameBarLineState extends State<FrameBarLine> {
   Widget build(BuildContext context) {
     final extras = widget.extras;
     return _Line(
-      gaps: [
-        for (final part in [...widget.start, ...widget.end, ...extras])
-          (widest: part.gap, least: part.leastGap),
-      ],
+      parts: [...widget.start, ...widget.end, ...extras],
       startCount: widget.start.length,
       extraCount: extras.length,
       onLeftOut: (count) {
@@ -71,18 +68,16 @@ class _FrameBarLineState extends State<FrameBarLine> {
   }
 }
 
-typedef _Gap = ({double widest, double least});
-
 class _Line extends MultiChildRenderObjectWidget {
   const _Line({
-    required this.gaps,
+    required this.parts,
     required this.startCount,
     required this.extraCount,
     required this.onLeftOut,
     required super.children,
   });
 
-  final List<_Gap> gaps;
+  final List<BarLinePart> parts;
   final int startCount;
   final int extraCount;
   final ValueChanged<int> onLeftOut;
@@ -148,8 +143,8 @@ class _RenderLine extends RenderBox
   /// The gap before the part at [index], [shrink] of the way to its least.
   double _gapBefore(int index, double shrink) {
     if (index == _line.startCount) return _leastMiddle;
-    final gap = _line.gaps[index];
-    return lerpDouble(gap.widest, gap.least, shrink)!;
+    final part = _line.parts[index];
+    return lerpDouble(part.gap, part.leastGap, shrink)!;
   }
 
   double _widthOf(Iterable<RenderBox> parts, {required double shrink}) => [
