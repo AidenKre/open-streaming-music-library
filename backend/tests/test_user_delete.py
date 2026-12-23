@@ -63,6 +63,11 @@ def _sam(world: World) -> dict:
     return must(world.db.get_user(world.sam))
 
 
+def _import_folder_note(world: World) -> tuple[str, str]:
+    """The one setting step 2 writes: this user's import folder is done."""
+    return (f"import_folder_removed:{world.sam}", "1")
+
+
 def _sam_files(world: World) -> list[Path]:
     return [p for k, p in world.files.items() if k.startswith("sam_")]
 
@@ -260,8 +265,9 @@ def test_step_2_removes_only_the_users_files_and_follows_no_symlink(
     assert (user_delete_world.settings.music_library_dir / ".staging").is_dir()
     assert user_delete_world.files["orphan_art"].exists()  # step 4's job
     after = dump(user_delete_world.db)
-    for table in set(rows) - {"users", "auth_sessions", "user_delete_art_capture"}:
-        assert after[table] == rows[table], table  # step 2 touches no row
+    for table in set(rows) - {"users", "auth_sessions", "user_delete_art_capture", "app_settings"}:
+        assert after[table] == rows[table], table  # step 2 touches no other row
+    assert after["app_settings"] == rows["app_settings"] | {_import_folder_note(user_delete_world)}
 
 
 # --- step 3: rows ---------------------------------------------------------------------
@@ -293,7 +299,9 @@ def test_step_3_deletes_every_row_of_the_user_and_nothing_else(
     }
     assert art_b not in {r[0] for r in after["cover_arts"]}
     assert after["revision_counter"] == before["revision_counter"]
-    assert after["app_settings"] == before["app_settings"]
+    assert after["app_settings"] == before["app_settings"] | {
+        _import_folder_note(user_delete_world)
+    }
     assert user_delete_world.art["b"][1].exists()  # files go in step 4
 
 
@@ -354,6 +362,7 @@ def _assert_fully_deleted(
     }
     assert world.db.get_user(world.sam) is None
     assert world.db.get_user(world.alex) is not None
+    assert after["app_settings"] == before["app_settings"]  # the note went with the row
     assert not world.art["b"][1].exists()
     assert not world.files["orphan_art"].exists()
     for name in ("a", "c", "d"):

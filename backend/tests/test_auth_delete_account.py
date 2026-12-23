@@ -2,13 +2,15 @@
 
 The master admin is refused, then the password is checked, then the disk marks
 and the folder guards; only then is the account marked. The mark ends every
-sign-in, renames the row and clears the password hash. The files and rows go at
-the next start.
+sign-in, renames the row and clears the password hash. What happens after the
+mark, the removal and the answer's ``deleted``, is in
+``test_auth_delete_account_removal.py``.
 """
 
 import logging
 import sqlite3
 from collections.abc import Callable, Iterable
+from concurrent.futures import Future
 from pathlib import Path
 
 import httpx
@@ -184,9 +186,22 @@ def test_no_session_answers_the_usual_401(app_client: AppClient) -> None:
     assert _error(response) == (401, "auth_required")
 
 
+@pytest.fixture
+def removal_not_finished(app_client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The removal never gets to the account: the answer is as if it takes too long."""
+
+    class Unfinished(Future):
+        def result(self, timeout: float | None = None) -> bool:
+            raise TimeoutError
+
+    worker = app_client.app.state.account_removal_worker
+    monkeypatch.setattr(worker, "request", lambda user_id: Unfinished())
+
+
 # ── the mark ────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("removal_not_finished")
 def test_it_answers_deleting_within_an_hour_and_ends_every_sign_in(
     app_client: AppClient,
 ) -> None:
@@ -344,6 +359,7 @@ def test_users_list_shows_the_new_name_and_users_delete_finds_it(
     assert name not in run_cli(settings, tmp_path, "users", "list").out
 
 
+@pytest.mark.usefixtures("removal_not_finished")
 def test_the_next_start_removes_the_marked_accounts_files_and_rows(
     app_client: AppClient,
 ) -> None:
