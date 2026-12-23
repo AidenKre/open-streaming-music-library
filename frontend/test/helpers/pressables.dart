@@ -94,7 +94,20 @@ Future<void> rightClick(WidgetTester tester, String name) async {
 
 /// The smallest rectangle around every pixel of the screen in [color], null
 /// when there is none.
-Future<Rect?> boundsOf(WidgetTester tester, Color color) async {
+Future<Rect?> boundsOf(WidgetTester tester, Color color) {
+  final wanted = _pixelOf(color);
+  return _boundsWhere(tester, (pixel) => pixel == wanted);
+}
+
+/// The smallest rectangle around all that is painted on the screen, null when
+/// nothing is.
+Future<Rect?> paintedBounds(WidgetTester tester) =>
+    _boundsWhere(tester, (pixel) => pixel != 0);
+
+Future<Rect?> _boundsWhere(
+  WidgetTester tester,
+  bool Function(int pixel) isWanted,
+) async {
   final screen =
       _screen.currentContext!.findRenderObject()! as RenderRepaintBoundary;
   final (pixels, width) = (await tester.runAsync(() async {
@@ -104,11 +117,10 @@ Future<Rect?> boundsOf(WidgetTester tester, Color color) async {
     image.dispose();
     return result;
   }))!;
-  final wanted = _pixelOf(color);
 
   Rect? bounds;
   for (final (index, pixel) in pixels.indexed) {
-    if (pixel != wanted) continue;
+    if (!isWanted(pixel)) continue;
     final at = Offset((index % width).toDouble(), (index ~/ width).toDouble());
     final square = at & const Size.square(1);
     bounds = bounds?.expandToInclude(square) ?? square;

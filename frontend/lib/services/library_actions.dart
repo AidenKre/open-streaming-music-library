@@ -1,10 +1,12 @@
 import 'dart:developer' as developer;
 
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -273,9 +275,15 @@ extension StatsTrackPlay on LibraryActionControls {
       playFromList([track], 0, source: listeningStatsQueueSource);
 }
 
-/// Shown when nothing in a collection plays on this device offline (the
-/// collection header's disabled note and the menu actions' message).
+/// Shown when nothing of an item or a collection plays on this device offline.
 const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
+
+/// Why playing and queueing are off; null when they are on, or when that is
+/// not known yet.
+String? playOffReasonOf(PlaybackAvailability availability) =>
+    availability.canPlay || availability.isUnknown
+    ? null
+    : nothingPlaysOfflineMessage;
 
 /// Why a playback request did not play; null when it was accepted or
 /// superseded. What an accepted request added to the queue is told by
@@ -333,6 +341,15 @@ String undoPlayNextFailedMessage(PlayNextReceipt receipt) =>
     ? "Couldn't undo. The track stays in the queue."
     : "Couldn't undo. The tracks stay in the queue.";
 
+/// Shown when a Remove from queue could not be stored.
+const removeFromQueueFailedMessage =
+    "Couldn't remove the track from the queue.";
+
+/// Shown when a Download went through. The downloads wait their turn, so none
+/// may have started yet.
+String downloadQueuedMessage(LibraryScope scope) =>
+    scope is TrackScope ? 'Download queued.' : 'Downloads queued.';
+
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known
 /// to fix, so no "Try again."
@@ -359,9 +376,26 @@ String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't delete the download."
     : "Couldn't delete the downloads.";
 
-/// Awaits a download or delete action: null when it went through (downloads
-/// show their progress elsewhere), else [failure].
-Future<String?> downloadActionMessage(
+/// The question before [count] downloads are deleted from this device.
+ConfirmPrompt deleteDownloadsPrompt(
+  int count, {
+  required void Function() onConfirm,
+  required void Function() onCancel,
+}) => ConfirmPrompt(
+  title: 'Delete ${countText(count, '1 download', 'downloads')}?',
+  body: count == 1
+      ? 'It is removed from this device only. The track stays in your library.'
+      : 'They are removed from this device only. The tracks stay in your '
+            'library.',
+  confirmLabel: 'Delete',
+  destructive: true,
+  onConfirm: onConfirm,
+  onCancel: onCancel,
+);
+
+/// Awaits an [action] that gives no outcome: null when it went through, else
+/// [failure].
+Future<String?> failureMessageOf(
   Future<void> Function() action,
   String failure,
 ) async {

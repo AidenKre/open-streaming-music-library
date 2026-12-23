@@ -277,7 +277,7 @@ void main() {
       final values = jsonDecode(row.valuesJson) as Map<String, dynamic>;
       expect(values, {'title': 'A', 'artist': 'B'});
       expect(row.writeMode, 'db_and_master'); // escalated, never downgrades
-      expect(row.baseRevision, 5); // first base of the batch
+      expect(row.baseRevision, 5); // first base of the row
 
       // Optimistic local write applied to the denormalized columns.
       final meta = await db
@@ -364,7 +364,7 @@ void main() {
       await outbox.flush();
       expect(_patchCalls, hasLength(1)); // rejected rows are not re-sent
 
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     },
   );
@@ -430,7 +430,7 @@ void main() {
     );
     await outbox.flush(); // -> conflicted
     conflict = false;
-    await outbox.resolveKeepMine('u1');
+    await outbox.resolveKeepMine(1);
 
     expect(_patchCalls.last.body['base_revision'], 9); // rebased
     expect(await db.select(db.pendingEdits).get(), isEmpty); // applied
@@ -458,10 +458,9 @@ void main() {
         onPatch: (_) async => _ok(),
       ).read(editOutboxProvider);
 
-      await outbox.resolveKeepMine(
-        'u1',
-      ); // rebase: baseRevision=9, status=pending
-      await outbox.resolveKeepMine('u1'); // stale duplicate call
+      // rebase: baseRevision=9, status=pending
+      await outbox.resolveKeepMine(1);
+      await outbox.resolveKeepMine(1); // stale duplicate call
 
       final row = await db.select(db.pendingEdits).getSingle();
       expect(row.baseRevision, 9);
@@ -609,7 +608,7 @@ void main() {
         hasLength(1),
       );
 
-      await outbox.resolveTakeServer('u1');
+      await outbox.resolveTakeServer(1);
       expect(_getCalls, ['u1', 'u1'], reason: 'the take-server refetch');
 
       // Converged to the server's current value (not 'Old', not 'New'); the
@@ -928,7 +927,7 @@ void main() {
       expect(row.status, 'rejected');
       expect(row.rejectionReason, contains('no title'));
 
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     },
   );
@@ -969,10 +968,10 @@ void main() {
         writeMode: EditWriteMode.dbOnly,
         baseRevision: 5,
       );
-      final dismiss = outbox.dismissRejected('u1');
+      final dismiss = outbox.dismissRejected(1);
       await Future.wait([save, dismiss]);
       // A Dismiss arriving once the save is in changes nothing either.
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
 
       final rows = await db.select(db.pendingEdits).get();
       expect(rows, hasLength(1), reason: 'the Dismiss deleted the new edit');
@@ -1798,7 +1797,7 @@ void main() {
       );
       await outbox.flush();
 
-      // An empty batch has no field to verify server-side, so a 409 on it must
+      // An empty edit has no field to verify server-side, so a 409 on it must
       // never be treated as "already applied" — that would silently drop the
       // master retag with no visible surface. It must land in the normal
       // conflict path instead.
@@ -1890,7 +1889,7 @@ void main() {
         onPatch: (_) async => _ok(),
       ).read(editOutboxProvider);
 
-      await offlineOutbox.resolveTakeServer('u1');
+      await offlineOutbox.resolveTakeServer(1);
 
       // Offline, the authoritative refetch cannot run: the already-synced
       // server truth must not be reverted to the stale pre-edit snapshot, and
@@ -1950,7 +1949,7 @@ void main() {
         revision: 5,
       ); // optimistic value lingers
       // A take-server resolution made offline: the refetch couldn't run, so the
-      // marker survives. Its values/base belong to the batch the user DISCARDED.
+      // marker survives. Its values/base belong to the edit the user DISCARDED.
       await db.customStatement(
         'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
         'base_revision, status, original_values_json, updated_at) VALUES '
@@ -1971,8 +1970,8 @@ void main() {
         baseRevision: 9,
       );
 
-      // The new batch must not resurrect the discarded values, inherit the
-      // discarded batch's write mode, or coalesce onto its stale base.
+      // The new edit must not resurrect the discarded values, inherit the
+      // discarded edit's write mode, or coalesce onto its stale base.
       final row = await db.select(db.pendingEdits).getSingle();
       expect(row.status, 'pending');
       expect(
@@ -1985,14 +1984,14 @@ void main() {
       expect(
         row.baseRevision,
         9,
-        reason: 'the new edit coalesced onto the discarded batch\'s stale base',
+        reason: 'the new edit coalesced onto the discarded edit\'s stale base',
       );
       expect(
         row.writeMode,
         'db_only',
         reason:
-            'the discarded batch\'s master-write escalation leaked into '
-            'the new batch',
+            'the discarded edit\'s master-write escalation leaked into '
+            'the new edit',
       );
     },
   );
@@ -2000,7 +1999,7 @@ void main() {
   test('re-editing a track with a rejected edit starts fresh', () async {
     final db = await _boundDb();
     await seedTrackRow(db, 'u1', title: 'Mine', revision: 5);
-    // A permanently-rejected batch: the optimistic write was already
+    // A permanently-rejected edit: the optimistic write was already
     // reverted, but the row itself (with its stale, refused values) is left
     // around as a visible rejection until dismissed.
     await db.customStatement(
@@ -2030,7 +2029,7 @@ void main() {
       jsonDecode(row.valuesJson),
       {'album': 'Greatest Hits'},
       reason:
-          'the rejected batch\'s discarded title/artist:null values '
+          'the rejected edit\'s discarded title/artist:null values '
           'were coalesced into a save the user never made',
     );
     expect(row.baseRevision, 9);
@@ -2038,7 +2037,7 @@ void main() {
       row.writeMode,
       'db_only',
       reason:
-          'the rejected batch\'s master-write escalation leaked into '
+          'the rejected edit\'s master-write escalation leaked into '
           'the new edit',
     );
   });
@@ -2066,7 +2065,7 @@ void main() {
       // mutex, so enqueue's mutex.run() call (issued second, in this
       // synchronous order) is queued behind resolveTakeServer's, and so must
       // observe the marker already written.
-      final resolve = outbox.resolveTakeServer('u1');
+      final resolve = outbox.resolveTakeServer(1);
       final enqueueFuture = outbox.enqueue(
         uuidId: 'u1',
         edit: const MetadataEdit.empty().set('album', 'NewAlbum'),
@@ -2089,7 +2088,7 @@ void main() {
         rows.single.baseRevision,
         9,
         reason:
-            'enqueue rebased onto the stale conflicted batch instead of '
+            'enqueue rebased onto the stale conflicted edit instead of '
             'starting fresh',
       );
     },
@@ -2500,9 +2499,9 @@ void main() {
       await ServerBindingRepository(db).fence();
       final before = (await db.select(db.pendingEdits).getSingle()).toJson();
       for (final resolve in <Future<void> Function()>[
-        () => outbox.resolveKeepMine('u1'),
-        () => outbox.resolveTakeServer('u1'),
-        () => outbox.dismissRejected('u1'),
+        () => outbox.resolveKeepMine(1),
+        () => outbox.resolveTakeServer(1),
+        () => outbox.dismissRejected(1),
       ]) {
         await expectLater(resolve(), throwsA(isA<BindingFencedException>()));
       }
@@ -2612,7 +2611,7 @@ void main() {
       "'Track no longer exists on the server', 1)",
     );
 
-    await outbox.resolveTakeServer('u1');
+    await outbox.resolveTakeServer(1);
 
     final row = await db.select(db.pendingEdits).getSingleOrNull();
     expect(

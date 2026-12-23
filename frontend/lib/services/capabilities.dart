@@ -49,6 +49,13 @@ class Capabilities {
   /// button too.
   bool get needsMenuButton => _isDesktop;
 
+  /// People use a mouse here, so a scrollbar shows before one has moved.
+  bool get showsScrollbarAtFirst => _isDesktop;
+
+  /// A menu opens beside what it belongs to. Elsewhere it is a sheet at the
+  /// bottom, in reach of a thumb.
+  bool get anchorsMenus => _isDesktop;
+
   /// A visible window without focus still counts as in front. Elsewhere,
   /// losing focus means something covers the app.
   bool get unfocusedWindowIsInFront => _isDesktop;

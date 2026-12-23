@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/mouse.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/pressables.dart';
 
@@ -301,9 +302,8 @@ void _mouseTests() {
     await tester.tap(named('play'));
     await tester.pump();
 
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    final mouse = await mouseAt(tester, const Offset(10, 10));
     addTearDown(mouse.removePointer);
-    await mouse.addPointer(location: const Offset(10, 10));
     MouseCursor? cursor() =>
         RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1);
     void expectMouse(MouseCursor shape, Set<WidgetState> states) {

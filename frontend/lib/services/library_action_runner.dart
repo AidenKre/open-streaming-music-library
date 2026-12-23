@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
@@ -20,12 +21,16 @@ import 'package:riverpod/riverpod.dart';
 /// ```dart
 /// late final _runner = LibraryActionRunner(
 ///   () => ref,
-///   onBusy: (busy) => state = state.copyWith(busy: busy),
+///   onBusy: (_) => state = _currentState(),
 /// );
 ///
 /// @override
-/// PageState build() =>
-///     PageState(rows: ref.watch(rowsProvider), busy: _runner.busy);
+/// PageState build() {
+///   _rows = ref.watch(rowsProvider);
+///   return _currentState();
+/// }
+///
+/// PageState _currentState() => PageState(rows: _rows, isBusy: _runner.busy);
 /// ```
 class LibraryActionRunner {
   /// [ref] gives the view model's current ref: each `build` has a new one.
@@ -89,24 +94,41 @@ class LibraryActionRunner {
     }
   }
 
-  /// Runs a download or delete [action], with the sentence [failure] to show
+  /// Runs an [action] that gives no outcome, and shows the sentence [failure]
   /// if it throws. Returns whether it went through: false also when it was
   /// ignored.
-  Future<bool> runDownloadAction(
+  Future<bool> runOrTell(
     Future<void> Function(LibraryActionControls actions) action, {
     required String failure,
   }) async {
     var wentThrough = false;
     await _unlessBusy(() async {
-      final message = await downloadActionMessage(
-        () => action(_actions),
-        failure,
-      );
+      final message = await failureMessageOf(() => action(_actions), failure);
       if (message != null) _effects.showToast(ToastMessage(message));
       wentThrough = message == null;
     });
     return wentThrough;
   }
+
+  /// Downloads the missing tracks of [scope] in the default quality, and tells
+  /// that they are queued or, in the sentence [failure] when one is given, that
+  /// they could not be.
+  Future<void> download(LibraryScope scope, {String? failure}) async {
+    final isQueued = await runOrTell(
+      (actions) => actions.download(scope),
+      failure: failure ?? downloadFailedMessage(scope),
+    );
+    if (isQueued) {
+      _effects.showToast(ToastMessage(downloadQueuedMessage(scope)));
+    }
+  }
+
+  /// Deletes the downloads of [scope] from this device, and tells only of a
+  /// failure.
+  Future<void> deleteDownloads(LibraryScope scope) => runOrTell(
+    (actions) => actions.deleteDownloads(scope),
+    failure: deleteDownloadsFailedMessage(scope),
+  );
 
   Future<void> _unlessBusy(Future<void> Function() action) async {
     if (_busy) return;

@@ -14,6 +14,9 @@ class RecordingQueuePlayer extends QueuePlayer {
   final AudioState _initial;
   final activated = <int>[];
 
+  /// What a call on one entry throws after it was recorded.
+  Error? entryError;
+
   /// The transport commands, oldest first; a seek with its milliseconds.
   final calls = <String>[];
 
@@ -24,6 +27,11 @@ class RecordingQueuePlayer extends QueuePlayer {
   AudioState build() => _initial;
 
   void report(AudioState reported) => state = reported;
+
+  /// The queue is now at the entry [itemId].
+  void moveTo(int itemId) => state = state.copyWith(
+    queue: state.queue.copyWith(currentItemId: itemId),
+  );
 
   @override
   Future<ActivationResult> activatePreparedSession(
@@ -67,7 +75,7 @@ class RecordingQueuePlayer extends QueuePlayer {
   Future<void> skipPrevious() async => calls.add('previous');
 
   @override
-  Future<void> skipToTrack(int itemId) async => calls.add('skipTo $itemId');
+  Future<void> skipToTrack(int itemId) => _onEntry('skipTo $itemId');
 
   @override
   Future<void> toggleShuffle() async => calls.add('shuffle');
@@ -76,8 +84,13 @@ class RecordingQueuePlayer extends QueuePlayer {
   Future<void> cycleQueueRepeatMode() async => calls.add('repeat');
 
   @override
-  Future<void> removeFromQueue(int itemId) async => calls.add('remove $itemId');
+  Future<void> removeFromQueue(int itemId) => _onEntry('remove $itemId');
 
   @override
   Future<void> setVolume(double volume) async => calls.add('volume $volume');
+
+  Future<void> _onEntry(String call) async {
+    calls.add(call);
+    if (entryError case final error?) throw error;
+  }
 }

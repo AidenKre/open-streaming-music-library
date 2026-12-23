@@ -32,12 +32,6 @@ void openArtistDetail(BuildContext context, ArtistUI artist) {
   );
 }
 
-/// The title of an album's detail page; a Singles grouping is named after
-/// its artist.
-String albumDetailTitle(AlbumUI album) => album.isSingleGrouping
-    ? '${album.artist ?? "Unknown Artist"} - Singles'
-    : (album.name ?? 'Unknown Album');
-
 /// An album's track list. Carries both the album id and its artist id (the
 /// track query requires the artist with an album).
 void openAlbumDetail(BuildContext context, AlbumUI album) {
