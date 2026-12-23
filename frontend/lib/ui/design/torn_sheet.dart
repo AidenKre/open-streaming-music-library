@@ -4,6 +4,7 @@ import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'paper_grain.dart';
 import 'rough_cut.dart';
+import 'under_print.dart';
 
 /// A sheet of paper under [child] that lies over the page, cut along the sides,
 /// with a hatched print in the first ink behind it.
@@ -70,8 +71,22 @@ class _SheetPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final sheet = Offset.zero & size;
-    if (!fromBottom) _paintShadow(canvas, sheet);
-    _paintHatch(canvas, sheet);
+    if (fromBottom) {
+      paintHatchUnder(
+        canvas,
+        sheet,
+        slip: const Offset(5, -5),
+        ink: hatchInk.withValues(alpha: 0.5),
+      );
+    } else {
+      paintUnderSheet(
+        canvas,
+        sheet,
+        lift: (drop: 10, blur: 28, slip: 7),
+        shadow: shadow,
+        hatchInk: hatchInk.withValues(alpha: 0.55),
+      );
+    }
     canvas.drawPath(
       cutRoughly(
         sheet,
@@ -83,34 +98,6 @@ class _SheetPainter extends CustomPainter {
       Paint()..color = paper,
     );
     _paintTornEdges(canvas, sheet);
-  }
-
-  void _paintShadow(Canvas canvas, Rect sheet) => canvas.drawRect(
-    sheet.inflate(4).translate(0, 10),
-    Paint()
-      ..color = shadow
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28),
-  );
-
-  void _paintHatch(Canvas canvas, Rect sheet) {
-    final (shift, density) = fromBottom
-        ? (const Offset(5, -5), 0.5)
-        : (const Offset(7, 7), 0.55);
-    final print = sheet.shift(shift);
-    canvas
-      ..save()
-      ..clipRect(print);
-    InkMarks(canvas, weight: FontWeight.w700)
-      ..strikeScreen(
-        '/',
-        // Down to the row whose marks only reach into the print.
-        Rect.fromLTRB(print.left, print.top + 2, print.right, print.bottom + 9),
-        ink: hatchInk.withValues(alpha: density),
-        // A mark this far inside the sheet lies wholly under the paper.
-        hidden: sheet.deflate(12),
-      )
-      ..dispose();
-    canvas.restore();
   }
 
   void _paintTornEdges(Canvas canvas, Rect sheet) {

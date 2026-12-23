@@ -4,7 +4,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/sign.dart';
@@ -213,16 +212,7 @@ Future<Set<Color?>> _inksOf(WidgetTester tester, Widget button) async {
 
 void _inkTests() {
   for (final kind in ButtonKind.values) {
-    final (:ink, :disabledInk) = switch (kind) {
-      .primary => (
-        ink: OsmlColor.textInverse,
-        disabledInk: OsmlColor.textMuted,
-      ),
-      .outlined => (ink: OsmlColor.text, disabledInk: OsmlColor.textMuted),
-      .quiet => (ink: OsmlColor.textMuted, disabledInk: OsmlColor.textDisabled),
-      .destructive => (ink: OsmlColor.error, disabledInk: OsmlColor.textMuted),
-      .textOnly => (ink: OsmlColor.firstInk, disabledInk: OsmlColor.textMuted),
-    };
+    final (:enabled, :disabled) = buttonInks(kind);
     testWidgets('the ${kind.name} button is in the ink of its kind, a disabled '
         'one in a quieter one, and only a primary one has a slab', (
       tester,
@@ -239,12 +229,14 @@ void _inkTests() {
         );
 
         final slabs = kind == .primary ? findsOneWidget : findsNothing;
-        expect(await _inksOf(tester, make()), {color.color(ink)});
+        expect(await _inksOf(tester, make()), {color.color(enabled.label)});
         expect(find.byType(Slab), slabs);
-        expect(await _inksOf(tester, make(isBusy: true)), {color.color(ink)});
+        expect(await _inksOf(tester, make(isBusy: true)), {
+          color.color(enabled.label),
+        });
         expect(find.byType(Slab), slabs);
         expect(await _inksOf(tester, make(enabled: false)), {
-          color.color(disabledInk),
+          color.color(disabled.label),
         });
         expect(find.byType(Slab), findsNothing);
       }
@@ -424,9 +416,6 @@ void _sizeTests() {
 void _busyMarkTests() {
   testWidgets('the busy mark of a framed button stays inside it and clear of '
       'the label where the sides are narrow', (tester) async {
-    final ground = find.byWidgetPredicate(
-      (widget) => widget is Box || widget is Slab,
-    );
     for (final (room, textScale) in [
       (100.0, 1.0),
       (100.0, 1.3),
@@ -443,7 +432,7 @@ void _busyMarkTests() {
         final reason = '${kind.name} in $room at $textScale';
         final atRest = make(isBusy: false);
         await _lay(tester, atRest, room: room, textScale: textScale);
-        if (ground.evaluate().isEmpty) continue;
+        if (buttonGround.evaluate().isEmpty) continue;
         final size = tester.getSize(_shown);
         final busy = make(isBusy: true);
         await _lay(tester, busy, room: room, textScale: textScale);
