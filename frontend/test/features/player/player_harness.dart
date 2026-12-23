@@ -46,6 +46,7 @@ class PlayerHarness {
       ],
     );
     conditions.attach(container);
+    container.listen(queuePlayerProvider, (_, _) {});
     container.listen(libraryCatalogSyncedProvider, (_, _) {});
     container.listen(playerStateProvider, (_, next) => newStates.add(next));
     container.listen(

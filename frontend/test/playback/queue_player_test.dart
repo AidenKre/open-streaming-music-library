@@ -59,8 +59,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/fake_audio_focus.dart' show FakeAudioSessionPort;
-import '../helpers/fake_audio_focus.dart' show FakeTimers, RelinquishingOwner;
+import '../helpers/fake_audio_focus.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_playback_engine.dart';
 import '../helpers/fake_preview_engine.dart' show FakePreviewEngine;

@@ -21,100 +21,136 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/recording_queue_player.dart';
 
+late AudioServiceBridge _bridge;
+
 /// OS media-session input: the audio_service bridge's callbacks are
 /// bound by playbackWiringProvider to the player; before binding they are
 /// no-ops.
 void main() {
-  late AudioServiceBridge bridge;
-  late Override apiOverride;
-
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    apiOverride = apiClientProvider.overrideWithValue(
-      testApiClient(
-        'http://localhost:8080',
-        MockClient((_) async => fail('wiring tests make no requests')),
-      ),
-    );
-    bridge = AudioServiceBridge();
+    _bridge = AudioServiceBridge();
   });
 
-  ProviderContainer scope(RecordingQueuePlayer player) {
-    final c = ProviderContainer(
-      overrides: [
-        apiOverride,
-        audioServiceProvider.overrideWithValue(bridge),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queuePlayerProvider.overrideWith(() => player),
-      ],
-    );
-    addTearDown(c.dispose);
-    return c;
-  }
+  _mediaSessionTests();
+  _observerTests();
+}
 
+ProviderContainer _scope(
+  RecordingQueuePlayer player, {
+  List<Override> overrides = const [],
+}) {
+  final c = ProviderContainer(
+    overrides: [
+      apiClientProvider.overrideWithValue(
+        testApiClient(
+          'http://localhost:8080',
+          MockClient((_) async => fail('wiring tests make no requests')),
+        ),
+      ),
+      audioServiceProvider.overrideWithValue(_bridge),
+      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+      queuePlayerProvider.overrideWith(() => player),
+      ...overrides,
+    ],
+  );
+  addTearDown(c.dispose);
+  return c;
+}
+
+/// Binds the wiring in a scope whose session waits for [readiness] and whose
+/// observers are fakes, unless a test builds its own.
+ProviderContainer _observedScope(
+  SessionReadiness readiness, {
+  NowPlayingPublisher Function()? publisher,
+  QueueWarmListener Function()? warmer,
+  ListenRecorder Function()? recorder,
+  List<Override> overrides = const [],
+}) => _scope(
+  RecordingQueuePlayer(),
+  overrides: [
+    sessionReadinessProvider.overrideWithValue(readiness),
+    nowPlayingPublisherProvider.overrideWith(
+      (ref) => publisher?.call() ?? _publisher(),
+    ),
+    queueWarmListenerProvider.overrideWith(
+      (ref) => warmer?.call() ?? _NoWarm(),
+    ),
+    listenRecorderProvider.overrideWith(
+      (ref) => recorder?.call() ?? _FakeRecorder(),
+    ),
+    ...overrides,
+  ],
+)..listen(playbackWiringProvider, (_, _) {});
+
+NowPlayingPublisher _publisher() =>
+    NowPlayingPublisher(_bridge, CoverArtCacheManager.noop());
+
+void _mediaSessionTests() {
   Future<void> pressEverything() async {
-    await bridge.play();
-    await bridge.pause();
-    await bridge.skipToNext();
-    await bridge.skipToPrevious();
-    await bridge.seek(const Duration(seconds: 5));
-    await bridge.stop();
-    await bridge.click(MediaButton.media);
-    await bridge.click(MediaButton.next);
-    await bridge.click(MediaButton.previous);
+    await _bridge.play();
+    await _bridge.pause();
+    await _bridge.skipToNext();
+    await _bridge.skipToPrevious();
+    await _bridge.seek(const Duration(seconds: 5));
+    await _bridge.stop();
+    await _bridge.click(MediaButton.media);
+    await _bridge.click(MediaButton.next);
+    await _bridge.click(MediaButton.previous);
   }
 
   test('callbacks before the wiring binds are no-ops', () async {
     final player = RecordingQueuePlayer();
-    scope(player);
+    _scope(player);
     await pressEverything();
     expect(player.calls, isEmpty);
   });
 
-  test(
-    'the media session reaches the player, each kind of click included',
-    () async {
-      final player = RecordingQueuePlayer();
-      scope(player).listen(playbackWiringProvider, (_, _) {});
-      await pressEverything();
-      expect(player.calls, [
-        'resume',
-        'pause',
-        'next',
-        'previous',
-        'seek 5000',
-        'stop',
-        'toggle',
-        'next',
-        'previous',
-      ]);
-    },
-  );
+  test('the media session reaches the player, with every click', () async {
+    final player = RecordingQueuePlayer();
+    _scope(player).listen(playbackWiringProvider, (_, _) {});
+    await pressEverything();
+    expect(player.calls, [
+      'resume',
+      'pause',
+      'next',
+      'previous',
+      'seek 5000',
+      'stop',
+      'toggle',
+      'next',
+      'previous',
+    ]);
+  });
 
+  test('a disposed scope unbinds; a newer scope keeps its binding', () async {
+    final old = RecordingQueuePlayer();
+    final fresh = RecordingQueuePlayer();
+    final oldScope = _scope(old)..listen(playbackWiringProvider, (_, _) {});
+    _scope(fresh).listen(playbackWiringProvider, (_, _) {});
+    oldScope.dispose(); // a reset rebuilt the scope; the old one goes away
+    await _bridge.play();
+    expect(old.calls, isEmpty);
+    expect(fresh.calls, ['resume']);
+  });
+}
+
+void _observerTests() {
   test('observers are kept alive from the session-ready signal on', () async {
     var publishers = 0;
     var warmers = 0;
     final readiness = SessionReadiness();
-    final c = ProviderContainer(
-      overrides: [
-        apiOverride,
-        audioServiceProvider.overrideWithValue(bridge),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queuePlayerProvider.overrideWith(RecordingQueuePlayer.new),
-        sessionReadinessProvider.overrideWithValue(readiness),
-        nowPlayingPublisherProvider.overrideWith((ref) {
-          publishers++;
-          return NowPlayingPublisher(bridge, CoverArtCacheManager.noop());
-        }),
-        queueWarmListenerProvider.overrideWith((ref) {
-          warmers++;
-          return _NoWarm();
-        }),
-        listenRecorderProvider.overrideWith((ref) => _FakeRecorder()),
-      ],
+    _observedScope(
+      readiness,
+      publisher: () {
+        publishers++;
+        return _publisher();
+      },
+      warmer: () {
+        warmers++;
+        return _NoWarm();
+      },
     );
-    addTearDown(c.dispose);
-    c.listen(playbackWiringProvider, (_, _) {});
     await pumpEventQueue();
     expect(
       (publishers, warmers),
@@ -133,18 +169,9 @@ void main() {
     () async {
       var builds = 0;
       final readiness = SessionReadiness();
-      final c = ProviderContainer(
+      _observedScope(
+        readiness,
         overrides: [
-          apiOverride,
-          audioServiceProvider.overrideWithValue(bridge),
-          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          queuePlayerProvider.overrideWith(RecordingQueuePlayer.new),
-          sessionReadinessProvider.overrideWithValue(readiness),
-          nowPlayingPublisherProvider.overrideWith(
-            (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop()),
-          ),
-          queueWarmListenerProvider.overrideWith((ref) => _NoWarm()),
-          listenRecorderProvider.overrideWith((ref) => _FakeRecorder()),
           lastfmNowPlayingProvider.overrideWith((ref) {
             builds++;
             return LastfmNowPlaying(ref);
@@ -157,8 +184,6 @@ void main() {
           )),
         ],
       );
-      addTearDown(c.dispose);
-      c.listen(playbackWiringProvider, (_, _) {});
       await pumpEventQueue();
       expect(builds, 0, reason: 'nothing before the session is ready');
       readiness.markReady();
@@ -173,25 +198,13 @@ void main() {
       final recorder = _FakeRecorder();
       var builds = 0;
       final readiness = SessionReadiness();
-      final c = ProviderContainer(
-        overrides: [
-          apiOverride,
-          audioServiceProvider.overrideWithValue(bridge),
-          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          queuePlayerProvider.overrideWith(RecordingQueuePlayer.new),
-          sessionReadinessProvider.overrideWithValue(readiness),
-          nowPlayingPublisherProvider.overrideWith(
-            (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop()),
-          ),
-          queueWarmListenerProvider.overrideWith((ref) => _NoWarm()),
-          listenRecorderProvider.overrideWith((ref) {
-            builds++;
-            return recorder;
-          }),
-        ],
+      final c = _observedScope(
+        readiness,
+        recorder: () {
+          builds++;
+          return recorder;
+        },
       );
-      addTearDown(c.dispose);
-      c.listen(playbackWiringProvider, (_, _) {});
       await pumpEventQueue();
       expect((builds, recorder.starts), (0, 0));
       readiness.markReady();
@@ -200,24 +213,6 @@ void main() {
       expect(c.exists(listenRecorderProvider), isTrue, reason: 'kept alive');
     },
   );
-
-  test('a disposed scope unbinds; a newer scope keeps its binding', () async {
-    final old = RecordingQueuePlayer();
-    final fresh = RecordingQueuePlayer();
-    final oldScope = ProviderContainer(
-      overrides: [
-        apiOverride,
-        audioServiceProvider.overrideWithValue(bridge),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queuePlayerProvider.overrideWith(() => old),
-      ],
-    )..listen(playbackWiringProvider, (_, _) {});
-    scope(fresh).listen(playbackWiringProvider, (_, _) {});
-    oldScope.dispose(); // a reset rebuilt the scope; the old one goes away
-    await bridge.play();
-    expect(old.calls, isEmpty);
-    expect(fresh.calls, ['resume']);
-  });
 }
 
 class _NoWarm implements QueueWarmListener {
