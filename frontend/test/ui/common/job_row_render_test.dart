@@ -14,8 +14,8 @@ import '../../helpers/render_capture.dart';
 import '../design/approved_places.dart';
 import '../design/approved_screens.dart';
 import '../design/buttons.dart';
-import '../design/covered_page_sample.dart' show sampleCover;
 import '../design/print_piece.dart';
+import '../design/sample_pictures.dart';
 import 'approved_job_rows.dart';
 
 void main() {

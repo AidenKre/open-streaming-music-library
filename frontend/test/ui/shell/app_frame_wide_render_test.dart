@@ -16,8 +16,8 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../design/buttons.dart' show buttonNamed;
-import '../design/covered_page_sample.dart' show sampleCover;
 import '../design/print_piece.dart' show linesOf;
+import '../design/sample_pictures.dart';
 import 'app_frame_samples.dart';
 import 'app_frame_wide_samples.dart';
 

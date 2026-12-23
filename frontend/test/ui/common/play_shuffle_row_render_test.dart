@@ -10,9 +10,9 @@ import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../design/approved_places.dart';
 import '../design/buttons.dart';
-import '../design/covered_page_sample.dart' show sampleCover;
 import '../design/page_stage.dart' show compactWindow, wideWindow;
 import '../design/print_piece.dart';
+import '../design/sample_pictures.dart';
 import 'play_shuffle_stage.dart';
 
 void main() {

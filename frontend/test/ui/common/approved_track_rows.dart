@@ -4,7 +4,7 @@ import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-import '../design/covered_page_sample.dart' show SamplePicture;
+import '../design/sample_pictures.dart';
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);

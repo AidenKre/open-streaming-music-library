@@ -12,6 +12,7 @@ import '../../helpers/render_capture.dart';
 import 'approved_places.dart' show approvedFrameTimes;
 import 'covered_page_sample.dart';
 import 'rain_sample.dart';
+import 'sample_pictures.dart';
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);

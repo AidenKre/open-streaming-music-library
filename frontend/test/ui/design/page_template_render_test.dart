@@ -13,10 +13,10 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'approved_places.dart' show approvedFrameTimes;
-import 'covered_page_sample.dart';
 import 'page_samples.dart';
 import 'page_stage.dart';
 import 'print_piece.dart';
+import 'sample_pictures.dart';
 
 const _bothWindows = [compactWindow, wideWindow];
 

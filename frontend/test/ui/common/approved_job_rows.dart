@@ -3,7 +3,7 @@ import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 
 import '../design/approved_screens.dart';
-import '../design/covered_page_sample.dart' show SamplePicture, sampleCover;
+import '../design/sample_pictures.dart';
 
 /// A button of an approved row, and where it stands.
 typedef DrawnButton = ({String label, bool isMain, Rect at});

@@ -12,9 +12,9 @@ import '../../helpers/render_capture.dart';
 import '../../helpers/test_offline.dart';
 import '../design/approved_places.dart'
     show approvedFrameTimes, approvedLetterTolerance;
-import '../design/covered_page_sample.dart' show SamplePicture, sampleCover;
 import '../design/motion_stage.dart' show runFor;
 import '../design/print_piece.dart' show linesOf;
+import '../design/sample_pictures.dart';
 import 'approved_covers.dart';
 import 'cover_stage.dart';
 
