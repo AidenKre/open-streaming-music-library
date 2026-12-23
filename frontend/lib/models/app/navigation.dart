@@ -3,7 +3,15 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The shell's tabs, in the order the bottom navigation lists them.
-enum ShellTab { home, library, search, queue }
+enum ShellTab {
+  home,
+  library,
+  search,
+  queue;
+
+  /// The tab's name as the user reads it.
+  String get label => throw UnimplementedError();
+}
 
 /// Where the user is, as plain data: the shown tab, the pages of every tab
 /// and how far each page is scrolled.
@@ -36,6 +44,9 @@ final class NavigationState {
   /// The pages to build above the shown tab's root. Other tabs' pages are
   /// not built.
   List<Destination> get pages => stackOf(tab);
+
+  /// Whether [destination] is a page of some tab, shown or not.
+  bool isOpen(Destination destination) => throw UnimplementedError();
 
   double offsetOf(Destination destination) => offsets[destination] ?? 0;
 
