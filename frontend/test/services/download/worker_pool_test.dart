@@ -11,6 +11,7 @@ import 'package:frontend/services/download/worker_pool.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
@@ -793,7 +794,7 @@ void main() {
       expect(queue.state.jobs.single.isCompleted, isTrue);
       final path = await recordedPath('a');
       expect(path, isNotNull);
-      expect(path, isNot(old.path));
+      expect(path, isNot(p.basename(old.path)));
       expect(disk(tempDir, path!).existsSync(), isTrue);
       expect(old.existsSync(), isFalse, reason: 'the replaced file goes');
     });

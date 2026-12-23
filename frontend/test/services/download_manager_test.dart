@@ -1328,7 +1328,7 @@ void main() {
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
       expect(row.downloadedAtRevision, 6);
       expect(row.staleDismissedAtRevision, isNull);
-      expect(row.filePath, isNot(existingPath));
+      expect(row.filePath, isNot(p.basename(existingPath)));
       expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
       expect(
         File(existingPath).existsSync(),
@@ -1456,7 +1456,7 @@ void main() {
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
     expect(row.filePath, isNotNull);
-    expect(row.filePath, isNot(existingPath));
+    expect(row.filePath, isNot(p.basename(existingPath)));
     expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
     expect(row.downloadedBitrateKbps, 320);
   });
@@ -1513,7 +1513,7 @@ void main() {
         db.tracks,
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
       expect(row.filePath, isNotNull);
-      expect(row.filePath, isNot(existingPath));
+      expect(row.filePath, isNot(p.basename(existingPath)));
     },
   );
 
@@ -1697,7 +1697,7 @@ void main() {
         db.tracks,
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
       expect(row.filePath, isNotNull);
-      expect(row.filePath, isNot(existingPath));
+      expect(row.filePath, isNot(p.basename(existingPath)));
       expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
       expect(await disk(tempDir, row.filePath!).readAsBytes(), [1, 2, 3, 4, 5]);
       expect(row.downloadedBitrateKbps, 320);

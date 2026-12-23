@@ -328,7 +328,7 @@ void main() {
       await _waitForFinish(manager);
 
       final now = await row('u1');
-      expect(now.filePath, isNot(old));
+      expect(now.filePath, isNot(p.basename(old)));
       expect(disk(docs, now.filePath!).existsSync(), isTrue);
       expect(File(old).existsSync(), isTrue, reason: 'the unlink failed');
       expect(
@@ -368,7 +368,7 @@ void main() {
 
         final now = (await row('u1')).filePath;
         expect(seenAtDelete, [now], reason: 'deleted once, after the swap');
-        expect(now, isNot(old));
+        expect(now, isNot(p.basename(old)));
         expect(File(old).existsSync(), isFalse);
         expect(await _cleanupRows(db), isEmpty);
       },
@@ -384,7 +384,7 @@ void main() {
       await _waitForFinish(manager);
 
       final now = await row('u1');
-      expect((now.filePath == old, now.damagedFilePath), (false, null));
+      expect((now.filePath == 'u1.mp3', now.damagedFilePath), (false, null));
       expect(
         {for (final r in await _cleanupRows(db)) r['path']},
         {'u1.mp3', 'u1.bad.mp3'},
@@ -413,7 +413,7 @@ void main() {
       expect(File(old).readAsBytesSync(), [9, 9]);
       expect([
         for (final r in await _cleanupRows(db)) r['path'],
-      ], isNot(contains(old)));
+      ], isNot(contains(p.basename(old))));
     });
   });
 }
