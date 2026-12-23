@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/app_mark.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
@@ -70,7 +72,11 @@ Future<void> _pressRefresh(WidgetTester tester) async {
 Future<void> _endless() => Completer<void>().future;
 
 final _scenes = [
-  _Scene('library', (pages) => pages.library()),
+  _Scene(
+    'library',
+    (pages) => pages.library(),
+    bell: const SampleBell(count: 3),
+  ),
   for (final width in [880, 840, 760])
     _Scene(
       'library_of_$width',
@@ -78,10 +84,15 @@ final _scenes = [
       windows: const [wideWindow],
       queueWidth: wideWindow.width - width,
     ),
-  _Scene('library_selecting', (pages) => pages.library(isSelecting: true)),
+  _Scene(
+    'library_selecting',
+    (pages) => pages.library(isSelecting: true),
+    bell: const SampleBell(count: 3),
+  ),
   _Scene(
     'library_scrolled',
     (pages) => pages.library(),
+    bell: const SampleBell(count: 3),
     enter: _scrollDown,
     hasTargets: false,
   ),
@@ -187,6 +198,7 @@ Future<void> _draw(
         await tester.pump(time);
         expect(tester.takeException(), isNull);
         _expectInWindow(tester, window, hasTargets: scene.hasTargets);
+        _expectApart(tester);
       },
     );
   }
@@ -198,14 +210,49 @@ void _expectInWindow(
   Size window, {
   required bool hasTargets,
 }) {
-  final places = placesOn(tester.element(find.byType(SampleFrame)));
-  final targets = (places['targets']! as List<Object>)
-      .cast<Map<String, Object>>();
+  final targets = _targetsOn(tester);
   expect(targets, hasTargets ? isNotEmpty : isEmpty);
-  for (final target in targets) {
-    final [left, _, width, _] = target['rect']! as List<double>;
-    final name = target['name']! as String;
-    expect(left, greaterThanOrEqualTo(0), reason: name);
-    expect(left + width, lessThanOrEqualTo(window.width), reason: name);
+  for (final (:name, :rect) in targets) {
+    expect(rect.left, greaterThanOrEqualTo(0), reason: name);
+    expect(rect.right, lessThanOrEqualTo(window.width), reason: name);
   }
+}
+
+/// Neither a title, nor the mark, nor anything that can be pressed lies over
+/// another of them.
+void _expectApart(WidgetTester tester) {
+  final parts = [
+    ..._targetsOn(tester),
+    for (final type in [Display, AppMark])
+      for (var i = 0; i < find.byType(type).evaluate().length; i++)
+        (name: '$type $i', rect: tester.getRect(find.byType(type).at(i))),
+  ];
+  for (final (index, one) in parts.indexed) {
+    for (final other in parts.skip(index + 1)) {
+      expect(
+        one.rect.overlaps(other.rect),
+        isFalse,
+        reason: '${one.name} at ${one.rect}, ${other.name} at ${other.rect}',
+      );
+    }
+  }
+}
+
+/// All in sight that can be pressed.
+List<({String name, Rect rect})> _targetsOn(WidgetTester tester) {
+  final places = placesOn(tester.element(find.byType(SampleFrame)));
+  return [
+    for (final target
+        in (places['targets']! as List<Object>).cast<Map<String, Object>>())
+      if (target['rect']! case [
+        final double left,
+        final double top,
+        final double width,
+        final double height,
+      ])
+        (
+          name: target['name']! as String,
+          rect: Rect.fromLTWH(left, top, width, height),
+        ),
+  ];
 }

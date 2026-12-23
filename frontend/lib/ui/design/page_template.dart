@@ -107,7 +107,9 @@ class _PageTemplateState extends State<PageTemplate> {
   }
 
   void _wasAskedToPop(bool didPop, Object? result) {
-    if (didPop || _stepBack()) return;
+    // Without a step of its own the page did not refuse: another part of the
+    // route did.
+    if (didPop || widget.spec.onBack == null || _stepBack()) return;
     final navigator = Navigator.of(context);
     if (navigator.canPop()) navigator.pop(result);
   }

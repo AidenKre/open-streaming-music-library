@@ -14,22 +14,27 @@ class SpacedCapitals extends StatelessWidget {
   final String text;
   final OsmlColor ink;
 
-  static const _letterSpacing = 1.4;
+  /// The room between two letters, which grows with the text.
+  static double spacingIn(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1.4);
 
   @override
-  Widget build(BuildContext context) => Transform.translate(
-    // Half of the spacing stands before the first letter.
-    offset: const Offset(-_letterSpacing / 2, 0),
-    child: Text(
-      text.toUpperCase().replaceAll(' · ', '  ·  '),
-      semanticsLabel: text,
-      style: context.osml
-          .type(.detail)
-          .copyWith(
-            color: context.osml.color(ink),
-            fontWeight: FontWeight.w600,
-            letterSpacing: _letterSpacing,
-          ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final spacing = spacingIn(context);
+    return Transform.translate(
+      // Half of the spacing stands before the first letter.
+      offset: Offset(-spacing / 2, 0),
+      child: Text(
+        text.toUpperCase().replaceAll(' · ', '  ·  '),
+        semanticsLabel: text,
+        style: context.osml
+            .type(.detail)
+            .copyWith(
+              color: context.osml.color(ink),
+              fontWeight: FontWeight.w600,
+              letterSpacing: spacing,
+            ),
+      ),
+    );
+  }
 }

@@ -60,6 +60,7 @@ void main() {
   _askingTests();
   _firstPageTests();
   _plainTests();
+  _refusedTests();
   _swipeTests();
 }
 
@@ -113,6 +114,32 @@ void _plainTests() {
       await tester.tap(exitButton(exit));
       await tester.pumpAndSettle();
       expect(_isPageThere(), isFalse, reason: exit.label);
+    }
+  });
+}
+
+void _refusedTests() {
+  testWidgets('a page stays when a part of it refuses the way back', (
+    tester,
+  ) async {
+    for (final (:name, :offset, :ask) in _waysBack) {
+      if (offset > 0) continue;
+      final stage = PageStage(tester);
+      await tester.pumpWidget(const SizedBox());
+      await stage.openOver(
+        PageSpec(
+          exit: .back,
+          body: [
+            SliverToBoxAdapter(
+              child: PopScope(canPop: false, child: pageRow(0)),
+            ),
+          ],
+        ),
+      );
+
+      await ask(tester);
+      await tester.pumpAndSettle();
+      expect(_isPageThere(), isTrue, reason: name);
     }
   });
 }

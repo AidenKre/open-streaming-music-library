@@ -139,6 +139,8 @@ class PageTitle {
 
   /// Whether a [PageTitleKind.page] title stands on the first line on compact
   /// too, right of [PageSpec.exit], and not on a line of its own below that.
+  /// Where its longest word does not fit there, it has a line of its own all
+  /// the same.
   final bool isBesideExit;
 
   /// A small line in spaced capitals: 'Library · Album'.
@@ -153,12 +155,17 @@ class PageTitle {
 enum PageTitleKind {
   /// The name of a page: [OsmlType.displayCompact], on a wide layout
   /// [OsmlType.display], there right of [PageSpec.exit].
-  page,
+  page(hasOwnLine: false),
 
   /// The name of what the page is about, such as an album:
-  /// [OsmlType.displaySmall], on a wide layout [OsmlType.displayLarge]. It
-  /// stands on a line of its own below the first.
-  item,
+  /// [OsmlType.displaySmall], on a wide layout [OsmlType.displayLarge].
+  item(hasOwnLine: true);
+
+  const PageTitleKind({required this.hasOwnLine});
+
+  /// Whether it always stands on a line of its own, with its line below right
+  /// under it.
+  final bool hasOwnLine;
 }
 
 /// The button that leaves a page.

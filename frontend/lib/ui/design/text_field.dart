@@ -10,6 +10,7 @@ import 'field_clear_button.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'sign.dart';
+import 'spaced_capitals.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_frame.dart';
@@ -728,23 +729,10 @@ class _Label extends StatelessWidget {
   final bool hasFocus;
 
   @override
-  Widget build(BuildContext context) {
-    final spacing = MediaQuery.textScalerOf(context).scale(1.4);
-    return ExcludeSemantics(
-      child: Padding(
-        // The room after each letter, half of it moved before the letter.
-        padding: .only(left: spacing / 2),
-        child: Text(
-          label.toUpperCase(),
-          style: context.osml
-              .type(.detail)
-              .copyWith(
-                fontWeight: FontWeight.w600,
-                letterSpacing: spacing,
-                color: context.osml.color(hasFocus ? .firstInk : .textMuted),
-              ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Padding(
+      padding: .only(left: SpacedCapitals.spacingIn(context)),
+      child: SpacedCapitals(label, ink: hasFocus ? .firstInk : .textMuted),
+    ),
+  );
 }

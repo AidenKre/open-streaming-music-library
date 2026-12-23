@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -37,9 +36,6 @@ typedef TitleLineMeasures = ({
   /// tabs beside the title are in the middle of it.
   double height,
   double titleTop,
-
-  /// The room before the title. It shrinks for a title that would wrap.
-  double indent,
   PatchPlace patch,
 });
 
@@ -118,6 +114,23 @@ class RenderPageTitleLine extends RenderBox
     return child.size;
   }
 
+  /// The title at the width of its longest word, and the refresh button. The
+  /// other parts do not count.
+  @override
+  double computeMinIntrinsicWidth(double height) {
+    final title = childForSlot(.title)?.getMinIntrinsicWidth(height) ?? 0;
+    final refresh = childForSlot(.refresh);
+    return refresh == null
+        ? title
+        : title + _beforeRefresh + refresh.getMinIntrinsicWidth(height);
+  }
+
+  /// The whole title. The refresh button does not count, for no part moves
+  /// because of it.
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      childForSlot(.title)?.getMaxIntrinsicWidth(height) ?? 0;
+
   @override
   void performLayout() {
     final width = constraints.maxWidth;
@@ -176,15 +189,11 @@ class RenderPageTitleLine extends RenderBox
         beforeEnd,
         refresh.isEmpty ? 0.0 : _beforeRefresh + refresh.width,
       );
-      final indent = _indentOf(title, width: end);
       final titleSize = _layOut(
         .title,
-        math.max(
-          title.getMinIntrinsicWidth(double.infinity),
-          end - indent - afterTitle,
-        ),
+        math.max(title.getMinIntrinsicWidth(double.infinity), end - afterTitle),
       );
-      _put(title, indent, _measures.titleTop);
+      _put(title, 0, _measures.titleTop);
       area = _placeOf(title).offset & titleSize;
     }
     if (childForSlot(.refresh) case final child?) {
@@ -199,14 +208,6 @@ class RenderPageTitleLine extends RenderBox
     }
     return area;
   }
-
-  /// The room before [title], less where it would have to wrap for that. The
-  /// refresh button does not count, for no part moves because of it.
-  double _indentOf(RenderBox title, {required double width}) => clampDouble(
-    width - title.getMaxIntrinsicWidth(double.infinity),
-    0,
-    _measures.indent,
-  );
 
   void _layOutPatch({required double from, required double to}) {
     final patch = childForSlot(.patch);

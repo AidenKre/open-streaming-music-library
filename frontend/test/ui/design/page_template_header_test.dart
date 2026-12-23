@@ -48,6 +48,7 @@ void main() {
 
   _absentPartTests();
   _titleTests();
+  _crowdedLineTests();
   _refreshTests();
   _patchTests();
   _lineTests();
@@ -176,32 +177,138 @@ void _titleTests() {
   testWidgets('the lines of a title stand right above and below it', (
     tester,
   ) async {
-    final spec = PageSpec(
-      title: const PageTitle(
-        'Salt and Signal',
-        kind: .item,
-        lineAbove: 'Library · Album',
-        lineBelow: 'Mira Velde',
-      ),
-      exit: .back,
-      body: [pageRows(3)],
-    );
-    for (final size in [compactWindow, wideWindow]) {
-      await _open(tester, spec, size: size);
-
-      final title = tester.getRect(_title);
-      final above = tester.getRect(
-        find.textContaining(
-          RegExp(r'library\s+·\s+album', caseSensitive: false),
+    for (final kind in PageTitleKind.values) {
+      final spec = PageSpec(
+        title: PageTitle(
+          'Salt and Signal',
+          kind: kind,
+          lineAbove: 'Library · Album',
+          lineBelow: 'Mira Velde',
         ),
+        exit: .back,
+        body: [pageRows(3)],
       );
-      final below = tester.getRect(find.text('Mira Velde'));
-      expect(above.bottom, lessThanOrEqualTo(title.top + 8), reason: '$size');
-      expect(above.top, greaterThan(tester.getRect(exitButton()).top));
-      expect(below.top, greaterThanOrEqualTo(title.bottom - 8));
-      expect(below.bottom, lessThanOrEqualTo(tester.getRect(rowAt(0)).top));
+      for (final size in [compactWindow, wideWindow]) {
+        await _open(tester, spec, size: size);
+
+        final reason = '${kind.name} at ${size.width}';
+        final title = tester.getRect(_title);
+        final above = tester.getRect(
+          find.textContaining(
+            RegExp(r'library\s+·\s+album', caseSensitive: false),
+          ),
+        );
+        final below = tester.getRect(find.text('Mira Velde'));
+        final exit = tester.getRect(exitButton());
+        expect(above.bottom, lessThanOrEqualTo(title.top + 8), reason: reason);
+        expect(
+          above.top,
+          kind.hasOwnLine
+              ? greaterThan(exit.top)
+              : greaterThanOrEqualTo(exit.top),
+          reason: reason,
+        );
+        expect(
+          below.top,
+          greaterThanOrEqualTo(title.bottom - 8),
+          reason: reason,
+        );
+        expect(
+          below.bottom,
+          lessThanOrEqualTo(tester.getRect(rowAt(0)).top),
+          reason: reason,
+        );
+      }
     }
   });
+}
+
+void _crowdedLineTests() {
+  testWidgets('a title that does not fit beside the buttons of the first line '
+      'overlaps none of them', (tester) async {
+    for (final (textScale, bellWidth) in [
+      (1.0, 44.0),
+      (1.0, 64.0),
+      (1.3, 44.0),
+      (1.3, 64.0),
+    ]) {
+      setTextScale(tester, textScale);
+      final spec = PageSpec(
+        title: const PageTitle('Library'),
+        refresh: _refreshButton(),
+        headerButtons: [
+          part('wide button', width: 132),
+          part('button', width: 52),
+        ],
+        body: [pageRows(3)],
+      );
+      await _open(tester, spec, bell: part('bell', width: bellWidth));
+
+      final reason = 'text $textScale, bell $bellWidth';
+      final buttons = [
+        for (final name in ['wide button', 'button', 'bell'])
+          targetOf(tester, name),
+      ];
+      _expectApartInWindow(tester, buttons, reason: reason);
+      expect(_areOnOneLine(buttons.first, buttons.last), isTrue);
+      final title = tester.getRect(_title);
+      expect(title.top, greaterThanOrEqualTo(buttons.last.bottom));
+      expect(title.left, closeTo(18, 0.1), reason: reason);
+    }
+  });
+
+  testWidgets('a title beside Back goes below it only where the buttons leave '
+      'too little room, and overlaps none of them', (tester) async {
+    for (final textScale in [1.0, 1.3]) {
+      setTextScale(tester, textScale);
+      final lefts = <double>[];
+      for (var width = 20.0; width <= 160; width += 5) {
+        final spec = PageSpec(
+          title: const PageTitle('Tides', isBesideExit: true),
+          exit: .back,
+          refresh: _refreshButton(),
+          headerButtons: [part('button', width: width)],
+          body: [pageRows(3)],
+        );
+        await _open(tester, spec);
+
+        final reason = 'text $textScale, button $width';
+        final exit = tester.getRect(exitButton());
+        final button = targetOf(tester, 'button');
+        _expectApartInWindow(tester, [exit, button], reason: reason);
+        final title = tester.getRect(_title);
+        lefts.add(title.left);
+        expect(
+          _areOnOneLine(exit, title),
+          title.left > exit.right,
+          reason: reason,
+        );
+      }
+      expect(lefts.first, greaterThan(100));
+      expect(lefts.last, closeTo(18, 0.1));
+      expect(lefts, [...lefts]..sort((a, b) => b.compareTo(a)));
+    }
+  });
+}
+
+/// The title, the refresh button and [buttons] are between the sides of the
+/// window, above the first row, and none lies over another.
+void _expectApartInWindow(
+  WidgetTester tester,
+  List<Rect> buttons, {
+  required String reason,
+}) {
+  expect(tester.takeException(), isNull, reason: reason);
+  final firstRow = tester.getRect(rowAt(0));
+  final parts = [tester.getRect(_title), tester.getRect(_refresh), ...buttons];
+  for (final (index, one) in parts.indexed) {
+    expect(one.left, greaterThanOrEqualTo(0), reason: reason);
+    expect(one.right, lessThanOrEqualTo(compactWindow.width), reason: reason);
+    expect(one.bottom, lessThanOrEqualTo(firstRow.top), reason: reason);
+    for (final other in parts.skip(index + 1)) {
+      expect(one.overlaps(other), isFalse, reason: '$reason, $one, $other');
+    }
+  }
 }
 
 /// Pages on which the title leaves room for the refresh button.

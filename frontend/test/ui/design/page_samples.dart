@@ -109,18 +109,8 @@ class SamplePages {
   );
 
   PageSpec get home => PageSpec(
-    leading: const AppMark(lettering: 'OSML', label: 'OSML'),
-    headerButtons: const [
-      _AtMost(
-        128,
-        child: Button(
-          label: 'Settings',
-          kind: .quiet,
-          sign: .settings,
-          onTap: _ignore,
-        ),
-      ),
-    ],
+    leading: const AppMark(lettering: 'aiden music', label: 'Aiden Music'),
+    headerButtons: const [_SettingsSign()],
     body: _albumTiles,
   );
 
@@ -354,13 +344,19 @@ class _SettingsSign extends StatelessWidget {
   const _SettingsSign();
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: MediaQuery.textScalerOf(context).scale(1) > 1 ? 44 : 52,
-    height: 44,
-    child: const Box(
-      color: OsmlColor.border,
-      child: Center(
-        child: Sign(.settings, label: 'Settings', ink: OsmlColor.textMuted),
+  Widget build(BuildContext context) => Pressable(
+    onTap: _ignore,
+    builder: (context, _) => Semantics(
+      button: true,
+      child: SizedBox(
+        width: MediaQuery.textScalerOf(context).scale(1) > 1 ? 44 : 52,
+        height: 44,
+        child: const Box(
+          color: OsmlColor.border,
+          child: Center(
+            child: Sign(.settings, label: 'Settings', ink: OsmlColor.textMuted),
+          ),
+        ),
       ),
     ),
   );

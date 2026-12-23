@@ -15,7 +15,8 @@ import 'toner_patch.dart';
 typedef TitleBlockPlace = ({
   bool isWide,
 
-  /// Whether it is on the first line, among the buttons there.
+  /// Whether it is a part of the first line, which has it among its buttons or
+  /// below them.
   bool isFirst,
 
   /// How far below the top of the page it begins.
@@ -101,15 +102,8 @@ class PageTitleBlock extends StatelessWidget {
     return (
       height: height,
       titleTop: (height - lineHeight) / 2 + _titleShift,
-      indent: _indent,
       patch: _patchPlaceIn(height),
     );
-  }
-
-  /// The room after the exit button, besides that between any two buttons.
-  double get _indent {
-    if (!place.isAfterExit) return 0;
-    return place.isWide ? 14 : 28;
   }
 
   /// How far below the middle of the buttons on the first line a title stands.

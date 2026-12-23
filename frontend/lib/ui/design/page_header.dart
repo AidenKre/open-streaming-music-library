@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'osml_theme.dart';
+import 'page_first_line.dart';
 import 'page_head_line.dart';
 import 'page_spec.dart';
 import 'page_title_block.dart';
@@ -19,7 +20,8 @@ class PageHeaderKeys {
 /// A line of the header, with the room below it.
 typedef _Line = ({Widget line, bool hasTools});
 
-/// The room around the first line. The next line begins at `height`.
+/// The room around the first line. The next line begins at `height`, or that
+/// much lower where the title does not fit on the first.
 typedef _FirstRoom = ({double left, double top, double height});
 
 /// Puts the parts of a [PageSpec] on the lines of a header.
@@ -78,9 +80,8 @@ class PageHeader {
 
   bool get _titleIsFirst => switch (_title) {
     null => false,
-    PageTitle(kind: .item) => false,
-    PageTitle(:final isBesideExit) =>
-      isWide || _spec.exit == null || isBesideExit,
+    PageTitle(:final kind, :final isBesideExit) =>
+      !kind.hasOwnLine && (isWide || _spec.exit == null || isBesideExit),
   };
 
   /// Whether the tabs and the search stand on the line of the title.
@@ -102,10 +103,10 @@ class PageHeader {
     if (_hasFirstLine) yield (line: _firstLine, hasTools: _firstLineHasTools);
     if (_title case final title? when !_titleIsFirst) {
       yield (line: _ownTitleLine, hasTools: _toolsAreBesideTitle);
-      if (title.kind == .item) return;
+      if (title.kind.hasOwnLine) return;
     }
     if (_title?.lineBelow case final line?
-        when _title!.kind == .page && !_hasListLine) {
+        when !_title!.kind.hasOwnLine && !_hasListLine) {
       yield (line: _lineBelow(line), hasTools: false);
     }
   }
@@ -241,22 +242,35 @@ class PageHeader {
     false => (left: 18, top: 6, height: 60),
   };
 
+  /// Where a title begins on a line of its own.
+  double get _titleLeft => isWide ? 40 : 18;
+
+  /// The room between the exit button and the title, besides that between any
+  /// two buttons.
+  double get _titleIndent {
+    if (_spec.exit == null || !_titleIsFirst) return 0;
+    return isWide ? 14 : 28;
+  }
+
   Widget get _firstLine {
     final (:left, :top, :height) = _firstRoom;
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: height),
       child: Padding(
-        padding: EdgeInsets.only(left: left, top: top, right: _right),
-        child: Row(
-          crossAxisAlignment: .start,
-          spacing: 8,
-          children: [
+        padding: EdgeInsets.only(left: left, right: _right),
+        child: PageFirstLine(
+          measures: (
+            top: top,
+            indent: _titleIndent,
+            ownLineLeft: _titleLeft - left,
+          ),
+          start: [
             if (_spec.exit case final exit?)
               PageExitButton(exit, isWide: isWide, onTap: onExit),
             if (_leading case final leading?) InHeadLine(child: leading),
-            Expanded(child: _titleBlock(top: top)),
-            ..._rightParts,
           ],
+          title: _titleBlock(top: top),
+          end: _rightParts,
         ),
       ),
     );
@@ -264,7 +278,7 @@ class PageHeader {
 
   Widget get _ownTitleLine => Padding(
     padding: EdgeInsets.only(
-      left: isWide ? 40 : 18,
+      left: _titleLeft,
       right: _right,
       bottom: isWide ? 8 : 4,
     ),
@@ -291,7 +305,7 @@ class PageHeader {
       refresh: hasTitle ? _refreshAt(.afterTitle) : null,
       tools: tools,
       patch: hasTitle || _title == null ? _spec.tonerPatch : null,
-      showsLineBelow: _title?.kind == .item && !_hasListLine,
+      showsLineBelow: (_title?.kind.hasOwnLine ?? false) && !_hasListLine,
     );
   }
 
