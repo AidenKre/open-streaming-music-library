@@ -65,11 +65,11 @@ Run the server and the admin tool from this `backend/` folder: both read `.env` 
 
 5. Check it from another device: open `http://<this computer's address>:8000/` in a browser. It answers `{"message":"Healthy"}`. If it does not, a firewall may be blocking the port. Find the address with `ipconfig getifaddr en0` (macOS, Wi-Fi) or `hostname -I` (Linux).
 
-6. In the app, enter the same address, for example `http://192.168.1.20:8000` (see [`../frontend/README.md`](../frontend/README.md)).
+6. In the app, enter the server's address (see [`../frontend/README.md`](../frontend/README.md)). On iPhone, iPad and Mac a server on another computer needs an `https://` address ([Behind Tailscale](#behind-tailscale) is one way to get one). On the other platforms `http://192.168.1.20:8000` works, and on the server's own computer `http://localhost:8000`.
 
 About the start command:
 
-- `--host 0.0.0.0` lets other devices reach the server. Without it, only this computer can.
+- `--host 0.0.0.0` lets other devices connect to the server directly. Without it, only programs on this computer can (a proxy such as [Tailscale Serve](#behind-tailscale) is one).
 - `--workers 1` is required. The server takes `osml.lock` in the data folder at start; a second process or worker on the same data folder refuses to start and logs `Startup refused: another OSML process is using this data folder (it holds osml.lock) ...`.
 - `http://` is not encrypted on the network.
 
@@ -118,7 +118,7 @@ docker compose up -d
 
 - `setup.sh` writes `.env` (your user and group ID, the admin username) and `admin-password` (typed hidden), both `chmod 600`. It never overwrites either file.
 - The first `up` builds the image, which takes a few minutes. `osml-files/` appears next to the compose file with an empty `music/`, `import/` and `import-users/`.
-- Open `http://<this computer's address>:8000/`: it answers `{"message":"Healthy"}`. Enter that address in the app and sign in as the admin.
+- Open `http://<this computer's address>:8000/` in a browser: it answers `{"message":"Healthy"}`. Then sign in as the admin in the app; for the address to enter, see step 6 of [Install and start](#install-and-start).
 
 **Without bash:** copy `.env.example` to `.env`, set `PUID` and `PGID` to what `id -u` and `id -g` print, and set `OSML_ADMIN_USERNAME`. Write the password on one line in a file named `admin-password` next to it. On Windows the server then warns that the file is readable by others; that is harmless.
 
@@ -161,7 +161,7 @@ docker compose start
 
 This covers the database, cover art and caches. Back up `osml-files/` like any folder. Keep backups [at most 30 days](#backups-and-the-request-log-at-most-30-days).
 
-**Restore** `osml-data.tar.gz` from this folder, one step at a time. If a command fails, do not go on. The volume needs room for the old data and the unpacked backup at once.
+**Restore** `osml-data.tar.gz` from this folder, one step at a time. Nothing is deleted before step 6. The volume needs room for the old data and the unpacked backup at once.
 
 1. Stop the server:
 
@@ -175,22 +175,54 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
    docker run --rm -v "$PWD":/backup:ro --entrypoint sh osml-server -c 'gzip -t /backup/osml-data.tar.gz && tar -tzf /backup/osml-data.tar.gz > /dev/null && echo "backup OK"'
    ```
 
-3. Unpack it into a new folder beside the live data, which stays as it is. Go on only if it prints `unpacked OK`:
+3. Unpack it beside the live data, which stays as it is. Go on only if it prints `unpacked OK`:
 
    ```sh
-   docker run --rm -v osml_data:/data -v "$PWD":/backup:ro --entrypoint sh osml-server -c 'set -e; mkdir /data/restore-new; tar -xzpf /backup/osml-data.tar.gz -C /data/restore-new; rm -rf /data/restore-new/restore-new /data/restore-new/restore-old; test -f /data/restore-new/database/database.db; echo "unpacked OK"'
+   docker run --rm -v osml_data:/data -v "$PWD":/backup:ro --entrypoint sh osml-server -c '
+     set -e
+     if [ -e /data/restore-old.part ] || { [ -e /data/restore-old ] && [ -e /data/restore-new ]; }; then
+       echo "step 4 stopped half-way: run step 4 again"; exit 1
+     fi
+     if [ -e /data/restore-old ]; then echo "restore-old is already there"; exit 1; fi
+     if [ -e /data/restore-new ]; then echo "restore-new is already there"; exit 1; fi
+     mkdir /data/restore-new
+     tar -xzpf /backup/osml-data.tar.gz -C /data/restore-new
+     rm -rf /data/restore-new/restore-new /data/restore-new/restore-old /data/restore-new/restore-old.part
+     if [ ! -f /data/restore-new/database/database.db ]; then echo "no database in this backup"; exit 1; fi
+     echo "unpacked OK"'
    ```
 
 4. Swap it in. The old data moves to `restore-old` in the volume:
 
    ```sh
-   docker run --rm -v osml_data:/data --entrypoint sh osml-server -c 'set -e; test -f /data/restore-new/database/database.db; mkdir /data/restore-old; find /data -mindepth 1 -maxdepth 1 ! -name restore-new ! -name restore-old -exec mv -t /data/restore-old {} +; find /data/restore-new -mindepth 1 -maxdepth 1 -exec mv -t /data {} +; rmdir /data/restore-new; echo "swapped OK"'
+   docker run --rm -v osml_data:/data --entrypoint sh osml-server -c '
+     set -e
+     cd /data
+     if [ ! -d restore-new ]; then echo "nothing to swap in"; exit 1; fi
+     if [ ! -d restore-old ]; then
+       if [ ! -f restore-new/database/database.db ]; then echo "no database in restore-new"; exit 1; fi
+       mkdir -p restore-old.part
+       for f in * .[!.]* ..?*; do
+         case $f in restore-new|restore-old.part) continue ;; esac
+         if [ -e "$f" ] || [ -L "$f" ]; then mv "$f" restore-old.part/; fi
+       done
+       mv restore-old.part restore-old
+     fi
+     cd restore-new
+     for f in * .[!.]* ..?*; do
+       if [ -e "$f" ] || [ -L "$f" ]; then mv "$f" ../; fi
+     done
+     cd ..
+     rmdir restore-new
+     echo "swapped OK"'
    ```
+
+   **If step 4 stops with an error, do not start the server and delete nothing.** Fix the cause (usually a full disk) and run step 4 again, until it prints `swapped OK`.
 
 5. Start the server, then check that `http://localhost:8000/` (or your `OSML_PORT`) answers and that you can sign in to the app:
 
    ```sh
-   docker compose start
+   docker compose up -d
    ```
 
 6. Only when you are sure, remove the old data:
@@ -199,9 +231,21 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
    docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-old
    ```
 
-- **Step 2 failed:** `docker compose start` runs the server on the live data again.
-- **Step 3 failed:** the live data is untouched. Remove the partial copy with `docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-new`, then `docker compose start`.
-- **To go back to the old data** (before step 6): stop the server, run `docker run --rm -v osml_data:/data --entrypoint mv osml-server /data/restore-old /data/restore-new`, then steps 4 and 5. The data from the backup is then in `restore-old`.
+- **Step 2 failed:** `docker compose up -d` runs the server on the live data again.
+- **Step 3 failed, or says `restore-new` is already there:** the live data is untouched. Remove the unpacked copy with `docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-new`, then begin again.
+- **Step 3 says `restore-old` is already there:** an earlier restore left it. Start the server, check that it has your data, run step 6, then begin again.
+- **Step 3 says step 4 stopped half-way:** do not start the server; run step 4 until it prints `swapped OK`.
+- **To go back to the old data** (only after `swapped OK`, before step 6): stop the server, run the command below, then step 4 (not step 3) and step 5. The data from the backup is then in `restore-old`.
+
+  ```sh
+  docker run --rm -v osml_data:/data --entrypoint sh osml-server -c '
+    set -e
+    if [ ! -f /data/restore-old/database/database.db ] || [ -e /data/restore-new ]; then
+      echo "there is no old data to go back to"; exit 1
+    fi
+    mv /data/restore-old /data/restore-new'
+  ```
+
 - An account deleted after the backup was made comes back with it: delete it again.
 
 **`docker compose down -v` and `docker volume prune` delete the database:** every account, playlist and play history. The music in `osml-files/` survives.
@@ -225,7 +269,7 @@ For a server at home that a few people reach from outside, with no port opened t
 
 The app on iPhone, iPad and Mac accepts only an `https://` address for a server on another computer. `http://` works only for `localhost`, `127.0.0.1` and `::1`.
 
-**Set up.** Install Tailscale on the server's computer and sign in. Serve needs [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled for your network. Then, with the server running on port 8000 (or your `OSML_PORT`):
+**Set up.** Install Tailscale on the server's computer and sign in. Serve needs [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled for your network. Then, with the server running on port 8000 (use your own port in the command if it differs; with Docker that is `OSML_PORT`):
 
 ```sh
 tailscale serve --bg 8000
