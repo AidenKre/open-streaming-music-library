@@ -117,7 +117,7 @@ void _stateTests() {
 }
 
 void _loadingTests() {
-  test('loading follows the engine, playing follows the user', () async {
+  test('the engine decides loading, the user decides playing', () async {
     final harness = PlayerHarness();
     Future<({bool playing, bool loading})> shown(
       EngineProcessingState processing, {
