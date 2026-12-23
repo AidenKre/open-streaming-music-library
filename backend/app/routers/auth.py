@@ -3,6 +3,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from app.auth import accounts
+from app.auth.login_limit import TooManyAttempts, limited
 from app.auth.passwords import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -30,6 +31,9 @@ from app.services.import_folders import prepare_signup_import_folder
 
 router = APIRouter(prefix="/auth")
 
+# A body of one of these routes must have arrived in full within this time.
+SIGN_IN_BODY_SECONDS = 12
+
 # exception -> (status, code, message, retryable); messages are fixed text.
 _REFUSALS = {
     accounts.InvalidUsername: (422, "invalid_username", "That username is not allowed.", False),
@@ -45,6 +49,12 @@ _REFUSALS = {
     accounts.InvalidCredentials: (401, "invalid_credentials", "Wrong username or password.", False),
     AuthBusy: (503, "auth_busy", "The server is busy. Try again shortly.", True),
     accounts.SignInEnded: (401, "invalid_token", "The session token is not valid.", False),
+    TooManyAttempts: (
+        429,
+        "too_many_attempts",
+        "Too many attempts. Try again in a few minutes.",
+        True,
+    ),
     # Never 401: the app signs out on any 401.
     accounts.WrongPassword: (403, "wrong_password", "Wrong password.", False),
     accounts.DeletionRefused: (
@@ -60,11 +70,25 @@ def _refusal(exc: Exception) -> HTTPException:
     status, code, message, retryable = next(
         refusal for kind, refusal in _REFUSALS.items() if isinstance(exc, kind)
     )
-    return api_error(status, code, message, retryable=retryable)
+    if not isinstance(exc, TooManyAttempts):
+        return api_error(status, code, message, retryable=retryable)
+    error = api_error(status, code, message, retryable=retryable, retry_after_s=exc.retry_after_s)
+    error.headers = {"Retry-After": str(exc.retry_after_s)}
+    return error
 
 
-_credentials = json_body(Credentials, 16 * 1024)
-_delete_account_body = json_body(DeleteAccountRequest, 16 * 1024)
+def _counts_sign_in(failure: Exception | None) -> bool:
+    # Successes count too: each one costs a hash, so an account of one's own
+    # would otherwise be enough to keep every hashing slot taken.
+    return not isinstance(failure, AuthBusy)
+
+
+def _counts_deletion(failure: Exception | None) -> bool:
+    return isinstance(failure, accounts.WrongPassword)
+
+
+_credentials = json_body(Credentials, 16 * 1024, seconds=SIGN_IN_BODY_SECONDS)
+_delete_account_body = json_body(DeleteAccountRequest, 16 * 1024, seconds=SIGN_IN_BODY_SECONDS)
 
 
 def _auth_user(user: accounts.AccountUser) -> AuthUser:
@@ -86,14 +110,16 @@ def _auth_response(database: Database, result: accounts.AuthResult) -> AuthRespo
 
 
 def _run(
+    request: Request,
     database: Database,
-    settings: Settings,
     credentials: Credentials,
     action: Callable[[Database, Settings, str, str], accounts.AuthResult],
     after: Callable[[accounts.AuthResult], None] | None = None,
 ) -> AuthResponse:
+    settings = request.app.state.settings
     try:
-        result = action(database, settings, credentials.username, credentials.password)
+        with limited(request, counts=_counts_sign_in):
+            result = action(database, settings, credentials.username, credentials.password)
     except tuple(_REFUSALS) as exc:
         raise _refusal(exc) from None
     if after is not None:
@@ -117,13 +143,13 @@ def register(request: Request, credentials: Credentials = Depends(_credentials))
             floor=state.settings.storage_free_space_floor_bytes,
         )
 
-    return _run(database, state.settings, credentials, accounts.register, prepare_import_folder)
+    return _run(request, database, credentials, accounts.register, prepare_import_folder)
 
 
 @router.post("/login", response_model=AuthResponse)
 def login(request: Request, credentials: Credentials = Depends(_credentials)) -> AuthResponse:
     database = request.app.state.database
-    return _run(database, request.app.state.settings, credentials, accounts.login)
+    return _run(request, database, credentials, accounts.login)
 
 
 @router.post("/logout", status_code=204)
@@ -155,13 +181,14 @@ def delete_account(
     if user is None:
         raise auth_error("auth_required")
     try:
-        accounts.request_deletion(
-            database,
-            request.app.state.settings,
-            user,
-            body.password,
-            session_hash=principal.session_hash,
-        )
+        with limited(request, counts=_counts_deletion):
+            accounts.request_deletion(
+                database,
+                request.app.state.settings,
+                user,
+                body.password,
+                session_hash=principal.session_hash,
+            )
     except tuple(_REFUSALS) as exc:
         raise _refusal(exc) from None
     return DeleteAccountResponse(status="deleting", within_seconds=accounts.ERASE_WITHIN_SECONDS)
