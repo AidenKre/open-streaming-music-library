@@ -69,9 +69,7 @@ class ArtistRowFace extends StatelessWidget {
   Widget build(BuildContext context) => RowFrame(
     isPressed: input.isPressed,
     emphasis: input.emphasisOf(row.tickBox),
-    groundInsets: input.isWide
-        ? EdgeInsets.zero
-        : const EdgeInsets.symmetric(horizontal: 6),
+    groundInsets: input.groundInsetsBesideCover,
     seed: row.name.length,
     minHeight: 0,
     rule: row.ruled
@@ -145,10 +143,8 @@ class ArtistRowFace extends StatelessWidget {
     );
   }
 
-  Widget _part(Widget child) => RowPart(
-    isDimmed: !row.canPlay || row.tickBox == .unpickable,
-    child: child,
-  );
+  Widget _part(Widget child) =>
+      RowPart(canPlay: row.canPlay, tickBox: row.tickBox, child: child);
 
   Widget _lead() => Row(
     mainAxisSize: MainAxisSize.min,

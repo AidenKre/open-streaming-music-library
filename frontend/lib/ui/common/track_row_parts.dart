@@ -23,10 +23,8 @@ class TrackRowPart extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => RowPart(
-    isDimmed: !row.canPlay || row.tickBox == .unpickable,
-    child: child,
-  );
+  Widget build(BuildContext context) =>
+      RowPart(canPlay: row.canPlay, tickBox: row.tickBox, child: child);
 }
 
 /// The title of [row]. While it does not scroll, one too long is cut.

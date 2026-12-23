@@ -42,9 +42,7 @@ class AlbumRowFace extends StatelessWidget {
     return RowFrame(
       isPressed: input.isPressed,
       emphasis: input.emphasisOf(row.tickBox),
-      groundInsets: input.isWide
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 6),
+      groundInsets: input.groundInsetsBesideCover,
       seed: row.title.length,
       minHeight: 52,
       // It lies on the next row.
@@ -86,10 +84,8 @@ class AlbumRowFace extends StatelessWidget {
     );
   }
 
-  Widget _part(Widget child) => RowPart(
-    isDimmed: !row.canPlay || row.tickBox == .unpickable,
-    child: child,
-  );
+  Widget _part(Widget child) =>
+      RowPart(canPlay: row.canPlay, tickBox: row.tickBox, child: child);
 
   RowWord? get _state => row.download.stateOn(isWide: input.isWide);
 
@@ -132,12 +128,8 @@ class AlbumRowFace extends StatelessWidget {
           (row.isPlaying ? _besideWidth(context, const []) : 0),
   };
 
+  /// Before what stands beside the lines.
   static const _gap = 12.0;
-  static const _playing = RowWord(
-    'Playing',
-    ink: .firstInk,
-    weight: FontWeight(650),
-  );
 
   /// On a wide layout the detail and the state stand beside the lines where 60%
   /// of [width] are enough for them, and else in the second line, as on a
@@ -155,7 +147,8 @@ class AlbumRowFace extends StatelessWidget {
     final areBeside = input.isWide && fits(marks);
     final beside = [
       if (areBeside) ...marks,
-      if (areBeside && row.isPlaying && fits([...marks, _playing])) _playing,
+      if (areBeside && row.isPlaying && fits([...marks, RowWord.playing]))
+        RowWord.playing,
     ];
     return Row(
       children: [

@@ -64,16 +64,25 @@ class RowFrame extends StatelessWidget {
 }
 
 /// A part of a row that only shows something. The row speaks for it, and it
-/// fades where the row [isDimmed].
+/// fades where nothing in the row can play, or where it cannot be picked.
 class RowPart extends StatelessWidget {
-  const RowPart({super.key, required this.isDimmed, required this.child});
+  const RowPart({
+    super.key,
+    required this.canPlay,
+    required this.tickBox,
+    required this.child,
+  });
 
-  final bool isDimmed;
+  final bool canPlay;
+  final TickBoxLook? tickBox;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: Opacity(opacity: isDimmed ? 0.5 : 1, child: child),
+    child: Opacity(
+      opacity: canPlay && tickBox != .unpickable ? 1 : 0.5,
+      child: child,
+    ),
   );
 }
 

@@ -38,6 +38,10 @@ class RowInput {
     if (tickBox == .ticked) return .full;
     return isHovered ? .faint : .none;
   }
+
+  /// How far inside a row with a cover its ground stands.
+  EdgeInsets get groundInsetsBesideCover =>
+      isWide ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 6);
 }
 
 /// Takes the presses of the row of the item [id] and speaks for it, and hands

@@ -36,13 +36,9 @@ class TrackRowFace extends StatelessWidget {
   }
 
   EdgeInsets get _groundInsets {
-    if (_isWide) {
-      return _hasCover
-          ? EdgeInsets.zero
-          : const EdgeInsets.fromLTRB(0, 1, 0, 2);
-    }
-    return _hasCover
-        ? const EdgeInsets.symmetric(horizontal: 6)
+    if (_hasCover) return input.groundInsetsBesideCover;
+    return _isWide
+        ? const EdgeInsets.fromLTRB(0, 1, 0, 2)
         : const EdgeInsets.symmetric(horizontal: 8, vertical: 2);
   }
 

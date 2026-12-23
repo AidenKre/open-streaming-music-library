@@ -18,6 +18,13 @@ class RowWord {
     : isState = true,
       weight = null;
 
+  /// Stands beside the moving bars.
+  static const playing = RowWord(
+    'Playing',
+    ink: .firstInk,
+    weight: FontWeight(650),
+  );
+
   final String text;
 
   /// Null for the ink of the line.

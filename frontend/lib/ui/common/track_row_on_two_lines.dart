@@ -64,7 +64,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
       if (!_hasNumberAndCover)
         ...row.states(isBrief: true, savedWord: 'Downloaded'),
       if (row.isPlaying && !_hasNumberAndCover)
-        const RowWord('Playing', ink: .firstInk, weight: FontWeight(650))
+        RowWord.playing
       else if (row.lengthText case final length?)
         RowWord(length),
     ],
