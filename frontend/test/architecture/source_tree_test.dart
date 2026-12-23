@@ -82,20 +82,23 @@ class A<T> extends m.Base<T> with Mix, More implements Face {}
 class B = Base with Mix implements Face;
 mixin C on Base implements Face {}
 class D {}
+enum E with Mix implements Face { one }
 ''').classes;
 
-    expect(classes.map((type) => type.name), ['A', 'B', 'C', 'D']);
+    expect(classes.map((type) => type.name), ['A', 'B', 'C', 'D', 'E']);
     expect(classes.map((type) => type.supertypes), [
       ['Base', 'Mix', 'More'],
       ['Base', 'Mix'],
       ['Base'],
       isEmpty,
+      ['Mix'],
     ]);
     expect(classes.map((type) => type.interfaces), [
       ['Face'],
       ['Face'],
       ['Face'],
       isEmpty,
+      ['Face'],
     ]);
   });
 
@@ -243,7 +246,7 @@ typedef H = void Function(Coin);
 '''),
       {
         'A': {'Coin', 'Note'},
-        'B': isEmpty,
+        'B': {'A', 'C'},
         'C': {'Coin'},
         'D': {'Coin'},
         'E': isEmpty,
@@ -262,6 +265,19 @@ typedef H = void Function(Coin);
       ('Coin Function(Note)', {'Coin', 'Note'}),
     ]) {
       expect(holds('class A { final $type a; }'), {'A': names}, reason: type);
+    }
+  });
+
+  test('a type holds the names in what it takes code from', () {
+    for (final (source, names) in [
+      ('class A extends m.Base<List<Coin>> {}', {'Base', 'List', 'Coin'}),
+      ('class A with Mix<Coin> { int? a; }', {'Mix', 'Coin', 'int'}),
+      ('class A = Base<Coin> with Mix<Note>;', {'Base', 'Coin', 'Mix', 'Note'}),
+      ('mixin A on Base<Coin> {}', {'Base', 'Coin'}),
+      ('enum A with Mix<Coin> { one }', {'Mix', 'Coin'}),
+      ('class A implements Face<Coin> {}', <String>{}),
+    ]) {
+      expect(holds(source), {'A': names}, reason: source);
     }
   });
 
@@ -387,5 +403,37 @@ void _declaringFileTests() {
     expect(declaring('Mint'), isNull);
     expect(declaring('Crate', seenFrom: 'till/coin.dart'), isNull);
     expect(declaring('String'), isNull);
+  });
+
+  test('a type is not looked for behind a link that hides it', () {
+    final tree = SourceTree({
+      'a.dart': "import 'b.dart' hide Coin; import 'c.dart' show Coin, Note;",
+      'b.dart': 'class Coin {} class Mint {}',
+      'c.dart': "export 'd.dart' show Coin;",
+      'd.dart': 'class Coin {} class Note {}',
+    }, package: 'shop');
+
+    expect(tree.fileDeclaring('Coin', seenFrom: 'a.dart'), 'd.dart');
+    expect(tree.fileDeclaring('Mint', seenFrom: 'a.dart'), 'b.dart');
+    expect(tree.fileDeclaring('Note', seenFrom: 'a.dart'), isNull);
+  });
+
+  test('a library and its parts see and show the same types', () {
+    final tree = SourceTree({
+      'a.dart': "import 'stock/stock.dart';",
+      'stock/stock.dart':
+          "import '../mint.dart'; part 'box.dart'; part 'stock.g.dart';",
+      'stock/box.dart': "part of 'stock.dart'; class Box {}",
+      'stock/stock.g.dart': "part of 'stock.dart'; class Row {}",
+      'mint.dart': 'class Mint {}',
+    }, package: 'shop');
+
+    for (final from in ['a.dart', 'stock/stock.dart', 'stock/box.dart']) {
+      expect(tree.fileDeclaring('Box', seenFrom: from), 'stock/box.dart');
+      expect(tree.fileDeclaring('Row', seenFrom: from), 'stock/stock.dart');
+    }
+    expect(tree.fileDeclaring('Mint', seenFrom: 'stock/box.dart'), 'mint.dart');
+    expect(tree.fileDeclaring('Mint', seenFrom: 'a.dart'), isNull);
+    expect(tree.files.keys, isNot(contains('stock/stock.g.dart')));
   });
 }

@@ -306,10 +306,10 @@ def test_dart_limits_in_the_app_and_in_tests(tree: Tree) -> None:
     }
 
 
-def test_functions_of_the_new_interface_folders_have_60_lines(tree: Tree) -> None:
+def test_functions_of_screen_code_have_60_lines(tree: Tree) -> None:
     at = {"cyclomatic-complexity": 15, "number-of-parameters": 7, "source-lines-of-code": 60}
     over = {**at, "source-lines-of-code": 61}
-    new = [
+    screen_code = [
         "frontend/lib/features/album/view/page.dart",
         "frontend/lib/ui/design/box.dart",
         "frontend/lib/ui/common/row.dart",
@@ -321,9 +321,9 @@ def test_functions_of_the_new_interface_folders_have_60_lines(tree: Tree) -> Non
         "frontend/lib/ui/shell/app.dart",
         "frontend/test/features/album/page_test.dart",
     ]
-    for path in new + others:
+    for path in screen_code + others:
         tree.dart_file(path, functions={"at": at, "over": over})
-    assert written(tree) == {path: {"over": {"source-lines-of-code": 61}} for path in new}
+    assert written(tree) == {path: {"over": {"source-lines-of-code": 61}} for path in screen_code}
 
 
 def test_a_test_files_main_is_held_for_nesting_only(tree: Tree) -> None:

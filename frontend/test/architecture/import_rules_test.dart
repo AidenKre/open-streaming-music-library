@@ -277,7 +277,11 @@ List<String> _stateOffences(String source, {String state = 'TeaState'}) =>
           "import '../milk/milk.dart'; import 'package:tea/tea.dart';"
           '$source',
       'shops/milk/milk.dart': 'class Milk {}',
-      'stock/cups.dart': 'class Cup {} enum Glaze { red }',
+      'stock/cups.dart':
+          "part 'lids.dart'; part 'cups.g.dart';"
+          'class Cup {} enum Glaze { red }',
+      'stock/lids.dart': "part of 'cups.dart'; class Lid {}",
+      'stock/cups.g.dart': "part of 'cups.dart'; class CupRow {}",
       'stock/unseen.dart': 'class Leaf {}',
       'plain/sizes.dart': 'class Size {}',
     });
@@ -294,6 +298,8 @@ void _stateTypesTests() {
       ('({int size, Cup cup})', cup),
       ('void Function(Cup)', cup),
       ('Glaze', 'Glaze of stock/cups.dart'),
+      ('Lid', 'Lid of stock/lids.dart'),
+      ('CupRow', 'CupRow of stock/cups.dart'),
       ('Milk', 'Milk of shops/milk/milk.dart'),
     ]) {
       expect(_stateOffences('class TeaState { final $type a; }'), [
@@ -321,6 +327,16 @@ void _stateTypesTests() {
             'class Ready implements Status { final Cup a; }',
         'Ready',
       ),
+      (
+        'class TeaState { final Status a; } sealed class Status {}'
+            'enum Ready implements Status { a; final Cup? cup = null; }',
+        'Ready',
+      ),
+      (
+        'class TeaState extends Page<Cup> {} class Page<T> { final T a; }',
+        'TeaState',
+      ),
+      ('class TeaState with Page<Cup> {} mixin Page<T> { T? a; }', 'TeaState'),
     ]) {
       expect(_stateOffences(source), [
         '$state keeps $cup in $holder (why)',

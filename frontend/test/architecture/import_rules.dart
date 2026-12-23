@@ -210,8 +210,8 @@ class StateHolderShapeRule extends Rule {
 ///
 /// The state is the second type argument of the class's state provider (see
 /// [StateHolderShapeRule]). Each type of the feature in it is looked into: what
-/// it holds (see [SourceType]), the classes it takes code from and the classes
-/// that extend or implement it. A type of a package is left to the rules on
+/// it holds (see [SourceType]) and the classes and enums that extend or
+/// implement it. A type of a package is left to the rules on
 /// imports.
 class StateTypesRule extends Rule {
   const StateTypesRule(
@@ -266,16 +266,13 @@ class StateTypesRule extends Rule {
     }
   }
 
-  /// What [type] holds, what it takes code from and what in its feature may
-  /// stand in its place.
+  /// What [type] holds and what in its feature may stand in its place.
   Set<_Declared> _madeOf(SourceTree tree, _Declared type) {
     final file = tree.files[type.file]!;
     return {
       ..._declaredAs(tree, [
         for (final declared in file.types)
           if (declared.name == type.name) ...declared.holds,
-        for (final declared in file.classes)
-          if (declared.name == type.name) ...declared.supertypes,
       ], seenFrom: type.file),
       for (final other in tree.files.values)
         if (other.feature == file.feature)

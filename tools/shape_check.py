@@ -46,9 +46,9 @@ DART_METRICS = {
     "maximum-nesting-level": (5, 5),
     "source-lines-of-code": (80, 120),
 }
-# where the app's new interface is written, and how long a function may be there
-NEW_INTERFACE = ("frontend/lib/features/", "frontend/lib/ui/design/", "frontend/lib/ui/common/")
-NEW_INTERFACE_FUNCTION_LINES = 60
+# the features, the design layer and the widgets they share; a function there is shorter
+SCREEN_CODE = ("frontend/lib/features/", "frontend/lib/ui/design/", "frontend/lib/ui/common/")
+SCREEN_CODE_FUNCTION_LINES = 60
 # ruff_shape.toml holds the other Python limits; these differ in tests
 RUFF_IN_TESTS = {"PLR0915": 100, "PLR0913": None}
 # A Dart test file's main() holds all its tests, so these grow with every new one.
@@ -84,8 +84,8 @@ def limit_for(path: str, limits: tuple[int, int | None]) -> int | None:
 
 
 def dart_limit_for(path: str, rule: str) -> int | None:
-    if rule == "source-lines-of-code" and path.startswith(NEW_INTERFACE):
-        return NEW_INTERFACE_FUNCTION_LINES
+    if rule == "source-lines-of-code" and path.startswith(SCREEN_CODE):
+        return SCREEN_CODE_FUNCTION_LINES
     return limit_for(path, DART_METRICS[rule])
 
 

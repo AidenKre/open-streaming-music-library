@@ -29,6 +29,9 @@ class SourceFile {
   final List<SourceProvider> providers = [];
   final List<_Link> _links = [];
 
+  /// The files it names in a `part` directive, generated ones too.
+  final List<String> _parts = [];
+
   Set<String> get targets => {...imports, ...exports};
 
   /// The folder of its feature, `features/album/` for every file below it: the
@@ -40,10 +43,10 @@ class SourceFile {
 /// [combinators] (`show`, `hide`) let through.
 typedef _Link = ({String target, bool isExport, List<Combinator> combinators});
 
-/// A class or mixin. [supertypes] are the names it takes code from (`extends`,
-/// `with`, a mixin's `on`); [interfaces] are those it only `implements`. No
-/// object can be made of an [isAbstract] one: an abstract or sealed class, or a
-/// mixin.
+/// A class, mixin or enum. [supertypes] are the names it takes code from
+/// (`extends`, `with`, a mixin's `on`); [interfaces] are those it only
+/// `implements`. No object can be made of an [isAbstract] one: an abstract or
+/// sealed class, or a mixin.
 typedef SourceClass = ({
   String name,
   bool isAbstract,
@@ -59,7 +62,8 @@ typedef SourceClass = ({
 typedef SourceValue = ({String name, Set<String> types});
 
 /// A class, mixin, enum, extension type or typedef. [holds] are the names in
-/// the types its own instance fields are declared with, in an extension type's
+/// the types its own instance fields are declared with, in those it takes code
+/// from (`extends`, `with`, a mixin's `on`), in an extension type's
 /// representation or in what a typedef stands for. Every name counts, however
 /// deep: in the type arguments of any type, in records and in functions.
 typedef SourceType = ({String name, Set<String> holds});
@@ -82,10 +86,24 @@ class SourceTree {
   SourceTree(Map<String, String> sources, {required String package})
     : files = {
         for (final MapEntry(key: path, value: text) in sources.entries)
-          if (!path.endsWith('.g.dart')) path: _read(path, text, package),
+          if (!_isGenerated(path)) path: _read(path, text, package),
+      },
+      _generatedTypes = {
+        for (final MapEntry(key: path, value: text) in sources.entries)
+          if (_isGenerated(path))
+            path: {for (final type in _typesOf(_parse(text))) type.name},
       };
 
   final Map<String, SourceFile> files;
+
+  /// The names of the types that each generated file declares, by its path.
+  final Map<String, Set<String>> _generatedTypes;
+
+  /// The path of the library that has a part, by the path of the part.
+  late final Map<String, String> _libraryOf = {
+    for (final file in files.values)
+      for (final part in file._parts) part: file.path,
+  };
 
   late final Map<String, List<SourceClass>> _classesByName = () {
     final byName = <String, List<SourceClass>>{};
@@ -119,25 +137,40 @@ class SourceTree {
   };
 
   /// The file that declares the type [name] means in the file [seenFrom]: that
-  /// file, or one it imports, or one that such a file exports, and so on. Null
-  /// when none does, as for a type of a package.
+  /// file, or one it imports, or one that such a file exports, and so on. A
+  /// library and its parts see and show the same types. For a type of a
+  /// generated part, which is not in [files], it is the library. Null when no
+  /// file declares it, as for a type of a package.
   String? fileDeclaring(String name, {required String seenFrom}) {
+    final start = _libraryOf[seenFrom] ?? seenFrom;
     final searched = <String>{};
     String? search(String path) {
       final file = files[path];
       if (file == null || !searched.add(path)) return null;
-      if (file.types.any((type) => type.name == name)) return path;
-      return file._links
-          .where((link) => link.isExport || path == seenFrom)
-          .where((link) => _shows(link, name))
-          .map((link) => search(link.target))
-          .nonNulls
-          .firstOrNull;
+      return _declaringIn(file, name) ??
+          file._links
+              .where((link) => link.isExport || path == start)
+              .where((link) => _shows(link, name))
+              .map((link) => search(link.target))
+              .nonNulls
+              .firstOrNull;
     }
 
-    return search(seenFrom);
+    return search(start);
+  }
+
+  /// The path of [library] or of its part that declares the type [name].
+  String? _declaringIn(SourceFile library, String name) {
+    for (final path in [library.path, ...library._parts]) {
+      final types = files[path]?.types ?? const [];
+      if (types.any((type) => type.name == name)) return path;
+      if (_generatedTypes[path]?.contains(name) ?? false) return library.path;
+    }
+    return null;
   }
 }
+
+bool _isGenerated(String path) => path.endsWith('.g.dart');
 
 bool _shows(_Link link, String name) => link.combinators.every(
   (combinator) => switch (combinator) {
@@ -155,28 +188,35 @@ SourceFile _read(String path, String text, String package) {
     path,
     lines: const LineSplitter().convert(text).length,
   );
-  final unit = parseString(content: text, throwIfDiagnostics: false).unit;
+  final unit = _parse(text);
   for (final directive in unit.directives) {
     final isExport = directive is ExportDirective;
     for (final uri in _urisOf(directive)) {
-      if (uri.endsWith('.g.dart')) continue;
       final target = _target(path, uri, package);
+      if (directive is PartDirective) file._parts.add(target);
+      if (_isGenerated(uri)) continue;
       (isExport ? file.exports : file.imports).add(target);
-      file._links.add((
-        target: target,
-        isExport: isExport,
-        combinators: directive is NamespaceDirective
-            ? directive.combinators
-            : const [],
-      ));
+      if (directive is NamespaceDirective) {
+        file._links.add((
+          target: target,
+          isExport: isExport,
+          combinators: directive.combinators,
+        ));
+      }
     }
   }
   file.classes.addAll(unit.declarations.map(_classOf).nonNulls);
-  file.types.addAll(unit.declarations.map(_typeOf).nonNulls);
+  file.types.addAll(_typesOf(unit));
   file.values.addAll(unit.declarations.expand(_valuesOf));
   file.providers.addAll(unit.declarations.expand(_providersOf));
   return file;
 }
+
+CompilationUnit _parse(String text) =>
+    parseString(content: text, throwIfDiagnostics: false).unit;
+
+Iterable<SourceType> _typesOf(CompilationUnit unit) =>
+    unit.declarations.map(_typeOf).nonNulls;
 
 Iterable<String> _urisOf(Directive directive) => [
   if (directive is UriBasedDirective) directive.uri,
@@ -222,6 +262,12 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
         supertypes: _names(declaration.onClause?.superclassConstraints),
         interfaces: _names(declaration.implementsClause?.interfaces),
       ),
+      EnumDeclaration() => (
+        name: declaration.namePart.typeName.lexeme,
+        isAbstract: false,
+        supertypes: _names(declaration.withClause?.mixinTypes),
+        interfaces: _names(declaration.implementsClause?.interfaces),
+      ),
       _ => null,
     };
 
@@ -230,18 +276,27 @@ List<String> _names(Iterable<NamedType>? types) => [
 ];
 
 SourceType? _typeOf(CompilationUnitMember declaration) => switch (declaration) {
-  ClassDeclaration(:final namePart, :final body) => (
-    name: namePart.typeName.lexeme,
-    holds: _heldBy(body),
-  ),
-  ClassTypeAlias(:final name) => (name: name.lexeme, holds: const {}),
-  MixinDeclaration(:final name, :final body) => (
+  ClassDeclaration(
+    :final namePart,
+    :final extendsClause,
+    :final withClause,
+    :final body,
+  ) =>
+    (
+      name: namePart.typeName.lexeme,
+      holds: _typeNamesIn([?extendsClause, ?withClause, ..._fieldTypes(body)]),
+    ),
+  ClassTypeAlias(:final name, :final superclass, :final withClause) => (
     name: name.lexeme,
-    holds: _heldBy(body),
+    holds: _typeNamesIn([superclass, withClause]),
   ),
-  EnumDeclaration(:final namePart, :final body) => (
+  MixinDeclaration(:final name, :final onClause, :final body) => (
+    name: name.lexeme,
+    holds: _typeNamesIn([?onClause, ..._fieldTypes(body)]),
+  ),
+  EnumDeclaration(:final namePart, :final withClause, :final body) => (
     name: namePart.typeName.lexeme,
-    holds: _heldBy(body),
+    holds: _typeNamesIn([?withClause, ..._fieldTypes(body)]),
   ),
   ExtensionTypeDeclaration(:final primaryConstructor) => (
     name: primaryConstructor.typeName.lexeme,
@@ -258,12 +313,12 @@ SourceType? _typeOf(CompilationUnitMember declaration) => switch (declaration) {
   _ => null,
 };
 
-/// The names in the declared types of the instance fields in [body], the body
-/// of a class, mixin or enum.
-Set<String> _heldBy(AstNode body) => _typeNamesIn([
+/// The declared types of the instance fields in [body], the body of a class,
+/// mixin or enum.
+Iterable<TypeAnnotation> _fieldTypes(AstNode body) => [
   for (final member in body.childEntities)
     if (member is FieldDeclaration && !member.isStatic) ?member.fields.type,
-]);
+];
 
 /// The name of every type written in [nodes], at any depth.
 Set<String> _typeNamesIn(Iterable<AstNode> nodes) {
