@@ -16,9 +16,9 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/ui/library_actions.dart';
 
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
@@ -27,11 +27,11 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
-import 'browse_harness.dart';
+import '../ui/browse_harness.dart';
 
 /// Records the manager calls instead of downloading.
-class _RecordingDownloads extends DownloadManager {
-  _RecordingDownloads(AppDatabase db, LocalCoverArtStore store, Directory dir)
+class RecordingDownloads extends DownloadManager {
+  RecordingDownloads(AppDatabase db, LocalCoverArtStore store, Directory dir)
     : super(
         db: db,
         coverArtStore: store,
@@ -63,8 +63,8 @@ class _RecordingDownloads extends DownloadManager {
 }
 
 /// The real repository, recording what connectivity the controller passed.
-class _SpyRepository extends BrowseRepository {
-  _SpyRepository(super.db);
+class SpyRepository extends BrowseRepository {
+  SpyRepository(super.db);
   final offlineArgs = <bool>[];
   Completer<List<TrackUI>>? pendingMembers;
 
@@ -79,58 +79,64 @@ class _SpyRepository extends BrowseRepository {
   }
 }
 
+late AppDatabase db;
+late Directory dir;
+late RecordingDownloads downloads;
+late SpyRepository repo;
+late RecordingAudio audio;
+late TestOffline offline;
+late ProviderContainer container;
+bool containerDisposed = false;
+
+// The mid-request cases end the scope themselves; the cleanup runs this
+// again, so it must be safe to call twice.
+void disposeContainer() {
+  if (containerDisposed) return;
+  containerDisposed = true;
+  container.dispose();
+}
+
+// Album 2 (2010) is first in artist 1's grid; its tracks are inserted out
+// of order.
+const seed = [
+  SeedTrack(
+    uuid: 'a1',
+    title: 'a1',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 1,
+    album: 'Old',
+    albumYear: 2001,
+  ),
+  SeedTrack(
+    uuid: 'n2',
+    title: 'n2',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 2,
+    album: 'New',
+    albumYear: 2010,
+    trackNumber: 2,
+  ),
+  SeedTrack(
+    uuid: 'n1',
+    title: 'n1',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 2,
+    album: 'New',
+    albumYear: 2010,
+    trackNumber: 1,
+  ),
+];
+
+LibraryActionControls actions() => container.read(libraryActionsProvider);
+
+Future<Map<String, TrackUI>> tracksByUuid() async => {
+  for (final t in await repo.watchTracks().first) t.uuidId: t,
+};
+
 void main() {
-  late AppDatabase db;
-  late Directory dir;
-  late _RecordingDownloads downloads;
-  late _SpyRepository repo;
-  late RecordingAudio audio;
-  late TestOffline offline;
-  late ProviderContainer container;
-  var containerDisposed = false;
-
-  // The mid-request cases end the scope themselves; the cleanup runs this
-  // again, so it must be safe to call twice.
-  void disposeContainer() {
-    if (containerDisposed) return;
-    containerDisposed = true;
-    container.dispose();
-  }
-
-  // Album 2 (2010) is first in artist 1's grid; its tracks are inserted out
-  // of order.
-  const seed = [
-    SeedTrack(
-      uuid: 'a1',
-      title: 'a1',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 1,
-      album: 'Old',
-      albumYear: 2001,
-    ),
-    SeedTrack(
-      uuid: 'n2',
-      title: 'n2',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'New',
-      albumYear: 2010,
-      trackNumber: 2,
-    ),
-    SeedTrack(
-      uuid: 'n1',
-      title: 'n1',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'New',
-      albumYear: 2010,
-      trackNumber: 1,
-    ),
-  ];
-
   setUp(() async {
     db = testDatabase();
     containerDisposed = false;
@@ -140,8 +146,8 @@ void main() {
       directoryProvider: () async => dir,
       apiClient: noServerApi(),
     );
-    downloads = _RecordingDownloads(db, store, dir);
-    repo = _SpyRepository(db);
+    downloads = RecordingDownloads(db, store, dir);
+    repo = SpyRepository(db);
     audio = RecordingAudio();
     offline = TestOffline(false);
     container = testContainer(
@@ -165,12 +171,14 @@ void main() {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
-  LibraryActionControls actions() => container.read(libraryActionsProvider);
+  _endedSessionTests();
+  _collectionQueueTests();
+  _rowTapTests();
+  _playAndShuffleTests();
+  _outcomeTests();
+}
 
-  Future<Map<String, TrackUI>> tracksByUuid() async => {
-    for (final t in await repo.watchTracks().first) t.uuidId: t,
-  };
-
+void _endedSessionTests() {
   for (final (label, command)
       in <(String, Future<void> Function(LibraryActionControls))>[
         ('Play Next', (a) => a.playNext(const ArtistScope(artistId: 1))),
@@ -201,7 +209,9 @@ void main() {
       },
     );
   }
+}
 
+void _collectionQueueTests() {
   test('Play next on an album queues its tracks in album order', () async {
     await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
     expect(audio.calls, [
@@ -243,52 +253,46 @@ void main() {
     },
   );
 
-  test(
-    'offline, Play next on an album queues only its downloads (6A.1a)',
-    () async {
-      await markDownloaded(db, 'n2');
-      container.read(offlineModeProvider);
-      offline.set(true);
-      await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
-      await actions().addToQueue(const ArtistScope(artistId: 1));
-      expect(audio.calls, [
-        {
-          'method': 'playNext',
-          'uuids': ['n2'],
-        },
-        {
-          'method': 'addToQueue',
-          'uuids': ['n2'],
-        },
-      ]);
-    },
-  );
+  test('offline, Play next on an album queues only its downloads', () async {
+    await markDownloaded(db, 'n2');
+    container.read(offlineModeProvider);
+    offline.set(true);
+    await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
+    await actions().addToQueue(const ArtistScope(artistId: 1));
+    expect(audio.calls, [
+      {
+        'method': 'playNext',
+        'uuids': ['n2'],
+      },
+      {
+        'method': 'addToQueue',
+        'uuids': ['n2'],
+      },
+    ]);
+  });
 
   // A guard for the offline narrowing above: Delete must still reach every
   // member's file (a damaged download included) and fence every member's
   // queued download, and Download every missing member.
-  test(
-    'offline, Download and Delete act on the whole collection (6A.1a)',
-    () async {
-      await markDownloaded(db, 'n1');
-      await (db.update(db.tracks)..where((t) => t.uuidId.equals('n2'))).write(
-        const TracksCompanion(
-          filePath: Value('/downloads/n2.flac'),
-          damagedFilePath: Value('/downloads/n2.bad'),
-        ),
-      );
-      container.read(offlineModeProvider);
-      offline.set(true);
-      await actions().deleteDownloads(const ArtistScope(artistId: 1));
-      await actions().download(const AlbumScope(artistId: 1, albumId: 2));
-      await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
-      expect(downloads.calls, [
-        'delete:n1,n2,a1',
-        'enqueue:n1,n2:320',
-        'atQuality:n1,n2,a1:128',
-      ]);
-    },
-  );
+  test('offline, Download and Delete act on the whole collection', () async {
+    await markDownloaded(db, 'n1');
+    await (db.update(db.tracks)..where((t) => t.uuidId.equals('n2'))).write(
+      const TracksCompanion(
+        filePath: Value('/downloads/n2.flac'),
+        damagedFilePath: Value('/downloads/n2.bad'),
+      ),
+    );
+    container.read(offlineModeProvider);
+    offline.set(true);
+    await actions().deleteDownloads(const ArtistScope(artistId: 1));
+    await actions().download(const AlbumScope(artistId: 1, albumId: 2));
+    await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
+    expect(downloads.calls, [
+      'delete:n1,n2,a1',
+      'enqueue:n1,n2:320',
+      'atQuality:n1,n2,a1:128',
+    ]);
+  });
 
   test(
     'Play from a list starts the explicit list at the chosen track',
@@ -309,7 +313,9 @@ void main() {
       ]);
     },
   );
+}
 
+void _rowTapTests() {
   test('a row tap in an album queues the album query in album order', () async {
     final t = await tracksByUuid();
     await actions().playQuery(
@@ -415,8 +421,10 @@ void main() {
       ]);
     },
   );
+}
 
-  group('6A.2: collection Play and Shuffle', () {
+void _playAndShuffleTests() {
+  group('collection Play and Shuffle', () {
     const album = AlbumScope(artistId: 1, albumId: 2);
     const artist = ArtistScope(artistId: 1);
 
@@ -524,8 +532,10 @@ void main() {
       );
     }
   });
+}
 
-  group('5B.1: accepted intents and outcomes', () {
+void _outcomeTests() {
+  group('accepted intents and outcomes', () {
     Future<TrackUI> trackOf(String uuid) async => (await repo.getTracksForScope(
       const ArtistScope(artistId: 1),
       offline: false,
@@ -543,22 +553,19 @@ void main() {
       ]);
     });
 
-    test(
-      'album and artist scopes carry no click before readiness (6A.1a)',
-      () async {
-        await seedTestBinding(db, instanceId: 'srv-1'); // not reconciled
-        await container
-            .read(libraryActionsProvider)
-            .addToQueue(const AlbumScope(artistId: 1, albumId: 2));
-        await container
-            .read(libraryActionsProvider)
-            .playNext(const ArtistScope(artistId: 1));
-        expect(audio.intents, [null, null]);
-      },
-    );
+    test('album and artist scopes carry no click before readiness', () async {
+      await seedTestBinding(db, instanceId: 'srv-1'); // not reconciled
+      await container
+          .read(libraryActionsProvider)
+          .addToQueue(const AlbumScope(artistId: 1, albumId: 2));
+      await container
+          .read(libraryActionsProvider)
+          .playNext(const ArtistScope(artistId: 1));
+      expect(audio.intents, [null, null]);
+    });
 
     test('under readiness, album and artist scopes carry one collection '
-        'intent (6A.1a)', () async {
+        'intent', () async {
       await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
       await container
           .read(libraryActionsProvider)

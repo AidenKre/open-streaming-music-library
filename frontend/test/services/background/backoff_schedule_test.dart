@@ -21,7 +21,7 @@ class _FixedRandom implements Random {
 const _s = Duration(seconds: 1);
 
 void main() {
-  test('Phase 5 default steps are 1, 2, 4, 8, 16, 30 s, capped at 30', () {
+  test('the default steps are 1, 2, 4, 8, 16, 30 s, capped at 30', () {
     final b = BackoffSchedule(jitter: 0);
     final delays = [for (var i = 0; i < 8; i++) b.nextDelay()];
     expect(delays, [

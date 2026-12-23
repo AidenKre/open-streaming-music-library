@@ -212,7 +212,7 @@ void main() {
         .whenComplete(() => c.removeListener(check));
   }
 
-  group('Downloaded chip (SC-09 manual)', () {
+  group('Downloaded chip (manual policy)', () {
     test('starts OFF even when offline', () async {
       await start(isOffline: true);
       final c = controls();

@@ -208,7 +208,7 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('scope_cred_test_');
     addTearDown(() => dir.delete(recursive: true));
     final secure = FakeSecureBackend();
-    final store = CredentialStore(secure: secure, directory: dir);
+    final store = FakeKeychainStore(secure, dir);
     await store.save(_alice);
     secure.calls.clear();
 
