@@ -11,15 +11,6 @@ import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// Every field a card renders, so parity compares whole rows.
-Object _album(AlbumUI a) => (
-  a.id,
-  a.name,
-  a.artist,
-  a.artistId,
-  a.year,
-  a.isSingleGrouping,
-  a.coverArtId,
-);
 Object _artist(ArtistUI a) => (a.id, a.name, a.coverArtId);
 
 void main() {
@@ -101,7 +92,7 @@ void main() {
           ids,
           downloadedArtOnly: downloadedArtOnly,
         );
-        expect(got.map(_album).toList(), browse.map(_album).toList());
+        expect(got, browse);
       });
     }
 
@@ -119,9 +110,36 @@ void main() {
         ], downloadedArtOnly: true))
           a.id: a,
       };
-      expect(_album(online[10]!), (10, 'First', 'Aria', 1, 2020, false, 101));
-      expect(_album(online[11]!), (11, null, 'Aria', 1, null, true, null));
-      expect(_album(online[12]!), (12, 'Plain', 'Bram', 2, 1999, false, null));
+      expect(
+        online[10],
+        const AlbumUI(
+          id: 10,
+          name: 'First',
+          artist: 'Aria',
+          artistId: 1,
+          year: 2020,
+          coverArtId: 101,
+        ),
+      );
+      expect(
+        online[11],
+        const AlbumUI(
+          id: 11,
+          artist: 'Aria',
+          artistId: 1,
+          isSingleGrouping: true,
+        ),
+      );
+      expect(
+        online[12],
+        const AlbumUI(
+          id: 12,
+          name: 'Plain',
+          artist: 'Bram',
+          artistId: 2,
+          year: 1999,
+        ),
+      );
       expect(online[13]!.coverArtId, 301);
       // Local-art fallback: only art of a usable download qualifies.
       expect(local[10]!.coverArtId, 201);
