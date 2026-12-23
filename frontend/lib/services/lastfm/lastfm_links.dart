@@ -1,13 +1,12 @@
-// The Last.fm links the app opens. This is the only path by which a URL
-// reaches the system browser: the fixed credit, terms and privacy links, the
-// profile link built here with the name percent-encoded, and the
+// The Last.fm links the app opens: the fixed credit, terms and privacy links,
+// the profile link built here with the name percent-encoded, and the
 // authorization URL only as a value its validator accepted. No ui/ import;
 // logs nothing.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
-import 'package:frontend/services/external_browser.dart';
+import 'package:frontend/services/external_links.dart';
 
 /// "Scrobbling powered by Last.fm" links here.
 final Uri lastfmCreditUri = Uri.parse('https://www.last.fm/');
@@ -29,33 +28,26 @@ Uri? lastfmProfileUri(String accountName) {
 }
 
 class LastfmLinks {
-  LastfmLinks(this._browser);
+  LastfmLinks(this._links);
 
-  final ExternalBrowser _browser;
+  final ExternalLinks _links;
 
-  Future<bool> _open(Uri uri) async {
-    try {
-      return await _browser.open(uri);
-    } on Object {
-      return false;
-    }
-  }
+  Future<bool> openCredit() => _links.open(lastfmCreditUri);
 
-  Future<bool> openCredit() => _open(lastfmCreditUri);
+  Future<bool> openTerms() => _links.open(lastfmTermsUri);
 
-  Future<bool> openTerms() => _open(lastfmTermsUri);
-
-  Future<bool> openPrivacy() => _open(lastfmPrivacyUri);
+  Future<bool> openPrivacy() => _links.open(lastfmPrivacyUri);
 
   /// False, opening nothing, when [accountName] gives no profile link.
   Future<bool> openProfile(String accountName) async {
     final uri = lastfmProfileUri(accountName);
-    return uri == null ? false : _open(uri);
+    return uri == null ? false : _links.open(uri);
   }
 
-  Future<bool> openAuthorization(LastfmAuthorizationUrl url) => _open(url.uri);
+  Future<bool> openAuthorization(LastfmAuthorizationUrl url) =>
+      _links.open(url.uri);
 }
 
 final lastfmLinksProvider = Provider<LastfmLinks>(
-  (ref) => LastfmLinks(ref.watch(externalBrowserProvider)),
+  (ref) => LastfmLinks(ref.watch(externalLinksProvider)),
 );
