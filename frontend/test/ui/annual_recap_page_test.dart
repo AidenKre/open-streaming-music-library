@@ -252,7 +252,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  group('export (9C.2)', () {
+  group('export', () {
     // Export contains listening data, so it is previewed before
     // save/share; the share sheet opens only on explicit tap. The page
     // renders the export image and hands its bytes to the controller; it

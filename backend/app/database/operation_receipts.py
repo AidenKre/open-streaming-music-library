@@ -26,11 +26,8 @@ class Replay:
 class OperationConflict(Exception):
     """The same owner reused an operation uuid for a different request.
 
-    Routes map it through api_error(409, "operation_conflict", ..., retryable=False).
+    Answered with ``operation_conflict`` of ``app/core/api_errors.py``.
     """
-
-    status = 409
-    code = "operation_conflict"
 
 
 def _canonical(value: object) -> object:

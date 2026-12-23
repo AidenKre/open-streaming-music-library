@@ -1,0 +1,116 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+import '../../helpers/render_capture.dart';
+
+/// Every token by name: the colours, the type steps and the spacing steps.
+class _TokenSheet extends StatelessWidget {
+  const _TokenSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+
+    return ColoredBox(
+      color: osml.color(.background),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(osml.space(.lg)),
+        child: OsmlTextScaleCap(
+          child: DefaultTextStyle.merge(
+            style: osml.type(.body).copyWith(color: osml.color(.text)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ..._colourRows(osml),
+                SizedBox(height: osml.space(.lg)),
+                ..._typeRows(osml),
+                SizedBox(height: osml.space(.lg)),
+                ..._spacingRows(osml),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+List<Widget> _colourRows(OsmlTokens osml) => [
+  for (final token in OsmlColor.values)
+    Padding(
+      padding: EdgeInsets.only(bottom: osml.space(.xs)),
+      child: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: osml.color(token),
+              border: Border.all(color: osml.color(.borderStrong)),
+            ),
+            child: SizedBox.square(dimension: osml.space(.xl)),
+          ),
+          SizedBox(width: osml.space(.md)),
+          Text(token.name),
+        ],
+      ),
+    ),
+];
+
+List<Widget> _typeRows(OsmlTokens osml) => [
+  for (final step in OsmlType.values)
+    Text('${step.name} 0123', style: osml.type(step)),
+];
+
+List<Widget> _spacingRows(OsmlTokens osml) => [
+  for (final step in OsmlSpace.values)
+    Row(
+      children: [
+        ColoredBox(
+          color: osml.color(.firstInk),
+          child: SizedBox(width: osml.space(step), height: osml.space(.sm)),
+        ),
+        SizedBox(width: osml.space(.md)),
+        Text(step.name),
+      ],
+    ),
+];
+
+void main() {
+  testWidgets('the dark token sheet lays out at every width and text scale', (
+    tester,
+  ) async {
+    final seen = <(double, double)>{};
+
+    await captureRenders(
+      tester,
+      page: 'tokens',
+      state: 'dark',
+      widths: const [390, 430, 1280],
+      textScales: const [1, 1.3, 2],
+      height: 1100,
+      builder: (context) {
+        final width = MediaQuery.sizeOf(context).width;
+        return OsmlTheme(
+          tokens: OsmlTokens.dark,
+          child: OsmlTextScaleCap(
+            child: Builder(
+              builder: (context) {
+                final size = MediaQuery.textScalerOf(context).scale(10);
+                seen.add((width, size.roundToDouble()));
+                return const _TokenSheet();
+              },
+            ),
+          ),
+        );
+      },
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(seen, {
+      for (final width in [390.0, 430.0, 1280.0])
+        for (final size in [10.0, 13.0]) (width, size),
+    });
+  });
+}

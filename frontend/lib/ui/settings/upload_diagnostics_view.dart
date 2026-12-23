@@ -3,12 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/uploads/upload_diagnostics.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 /// Uploads' "Sync & storage" contribution.
 const uploadDiagnosticsRow = DiagnosticsRow(
   id: 'uploads',
-  order: 20,
   buildSummary: _summary,
   buildDetail: _detail,
 );
