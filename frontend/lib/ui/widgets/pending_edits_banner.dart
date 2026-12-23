@@ -101,18 +101,18 @@ class _OutboxIssuesList extends ConsumerWidget {
             for (final row in conflicts)
               ListTile(
                 leading: const Icon(Icons.sync_problem),
-                title: Text(row.trackName),
+                title: Text(row.name),
                 onTap: () async {
                   final choice = await showEditConflictDialog(
                     context,
-                    trackLabel: row.trackName,
+                    trackLabel: row.name,
                   );
                   if (choice == null) return;
                   final edits = ref.read(editControlsProvider);
                   if (choice == ConflictResolution.keepMine) {
-                    await edits.resolveKeepMine(row.uuidId);
+                    await edits.resolveKeepMine(row.entryId);
                   } else {
-                    await edits.resolveTakeServer(row.uuidId);
+                    await edits.resolveTakeServer(row.entryId);
                   }
                 },
               ),
@@ -122,12 +122,12 @@ class _OutboxIssuesList extends ConsumerWidget {
             for (final row in rejected)
               ListTile(
                 leading: const Icon(Icons.block),
-                title: Text(row.trackName),
+                title: Text(row.name),
                 subtitle: Text(row.rejectionReason ?? 'Rejected by the server'),
                 trailing: TextButton(
                   onPressed: () => ref
                       .read(editControlsProvider)
-                      .dismissRejected(row.uuidId),
+                      .dismissRejected(row.entryId),
                   child: const Text('Dismiss'),
                 ),
               ),
