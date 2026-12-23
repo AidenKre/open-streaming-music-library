@@ -92,7 +92,7 @@ Future<void> main() async {
 class FrontendApp extends StatefulWidget {
   final AppDatabase db;
   final AudioServiceBridge audioHandler;
-  final Directory? filesDirectory;
+  final Directory filesDirectory;
   final Directory coverArtDirectory;
   final BaseCacheManager? coverArtDiskCache;
   final ScopeTokenRoute? scopeTokenRoute;
@@ -112,7 +112,7 @@ class FrontendApp extends StatefulWidget {
     super.key,
     required this.db,
     required this.audioHandler,
-    this.filesDirectory,
+    required this.filesDirectory,
     required this.coverArtDirectory,
     this.coverArtDiskCache,
     this.scopeTokenRoute,
