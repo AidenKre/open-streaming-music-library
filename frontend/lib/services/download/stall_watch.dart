@@ -49,7 +49,7 @@ Stream<List<int>> cutWhenStalled(
   };
   out.onCancel = () {
     stall?.cancel();
-    return source?.cancel();
+    source?.cancel().ignore();
   };
   return out.stream;
 }

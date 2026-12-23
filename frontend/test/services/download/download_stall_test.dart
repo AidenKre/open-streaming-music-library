@@ -71,6 +71,19 @@ void _watchTests() {
 void main() {
   group('the watch', _watchTests);
 
+  test('a cancel does not wait for a source that never finishes its '
+      'cancel', () async {
+    final stuck = StreamController<List<int>>(
+      onCancel: () => Completer<void>().future,
+    );
+    addTearDown(() => stuck.close().ignore());
+    final timers = ManualTimers();
+
+    await cutWhenStalled(stuck.stream, timers.call).listen(null).cancel();
+
+    expect(timers.active, isEmpty);
+  });
+
   test('a stalled connection puts the download back in the queue', () async {
     final world = await DownloadFreezeWorld.create();
     final manager = await world.manager();
