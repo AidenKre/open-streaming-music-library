@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
 from app.core.permission_refusal import permission_refused_error
@@ -17,17 +17,22 @@ from app.database import (
 )
 from app.library import Library, current_library, permission_folder_error
 from app.models import ClientTrack, PatchTrackResponse
+from app.models.write_mode import WriteMode
 from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
-from app.services.track_edit import TrackPatchRequest, WriteMode
+from app.services.track_edit import TrackPatchRequest
 from app.services.track_edit_errors import (
     TagEditDiskFull,
+    empty_edit,
+    master_write_failed,
     name_in_use,
+    revision_conflict,
     server_busy,
     tag_edit_disk_full,
     tag_edit_storage_refused,
+    track_not_found,
 )
 from app.services.track_editor import (
     MasterFileRefused,
@@ -36,14 +41,10 @@ from app.services.track_editor import (
     NameInUse,
     TrackEditor,
 )
-from app.services.track_locks import TrackLocks
+from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
 
 router = APIRouter()
-
-# Longest wait of a tag edit that rewrites the file for its pool slot, below the
-# app's own time limit per attempt (10 s); then the edit answers server_busy.
-TAG_EDIT_SLOT_WAIT_S = 5.0
 
 # Most file-writing tag edits one user has in flight at once: a burst of one user's
 # edits cannot hold every interactive slot while another user's edit waits.
@@ -77,15 +78,15 @@ class TagEditCounts:
 
 
 @contextmanager
-def _tag_edit_slot(
-    http_request: Request, library: Library, request: TrackPatchRequest
+def tag_edit_slot(
+    http_request: Request, library: Library, write_mode: WriteMode
 ) -> Iterator[Slot | None]:
-    """The pool slot of an edit that writes the file; None for one that writes
-    only the database. A file write is an interactive pool job: its slot is
-    asked for before the track lock (no thread waits for a slot holding one),
-    and the wait is bounded. The slot is released, and the user's count given
-    back, however the edit ends."""
-    if request.write_mode is not WriteMode.db_and_master:
+    """The pool slot of an edit, of one track or of a batch, that writes files;
+    None for one that writes only the database. A file write is an interactive
+    pool job: its slot is asked for before any track lock (no thread waits for a
+    slot holding one), and the wait is bounded. The slot is released, and the
+    user's count given back, however the edit ends."""
+    if write_mode is not WriteMode.db_and_master:
         yield None
         return
     counts: TagEditCounts = http_request.app.state.tag_edit_counts
@@ -98,7 +99,7 @@ def _tag_edit_slot(
             pool,
             WorkSource.TAG_EDIT,
             should_stop=http_request.app.state.import_stop.is_set,
-            timeout_s=TAG_EDIT_SLOT_WAIT_S,
+            timeout_s=TAG_EDIT_WAIT_S,
         )
         if slot is None:
             raise server_busy().to_http()
@@ -110,6 +111,22 @@ def _tag_edit_slot(
         counts.give_back(library.owner_id)
 
 
+@contextmanager
+def file_write_errors() -> Iterator[None]:
+    """Answer the refusals of a file write that one track's edit and a batch
+    share; a full disk is worded by each route."""
+    try:
+        yield
+    except NameInUse as err:
+        raise name_in_use().to_http() from err
+    except LibraryFolderUnusable as err:
+        raise permission_folder_error() from err
+    except MasterFileRefused as err:
+        raise permission_refused_error(500, "track_file_unreadable") from err
+    except (TagWriteError, MasterWriteError) as err:
+        raise master_write_failed(err) from err
+
+
 @router.get("/tracks/{uuid_id:uuid}", response_model=ClientTrack)
 def get_track(uuid_id: UUID, library: Library = Depends(current_library)) -> ClientTrack:
     """Authoritative current state of a single track. Lets a client reconcile
@@ -119,7 +136,7 @@ def get_track(uuid_id: UUID, library: Library = Depends(current_library)) -> Cli
     track_uuid = str(uuid_id)
     track = library.get_track_by_uuid(track_uuid)
     if track is None:
-        raise HTTPException(status_code=404, detail="Track not found")
+        raise track_not_found()
     return ClientTrack.from_track(track=track)
 
 
@@ -141,7 +158,7 @@ def patch_track(
     track_editor: TrackEditor = http_request.app.state.track_editor
     track_locks: TrackLocks = http_request.app.state.track_locks
 
-    with _tag_edit_slot(http_request, library, request) as slot:
+    with tag_edit_slot(http_request, library, request.write_mode) as slot, file_write_errors():
         try:
             with track_locks.lock(track_uuid):
                 new_revision, master_written = track_editor.apply_edit(
@@ -153,37 +170,20 @@ def patch_track(
                     slot=slot,
                 )
         except TrackNotFound as err:
-            raise HTTPException(status_code=404, detail="Track not found") from err
+            raise track_not_found() from err
         except TrackPendingDeletion as err:
             raise track_pending_deletion_error(409) from err
         except RevisionConflict as e:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "revision_conflict",
-                    "current_revision": e.current_revision,
-                },
-            ) from e
+            raise revision_conflict(e.current_revision) from e
         except EmptyTrackEdit as err:
-            raise HTTPException(
-                status_code=422,
-                detail="Edit would leave the track with no title, artist, album, or album artist",
-            ) from err
-        except NameInUse as err:
-            raise name_in_use().to_http() from err
+            raise empty_edit() from err
         except InsufficientStorage as e:
             raise tag_edit_storage_refused(e).to_http() from e
         # Saved; the kept journal row finishes the file write later.
         except MasterSwapPending as e:
             return PatchTrackResponse(uuid_id=track_uuid, revision=e.revision, master_written=False)
-        except LibraryFolderUnusable as err:
-            raise permission_folder_error() from err
         except TagEditDiskFull as err:
             raise tag_edit_disk_full().to_http() from err
-        except MasterFileRefused as err:
-            raise permission_refused_error(500, "track_file_unreadable") from err
-        except (TagWriteError, MasterWriteError) as e:
-            raise HTTPException(status_code=500, detail=f"Master file write failed: {e}") from e
 
     return PatchTrackResponse(
         uuid_id=track_uuid, revision=new_revision, master_written=master_written

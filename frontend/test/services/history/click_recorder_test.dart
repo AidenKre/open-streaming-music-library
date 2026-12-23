@@ -97,7 +97,7 @@ void main() {
     expect(history.inserted, [('b2', 'b')]);
   });
 
-  test('review: a click that can never be valid is dropped, not retried '
+  test('a click that can never be valid is dropped, not retried '
       'ahead of the rest', () async {
     final db = testDatabase();
     final history = _GatedHistory(db);
