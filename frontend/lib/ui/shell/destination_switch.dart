@@ -121,7 +121,7 @@ void openDestination(
 
 /// The page of [destination] for a navigator that has no tabs of its own: the
 /// tab the switch names does not matter, and the Library tab at its root is the
-/// Artists page. Any other answer throws a [StateError].
+/// page of the list it starts with. Any other answer throws a [StateError].
 Widget pageToPush(BuildContext context, Destination destination) {
   final answerOf = ProviderScope.containerOf(
     context,
@@ -129,7 +129,7 @@ Widget pageToPush(BuildContext context, Destination destination) {
   ).read(destinationSwitchProvider);
   return switch (answerOf(destination)) {
     OpensPage(:final page) => page,
-    ShowsTabRoot(tab: ShellTab.library) => const ArtistsBrowsePage(),
+    ShowsTabRoot(tab: ShellTab.library) => _libraryPage(const OpenLibrary()),
     ShowsTabRoot() || RunsAction() => throw StateError(
       '${destination.runtimeType} is no page and cannot be pushed.',
     ),
