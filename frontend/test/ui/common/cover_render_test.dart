@@ -10,20 +10,13 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/test_offline.dart';
-import '../design/approved_places.dart' show approvedLetterTolerance;
-import '../design/covered_page_sample.dart' show SampleAlbum, sampleCover;
+import '../design/approved_places.dart'
+    show approvedFrameTimes, approvedLetterTolerance;
+import '../design/covered_page_sample.dart' show SamplePicture, sampleCover;
 import '../design/motion_stage.dart' show runFor;
 import '../design/print_piece.dart' show linesOf;
 import 'approved_covers.dart';
 import 'cover_stage.dart';
-
-/// The times the approved frames are drawn at, by the name of the picture.
-const _frames = {
-  't00': Duration.zero,
-  't13': Duration(milliseconds: 1300),
-  't26': Duration(milliseconds: 2600),
-  't39': Duration(milliseconds: 3900),
-};
 
 void main() {
   setUpAll(loadAppFonts);
@@ -104,7 +97,8 @@ void _loadingTests() {
     for (final theme in osmlThemes.keys) {
       testWidgets('covers that load at ${page.screen.width.round()} shimmer at '
           'every time of the approved frames, $theme', (tester) async {
-        for (final MapEntry(key: name, value: time) in _frames.entries) {
+        for (final MapEntry(key: name, value: time)
+            in approvedFrameTimes.entries) {
           await _draw(
             tester,
             page.covers,
@@ -156,8 +150,8 @@ Future<void> _draw(
 }) async {
   final cache = FakeCovers(
     ready: {
-      for (final album in SampleAlbum.values)
-        coverIdOf(album): sampleCover(album),
+      for (final picture in SamplePicture.values)
+        coverIdOf(picture): sampleCover(picture),
     },
   );
   final offline = TestOffline(false);

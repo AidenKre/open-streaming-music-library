@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/design/motion.dart';
@@ -53,7 +54,7 @@ class CoverScope extends StatelessWidget {
     required this.child,
   });
 
-  final FakeCovers covers;
+  final CoverArtCacheManager covers;
   final TestOffline offline;
   final bool motion;
   final Widget child;
@@ -72,13 +73,19 @@ class CoverScope extends StatelessWidget {
 const coverCorner = Offset(20, 20);
 
 /// The bare ground of the dark theme with covers on it, in a row, each in a
-/// square box. The app is online at first.
+/// square box. They come from [covers], or from a real cache that is given in
+/// their place. The app is online at first.
 class CoverStage {
-  CoverStage(this._tester, {double pixelRatio = 1}) {
+  CoverStage(
+    this._tester, {
+    double pixelRatio = 1,
+    CoverArtCacheManager? realCache,
+  }) : _realCache = realCache {
     useScreen(_tester, size: const Size(900, 900), pixelRatio: pixelRatio);
   }
 
   final WidgetTester _tester;
+  final CoverArtCacheManager? _realCache;
   final covers = FakeCovers();
   final _offline = TestOffline(false);
 
@@ -87,7 +94,7 @@ class CoverStage {
   Future<void> show(List<Widget> row, {double size = 60}) async {
     await _tester.pumpWidget(
       CoverScope(
-        covers: covers,
+        covers: _realCache ?? covers,
         offline: _offline,
         child: PrintStage(
           children: [

@@ -198,33 +198,30 @@ class _SamplePainter extends CustomPainter {
       osml != oldDelegate.osml || textScaler != oldDelegate.textScaler;
 }
 
-/// The albums whose covers are on the approved pages, and one artist. Each has
-/// a simple stand-in, 100 by 100, in the colours and the shape of its cover
-/// there.
-enum SampleAlbum {
+/// The pictures that are on the approved pages. Each has a simple stand-in, 100
+/// by 100, in the colours and the shape it has there.
+enum SamplePicture {
   saltAndSignal(_paintMoon),
   glassHarbour(_paintLattice),
   lowTideHymns(_paintRays),
   paperOrchard(_paintWaves),
   cinderRoad(_paintRings),
   whiteRoom(_paintWideRays),
-
-  /// The picture of the artist.
   lanternCoast(_paintSun);
 
-  const SampleAlbum(this._paintCover);
+  const SamplePicture(this._paint);
 
-  final void Function(Canvas canvas) _paintCover;
+  final void Function(Canvas canvas) _paint;
 }
 
-/// The cover of [album], for as long as the test runs.
-ui.Image sampleCover([SampleAlbum album = .saltAndSignal]) {
+/// The stand-in for [picture], for as long as the test runs.
+ui.Image sampleCover([SamplePicture picture = .saltAndSignal]) {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)..clipRect(_coverArea);
-  album._paintCover(canvas);
-  final picture = recorder.endRecording();
-  final image = picture.toImageSync(100, 100);
-  picture.dispose();
+  picture._paint(canvas);
+  final recording = recorder.endRecording();
+  final image = recording.toImageSync(100, 100);
+  recording.dispose();
   addTearDown(image.dispose);
   return image;
 }

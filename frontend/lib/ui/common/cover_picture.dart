@@ -4,12 +4,10 @@ import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 
-/// The most pixels a cover is decoded at, wide and high.
-const _maxDecodedPixels = 2048;
-
-/// Loads a cover through the cache and fills its box with it: the thumbnail
-/// that fits the width it is drawn at in physical pixels, decoded at most 2048
-/// pixels wide and high.
+/// Loads a cover through the cache and fills its box with it; what sticks out
+/// of the box is cut off. It loads the thumbnail that fits the width it is
+/// drawn at in physical pixels, and decodes it at most [maxDecodedCoverPixels]
+/// wide and high.
 ///
 /// Until the picture is there it shows [loading], also after a change of
 /// [coverArtId]. Without an id, and after a load that failed, it shows
@@ -22,6 +20,7 @@ class CoverPicture extends ConsumerStatefulWidget {
     this.width,
     this.height,
     required this.loading,
+    this.frame,
     required this.missing,
   });
 
@@ -33,6 +32,11 @@ class CoverPicture extends ConsumerStatefulWidget {
   final double? height;
 
   final Widget loading;
+
+  /// Puts something around the picture, such as a cut to another shape. Not
+  /// around [loading] or [missing].
+  final Widget Function(Widget picture)? frame;
+
   final Widget missing;
 
   @override
@@ -93,7 +97,9 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
           height: height,
           fit: BoxFit.cover,
           frameBuilder: (_, picture, frame, wasThereAtOnce) =>
-              wasThereAtOnce || frame != null ? picture : widget.loading,
+              wasThereAtOnce || frame != null
+              ? widget.frame?.call(picture) ?? picture
+              : widget.loading,
           errorBuilder: (_, _, _) {
             // No setState: this runs during a build.
             _failed = true;
@@ -109,4 +115,4 @@ double? _finite(double length) => length.isFinite && length > 0 ? length : null;
 
 int? _decodedPixels(double? length, double pixelRatio) => length == null
     ? null
-    : (length * pixelRatio).ceil().clamp(1, _maxDecodedPixels);
+    : (length * pixelRatio).ceil().clamp(1, maxDecodedCoverPixels);

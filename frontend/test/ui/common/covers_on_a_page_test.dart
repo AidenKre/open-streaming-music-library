@@ -92,22 +92,10 @@ Future<List<int?>> _coversPaintedDuring(
   ];
 }
 
-/// The page and all widgets on it that are built while [act] runs.
-Future<List<Widget>> _buildsDuring(Future<void> Function() act) async {
-  final built = <Widget>[];
-  debugOnRebuildDirtyWidget = (element, _) {
-    final isOnPage =
-        element.widget is PageTemplate ||
-        element.findAncestorWidgetOfExactType<PageTemplate>() != null;
-    if (isOnPage) built.add(element.widget);
-  };
-  try {
-    await act();
-  } finally {
-    debugOnRebuildDirtyWidget = null;
-  }
-  return built;
-}
+/// Whether [element] is the page or on it.
+bool _isOnPage(Element element) =>
+    element.widget is PageTemplate ||
+    element.findAncestorWidgetOfExactType<PageTemplate>() != null;
 
 /// How many clocks run. A provider scope waits for each frame too, but asks for
 /// none.
@@ -134,9 +122,9 @@ void _clockTests() {
       await tester.pump();
       expect(_runningClocks(tester), 1, reason: 'while $ids load');
       late List<int?> painted;
-      final built = await _buildsDuring(() async {
+      final built = await widgetsBuiltDuring(() async {
         painted = await _coversPaintedDuring(tester, threeFrames);
-      });
+      }, where: _isOnPage);
       expect(built, isEmpty, reason: 'while $ids load');
       expect(painted, unorderedEquals([...ids, ...ids, ...ids]));
     }

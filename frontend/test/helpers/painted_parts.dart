@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 
 /// What draws something, and is painted while [act] runs; each part as often as
 /// it is painted. Those that only hold others are left out.
@@ -17,6 +18,25 @@ Future<List<RenderObject>> partsPaintedDuring(
     debugOnProfilePaint = null;
   }
   return painted;
+}
+
+/// The widgets that are built while [act] runs, each as often as it is built.
+/// Only those whose element passes [where], which is asked at the build: later
+/// the element may be gone.
+Future<List<Widget>> widgetsBuiltDuring(
+  Future<void> Function() act, {
+  required bool Function(Element element) where,
+}) async {
+  final built = <Widget>[];
+  debugOnRebuildDirtyWidget = (element, _) {
+    if (where(element)) built.add(element.widget);
+  };
+  try {
+    await act();
+  } finally {
+    debugOnRebuildDirtyWidget = null;
+  }
+  return built;
 }
 
 /// Whether [object] is the last of its branch, so that it draws and does not

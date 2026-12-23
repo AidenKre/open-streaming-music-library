@@ -1,6 +1,5 @@
 import 'dart:ui' show ClipOp;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -42,15 +41,21 @@ class Cover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final picture = CoverPicture(
-      coverArtId,
-      loading: CoverShimmer(seed: seed),
-      missing: CoverPlaceholder(seed: seed),
-    );
+    final shimmer = CoverShimmer(seed: seed);
+    final placeholder = CoverPlaceholder(seed: seed);
     return ExcludeSemantics(
       child: switch (shape) {
-        .square => picture,
-        .round => _RoundCut(child: picture),
+        .square => CoverPicture(
+          coverArtId,
+          loading: shimmer,
+          missing: placeholder,
+        ),
+        .round => CoverPicture(
+          coverArtId,
+          loading: ClipOval(child: shimmer),
+          frame: (picture) => ClipOval(child: picture),
+          missing: placeholder,
+        ),
       },
     );
   }
@@ -153,33 +158,4 @@ class _PlaceholderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_PlaceholderPainter old) =>
       ink != old.ink || seed != old.seed || bareMiddle != old.bareMiddle;
-}
-
-/// Cuts [child] to the circle in its box, but leaves a [CoverPlaceholder] in it
-/// whole.
-class _RoundCut extends SingleChildRenderObjectWidget {
-  const _RoundCut({required super.child});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderRoundCut();
-}
-
-class _RenderRoundCut extends RenderClipOval {
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (!_holdsPlaceholder(this)) return super.paint(context, offset);
-    layer = null;
-    context.paintChild(child!, offset);
-  }
-
-  static bool _holdsPlaceholder(RenderObject object) {
-    if (object case RenderCustomPaint(painter: _PlaceholderPainter())) {
-      return true;
-    }
-    var isBelow = false;
-    object.visitChildren(
-      (child) => isBelow = isBelow || _holdsPlaceholder(child),
-    );
-    return isBelow;
-  }
 }

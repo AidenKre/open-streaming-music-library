@@ -1,11 +1,19 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show SemanticsFlag;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/cover_size.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/memory_cover_cache.dart';
 import '../../helpers/typed_parts.dart';
 import '../design/motion_stage.dart' show isInk;
 import '../design/print_stage.dart';
@@ -91,6 +99,28 @@ void _lookTests() {
   });
 }
 
+/// The app's own cache, with the small thumbnail of cover 1 in it: [picture] as
+/// a file.
+Future<CoverArtCacheManager> _cacheOf(ui.Image picture) async {
+  final disk = CoverDiskCache(
+    repo: MemoryCoverIndex(),
+    fileSystem: MemoryCoverFiles(),
+    fileService: FakeCoverServer(),
+  );
+  final file = await picture.toByteData(format: ui.ImageByteFormat.png);
+  await disk.putFile(
+    'http://s/cover_art/1?size=128',
+    file!.buffer.asUint8List(),
+  );
+  return CoverArtCacheManager(
+    api: testApiClient(
+      'http://s',
+      MockClient((_) async => http.Response('', 404)),
+    ),
+    cache: disk,
+  );
+}
+
 void _shapeTests() {
   const box = Rect.fromLTWH(20, 20, 60, 60);
   // Outside a circle in the box, and inside the box.
@@ -106,12 +136,23 @@ void _shapeTests() {
 
   testWidgets('a picture fills the box of a square cover and the circle of a '
       'round one; what sticks out of a wide one is cut off', (tester) async {
-    final stage = CoverStage(tester);
     // Its middle third is as wide as it is high.
-    final wide = stripes(const Size(180, 60));
-    for (final (index, shape) in CoverShape.values.indexed) {
-      await stage.show([Cover(index + 1, shape: shape)]);
-      await stage.arrive(index + 1, wide);
+    final wide = stripes(const Size(360, 120));
+    // All that the cache waits for runs in real time.
+    final cache = await tester.runAsync(() => _cacheOf(wide));
+    final stage = CoverStage(tester, realCache: cache);
+    for (final shape in CoverShape.values) {
+      await tester.runAsync(() async {
+        await stage.show([Cover(1, shape: shape)]);
+        final loading = find.byType(Image);
+        await precacheImage(
+          tester.widget<Image>(loading).image,
+          tester.element(loading),
+        );
+      });
+      await tester.pump();
+      final decoded = pictureIn(tester)!;
+      expect((decoded.width, decoded.height), (180, 60), reason: shape.name);
 
       final pixels = await stagePixels(tester);
       const green = Color(0xFF00FF00);

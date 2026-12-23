@@ -1,4 +1,5 @@
 import 'dart:io' show File;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +33,9 @@ class CoverArtReconnects extends Notifier<int> {
     return 0;
   }
 }
+
+/// The most pixels a cover is decoded at, wide and high.
+const maxDecodedCoverPixels = 2048;
 
 /// Encapsulates all cover-art caching logic.
 ///
@@ -108,10 +112,11 @@ class CoverArtCacheManager implements LocalResettable {
   /// served from disk without a network request. Otherwise falls through to
   /// the network cache.
   ///
-  /// Optional [cacheWidth] and [cacheHeight] allow the image to be decoded at
-  /// the size the UI actually needs instead of full resolution. A different
-  /// [retry] gives a different image key, so a load that failed is tried
-  /// again instead of served from the image cache.
+  /// Optional [cacheWidth] and [cacheHeight] are the box the image is to cover:
+  /// it is decoded in its own proportions and no larger than that takes,
+  /// instead of at full resolution. A different [retry] gives a different image
+  /// key, so a load that failed is tried again instead of served from the image
+  /// cache.
   ImageProvider imageProvider(
     int coverArtId, {
     int? cacheWidth,
@@ -119,20 +124,25 @@ class CoverArtCacheManager implements LocalResettable {
     int retry = 0,
     CoverSize? size,
   }) {
+    final whole = _wholeImage(coverArtId, retry: retry, size: size);
+    if (cacheWidth == null && cacheHeight == null) return whole;
+    return _CoveringImage(whole, width: cacheWidth, height: cacheHeight);
+  }
+
+  ImageProvider _wholeImage(
+    int coverArtId, {
+    required int retry,
+    required CoverSize? size,
+  }) {
     final local = _localStore;
     if (local != null && local.has(coverArtId)) {
-      return ResizeImage.resizeIfNeeded(
-        cacheWidth,
-        cacheHeight,
-        FileImage(local.fileFor(coverArtId)),
-      );
+      return FileImage(local.fileFor(coverArtId));
     }
     final url = _url(coverArtId, size: size);
     final cache = _cache;
-    final ImageProvider provider = cache == null
+    return cache == null
         ? NetworkImage(url)
         : CoverArtImageProvider(url, () => _fetch(cache, url), retry: retry);
-    return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, provider);
   }
 
   Future<void> clear() async {
@@ -183,6 +193,40 @@ class CoverArtCacheManager implements LocalResettable {
       }
     }
     return null;
+  }
+}
+
+/// Decodes an image in its own proportions, just large enough to cover [width]
+/// by [height]; a plain [ResizeImage] squeezes it to exactly that. It is never
+/// enlarged, nor wider or higher than [maxDecodedCoverPixels].
+class _CoveringImage extends ResizeImage {
+  const _CoveringImage(super.imageProvider, {super.width, super.height});
+
+  @override
+  ImageStreamCompleter loadImage(
+    ResizeImageKey key,
+    ImageDecoderCallback decode,
+  ) => super.loadImage(
+    key,
+    (buffer, {getTargetSize}) => decode(buffer, getTargetSize: _decodedSize),
+  );
+
+  ui.TargetImageSize _decodedSize(int fullWidth, int fullHeight) {
+    final toCover = math.max(
+      (width ?? 0) / fullWidth,
+      (height ?? 0) / fullHeight,
+    );
+    final longest = math.max(fullWidth, fullHeight);
+    final scale = [
+      toCover,
+      1.0,
+      maxDecodedCoverPixels / longest,
+    ].reduce(math.min);
+    int scaled(int length) => math.max(1, (length * scale).round());
+    return ui.TargetImageSize(
+      width: scaled(fullWidth),
+      height: scaled(fullHeight),
+    );
   }
 }
 

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/common/cover.dart';
 
-import '../design/covered_page_sample.dart' show SampleAlbum;
+import '../design/covered_page_sample.dart' show SamplePicture;
 import 'cover_stage.dart';
 
 const _compact = Size(390, 844);
@@ -19,8 +19,8 @@ typedef DrawnCovers = ({
   List<Offset> words,
 });
 
-/// The id under which the picture of [album] is loaded.
-int coverIdOf(SampleAlbum album) => album.index;
+/// The id under which [picture] is loaded.
+int coverIdOf(SamplePicture picture) => picture.index;
 
 /// An id whose picture never arrives.
 int _waitingId(int tile) => 100 + tile;
@@ -56,14 +56,14 @@ final approvedPictures = <DrawnCovers>[
 DrawnCovers _pictures(
   String page,
   Size screen,
-  Map<SampleAlbum, Rect> places, {
+  Map<SamplePicture, Rect> places, {
   CoverShape shape = .square,
 }) => (
   page: page,
   screen: screen,
   covers: [
-    for (final MapEntry(key: album, value: at) in places.entries)
-      (at: at, cover: Cover(coverIdOf(album), shape: shape), look: .picture),
+    for (final MapEntry(key: picture, value: at) in places.entries)
+      (at: at, cover: Cover(coverIdOf(picture), shape: shape), look: .picture),
   ],
   words: const [],
 );
@@ -106,7 +106,7 @@ final approvedLoading = <DrawnCovers>[
     screen: _compact,
     covers: [
       ..._loading(const Offset(22, 214), count: 3, size: 102, pitch: 124),
-      _nothingPlays(const Rect.fromLTWH(16, 740.5, 42, 42), seed: 78),
+      _nothingPlays(const Rect.fromLTWH(16, 741.5, 40, 40), seed: 78),
     ],
     words: const [],
   ),
@@ -115,7 +115,7 @@ final approvedLoading = <DrawnCovers>[
     screen: _wide,
     covers: [
       ..._loading(const Offset(46, 252), count: 7, size: 150, pitch: 175),
-      _nothingPlays(const Rect.fromLTWH(42, 748, 44, 44), seed: 77),
+      _nothingPlays(const Rect.fromLTWH(42, 749, 40, 40), seed: 77),
     ],
     words: const [],
   ),
