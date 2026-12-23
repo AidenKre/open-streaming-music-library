@@ -275,14 +275,15 @@ void _childTests() {
       ),
     );
     await tester.enterText(find.byType(TextField), 'salt');
-    scroll.jumpTo(30);
+    await tester.pump();
+    scroll.jumpTo(20);
     await tester.pump();
 
     final panel = await _openPanel(tester, area);
     panel.leave();
     await tester.pump();
 
-    expect(scroll.offset, 30);
+    expect(scroll.offset, 20);
     expect(find.text('salt').hitTestable(), findsOneWidget);
   });
 

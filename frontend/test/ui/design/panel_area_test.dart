@@ -410,8 +410,10 @@ void _frameTests() {
 
     app.back();
     await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump(const Duration(seconds: 1));
+    // The route goes, the page runs again, its ticker ticks.
+    for (var frame = 0; frame < 3; frame++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
     expect(find.text('dialog'), findsNothing);
     expect(app.ticks, greaterThan(whileOpen));
   });
