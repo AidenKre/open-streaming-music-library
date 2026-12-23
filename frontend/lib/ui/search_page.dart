@@ -5,10 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
@@ -27,7 +27,10 @@ import 'package:frontend/ui/widgets/search_status.dart';
 /// focus survive scrolling. The field never autofocuses: the shell calls
 /// [SearchPageState.focusSearchField] when Search is visible at its root.
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.underAppBar = false});
+
+  /// Pushed under a back bar, which already covers the shell's top inset.
+  final bool underAppBar;
 
   /// Results fetched per type.
   static const cap = 100;
@@ -134,7 +137,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
     final insets = ShellChromeInsets.of(context);
     return Scaffold(
       body: Padding(
-        padding: EdgeInsets.only(top: insets.top),
+        padding: EdgeInsets.only(top: widget.underAppBar ? 0 : insets.top),
         // Side safe areas (landscape notches); top/bottom are the chrome's.
         child: SafeArea(
           top: false,

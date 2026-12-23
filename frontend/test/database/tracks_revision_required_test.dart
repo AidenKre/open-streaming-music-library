@@ -10,11 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
-import 'package:frontend/repositories/queue_repository.dart';
-import 'package:frontend/services/sync_service.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 
 ClientTrackDto _dto(String uuid, int revision) => ClientTrackDto.fromJson({
   'uuid_id': uuid,
@@ -109,12 +108,7 @@ void main() {
   test('the sync upsert gives the revision on insert and on update', () async {
     final token = await seedTestBinding(db);
     final tracksApi = _TracksApi([_dto('u1', 3), _dto('u1', 5)]);
-    final sync = SyncService(
-      db: db,
-      api: tracksApi,
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-    );
+    final sync = testSyncService(db, tracksApi, token);
 
     await sync.refetchAndApplyTrack('u1');
     expect(await _revisionOf(db, 'u1'), 3);

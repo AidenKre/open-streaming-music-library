@@ -1,5 +1,10 @@
 from app.services.keyed_locks import KeyedLocks
 
+# Longest wait of a tag edit for its turn: the pool slot of an edit that rewrites
+# the file, its track's lock, or all the track locks of a batch. Below the app's own time limit per
+# attempt (10 s); then the edit answers server_busy.
+TAG_EDIT_WAIT_S = 5.0
+
 
 class TrackLocks(KeyedLocks[str]):
     """Per-uuid mutual exclusion for track mutations.

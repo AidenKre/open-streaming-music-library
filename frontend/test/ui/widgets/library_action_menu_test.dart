@@ -7,7 +7,7 @@ import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 
-import '../fake_library_actions.dart';
+import '../../helpers/fake_library_actions.dart';
 
 TrackUI _track(String uuid, {bool downloaded = false, bool damaged = false}) =>
     TrackUI(

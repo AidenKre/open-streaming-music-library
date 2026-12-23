@@ -24,8 +24,8 @@ import pytest
 
 from app.database.tracks import EditApplied
 from app.models.track import Track
+from app.models.write_mode import WriteMode
 from app.services import metadata as metadata_mod
-from app.services.track_edit import WriteMode
 from app.services.track_editor import (
     MasterSwapPending,
     MasterWriteError,
