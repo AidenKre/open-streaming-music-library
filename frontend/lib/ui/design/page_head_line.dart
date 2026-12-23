@@ -3,8 +3,11 @@ import 'package:flutter/widgets.dart';
 import 'button.dart';
 import 'page_spec.dart';
 
-/// Holds [child] in the middle of a line of a page's head, which is as high as
-/// a finger needs to press a button in it.
+/// The room of a line of a page's head: 2 pixels more above and below than a
+/// button in it needs.
+const headLineRoom = BoxConstraints(minHeight: 48);
+
+/// Holds [child] in the middle of a line of a page's head.
 class InHeadLine extends StatelessWidget {
   const InHeadLine({super.key, required this.child});
 
@@ -12,7 +15,7 @@ class InHeadLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: 48),
+    constraints: headLineRoom,
     child: Center(widthFactor: 1, heightFactor: 1, child: child),
   );
 }

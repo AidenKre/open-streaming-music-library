@@ -31,6 +31,8 @@ void main() {
   _startTests();
   _listValueTests();
   _backStepTests();
+  _innerListTests();
+  _coastingTests();
 }
 
 void _buildTests() {
@@ -414,4 +416,67 @@ void _backStepTests() {
       expect(stage.offset, expected, reason: 'step $step');
     }
   });
+}
+
+void _innerListTests() {
+  testWidgets('a list inside the page that is scrolled sideways does not count '
+      'as the scrolling of the page', (tester) async {
+    final told = <double>[];
+    final stage = PageStage(tester);
+    await stage.show(
+      PageSpec(
+        title: _title,
+        body: [
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 100,
+              child: ListView.builder(
+                key: const ValueKey('rail'),
+                scrollDirection: Axis.horizontal,
+                itemCount: 20,
+                itemExtent: 100,
+                itemBuilder: (_, item) => part('item $item'),
+              ),
+            ),
+          ),
+          pageRows(200),
+        ],
+      ),
+      frame: (page) => PageFrameScope(onOffset: told.add, child: page),
+    );
+
+    await tester.drag(named('rail'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(targetOf(tester, 'item 3').left, lessThan(100));
+    expect(told, everyElement(0));
+
+    await stage.scrollTo(90);
+    expect(told.last, 90);
+  });
+}
+
+void _coastingTests() {
+  for (final (what, value, count) in [
+    ('a new list value', 'b', 1),
+    ('the frame', 'a', 2),
+  ]) {
+    testWidgets('a page that $what sends to its top while it still coasts '
+        'stays there', (tester) async {
+      final stage = PageStage(tester);
+      Future<void> show(String value, int count) => stage.show(
+        PageSpec(title: _title, listValue: value, body: [pageRows(2000)]),
+        frame: (page) => PageFrameScope(toTopCount: count, child: page),
+      );
+      await show('a', 1);
+      await tester.fling(rowAt(8), const Offset(0, -300), 4000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(stage.position.isScrollingNotifier.value, isTrue);
+      expect(stage.offset, greaterThan(300));
+
+      await show(value, count);
+      await tester.pumpAndSettle();
+      expect(stage.offset, 0);
+    });
+  }
 }

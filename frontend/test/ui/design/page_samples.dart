@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -15,6 +16,7 @@ import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/select_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
+import 'package:frontend/ui/design/spaced_capitals.dart';
 import 'package:frontend/ui/design/text_field.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
@@ -60,7 +62,12 @@ class SamplePages {
   /// The Albums tab of the library. [isSelecting] is its select mode, with a
   /// bar.
   PageSpec library({bool isSelecting = false}) => PageSpec(
-    title: const PageTitle('Library', lineBelow: '23 albums'),
+    title: PageTitle(
+      'Library',
+      lineBelow: isWide
+          ? '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks'
+          : '23 albums',
+    ),
     headerButtons: isWide ? const [] : const [_Shuffle(), _SettingsSign()],
     tools: _libraryTools,
     select: SelectButton(isSelecting: isSelecting, onTap: _ignore),
@@ -68,17 +75,8 @@ class SamplePages {
     body: _albumTiles,
   );
 
-  PageTools get _libraryTools => const PageTools(
-    tabs: _Tabs(),
-    search: _Search(),
-    sort: Wrap(
-      spacing: 12,
-      children: [
-        Button(label: 'Recently added', opensMenu: true, onTap: _ignore),
-        Chip(label: 'Downloaded', isChosen: false, onTap: _ignore),
-      ],
-    ),
-  );
+  PageTools get _libraryTools =>
+      const PageTools(tabs: _Tabs(), search: _Search(), sort: _SortAndFilter());
 
   /// The compact album at its top, whose title is in its body.
   PageSpec get album => PageSpec(
@@ -107,7 +105,15 @@ class SamplePages {
   PageSpec get home => PageSpec(
     leading: const AppMark(lettering: 'OSML', label: 'OSML'),
     headerButtons: const [
-      Button(label: 'Settings', kind: .quiet, sign: .settings, onTap: _ignore),
+      _AtMost(
+        128,
+        child: Button(
+          label: 'Settings',
+          kind: .quiet,
+          sign: .settings,
+          onTap: _ignore,
+        ),
+      ),
     ],
     body: _albumTiles,
   );
@@ -274,6 +280,23 @@ class _AlbumTile extends StatelessWidget {
   }
 }
 
+/// A button that is narrower than it would be by itself: [width] pixels, and
+/// more where the text is large.
+class _AtMost extends StatelessWidget {
+  const _AtMost(this.width, {required this.child});
+
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxWidth: MediaQuery.textScalerOf(context).scale(width),
+    ),
+    child: child,
+  );
+}
+
 class _Shuffle extends StatelessWidget {
   const _Shuffle();
 
@@ -312,6 +335,7 @@ class _Search extends StatelessWidget {
       child: TextField(
         hint: 'Search albums',
         text: '',
+        size: layout.atLeast(.wide) ? .low : .regular,
         sign: .search,
         onChanged: (_) {},
       ),
@@ -319,45 +343,126 @@ class _Search extends StatelessWidget {
   );
 }
 
+/// The order of the library and its filter. A wide page names both, and its
+/// parts are wider.
+class _SortAndFilter extends StatelessWidget {
+  const _SortAndFilter();
+
+  @override
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (_, layout) {
+      final isWide = layout.atLeast(.wide);
+      final order = ConstrainedBox(
+        constraints: BoxConstraints(minWidth: isWide ? 196 : 168),
+        child: const Button(
+          label: 'Recently added',
+          opensMenu: true,
+          onTap: _ignore,
+        ),
+      );
+      final filter = ConstrainedBox(
+        constraints: BoxConstraints(minWidth: isWide ? 160 : 178),
+        child: const Chip(label: 'Downloaded', isChosen: false, onTap: _ignore),
+      );
+      if (!isWide) return Wrap(spacing: 12, children: [order, filter]);
+      return Wrap(
+        spacing: 28,
+        children: [
+          _named('Sort', order, gap: 12),
+          _named('Filter', filter, gap: 5),
+        ],
+      );
+    },
+  );
+
+  static Widget _named(String name, Widget part, {required double gap}) =>
+      Padding(
+        padding: const EdgeInsets.only(left: 2),
+        child: Row(
+          mainAxisSize: .min,
+          spacing: gap,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: SpacedCapitals(name, ink: .textMuted),
+            ),
+            part,
+          ],
+        ),
+      );
+}
+
 /// The tabs of the library, with Albums chosen.
 class _Tabs extends StatelessWidget {
   const _Tabs();
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: .min,
-    children: [
-      for (final name in const ['Artists', 'Albums', 'Singles', 'Tracks'])
-        Pressable(
-          onTap: _ignore,
-          builder: (context, _) => SizedBox(
-            height: 44,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                // All four have to fit a compact page where the text is large.
-                horizontal: MediaQuery.textScalerOf(context).scale(1) > 1
-                    ? 2
-                    : 8,
-              ),
-              child: Center(
-                child: name == 'Albums'
-                    ? Slab(
-                        nearSecondPrint: true,
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Text(name, style: context.osml.type(.body)),
-                        ),
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: _Words(name, color: .textMuted),
-                      ),
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, layout) {
+      final isLarge = MediaQuery.textScalerOf(context).scale(1) > 1;
+      final side = layout.atLeast(.wide)
+          ? 13.0
+          // All four have to fit a compact page where the text is large.
+          : isLarge
+          ? 5.0
+          : 11.0;
+      return Row(
+        mainAxisSize: .min,
+        children: [
+          for (final name in const ['Artists', 'Albums', 'Singles', 'Tracks'])
+            Pressable(
+              onTap: _ignore,
+              builder: (context, _) => SizedBox(
+                height: 44,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  child: Center(child: _TabName(name, side: side)),
+                ),
               ),
             ),
+        ],
+      );
+    },
+  );
+}
+
+/// The name of a tab with [side] pixels beside it, which the slab of the chosen
+/// one reaches into.
+class _TabName extends StatelessWidget {
+  const _TabName(this.name, {required this.side});
+
+  final String name;
+  final double side;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.osml.type(.body).copyWith(fontSize: 15.03);
+    if (name != 'Albums') {
+      return Text(
+        name,
+        style: style.copyWith(color: context.osml.color(.textMuted)),
+      );
+    }
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          left: -math.min(8.0, side),
+          top: -3,
+          right: -math.min(8.0, side),
+          bottom: -3,
+          child: const Slab(nearSecondPrint: true, seed: 13, child: SizedBox()),
+        ),
+        Text(
+          name,
+          style: style.copyWith(
+            color: context.osml.color(.textInverse),
+            fontWeight: FontWeight.w700,
           ),
         ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// A bar of the select mode, for the place of the mini player.
@@ -389,11 +494,14 @@ class SampleBell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (count) {
-    final count? => Button(
-      label: '$count',
-      kind: .primary,
-      sign: .notifications,
-      onTap: _ignore,
+    final count? => _AtMost(
+      64,
+      child: Button(
+        label: '$count',
+        kind: .primary,
+        sign: .notifications,
+        onTap: _ignore,
+      ),
     ),
     null => const SizedBox(
       width: 44,
@@ -401,6 +509,25 @@ class SampleBell extends StatelessWidget {
       child: Center(child: Sign(.notifications, label: 'Notifications')),
     ),
   };
+}
+
+/// Takes the room of the queue beside a page.
+class _DockedQueue extends StatelessWidget {
+  const _DockedQueue({required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.osml.color(.panel),
+    child: SizedBox(
+      width: width,
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 34, vertical: 30),
+        child: _Words('Queue', step: .title),
+      ),
+    ),
+  );
 }
 
 /// The app round a page: the tabs and the player, and on a wide window the bar
@@ -411,10 +538,15 @@ class SampleFrame extends StatefulWidget {
     required this.spec,
     required this.cover,
     this.bell,
+    this.queueWidth,
   });
 
   final PageSpec spec;
   final ui.Image cover;
+
+  /// How wide the queue is that is docked at the right of the page, null
+  /// without one.
+  final double? queueWidth;
 
   /// Shown on compact; a wide window has it in its top bar.
   final Widget? bell;
@@ -440,10 +572,19 @@ class _SampleFrameState extends State<SampleFrame> {
         children: [
           if (isWide) strip(albumOnWide, top: 0, height: 60),
           Expanded(
-            child: PageFrameScope(
-              place: _place,
-              bell: isWide ? null : widget.bell,
-              child: PageTemplate(widget.spec),
+            child: Row(
+              crossAxisAlignment: .stretch,
+              children: [
+                Expanded(
+                  child: PageFrameScope(
+                    place: _place,
+                    bell: isWide ? null : widget.bell,
+                    child: PageTemplate(widget.spec),
+                  ),
+                ),
+                if (widget.queueWidth case final width?)
+                  _DockedQueue(width: width),
+              ],
             ),
           ),
           BottomSlotView(

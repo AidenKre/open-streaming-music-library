@@ -58,11 +58,15 @@ class PageSpec {
   /// The button that leaves the page, at the left of the first line.
   final PageExit? exit;
 
-  /// The page's own way back, such as from a full list to the overview: does
-  /// one step and answers true, or answers false when there is none to do. It
-  /// is asked first by the [exit] button and by all that asks the page's route
-  /// to pop, as the system's back and Escape do; the page is left only when it
-  /// answers false. The first page of a navigator is never left.
+  /// The next step of the page's own way back, such as from a full list to the
+  /// overview; null while there is none, for the page cannot be left by the
+  /// swipe from the left edge on iOS as long as this is given. It does the step
+  /// and answers true, or answers false when there was nothing to do.
+  ///
+  /// It is asked first by the [exit] button and by all that asks the page's
+  /// route to pop, as the system's back and Escape do; the page is left only
+  /// when it answers false or is null. The first page of a navigator is never
+  /// left.
   final bool Function()? onBack;
 
   /// Stand at the right end of the first line, before the bell.
@@ -172,7 +176,8 @@ enum RefreshPlace {
 /// On compact each part has a line of its own, in this order, below
 /// [PageSpec.actions]. On a wide layout [sort] stands on the line of the
 /// actions, and on a page without [PageSpec.exit] the [tabs] stand right of the
-/// title and [search] at the right end of its line.
+/// title and [search] at the right end of its line. Where the three do not fit
+/// on one line, the [tabs] stand below the title.
 @immutable
 class PageTools {
   const PageTools({this.tabs, this.search, this.sort, this.stays = false});

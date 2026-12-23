@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/display.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
@@ -50,6 +51,7 @@ void main() {
   _refreshTests();
   _patchTests();
   _lineTests();
+  _narrowWideTests();
   _textScaleTests();
 }
 
@@ -448,6 +450,93 @@ void _lineTests() {
     expect(c.left, a.left);
     expect(_areOnOneLine(c, d), isTrue);
     expect(tester.getRect(rowAt(0)).top, greaterThanOrEqualTo(d.bottom));
+  });
+}
+
+/// The page of the library with parts as wide as the approved ones, [width]
+/// pixels wide in a wide window.
+Future<void> _openNarrowLibrary(
+  WidgetTester tester, {
+  required double width,
+  required double textScale,
+}) async {
+  final spec = PageSpec(
+    title: const PageTitle(
+      'Library',
+      lineBelow: '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks',
+    ),
+    refresh: _refreshButton(),
+    tools: PageTools(
+      tabs: part('tabs', width: 351 * textScale),
+      search: part('search', width: 228, height: 38 * textScale),
+    ),
+    body: [pageRows(3)],
+  );
+  final stage = PageStage(tester, size: wideWindow);
+  setTextScale(tester, textScale);
+  await tester.pumpWidget(const SizedBox());
+  await stage.show(
+    spec,
+    frame: (page) => OsmlLayoutBuilder(
+      builder: (_, _) => Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(width: width, child: page),
+      ),
+    ),
+  );
+}
+
+void _narrowWideTests() {
+  testWidgets('beside a docked queue the title of a wide page stays on one '
+      'line, and the tabs go below it only where they do not fit', (
+    tester,
+  ) async {
+    for (final (width, textScale, tabsAreBeside) in [
+      (1280.0, 1.0, true),
+      (880.0, 1.0, true),
+      (840.0, 1.0, false),
+      (760.0, 1.0, false),
+      (1280.0, 1.3, true),
+      // The search is too high here for the line of the tabs to go below it.
+      (1000.0, 1.3, false),
+      (880.0, 1.3, false),
+      (840.0, 1.3, false),
+      (760.0, 1.3, false),
+    ]) {
+      await _openNarrowLibrary(tester, width: width, textScale: textScale);
+
+      final reason = 'at $width, text $textScale';
+      final title = tester.getRect(_title);
+      final parts = {
+        'title': title,
+        'refresh': tester.getRect(_refresh),
+        'tabs': targetOf(tester, 'tabs'),
+        'search': targetOf(tester, 'search'),
+        'line': tester.getRect(find.textContaining('219 tracks')),
+        'first row': tester.getRect(rowAt(0)),
+      };
+      expect(title.height, lessThan(55 * textScale), reason: reason);
+      expect(
+        _areOnOneLine(title, parts['tabs']!),
+        tabsAreBeside,
+        reason: reason,
+      );
+      expect(_areOnOneLine(title, parts['search']!), isTrue, reason: reason);
+      expect(parts['search']!.right, closeTo(width - 40, 0.1), reason: reason);
+      expect(parts['line']!.height, lessThan(20 * textScale), reason: reason);
+      final rects = parts.entries.toList();
+      for (final (index, one) in rects.indexed) {
+        expect(one.value.left, greaterThanOrEqualTo(0), reason: reason);
+        expect(one.value.right, lessThanOrEqualTo(width), reason: reason);
+        for (final other in rects.skip(index + 1)) {
+          expect(
+            one.value.deflate(2).overlaps(other.value.deflate(2)),
+            isFalse,
+            reason: '${one.key} and ${other.key} $reason',
+          );
+        }
+      }
+    }
   });
 }
 

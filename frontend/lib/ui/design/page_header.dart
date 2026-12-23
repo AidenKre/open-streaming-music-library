@@ -24,8 +24,7 @@ typedef _FirstRoom = ({double left, double top, double height});
 
 /// Puts the parts of a [PageSpec] on the lines of a header.
 ///
-/// A line is 48 pixels high, 2 more above and below than a button in it, and 4
-/// apart from the next.
+/// A line has the [headLineRoom] and is 4 pixels apart from the next.
 class PageHeader {
   PageHeader(
     this._spec, {
@@ -193,10 +192,7 @@ class PageHeader {
 
   Widget _line(Widget child, {double? left, double after = 4}) => Padding(
     padding: EdgeInsets.only(left: left ?? 40, right: _right, bottom: after),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: child,
-    ),
+    child: ConstrainedBox(constraints: headLineRoom, child: child),
   );
 
   Widget _row(List<Widget> parts) => Wrap(
@@ -224,7 +220,6 @@ class PageHeader {
   Widget? get _leading => isWide ? null : _spec.leading;
 
   List<Widget> get _rightParts => [
-    if (_firstLineHasTools) ?_wideSearch,
     for (final button in _spec.headerButtons) InHeadLine(child: button),
     if (bell case final bell?) InHeadLine(child: bell),
   ];
@@ -273,14 +268,7 @@ class PageHeader {
       right: _right,
       bottom: isWide ? 8 : 4,
     ),
-    child: Row(
-      crossAxisAlignment: .start,
-      spacing: 8,
-      children: [
-        Expanded(child: _titleBlock()),
-        if (_toolsAreBesideTitle) ?_wideSearch,
-      ],
-    ),
+    child: _titleBlock(),
   );
 
   /// The title, on the first line when that begins at [top], or else on a line
@@ -289,45 +277,32 @@ class PageHeader {
     final isFirst = top != null;
     final hasTitle = !isFirst || _titleIsFirst;
     final hasTools = isFirst ? _firstLineHasTools : _toolsAreBesideTitle;
-    final hasNext = isFirst
-        ? _rightParts.isNotEmpty
-        : hasTools && _search != null;
+    final tools = hasTools ? _titleTools : null;
+    final next = [if (isFirst) ..._rightParts, ?tools?.search];
     return PageTitleBlock(
       place: (
         isWide: isWide,
         isFirst: isFirst,
         top: top ?? 0,
         isAfterExit: isFirst && _spec.exit != null,
-        rightMargin: hasNext ? null : _right,
+        rightMargin: next.isEmpty ? _right : null,
       ),
       title: hasTitle ? _title : null,
       refresh: hasTitle ? _refreshAt(.afterTitle) : null,
-      beside: hasTools ? _tabsWithListLine : null,
+      tools: tools,
       patch: hasTitle || _title == null ? _spec.tonerPatch : null,
       showsLineBelow: _title?.kind == .item && !_hasListLine,
     );
   }
 
-  /// The tabs of a wide page. The line below them begins where their words do
-  /// and reaches a little into the next line.
-  Widget? get _tabsWithListLine => switch (_tabs) {
-    null => null,
-    final tabs => Stack(
-      children: [
-        if (_hasListLine)
-          Padding(
-            padding: const EdgeInsets.only(left: 12, top: 44),
-            child: Align(
-              alignment: Alignment.topLeft,
-              widthFactor: 1,
-              heightFactor: 0.73,
-              child: _MutedLine(_title!.lineBelow!),
-            ),
-          ),
-        InHeadLine(child: tabs),
-      ],
-    ),
-  };
+  TitleTools get _titleTools => (
+    tabs: switch (_tabs) {
+      null => null,
+      final tabs => InHeadLine(child: tabs),
+    },
+    tabsLine: _hasListLine ? _MutedLine(_title!.lineBelow!) : null,
+    search: _wideSearch,
+  );
 
   /// The line below the name of a page.
   Widget _lineBelow(String line) => Padding(

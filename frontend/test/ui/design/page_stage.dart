@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show MaterialPageRoute;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -88,16 +89,18 @@ class PageStage {
     return _tester.pumpWidget(_app(_shownPage));
   }
 
-  /// Opens [spec] over another page, which shows the text [pageBelow].
-  Future<void> openOver(PageSpec spec) async {
+  /// Opens [spec] over another page, which shows the text [pageBelow], and
+  /// returns its route.
+  Future<PageRoute<void>> openOver(PageSpec spec) async {
     put(spec);
     _isOpen = true;
     await _tester.pumpWidget(_app(const Text(pageBelow)));
-    final route = PageRouteBuilder<void>(
-      pageBuilder: (_, _, _) => onGround(OsmlTokens.dark, _shownPage),
+    final route = MaterialPageRoute<void>(
+      builder: (_) => onGround(OsmlTokens.dark, _shownPage),
     );
     _tester.state<NavigatorState>(find.byType(Navigator)).push(route).ignore();
     await _tester.pumpAndSettle();
+    return route;
   }
 
   static const pageBelow = 'the page below';

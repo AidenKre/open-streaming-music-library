@@ -60,6 +60,7 @@ void main() {
   _askingTests();
   _firstPageTests();
   _plainTests();
+  _swipeTests();
 }
 
 void _askingTests() {
@@ -113,5 +114,41 @@ void _plainTests() {
       await tester.pumpAndSettle();
       expect(_isPageThere(), isFalse, reason: exit.label);
     }
+  });
+}
+
+void _swipeTests() {
+  testWidgets('the swipe that leaves a page is off only while the page has a '
+      'step to do, and after the last one the page is left at once', (
+    tester,
+  ) async {
+    final stage = PageStage(tester);
+    var isInSection = false;
+    PageSpec spec() => PageSpec(
+      exit: .back,
+      onBack: !isInSection
+          ? null
+          : () {
+              isInSection = false;
+              stage.put(spec());
+              return true;
+            },
+      body: [pageRows(3)],
+    );
+    final route = await stage.openOver(spec());
+    expect(route.popGestureEnabled, isTrue);
+
+    isInSection = true;
+    await stage.show(spec());
+    expect(route.popGestureEnabled, isFalse);
+
+    await tester.tap(exitButton());
+    await tester.pumpAndSettle();
+    expect((isInSection, _isPageThere()), (false, true));
+    expect(route.popGestureEnabled, isTrue);
+
+    await tester.tap(exitButton());
+    await tester.pumpAndSettle();
+    expect(_isPageThere(), isFalse);
   });
 }

@@ -61,6 +61,7 @@ void main() {
   _buildTests();
   _keptStateTests();
   _paddingTests();
+  _focusTests();
 }
 
 void _whenTests() {
@@ -326,5 +327,40 @@ void _paddingTests() {
 
     await stage.scrollTo(stage.position.maxScrollExtent);
     expect(tester.getRect(rowAt(399)).bottom, lessThanOrEqualTo(810));
+  });
+}
+
+void _focusTests() {
+  testWidgets('a row that gets the focus is scrolled to right below the slim '
+      'head', (tester) async {
+    final nodes = [for (var row = 0; row < 60; row++) testFocusNode()];
+    final stage = PageStage(tester);
+    await stage.show(
+      PageSpec(
+        exit: .back,
+        slimHead: const PageSlimHead(title: 'Tides', listLine: 'Tracks · 60'),
+        body: [
+          SliverFixedExtentList.builder(
+            itemCount: nodes.length,
+            itemExtent: rowHeight,
+            itemBuilder: (_, row) =>
+                Focus(focusNode: nodes[row], child: pageRow(row)),
+          ),
+        ],
+      ),
+    );
+    await stage.scrollTo(1000);
+
+    final row = stage.firstRowSeen.row - 2;
+    await Scrollable.ensureVisible(
+      nodes[row].context!,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+    await tester.pumpAndSettle();
+
+    final seen = stage.firstRowSeen;
+    expect(seen.top, greaterThan(50));
+    expect(seen.row, row);
+    expect(tester.getTopLeft(rowAt(row)).dy, closeTo(seen.top, 0.5));
   });
 }

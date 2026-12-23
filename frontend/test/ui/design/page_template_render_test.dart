@@ -26,6 +26,7 @@ class _Scene {
     this.enter = _asOpened,
     this.times = const {'': Duration.zero},
     this.hasTargets = true,
+    this.queueWidth,
   });
 
   final String state;
@@ -41,6 +42,9 @@ class _Scene {
 
   /// Whether anything in sight can be pressed.
   final bool hasTargets;
+
+  /// How wide the queue is that is docked beside the page, null without one.
+  final double? queueWidth;
 }
 
 Future<void> _asOpened(WidgetTester _) async {}
@@ -67,6 +71,13 @@ Future<void> _endless() => Completer<void>().future;
 
 final _scenes = [
   _Scene('library', (pages) => pages.library()),
+  for (final width in [880, 840, 760])
+    _Scene(
+      'library_of_$width',
+      (pages) => pages.library(),
+      windows: const [wideWindow],
+      queueWidth: wideWindow.width - width,
+    ),
   _Scene('library_selecting', (pages) => pages.library(isSelecting: true)),
   _Scene(
     'library_scrolled',
@@ -163,7 +174,12 @@ Future<void> _draw(
       textScales: const [1, 1.3],
       builder: (_) => osmlApp(
         osmlThemes[theme]!,
-        SampleFrame(spec: scene.spec(pages), cover: cover, bell: scene.bell),
+        SampleFrame(
+          spec: scene.spec(pages),
+          cover: cover,
+          bell: scene.bell,
+          queueWidth: scene.queueWidth,
+        ),
       ),
       beforeCapture: (tester) async {
         await tester.pump();

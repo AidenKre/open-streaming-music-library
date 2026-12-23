@@ -4,27 +4,37 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// Before the toner patch.
+import 'page_head_line.dart';
+
+/// Before the toner patch and before the search.
 const _gap = 8.0;
 
 /// Between the title and the refresh button. The second print of a large title
 /// smears into it.
 const _beforeRefresh = 12.0;
 
-/// From the title to the part beside it: room for the refresh button, which is
-/// kept also where there is none, so that nothing moves for it.
-const _beforeBeside = 62.0;
+/// From the title to the tabs: room for the refresh button, which is kept also
+/// where there is none, so that nothing moves for it.
+const _beforeTabs = 62.0;
+
+/// Where the line below the tabs begins, from their top left corner: under
+/// their first word.
+const _tabsLinePlace = Offset(12, 44);
+
+/// How much of the height of that line counts as its own. The rest of it
+/// reaches into the next line of the page.
+const _tabsLineRoom = 0.73;
 
 /// A narrower patch would be a few single marks.
 const _leastPatch = 24.0;
 
-enum PageTitleLinePart { title, refresh, beside, patch }
+enum PageTitleLinePart { title, refresh, tabs, tabsLine, search, patch }
 
 /// Where the parts of a [PageTitleLine] stand. Vertical places are from its
 /// top.
 typedef TitleLineMeasures = ({
-  /// The height without a title that wraps. The refresh button and what stands
-  /// beside the title are in the middle of it.
+  /// The height without a title that wraps. The refresh button, the search and
+  /// tabs beside the title are in the middle of it.
   double height,
   double titleTop,
 
@@ -46,11 +56,13 @@ typedef PatchPlace = ({
   double reach,
 });
 
-/// The title of a page, right after it the refresh button, then the part beside
-/// it and, in the room that is left, the toner patch. Each of them is optional.
+/// The title of a page, right after it the refresh button, then the tabs with
+/// the line below them, the toner patch in the room that is left, and at the
+/// right end the search. Each of them is optional.
 ///
-/// It is as wide as the room it is given. A title that is too long for all of
-/// them wraps.
+/// It is as wide as the room it is given. Where the whole title, the tabs and
+/// the search do not fit beside each other, the tabs go below the title. A
+/// title that is too long also then wraps between its words.
 class PageTitleLine
     extends SlottedMultiChildRenderObjectWidget<PageTitleLinePart, RenderBox> {
   const PageTitleLine({super.key, required this.measures, required this.parts});
@@ -109,42 +121,83 @@ class RenderPageTitleLine extends RenderBox
   @override
   void performLayout() {
     final width = constraints.maxWidth;
-    final middle = _measures.height / 2;
-    final refresh = _layOut(.refresh, width);
-    final beside = _layOut(.beside, width);
+    final top = (_measures.height - headLineRoom.minHeight) / 2;
+    final tabs = _layOut(.tabs, width);
+    final line = _layOut(.tabsLine, math.max(0, width - _tabsLinePlace.dx));
+    final search = _layOut(.search, width);
+    final end = search.isEmpty ? width : width - search.width - _gap;
+    if (childForSlot(.search) case final child?) {
+      _put(child, width - search.width, top);
+    }
 
-    var end = 0.0;
-    var bottom = _measures.height;
+    final title = childForSlot(.title);
+    final besideTitle = title == null
+        ? 0.0
+        : title.getMaxIntrinsicWidth(double.infinity) + _beforeTabs;
+    // A search that is not higher than the tabs has room for their line below.
+    final lineEnd = search.height <= _tabsLinePlace.dy ? width : end;
+    final tabsAreBeside =
+        besideTitle + tabs.width <= end &&
+        besideTitle + _tabsLinePlace.dx + line.width <= lineEnd;
+
+    final titleArea = _layOutTitle(
+      end: end,
+      beforeEnd: tabs.isEmpty || !tabsAreBeside ? 0 : _beforeTabs + tabs.width,
+    );
+    var bottom = math.max(_measures.height, titleArea.bottom);
+    if (!search.isEmpty) bottom = math.max(bottom, top + search.height);
+
+    var patchStart = titleArea.right;
+    if (childForSlot(.tabs) case final child?) {
+      final place = tabsAreBeside
+          ? Offset(besideTitle, top)
+          : Offset(0, bottom);
+      _put(child, place.dx, place.dy);
+      if (tabsAreBeside) patchStart = place.dx + tabs.width;
+      bottom = math.max(bottom, place.dy + tabs.height);
+      if (childForSlot(.tabsLine) case final child?) {
+        final at = place + _tabsLinePlace;
+        _put(child, at.dx, at.dy);
+        bottom = math.max(bottom, at.dy + line.height * _tabsLineRoom);
+      }
+    }
+    _layOutPatch(from: patchStart + _gap, to: end + _measures.patch.reach);
+    size = constraints.constrain(Size(width, bottom));
+  }
+
+  /// Lays out the title and the refresh button, with [beforeEnd] left free
+  /// before [end], and returns the room they take. The title is never narrower
+  /// than its longest word.
+  Rect _layOutTitle({required double end, required double beforeEnd}) {
+    final refresh = _layOut(.refresh, constraints.maxWidth);
+    var area = Rect.zero;
     if (childForSlot(.title) case final title?) {
       final afterTitle = math.max(
-        beside.isEmpty ? 0.0 : _beforeBeside + beside.width,
+        beforeEnd,
         refresh.isEmpty ? 0.0 : _beforeRefresh + refresh.width,
       );
-      final indent = _indentOf(title, width: width);
+      final indent = _indentOf(title, width: end);
       final titleSize = _layOut(
         .title,
-        math.max(0, width - indent - afterTitle),
+        math.max(
+          title.getMinIntrinsicWidth(double.infinity),
+          end - indent - afterTitle,
+        ),
       );
       _put(title, indent, _measures.titleTop);
-      end = indent + titleSize.width;
-      bottom = math.max(bottom, _measures.titleTop + titleSize.height);
-    }
-    if (childForSlot(.beside) case final child?) {
-      final left = end == 0 ? 0.0 : end + _beforeBeside;
-      // Its first line is as high as a button; what is below hangs over.
-      final top = middle - 24;
-      _put(child, left, top);
-      bottom = math.max(bottom, top + beside.height);
+      area = _placeOf(title).offset & titleSize;
     }
     if (childForSlot(.refresh) case final child?) {
-      _put(child, end + _beforeRefresh, middle - refresh.height / 2);
-      end += _beforeRefresh + refresh.width;
+      final left = area.right + _beforeRefresh;
+      _put(child, left, (_measures.height - refresh.height) / 2);
+      area = Rect.fromLTRB(
+        area.left,
+        area.top,
+        left + refresh.width,
+        area.bottom,
+      );
     }
-    if (childForSlot(.beside) case final child?) {
-      end = _placeOf(child).offset.dx + beside.width;
-    }
-    _layOutPatch(from: end + _gap, to: width + _measures.patch.reach);
-    size = constraints.constrain(Size(width, bottom));
+    return area;
   }
 
   /// The room before [title], less where it would have to wrap for that. The

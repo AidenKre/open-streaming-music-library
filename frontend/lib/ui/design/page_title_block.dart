@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'display.dart';
 import 'osml_theme.dart';
+import 'page_head_line.dart';
 import 'page_spec.dart';
 import 'page_title_line.dart';
 import 'spaced_capitals.dart';
@@ -28,16 +29,20 @@ typedef TitleBlockPlace = ({
   double? rightMargin,
 });
 
-/// The title of a page with its line above, the refresh button, what stands
-/// beside it and the toner patch. Below the name of an item it has the line
-/// that belongs to it.
+/// The tools of a page that has them at its title: its tabs, the line below
+/// these and its search.
+typedef TitleTools = ({Widget? tabs, Widget? tabsLine, Widget? search});
+
+/// The title of a page with its line above, the refresh button, the tools and
+/// the toner patch. Below the name of an item it has the line that belongs to
+/// it.
 class PageTitleBlock extends StatelessWidget {
   const PageTitleBlock({
     super.key,
     required this.place,
     required this.title,
     required this.refresh,
-    required this.beside,
+    required this.tools,
     required this.patch,
     required this.showsLineBelow,
   });
@@ -45,7 +50,7 @@ class PageTitleBlock extends StatelessWidget {
   final TitleBlockPlace place;
   final PageTitle? title;
   final Widget? refresh;
-  final Widget? beside;
+  final TitleTools? tools;
   final TonerPatch? patch;
 
   /// Whether [PageTitle.lineBelow] stands here.
@@ -66,7 +71,9 @@ class PageTitleBlock extends StatelessWidget {
           if (title case final title?)
             .title: Display(title.text, step: _stepOf(title.kind)),
           .refresh: ?refresh,
-          .beside: ?beside,
+          .tabs: ?tools?.tabs,
+          .tabsLine: ?tools?.tabsLine,
+          .search: ?tools?.search,
           .patch: ?patch,
         },
       ),
@@ -88,7 +95,9 @@ class PageTitleBlock extends StatelessWidget {
           MediaQuery.textScalerOf(context).scale(style.fontSize!) *
           style.height!;
     }
-    final height = place.isFirst ? 48.0 : math.max(48.0, lineHeight);
+    final height = place.isFirst
+        ? headLineRoom.minHeight
+        : math.max(headLineRoom.minHeight, lineHeight);
     return (
       height: height,
       titleTop: (height - lineHeight) / 2 + _titleShift,
