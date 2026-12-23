@@ -44,6 +44,7 @@ _REFUSALS = {
     UserLimitReached: (403, "user_limit_reached", "The user limit has been reached.", False),
     accounts.InvalidCredentials: (401, "invalid_credentials", "Wrong username or password.", False),
     AuthBusy: (503, "auth_busy", "The server is busy. Try again shortly.", True),
+    accounts.SignInEnded: (401, "invalid_token", "The session token is not valid.", False),
     # Never 401: the app signs out on any 401.
     accounts.WrongPassword: (403, "wrong_password", "Wrong password.", False),
     accounts.DeletionRefused: (
@@ -154,7 +155,13 @@ def delete_account(
     if user is None:
         raise auth_error("auth_required")
     try:
-        accounts.request_deletion(database, request.app.state.settings, user, body.password)
+        accounts.request_deletion(
+            database,
+            request.app.state.settings,
+            user,
+            body.password,
+            session_hash=principal.session_hash,
+        )
     except tuple(_REFUSALS) as exc:
         raise _refusal(exc) from None
     return DeleteAccountResponse(status="deleting", within_seconds=accounts.ERASE_WITHIN_SECONDS)

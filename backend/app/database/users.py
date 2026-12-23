@@ -194,17 +194,27 @@ class UsersPart(DatabaseCore):
         with self._connection(commit=True, immediate=True) as conn:
             self._mark_deleting_in(conn, user_id, now)
 
-    def close_account(self, user_id: int, now: int) -> None:
+    def close_account(self, user_id: int, now: int, *, session_hash: str) -> bool:
         """``mark_user_deleting`` for a person's own request, in one transaction:
-        it also frees the username and clears the password hash."""
+        it also frees the username and clears the password hash. False, and
+        nothing written, unless the sign-in that asked is still live."""
         # The colon fails the username rules, so nobody can take or sign in as it.
         name = f"deleted:{user_id}"
         with self._connection(commit=True, immediate=True) as conn:
+            live = conn.execute(
+                "SELECT 1 FROM auth_sessions s JOIN users u ON u.id = s.user_id "
+                "WHERE s.token_hash = ? AND u.id = ? AND s.revoked_at IS NULL "
+                "AND u.disabled_at IS NULL AND u.deleting_at IS NULL AND u.is_master_admin = 0",
+                (session_hash, user_id),
+            ).fetchone()
+            if live is None:
+                return False
             conn.execute(
                 "UPDATE users SET username = ?, username_key = ?, password_hash = '' WHERE id = ?",
                 (name, name, user_id),
             )
             self._mark_deleting_in(conn, user_id, now)
+            return True
 
     def purge_user_rows(self, user_id: int, table_order: list[str]) -> None:
         """Step 3 of ``users delete``: one transaction; any error rolls back."""

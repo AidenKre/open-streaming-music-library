@@ -7,17 +7,18 @@ the next start.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import httpx
 import pytest
 
 from app.auth import accounts, passwords
+from app.config import Settings
 from app.library import Library
 from app.services.disk_marks import MARK_FILE
 from app.services.user_delete import DeletePaths, resume_user_deletes
-from tests.auth_helpers import flac_track
+from tests.auth_helpers import flac_track, sha256_hex
 from tests.cli_fixtures import run_cli
 from tests.conftest import (
     TEST_ADMIN_USERNAME,
@@ -237,7 +238,7 @@ def test_a_login_that_verified_just_before_the_mark_is_refused(
     start = database.start_login_session
 
     def closed_first(**session: object) -> bool:
-        database.close_account(sam["user"]["id"], 1)
+        database.close_account(sam["user"]["id"], 1, session_hash=sha256_hex(sam["token"]))
         return start(**session)
 
     monkeypatch.setattr(database, "start_login_session", closed_first)
@@ -245,6 +246,61 @@ def test_a_login_that_verified_just_before_the_mark_is_refused(
     response = app_client.post("/auth/login", json={"username": "Sam", "password": PASSWORD})
 
     assert _error(response) == (401, "invalid_credentials")
+
+
+def test_a_password_reset_during_the_checks_leaves_the_account(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sam = _register(app_client, "Sam")
+    database = app_client.app.state.database
+    check = accounts.check_delete_guards
+
+    def reset_first(user: dict, paths: DeletePaths, others: Iterable[dict] = ()) -> None:
+        database.set_password_hash_and_revoke_sessions(sam["user"]["id"], "new hash", 1)
+        check(user, paths, others)
+
+    monkeypatch.setattr(accounts, "check_delete_guards", reset_first)
+
+    response = _delete(app_client, sam["token"])
+
+    assert _error(response) == (401, "invalid_token")
+    assert sql_rows(
+        app_client,
+        "SELECT username, password_hash, deleting_at FROM users WHERE id = ?",
+        (sam["user"]["id"],),
+    ) == [("Sam", "new hash", None)]
+
+
+def test_an_account_closed_during_the_password_check_answers_401(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sam = _register(app_client, "Sam")
+    database = app_client.app.state.database
+    verify = accounts.verify_password
+
+    def closed_first(settings: Settings, stored_hash: str, password: str) -> bool:
+        database.close_account(sam["user"]["id"], 1, session_hash=sha256_hex(sam["token"]))
+        return verify(settings, stored_hash, password)
+
+    monkeypatch.setattr(accounts, "verify_password", closed_first)
+
+    assert _error(_delete(app_client, sam["token"])) == (401, "invalid_token")
+
+
+def test_an_account_closed_before_its_row_is_read_answers_401(
+    app_client: AppClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sam = _register(app_client, "Sam")
+    database = app_client.app.state.database
+    get_user = database.get_user
+
+    def closed_first(user_id: int) -> dict | None:
+        database.close_account(user_id, 1, session_hash=sha256_hex(sam["token"]))
+        return get_user(user_id)
+
+    monkeypatch.setattr(database, "get_user", closed_first)
+
+    assert _error(_delete(app_client, sam["token"])) == (401, "invalid_token")
 
 
 # ── afterwards ──────────────────────────────────────────────────────────────

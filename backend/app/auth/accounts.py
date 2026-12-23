@@ -49,6 +49,10 @@ class DeletionRefused(Exception):
     """The account cannot be deleted now; the reason is in the server log."""
 
 
+class SignInEnded(Exception):
+    """The sign-in that asked for the deletion is no longer live."""
+
+
 @dataclass(frozen=True)
 class AccountUser:
     id: int
@@ -169,11 +173,15 @@ def _refuse_deletion(user: dict, reason: object) -> DeletionRefused:
     return DeletionRefused("account deletion refused")
 
 
-def request_deletion(database: Database, settings: Settings, user: dict, password: str) -> None:
+def request_deletion(
+    database: Database, settings: Settings, user: dict, password: str, *, session_hash: str
+) -> None:
     """Mark the signed-in ``user``'s account for deletion. Nothing is changed
     unless every check passes. The files and rows go at the next server start."""
     if user["is_master_admin"]:
         raise _refuse_deletion(user, "the master admin is managed through .env")
+    if user["deleting_at"] is not None:  # its password hash is cleared
+        raise SignInEnded("the account is already closed")
     if not verify_password(settings, user["password_hash"], password):
         raise WrongPassword("wrong password")
     paths = DeletePaths.from_settings(settings)
@@ -184,4 +192,5 @@ def request_deletion(database: Database, settings: Settings, user: dict, passwor
     # A folder that cannot be examined (RuntimeError: a link loop) is not proven safe.
     except (DeleteRefused, OSError, RuntimeError) as exc:
         raise _refuse_deletion(user, exc) from None
-    database.close_account(user["id"], int(time.time()))
+    if not database.close_account(user["id"], int(time.time()), session_hash=session_hash):
+        raise SignInEnded("the sign-in ended during the checks")
