@@ -24,13 +24,11 @@ import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import 'fake_manage_library_controls.dart';
 
-SettingsRowContribution _manageRow(ProviderContainer c) => c
-    .read(settingsRowsProvider)
-    .singleWhere(
-      (r) =>
-          r.sectionId == 'library_tools' &&
-          r.isAvailable == libraryToolsAdvertisedProvider,
-    );
+SettingsRow _manageRow(ProviderContainer c) => c
+    .read(settingsSectionsProvider)
+    .singleWhere((s) => s.id == 'library_tools')
+    .rows
+    .singleWhere((r) => r.isAvailable == libraryToolsAdvertisedProvider);
 
 void main() {
   group('the Library tools row', () {

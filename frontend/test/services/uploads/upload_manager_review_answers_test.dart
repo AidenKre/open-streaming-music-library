@@ -306,7 +306,7 @@ void main() {
   // a new version), a Confirm still carrying the old version must not reuse the
   // settled operation: it goes out (and the server answers), so the item never
   // stays "Sending".
-  test('r1 #1 a settled operation is never reused: an old-version Confirm '
+  test('a settled operation is never reused: an old-version Confirm '
       'goes out and the item does not stay review_submitted', () async {
     await submit(_body());
     await h.pump();
@@ -339,7 +339,7 @@ void main() {
 
   // A refusal whose follow-up item read fails still leaves the item reviewable
   // (with the refusal's code), never review_submitted.
-  test('r1 #2 a refusal whose follow-up read fails leaves the item '
+  test('a refusal whose follow-up read fails leaves the item '
       'reviewable with the refusal code', () async {
     review.answer = (_) async =>
         throw apiError(422, 'tag_write_unsupported', retryable: true);
@@ -386,7 +386,7 @@ void main() {
     expect(h.api.calls.where((c) => c == 'getItem u-2'), hasLength(reads));
   });
 
-  test('r1 #3 a 4xx on the status query does not settle the operation as '
+  test('a 4xx on the status query does not settle the operation as '
       'refused', () async {
     review.answer = (_) async =>
         throw NetworkException('lost', attemptsMade: 1);
@@ -418,7 +418,7 @@ void main() {
   // resolve was NOT acted on (only `duplicate` does), so the same operation is
   // sent again; for a commit, `duplicate_conflict` still proves the commit was
   // acted on.
-  group('r1 (7B.2d) #3 a lost resolve answer from duplicate_conflict', () {
+  group('a lost resolve answer from duplicate_conflict', () {
     Map<String, dynamic> resolveBody() => {
       'expected_review_version': 1,
       'existing_track_uuid': 't-1',

@@ -491,10 +491,11 @@ def test_the_receipt_reconcile_is_a_non_fatal_step_right_before_the_reservation_
         pass
 
     [steps] = world.captured
-    assert [(s.name, s.fatal) for s in steps][-6:] == [
+    assert [(s.name, s.fatal) for s in steps][-7:] == [
         ("upload receipts", False),
         ("upload validation", False),
         ("deletion jobs", False),
+        ("batch edits", False),
         ("storage reservations", False),
         ("upload janitor", False),
         ("deletion janitor", False),
