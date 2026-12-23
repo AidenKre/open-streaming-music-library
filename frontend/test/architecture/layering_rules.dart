@@ -59,11 +59,6 @@ List<Rule> layeringRules(SourceTree lib) {
     (target) => _features.holds(target) && !viewModels.holds(target),
   );
   final plainModels = _plainModels(lib);
-  final oldViews = Layer.files('the old views', oldViewFiles(lib));
-  final oldUploadsViews = Layer(
-    'the old uploads views',
-    (target) => oldViews.holds(target) && target.startsWith('ui/uploads/'),
-  );
 
   return [
     LayerRule(
@@ -120,6 +115,19 @@ List<Rule> layeringRules(SourceTree lib) {
         mayImport: [Layer.anythingBut(Layer.folder(target))],
         because: because,
       ),
+    ..._oldPageRules(lib),
+  ];
+}
+
+/// The pages from before `features/`; they go with those pages.
+List<Rule> _oldPageRules(SourceTree lib) {
+  final oldViews = Layer.files('the old views', oldViewFiles(lib));
+  final oldUploadsViews = Layer(
+    'the old uploads views',
+    (target) => oldViews.holds(target) && target.startsWith('ui/uploads/'),
+  );
+
+  return [
     LayerRule(
       oldViews,
       mayImport: [Layer.anythingBut(Layer.files('commands', modelCommands))],
