@@ -123,7 +123,7 @@ class Sheet extends StatelessWidget {
                       step: margins.nameStep,
                       textAlign: margins.nameAlign,
                     ),
-                    const SizedBox(height: 26),
+                    SizedBox(height: margins.belowName),
                   ],
                   child,
                 ],
@@ -177,6 +177,7 @@ class _Margins {
     required this.side,
     required this.top,
     required this.bottom,
+    this.belowName = 24,
     this.nameStep = OsmlType.displaySmall,
     this.nameAlign = TextAlign.start,
   });
@@ -193,11 +194,12 @@ class _Margins {
           ),
           .medium || .wide => const _Margins(side: 36, top: 40, bottom: 40),
         }
-      : const _Margins(side: 18, top: 28, bottom: 20);
+      : const _Margins(side: 18, top: 28, bottom: 20, belowName: 18);
 
   final double side;
   final double top;
   final double bottom;
+  final double belowName;
   final OsmlType nameStep;
   final TextAlign nameAlign;
 }
