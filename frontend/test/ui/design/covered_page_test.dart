@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 
+import '../../helpers/new_images.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/ticking.dart';
 
@@ -262,7 +261,7 @@ void _blurTests() {
       'once more after a resize', (tester) async {
     final stage = _Stage(tester);
     await stage.show(const Size(200, 100));
-    final imagesMade = _countNewImages();
+    final imagesMade = countNewImages();
 
     await stage.open(blursPage: true);
     const pictureAndBlurred = 2;
@@ -292,15 +291,6 @@ void _blurTests() {
     // Far from every edge, where the blur leaves the colour as it is.
     expect(await stage.coloursAt(const [Offset(40, 30)]), [_red]);
   });
-}
-
-/// How many images were made since the call.
-int Function() _countNewImages() {
-  var made = 0;
-  final before = ui.Image.onCreate;
-  ui.Image.onCreate = (_) => made++;
-  addTearDown(() => ui.Image.onCreate = before);
-  return () => made;
 }
 
 Future<OpenPanel> _openPanel(WidgetTester tester, PanelArea area) async {

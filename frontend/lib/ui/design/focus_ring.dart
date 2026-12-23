@@ -5,12 +5,22 @@ import 'tokens.dart';
 
 const _width = 2.0;
 
-/// A line of [OsmlColor.firstInk] along the inner edge of [child], over it,
-/// while [isShown]. It moves nothing.
+/// A line of [OsmlColor.firstInk] around [child], over it, while [isShown]. It
+/// moves nothing.
 class FocusRing extends StatelessWidget {
-  const FocusRing({super.key, required this.isShown, required this.child});
+  const FocusRing({
+    super.key,
+    required this.isShown,
+    this.outside = 0,
+    required this.child,
+  });
 
   final bool isShown;
+
+  /// How far the outer edge of the line is outside [child]. At 0 the line runs
+  /// along the inner edge.
+  final double outside;
+
   final Widget child;
 
   @override
@@ -18,7 +28,11 @@ class FocusRing extends StatelessWidget {
     position: DecorationPosition.foreground,
     decoration: BoxDecoration(
       border: isShown
-          ? Border.all(color: context.osml.color(.firstInk), width: _width)
+          ? Border.all(
+              color: context.osml.color(.firstInk),
+              width: _width,
+              strokeAlign: BorderSide.strokeAlignInside + 2 * outside / _width,
+            )
           : null,
     ),
     child: child,

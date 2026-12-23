@@ -12,6 +12,9 @@ enum OsmlColor {
   text(dark: Color(0xFFDAD7D0), light: Color(0xFF141226)),
   textMuted(dark: Color(0xFF9A98A2), light: Color(0xFF5A5770)),
 
+  /// The label of a part that is muted at rest, while it is disabled.
+  textDisabled(dark: Color(0xFF6A6B7A), light: Color(0xFF8581A2)),
+
   /// Text on a filled ground of [text] or a print ink.
   textInverse(dark: Color(0xFF09090B), light: Color(0xFFFFFFFF)),
 
@@ -49,7 +52,7 @@ enum OsmlColor {
   final Color _dark;
   final Color _light;
 
-  /// Every colour a text may have on the bare page.
+  /// Every colour a text may have on the bare page, but for [textDisabled].
   static const List<OsmlColor> textsOnPage = [
     text,
     textMuted,

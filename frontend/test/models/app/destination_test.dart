@@ -5,6 +5,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -163,8 +164,11 @@ final List<_Case> _cases = [
   ),
   _plain(OpenStats.new),
   (
-    make: () => OpenRanking(RankingKind.artists),
-    others: [OpenRanking(RankingKind.albums)],
+    make: () => OpenRanking(RankingKind.artists, LocalMonthRange(2026, 11)),
+    others: [
+      OpenRanking(RankingKind.albums, LocalMonthRange(2026, 11)),
+      OpenRanking(RankingKind.artists, LocalMonthRange(2026, 10)),
+    ],
   ),
   _plain(OpenChangeServer.new),
   (
@@ -191,7 +195,30 @@ void _expectSameValue(Object a, Object b) {
   expect(a.hashCode, b.hashCode, reason: '${a.runtimeType}');
 }
 
+void _rankingTests() {
+  test('a ranking differs by its period, and by the kind of its period', () {
+    OpenRanking ranking(StatsRange range) =>
+        OpenRanking(RankingKind.tracks, range);
+
+    _expectSameValue(
+      ranking(LocalDayRange(DateTime.utc(2026, 6))),
+      ranking(LocalDayRange(DateTime.utc(2026, 6, 1, 18))),
+    );
+    // The day, the week and the month all start on Monday 1 June 2026.
+    final ranges = [
+      LocalDayRange(DateTime.utc(2026, 6)),
+      LocalWeekRange(DateTime.utc(2026, 6), firstWeekday: DateTime.monday),
+      LocalMonthRange(2026, 6),
+      LocalYearRange(2026),
+      const LocalAllTimeRange(),
+    ];
+    expect(ranges.map(ranking).toSet(), hasLength(5));
+  });
+}
+
 void main() {
+  _rankingTests();
+
   test('every destination type is plain value-equal data', () {
     final sampled = {for (final c in _cases) '${c.make().runtimeType}'};
     expect(sampled, appSources.subclassesOf('Destination'));

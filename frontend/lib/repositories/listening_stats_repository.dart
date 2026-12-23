@@ -111,6 +111,32 @@ class ListeningStatsRepository {
     return [for (final r in rows) r.read<int>('y')];
   }
 
+  /// The first dates of the buckets of [range]'s chart that hold a counted
+  /// listen: days of a week or month, months of a year, years of all time. The
+  /// hours of a day have no date of their own, so theirs is the day's.
+  ///
+  /// The bounds are those of [load], and it is one read: made in the same
+  /// transaction as a [load], it tells of the same listens.
+  Future<Set<DateTime>> datesWithListens(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) async {
+    final window = range.resolve(capturedNowUtcMs, offsetAt: _offsetAt);
+    final points = await _secondsByInstant(
+      _vars(range, boundaryLocalId, capturedNowUtcMs),
+    );
+    final plan = window.bucketPlan(
+      earliestListenUtcMs: points.firstOrNull?.instant,
+    );
+    final zone = window.isLocal ? _offsetAt : (int _) => Duration.zero;
+    return {
+      for (final bucket in _bucketsOf(plan, points))
+        if (bucket.listeningSeconds > 0)
+          localDateOf(bucket.startUtcMs, offsetAt: zone),
+    };
+  }
+
   Future<ListeningStats> _load(
     StatsRange range,
     int boundaryLocalId,
@@ -119,13 +145,12 @@ class ListeningStatsRepository {
     final window = range.resolve(capturedNowUtcMs, offsetAt: _offsetAt);
     final vars = _vars(range, boundaryLocalId, capturedNowUtcMs);
     final totals = await _totals(vars);
-    final plan = window.bucketPlan(
-      earliestListenUtcMs: totals.read<int?>('earliest'),
-    );
-    final points = window.isLocal ? await _secondsByInstant(vars, plan) : null;
+    final firstListenUtcMs = totals.read<int?>('earliest');
+    final plan = window.bucketPlan(earliestListenUtcMs: firstListenUtcMs);
+    final points = window.isLocal ? await _secondsByInstant(vars) : null;
     final buckets = points == null
         ? await _buckets(window, plan, vars)
-        : _localBuckets(plan, points);
+        : _bucketsOf(plan, points);
     final activeDays = points == null
         ? totals.read<int>('days')
         : _localDayCount(points);
@@ -150,6 +175,7 @@ class ListeningStatsRepository {
         qualifiedPlays: totals.read<int>('q'),
         uniqueTracks: totals.read<int>('uniq'),
         activeDays: activeDays,
+        firstListenUtcMs: firstListenUtcMs,
       ),
       unavailable: ListeningSubtotal(
         listeningSeconds: totals.read<double>('u_secs'),
@@ -186,23 +212,20 @@ class ListeningStatsRepository {
     ];
   }
 
-  /// The counted listens of a local range, one row per quarter hour of UTC,
+  /// The counted listens of a range, one row per quarter hour of UTC,
   /// ascending: every zone offset in use puts local midnights and hours on
-  /// quarter-hour boundaries, so no row straddles two days or buckets. Empty
-  /// when the plan has no bucket.
+  /// quarter-hour boundaries, so no row straddles two days or buckets.
   Future<List<({int instant, double secs})>> _secondsByInstant(
     List<Variable> vars,
-    StatsBucketPlan plan,
   ) async {
-    if (plan.spans.isEmpty) return const [];
     final rows = await _db
         .customSelect(
           'SELECT (occurred_at / 900000) * 900000 AS instant, '
           'SUM(seconds_played) AS secs '
           'FROM history_events '
-          'WHERE $_baseFilter AND $_inRange AND occurred_at >= ?6 '
+          'WHERE $_baseFilter AND $_inRange '
           'GROUP BY occurred_at / 900000 ORDER BY instant',
-          variables: [...vars, Variable.withInt(plan.spans.first.startUtcMs)],
+          variables: vars.sublist(0, 4),
           readsFrom: {_db.historyEvents},
         )
         .get();
@@ -214,7 +237,7 @@ class ListeningStatsRepository {
 
   /// The seconds of [points] in the plan's buckets, which tile the window:
   /// each instant falls in the one bucket that holds it.
-  List<ListeningBucket> _localBuckets(
+  List<ListeningBucket> _bucketsOf(
     StatsBucketPlan plan,
     List<({int instant, double secs})> points,
   ) {
@@ -309,13 +332,14 @@ class ListeningStatsRepository {
   /// history row; NULL = not ranked), ranked by seconds, qualified plays,
   /// then key. Seconds are summed as integer microseconds so equal recorded
   /// time ties exactly whatever the split (double sums differ in the last bit).
-  /// With [after] only rows strictly after that keyset position are returned.
+  /// With [after] only rows strictly after that keyset position are returned;
+  /// a null [limit] returns all of them.
   /// The one ranking definition: the top lists and the paged lists share it.
   Future<List<QueryRow>> _ranking(
     List<Variable> vars,
     String keyExpr, {
     RankCursor<Object>? after,
-    int limit = _topLimit,
+    int? limit = _topLimit,
   }) {
     final keyVar = switch (after?.key) {
       final int k => Variable.withInt(k),
@@ -340,7 +364,8 @@ class ListeningStatsRepository {
           'ORDER BY micros DESC, q DESC, k ASC LIMIT ?6',
           variables: [
             ...vars,
-            Variable.withInt(limit),
+            // SQLite reads a negative LIMIT as "no limit".
+            Variable.withInt(limit ?? -1),
             if (after != null) ...[
               Variable.withInt(after.listeningMicros),
               Variable.withInt(after.qualifiedPlays),
@@ -454,6 +479,36 @@ class ListeningStatsRepository {
         _browse.getAlbumsByIds(ids, downloadedArtOnly: _downloadedArtOnly()),
     idOf: (a) => a.id,
   );
+
+  /// The uuids of the whole track ranking inside [range]'s window, in rank
+  /// order.
+  Future<List<String>> rankedTrackUuids(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) => _rankedKeys(_vars(range, boundaryLocalId, capturedNowUtcMs), _trackKey);
+
+  /// The ids of the whole artist ranking (current catalog parent ids).
+  Future<List<int>> rankedArtistIds(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) => _rankedKeys(_vars(range, boundaryLocalId, capturedNowUtcMs), _artistKey);
+
+  /// The ids of the whole album ranking (current catalog parent ids).
+  Future<List<int>> rankedAlbumIds(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) => _rankedKeys(_vars(range, boundaryLocalId, capturedNowUtcMs), _albumKey);
+
+  Future<List<K>> _rankedKeys<K extends Object>(
+    List<Variable> vars,
+    String keyExpr,
+  ) async => [
+    for (final row in await _ranking(vars, keyExpr, limit: null))
+      row.read<K>('k'),
+  ];
 
   /// The shared paged-ranking body: the same variables as [_load], the one
   /// ranking query, then hydration and the row-to-entry mapping.
