@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/layout.dart';
 
+import '../../helpers/pump_app.dart';
+
 void main() {
   _boundaryTests();
   _fallbackTests();
@@ -94,14 +96,12 @@ Widget _page(List<OsmlLayout> seen) => SizedBox(
 );
 
 /// Pumps [child] at the left of a window of 1600 pixels.
-Future<void> _pump(WidgetTester tester, Widget child) {
-  tester.view.physicalSize = const Size(1600, 800);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  return tester.pumpWidget(
-    Align(alignment: Alignment.centerLeft, child: child),
-  );
-}
+Future<void> _pump(WidgetTester tester, Widget child) => pumpApp(
+  tester,
+  child,
+  surface: const Size(1600, 800),
+  wrap: (page, _) => Align(alignment: Alignment.centerLeft, child: page),
+);
 
 /// Pumps a frame [width] pixels wide with [page] at its left.
 Future<void> _pumpFrame(WidgetTester tester, double width, Widget page) =>
