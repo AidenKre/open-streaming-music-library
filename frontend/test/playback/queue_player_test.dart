@@ -2014,7 +2014,7 @@ void main() {
         final result = await c
             .read(queuePlayerProvider.notifier)
             .enqueue(const ['x'], EnqueuePosition.end, expectedSessionId: -1);
-        expect(result, EnqueueResult.superseded);
+        expect(result, isA<EnqueueSuperseded>());
       },
     );
   });

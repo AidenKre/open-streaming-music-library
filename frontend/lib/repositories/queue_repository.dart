@@ -874,73 +874,66 @@ class QueueRepository {
     ]);
   }
 
-  Future<void> prependManualItems(int sessionId, List<String> uuids) {
-    return _fenced(() async {
-      if (uuids.isEmpty) return;
-
-      await _shiftSessionItemPositionsUp(
-        sessionId: sessionId,
-        queueType: QueueItemTypes.manual,
-        afterPosition: -1,
-        shift: uuids.length,
-      );
-
-      await _db.batch((batch) {
-        for (var i = 0; i < uuids.length; i++) {
-          batch.insert(
-            _db.queueSessionItems,
-            QueueSessionItemsCompanion.insert(
-              sessionId: sessionId,
-              queueType: const Value(QueueItemTypes.manual),
-              position: i,
-              uuidId: uuids[i],
-            ),
-          );
-        }
+  /// Puts [uuids] before the other entries added by hand and returns the new
+  /// item ids, in the order of [uuids].
+  Future<List<int>> prependManualItems(int sessionId, List<String> uuids) =>
+      _fenced(() async {
+        if (uuids.isEmpty) return const [];
+        await _shiftSessionItemPositionsUp(
+          sessionId: sessionId,
+          queueType: QueueItemTypes.manual,
+          afterPosition: -1,
+          shift: uuids.length,
+        );
+        return _insertManualItems(sessionId, uuids, at: 0);
       });
 
-      final newItemIds = await _getManualItemIdsByPosition(
-        sessionId,
-        0,
-        uuids.length,
-      );
-      await _appendToPlayOrder(sessionId, newItemIds);
-      await _touchSession(sessionId);
-    });
-  }
-
-  Future<void> appendManualItems(int sessionId, List<String> uuids) {
-    return _fenced(() async {
-      if (uuids.isEmpty) return;
-
-      final startPosition = await _countQueueTypeItems(
-        sessionId,
-        QueueItemTypes.manual,
-      );
-
-      await _db.batch((batch) {
-        for (var i = 0; i < uuids.length; i++) {
-          batch.insert(
-            _db.queueSessionItems,
-            QueueSessionItemsCompanion.insert(
-              sessionId: sessionId,
-              queueType: const Value(QueueItemTypes.manual),
-              position: startPosition + i,
-              uuidId: uuids[i],
-            ),
-          );
-        }
+  /// Puts [uuids] after the other entries added by hand and returns the new
+  /// item ids, in the order of [uuids].
+  Future<List<int>> appendManualItems(int sessionId, List<String> uuids) =>
+      _fenced(() async {
+        if (uuids.isEmpty) return const [];
+        final end = await _countQueueTypeItems(
+          sessionId,
+          QueueItemTypes.manual,
+        );
+        return _insertManualItems(sessionId, uuids, at: end);
       });
 
-      final newItemIds = await _getManualItemIdsByPosition(
-        sessionId,
-        startPosition,
-        uuids.length,
-      );
-      await _appendToPlayOrder(sessionId, newItemIds);
-      await _touchSession(sessionId);
+  /// Writes [uuids] to the free positions from [at] on.
+  Future<List<int>> _insertManualItems(
+    int sessionId,
+    List<String> uuids, {
+    required int at,
+  }) async {
+    await _db.batch((batch) {
+      for (final (i, uuid) in uuids.indexed) {
+        batch.insert(
+          _db.queueSessionItems,
+          QueueSessionItemsCompanion.insert(
+            sessionId: sessionId,
+            queueType: const Value(QueueItemTypes.manual),
+            position: at + i,
+            uuidId: uuid,
+          ),
+        );
+      }
     });
+    final itemIds = await _getManualItemIdsByPosition(
+      sessionId,
+      at,
+      uuids.length,
+    );
+    await _appendToPlayOrder(sessionId, itemIds);
+    await _touchSession(sessionId);
+    return itemIds;
   }
+
+  /// Removes the entries [itemIds] of [sessionId] in one transaction: all of
+  /// them or none. Ids that are not in that session are skipped; the entries
+  /// that stay keep their order.
+  Future<void> removeItems(int sessionId, List<int> itemIds) =>
+      throw UnimplementedError();
 
   Future<void> removeItem(int sessionId, int itemId) {
     return _fenced(() async {

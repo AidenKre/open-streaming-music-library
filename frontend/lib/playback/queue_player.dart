@@ -635,7 +635,7 @@ class QueuePlayer extends Notifier<AudioState>
     MonotonicStopwatch? sinceSubmitted,
   }) async {
     final submitted = sinceSubmitted ?? _clock.stopwatch();
-    var result = EnqueueResult.superseded;
+    EnqueueResult result = const EnqueueSuperseded();
     await _serialize(() async {
       final sessionId = state.queue.sessionId;
       final currentItemId = state.queue.currentItemId;
@@ -663,7 +663,7 @@ class QueuePlayer extends Notifier<AudioState>
           EnqueuePosition.end => _queueRepo.appendManualItems(sessionId, uuids),
         },
       );
-      result = EnqueueResult.applied;
+      result = const EnqueueApplied();
       if (end != null) {
         // After the end, the first added track becomes current at
         // 0:00; it plays only when added (tapped) at most the grace after
@@ -709,6 +709,15 @@ class QueuePlayer extends Notifier<AudioState>
     _invalidateQueueTracks();
     _scheduleForwardHydration();
   }
+
+  /// Takes the entries of [receipt] that are still ahead of the playing one
+  /// out of the queue in one change. The playing entry, those before it in the
+  /// play order and those already removed are left alone, and the remaining
+  /// entries keep their order. Does nothing when another queue has replaced
+  /// the receipt's. Throws, with the queue as it was, when the change cannot
+  /// be stored.
+  Future<void> undoPlayNext(PlayNextReceipt receipt) =>
+      throw UnimplementedError();
 
   Future<void> removeFromQueue(int itemId) {
     return _serialize(() async {
@@ -1239,7 +1248,7 @@ class QueuePlayer extends Notifier<AudioState>
       end: seedEntries.map((entry) => entry.playPosition).reduce(max) + 1,
     );
     await _syncLoopMode(
-      _repeatModeFrom(snapshot.session.repeatMode),
+      QueueRepeatMode.stored(snapshot.session.repeatMode),
       snapshot.totalCount,
       sessionId: sessionId,
     );
@@ -1258,7 +1267,7 @@ class QueuePlayer extends Notifier<AudioState>
         currentItemId: currentItem.itemId,
         currentPlayPosition: currentItem.playPosition,
         totalCount: snapshot.totalCount,
-        repeatMode: _repeatModeFrom(snapshot.session.repeatMode),
+        repeatMode: QueueRepeatMode.stored(snapshot.session.repeatMode),
         queueVersion: state.queue.queueVersion + 1,
       ),
       shuffle: ShuffleSlice(shuffleOn: snapshot.session.shuffleEnabled),
@@ -2445,7 +2454,7 @@ class QueuePlayer extends Notifier<AudioState>
       // (after a stop or an emptied queue) never shows a paused player.
       status: completed || state.queue.sessionId == null
           ? PlayerStatus.idle
-          : _mapStatus(playerState),
+          : PlayerStatus.of(playerState),
     );
     final previous = state.playback;
     if (next.playWhenReady == previous.playWhenReady &&
@@ -2516,27 +2525,6 @@ class QueuePlayer extends Notifier<AudioState>
 
   void _setPlaybackStatus(PlayerStatus status) {
     state = state.copyWith(playback: state.playback.copyWith(status: status));
-  }
-
-  static QueueRepeatMode _repeatModeFrom(String value) {
-    return switch (value) {
-      'all' => QueueRepeatMode.all,
-      'one' => QueueRepeatMode.one,
-      _ => QueueRepeatMode.off,
-    };
-  }
-
-  static PlayerStatus _mapStatus(EngineTransportState playerState) {
-    final processingState = playerState.processingState;
-    if (processingState == EngineProcessingState.loading ||
-        processingState == EngineProcessingState.buffering) {
-      return PlayerStatus.loading;
-    }
-    if (processingState == EngineProcessingState.completed ||
-        processingState == EngineProcessingState.idle) {
-      return PlayerStatus.idle;
-    }
-    return playerState.playing ? PlayerStatus.playing : PlayerStatus.paused;
   }
 }
 

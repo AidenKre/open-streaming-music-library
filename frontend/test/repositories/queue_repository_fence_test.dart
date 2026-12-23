@@ -108,6 +108,7 @@ void main() {
       'prependManualItems': () => repo.prependManualItems(sessionId, ['c']),
       'appendManualItems': () => repo.appendManualItems(sessionId, ['c']),
       'removeItem': () => repo.removeItem(sessionId, items[2]),
+      'removeItems': () => repo.removeItems(sessionId, [items[2]]),
       'removeTrackUuidsFromQueues': () =>
           repo.removeTrackUuidsFromQueues(['b']),
       'deactivateAll': () => repo.deactivateAll(),
