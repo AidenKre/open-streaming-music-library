@@ -106,7 +106,7 @@ class _PicturePainter extends SnapshotPainter {
     notifyListeners();
   }
 
-  ({ui.Image of, ui.Image image})? _blurred;
+  ({ui.Image source, ui.Image image})? _blurred;
 
   @override
   void paint(
@@ -135,12 +135,12 @@ class _PicturePainter extends SnapshotPainter {
   );
 
   ui.Image _blurredOf(ui.Image image, double pixelRatio) {
-    if (_blurred case final blurred? when blurred.of == image) {
+    if (_blurred case final blurred? when blurred.source == image) {
       return blurred.image;
     }
     _dropBlurred();
     final made = _blur(image, _deviation * pixelRatio);
-    _blurred = (of: image, image: made);
+    _blurred = (source: image, image: made);
     return made;
   }
 

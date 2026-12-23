@@ -91,7 +91,7 @@ class PanelArea {
   bool close() {
     for (final panel in _panels.reversed.toList()) {
       // It may have gone with one above it.
-      if (_panels.contains(panel)) panel.cancelOnce();
+      if (_panels.contains(panel)) panel.cancelUnlessUnderWay();
     }
     return _panels.isEmpty;
   }
@@ -127,8 +127,7 @@ class _EnteredPanel implements OpenPanel {
   final VoidCallback remove;
   bool _isBeingCancelled = false;
 
-  /// Cancels the panel, unless that is under way.
-  void cancelOnce() {
+  void cancelUnlessUnderWay() {
     if (_isBeingCancelled) return;
     _isBeingCancelled = true;
     try {
