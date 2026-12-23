@@ -235,7 +235,7 @@ class StateTypesRule extends Rule {
           'NotifierProvider',
           of: {holder},
         ))
-          for (final state in provider.arguments.skip(1).take(1))
+          if (provider.arguments.elementAtOrNull(1) case final state?)
             ..._declaredAs(tree, state.names, seenFrom: file),
       };
       yield* _offencesOf(tree, holder, states, lookedInto);
@@ -280,15 +280,13 @@ class StateTypesRule extends Rule {
       for (final other in tree.files.values)
         if (other.feature == file.feature)
           for (final declared in other.classes)
-            if (_declaredAs(
-              tree,
-              [
-                ...declared.supertypes,
-                ...declared.interfaces,
-              ].where((name) => name == type.name),
-              seenFrom: other.path,
-            ).contains(type))
-              (name: declared.name, file: other.path),
+            if ([
+              ...declared.supertypes,
+              ...declared.interfaces,
+            ].contains(type.name))
+              if (tree.fileDeclaring(type.name, seenFrom: other.path) ==
+                  type.file)
+                (name: declared.name, file: other.path),
     };
   }
 }
