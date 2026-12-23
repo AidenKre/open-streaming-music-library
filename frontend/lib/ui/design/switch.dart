@@ -98,13 +98,11 @@ class _BoxAndWord extends StatelessWidget {
     }
     final ink = osml.color(isOn && canChange ? .text : .textMuted);
 
-    final sign = isOn ? OsmlSign.ticked : OsmlSign.unticked;
-    final [left, tick, right] = sign.characters.split('');
     final frameStyle = osml
         .type(.body)
         .copyWith(fontSize: _boxSize, color: osml.color(frameInk));
     Widget printTick(Color color) => Text(
-      tick,
+      OsmlSign.boxTick,
       style: frameStyle.copyWith(fontWeight: FontWeight.w800, color: color),
     );
 
@@ -119,15 +117,17 @@ class _BoxAndWord extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: MediaQuery.textScalerOf(context).scale(_boxInside),
               children: [
-                Text(left, style: frameStyle),
-                Text(right, style: frameStyle),
+                Text(OsmlSign.boxLeft, style: frameStyle),
+                Text(OsmlSign.boxRight, style: frameStyle),
               ],
             ),
-            if (canChange)
-              printTick(
-                osml.color(.secondInk).withValues(alpha: _secondPrintOpacity),
-              ),
-            Transform.translate(offset: _tickShift, child: printTick(ink)),
+            if (isOn) ...[
+              if (canChange)
+                printTick(
+                  osml.color(.secondInk).withValues(alpha: _secondPrintOpacity),
+                ),
+              Transform.translate(offset: _tickShift, child: printTick(ink)),
+            ],
           ],
         ),
         Text(

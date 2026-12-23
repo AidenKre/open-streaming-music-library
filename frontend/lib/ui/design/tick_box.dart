@@ -2,17 +2,34 @@ import 'package:flutter/widgets.dart';
 
 import 'pressable.dart';
 import 'sign.dart';
+import 'tokens.dart';
 
 enum TickBoxLook {
-  ticked(OsmlSign.ticked),
-  empty(OsmlSign.unticked),
+  ticked(OsmlSign.ticked, weight: SignWeight.heavy, ink: OsmlColor.firstInk),
+  empty(
+    OsmlSign.unticked,
+    weight: SignWeight.regular,
+    ink: OsmlColor.textMuted,
+  ),
 
-  /// For what cannot be picked. It takes no press and no focus.
-  unpickable(OsmlSign.unpickable);
+  /// For what cannot be picked. It takes no press and no focus. It is not faded
+  /// itself: the row or cover it stands on fades as a whole.
+  unpickable(
+    OsmlSign.unpickable,
+    weight: SignWeight.regular,
+    ink: OsmlColor.textMuted,
+  );
 
-  const TickBoxLook(this._sign);
+  const TickBoxLook(
+    this._sign, {
+    required SignWeight weight,
+    required OsmlColor ink,
+  }) : _weight = weight,
+       _ink = ink;
 
   final OsmlSign _sign;
+  final SignWeight _weight;
+  final OsmlColor _ink;
 }
 
 /// A tick box with no word beside it, for a row or a cover that is picked.
@@ -44,11 +61,8 @@ class TickBox extends StatelessWidget {
       child: Sign(
         look._sign,
         label: label,
-        ink: switch (look) {
-          .ticked => .firstInk,
-          .empty => .textMuted,
-          .unpickable => .borderStrong,
-        },
+        weight: look._weight,
+        ink: look._ink,
       ),
     ),
   );

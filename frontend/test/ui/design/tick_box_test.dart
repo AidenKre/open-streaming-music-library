@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/tick_box.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
@@ -15,22 +16,25 @@ void main() {
 }
 
 void _lookTests() {
-  for (final (:look, :characters, :isTicked, :canBePicked) in [
+  for (final (:look, :characters, :ink, :isTicked, :canBePicked) in [
     (
       look: TickBoxLook.ticked,
       characters: '[√]',
+      ink: OsmlColor.firstInk,
       isTicked: true,
       canBePicked: true,
     ),
     (
       look: TickBoxLook.empty,
       characters: '[]',
+      ink: OsmlColor.textMuted,
       isTicked: false,
       canBePicked: true,
     ),
     (
       look: TickBoxLook.unpickable,
       characters: '[-]',
+      ink: OsmlColor.textMuted,
       isTicked: false,
       canBePicked: false,
     ),
@@ -43,6 +47,9 @@ void _lookTests() {
       ]);
 
       expect(typedIn(tester, _box), characters);
+      final style = textStylesIn(tester, _box).single;
+      expect(style.color, OsmlTokens.dark.color(ink));
+      expect(style.fontWeight!.value, isTicked ? 800 : lessThan(600));
       expect(spokenLabels(tester), ['Night Drive']);
       expect(
         spokenNode('Night Drive'),

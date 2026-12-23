@@ -66,9 +66,9 @@ enum OsmlSign {
   close('x'),
   add('+'),
   minus('-'),
-  ticked('[√]'),
-  unticked('[ ]'),
-  unpickable('[-]'),
+  ticked('$boxLeft$boxTick$boxRight'),
+  unticked('$boxLeft $boxRight'),
+  unpickable('$boxLeft-$boxRight'),
   done('*'),
   pending('~'),
   attention('!'),
@@ -78,6 +78,12 @@ enum OsmlSign {
 
   /// A sign of characters that are set over each other.
   const OsmlSign.placed(this._placed) : _typed = '';
+
+  /// The parts of [ticked] and [unticked], for a box that is put together from
+  /// them.
+  static const boxLeft = '[';
+  static const boxTick = '√';
+  static const boxRight = ']';
 
   final String _typed;
   final List<_Mark> _placed;
@@ -127,15 +133,28 @@ enum SignSize {
   final double _pixels;
 }
 
-/// Draws [sign] in heavy letters. Its box is as wide as the characters, holds
-/// all of a sign whose characters are placed, with its middle in the middle,
-/// and grows with the text scale up to the cap.
+/// How thick the characters of a sign are.
+enum SignWeight {
+  /// For what stands back: a page that is not the open one, an empty box, the
+  /// way back.
+  regular(FontWeight(540)),
+  heavy(FontWeight.w800);
+
+  const SignWeight(this._weight);
+
+  final FontWeight _weight;
+}
+
+/// Draws [sign] in typed characters. Its box is as wide as they are, holds all
+/// of a sign whose characters are placed, with its middle in the middle, and
+/// grows with the text scale up to the cap.
 class Sign extends StatelessWidget {
   const Sign(
     this.sign, {
     super.key,
     required this.label,
     this.size = SignSize.regular,
+    this.weight = SignWeight.heavy,
     this.ink = OsmlColor.text,
     this.isPrintedTwice = false,
   }) : assert(label != '', 'A sign needs a spoken label.');
@@ -145,6 +164,7 @@ class Sign extends StatelessWidget {
   /// What a screen reader says in place of the characters: 'Settings'.
   final String label;
   final SignSize size;
+  final SignWeight weight;
   final OsmlColor ink;
 
   /// Whether a print in [OsmlColor.secondInk] shows under it, a little to the
@@ -164,7 +184,7 @@ class Sign extends StatelessWidget {
   Widget _buildPrints(BuildContext context) {
     final osml = context.osml;
     final scaledSize = MediaQuery.textScalerOf(context).scale(size._pixels);
-    final style = osml.type(.body).copyWith(fontWeight: FontWeight.w800);
+    final style = osml.type(.body).copyWith(fontWeight: weight._weight);
     final secondInk = osml
         .color(.secondInk)
         .withValues(alpha: _secondPrintOpacity);

@@ -96,6 +96,47 @@ void _drawingTests() {
     });
   }
 
+  for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
+    testWidgets('the waves of the speaker are muted beside its cabinet, and '
+        'have the ink of the whole sign where it is given one, in the $theme '
+        'theme', (tester) async {
+      final text = tokens.color(.text);
+      final muted = tokens.color(.textMuted);
+      List<Color?> inks() => [
+        for (final style in textStylesIn(tester, _sign)) style.color,
+      ];
+
+      await showPressables(tester, tokens: tokens, const [
+        Sign(.speaker, label: 'Volume', size: .large),
+      ]);
+      expect(inks(), [text, text, muted, muted]);
+
+      await showPressables(tester, tokens: tokens, const [
+        Sign(.speaker, label: 'Volume', size: .large, ink: .firstInk),
+      ]);
+      expect(inks(), List.filled(4, tokens.color(.firstInk)));
+    });
+  }
+
+  testWidgets('a sign is heavy unless it is given the regular weight, which '
+      'is thinner and takes the same room', (tester) async {
+    final weights = <SignWeight?, int>{};
+    final boxes = <Size>{};
+    for (final weight in [null, ...SignWeight.values]) {
+      await showPressables(tester, [
+        weight == null
+            ? const Sign(.home, label: 'Home')
+            : Sign(.home, label: 'Home', weight: weight),
+      ]);
+      weights[weight] = textStylesIn(tester, _sign).single.fontWeight!.value;
+      boxes.add(tester.getSize(_sign));
+    }
+
+    expect(weights[null], weights[SignWeight.heavy]);
+    expect(weights[SignWeight.regular], lessThan(weights[SignWeight.heavy]!));
+    expect(boxes, hasLength(1));
+  });
+
   testWidgets('the second print of a sign shows at the left and below, and '
       'moves nothing', (tester) async {
     await showPressables(tester, const [Sign(.pause, label: 'Pause')]);

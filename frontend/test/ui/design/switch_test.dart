@@ -127,6 +127,25 @@ void _unchangeableTests() {
     });
   }
 
+  testWidgets('a screen reader stops at the reason of a locked switch on its '
+      'own, also beside another text', (tester) async {
+    await showPressables(tester, [
+      Semantics(
+        container: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Downloads'),
+            _rediscover(isOn: true, lockedBecause: _reason),
+          ],
+        ),
+      ),
+    ]);
+
+    expect(spokenNode(_reason).label, _reason);
+    expect(spokenLabels(tester), contains(_reason));
+  });
+
   testWidgets('the reason of a locked switch stands below it, whole and on as '
       'many lines as it needs', (tester) async {
     setTextScale(tester, 1.3);

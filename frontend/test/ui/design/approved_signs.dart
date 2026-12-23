@@ -6,10 +6,13 @@ import 'package:frontend/ui/design/tokens.dart';
 const compact = Size(390, 844);
 const wide = Size(1280, 800);
 
-/// A sign where an approved page has it. [letters] is the rectangle of its
-/// characters there, or for a sign of placed characters the square around its
-/// middle. [target] is what is pressed, when the sign is the name of it, and
-/// [isOnSlab] says that this is filled with the text colour.
+/// Where an approved page has the characters of a sign. The width is null where
+/// it is not known, as for a sign of placed characters.
+typedef DrawnLetters = ({Offset middle, double? width});
+
+/// A sign where an approved page has it. [target] is what is pressed, when the
+/// sign is the name of it, and [isOnSlab] says that this is filled with the
+/// text colour.
 class DrawnSign {
   const DrawnSign(
     this.sign,
@@ -17,6 +20,7 @@ class DrawnSign {
     this.letters, {
     this.target,
     this.size = SignSize.small,
+    this.weight = SignWeight.heavy,
     this.ink = OsmlColor.text,
     this.isPrintedTwice = false,
     this.isOnSlab = false,
@@ -24,9 +28,10 @@ class DrawnSign {
 
   final OsmlSign sign;
   final String label;
-  final Rect letters;
+  final DrawnLetters letters;
   final Rect? target;
   final SignSize size;
+  final SignWeight weight;
   final OsmlColor ink;
   final bool isPrintedTwice;
   final bool isOnSlab;
@@ -51,22 +56,26 @@ class DrawnPage {
   final List<DrawnSign> signs;
   final Map<Rect, String> words;
 
-  /// By the middle of the box.
-  final Map<Offset, ({String label, TickBoxLook look})> tickBoxes;
+  /// By the rectangle of the characters.
+  final Map<Rect, ({String label, TickBoxLook look})> tickBoxes;
 
-  /// By the middle of the left edge of the box.
-  final Map<Offset, ({String label, bool isOn})> switches;
+  /// By the rectangle of the box, without the word.
+  final Map<Rect, ({String label, bool isOn})> switches;
 }
 
 Rect _at(double left, double top, double width, double height) =>
     Rect.fromLTWH(left, top, width, height);
 
-Rect _around(double x, double y, [double side = 1]) =>
-    Rect.fromCenter(center: Offset(x, y), width: side, height: side);
+DrawnLetters _letters(double left, double top, double width, double height) =>
+    (middle: _at(left, top, width, height).center, width: width);
+
+DrawnLetters _around(double x, double y, {double? width}) =>
+    (middle: Offset(x, y), width: width);
 
 final approvedPages = [
   _playerCompact,
   _playerWide,
+  _volume,
   _settingsCompact,
   _settingsWide,
   _homeCompact,
@@ -76,6 +85,10 @@ final approvedPages = [
   _bannersCompact,
   _bannersWide,
   _menu,
+  _album,
+  _undo,
+  _deletions,
+  _notifications,
   _tickBoxes,
 ];
 
@@ -84,7 +97,7 @@ DrawnSign _control(
   OsmlSign sign,
   String label,
   Offset middle,
-  Rect letters, {
+  DrawnLetters letters, {
   SignSize size = SignSize.small,
   bool isOn = false,
 }) => DrawnSign(
@@ -97,6 +110,32 @@ DrawnSign _control(
   isPrintedTwice: true,
 );
 
+/// The signs of the bottom bar. That of the [open] page stands on a slab.
+List<DrawnSign> _bottomBar({OsmlSign? open}) => [
+  for (final (index, (sign, label, left, width)) in const [
+    (OsmlSign.home, 'Home', 34.8, 28.4),
+    (OsmlSign.library, 'Library', 131.8, 28.4),
+    (OsmlSign.searchPage, 'Search', 234.5, 19.0),
+    (OsmlSign.queue, 'Queue 7', 331.5, 19.0),
+  ].indexed)
+    DrawnSign(
+      sign,
+      label,
+      _letters(left, 792, width, 19),
+      target: sign == open
+          ? _at(index * 97.5 + 10, 789, 78, 40)
+          : _at(index * 97.5, 788, 97.5, 44),
+      size: .regular,
+      weight: sign == open ? .heavy : .regular,
+      ink: switch (sign) {
+        _ when sign == open => .textInverse,
+        .queue => .text,
+        _ => .textMuted,
+      },
+      isOnSlab: sign == open,
+    ),
+];
+
 final _playerCompact = DrawnPage(
   'player',
   compact,
@@ -104,82 +143,76 @@ final _playerCompact = DrawnPage(
     DrawnSign(
       .down,
       'Close',
-      _at(25, 17, 9.4, 16),
+      _letters(25, 17, 9.4, 16),
       target: _at(10, 4, 105.2, 44),
       size: .regular,
+      weight: .regular,
       ink: .textMuted,
     ),
     DrawnSign(
       .more,
       '...',
-      _at(341.9, 17, 28.2, 16),
+      _letters(341.9, 17, 28.2, 16),
       target: _at(332, 4, 48, 44),
       size: .regular,
+      weight: .regular,
     ),
     _control(
       .shuffle,
       'shuffle',
       const Offset(51, 520),
-      _at(39, 511.1, 24, 16.8),
+      _letters(39, 511.1, 24, 16.8),
       isOn: true,
     ),
     _control(
       .previous,
       'prev',
       const Offset(109, 520),
-      _at(97, 511.1, 24, 16.8),
+      _letters(97, 511.1, 24, 16.8),
     ),
     _control(
       .pause,
       'pause',
       const Offset(167, 520),
-      _at(156.2, 508.1, 21.7, 22.8),
+      _letters(156.2, 508.1, 21.7, 22.8),
       size: .large,
     ),
-    _control(.next, 'next', const Offset(225, 520), _at(213, 511.1, 24, 16.8)),
+    _control(
+      .next,
+      'next',
+      const Offset(225, 520),
+      _letters(213, 511.1, 24, 16.8),
+    ),
     _control(
       .repeat,
       'repeat',
       const Offset(283, 520),
-      _at(271, 511.1, 24, 16.8),
+      _letters(271, 511.1, 24, 16.8),
       isOn: true,
     ),
     _control(.speaker, 'volume', const Offset(341, 520), _around(341, 520)),
     DrawnSign(
       .album,
       'ALBUM',
-      _at(38.8, 593, 22.8, 14.2),
+      _letters(38.8, 593, 22.8, 14.2),
       target: _at(16, 580, 114, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .artist,
       'ARTIST',
-      _at(157, 593, 22.8, 14.2),
+      _letters(157, 593, 22.8, 14.2),
       target: _at(138, 580, 114, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .download,
       'DOWNLOAD',
-      _at(275.2, 593, 15.2, 14.2),
+      _letters(275.2, 593, 15.2, 14.2),
       target: _at(260, 580, 114, 44),
       ink: .firstInk,
     ),
-    for (final (index, (sign, label, left, width, ink)) in const [
-      (OsmlSign.home, 'Home', 34.8, 28.4, OsmlColor.textMuted),
-      (OsmlSign.library, 'Library', 131.8, 28.4, OsmlColor.textMuted),
-      (OsmlSign.searchPage, 'Search', 234.5, 19.0, OsmlColor.textMuted),
-      (OsmlSign.queue, 'Queue 7', 331.5, 19.0, OsmlColor.text),
-    ].indexed)
-      DrawnSign(
-        sign,
-        label,
-        _at(left, 792, width, 19),
-        target: _at(index * 97.5, 788, 97.5, 44),
-        size: .regular,
-        ink: ink,
-      ),
+    ..._bottomBar(),
   ],
   words: {
     _at(53.2, 17, 47, 16): 'CLOSE',
@@ -196,15 +229,16 @@ final _playerWide = DrawnPage(
     DrawnSign(
       .more,
       '...',
-      _at(1177.9, 105, 28.2, 16),
+      _letters(1177.9, 105, 28.2, 16),
       target: _at(1168, 92, 48, 44),
       size: .regular,
+      weight: .regular,
     ),
     _control(
       .shuffle,
       'shuffle',
       const Offset(738, 334),
-      _at(724.7, 324.1, 26.6, 18.7),
+      _letters(724.7, 324.1, 26.6, 18.7),
       size: .regular,
       isOn: true,
     ),
@@ -212,33 +246,60 @@ final _playerWide = DrawnPage(
       .previous,
       'prev',
       const Offset(808, 334),
-      _at(794.7, 324.1, 26.6, 18.7),
+      _letters(794.7, 324.1, 26.6, 18.7),
       size: .regular,
     ),
     _control(
       .pause,
       'pause',
       const Offset(878, 334),
-      _at(866, 320.9, 23.9, 25.2),
+      _letters(866, 320.9, 23.9, 25.2),
       size: .large,
     ),
     _control(
       .next,
       'next',
       const Offset(948, 334),
-      _at(934.7, 324.1, 26.6, 18.7),
+      _letters(934.7, 324.1, 26.6, 18.7),
       size: .regular,
     ),
     _control(
       .repeat,
       'repeat',
       const Offset(1018, 334),
-      _at(1004.7, 324.1, 26.6, 18.7),
+      _letters(1004.7, 324.1, 26.6, 18.7),
       size: .regular,
       isOn: true,
     ),
     _control(.speaker, 'volume', const Offset(1194, 334), _around(1194, 334)),
   ],
+);
+
+final _volume = DrawnPage(
+  'player_volume',
+  compact,
+  isApprovedInLight: false,
+  signs: [
+    _control(
+      .speaker,
+      'volume',
+      const Offset(341, 520),
+      _around(341, 520),
+      isOn: true,
+    ),
+    for (final (sign, label, left) in const [
+      (OsmlSign.minus, 'Quieter', 66.0),
+      (OsmlSign.add, 'Louder', 341.0),
+    ])
+      DrawnSign(
+        sign,
+        label,
+        _letters(left, 576, 9, 18),
+        size: .regular,
+        weight: .regular,
+      ),
+  ],
+  words: {_at(24, 576, 27, 18): '70%'},
 );
 
 final _settingsCompact = DrawnPage(
@@ -248,9 +309,10 @@ final _settingsCompact = DrawnPage(
     DrawnSign(
       .back,
       'Back',
-      _at(25, 17, 9.4, 16),
+      _letters(25, 17, 9.4, 16),
       target: _at(10, 4, 95.8, 44),
       size: .regular,
+      weight: .regular,
       ink: .textMuted,
     ),
     DrawnSign(
@@ -263,8 +325,8 @@ final _settingsCompact = DrawnPage(
   ],
   words: {_at(53.2, 17, 37.6, 16): 'BACK'},
   switches: {
-    const Offset(290, 374): (label: 'Wi-Fi-only downloads', isOn: true),
-    const Offset(290, 428): (label: 'Notify about changes', isOn: true),
+    _at(290, 361, 36.6, 25.3): (label: 'Wi-Fi-only downloads', isOn: true),
+    _at(290, 415, 36.6, 25.3): (label: 'Notify about changes', isOn: true),
   },
 );
 
@@ -275,15 +337,15 @@ final _settingsWide = DrawnPage(
     DrawnSign(
       .done,
       'online',
-      _around(54, 606, 9.5),
+      _around(54, 606, width: 9.5),
       size: .regular,
       ink: .success,
     ),
   ],
   switches: {
-    const Offset(660, 290): (label: 'Wi-Fi-only downloads', isOn: true),
-    const Offset(660, 344): (label: 'Notify about changes', isOn: true),
-    const Offset(1156, 196): (label: 'Reduce motion', isOn: false),
+    _at(660, 277, 36.6, 25.3): (label: 'Wi-Fi-only downloads', isOn: true),
+    _at(660, 331, 36.6, 25.3): (label: 'Notify about changes', isOn: true),
+    _at(1156, 183, 36.6, 25.3): (label: 'Reduce motion', isOn: false),
   },
 );
 
@@ -294,14 +356,14 @@ final _homeCompact = DrawnPage(
     DrawnSign(
       .settings,
       'Settings',
-      _at(183.3, 18, 25.2, 17.7),
+      _letters(183.3, 18, 25.2, 17.7),
       target: _at(174, 6, 128, 44),
       ink: .textMuted,
     ),
     DrawnSign(
       .notifications,
       '3',
-      _at(320.2, 18, 25.2, 17.7),
+      _letters(320.2, 18, 25.2, 17.7),
       target: _at(310, 6, 64, 44),
       ink: .textInverse,
       isOnSlab: true,
@@ -309,7 +371,7 @@ final _homeCompact = DrawnPage(
     DrawnSign(
       .pause,
       'Pause',
-      _at(58.6, 362, 16.8, 17.7),
+      _letters(58.6, 362, 16.8, 17.7),
       target: _at(20, 350, 150, 44),
       ink: .textInverse,
       isOnSlab: true,
@@ -317,9 +379,10 @@ final _homeCompact = DrawnPage(
     DrawnSign(
       .up,
       'Open player',
-      _at(215.6, 362, 8.4, 17.7),
+      _letters(215.6, 362, 8.4, 17.7),
       target: _at(182, 350, 188, 44),
     ),
+    ..._bottomBar(open: .home),
   ],
   words: {
     _at(217.5, 19, 75.2, 16): 'SETTINGS',
@@ -334,7 +397,7 @@ final _homeWide = DrawnPage(
     DrawnSign(
       .pause,
       'Pause',
-      _at(390.6, 272, 16.8, 17.7),
+      _letters(390.6, 272, 16.8, 17.7),
       target: _at(352, 260, 150, 44),
       ink: .textInverse,
       isOnSlab: true,
@@ -342,20 +405,20 @@ final _homeWide = DrawnPage(
     DrawnSign(
       .up,
       'Open player',
-      _at(543.6, 272, 8.4, 17.7),
+      _letters(543.6, 272, 8.4, 17.7),
       target: _at(516, 260, 176, 44),
     ),
     DrawnSign(
       .album,
       'GO TO ALBUM',
-      _at(364, 359, 24.6, 15.2),
+      _letters(364, 359, 24.6, 15.2),
       target: _at(352, 346, 147, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .artist,
       'GO TO ARTIST',
-      _at(525, 359, 24.6, 15.2),
+      _letters(525, 359, 24.6, 15.2),
       target: _at(513, 346, 155.2, 44),
       ink: .firstInk,
     ),
@@ -374,28 +437,28 @@ final _searchCompact = DrawnPage(
     DrawnSign(
       .shuffle,
       'SHUFFLE RESULTS',
-      _at(26, 89, 22.8, 14.2),
+      _letters(26, 89, 22.8, 14.2),
       target: _at(14, 76, 168.4, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .sort,
       'SORT',
-      _at(208.4, 89, 15.2, 14.2),
+      _letters(208.4, 89, 15.2, 14.2),
       target: _at(196.4, 76, 77.2, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .unticked,
       'SELECT',
-      _at(299.6, 89, 22.8, 14.2),
+      _letters(299.6, 89, 22.8, 14.2),
       target: _at(287.6, 76, 100, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .play,
       '|>',
-      _at(245, 498, 18, 19),
+      _letters(245, 498, 18, 19),
       target: _at(232, 486, 44, 44),
       size: .regular,
       ink: .textInverse,
@@ -404,7 +467,7 @@ final _searchCompact = DrawnPage(
     DrawnSign(
       .seeAll,
       '>>',
-      _at(347, 498, 18, 19),
+      _letters(347, 498, 18, 19),
       target: _at(334, 486, 44, 44),
       size: .regular,
       ink: .textInverse,
@@ -413,7 +476,7 @@ final _searchCompact = DrawnPage(
     DrawnSign(
       .more,
       '...',
-      _at(338.5, 596, 27, 17.7),
+      _letters(338.5, 596, 27, 17.7),
       target: _at(330, 583, 44, 44),
       size: .regular,
     ),
@@ -432,21 +495,21 @@ final _searchWide = DrawnPage(
     DrawnSign(
       .shuffle,
       'SHUFFLE RESULTS',
-      _at(76, 159, 24.6, 15.2),
+      _letters(76, 159, 24.6, 15.2),
       target: _at(64, 146, 179.8, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .sort,
       'SORT',
-      _at(269.8, 159, 16.4, 15.2),
+      _letters(269.8, 159, 16.4, 15.2),
       target: _at(257.8, 146, 81.4, 44),
       ink: .firstInk,
     ),
     DrawnSign(
       .unticked,
       'SELECT',
-      _at(365.2, 159, 24.6, 15.2),
+      _letters(365.2, 159, 24.6, 15.2),
       target: _at(353.2, 146, 106, 44),
       ink: .firstInk,
     ),
@@ -458,25 +521,26 @@ final _searchWide = DrawnPage(
   },
 );
 
-/// The signs of a banner and of the row under it. The row begins at [left].
+/// The signs of a banner, with its [mark], and of the row under it, which
+/// begins with [more].
 List<DrawnSign> _bannerSigns({
-  required double left,
-  required double top,
-  required Rect forward,
+  required Offset mark,
+  required Offset more,
+  required DrawnLetters forward,
   required Offset dismissBanner,
   required Offset dismissRow,
 }) => [
   DrawnSign(
     .close,
     'Offline',
-    _around(left + (left > 100 ? 28 : 24), top + 29, 12.6),
+    (middle: mark, width: 12.6),
     size: .large,
     ink: .warning,
   ),
   DrawnSign(
     .add,
     'More',
-    _around(left + 22, top + 86, 10.1),
+    (middle: more, width: 10.1),
     size: .regular,
     ink: .secondInk,
   ),
@@ -485,11 +549,7 @@ List<DrawnSign> _bannerSigns({
     DrawnSign(
       .close,
       'dismiss',
-      Rect.fromCenter(
-        center: corner + const Offset(22, 22.6),
-        width: 7.6,
-        height: 15.2,
-      ),
+      (middle: corner + const Offset(22, 22.6), width: 7.6),
       target: corner & const Size(44, 44),
       ink: .textMuted,
     ),
@@ -503,7 +563,7 @@ final _bannersCompact = DrawnPage(
     DrawnSign(
       .notifications,
       '3',
-      _at(196.2, 20, 25.2, 17.7),
+      _letters(196.2, 20, 25.2, 17.7),
       target: _at(182, 8, 72, 44),
       ink: .textInverse,
       isOnSlab: true,
@@ -511,20 +571,20 @@ final _bannersCompact = DrawnPage(
     DrawnSign(
       .shuffle,
       'Shuffle',
-      _at(270.9, 20, 25.2, 17.7),
+      _letters(270.9, 20, 25.2, 17.7),
       target: _at(262, 8, 52, 44),
     ),
     DrawnSign(
       .settings,
       'Settings',
-      _at(330.9, 20, 25.2, 17.7),
+      _letters(330.9, 20, 25.2, 17.7),
       target: _at(322, 8, 52, 44),
       ink: .textMuted,
     ),
     ..._bannerSigns(
-      left: 10,
-      top: 598,
-      forward: _at(309, 674, 9, 18),
+      mark: const Offset(34, 627),
+      more: const Offset(32, 684),
+      forward: _letters(309, 674, 9, 18),
       dismissBanner: const Offset(330, 605),
       dismissRow: const Offset(334, 662),
     ),
@@ -541,9 +601,9 @@ final _bannersWide = DrawnPage(
   wide,
   isApprovedInLight: false,
   signs: _bannerSigns(
-    left: 880,
-    top: 612,
-    forward: _at(1145, 688, 9, 18),
+    mark: const Offset(908, 641),
+    more: const Offset(902, 698),
+    forward: _letters(1145, 688, 9, 18),
     dismissBanner: const Offset(1168, 619),
     dismissRow: const Offset(1170, 676),
   ),
@@ -587,7 +647,7 @@ final _menu = DrawnPage(
       DrawnSign(
         sign,
         name,
-        _at(left, top, width, 16.4),
+        _letters(left, top, width, 16.4),
         target: target,
         ink: sign == .close ? .error : .firstInk,
       ),
@@ -602,6 +662,87 @@ final _menu = DrawnPage(
     _at(70, 653, 144, 18): 'Delete downloads',
     _at(70, 697, 72, 18): 'Get info',
     _at(70, 741, 63, 18): 'Convert',
+  },
+);
+
+final _album = DrawnPage(
+  'album',
+  wide,
+  signs: [
+    for (var row = 0; row < 8; row++)
+      DrawnSign(
+        .moreInRow,
+        'more ...',
+        _letters(1166, 350.0 + row * 44, 45, 18),
+        target: _at(1166, 336.0 + row * 44, 45, 44),
+        size: .regular,
+      ),
+  ],
+);
+
+final _undo = DrawnPage(
+  'album_playnext',
+  compact,
+  isApprovedInLight: false,
+  signs: [
+    DrawnSign(
+      .undo,
+      'UNDO',
+      _letters(304.8, 668, 15.2, 14.2),
+      target: _at(292.8, 655, 77.2, 44),
+      ink: .firstInk,
+    ),
+  ],
+  words: {_at(327.6, 668, 30.4, 14.2): 'UNDO'},
+);
+
+final _deletions = DrawnPage(
+  'deletions',
+  compact,
+  isApprovedInLight: false,
+  signs: [
+    for (final (sign, label, y, ink) in const [
+      (OsmlSign.pending, 'Deleting', 194.0, OsmlColor.firstInk),
+      (OsmlSign.done, 'Deleted', 302.0, OsmlColor.success),
+      (OsmlSign.attention, 'Not all deleted', 384.0, OsmlColor.warning),
+    ])
+      DrawnSign(
+        sign,
+        label,
+        _around(24, y, width: 11.4),
+        size: .large,
+        ink: ink,
+      ),
+  ],
+  words: {
+    _at(44, 179, 189, 18): 'Deleting  ·  3 tracks',
+    _at(44, 287, 180, 18): 'Deleted  ·  3 tracks',
+    _at(44, 369, 180, 18): 'Some tracks were not',
+  },
+);
+
+final _notifications = DrawnPage(
+  'banners_popup',
+  compact,
+  isApprovedInLight: false,
+  signs: [
+    for (final (sign, label, y, ink) in const [
+      (OsmlSign.close, 'Offline', 198.0, OsmlColor.warning),
+      (OsmlSign.question, 'Edit conflict', 300.0, OsmlColor.secondInk),
+      (OsmlSign.attention, 'Changed', 450.0, OsmlColor.warning),
+    ])
+      DrawnSign(
+        sign,
+        label,
+        _around(40, y, width: 11.4),
+        size: .large,
+        ink: ink,
+      ),
+  ],
+  words: {
+    _at(60, 188, 63, 18): 'Offline',
+    _at(60, 290, 144, 18): '2 edit conflicts',
+    _at(60, 440, 297, 18): '3 downloads changed on the server',
   },
 );
 
@@ -620,6 +761,11 @@ final _tickBoxes = DrawnPage(
       ('check Amber Garden', TickBoxLook.unpickable),
       ('check Distant Tide', TickBoxLook.empty),
     ].indexed)
-      Offset(28.7, 222 + index * 52): (label: label, look: look),
+      look == .unpickable
+          ? _at(16, 213.0 + index * 52, 27, 18)
+          : _at(14, 212.0 + index * 52, 29.4, 19.6): (
+        label: label,
+        look: look,
+      ),
   },
 );

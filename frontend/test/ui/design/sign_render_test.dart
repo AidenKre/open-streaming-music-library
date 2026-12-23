@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,14 +40,16 @@ Widget _centredAt(Offset middle, Widget child) => Positioned(
 
 Widget _signOf(DrawnSign drawn, OsmlTokens osml) {
   final sign = Sign(
+    key: ValueKey(drawn),
     drawn.sign,
     label: drawn.label,
     size: drawn.size,
+    weight: drawn.weight,
     ink: drawn.ink,
     isPrintedTwice: drawn.isPrintedTwice,
   );
   final target = drawn.target;
-  if (target == null) return _centredAt(drawn.letters.center, sign);
+  if (target == null) return _centredAt(drawn.letters.middle, sign);
   return Positioned.fromRect(
     rect: target,
     child: Semantics(
@@ -54,7 +58,7 @@ Widget _signOf(DrawnSign drawn, OsmlTokens osml) {
       child: ColoredBox(
         color: osml.color(drawn.isOnSlab ? .text : .background),
         child: Stack(
-          children: [_centredAt(drawn.letters.center - target.topLeft, sign)],
+          children: [_centredAt(drawn.letters.middle - target.topLeft, sign)],
         ),
       ),
     ),
@@ -80,18 +84,28 @@ class _ApprovedPlaces extends StatelessWidget {
             rect: place,
             child: FittedBox(child: Text(text, style: word)),
           ),
-        for (final MapEntry(key: middle, value: box) in page.tickBoxes.entries)
+        for (final MapEntry(key: place, value: box) in page.tickBoxes.entries)
           _centredAt(
-            middle,
-            TickBox(look: box.look, label: box.label, onTap: () {}),
+            place.center,
+            Opacity(
+              // As the row fades that cannot be picked.
+              opacity: box.look == .unpickable ? 0.5 : 1,
+              child: TickBox(
+                key: ValueKey(place),
+                look: box.look,
+                label: box.label,
+                onTap: () {},
+              ),
+            ),
           ),
-        for (final MapEntry(key: left, value: drawn) in page.switches.entries)
+        for (final MapEntry(key: place, value: drawn) in page.switches.entries)
           Positioned(
-            left: left.dx,
-            top: left.dy,
+            left: place.left,
+            top: place.center.dy,
             child: FractionalTranslation(
               translation: const Offset(0, -0.5),
               child: Switch(
+                key: ValueKey(place),
                 label: drawn.label,
                 isOn: drawn.isOn,
                 onChanged: (_) {},
@@ -236,22 +250,48 @@ void _approvedPageTests() {
         );
 
         expect(tester.takeException(), isNull);
-        expect(find.byType(Sign), findsAtLeast(page.signs.length));
-        for (final drawn in page.signs) {
-          // The approved width of a sign of placed characters is not known.
-          if (drawn.letters.width == 1) continue;
-          final widths = tester
-              .widgetList<Sign>(find.byType(Sign))
-              .where((sign) => sign.sign == drawn.sign)
-              .map((sign) => tester.getSize(find.byWidget(sign)).width);
-          expect(
-            widths,
-            contains(closeTo(drawn.letters.width, 2.1)),
-            reason: drawn.label,
-          );
-        }
+        _expectApprovedSizes(tester, page);
       });
     }
+  }
+}
+
+void _expectApprovedSizes(WidgetTester tester, DrawnPage page) {
+  for (final drawn in page.signs) {
+    final width = drawn.letters.width;
+    if (width == null) continue;
+    // The approved pages have more sizes of a sign than the app, up to 0.7 a
+    // letter apart.
+    final letters = max(3, drawn.sign.characters.length);
+    expect(
+      tester.getSize(find.byKey(ValueKey(drawn))).width,
+      closeTo(width, 0.7 * letters),
+      reason: drawn.label,
+    );
+  }
+  for (final MapEntry(key: place, value: box) in page.tickBoxes.entries) {
+    final drawing = find.descendant(
+      of: find.byKey(ValueKey(place)),
+      matching: find.byType(Sign),
+    );
+    expect(
+      tester.getRect(drawing),
+      rectMoreOrLessEquals(place, epsilon: 1.5),
+      reason: box.label,
+    );
+  }
+  for (final MapEntry(key: place, value: drawn) in page.switches.entries) {
+    Rect sideOf(String side) => tester.getRect(
+      find.descendant(
+        of: find.byKey(ValueKey(place)),
+        matching: find.text(side),
+      ),
+    );
+    expect(
+      sideOf('[').expandToInclude(sideOf(']')),
+      rectMoreOrLessEquals(place, epsilon: 1.5),
+      reason: drawn.label,
+    );
   }
 }
 

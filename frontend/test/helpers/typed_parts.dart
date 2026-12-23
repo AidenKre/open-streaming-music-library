@@ -19,6 +19,11 @@ List<Size> textSizesIn(WidgetTester tester, Finder part) => [
   for (final paragraph in _paragraphsIn(tester, part)) paragraph.size,
 ];
 
+/// How each text in [part] is set, in the order of its widgets.
+List<TextStyle> textStylesIn(WidgetTester tester, Finder part) => [
+  for (final paragraph in _paragraphsIn(tester, part)) paragraph.text.style!,
+];
+
 /// What a screen reader says for each thing it stops at, in its order.
 List<String> spokenLabels(WidgetTester tester) => [
   for (final node in tester.semantics.simulatedAccessibilityTraversal())
