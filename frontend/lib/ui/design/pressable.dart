@@ -2,11 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'osml_theme.dart';
-import 'tokens.dart';
-
-const _minTarget = 48.0;
-const _ringWidth = 2.0;
+import 'focus_ring.dart';
+import 'touch_target.dart';
 
 const _tapKeys = [
   SingleActivator(LogicalKeyboardKey.enter),
@@ -21,9 +18,7 @@ const _menuKeys = [
 /// Reports what a user does to one part of the screen, each kind of input on
 /// its own, and gives the states it is in to [builder], which draws it.
 ///
-/// The target is as large as the drawing, and at least 48 pixels on each side
-/// where its parent leaves the room. A smaller drawing stands in its middle at
-/// its own size: it gets the constraints of the parent unchanged.
+/// It is a [TouchTarget] around the drawing.
 ///
 /// The states are, of [WidgetState]:
 ///
@@ -33,9 +28,8 @@ const _menuKeys = [
 /// - `pressed` while a press may still become a tap;
 /// - `disabled`, then the only one.
 ///
-/// Its only look is the focus ring, a line of [OsmlColor.firstInk] along the
-/// inner edge of the target, which moves nothing. It shows while the focus is
-/// shown and is on this target itself.
+/// Its only look is the [FocusRing] along the edge of the target. It shows
+/// while the focus is shown and is on this target itself.
 ///
 /// In one that stands inside another, the inner one takes the input it has a
 /// callback for, and the outer one gets the rest. A disabled inner one takes
@@ -192,24 +186,9 @@ class _PressableState extends State<Pressable> {
       },
     };
 
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        border: showsFocus && focus.hasPrimaryFocus
-            ? Border.all(
-                color: context.osml.color(.firstInk),
-                width: _ringWidth,
-              )
-            : null,
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        fit: StackFit.passthrough,
-        children: [
-          const SizedBox.square(dimension: _minTarget),
-          widget.builder(context, states),
-        ],
-      ),
+    return FocusRing(
+      isShown: showsFocus && focus.hasPrimaryFocus,
+      child: TouchTarget(child: widget.builder(context, states)),
     );
   }
 }

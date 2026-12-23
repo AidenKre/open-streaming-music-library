@@ -8,16 +8,38 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/render_capture.dart';
 
 /// A theme of full red, green and blue on black, to tell the inks of a
-/// painting apart: the letters green, the second ink red, an error blue.
+/// painting apart: the letters green, the second ink red, an error blue, a
+/// strong border yellow, a border cyan, paper grey and muted text white.
 final plainInks = OsmlTokens(
   color: (token) => switch (token) {
     .text => const Color(0xFF00FF00),
     .secondInk => const Color(0xFFFF0000),
     .error || .firstInk => const Color(0xFF0000FF),
-    .background => const Color(0xFF000000),
+    .background || .shadow => const Color(0xFF000000),
+    .borderStrong => const Color(0xFFFFFF00),
+    .border => const Color(0xFF00FFFF),
+    .panel || .panelAlt => const Color(0xFF606060),
     _ => const Color(0xFFFFFFFF),
   },
 );
+
+/// Whether a pixel of these parts, each from 0 to 255, is of the ink looked
+/// for.
+typedef InkTest = bool Function(int red, int green, int blue);
+
+// The inks of [plainInks], also where a mark covers a part of the pixel only.
+bool blueInk(int red, int green, int blue) =>
+    blue > 60 && red < 60 && green < 60;
+bool yellowInk(int red, int green, int blue) =>
+    red > 90 && green > 90 && blue < 60;
+bool cyanInk(int red, int green, int blue) =>
+    red < 60 && green > 90 && blue > 90;
+bool whiteInk(int red, int green, int blue) =>
+    red > 120 && green > 120 && blue > 120;
+
+/// Whether a pixel is wholly of the paper of [plainInks].
+bool plainPaper(int red, int green, int blue) =>
+    red == 0x60 && green == 0x60 && blue == 0x60;
 
 final _sheet = GlobalKey();
 
@@ -82,10 +104,6 @@ List<({String text, Rect rect})> linesOf(WidgetTester tester, Finder piece) => [
   );
 }
 
-/// Whether a pixel of these parts, each from 0 to 255, is of the ink looked
-/// for.
-typedef InkTest = bool Function(int red, int green, int blue);
-
 /// The pixels of a sheet, one for each logical pixel.
 class Painting {
   Painting._(this._bytes, this._width);
@@ -94,6 +112,18 @@ class Painting {
   final int _width;
 
   bool looksLike(Painting other) => listEquals(_bytes, other._bytes);
+
+  /// The colour of the pixel at [place] from the top left corner of the piece.
+  Color colorAt(Offset place) {
+    final (x, y) = (place.dx + pieceMargin, place.dy + pieceMargin);
+    final i = (y.floor() * _width + x.floor()) * 4;
+    return Color.fromARGB(
+      _bytes[i + 3],
+      _bytes[i],
+      _bytes[i + 1],
+      _bytes[i + 2],
+    );
+  }
 
   /// The least rectangle that holds the pixels of [ink], those in [within]
   /// only when it is given; null when there is none. Both are from the top

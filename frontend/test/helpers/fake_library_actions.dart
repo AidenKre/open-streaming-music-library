@@ -14,6 +14,10 @@ class FakeLibraryActions implements LibraryActionControls {
   /// What [play], [shuffle], [playNext] and [addToQueue] answer.
   PlaybackOutcome scopeOutcome = const Accepted(1);
 
+  /// What a play or queue action waits for after it was recorded; it throws
+  /// the error of this.
+  Future<void>? startGate;
+
   /// What a download or a delete waits for after it was recorded.
   Future<void>? downloadGate;
 
@@ -29,16 +33,12 @@ class FakeLibraryActions implements LibraryActionControls {
   };
 
   @override
-  Future<PlaybackOutcome> playNext(LibraryScope scope) async {
-    calls.add('playNext ${describe(scope)}');
-    return scopeOutcome;
-  }
+  Future<PlaybackOutcome> playNext(LibraryScope scope) =>
+      _start('playNext ${describe(scope)}', scopeOutcome);
 
   @override
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope) async {
-    calls.add('addToQueue ${describe(scope)}');
-    return scopeOutcome;
-  }
+  Future<PlaybackOutcome> addToQueue(LibraryScope scope) =>
+      _start('addToQueue ${describe(scope)}', scopeOutcome);
 
   @override
   Future<void> undoPlayNext(PlayNextReceipt receipt) async => calls.add(
@@ -46,42 +46,34 @@ class FakeLibraryActions implements LibraryActionControls {
   );
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) async {
-    calls.add('play ${describe(collection)}');
-    return scopeOutcome;
-  }
+  Future<PlaybackOutcome> play(LibraryScope collection) =>
+      _start('play ${describe(collection)}', scopeOutcome);
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) async {
-    calls.add('shuffle ${describe(collection)}');
-    return scopeOutcome;
-  }
+  Future<PlaybackOutcome> shuffle(LibraryScope collection) =>
+      _start('shuffle ${describe(collection)}', scopeOutcome);
 
   @override
   Future<PlaybackOutcome> playFromList(
     List<TrackUI> tracks,
     int startIndex, {
     required String source,
-  }) async {
-    calls.add(
-      'playFromList ${tracks.map((t) => t.uuidId).join(',')} '
-      '@$startIndex $source',
-    );
-    return playOutcome;
-  }
+  }) => _start(
+    'playFromList ${tracks.map((t) => t.uuidId).join(',')} '
+    '@$startIndex $source',
+    playOutcome,
+  );
 
   @override
   Future<PlaybackOutcome> playQuery(
     TrackUI track, {
     AlbumScope? album,
     required bool downloadedOnly,
-  }) async {
-    calls.add(
-      'playQuery ${track.uuidId} ${album == null ? 'library' : describe(album)}'
-      ' downloadedOnly=$downloadedOnly',
-    );
-    return playOutcome;
-  }
+  }) => _start(
+    'playQuery ${track.uuidId} ${album == null ? 'library' : describe(album)}'
+    ' downloadedOnly=$downloadedOnly',
+    playOutcome,
+  );
 
   @override
   Future<void> download(LibraryScope scope) =>
@@ -94,6 +86,12 @@ class FakeLibraryActions implements LibraryActionControls {
   @override
   Future<void> deleteDownloads(LibraryScope scope) =>
       _downloadAction('deleteDownloads ${describe(scope)}');
+
+  Future<PlaybackOutcome> _start(String call, PlaybackOutcome outcome) async {
+    calls.add(call);
+    if (startGate case final gate?) await gate;
+    return outcome;
+  }
 
   Future<void> _downloadAction(String call) async {
     calls.add(call);
