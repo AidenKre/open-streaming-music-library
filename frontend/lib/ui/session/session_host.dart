@@ -39,16 +39,17 @@ enum SessionDestination {
   integrations,
 }
 
-Destination _named(SessionDestination destination) => switch (destination) {
-  SessionDestination.settings => const OpenSettings(),
-  SessionDestination.downloadProgress => const OpenDownloads(),
-  SessionDestination.conversions => const OpenConversions(),
-  SessionDestination.syncDiagnostics => const OpenSyncDiagnostics(),
-  SessionDestination.uploads => const OpenUploads(),
-  SessionDestination.manageLibrary => const OpenManageLibrary(),
-  SessionDestination.duplicates => const OpenDuplicates(),
-  SessionDestination.integrations => const OpenIntegrations(),
-};
+Destination _destinationOf(SessionDestination destination) =>
+    switch (destination) {
+      SessionDestination.settings => const OpenSettings(),
+      SessionDestination.downloadProgress => const OpenDownloads(),
+      SessionDestination.conversions => const OpenConversions(),
+      SessionDestination.syncDiagnostics => const OpenSyncDiagnostics(),
+      SessionDestination.uploads => const OpenUploads(),
+      SessionDestination.manageLibrary => const OpenManageLibrary(),
+      SessionDestination.duplicates => const OpenDuplicates(),
+      SessionDestination.integrations => const OpenIntegrations(),
+    };
 
 /// The session route host: a navigator above the shell (its root
 /// route) and below the live-session scope. Session destinations and
@@ -69,7 +70,7 @@ class SessionHost extends ConsumerStatefulWidget {
         .getInheritedWidgetOfExactType<_SessionNavigatorScope>();
     final navigator = scope?.navigatorKey.currentState;
     if (navigator == null) return; // no live session (e.g. disposed)
-    final page = pageToPush(context, _named(destination));
+    final page = pageToPush(context, _destinationOf(destination));
     await navigator.push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: 'session/${destination.name}'),

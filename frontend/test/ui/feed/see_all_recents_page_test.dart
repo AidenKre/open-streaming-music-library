@@ -21,8 +21,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_recents_pager.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../../helpers/test_database.dart';
+import '../../helpers/library_seed.dart' show databaseWithAlbum;
 import '../browse_harness.dart';
 import '../fake_see_all_recents_controls.dart';
 
@@ -53,22 +52,6 @@ final _chip = find.byKey(FilterBar.downloadedChipKey);
 final _refresh = find.byTooltip('Refresh');
 final _spinner = find.byType(CircularProgressIndicator);
 
-/// The library that [_album] and [_artist] are in.
-Future<AppDatabase> _libraryDatabase() async {
-  final db = testDatabase();
-  await seedLibrary(db, const [
-    SeedTrack(
-      uuid: 'u1',
-      title: 'First',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'Second',
-    ),
-  ]);
-  return db;
-}
-
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -76,7 +59,7 @@ void main() {
   late List<bool> created;
 
   setUp(() async {
-    db = await _libraryDatabase();
+    db = await databaseWithAlbum(_album);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
     created = [];

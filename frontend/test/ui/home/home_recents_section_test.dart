@@ -18,8 +18,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_home_controls.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../../helpers/test_database.dart';
+import '../../helpers/library_seed.dart' show databaseWithAlbum;
 import '../browse_harness.dart';
 
 TrackUI _track(String uuid) => TrackUI(
@@ -48,28 +47,12 @@ const _title = 'Recently played';
 final _body = find.byKey(const ValueKey('feed.rail.home.recents.body'));
 final _chip = find.byKey(FilterBar.downloadedChipKey);
 
-/// The library that [_album] and [_artist] are in.
-Future<AppDatabase> _libraryDatabase() async {
-  final db = testDatabase(closeAtEnd: false);
-  await seedLibrary(db, const [
-    SeedTrack(
-      uuid: 'u1',
-      title: 'First',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'Second',
-    ),
-  ]);
-  return db;
-}
-
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
 
   setUp(() async {
-    db = await _libraryDatabase();
+    db = await databaseWithAlbum(_album, closeAtEnd: false);
     harness = await BrowseHarness.create(db);
   });
   tearDown(() async {
