@@ -27,7 +27,7 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
-import '../ui/browse_harness.dart';
+import 'browse_harness.dart';
 
 /// Records the manager calls instead of downloading.
 class _RecordingDownloads extends DownloadManager {
