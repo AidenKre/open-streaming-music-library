@@ -27,6 +27,9 @@ const _gone = ExampleState(status: EmptyStatus(message: exampleGoneMessage));
 const _failed = ExampleState(
   status: ErrorStatus(message: exampleLoadFailedMessage, canRetry: true),
 );
+const _failedForGood = ExampleState(
+  status: ErrorStatus(message: exampleLoadFailedMessage, canRetry: false),
+);
 
 /// Shows the page of [_album] in [state] and returns what records its commands.
 Future<FakeExampleCommands> _show(
@@ -98,11 +101,16 @@ void main() {
 
   testWidgets('without an album the page says why, with a button only where '
       'trying again can help', (tester) async {
-    await _show(tester, _gone);
-    expect(spokenLabels(tester).join('\n'), contains(exampleGoneMessage));
-    expect(find.byKey(ExamplePage.retryKey), findsNothing);
+    for (final (state, message) in [
+      (_gone, exampleGoneMessage),
+      (_failedForGood, exampleLoadFailedMessage),
+    ]) {
+      await _show(tester, state);
+      expect(spokenLabels(tester).join('\n'), contains(message));
+      expect(find.byKey(ExamplePage.retryKey), findsNothing);
+      await teardownTree(tester);
+    }
 
-    await teardownTree(tester);
     final commands = await _show(tester, _failed);
     expect(spokenLabels(tester).join('\n'), contains(exampleLoadFailedMessage));
     await tester.tap(find.byKey(ExamplePage.retryKey));

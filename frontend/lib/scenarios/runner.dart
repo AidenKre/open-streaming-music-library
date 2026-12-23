@@ -42,8 +42,8 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 
 /// [screen] under its overrides, in the themes of the app and with no debug
 /// banner. It stands in an [AppRoot], which shows the questions and toasts and
-/// hands the destinations to the opener of [screen]. Nothing moves by itself,
-/// so that a picture is the same each time.
+/// hands the destinations to the opener of [screen]. The parts of the design
+/// layer do not move.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: screen.overrides,
   child: MaterialApp(

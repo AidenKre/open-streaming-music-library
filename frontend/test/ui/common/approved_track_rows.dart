@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/row_download.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -171,33 +172,17 @@ typedef _Track = ({
   bool isSaved,
 });
 
-_Track _track(
-  int number,
-  String title,
-  int seconds, {
-  bool isPlaying = false,
-  bool isSaved = false,
-}) => (
-  number: number,
-  title: title,
-  seconds: seconds,
-  isPlaying: isPlaying,
-  isSaved: isSaved,
-);
-
 /// The tracks of the album on the approved pages.
-final _salt = [
-  _track(1, 'Salt Line', 201),
-  _track(2, 'Night Drive', 252, isPlaying: true),
-  _track(3, 'Velvet Notes', 163),
-  _track(4, 'Soft Moon', 216, isSaved: true),
-  _track(5, 'Hollow Road', 269),
-  _track(6, 'Second Sky', 291, isSaved: true),
-  _track(7, 'Amber Garden', 205, isSaved: true),
-  _track(8, 'Distant Tide', 258),
-  _track(9, 'Iron Radio', 141),
-  _track(10, 'Dust Static', 194, isSaved: true),
-  _track(11, 'Blue Engine', 247),
+final List<_Track> _salt = [
+  for (final (index, track)
+      in sampleLibrary.tracksOf(sampleLibrary.albums.first).indexed)
+    (
+      number: index + 1,
+      title: track.title!,
+      seconds: track.duration!.round(),
+      isPlaying: track.uuidId == sampleLibrary.playing.uuidId,
+      isSaved: track.isDownloaded,
+    ),
 ];
 
 /// The length of each of [_salt], as it is typed.
@@ -444,42 +429,14 @@ final List<DrawnRow> _downloadedOnCompact = [
       ),
 ];
 
+/// The cover of each track that the listener added, and its length as it is
+/// typed.
 const _queued = [
-  (
-    title: 'Glass Harbour',
-    artist: 'Halcyon Pier',
-    album: SampleAlbum.glassHarbour,
-    seconds: 227,
-    length: '3:47',
-  ),
-  (
-    title: 'Static Bloom',
-    artist: 'The Quiet Engines',
-    album: SampleAlbum.lowTideHymns,
-    seconds: 303,
-    length: '5:03',
-  ),
-  (
-    title: 'Tidewater',
-    artist: 'Lantern Coast',
-    album: SampleAlbum.paperOrchard,
-    seconds: 209,
-    length: '3:29',
-  ),
-  (
-    title: 'Quiet Machines',
-    artist: 'The Quiet Engines',
-    album: SampleAlbum.lowTideHymns,
-    seconds: 278,
-    length: '4:38',
-  ),
-  (
-    title: 'Amber Lines',
-    artist: 'Oda Brink',
-    album: SampleAlbum.cinderRoad,
-    seconds: 178,
-    length: '2:58',
-  ),
+  (SampleAlbum.glassHarbour, '3:47'),
+  (SampleAlbum.lowTideHymns, '5:03'),
+  (SampleAlbum.paperOrchard, '3:29'),
+  (SampleAlbum.lowTideHymns, '4:38'),
+  (SampleAlbum.cinderRoad, '2:58'),
 ];
 
 /// The rows the listener added, without the x that the page sets beside each.
@@ -492,21 +449,23 @@ List<DrawnRow> _queue(
   required double pitch,
   required EdgeInsets insets,
 }) => [
-  for (final (index, track) in _queued.indexed)
+  for (final (index, (album, length)) in _queued.indexed)
     // The texts keep their distance from the middle, however high the row is.
-    if ((at.dy + pitch * index, at.dy + pitch * (index + 0.5)) case (
-      final top,
-      final middle,
-    ))
+    if ((
+          sampleLibrary.queue[index],
+          at.dy + pitch * index,
+          at.dy + pitch * (index + 0.5),
+        )
+        case (final track, final top, final middle))
       (
         at: Rect.fromLTWH(at.dx, top, width, pitch),
         row: TrackRow(
           id: 'entry-$index',
           number: index + 1,
-          cover: coverOf(track.album),
-          title: track.title,
-          artist: track.artist,
-          length: Duration(seconds: track.seconds),
+          cover: coverOf(album),
+          title: track.title!,
+          artist: track.artist!,
+          length: Duration(seconds: track.duration!.round()),
           isNext: index == 0,
           onTap: _ignore,
           onLongPress: _ignoreMenu,
@@ -514,10 +473,10 @@ List<DrawnRow> _queue(
         ),
         words: {
           '${index + 1}': Offset(at.dx + insets.left, middle - 9),
-          track.title: Offset(at.dx + insets.left + 70, middle - 18),
-          track.artist: Offset(at.dx + insets.left + 70, middle + 1),
+          track.title!: Offset(at.dx + insets.left + 70, middle - 18),
+          track.artist!: Offset(at.dx + insets.left + 70, middle + 1),
           if (index == 0) 'NEXT': Offset(at.dx + insets.left + 192, middle + 1),
-          track.length: Offset(at.dx + width - insets.right - 36, middle - 9),
+          length: Offset(at.dx + width - insets.right - 36, middle - 9),
         },
         ground: .page,
         leftOut: const {},

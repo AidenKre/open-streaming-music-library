@@ -1,20 +1,12 @@
 // The example feature that a new page is copied from, held to the rules of
 // lib/ as if it were there.
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/lib_sources.dart';
 import 'layering_rules.dart';
 import 'source_tree.dart';
 
-const _folder = 'test/templates/app/';
-
-final _example = {
-  for (final entry in Directory(_folder).listSync(recursive: true))
-    if (entry is File && entry.path.endsWith('.dart'))
-      entry.path.substring(_folder.length): entry.readAsStringSync(),
-};
+final _example = dartSourcesIn('test/templates/app/');
 
 void main() {
   test('the example feature follows every rule of lib/', () {
@@ -39,9 +31,5 @@ void main() {
           if (!target.contains(':') && !lib.files.containsKey(target))
             '$path imports $target',
     ], isEmpty);
-    expect(
-      lib.files['scenarios/features/example_scenarios.dart']!.imports,
-      contains('scenarios/fakes/sample_library.dart'),
-    );
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,7 @@ import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 
@@ -22,10 +25,12 @@ final _library = Provider<String>((ref) => 'the real library');
 
 /// A page of the design layer whose view model asks for what a step says.
 class _Stage {
+  late BuildContext _context;
   late WidgetRef _ref;
 
   late final Widget home = Consumer(
     builder: (context, ref, _) {
+      _context = context;
       _ref = ref;
       return ColoredBox(color: context.osml.color(.background));
     },
@@ -54,6 +59,13 @@ class _Stage {
             onCancel: () {},
           ),
         ),
+  );
+
+  ScenarioStep opensPanel(String words) => ScenarioStep(
+    label: 'Panel',
+    action: 'press for more',
+    run: () async =>
+        unawaited(showPanel<void>(_context, builder: (_) => Text(words))),
   );
 
   ScenarioStep tells(String message) => ScenarioStep(
@@ -207,5 +219,36 @@ void _openerTests() {
       'page 1 of the fake library',
       'page 2 of the fake library',
     ]);
+  });
+
+  testWidgets('a panel that a step opens is closed when a destination takes '
+      'the place of the screen', (tester) async {
+    final stage = _Stage();
+    final hasPanel = <bool>[];
+    // Also when the page that was opened hides it.
+    final panel = find.text('panel', skipOffstage: false);
+    final probe = ScenarioProbe(tester)
+      ..onLine = (_) => hasPanel.add(panel.evaluate().isNotEmpty);
+    probe.run(
+      ['sample'],
+      [
+        Scenario(
+          name: 'sample',
+          open: () => ScenarioScreen(
+            home: stage.home,
+            overrides: [_library.overrideWithValue('the fake library')],
+            opener: _Opener.new,
+            steps: [
+              stage.opensPanel('panel'),
+              stage.opens(_artist, action: 'press the name'),
+            ],
+          ),
+        ),
+      ],
+    );
+    await probe.pumpToEnd();
+
+    expect(probe.lines.last, scenarioDoneLine);
+    expect(hasPanel.take(2), [true, false]);
   });
 }

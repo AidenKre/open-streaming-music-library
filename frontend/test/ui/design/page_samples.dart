@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -25,28 +26,23 @@ import 'package:frontend/ui/design/toner_patch.dart';
 
 import 'covered_page_sample.dart';
 
-const _tracks = [
-  ('Salt Line', '3:21'),
-  ('Night Drive', '4:12  ·  Playing'),
-  ('Velvet Notes', '2:43'),
-  ('Soft Moon', '3:36 · Saved'),
-  ('Hollow Road', '4:29'),
-  ('Second Sky', '4:51 · Saved'),
-  ('Amber Garden', '3:25 · Saved'),
-  ('Distant Tide', '4:18'),
-  ('Iron Radio', '2:21'),
-  ('Dust Static', '3:14 · Saved'),
-  ('Blue Engine', '4:07'),
+/// Title and lower line of each track of the album.
+final _tracks = [
+  for (final track in sampleLibrary.tracksOf(sampleLibrary.albums.first))
+    (
+      track.title!,
+      track.uuidId == sampleLibrary.playing.uuidId
+          ? '${track.formattedDuration}  ·  Playing'
+          : track.isDownloaded
+          ? '${track.formattedDuration} · Saved'
+          : track.formattedDuration,
+    ),
 ];
-const _albums = [
-  ('White Room', 'Mira Velde'),
-  ('Signal Fires', 'Halcyon Pier'),
-  ('Long Division', 'The Quiet Engines'),
-  ('Two Lamps', 'Lantern Coast'),
-  ('Weather Report', 'Tessel Grey'),
-  ('Ferry Songs', 'Oda Brink'),
-  ('Grey Weather', 'Tessel Grey'),
-  ('Lamp Row', 'Halcyon Pier'),
+
+/// Title and artist of each album, the one that was added last first.
+final _albums = [
+  for (final album in sampleLibrary.albums.reversed)
+    (album.name!, album.artist!),
 ];
 
 const _albumTitle = 'Salt and Signal';

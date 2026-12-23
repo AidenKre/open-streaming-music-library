@@ -278,6 +278,49 @@ void _drawingTests() {
       _failsNaming(['failed', '430', '100%', 'no cover']),
     );
   });
+
+  testWidgets('a page that goes wrong only after its first frame fails', (
+    tester,
+  ) async {
+    await expectLater(
+      () => _smoke(
+        tester,
+        _onlyAt(
+          'ready',
+          390,
+          100,
+          (place) => _GrowsAfterFirstFrame(room: place.width),
+        ),
+      ),
+      _failsNaming(['ready', '390', '100%']),
+    );
+  });
+}
+
+/// Fits at first, and is one pixel wider than [room] from its second frame on.
+class _GrowsAfterFirstFrame extends StatefulWidget {
+  const _GrowsAfterFirstFrame({required this.room});
+
+  final double room;
+
+  @override
+  State<_GrowsAfterFirstFrame> createState() => _GrowsAfterFirstFrameState();
+}
+
+class _GrowsAfterFirstFrameState extends State<_GrowsAfterFirstFrame> {
+  bool _hasGrown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => setState(() => _hasGrown = true),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Row(children: [if (_hasGrown) SizedBox(width: widget.room + 1)]);
 }
 
 void _signTests() {
