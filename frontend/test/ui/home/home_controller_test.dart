@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -116,6 +117,7 @@ class _ScriptedRecents implements RecentlyPlayedRepository {
   Stream<List<ResolvedRecent>> watchRecent({
     int limit = 20,
     bool downloadedOnly = false,
+    MediaKind? kind,
   }) {
     final s = _LateStream(limit, downloadedOnly);
     streams.add(s);
@@ -212,7 +214,7 @@ void main() {
         .whenComplete(() => c.removeListener(check));
   }
 
-  group('Downloaded chip (SC-09 manual)', () {
+  group('Downloaded chip (manual policy)', () {
     test('starts OFF even when offline', () async {
       await start(isOffline: true);
       final c = controls();

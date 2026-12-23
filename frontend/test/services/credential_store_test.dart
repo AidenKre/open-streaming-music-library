@@ -12,8 +12,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/credential_store.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 
 const _alice = Credentials(
@@ -34,10 +36,13 @@ void main() {
   late FakeSecureBackend secure;
   late CredentialStore store;
 
+  CredentialStore newStore([Capabilities device = macDevice]) =>
+      FakeKeychainStore(secure, dir, device: device);
+
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('credential_store_test_');
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = newStore();
   });
 
   tearDown(() async {
@@ -73,7 +78,7 @@ void main() {
 
     test('a fresh store reads what an earlier one saved', () async {
       await store.save(_alice);
-      final again = CredentialStore(secure: secure, directory: dir);
+      final again = newStore();
       expect(await again.read(), _alice);
     });
 
@@ -133,7 +138,7 @@ void main() {
     });
   });
 
-  group('owner-only fallback file (decision O4)', () {
+  group('owner-only fallback file', () {
     test('an unusable secure store saves to an owner-only file and reads it '
         'back', () async {
       secure.makeUnusable();
@@ -174,7 +179,7 @@ void main() {
     test('a read that falls back to the file also reports it', () async {
       secure.makeUnusable();
       await store.save(_alice);
-      final again = CredentialStore(secure: secure, directory: dir);
+      final again = newStore();
       expect(again.status.value.kind, CredentialStorageKind.unknown);
       expect(await again.read(), _alice);
       expect(again.status.value.kind, CredentialStorageKind.fallbackFile);
@@ -193,7 +198,7 @@ void main() {
         ..writeError = null
         ..deleteError = null;
       expect(secure.values, isNotEmpty, reason: 'the older secure value');
-      final fresh = CredentialStore(secure: secure, directory: dir);
+      final fresh = newStore();
       expect(await fresh.read(), _bob);
     });
 
@@ -275,7 +280,7 @@ void main() {
       await store.delete();
       expect(await store.read(), isNull);
       secure.deleteError = null; // the keychain works again
-      final fresh = CredentialStore(secure: secure, directory: dir);
+      final fresh = newStore();
       expect(await fresh.read(), isNull);
     });
 
@@ -306,10 +311,7 @@ void main() {
         'marker succeeds', () async {
       final blocker = File('${dir.path}/not-a-directory');
       await blocker.writeAsString('x');
-      final blocked = CredentialStore(
-        secure: secure,
-        directory: Directory(blocker.path),
-      );
+      final blocked = FakeKeychainStore(secure, Directory(blocker.path));
       secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
       secure.deleteError = StateError('keychain locked');
       await expectLater(blocked.delete(), throwsA(anything));
@@ -333,9 +335,9 @@ void main() {
     'a chmod that fails refuses the fallback file and leaves none',
     () async {
       final calls = <List<String>>[];
-      final refusing = CredentialStore(
-        secure: secure,
-        directory: dir,
+      final refusing = FakeKeychainStore(
+        secure,
+        dir,
         runProcess: (executable, arguments) async {
           calls.add([executable, ...arguments]);
           return ProcessResult(0, 1, '', 'Operation not permitted');
@@ -350,8 +352,21 @@ void main() {
       expect(dirListing(), isEmpty);
       expect(await refusing.read(), isNull);
     },
-    skip: !(Platform.isMacOS || Platform.isLinux),
   );
+
+  test('a device that cannot run chmod keeps the file without it', () async {
+    for (final device in [iPhoneDevice, androidDevice]) {
+      final phone = FakeKeychainStore(
+        secure,
+        dir,
+        device: device,
+        runProcess: (_, _) => fail('a phone cannot start a process'),
+      );
+      secure.makeUnusable();
+      await phone.save(_alice);
+      expect(await phone.read(), _alice);
+    }
+  });
 
   group('secure storage errors are classified', () {
     PlatformException darwin(int status, String message) => PlatformException(
@@ -487,10 +502,7 @@ void main() {
     test('an unusable secure store with a file reads the file', () async {
       secure.makeUnusable();
       await store.save(_alice);
-      expect(
-        await CredentialStore(secure: secure, directory: dir).read(),
-        _alice,
-      );
+      expect(await newStore().read(), _alice);
     });
 
     test(
@@ -499,17 +511,11 @@ void main() {
       () async {
         secure.makeUnusable();
         for (var launch = 0; launch < 3; launch++) {
-          expect(
-            await CredentialStore(secure: secure, directory: dir).read(),
-            isNull,
-          );
+          expect(await newStore().read(), isNull);
         }
-        await CredentialStore(secure: secure, directory: dir).save(_alice);
+        await newStore().save(_alice);
         expect(await fallback().exists(), isTrue);
-        expect(
-          await CredentialStore(secure: secure, directory: dir).read(),
-          _alice,
-        );
+        expect(await newStore().read(), _alice);
       },
     );
   });
@@ -522,10 +528,7 @@ void main() {
     CredentialStore blockedStore() {
       final blocker = File('${dir.path}/not-a-directory');
       blocker.writeAsStringSync('x');
-      return CredentialStore(
-        secure: secure,
-        directory: Directory(blocker.path),
-      );
+      return FakeKeychainStore(secure, Directory(blocker.path));
     }
 
     test('a delete that clears nothing still throws, reads signed out for '
@@ -537,9 +540,9 @@ void main() {
       expect(await blocked.read(), isNull);
       expect(blocked.clearFailed, isTrue);
       // The next launch reads what is really stored: the old sign-in.
-      final nextLaunch = CredentialStore(
-        secure: secure,
-        directory: Directory('${dir.path}/not-a-directory'),
+      final nextLaunch = FakeKeychainStore(
+        secure,
+        Directory('${dir.path}/not-a-directory'),
       );
       expect(await nextLaunch.read(), _alice);
       expect(nextLaunch.clearFailed, isFalse);
@@ -588,7 +591,7 @@ void main() {
     /// with the secure store working again at log-out.
     Future<void> signInToFile() async {
       secure.writeError = StateError('keychain write failed');
-      await CredentialStore(secure: secure, directory: dir).save(_alice);
+      await newStore().save(_alice);
       secure.writeError = null;
       expect(Credentials.tryParse(fallback().readAsStringSync()), _alice);
     }
@@ -596,16 +599,12 @@ void main() {
     test('the signed-out marker replaces the file: the next launch reads '
         'signed out', () async {
       await signInToFile();
-      final store = CredentialStore(
-        secure: secure,
-        directory: dir,
-        deleteFile: throwingDelete,
-      );
+      final store = FakeKeychainStore(secure, dir, deleteFile: throwingDelete);
       final error = await store.delete().then<Object?>(
         (_) => null,
         onError: (Object e) => e,
       );
-      final nextLaunch = CredentialStore(secure: secure, directory: dir);
+      final nextLaunch = newStore();
       expect(
         await nextLaunch.read(),
         isNull,
@@ -616,61 +615,58 @@ void main() {
       expect(await store.read(), isNull);
     });
 
-    test(
-      'when the marker cannot be written either, delete throws and says '
-      'the clear failed',
-      () async {
-        await signInToFile();
-        final store = CredentialStore(
-          secure: secure,
-          directory: dir,
-          deleteFile: throwingDelete,
-          // The owner-only chmod of the marker's temp file fails.
-          runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
-        );
-        final error = await store.delete().then<Object?>(
-          (_) => null,
-          onError: (Object e) => e,
-        );
-        expect(
-          store.clearFailed,
-          isTrue,
-          reason: 'the stored sign-in is still on disk',
-        );
-        expect(error, isNotNull);
-        expect(await store.read(), isNull, reason: 'this run stays signed out');
-      },
-      skip: !(Platform.isMacOS || Platform.isLinux)
-          ? 'the marker write runs chmod only on macOS and Linux'
-          : false,
-    );
+    test('when the marker cannot be written either, delete throws and says '
+        'the clear failed', () async {
+      await signInToFile();
+      final store = FakeKeychainStore(
+        secure,
+        dir,
+        // The owner-only chmod of the marker's temp file fails.
+        runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
+        deleteFile: throwingDelete,
+      );
+      final error = await store.delete().then<Object?>(
+        (_) => null,
+        onError: (Object e) => e,
+      );
+      expect(
+        store.clearFailed,
+        isTrue,
+        reason: 'the stored sign-in is still on disk',
+      );
+      expect(error, isNotNull);
+      expect(await store.read(), isNull, reason: 'this run stays signed out');
+    });
   });
 
   group('iOS stale keychain after a reinstall', () {
+    setUp(() => store = newStore(iPhoneDevice));
+
     test('iOS with no prefs clears the surviving keychain item', () async {
       secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
-      await store.clearStaleAfterReinstall(isIOS: true, hasPrefs: false);
+      await store.clearStaleAfterReinstall(hasPrefs: false);
       expect(secure.values, isEmpty);
       expect(await store.read(), isNull);
     });
 
     test('iOS with prefs keeps the credentials', () async {
       secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
-      await store.clearStaleAfterReinstall(isIOS: true, hasPrefs: true);
+      await store.clearStaleAfterReinstall(hasPrefs: true);
       expect(await store.read(), _alice);
       expect(secure.calls.where((c) => c.startsWith('delete')), isEmpty);
     });
 
     test('other platforms never clear, even with no prefs', () async {
+      store = newStore();
       secure.values[CredentialStore.secureKey] = jsonEncode(_alice.toJson());
-      await store.clearStaleAfterReinstall(isIOS: false, hasPrefs: false);
+      await store.clearStaleAfterReinstall(hasPrefs: false);
       expect(await store.read(), _alice);
       expect(secure.calls.where((c) => c.startsWith('delete')), isEmpty);
     });
 
     test('a failing clear does not stop the launch', () async {
       secure.deleteError = StateError('keychain locked');
-      await store.clearStaleAfterReinstall(isIOS: true, hasPrefs: false);
+      await store.clearStaleAfterReinstall(hasPrefs: false);
     });
   });
 }

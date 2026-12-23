@@ -9,19 +9,6 @@ import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/conversions_controller.dart';
 import 'package:frontend/ui/convert_flow.dart';
 
-/// Resolves a track's current title/artist for display on a job row. The
-/// job itself only carries a uuid (unlike `DownloadJob`, which denormalizes
-/// title/artist at download time) -- conversion jobs are server-sourced, so
-/// this looks the track up locally instead. A live DB watch, so a track
-/// that isn't synced yet gets its title as soon as a pull lands it (and a
-/// renamed one updates); auto-disposed once no row shows it.
-final _trackByUuidProvider = StreamProvider.autoDispose.family((
-  ref,
-  String uuidId,
-) {
-  return ref.watch(browseRepositoryProvider).watchTrack(uuidId);
-});
-
 /// Monitor/cancel view of conversion jobs -- structural mirror of
 /// `downloading_page.dart`. Only starts a job via a failed row's Retry,
 /// which runs the same convert flow as the per-track context menu's
@@ -167,7 +154,7 @@ class _ConversionTileState extends ConsumerState<_ConversionTile> {
   Widget build(BuildContext context) {
     final job = widget.job;
     final colors = Theme.of(context).colorScheme;
-    final trackAsync = ref.watch(_trackByUuidProvider(job.uuidId));
+    final trackAsync = ref.watch(libraryTrackProvider(job.uuidId));
     // Never the internal ID.
     final title = trackTitleOrUnknown(trackAsync.value?.title);
     final targetLabel =

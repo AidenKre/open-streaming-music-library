@@ -2,15 +2,26 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/player/player_viewmodel.dart'
+    show unsupportedCodecSentence;
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/queue_list_controller.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+
+void showFullPlayer(BuildContext context) => unawaited(
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => const FullPlayer(),
+  ),
+);
 
 class FullPlayer extends ConsumerStatefulWidget {
   const FullPlayer({super.key});
@@ -218,8 +229,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
               if (unsupportedCodec != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Unsupported codec: this device can\u2019t play '
-                  '$unsupportedCodec, so a transcoded copy plays',
+                  unsupportedCodecSentence(unsupportedCodec),
                   key: const Key('now_playing_unsupported_codec'),
                   style: textTheme.bodySmall?.copyWith(color: colors.error),
                   textAlign: TextAlign.center,

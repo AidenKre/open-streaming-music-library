@@ -11,7 +11,7 @@ from typing import NoReturn
 import pytest
 
 from app.database import Database
-from app.database.deletion import TrackPendingDeletion
+from app.database.errors import TrackPendingDeletion
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.models import Track
 from app.routers.jobs import _job_to_response

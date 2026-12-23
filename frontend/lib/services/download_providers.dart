@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
@@ -20,6 +20,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Built per scope over the scope's client and the startup-resolved directory.
 final localCoverArtStoreProvider = Provider<LocalCoverArtStore>((ref) {
@@ -39,7 +40,7 @@ final coverArtDirectoryProvider = Provider<Directory>((ref) {
 });
 
 final downloadDirectoryProvider = Provider<Future<Directory> Function()>((ref) {
-  return appFilesDirectory;
+  return appFilesDirectoryFor(ref.read(capabilitiesProvider));
 });
 
 final downloadManagerProvider = Provider<DownloadManager>((ref) {
@@ -236,8 +237,7 @@ final playbackAvailabilityProvider = Provider.autoDispose
       // Under a failed server check a track that is not downloaded shows what
       // it shows offline.
       final offline = ref.watch(streamsUnavailableNowProvider);
-      ({int total, int downloaded})? counts;
-      var undecodable = 0;
+      final ({int total, int downloaded})? counts;
       switch (scope) {
         case AlbumScope(:final albumId):
           final map = ref.watch(_albumDownloadCountsMapProvider).value;
@@ -251,29 +251,21 @@ final playbackAvailabilityProvider = Provider.autoDispose
             return PlaybackAvailability.unknown(offline: offline);
           }
           counts = map[artistId];
-        // A download in a codec this device can't decode is still a
-        // download (Delete applies) but doesn't play offline.
-        // Album/artist counts above are by download only; offline
-        // playback skips such a track.
         case TrackScope(:final track):
-          final codecs = ref.watch(codecSupportProvider);
-          counts = (total: 1, downloaded: track.isDownloaded ? 1 : 0);
-          undecodable = track.isDownloaded && !codecs.playsDownload(track)
-              ? 1
-              : 0;
+          return ref.watch(codecSupportProvider).availabilityOf([
+            track,
+          ], offline: offline);
         case TracksScope(:final tracks):
-          final codecs = ref.watch(codecSupportProvider);
-          final downloaded = tracks.where((t) => t.isDownloaded).toList();
-          counts = (total: tracks.length, downloaded: downloaded.length);
-          undecodable = downloaded
-              .where((t) => !codecs.playsDownload(t))
-              .length;
+          return ref
+              .watch(codecSupportProvider)
+              .availabilityOf(tracks, offline: offline);
       }
       if (counts == null) return PlaybackAvailability.unknown(offline: offline);
+      // Album and artist counts are by download only: offline playback skips
+      // a download that this device can't decode.
       return PlaybackAvailability.of(
         offline: offline,
         downloaded: counts.downloaded,
         total: counts.total,
-        undecodable: undecodable,
       );
     });

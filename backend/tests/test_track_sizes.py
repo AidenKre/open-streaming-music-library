@@ -16,11 +16,11 @@ from app.database.track_writes import AudioColumns, ConversionResult, Conversion
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track
 from app.models.track_meta_data import TrackMetaData
+from app.models.write_mode import WriteMode
 from app.services import audio_identity, journal_settle
 from app.services import conversion as conversion_module
 from app.services import track_editor as track_editor_module
 from app.services.settle_check import Refresh, make_settle_refresh
-from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterSwapPending, TrackEditor
 from app.services.track_locks import TrackLocks
 from tests import conversion_fixtures as conv
