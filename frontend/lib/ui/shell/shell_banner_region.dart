@@ -4,15 +4,22 @@ import 'package:frontend/ui/shell/shell_chrome.dart';
 /// The banners above the mini player. Each banner decides its own
 /// visibility; their MEASURED heights tell the region whether it fits in
 /// [maxHeight]. When it doesn't, the region is capped, scrolls, and shows a
-/// 'Notifications (n)' label counting the banners actually shown.
+/// 'Notifications (n)' label counting the banners actually shown, in
+/// [countStyle] on [ground].
 class ShellBannerRegion extends StatefulWidget {
   const ShellBannerRegion({
     super.key,
     required this.maxHeight,
+    required this.ground,
+    required this.countStyle,
     required this.banners,
   });
 
   final double maxHeight;
+  final Color ground;
+  final TextStyle? countStyle;
+
+  /// Two of the same type need keys.
   final List<Widget> banners;
 
   @override
@@ -22,7 +29,7 @@ class ShellBannerRegion extends StatefulWidget {
 class _ShellBannerRegionState extends State<ShellBannerRegion> {
   final _heights = <Key, double>{};
 
-  Key _keyOf(Widget banner) => ValueKey(banner.runtimeType);
+  Key _keyOf(Widget banner) => ValueKey(banner.key ?? banner.runtimeType);
 
   @override
   Widget build(BuildContext context) {
@@ -47,11 +54,10 @@ class _ShellBannerRegionState extends State<ShellBannerRegion> {
     final total = _heights.values.fold<double>(0, (a, b) => a + b);
     if (total <= widget.maxHeight) return content;
     final count = _heights.values.where((h) => h > 0).length;
-    final theme = Theme.of(context);
     return SizedBox(
       height: widget.maxHeight,
       child: Material(
-        color: theme.colorScheme.surfaceContainerHighest,
+        color: widget.ground,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -59,7 +65,7 @@ class _ShellBannerRegionState extends State<ShellBannerRegion> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
               child: Text(
                 'Notifications ($count)',
-                style: theme.textTheme.labelMedium,
+                style: widget.countStyle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
