@@ -126,19 +126,9 @@ Future<List<String>> captureRenders(
           width: width,
           textScale: textScale,
         );
-        final render =
-            boundary.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final bytes = await tester.runAsync(() async {
-          final image = await render.toImage(pixelRatio: pixelRatio);
-          final data = await image.toByteData(format: ui.ImageByteFormat.png);
-          return data!.buffer.asUint8List();
-        });
         final path = '$folder/$name';
-        fileSystem.file(path).writeAsBytesSync(bytes!);
-        fileSystem
-            .file(p.setExtension(path, '.json'))
-            .writeAsStringSync(jsonEncode(_placesOn(boundary.currentContext!)));
+        final file = fileSystem.file(path);
+        await _write(tester, boundary.currentContext!, file, pixelRatio);
         written.add(path);
       }
     }
@@ -149,6 +139,26 @@ Future<List<String>> captureRenders(
     tester.platformDispatcher.clearTextScaleFactorTestValue();
   }
   return written;
+}
+
+/// Writes the picture of the boundary at [context], and the list of its places
+/// beside it.
+Future<void> _write(
+  WidgetTester tester,
+  BuildContext context,
+  File picture,
+  double pixelRatio,
+) async {
+  final render = context.findRenderObject()! as RenderRepaintBoundary;
+  final bytes = await tester.runAsync(() async {
+    final image = await render.toImage(pixelRatio: pixelRatio);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return data!.buffer.asUint8List();
+  });
+  picture.writeAsBytesSync(bytes!);
+  picture.fileSystem
+      .file(p.setExtension(picture.path, '.json'))
+      .writeAsStringSync(jsonEncode(_placesOn(context)));
 }
 
 Future<void> _loadFonts() async {
