@@ -617,6 +617,21 @@ void _soleImporterTests() {
     );
   });
 
+  test('one file of the model still reads the Riverpod of widgets', () {
+    expect(
+      [
+        for (final file in appSources.files.values)
+          if (!file.path.startsWith(RegExp('ui/|features/|scenarios/')) &&
+              file.path.contains('/') &&
+              file.imports.any(
+                (i) => i.startsWith('package:flutter_riverpod/'),
+              ))
+            file.path,
+      ],
+      ['services/download_providers.dart'],
+    );
+  });
+
   test('that file may import its own and none of the others', () {
     for (final (:importer, target: _, because: _) in soleImporters) {
       expect(_offences({importer: imports}), hasLength(4));
