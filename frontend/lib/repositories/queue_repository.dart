@@ -608,6 +608,13 @@ class QueueRepository {
     return result;
   }
 
+  /// Those of [uuids] whose track is in the library, in the order given and
+  /// each as often as given.
+  Future<List<String>> inLibrary(List<String> uuids) async {
+    final known = await getLocalSourcesForUuids(uuids);
+    return uuids.where(known.containsKey).toList();
+  }
+
   Future<QueuePlaybackEntry?> getPlaybackEntryForItem(
     int sessionId,
     int itemId,

@@ -168,6 +168,9 @@ class QueuePlayer extends Notifier<AudioState>
         state.playback.processing == EngineProcessingState.completed;
   }
 
+  /// The Clears whose tracks [restoreCleared] has put back.
+  final Set<ClearedQueue> _restoredClears = {};
+
   /// Newest admitted replacement request.
   int _requestRevision = 0;
   PlaybackLifecycle _lifecycle = PlaybackLifecycle.none;
@@ -482,13 +485,26 @@ class QueuePlayer extends Notifier<AudioState>
     }
   }
 
-  Future<void> skipNext() {
+  Future<void> skipNext() => _skip(PlayOrderDirection.forward);
+
+  Future<void> skipPrevious() => _skip(PlayOrderDirection.backward);
+
+  /// Backward restarts the current track once 4 seconds of it have
+  /// played, and when there is no entry to go back to.
+  Future<void> _skip(PlayOrderDirection direction) {
     return _serialize(() async {
       _resetFailureRun(); // a user move starts a new failure run
       _startRebuildRun();
-      final sessionId = state.queue.sessionId;
-      final currentItemId = state.queue.currentItemId;
-      if (sessionId == null || currentItemId == null) return;
+      final backward = direction == PlayOrderDirection.backward;
+      Future<void> stay() async {
+        if (!backward) return;
+        final wantPlay = state.playback.playWhenReady;
+        await _seekCurrentInLane(Duration.zero, wantPlay: wantPlay);
+      }
+
+      if (backward && state.playback.position.inSeconds > 3) return stay();
+      final QueueSlice(:sessionId, :currentItemId) = state.queue;
+      if (sessionId == null || currentItemId == null) return stay();
 
       if (state.queue.repeatMode == QueueRepeatMode.one) {
         await _seekCurrentInLane(Duration.zero, wantPlay: true);
@@ -498,71 +514,10 @@ class QueuePlayer extends Notifier<AudioState>
 
       final target = await _resolveAdvanceTarget(
         sessionId: sessionId,
-        direction: PlayOrderDirection.forward,
+        direction: direction,
       );
-      if (target == null) return;
-
-      // An untrusted engine is reseeded onto the item: no seek on it.
-      final reseeding = _engineDiverged;
-      await _ensureItemLoaded(
-        sessionId,
-        target.entry,
-        sourceKind: target.sourceKind,
-      );
-      if (!reseeding) await _player.seekToItem(target.entry.itemId);
-      await _player.play();
-    });
-  }
-
-  Future<void> skipPrevious() {
-    return _serialize(() async {
-      _resetFailureRun(); // a user move starts a new failure run
-      _startRebuildRun();
-      if (state.playback.position.inSeconds > 3) {
-        await _seekCurrentInLane(
-          Duration.zero,
-          wantPlay: state.playback.playWhenReady,
-        );
-        return;
-      }
-
-      final sessionId = state.queue.sessionId;
-      final currentItemId = state.queue.currentItemId;
-      if (sessionId == null || currentItemId == null) {
-        await _seekCurrentInLane(
-          Duration.zero,
-          wantPlay: state.playback.playWhenReady,
-        );
-        return;
-      }
-
-      if (state.queue.repeatMode == QueueRepeatMode.one) {
-        await _seekCurrentInLane(Duration.zero, wantPlay: true);
-        await _player.play();
-        return;
-      }
-
-      final target = await _resolveAdvanceTarget(
-        sessionId: sessionId,
-        direction: PlayOrderDirection.backward,
-      );
-      if (target == null) {
-        await _seekCurrentInLane(
-          Duration.zero,
-          wantPlay: state.playback.playWhenReady,
-        );
-        return;
-      }
-
-      // An untrusted engine is reseeded onto the item: no seek on it.
-      final reseeding = _engineDiverged;
-      await _ensureItemLoaded(
-        sessionId,
-        target.entry,
-        sourceKind: target.sourceKind,
-      );
-      if (!reseeding) await _player.seekToItem(target.entry.itemId);
-      await _player.play();
+      if (target == null) return stay();
+      await _playEntry(sessionId, target.entry, target.sourceKind);
     });
   }
 
@@ -591,16 +546,20 @@ class QueuePlayer extends Notifier<AudioState>
       if (landing == null && _isOffline) return;
       if (landing != null) entry = landing.entry;
 
-      // An untrusted engine is reseeded onto the item: no seek on it.
-      final reseeding = _engineDiverged;
-      await _ensureItemLoaded(
-        sessionId,
-        entry,
-        sourceKind: landing?.sourceKind,
-      );
-      if (!reseeding) await _player.seekToItem(entry.itemId);
-      await _player.play();
+      await _playEntry(sessionId, entry, landing?.sourceKind);
     });
+  }
+
+  Future<void> _playEntry(
+    int sessionId,
+    QueuePlaybackEntry entry,
+    PlaybackSourceKind? sourceKind,
+  ) async {
+    // An untrusted engine is reseeded onto the item: no seek on it.
+    final reseeding = _engineDiverged;
+    await _ensureItemLoaded(sessionId, entry, sourceKind: sourceKind);
+    if (!reseeding) await _player.seekToItem(entry.itemId);
+    await _player.play();
   }
 
   Future<void> toggleShuffle() => _serialize(_toggleShuffleInternal);
@@ -687,25 +646,19 @@ class QueuePlayer extends Notifier<AudioState>
   /// The engine's own first: it can be one entry further than the state.
   int? get _currentItemId => _player.currentItemId ?? state.queue.currentItemId;
 
-  /// Adds entries with [mutate] and returns what it gives. The items and the
-  /// new play order are written in one transaction: a crash or a failed order
-  /// write leaves the queue as it was, and no outside reader sees the items
-  /// unordered. The engine and state follow only after the commit.
-  Future<T> _applyQueueEdit<T>(
+  /// Adds entries with [add] ([QueueOrderManager.addEntries]) and returns what
+  /// it gives. The engine and state follow only after the commit.
+  Future<T?> _applyQueueEdit<T extends Object>(
     int sessionId,
-    Future<T> Function() mutate,
+    Future<T?> Function() add,
   ) async {
-    final shuffleOn = state.shuffle.shuffleOn;
-    final added = await _queueRepo.writeAtomically(() async {
-      final added = await mutate();
-      await _orderManager.rebuildEffectiveOrder(
-        sessionId,
-        currentItemId: _currentItemId!,
-        preserveShuffledMainFuture: shuffleOn,
-        isShuffleOn: shuffleOn,
-      );
-      return added;
-    });
+    final added = await _orderManager.addEntries(
+      sessionId,
+      add,
+      playingItemId: () => _currentItemId!,
+      isShuffleOn: state.shuffle.shuffleOn,
+    );
+    if (added == null) return null;
     await _followStoredEdit(() async {
       await _refreshLoadedEntriesMetadata(sessionId);
       await _replaceLoadedFutureSuffixForCurrent(sessionId);
@@ -736,33 +689,70 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Takes the entries of [receipt] that are still ahead of the playing one
-  /// out of the queue in one change. The playing entry, those before it in the
-  /// play order and those already removed are left alone, and the remaining
-  /// entries keep their order. Does nothing when another queue has replaced
-  /// the receipt's. Throws, with the queue as it was, when the change cannot
-  /// be stored.
+  /// out of the queue; nothing when another queue has replaced the receipt's.
   Future<void> undoPlayNext(PlayNextReceipt receipt) {
     return _serialize(() async {
-      final currentItemId = _currentItemId;
-      final PlayNextReceipt(:sessionId, :itemIds) = receipt;
-      if (state.queue.sessionId != sessionId || currentItemId == null) return;
-      final removed = await _orderManager.entriesAhead(
-        sessionId,
-        itemIds,
-        currentItemId: currentItemId,
-      );
-      if (removed.isEmpty) return;
-      await _queueRepo.removeItems(sessionId, [
-        for (final entry in removed) entry.itemId,
-      ]);
-      await _followStoredEdit(() => _followRemoval(sessionId, removed));
+      if (state.queue.sessionId != receipt.sessionId) return;
+      await _removeAhead(receipt.sessionId, receipt.itemIds);
     });
   }
 
-  Future<ClearedQueue?> clearManual() => throw UnimplementedError();
+  /// Takes the entries added by hand that are still ahead of the playing one
+  /// out of the queue and returns them; null when there are none.
+  Future<ClearedQueue?> clearManual() async {
+    ClearedQueue? cleared;
+    await _serialize(() async {
+      final sessionId = state.queue.sessionId;
+      if (sessionId == null) return;
+      final removed = await _removeAhead(
+        sessionId,
+        await _queueRepo.getQueueTypeItemIds(sessionId, QueueItemTypes.manual),
+      );
+      if (removed.isEmpty) return;
+      cleared = ClearedQueue(
+        sessionId: sessionId,
+        entries: [for (final e in removed) (itemId: e.itemId, uuid: e.uuidId)],
+      );
+    });
+    return cleared;
+  }
 
-  Future<void> restoreCleared(ClearedQueue cleared) =>
-      throw UnimplementedError();
+  /// Puts the tracks of [cleared] that are still in the library back, behind
+  /// the others added by hand. Never starts or moves playback, also when the
+  /// queue has ended. Does nothing when another queue has replaced theirs, and
+  /// nothing the second time.
+  Future<void> restoreCleared(ClearedQueue cleared) {
+    return _serialize(() async {
+      final ClearedQueue(:sessionId, :entries) = cleared;
+      if (state.queue.sessionId != sessionId) return;
+      if (_restoredClears.contains(cleared)) return;
+      final restored = await _applyQueueEdit(sessionId, () async {
+        final uuids = await _queueRepo.inLibrary([
+          for (final entry in entries) entry.uuid,
+        ]);
+        if (uuids.isEmpty) return null;
+        return _queueRepo.appendManualItems(sessionId, uuids);
+      });
+      if (restored != null) _restoredClears.add(cleared);
+    });
+  }
+
+  /// [QueueOrderManager.removeAhead] of the playing entry; the engine and
+  /// state follow.
+  Future<List<QueuePlaybackEntry>> _removeAhead(
+    int sessionId,
+    List<int> itemIds,
+  ) async {
+    final removed = await _orderManager.removeAhead(
+      sessionId,
+      itemIds,
+      playingItemId: () => _currentItemId!,
+    );
+    if (removed.isNotEmpty) {
+      await _followStoredEdit(() => _followRemoval(sessionId, removed));
+    }
+    return removed;
+  }
 
   Future<void> removeFromQueue(int itemId) {
     return _serialize(() async {
