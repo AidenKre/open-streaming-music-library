@@ -146,7 +146,7 @@ void main() {
       expect(host, isNot(contains('DeleteJobs')));
       expect(
         RegExp(
-          r'SessionDestination\.manageLibrary\s*=>\s*const ManageLibraryPage\(\)',
+          r'SessionDestination\.manageLibrary\s*=>\s*const OpenManageLibrary\(\)',
         ).hasMatch(host),
         isTrue,
       );
