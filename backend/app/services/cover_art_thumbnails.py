@@ -1,0 +1,102 @@
+"""Thumbnails of cover art: the sizes a client may ask for, where each is kept
+beside its picture, and how one is made."""
+
+from collections.abc import Callable
+from io import BytesIO
+from pathlib import Path
+from threading import BoundedSemaphore, Lock
+
+from PIL import Image, ImageOps
+
+from app.core.disk_full import is_disk_full
+from app.core.operator_log import operator_logger
+
+# The thumbnail sizes a client may ask for: pixels along the longer side.
+THUMBNAIL_SIZES = (128, 512)
+
+# What a transparent part of a cover shows in its thumbnail, a JPEG having no alpha.
+THUMBNAIL_BACKGROUND = (255, 255, 255)
+
+# A decode can hold a whole original in memory, so few run at once.
+_THUMBNAIL_SLOTS = BoundedSemaphore(2)
+
+
+def thumbnail_path(original: Path, size: int) -> Path:
+    """Where the thumbnail of the cover art kept at ``original`` is kept: beside
+    it, under its name and the size, always a JPEG."""
+    return original.with_name(f"{original.stem}_{size}.jpg")
+
+
+def thumbnail_bytes(original: Path, size: int) -> bytes:
+    with Image.open(original) as opened:
+        opened.draft("RGB", (size, size))
+        transparent = _has_transparency(opened)
+        upright = ImageOps.exif_transpose(opened)
+    picture = upright.convert("RGBA" if transparent else "RGB")
+    picture.thumbnail((size, size), Image.Resampling.LANCZOS)
+    if transparent:
+        backdrop = Image.new("RGBA", picture.size, (*THUMBNAIL_BACKGROUND, 255))
+        picture = Image.alpha_composite(backdrop, picture)
+    out = BytesIO()
+    picture.convert("RGB").save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def _has_transparency(image: Image.Image) -> bool:
+    return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
+
+
+class ThumbnailMaker:
+    """Makes each missing thumbnail once, however many requests ask for it."""
+
+    def __init__(self, files_lock: Lock) -> None:
+        # Also held by the removal of a cover, so none is written for one just removed.
+        self._files_lock = files_lock
+        self._target_locks: dict[Path, Lock] = {}
+
+    def get(
+        self, original: Path, size: int, *, write: Callable[[Path, bytes], object]
+    ) -> Path | None:
+        """The thumbnail's path. None when the picture is gone or cannot be
+        decoded; ``original`` itself when the disk has no room to keep it.
+        Raises ValueError for a size not in ``THUMBNAIL_SIZES``."""
+        if size not in THUMBNAIL_SIZES:
+            raise ValueError(f"thumbnail size {size} is not offered")
+        target = thumbnail_path(original, size)
+        if target.is_file():
+            return target
+        with self._files_lock:
+            target_lock = self._target_locks.setdefault(target, Lock())
+        with target_lock:
+            if target.is_file():
+                return target
+            try:
+                with _THUMBNAIL_SLOTS:
+                    picture = thumbnail_bytes(original, size)
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
+                operator_logger.warning(
+                    "No thumbnail of cover art %s could be made (%s)",
+                    original.name,
+                    type(e).__name__,
+                )
+                return None
+            try:
+                with self._files_lock:
+                    if not original.is_file():
+                        return None
+                    if not target.is_file():
+                        write(target, picture)
+            except OSError as e:
+                if not is_disk_full(e):
+                    raise
+                return original
+        return target
+
+
+def remove_with_thumbnails(original: Path) -> None:
+    for size in THUMBNAIL_SIZES:
+        thumbnail = thumbnail_path(original, size)
+        # Most covers have none, and a removal touches only files that are there.
+        if thumbnail.is_file():
+            thumbnail.unlink(missing_ok=True)
+    original.unlink(missing_ok=True)

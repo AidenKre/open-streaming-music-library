@@ -74,7 +74,7 @@ DuplicatePairDto pair(
 
 void main() {
   group('badge', () {
-    test('the three bands read as the spec words them', () {
+    test('the words of the three bands', () {
       expect(
         duplicateBadgeText(
           pair('a', 'b', kind: 'exact', band: 'exact', score: null),
@@ -114,7 +114,7 @@ void main() {
     });
   });
 
-  group('file status (sign-off OPEN-A-11)', () {
+  group('file status', () {
     test('a present file needs no line', () {
       expect(copyFileStatusText(track('a', masterPresent: true)), isNull);
     });
@@ -153,7 +153,7 @@ void main() {
       expect(duplicateFieldText(t, DuplicateField.addedDate), '2026-03-15');
     });
 
-    test('an unknown value reads Unknown, never 0 or empty (SC-16l)', () {
+    test('an unknown value reads Unknown, never 0 or empty', () {
       final u = track(
         'u',
         album: null,

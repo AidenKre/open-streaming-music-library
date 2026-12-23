@@ -397,7 +397,7 @@ void main() {
   });
 
   group('unavailable cards', () {
-    test('review r1 F1: a card known to be unavailable stays unavailable '
+    test('a card known to be unavailable stays unavailable '
         'across loadMore until the new watch emits; new cards are not '
         'unavailable meanwhile', () async {
       await answer(page(tracks(1, 50), more: true));
@@ -506,7 +506,7 @@ void main() {
     });
   });
 
-  test('review r1 F5: Retry after dispose does nothing', () async {
+  test('Retry after dispose does nothing', () async {
     snapshots.pageReads.last.done.completeError(StateError('db'));
     await settle();
     expect(c.failed, isTrue);
