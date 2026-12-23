@@ -33,12 +33,13 @@ enum PanelPlace {
 /// A panel over the page, above a scrim that dims it: a sheet or a dialog. It
 /// belongs on the root navigator, above the frame.
 ///
-/// It is in [area] for as long as it is open. Scrim and panel end at the top
-/// edge of what [place] leaves clear of the [PanelArea.clearHeights], and
-/// follow it. Below that edge everything takes presses and is read by a screen
-/// reader as if no panel were open; where nothing is left clear, the scrim
-/// covers the whole window. Above it a screen reader finds only the top panel,
-/// as the frame hides from it what the [area] says is covered.
+/// It is in [area] for as long as it is open. The panel ends at the top edge of
+/// what [place] leaves clear of the [PanelArea.clearHeights], and follows it.
+/// So does the scrim, but it goes down to the tabs under every panel while
+/// [PanelArea.isPlayerCovered]. Below the scrim everything takes presses and is
+/// read by a screen reader as if no panel were open; where nothing is left
+/// clear, it covers the whole window. Above its edge a screen reader finds only
+/// the top panel, as the frame hides from it what the [area] says is covered.
 ///
 /// Back, Escape, a press on the scrim and the dismiss of a screen reader cancel
 /// the panel: it closes with null. While a [PopScope] in it forbids that, they
@@ -247,28 +248,31 @@ class _OverScrim extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        _ClearHeightBuilder(
-          area: area,
-          place: place,
-          builder: (context, clear) => Padding(
-            padding: EdgeInsets.only(bottom: clear),
-            // With a bar the frame hides what is covered of it and of the page,
-            // and the rest of the bar is read.
-            child: BlockSemantics(
-              blocking: isTop && clear == 0,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTap: onCancel,
-                child: ColoredBox(color: context.osml.color(color)),
+        ValueListenableBuilder(
+          valueListenable: area.isPlayerCovered,
+          builder: (_, isCovered, _) => _ClearHeightBuilder(
+            area: area,
+            place: isCovered ? .bottom : place,
+            builder: (context, clear) => Padding(
+              padding: EdgeInsets.only(bottom: clear),
+              // With a bar the frame hides what is covered of it and of the
+              // page, and the rest of the bar is read.
+              child: BlockSemantics(
+                blocking: isTop && clear == 0,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: onCancel,
+                  child: ColoredBox(color: context.osml.color(color)),
+                ),
               ),
             ),
           ),
         ),
         ExcludeSemantics(
           excluding: !isTop,
-          // A sheet from the bottom reaches below the scrim of a centred panel
-          // that it opened.
+          // A panel reaches below the scrim of one above it that is in another
+          // area and leaves more clear.
           child: IgnorePointer(ignoring: !isTop, child: child),
         ),
       ],

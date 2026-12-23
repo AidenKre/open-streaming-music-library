@@ -276,6 +276,24 @@ void _scrimColourTests() {
       expect(below, Color(ground));
     });
   }
+
+  testWidgets('the scrim of a panel that a sheet from the bottom opened covers '
+      'all of that sheet', (tester) async {
+    const ground = Color(0xFFFFFFFF);
+    final stage = PanelStage(tester);
+    await stage.show(ground: ground);
+    await stage.open(stage.panelOf(['menu']), place: PanelPlace.bottom);
+    await stage.open(stage.panelOf(['question']), from: 'menu');
+
+    final [abovePlayer, overPlayer, tabs] = await stage.coloursAt(const [
+      Offset(20, 700),
+      Offset(20, 760),
+      Offset(20, 789),
+    ]);
+
+    expect(overPlayer, abovePlayer);
+    expect(tabs, ground);
+  });
 }
 
 void _screenReaderTests() {
