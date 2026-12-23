@@ -5,6 +5,9 @@ import 'shrinking_sides.dart';
 import 'sign.dart';
 import 'tokens.dart';
 
+/// The room at each side of a sign that stands without a label.
+const _sideOfSign = 10.0;
+
 /// How the label and the signs of a button are set.
 enum ButtonLettering {
   regular(
@@ -12,6 +15,7 @@ enum ButtonLettering {
     letterSpacing: 1.4,
     weight: FontWeight(560),
     sign: SignSize.small,
+    signAlone: SignSize.word,
     signGap: 9,
     side: 15,
   ),
@@ -62,6 +66,7 @@ enum ButtonLettering {
     double letterSpacing = 0,
     required FontWeight weight,
     required SignSize sign,
+    SignSize? signAlone,
     required double signGap,
     required double side,
     double lift = 0,
@@ -71,6 +76,7 @@ enum ButtonLettering {
        _letterSpacing = letterSpacing,
        _weight = weight,
        _sign = sign,
+       _signAlone = signAlone ?? sign,
        _signGap = signGap,
        _side = side,
        _lift = lift,
@@ -81,6 +87,9 @@ enum ButtonLettering {
   final double _letterSpacing;
   final FontWeight _weight;
   final SignSize _sign;
+
+  /// For a sign without a label, which is as large as the letters would be.
+  final SignSize _signAlone;
   final double _signGap;
 
   /// The room at each side of the label.
@@ -94,11 +103,12 @@ enum ButtonLettering {
   final bool _signsStandOut;
 }
 
-/// The label of a button with its signs.
+/// The label of a button with its signs, or its sign alone.
 class ButtonFace extends StatelessWidget {
   const ButtonFace({
     super.key,
     required this.label,
+    required this.showsLabel,
     required this.sign,
     required this.opensMenu,
     required this.isBusy,
@@ -108,6 +118,10 @@ class ButtonFace extends StatelessWidget {
   });
 
   final String label;
+
+  /// Whether [label] is drawn. Where it is not, [sign] is set in its place, as
+  /// thick as its letters and in [ink].
+  final bool showsLabel;
   final OsmlSign? sign;
 
   /// Whether [OsmlSign.down] stands at the right end.
@@ -139,10 +153,14 @@ class ButtonFace extends StatelessWidget {
       bottom: 6 + lettering._lift,
     ),
     child: ShrinkingSides(
-      widest: lettering._side,
+      widest: showsLabel ? lettering._side : _sideOfSign,
       fillsWidth: opensMenu,
       mark: isBusy && sign == null ? _draw(.pending) : null,
-      child: opensMenu ? _withMenuSign(context) : _withSign(context),
+      child: switch (sign) {
+        final sign? when !showsLabel => _signOrMark(sign),
+        _ when opensMenu => _withMenuSign(context),
+        _ => _withSign(context),
+      },
     ),
   );
 
@@ -193,8 +211,15 @@ class ButtonFace extends StatelessWidget {
     );
   }
 
-  Sign _draw(OsmlSign sign) =>
-      Sign(sign, label: label, size: lettering._sign, ink: _signInk);
+  Sign _draw(OsmlSign sign) => showsLabel
+      ? Sign(sign, label: label, size: lettering._sign, ink: _signInk)
+      : Sign(
+          sign,
+          label: label,
+          size: lettering._signAlone,
+          weight: isHeavy ? .heavy : .regular,
+          ink: ink,
+        );
 
   /// [sign], or the busy mark in the middle of the room that [sign] takes.
   Widget _signOrMark(OsmlSign sign) => isBusy

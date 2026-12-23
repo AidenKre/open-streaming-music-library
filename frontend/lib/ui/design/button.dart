@@ -165,7 +165,10 @@ class Button extends StatelessWidget {
         label: label,
         excludeSemantics: true,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: BoxConstraints(
+            minWidth: _showsLabel ? 0 : 44,
+            minHeight: 44,
+          ),
           child: Padding(
             padding: EdgeInsets.symmetric(
               vertical: _ground == .none ? 0 : size._inset,
@@ -196,7 +199,6 @@ class Button extends StatelessWidget {
   };
 
   Widget get _face {
-    if (!_showsLabel) throw UnimplementedError();
     if (_ground == .none) return _faceIn(.bare);
     if (opensMenu) return _faceIn(.menu);
     final (onCompact, onWide) = (size._lettering, size._letteringOnWide);
@@ -209,6 +211,7 @@ class Button extends StatelessWidget {
 
   Widget _faceIn(ButtonLettering lettering) => ButtonFace(
     label: label,
+    showsLabel: _showsLabel,
     sign: sign,
     opensMenu: opensMenu,
     isBusy: isBusy,

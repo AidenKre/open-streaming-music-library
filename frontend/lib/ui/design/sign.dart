@@ -125,7 +125,7 @@ enum SignSize {
   /// In the small round buttons of a player bar.
   mini(10),
 
-  /// Beside the words of a small button, and in a small box of its own.
+  /// In a small button, and in a small box of its own.
   extraSmall(11.6),
 
   /// As large as the letters of a button and as far apart, for a sign that is
@@ -156,7 +156,8 @@ enum SignSize {
 
 /// How thick the characters of a sign are.
 enum SignWeight {
-  /// For what stands back: a page that is not the open one, an empty box.
+  /// For what stands back, such as a page that is not the open one or an empty
+  /// box, and for a sign in the place of a label.
   regular(FontWeight(540)),
   heavy(FontWeight.w800);
 
