@@ -1,5 +1,6 @@
 import logging
 import os
+import time
 import unicodedata
 import uuid
 from pathlib import Path
@@ -15,7 +16,7 @@ from app.core.permission_refusal import (
 )
 from app.database import DatabaseError, DatabaseRefused
 from app.database.core import TrackNotFound
-from app.database.deletion import TrackPendingDeletion
+from app.database.errors import TrackPendingDeletion
 from app.database.tracks import (
     EDITABLE_METADATA_COLUMNS,
     SIZE_UNCHANGED,
@@ -23,6 +24,7 @@ from app.database.tracks import (
     normalize_edit_fields,
 )
 from app.library import Library
+from app.models.batch_edit import BatchEditedTrack, BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.audio_identity import snapshot_size, stat_snapshot
@@ -51,6 +53,7 @@ from app.services.master_replace import (  # noqa: F401
 from app.services.metadata import TagWriteError, build_ffmpeg_tags, is_wav, write_metadata_tags
 from app.services.organizer import flush_move, sanitized_destination_path
 from app.services.path_sanitize import assert_within
+from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
 from app.services.track_edit import WriteMode
 from app.services.track_edit_errors import TagEditDiskFull
@@ -177,6 +180,22 @@ class TrackEditor:
 
         return self._apply_with_master(library, uuid_id, fields, base_revision, track, source, slot)
 
+    def apply_batch_edit(
+        self, library: Library, request: TrackBatchEditRequest
+    ) -> BatchEditResponse:
+        """One database-only edit on every track of one album or artist
+        (``Database.apply_batch_metadata_edit``, whose errors it lets through).
+        No file is read or written. The caller holds the lock of every listed
+        track that is the library's."""
+        revisions = library.apply_batch_metadata_edit(request, now=int(time.time()))
+        return BatchEditResponse(
+            batch_id=str(request.batch_id),
+            tracks=[
+                BatchEditedTrack(uuid_id=uuid_id, revision=revision)
+                for uuid_id, revision in sorted(revisions.items())
+            ],
+        )
+
     def _without_master(
         self,
         library: Library,
@@ -268,7 +287,9 @@ class TrackEditor:
         self._staging.mkdir(parents=True, exist_ok=True)
         # One name per operation, so a later edit of the track never touches a
         # temp a kept journal row still owns.
-        temp = self._staging / f"{uuid_id}.{uuid.uuid4().hex}.edit{source.suffix}"
+        temp = self._staging / staged_name(
+            uuid_id, uuid.uuid4().hex, StagedKind.EDITED, source.suffix
+        )
         try:
             write_metadata_tags(
                 source,

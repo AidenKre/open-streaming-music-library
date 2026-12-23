@@ -353,7 +353,7 @@ void main() {
     expect(row.baseRevision, 5);
   });
 
-  testWidgets('Save goes through EditControls (SC-26)', (tester) async {
+  testWidgets('Save goes through EditControls', (tester) async {
     final fake = _FakeEdits();
     await pumpApp(
       tester,
@@ -378,7 +378,7 @@ void main() {
 
   // Save cannot run twice, a failure is told, and Cancel keeps a queued
   // file write visible.
-  group('D2: saving', () {
+  group('saving', () {
     /// Get Info over a page of its own, so a second close would show.
     Future<void> pumpOverAPage(WidgetTester tester, EditControls edits) async {
       await pumpApp(

@@ -32,6 +32,7 @@ from app.services.ffmpeg_runner import (
 )
 from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import ConfigureApp
+from tests.cover_art_manager_fixtures import files_under, stored_paths
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 
@@ -543,9 +544,8 @@ class TestAFailedWriteForLackOfRoom:
             f = real_open(self, mode, *args, **kwargs)
             if mode != "xb":
                 return f
-            # The image is written under a temporary name beside its own
-            # (".<name>.partial") and renamed: what is kept is its own name.
-            creates.append(self.with_name(self.name[1 : -len(".partial")]))
+            # Written in the folder of partial files, then renamed into the one above.
+            creates.append(self.parent.parent / self.name)
             if len(creates) in failing_writes:
                 return _NoRoom(f)
             return f
@@ -571,7 +571,7 @@ class TestAFailedWriteForLackOfRoom:
 
         assert len(creates) == 1
         assert not creates[0].exists()
-        assert list((tmp_path / "cover_art").iterdir()) == []
+        assert files_under(tmp_path / "cover_art") == []
         assert self._cover_art_ids(db) == {"A": None}
         assert _unusable(db, track.uuid_id) == 0
 
@@ -658,7 +658,7 @@ class TestAFailedWriteForLackOfRoom:
         # The failed second image left no file; the first and the third are
         # stored with theirs, and the pass says so once.
         assert not creates[1].exists()
-        assert sorted(p.name for p in (tmp_path / "cover_art").iterdir()) == sorted(
+        assert sorted(p.name for p in files_under(tmp_path / "cover_art")) == sorted(
             [creates[0].name, creates[2].name]
         )
         assert len(self._lines(caplog)) == 1
@@ -1116,7 +1116,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
 
             assert len(w.extracted) == 1
             assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
-            assert list((tmp_path / "cover_art").iterdir()) == []
+            assert files_under(tmp_path / "cover_art") == []
             assert [r.getMessage() for r in caplog.records if r.levelname != "INFO"] == []
             assert w.pool.running == 0
         finally:
@@ -1228,8 +1228,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
 
             assert len(w.extracted) == 1
             assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
-            assert w.db.get_cover_art_file_paths() == set()
-            assert list((tmp_path / "cover_art").iterdir()) == []
+            assert stored_paths(w.db) == set()
+            assert files_under(tmp_path / "cover_art") == []
             assert [r.getMessage() for r in caplog.records if r.levelname != "INFO"] == []
             assert w.pool.running == 0
         finally:
@@ -1617,8 +1617,8 @@ def test_an_assignment_declined_by_its_guard_is_no_fault_and_leaves_no_image(
 
     assert [r.getMessage() for r in caplog.records if r.levelno >= 30] == []
     assert manager._owed is None
-    assert db.get_cover_art_file_paths() == {str(manager.get_album_art(i)) for i in kept}
-    assert sorted(p.name for p in (tmp_path / "cover_art").iterdir()) == [
+    assert stored_paths(db) == {str(manager.get_album_art(i)) for i in kept}
+    assert sorted(p.name for p in files_under(tmp_path / "cover_art")) == [
         must(manager.get_album_art(i)).name for i in kept
     ]
 
@@ -1667,7 +1667,7 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
         assert row.file_path.read_bytes() == image
     else:
         assert row is None
-        assert list((tmp_path / "cover_art").iterdir()) == []
+        assert files_under(tmp_path / "cover_art") == []
 
 
 def test_a_release_outside_the_backfill_still_removes_an_image_a_journal_names(

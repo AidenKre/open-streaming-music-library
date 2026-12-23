@@ -6,6 +6,8 @@ class AlbumUI {
   final String? artist;
   final int artistId;
   final int? year;
+
+  /// True for an album row that gathers an artist's tracks with no album.
   final bool isSingleGrouping;
   final int? coverArtId;
 
