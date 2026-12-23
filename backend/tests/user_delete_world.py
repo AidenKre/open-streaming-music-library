@@ -20,7 +20,6 @@ from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
-from app.services.disk_marks import write_disk_marks_once
 from app.services.user_delete import DeletePaths
 from tests.auth_helpers import create_session
 from tests.cli_fixtures import ADMIN, add_track, add_user, cli_settings, open_server_database, sql
@@ -400,6 +399,8 @@ def build_world(settings: Settings) -> World:
 
 def build_marked_world(settings: Settings) -> World:
     """``build_world`` with the disk marks written as start-up writes them."""
+    from app.services.disk_marks import write_disk_marks_once
+
     world = build_world(settings)
     write_disk_marks_once(world.db, settings.music_library_dir, settings.user_import_dir)
     return world
