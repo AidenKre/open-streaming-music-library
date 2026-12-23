@@ -59,6 +59,15 @@ class ApiError(Exception):
         return exc
 
 
+def operation_conflict[E: ApiError](
+    kind: type[E],
+    message: str = "This operation ID was already used for a different request.",
+) -> E:
+    """The one answer for an operation uuid reused for a different request, as an
+    error of the feature that met it."""
+    return kind(409, "operation_conflict", message, retryable=False)
+
+
 @contextmanager
 def answer_errors(kind: type[ApiError], *, keep_cause: bool = True) -> Iterator[None]:
     """Run a route's service call: an error of ``kind`` leaves as its typed HTTP

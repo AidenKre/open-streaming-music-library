@@ -4,13 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
 import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart'
+    show redownloadResultMessage;
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/downloads_controller.dart';
-import 'package:frontend/ui/library_actions.dart' show redownloadResultMessage;
 
 /// Always-evaluated surface for downloads whose track changed on the server
 /// (audio, tags or artwork) since the download completed -- structural mirror
@@ -21,8 +23,9 @@ class StaleDownloadsBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final notify =
-        ref.watch(settingsProvider).value?.notifyStaleDownloads ?? true;
+    final notify = ref
+        .watch(settingsProvider)
+        .get(Setting.notifyStaleDownloads);
     if (!notify) return const SizedBox.shrink();
 
     final stale = ref.watch(staleDownloadsProvider).value ?? const [];
@@ -70,14 +73,6 @@ class StaleDownloadsBanner extends ConsumerWidget {
     );
   }
 }
-
-/// Banner copy. Deliberately names all three kinds of server-side change:
-/// staleness is revision-derived, so a tag or artwork edit made elsewhere
-/// flags a download just like a master conversion does.
-String staleDownloadsBannerLabel(int count) =>
-    '$count downloaded track${count == 1 ? '' : 's'} changed on the server '
-    'since you downloaded ${count == 1 ? 'it' : 'them'} '
-    '(audio, tags, or artwork).';
 
 /// The per-track "what changed" line: the downloaded copy's codec, bitrate
 /// and file size (each when known) against the current master's codec and

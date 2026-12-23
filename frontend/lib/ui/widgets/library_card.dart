@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 
 /// Generic library item card used by [AlbumCard], [ArtistCard] and
@@ -9,11 +9,11 @@ import 'package:frontend/ui/widgets/library_action_menu.dart';
 ///
 /// Renders a square cover with an optional download badge overlay, a title
 /// and optional subtitle. Its actions are [menu] (built by the one
-/// menu builder, `buildLibraryActionMenu`): long-press opens it, and on
-/// desktop a visible overflow button does too (long-press can't be the only
-/// way to discover actions). The card holds no action logic of its own; the
-/// surface supplies the primary [onTap] (null: no primary action).
-class LibraryCard extends StatelessWidget {
+/// menu builder, `buildLibraryActionMenu`): long-press opens it, and where
+/// the device needs one a visible overflow button does too. The card holds
+/// no action logic of its own; the surface supplies the primary [onTap]
+/// (null: no primary action).
+class LibraryCard extends ConsumerWidget {
   final Widget cover;
   final String title;
   final String? subtitle;
@@ -50,20 +50,14 @@ class LibraryCard extends StatelessWidget {
     this.semanticLabel,
   });
 
-  static bool get _isDesktop => switch (defaultTargetPlatform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => true,
-    _ => false,
-  };
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final counts = downloadCounts.value;
     final isFullyDownloaded = availability.isFullyDownloaded;
-    final showOverflow = _isDesktop && menu.isNotEmpty;
+    final showOverflow =
+        menu.isNotEmpty && ref.watch(capabilitiesProvider).needsMenuButton;
 
     final card = Card(
       clipBehavior: Clip.antiAlias,
@@ -131,17 +125,7 @@ class LibraryCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (showOverflow)
-                      SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          tooltip: 'More actions',
-                          icon: const Icon(Icons.more_vert, size: 18),
-                          onPressed: () => showLibraryActionMenu(context, menu),
-                        ),
-                      ),
+                    if (showOverflow) _OverflowButton(menu: menu),
                   ],
                 ),
               ),
@@ -156,6 +140,25 @@ class LibraryCard extends StatelessWidget {
       button: onTap != null,
       container: true,
       child: card,
+    );
+  }
+}
+
+class _OverflowButton extends StatelessWidget {
+  final List<LibraryMenuEntry> menu;
+  const _OverflowButton({required this.menu});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 32,
+      height: 32,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        tooltip: 'More actions',
+        icon: const Icon(Icons.more_vert, size: 18),
+        onPressed: () => showLibraryActionMenu(context, menu),
+      ),
     );
   }
 }

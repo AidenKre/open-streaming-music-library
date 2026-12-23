@@ -40,13 +40,11 @@ import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import 'fake_duplicates_controls.dart';
 
-SettingsRowContribution _row(ProviderContainer c) => c
-    .read(settingsRowsProvider)
-    .singleWhere(
-      (r) =>
-          r.sectionId == 'library_tools' &&
-          r.isAvailable == duplicateReviewAdvertisedProvider,
-    );
+SettingsRow _row(ProviderContainer c) => c
+    .read(settingsSectionsProvider)
+    .singleWhere((s) => s.id == 'library_tools')
+    .rows
+    .singleWhere((r) => r.isAvailable == duplicateReviewAdvertisedProvider);
 
 class _NoSession implements AudioSessionPort {
   @override

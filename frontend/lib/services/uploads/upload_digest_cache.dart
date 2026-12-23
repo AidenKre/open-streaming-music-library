@@ -5,11 +5,11 @@
 // is for one binding. Model code: imports nothing from `ui/`.
 import 'package:drift/drift.dart'
     show BooleanExpressionOperators, ComparableExpr;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// How long a remembered digest is kept after its hash (the daily pruning
 /// pass removes older rows): long enough that adding a folder again months

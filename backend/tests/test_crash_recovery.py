@@ -17,9 +17,9 @@ import pytest
 from app.database.database import Database
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
+from app.models.write_mode import WriteMode
 from app.services import audio_identity, recovery_audio
 from app.services import track_editor as track_editor_module
-from app.services.track_edit import WriteMode
 from app.services.work_pool import WorkLevel
 from tests.conftest import AppClient, OpenAppClient
 from tests.crash import Crash
