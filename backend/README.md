@@ -216,7 +216,7 @@ After moving the music to another disk on purpose:
 
 1. If a folder's path changed, set it, then start the server once.
 2. Stop the server.
-3. Run `uv run python -m app.cli library write-marks`.
+3. Check that the music is really there (`music/` holds the users' folders), then run `uv run python -m app.cli library write-marks`. The command marks whatever disk is at that path.
 
 ### Backups and the database files
 
