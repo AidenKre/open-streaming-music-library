@@ -495,6 +495,33 @@ void _featureBoundaryTests() {
       isEmpty,
     );
   });
+
+  test('Settings imports no other feature, which may import it', () {
+    const settings = 'features/settings/settings_viewmodel.dart';
+    const others = [
+      'features/search/search.dart',
+      'features/search/search_viewmodel.dart',
+    ];
+
+    expect(
+      _offences({
+        ..._search,
+        'features/settings/view/settings_page.dart': _importing([
+          settings,
+          ...others,
+        ]),
+        settings:
+            "export 'package:frontend/features/search/search_viewmodel.dart';",
+        _publicViewModel: _importing([settings]),
+      }),
+      unorderedEquals([
+        for (final target in others)
+          'features/settings/view/settings_page.dart imports $target',
+        '$settings exports features/search/search_viewmodel.dart',
+      ]),
+    );
+    expect(appSources.files.keys.where(settingsFeature.holds), isNotEmpty);
+  });
 }
 
 void _designLayerTests() {

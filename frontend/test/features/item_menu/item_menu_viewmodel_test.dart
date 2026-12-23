@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 
+import '../../helpers/library_harness.dart' show conversionOf;
 import 'item_menu_harness.dart';
 
 const _air = LibraryItemSubject(air);
@@ -60,7 +61,7 @@ void _countTests() {
     for (var n = 4; n < 12; n++) {
       await h.finishDownload('a$n');
     }
-    final menu = h.container.listen(itemMenuProvider(_air), (_, _) {});
+    final menu = h.container.listen(itemMenuStateProvider(_air), (_, _) {});
     await h.shows(_air, _offers(['download', 'deleteDownload', 'goToArtist']));
 
     await h.finishDownload('a12');
@@ -71,7 +72,7 @@ void _countTests() {
   test('until the counts are read nothing is deleted, and an action that is '
       'off offline gives no reason', () async {
     final h = await ItemMenuHarness.create(offline: true);
-    final menu = h.container.listen(itemMenuProvider(_air), (_, _) {});
+    final menu = h.container.listen(itemMenuStateProvider(_air), (_, _) {});
 
     final first = menu.read();
     expect(first.head, isNull);
@@ -92,7 +93,7 @@ void _trackFactTests() {
       'also when it turns out damaged', () async {
     final h = await ItemMenuHarness.create();
     final song = await h.song('a4');
-    h.container.listen(itemMenuProvider(song), (_, _) {});
+    h.container.listen(itemMenuStateProvider(song), (_, _) {});
     List<String> menuWith(List<String> download) => [
       'goToAlbum',
       'goToArtist',
@@ -124,7 +125,7 @@ void _trackFactTests() {
       Future<void> syncAlbum(int? albumId) =>
           (h.db.update(h.db.trackmetadata)..where((t) => t.uuidId.equals(uuid)))
               .write(TrackmetadataCompanion(albumId: Value(albumId)));
-      h.container.listen(itemMenuProvider(subject), (_, _) {});
+      h.container.listen(itemMenuStateProvider(subject), (_, _) {});
       await h.shows(subject, _offers(['goToAlbum', ...all]));
 
       await syncAlbum(null);
@@ -163,7 +164,7 @@ void _conversionTests() {
       'Cancel conversion', () async {
     final h = await ItemMenuHarness.create();
     final song = await h.song('a4');
-    final menu = h.container.listen(itemMenuProvider(song), (_, _) {});
+    final menu = h.container.listen(itemMenuStateProvider(song), (_, _) {});
     String last() => menu.read().actions.last.kind.name;
     final others = [
       conversionOf('a5', jobId: 1),
@@ -190,7 +191,7 @@ void _currentEntryTests() {
       'the queue while the menu is open', () async {
     final h = await ItemMenuHarness.create();
     final entry = await h.entry(71, 'a4');
-    final menu = h.container.listen(itemMenuProvider(entry), (_, _) {});
+    final menu = h.container.listen(itemMenuStateProvider(entry), (_, _) {});
     (bool, String?) removal() {
       final last = menu.read().actions.last;
       expect(last.kind, ItemActionKind.removeFromQueue);
@@ -251,7 +252,10 @@ void _headTests() {
     test('a track, which is there at once and follows an edit', () async {
       final h = await ItemMenuHarness.create();
       for (final subject in [await h.song('a1'), await h.entry(71, 'a1')]) {
-        final menu = h.container.listen(itemMenuProvider(subject), (_, _) {});
+        final menu = h.container.listen(
+          itemMenuStateProvider(subject),
+          (_, _) {},
+        );
         expect(
           menu.read().head,
           const ItemMenuHead(
@@ -296,7 +300,7 @@ void _openTests() {
     'a dismissed menu stays closed when its facts change, and runs nothing',
     () async {
       final h = await ItemMenuHarness.create();
-      final menu = h.container.listen(itemMenuProvider(_air), (_, _) {});
+      final menu = h.container.listen(itemMenuStateProvider(_air), (_, _) {});
       await h.shows(_air, (state) => state.head != null);
 
       h.commands(_air).pressDismiss();
@@ -334,7 +338,10 @@ void _openTests() {
     test('the menu of $name closes when that leaves the library', () async {
       final h = await ItemMenuHarness.create();
       final subject = await subjectIn(h);
-      final menu = h.container.listen(itemMenuProvider(subject), (_, _) {});
+      final menu = h.container.listen(
+        itemMenuStateProvider(subject),
+        (_, _) {},
+      );
       await h.shows(subject, (state) => state.head != null);
 
       await h.removeFromLibrary(['a5']);

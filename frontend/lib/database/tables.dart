@@ -56,6 +56,11 @@ class Tracks extends Table {
   // upsert. The conflict-detection base for edits (Option A). The server
   // never sends null and every write sets it, so the column is required.
   IntColumn get revision => integer()();
+  // Size in bytes and bit depth of the track's file on the server, written on
+  // every `/changes` upsert. Null = unknown, never 0; a lossy file has no bit
+  // depth. The size of this device's download is `file_size_bytes`.
+  IntColumn get masterSizeBytes => integer().nullable()();
+  IntColumn get bitDepth => integer().nullable()();
   // Bitrate of the file actually stored on disk. Null until a download
   // completes. May differ from trackmetadata.bitrate_kbps when downloaded at
   // a lower quality than the server source (e.g. 128 kbps download from a

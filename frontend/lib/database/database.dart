@@ -467,6 +467,8 @@ TracksCompanion tracksCompanionFromDto(ClientTrackDto dto) {
     createdAt: Value(dto.createdAt),
     lastUpdated: Value(dto.lastUpdated),
     revision: Value(dto.revision),
+    masterSizeBytes: Value(dto.masterSizeBytes),
+    bitDepth: Value(dto.bitDepth),
     // `filePath` is local download state, never owned by the server, so leave
     // it absent — the `/changes` upsert must not clobber it.
     filePath: Value.absent(),
