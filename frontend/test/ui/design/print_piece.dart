@@ -97,7 +97,8 @@ List<({String text, Rect rect})> linesOf(WidgetTester tester, Finder piece) => [
 ];
 
 /// Checks that all that [piece] types is on it, and that no line runs into
-/// another. A failure calls the piece [name].
+/// another. A sign that is printed twice does not run into itself. A failure
+/// calls the piece [name].
 void expectLinesFit(WidgetTester tester, Finder piece, {required String name}) {
   final room = (Offset.zero & tester.getSize(piece)).inflate(1);
   final lines = linesOf(tester, piece);
@@ -108,6 +109,8 @@ void expectLinesFit(WidgetTester tester, Finder piece, {required String name}) {
       reason: '"${line.text}" leaves $name',
     );
     for (final other in lines.skip(at + 1)) {
+      final apart = (other.rect.topLeft - line.rect.topLeft).distance;
+      if (other.text == line.text && apart < 3) continue;
       expect(
         line.rect.deflate(3).overlaps(other.rect.deflate(3)),
         isFalse,

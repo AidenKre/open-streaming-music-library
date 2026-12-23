@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/album_row.dart';
+import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -35,6 +37,10 @@ class RowReports {
 
   void download(String id) => all.add('download $id');
 
+  void play(String id) => all.add('play $id');
+
+  void shuffle(String id) => all.add('shuffle $id');
+
   void longPress(String id, Rect anchor) => _menu('long press $id', anchor);
 
   void rightClick(String id, Rect anchor) => _menu('right-click $id', anchor);
@@ -55,7 +61,10 @@ class RowReports {
       );
 }
 
-final _row = find.byType(TrackRow);
+/// The row of a track, an album or an artist.
+final shownRow = find.byWidgetPredicate(
+  (part) => part is TrackRow || part is AlbumRow || part is ArtistRow,
+);
 
 const _screenKey = ValueKey('the screen of a row');
 
@@ -63,7 +72,7 @@ const _screenKey = ValueKey('the screen of a row');
 /// puts it in the place of the one shown before. Null takes that one away.
 Future<void> showRow(
   WidgetTester tester,
-  TrackRow? row, {
+  Widget? row, {
   RowScreen screen = .wide,
   double top = 120,
   bool motion = false,
@@ -101,7 +110,30 @@ Future<void> showRow(
   await tester.pump();
 }
 
-Rect rowPlace(WidgetTester tester) => tester.getRect(_row);
+/// Shows [row] in a column [width] pixels wide on a screen of [screenWidth].
+Future<void> showRowIn(
+  WidgetTester tester,
+  Widget row, {
+  required double width,
+  required double screenWidth,
+}) async {
+  tester.view.physicalSize = Size(screenWidth, 400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    osmlApp(
+      OsmlTokens.dark,
+      OsmlLayoutBuilder(
+        builder: (_, _) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: width, child: row),
+        ),
+      ),
+    ),
+  );
+}
+
+Rect rowPlace(WidgetTester tester) => tester.getRect(shownRow);
 
 /// The pixels of the whole screen, in its logical pixels.
 Future<PaintedPixels> paintedScreen(WidgetTester tester) =>
@@ -120,7 +152,7 @@ Future<double> groundOfRow(WidgetTester tester) async {
 /// All that [row], or else the only row on the screen, has typed: line by line,
 /// each from the left, with one space between two words.
 String typedOnRow(WidgetTester tester, {Finder? row}) {
-  final parts = linesOf(tester, row ?? _row)
+  final parts = linesOf(tester, row ?? shownRow)
     ..sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
   final lines = <List<({String text, Rect rect})>>[];
   for (final part in parts) {
@@ -142,7 +174,7 @@ String typedOnRow(WidgetTester tester, {Finder? row}) {
 /// Where [words] are typed on the screen, on [row] or else on the only row. All
 /// letters are equally wide.
 Rect placeOf(WidgetTester tester, String words, {Finder? row}) {
-  final part = row ?? _row;
+  final part = row ?? shownRow;
   final lines = linesOf(tester, part);
   final line =
       lines.where((line) => line.text == words).firstOrNull ??

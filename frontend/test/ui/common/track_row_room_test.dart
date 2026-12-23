@@ -3,39 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/common/track_row.dart';
-import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/tick_box.dart';
-import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/mouse.dart';
-import '../../helpers/osml_app.dart';
 import '../../helpers/typed_parts.dart';
 import '../design/print_piece.dart';
 import 'track_row_stage.dart';
-
-/// Shows [row] in a column [width] pixels wide on a screen of [screenWidth].
-Future<void> _showIn(
-  WidgetTester tester,
-  TrackRow row, {
-  required double width,
-  required double screenWidth,
-}) async {
-  tester.view.physicalSize = Size(screenWidth, 400);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  await tester.pumpWidget(
-    osmlApp(
-      OsmlTokens.dark,
-      OsmlLayoutBuilder(
-        builder: (_, _) => Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(width: width, child: row),
-        ),
-      ),
-    ),
-  );
-}
 
 /// A damaged download with everything else a row can say, all of it long.
 TrackRow _fullRow({required bool hasCover, required int? number}) {
@@ -104,7 +78,7 @@ void _fullRowTests() {
         setTextScale(tester, textScale);
         for (final (:hasCover, :number) in _leads) {
           final row = _fullRow(hasCover: hasCover, number: number);
-          await _showIn(tester, row, width: width, screenWidth: screenWidth);
+          await showRowIn(tester, row, width: width, screenWidth: screenWidth);
           await mouse.moveTo(rowPlace(tester).center);
           await tester.pump();
           await tester.pump();
@@ -136,10 +110,10 @@ TrackRow _damagedRow({String? unsupportedCodec}) => TrackRow(
 void _damagedTests() {
   testWidgets('a damaged download without room for both words is told by '
       '"Download again" alone', (tester) async {
-    await _showIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
+    await showRowIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
     expect(typedOnRow(tester), contains('Damaged v_ Download again'));
 
-    await _showIn(tester, _damagedRow(), width: 494, screenWidth: 840);
+    await showRowIn(tester, _damagedRow(), width: 494, screenWidth: 840);
     expect(typedOnRow(tester), '07 Salt Line Download again 3:21 [...]');
     expect(spokenRow(tester, 'Salt Line').label, contains('Damaged'));
   });
@@ -147,7 +121,7 @@ void _damagedTests() {
   testWidgets('a damaged download has both words uncut where they fit, in '
       'larger text too', (tester) async {
     setTextScale(tester, 1.3);
-    await _showIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
+    await showRowIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
     expect(typedOnRow(tester), contains('Damaged v_ Download again'));
   });
 }
@@ -155,7 +129,7 @@ void _damagedTests() {
 void _damagedMarksTests() {
   testWidgets('a damaged download without room for all its words leaves out '
       '"Damaged" alone', (tester) async {
-    await _showIn(
+    await showRowIn(
       tester,
       _damagedRow(unsupportedCodec: 'Opus'),
       width: 758,
@@ -179,7 +153,7 @@ void _damagedMarksTests() {
       onMore: (_, _) {},
       onDownload: (_) {},
     );
-    await _showIn(tester, row, width: 494, screenWidth: 840);
+    await showRowIn(tester, row, width: 494, screenWidth: 840);
     expect(find.byType(PlayingBars), findsOneWidget);
     expect(typedOnRow(tester), contains('PLAYING'));
   });
@@ -197,12 +171,12 @@ void _coverDownloadTests() {
       onMore: (_, _) {},
       onDownload: (_) {},
     );
-    await _showIn(tester, row, width: 494, screenWidth: 840);
+    await showRowIn(tester, row, width: 494, screenWidth: 840);
     expect(typedOnRow(tester), 'Salt Line v_ Download 3:21 ...');
     expect(spokenLabels(tester), contains('Download'));
 
     // As wide as the docked queue.
-    await _showIn(tester, row, width: 320, screenWidth: 1280);
+    await showRowIn(tester, row, width: 320, screenWidth: 1280);
     expect(typedOnRow(tester), 'Salt Line 3:21 ...');
     expect(spokenLabels(tester), isNot(contains('Download')));
   });
@@ -221,7 +195,7 @@ void _coverDownloadTests() {
     for (final textScale in [1.0, 1.3]) {
       setTextScale(tester, textScale);
       for (var width = 400.0; width <= 700; width += 20) {
-        await _showIn(tester, row, width: width, screenWidth: 1280);
+        await showRowIn(tester, row, width: width, screenWidth: 1280);
         expect(
           typedOnRow(tester),
           endsWith('Damaged · 3:21'),
@@ -251,7 +225,7 @@ void _playingDamagedTests() {
         onMore: reports.more,
         onDownload: reports.download,
       );
-      await _showIn(tester, row, width: 1180, screenWidth: 1280);
+      await showRowIn(tester, row, width: 1180, screenWidth: 1280);
 
       expect(typedOnRow(tester), typed);
       await tapWords(tester, 'Download again');
@@ -274,7 +248,7 @@ void _playingSavedTests() {
         onTap: (_) {},
         onMore: (_, _) {},
       );
-      await _showIn(tester, row, width: width, screenWidth: screenWidth);
+      await showRowIn(tester, row, width: width, screenWidth: screenWidth);
       expect(typedOnRow(tester).toUpperCase(), contains('PLAYING'));
       expect(typedOnRow(tester), isNot(contains('Saved')));
       expect(typedOnRow(tester), isNot(contains('[√')));
@@ -304,7 +278,7 @@ void _titleTests() {
       addTearDown(mouse.removePointer);
       for (final textScale in [1.0, 1.3]) {
         setTextScale(tester, textScale);
-        await _showIn(tester, row, width: 494, screenWidth: 840);
+        await showRowIn(tester, row, width: 494, screenWidth: 840);
         await mouse.moveTo(rowPlace(tester).center);
         await tester.pump();
 
@@ -332,7 +306,7 @@ void _titleTests() {
         tickBox: tickBox,
         onTap: (_) {},
       );
-      await _showIn(tester, row, width: 758, screenWidth: 1280);
+      await showRowIn(tester, row, width: 758, screenWidth: 1280);
       return placeOf(tester, 'Salt Line').left;
     }
 
