@@ -62,6 +62,7 @@ from app.services import (
 )
 from app.services import file_watcher as file_watcher_module
 from app.services import upload_receipt as upload_receipts
+from app.services.account_removal import AccountRemovalWorker
 from app.services.conversion import (
     ConversionOrchestrator,
     reconcile_conversion_jobs,
@@ -126,7 +127,7 @@ from app.services.track_source import (
 from app.services.transcoder import resolve_default_quality
 from app.services.transfer_count import TransferCount
 from app.services.upload_receipt import ReceiptRuntime
-from app.services.user_delete import start_user_deletes
+from app.services.user_delete import DeletePaths, start_user_deletes
 from app.services.waiting_work import WaitingWork
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
@@ -484,6 +485,7 @@ def _startup_locked() -> None:
         _start_upload_janitor(database, uploads_root, start_up_janitor)
     if settings.enable_deletion_worker:
         _start_deletion_worker(database)
+    _start_account_removal(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
     # The work monitor: last of the sources it counts, after the workers that drain them.
@@ -1046,6 +1048,17 @@ def _start_deletion_worker(database: Database) -> None:
     deletion_worker.start()
 
 
+def _start_account_removal(database: Database) -> None:
+    worker = AccountRemovalWorker(
+        database,
+        DeletePaths.from_settings(settings),
+        cover_lock=app.state.cover_art_manager.held,
+        caches=(app.state.encoded_cache, app.state.default_cache),
+    )
+    app.state.account_removal_worker = worker
+    worker.start()
+
+
 def _start_identity_workers() -> None:
     if settings.enable_identity_worker:
         shared = IdentityWorkerShared()
@@ -1235,6 +1248,7 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("work_monitor", None),
     ("lastfm_sender", None),
     ("deletion_worker", None),
+    ("account_removal_worker", None),
     ("upload_janitor_thread", None),
     ("upload_commit_worker", "upload_commit_registry"),
     ("upload_validation_worker", "upload_validation_registry"),
