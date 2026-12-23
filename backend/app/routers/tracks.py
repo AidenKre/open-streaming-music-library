@@ -84,8 +84,8 @@ def tag_edit_slot(
     """The pool slot of an edit, of one track or of a batch, that writes files;
     None for one that writes only the database. A file write is an interactive
     pool job: its slot is asked for before any track lock (no thread waits for a
-    slot holding one), and the wait is bounded. The slot is released, and the user's count given
-    back, however the edit ends."""
+    slot holding one), and the wait is bounded. The slot is released, and the
+    user's count given back, however the edit ends."""
     if write_mode is not WriteMode.db_and_master:
         yield None
         return

@@ -56,6 +56,9 @@ def test_a_batch_moves_the_files_whose_folder_changes_and_rewrites_the_others_in
     tracks = [stays, *moves]
     for track in tracks:
         _settle(rig.db, track.uuid_id)
+    woken: list[object] = []
+    wakeup = rig.client.app.state.identity_wakeup
+    rig.patch.setattr(wakeup, "notify", lambda: woken.append(rig.sql("SELECT * FROM edit_journal")))
 
     response = rig.write(
         tracks, artist_id=stays.metadata.artist_id, album="OK Computer", genre="Rock"
@@ -81,6 +84,7 @@ def test_a_batch_moves_the_files_whose_folder_changes_and_rewrites_the_others_in
         ]
         # Marked once: the hash of the file is checked again.
         assert must(_identity(rig.db, track.uuid_id))["generation"] == 4
+    assert woken == [[]]  # once, after the last file
     # The old files, their folders and the staged copies are gone.
     assert {path.name for path in rig.folder.rglob("*")} == {
         "Radiohead",

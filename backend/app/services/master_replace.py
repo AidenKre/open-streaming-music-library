@@ -217,7 +217,7 @@ def move_all_to_new_paths[T](
                 raise MoveRefused(MoveRefused.NOT_PLACED, move=move, refusal=answer.refusal)
             placed[move] = True
             flush_move(move.dest, move.staged, root)
-    except Exception:
+    except Exception:  # anything worse is left as it is, like a kill: recovery undoes it
         undo()
         raise
     try:
