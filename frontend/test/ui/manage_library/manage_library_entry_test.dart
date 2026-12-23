@@ -5,8 +5,8 @@
 //    opens SessionDestination.manageLibrary. Available when the
 //    `library_tools` block is present.
 //  * Server deletion lives in a separated UI (Manage library, never player
-//    menus): a grep over the session destinations shows no server delete in
-//    any ordinary menu.
+//    menus): a grep over lib/ shows that no other file reaches the deletion
+//    jobs or the review, or says that it deletes from the server.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -136,20 +136,6 @@ void main() {
             'lib/${f.key}',
       ];
       expect(offenders, isEmpty);
-    });
-
-    test('the session destinations reach deletion only through Manage '
-        'library', () {
-      final host = dartFiles['ui/session/session_host.dart'];
-      if (host == null) fail('ui/session/session_host.dart is not under lib/');
-      expect(host, isNot(contains('deletion_review')));
-      expect(host, isNot(contains('DeleteJobs')));
-      expect(
-        RegExp(
-          r'SessionDestination\.manageLibrary\s*=>\s*const OpenManageLibrary\(\)',
-        ).hasMatch(host),
-        isTrue,
-      );
     });
   });
 }

@@ -114,6 +114,16 @@ void _namedDestinations() {
       'destination', (tester) async {
     expect(_browsed.keys, BrowseDestination.values);
     expect(_ofSession.keys, SessionDestination.values);
+    for (final destination in [..._browsed.values, ..._ofSession.values]) {
+      expect(
+        answerTo(destination),
+        anyOf(
+          isA<OpensPage>(),
+          isA<ShowsTabRoot>().having((a) => a.tab, 'tab', ShellTab.library),
+        ),
+        reason: '${destination.runtimeType}',
+      );
+    }
     final caller = await _pumpTab(
       tester,
       // A tab that is not on screen: the page is the caller's all the same.
