@@ -44,7 +44,11 @@ class TickBox extends StatelessWidget {
       child: Sign(
         look._sign,
         label: label,
-        ink: look == .ticked ? .firstInk : .textMuted,
+        ink: switch (look) {
+          .ticked => .firstInk,
+          .empty => .textMuted,
+          .unpickable => .borderStrong,
+        },
       ),
     ),
   );

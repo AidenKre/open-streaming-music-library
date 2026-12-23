@@ -188,17 +188,27 @@ class Sign extends StatelessWidget {
       ],
     );
 
-    return Stack(
-      children: [
-        if (isPrintedTwice)
-          Transform.translate(
-            offset: _secondPrintShift,
-            child: print((_) => secondInk),
+    // Where there is less room than the sign needs, it is drawn past its box
+    // and its characters keep their places.
+    return OverflowBox(
+      fit: .deferToChild,
+      minWidth: 0,
+      maxWidth: double.infinity,
+      minHeight: 0,
+      maxHeight: double.infinity,
+      child: Stack(
+        children: [
+          if (isPrintedTwice)
+            Transform.translate(
+              offset: _secondPrintShift,
+              child: print((_) => secondInk),
+            ),
+          print(
+            (mark) =>
+                osml.color(mark.isFaint && ink == .text ? .textMuted : ink),
           ),
-        print(
-          (mark) => osml.color(mark.isFaint && ink == .text ? .textMuted : ink),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
