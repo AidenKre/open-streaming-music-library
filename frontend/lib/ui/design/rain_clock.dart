@@ -3,6 +3,18 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+/// How long the rain falls before it begins again, on its own clock, which goes
+/// at half speed.
+const rainLoop = Duration(seconds: 10);
+
+/// The seconds since the loop began, on the clock of the rain, after it has
+/// fallen for [time].
+double rainSecondsAt(Duration time) =>
+    time.inMicroseconds /
+    2 %
+    rainLoop.inMicroseconds /
+    Duration.microsecondsPerSecond;
+
 /// Counts how long the rain of a widget has fallen, ten times a second. It
 /// stands still while there is no rain, where [TickerMode] is off and while the
 /// app is in the background.

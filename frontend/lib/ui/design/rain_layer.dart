@@ -21,7 +21,7 @@ class RainLayer extends StatefulWidget {
     this.edge,
   });
 
-  /// Without rain the layer is empty. It goes on where it stopped.
+  /// Without rain the layer is empty.
   final bool isFalling;
 
   final Color firstInk;
@@ -36,14 +36,14 @@ class RainLayer extends StatefulWidget {
 }
 
 class _RainLayerState extends State<RainLayer> with RainClock {
-  final _type = InkMarks();
+  final _inkMarks = InkMarks();
 
   @override
   bool get isFalling => widget.isFalling;
 
   @override
   void dispose() {
-    _type.dispose();
+    _inkMarks.dispose();
     super.dispose();
   }
 
@@ -55,7 +55,7 @@ class _RainLayerState extends State<RainLayer> with RainClock {
           ? _RainLayerPainter(
               time: rainTime,
               edge: widget.edge,
-              type: _type,
+              inkMarks: _inkMarks,
               firstInk: widget.firstInk,
               secondInk: widget.secondInk,
             )
@@ -68,7 +68,7 @@ class _RainLayerPainter extends RainPainter {
   _RainLayerPainter({
     required this.time,
     required this.edge,
-    required super.type,
+    required super.inkMarks,
     required super.firstInk,
     required super.secondInk,
   }) : super(repaint: time);

@@ -3,24 +3,8 @@ import 'dart:ui';
 
 import 'rainfall.dart';
 
-/// How long the rain falls before it begins again, on its own clock, which goes
-/// at half speed.
-const rainLoop = Duration(seconds: 10);
-
-/// The seconds since the loop began, on the clock of the rain, after it has
-/// fallen for [time].
-double rainSecondsAt(Duration time) =>
-    time.inMicroseconds /
-    2 %
-    rainLoop.inMicroseconds /
-    Duration.microsecondsPerSecond;
-
 /// The size of the cells that the characters of the rain are typed in.
 const rainCell = Size(9, 16);
-
-/// The middle of the column of cells that [x] is in.
-double rainColumnAt(double x) =>
-    ((x / rainCell.width).floor() + 0.5) * rainCell.width;
 
 /// How much ink a mark struck with [strength], from 0 to 1, leaves: never so
 /// little that it is lost on the ground of the page.

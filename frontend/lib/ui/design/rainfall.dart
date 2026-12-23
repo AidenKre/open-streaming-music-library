@@ -2,7 +2,8 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'ink_marks.dart';
-import 'rain_type.dart';
+import 'rain_clock.dart';
+import 'rain_marks.dart';
 
 /// A character struck once: with its middle at [center] of the page, in the
 /// type size [size] and turned clockwise by [turn] radians, in the first or the

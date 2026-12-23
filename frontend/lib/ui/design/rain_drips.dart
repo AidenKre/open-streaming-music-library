@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 import 'rain_clock.dart';
+import 'rain_marks.dart';
 import 'rain_painter.dart';
-import 'rain_type.dart';
 import 'rainfall.dart';
 
 /// Water that now and then drips from the two ends of the upper edge of a bar
@@ -32,7 +32,7 @@ class RainDrips extends StatefulWidget {
 }
 
 class _RainDripsState extends State<RainDrips> with RainClock {
-  final _type = InkMarks();
+  final _inkMarks = InkMarks();
   final _drips = {
     for (final end in _BarEnd.values)
       end: ValueNotifier(end.dripAt(Duration.zero)),
@@ -61,7 +61,7 @@ class _RainDripsState extends State<RainDrips> with RainClock {
     for (final shown in _drips.values) {
       shown.dispose();
     }
-    _type.dispose();
+    _inkMarks.dispose();
     super.dispose();
   }
 
@@ -79,7 +79,7 @@ class _RainDripsState extends State<RainDrips> with RainClock {
                         end: end,
                         barWidth: constraints.maxWidth,
                         drip: shown,
-                        type: _type,
+                        inkMarks: _inkMarks,
                         firstInk: widget.firstInk,
                         secondInk: widget.secondInk,
                       )
@@ -122,9 +122,12 @@ enum _BarEnd {
     bar.height,
   );
 
-  /// Where the drip runs down, from the left side of the bar.
-  double dripXOn(double barWidth) =>
-      rainColumnAt(this == left ? _inset : barWidth - _inset);
+  /// Where the drip runs down, from the left side of the bar: the middle of a
+  /// column of cells.
+  double dripXOn(double barWidth) {
+    final x = this == left ? _inset : barWidth - _inset;
+    return ((x / rainCell.width).floor() + 0.5) * rainCell.width;
+  }
 
   /// The drip that hangs or runs here at [time]; empty between two of them.
   List<_DripCharacter> dripAt(Duration time) {
@@ -195,7 +198,7 @@ class _DripPainter extends RainPainter {
     required this.end,
     required this.barWidth,
     required this.drip,
-    required super.type,
+    required super.inkMarks,
     required super.firstInk,
     required super.secondInk,
   }) : super(repaint: drip);
