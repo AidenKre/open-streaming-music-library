@@ -1,0 +1,160 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+import '../../helpers/render_capture.dart';
+
+/// A theme of full red, green and blue on black, to tell the inks of a
+/// painting apart: the letters green, the second ink red, an error blue, a
+/// strong border yellow, a border cyan, paper grey and muted text white.
+final plainInks = OsmlTokens(
+  color: (token) => switch (token) {
+    .text => const Color(0xFF00FF00),
+    .secondInk => const Color(0xFFFF0000),
+    .error || .firstInk => const Color(0xFF0000FF),
+    .background || .shadow => const Color(0xFF000000),
+    .borderStrong => const Color(0xFFFFFF00),
+    .border => const Color(0xFF00FFFF),
+    .panel || .panelAlt => const Color(0xFF606060),
+    _ => const Color(0xFFFFFFFF),
+  },
+);
+
+/// Whether a pixel of these parts, each from 0 to 255, is of the ink looked
+/// for.
+typedef InkTest = bool Function(int red, int green, int blue);
+
+// The inks of [plainInks], also where a mark covers a part of the pixel only.
+bool blueInk(int red, int green, int blue) =>
+    blue > 60 && red < 60 && green < 60;
+bool yellowInk(int red, int green, int blue) =>
+    red > 90 && green > 90 && blue < 60;
+bool cyanInk(int red, int green, int blue) =>
+    red < 60 && green > 90 && blue > 90;
+bool whiteInk(int red, int green, int blue) =>
+    red > 120 && green > 120 && blue > 120;
+
+/// Whether a pixel is wholly of the paper of [plainInks].
+bool plainPaper(int red, int green, int blue) =>
+    red == 0x60 && green == 0x60 && blue == 0x60;
+
+final _sheet = GlobalKey();
+
+/// How far from the edges of the sheet [pumpPiece] puts a piece.
+const pieceMargin = 60.0;
+
+/// Lays [piece] out on a sheet of the theme's background, in at most [width],
+/// at a system text scale of [textScale] and on a screen with [pixelRatio]
+/// pixels to a logical one. The sheet stays the same from pump to pump, so a
+/// second one updates the piece.
+Future<void> pumpPiece(
+  WidgetTester tester,
+  Widget piece, {
+  double width = double.infinity,
+  double textScale = 1,
+  double pixelRatio = 1,
+  OsmlTokens tokens = OsmlTokens.dark,
+}) => tester.pumpWidget(
+  MediaQuery(
+    data: MediaQueryData(
+      textScaler: TextScaler.linear(textScale),
+      devicePixelRatio: pixelRatio,
+    ),
+    child: OsmlTheme(
+      tokens: tokens,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: RepaintBoundary(
+          key: _sheet,
+          child: ColoredBox(
+            color: tokens.color(.background),
+            child: Padding(
+              padding: const EdgeInsets.all(pieceMargin),
+              child: OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: 0,
+                maxWidth: width,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: piece,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+/// The lines of text [piece] shows, each where its letters stand from the top
+/// left corner of the piece.
+List<({String text, Rect rect})> linesOf(WidgetTester tester, Finder piece) => [
+  for (final line in placesOn(tester.element(piece))['texts']! as List<Object>)
+    _lineOf(line as Map<String, Object>),
+];
+
+({String text, Rect rect}) _lineOf(Map<String, Object> line) {
+  final [left, top, width, height] = line['rect']! as List<double>;
+  return (
+    text: line['text']! as String,
+    rect: Rect.fromLTWH(left, top, width, height),
+  );
+}
+
+/// The pixels of a sheet, one for each logical pixel.
+class Painting {
+  Painting._(this._bytes, this._width);
+
+  final Uint8List _bytes;
+  final int _width;
+
+  bool looksLike(Painting other) => listEquals(_bytes, other._bytes);
+
+  /// The colour of the pixel at [place] from the top left corner of the piece.
+  Color colorAt(Offset place) {
+    final (x, y) = (place.dx + pieceMargin, place.dy + pieceMargin);
+    final i = (y.floor() * _width + x.floor()) * 4;
+    return Color.fromARGB(
+      _bytes[i + 3],
+      _bytes[i],
+      _bytes[i + 1],
+      _bytes[i + 2],
+    );
+  }
+
+  /// The least rectangle that holds the pixels of [ink], those in [within]
+  /// only when it is given; null when there is none. Both are from the top
+  /// left corner of the piece.
+  Rect? boundsOf(InkTest ink, {Rect? within}) {
+    Rect? bounds;
+    for (var i = 0; i < _bytes.length; i += 4) {
+      if (!ink(_bytes[i], _bytes[i + 1], _bytes[i + 2])) continue;
+      final pixel = Rect.fromLTWH(
+        (i ~/ 4) % _width - pieceMargin,
+        (i ~/ 4) ~/ _width - pieceMargin,
+        1,
+        1,
+      );
+      if (within != null && !within.contains(pixel.center)) continue;
+      bounds = bounds?.expandToInclude(pixel) ?? pixel;
+    }
+    return bounds;
+  }
+}
+
+/// What [pumpPiece] has put on the sheet.
+Future<Painting> paintingOf(WidgetTester tester) async {
+  final sheet =
+      _sheet.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final painting = await tester.runAsync(() async {
+    final image = await sheet.toImage();
+    final data = await image.toByteData();
+    final width = image.width;
+    image.dispose();
+    return Painting._(data!.buffer.asUint8List(), width);
+  });
+  return painting!;
+}

@@ -16,6 +16,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
+from app.core.api_errors import operation_conflict
 from app.core.byte_sizes import format_bytes, over_by
 from app.core.invariant import not_none
 from app.core.keyset_cursor import (
@@ -56,7 +57,6 @@ from app.services.path_sanitize import assert_within
 from app.services.storage_ledger import InsufficientStorage
 from app.services.upload_errors import (
     UploadError,
-    operation_conflict,
     upload_archive_children_held,
     upload_batch_expired,
     upload_batch_not_found,
@@ -443,7 +443,7 @@ def allocate(
         )
     except OperationConflict as exc:
         raise operation_conflict(
-            "This upload batch ID was already used for a different request."
+            UploadError, "This upload batch ID was already used for a different request."
         ) from exc
     except UploadItemsInUse as exc:
         raise UploadError(
@@ -635,7 +635,7 @@ def resolve_duplicate(
             now=now,
         )
     except OperationConflict as exc:
-        raise operation_conflict() from exc
+        raise operation_conflict(UploadError) from exc
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "resolved":
@@ -738,25 +738,35 @@ def commit(
     return status, item_out(row, library)
 
 
-def open_preview(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[BinaryIO, str]:
-    """Open the staged source of the caller's own review_ready item for a preview.
-    Returns ``(handle, mime)``. Everything that is not servable (no such item,
-    another state, a path outside the tree, a missing file, unreadable
-    metadata) is the same ``upload_item_not_found``: never a path."""
+def open_review_source(
+    library: "Library", item_uuid: str, uploads_root: Path
+) -> tuple[BinaryIO, dict]:
+    """Open the staged source of the caller's own review_ready item. Returns
+    ``(handle, detected metadata)``, the metadata with a usable ``mime``.
+    Everything that is not servable (no such item, another state, a path outside
+    the tree, a missing file, unreadable metadata) is the same
+    ``upload_item_not_found``: never a path."""
     stored = library.get_upload_preview(item_uuid)
     if stored is None or stored["source_path"] is None or stored["detected_metadata"] is None:
         raise upload_item_not_found()
     try:
-        mime = json.loads(stored["detected_metadata"])["mime"]
+        detected = json.loads(stored["detected_metadata"])
+        mime = detected["mime"]
         if not isinstance(mime, str) or not mime:
             raise ValueError("no mime")
         path = Path(stored["source_path"])
         assert_within(path, owner_dir(uploads_root, library.owner_id))
-        return open(path, "rb"), mime
-    # Reason: Any failure to open the preview is answered as not found, with no detail.
+        return open(path, "rb"), detected
+    # Reason: Any failure to open the source is answered as not found, with no detail.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("upload preview unavailable: %s", type(exc).__name__)
+        logger.warning("upload source unavailable: %s", type(exc).__name__)
         raise upload_item_not_found() from None
+
+
+def open_preview(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[BinaryIO, str]:
+    """``(handle, mime)`` of the caller's own review_ready item."""
+    handle, detected = open_review_source(library, item_uuid, uploads_root)
+    return handle, detected["mime"]
 
 
 def upload_usage(
