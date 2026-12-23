@@ -178,7 +178,8 @@ def get_changes(
     """Revision-based incremental sync. Returns ordered upsert/delete entries
     with ``revision > after_revision``; the client persists the last applied
     entry's revision and pages until ``nextCursor`` is null. ``after_revision=0``
-    is a full resync."""
+    is a full resync. An entry's revision is its place in the stream, not the
+    revision of the track inside it (see ``ChangeEntry``)."""
     try:
         changes, latest_revision, next_cursor = library.get_changes(
             after_revision=after_revision, limit=limit

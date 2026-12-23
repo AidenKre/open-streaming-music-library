@@ -154,14 +154,19 @@ void _writtenFileTests() {
     final written = await capture(tester, builder: page);
 
     const names = [
-      'album_ready_400w_1.3x.png',
-      'album_ready_400w_1x.png',
-      'album_ready_900w_1.3x.png',
-      'album_ready_900w_1x.png',
+      '$_folder/album_ready_400w_1.3x',
+      '$_folder/album_ready_400w_1x',
+      '$_folder/album_ready_900w_1.3x',
+      '$_folder/album_ready_900w_1x',
     ];
     final found = _files.directory(_folder).listSync().map((e) => e.path);
-    expect(found.toList()..sort(), [for (final n in names) '$_folder/$n']);
-    expect(written.toList()..sort(), [for (final n in names) '$_folder/$n']);
+    expect(
+      found,
+      unorderedEquals([
+        for (final name in names) ...['$name.png', '$name.json'],
+      ]),
+    );
+    expect(written, unorderedEquals([for (final name in names) '$name.png']));
   });
 
   testWidgets('each PNG has its width, the height and the pixel ratio', (

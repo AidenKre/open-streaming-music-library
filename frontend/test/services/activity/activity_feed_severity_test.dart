@@ -7,10 +7,7 @@ import 'package:frontend/services/activity/activity_registration.dart';
 
 import '../../helpers/activity_fakes.dart';
 
-final _source =
-    NotifierProvider<TestValue<List<ActivityItem>>, List<ActivityItem>>(
-      () => TestValue(const []),
-    );
+final _source = testValue(const <ActivityItem>[]);
 
 ProviderContainer _container() {
   final source = Provider((ref) => ref.watch(_source));

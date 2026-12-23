@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/toast_message.dart';
 
 void main() {
+  _detailTests();
   void undo() {}
   void retry() {}
 
@@ -26,5 +27,18 @@ void main() {
     expect(toast() == ToastMessage('Set aside'), isFalse);
     expect(ToastMessage('Set aside'), ToastMessage('Set aside'));
     expect(ToastMessage('Set aside').action, isNull);
+  });
+}
+
+void _detailTests() {
+  test('a toast can have a second line, which counts when two are '
+      'compared', () {
+    const message = 'Plays next.';
+    const toast = ToastMessage(message, detail: 'After this one.');
+    expect(toast.detail, 'After this one.');
+    expect(toast == ToastMessage(message, detail: 'After this one.'), true);
+    expect(toast == const ToastMessage(message, detail: 'At the end.'), false);
+    expect(toast == const ToastMessage(message), false);
+    expect(const ToastMessage(message).detail, isNull);
   });
 }

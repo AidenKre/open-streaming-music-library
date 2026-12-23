@@ -3,7 +3,9 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -30,6 +32,7 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/app_theme.dart';
+import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/playback_wiring.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
@@ -40,6 +43,7 @@ export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  addFontLicences();
   final db = AppDatabase(openAppDatabase());
   final capabilities = Capabilities.ofThisDevice();
   final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
@@ -87,6 +91,15 @@ Future<void> main() async {
     ),
   );
 }
+
+/// Adds the licence of each typeface the app ships to the ones Flutter's
+/// licence page lists, under the name of the typeface.
+void addFontLicences() => LicenseRegistry.addLicense(() async* {
+  for (final typeface in OsmlTypeface.values) {
+    final licence = await rootBundle.loadString(typeface.licence);
+    yield LicenseEntryWithLineBreaks([typeface.family], licence);
+  }
+});
 
 class FrontendApp extends StatefulWidget {
   final AppDatabase db;
@@ -285,6 +298,11 @@ class _FrontendState extends ConsumerState<Frontend>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) =>
       ref.read(appLifecycleServiceProvider).changed(state);
+
+  @override
+  void didChangeAccessibilityFeatures() => ref
+      .read(systemReduceMotionProvider.notifier)
+      .accessibilityFeaturesChanged();
 
   @override
   Widget build(BuildContext context) {
