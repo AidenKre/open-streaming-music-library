@@ -39,7 +39,7 @@ class _BarsPainter extends CustomPainter {
   final double scale;
 
   /// The bars change in steps, of which so many are one round.
-  static const _step = Duration(milliseconds: 300);
+  static const _step = Duration(milliseconds: 250);
   static const _steps = 8;
 
   @override
