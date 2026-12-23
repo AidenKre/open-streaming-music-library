@@ -211,7 +211,7 @@ class CredentialStore implements LocalResettable {
 
   static Future<void> _defaultDeleteFile(File file) => file.delete();
 
-  static const secureKey = 'osml.credentials';
+  static const secureKey = 'aidenmusic.credentials';
   static const fallbackFileName = 'credentials.json';
   static const _signedOutMarker = '{"signed_out":true}';
 
