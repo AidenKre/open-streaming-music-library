@@ -2,19 +2,14 @@
 // catalog sync. The server sends a track again when only one of them changed:
 // the entry has a new number in the change stream, the track keeps its own
 // revision.
-import 'dart:convert';
-
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/stamped_server.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
 
@@ -30,47 +25,13 @@ Map<String, Object?> _upsert(
   'type': 'upsert',
   'revision': entry,
   'uuid_id': uuid,
-  'track': {
-    'uuid_id': uuid,
-    'created_at': 1,
-    'last_updated': 1,
-    'revision': revision,
-    'master_size': size,
-    'bits_per_sample': bitDepth,
-    'metadata': {
-      'title': 'title-$uuid',
-      'artist': 'The Band',
-      'artist_id': 7,
-      'has_album_art': false,
-    },
-  },
-};
-
-/// One sync of the session [token] that is answered with [entries].
-Future<void> _sync(
-  AppDatabase db,
-  String token,
-  List<Map<String, Object?>> entries,
-) => testSyncService(
-  db,
-  TracksApi(
-    api: testApiClient(
-      'http://test',
-      MockClient(
-        (_) async => http.Response(
-          jsonEncode({
-            'changes': entries,
-            'nextCursor': null,
-            'latestRevision': entries.last['revision'],
-          }),
-          200,
-          headers: {'content-type': 'application/json'},
-        ),
-      ),
-    ),
+  'track': trackJson(
+    uuid,
+    revision: revision,
+    masterSize: size,
+    bitDepth: bitDepth,
   ),
-  token,
-).syncChanges();
+};
 
 Future<Track> _row(AppDatabase db, String uuid) =>
     (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid))).getSingle();
@@ -83,7 +44,7 @@ void _firstArrival() => group('a sync', () {
     final db = testDatabase();
     final token = await seedTestBinding(db);
 
-    await _sync(db, token, [
+    await syncEntries(db, token, [
       _upsert('c', entry: 1, size: 5000000000, bitDepth: 24),
       _upsert('b', entry: 2, size: 512, bitDepth: null),
       _upsert('a', entry: 3, size: null, bitDepth: 16),
@@ -112,7 +73,7 @@ void _laterArrival() => group('a track that arrives again', () {
     test('with only $what gets it, and its download stays current', () async {
       final db = testDatabase();
       final token = await seedTestBinding(db);
-      await _sync(db, token, [
+      await syncEntries(db, token, [
         _upsert('a', entry: 5, revision: 5, size: 1000, bitDepth: 16),
       ]);
       await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
@@ -123,7 +84,7 @@ void _laterArrival() => group('a track that arrives again', () {
         ),
       );
 
-      await _sync(db, token, [
+      await syncEntries(db, token, [
         _upsert('a', entry: 9, revision: 5, size: size, bitDepth: bitDepth),
       ]);
 
@@ -140,7 +101,7 @@ void _waitingEdits() => group('a new size', () {
   test('leaves the waiting edits as they were made', () async {
     final db = testDatabase();
     final token = await seedTestBinding(db);
-    await _sync(db, token, [
+    await syncEntries(db, token, [
       _upsert('s', entry: 1, size: null, bitDepth: 16),
       _upsert('c', entry: 2, size: null, bitDepth: 16),
     ]);
@@ -148,7 +109,7 @@ void _waitingEdits() => group('a new size', () {
     await outbox.editTrack('s', {'title': 'Mine'});
     final batchId = await outbox.editAll(theBand, ['c'], {'genre': 'Jazz'});
 
-    await _sync(db, token, [
+    await syncEntries(db, token, [
       _upsert('s', entry: 8, size: 2000, bitDepth: 16),
       _upsert('c', entry: 9, size: 3000, bitDepth: 16),
     ]);

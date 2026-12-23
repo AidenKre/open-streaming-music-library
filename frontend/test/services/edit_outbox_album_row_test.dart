@@ -1,12 +1,6 @@
 // An album's own row and search entry while an edit of the whole album waits
 // in the edit outbox.
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/tracks_api.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/server_binding.dart';
@@ -173,32 +167,9 @@ void _syncTests() {
       'artist_id': 7,
       'album_id': albumId,
     };
-    final api = testApiClient(
-      'http://test',
-      MockClient(
-        (_) async => http.Response(
-          jsonEncode({
-            'changes': [
-              {
-                'type': 'upsert',
-                'revision': 20,
-                'uuid_id': uuid,
-                'track': track,
-              },
-            ],
-            'nextCursor': null,
-            'latestRevision': 20,
-          }),
-          200,
-          headers: {'content-type': 'application/json'},
-        ),
-      ),
-    );
-    await testSyncService(
-      h.db,
-      TracksApi(api: api),
-      await seedTestBinding(h.db),
-    ).syncChanges();
+    await syncEntries(h.db, await seedTestBinding(h.db), [
+      {'type': 'upsert', 'revision': 20, 'uuid_id': uuid, 'track': track},
+    ]);
   }
 
   test('a sync that gives another album the new name is saved, and the edited '
