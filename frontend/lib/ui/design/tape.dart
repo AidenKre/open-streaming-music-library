@@ -163,20 +163,21 @@ class _TapePainter extends CustomPainter {
       height: 15,
     );
     canvas.drawPath(
-      Path()..addPolygon(_cutRoughly(strip, seed), true),
+      roughlyCut(strip, seed: seed, wander: 0.9),
       Paint()..color = ink.withValues(alpha: 0.26),
     );
 
     final marks = InkMarks(canvas, weight: FontWeight.w400);
-    final markInk = ink.withValues(alpha: 0.85);
-    final room = length - 10;
-    final gaps = (room / 6).round();
-    for (var i = 0; i <= gaps; i++) {
+    marks.strikeRow(
+      strip.centerLeft.translate(5, 0),
+      length - 10,
+      gap: 6,
+      size: 10,
+      ink: ink.withValues(alpha: 0.85),
       // One mark in six is a semicolon.
-      final character = (noise(i, seed, 3) * 6).floor() == 4 ? ';' : ':';
-      final x = room * (i / gaps - 0.5);
-      marks.strike(character, Offset(x, 0), 10, markInk);
-    }
+      character: (place) =>
+          (noise(place, seed, 3) * 6).floor() == 4 ? ';' : ':',
+    );
     marks.dispose();
     canvas.restore();
   }
@@ -184,28 +185,4 @@ class _TapePainter extends CustomPainter {
   @override
   bool shouldRepaint(_TapePainter old) =>
       ink != old.ink || seed != old.seed || held != old.held;
-}
-
-/// The outline of [strip], its edges wandering up to 0.9 pixels off the line.
-List<Offset> _cutRoughly(Rect strip, int seed) {
-  final corners = [
-    strip.topLeft,
-    strip.topRight,
-    strip.bottomRight,
-    strip.bottomLeft,
-  ];
-  return [
-    for (final (side, from) in corners.indexed)
-      ..._edge(from, corners[(side + 1) % 4], side, seed),
-  ];
-}
-
-Iterable<Offset> _edge(Offset from, Offset to, int side, int seed) sync* {
-  final along = to - from;
-  final across = Offset(-along.dy, along.dx) / along.distance;
-  final points = math.max(1, (along.distance / 10).round());
-  for (var i = 0; i < points; i++) {
-    final off = (noise(i, side, seed) - 0.5) * 2 * 0.9;
-    yield from + along * (i / points) + across * off;
-  }
 }

@@ -1,6 +1,17 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'focus_ring.dart';
 import 'line_look.dart';
+import 'osml_theme.dart';
+import 'printed_line.dart';
+
+const _stepKeys = {
+  SingleActivator(LogicalKeyboardKey.arrowRight): _StepIntent(1),
+  SingleActivator(LogicalKeyboardKey.arrowUp): _StepIntent(1),
+  SingleActivator(LogicalKeyboardKey.arrowLeft): _StepIntent(-1),
+  SingleActivator(LogicalKeyboardKey.arrowDown): _StepIntent(-1),
+};
 
 /// Sets a value on a line by hand: a [LineLook] line with a tilted handle at
 /// [value]. The line looks as that of a progress bar, also while the value is
@@ -70,7 +81,166 @@ class Slider extends StatefulWidget {
   State<Slider> createState() => _SliderState();
 }
 
+class _StepIntent extends Intent {
+  const _StepIntent(this.steps);
+
+  /// 1 to the right, -1 to the left.
+  final int steps;
+}
+
 class _SliderState extends State<Slider> {
+  /// Where the handle is while it is dragged, and the value from before.
+  ({double handle, double before})? _drag;
+
+  /// Whether the finger that is down may move it. One that was down while it
+  /// was disabled may not, also once it is enabled again.
+  bool _followsFinger = false;
+
+  bool _showsFocus = false;
+
+  late final _actions = <Type, Action<Intent>>{
+    _StepIntent: CallbackAction<_StepIntent>(
+      onInvoke: (intent) => _moveBy(intent.steps),
+    ),
+  };
+
+  /// The value that is drawn and spoken.
+  double? get _shown => _drag?.handle ?? widget.value?.clamp(0.0, 1.0);
+
+  /// Whether a new press, key or drag may move it.
+  bool get _takesInput =>
+      widget.enabled && widget.value != null && _drag == null;
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  void didUpdateWidget(Slider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled) {
+      _drag = null;
+      _followsFinger = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    // The pointer may still be cancelled after this.
+    _drag = null;
+    super.dispose();
+  }
+
+  double _valueAt(Offset position) =>
+      (position.dx / context.size!.width).clamp(0.0, 1.0);
+
+  double _stepped(double value, int steps) =>
+      (value + steps * widget.step).clamp(0.0, 1.0);
+
+  void _moveBy(int steps) {
+    if (!_takesInput) return;
+    final value = _shown!;
+    final next = _stepped(value, steps);
+    if (next != value) widget.onChanged(next);
+  }
+
+  void _tapped(TapUpDetails details) {
+    if (_takesInput && _followsFinger) {
+      widget.onChanged(_valueAt(details.localPosition));
+    }
+  }
+
+  void _dragStarted(DragStartDetails details) {
+    if (_takesInput && _followsFinger) {
+      _dragTo(details.localPosition, before: widget.value!);
+    }
+  }
+
+  void _dragMoved(DragUpdateDetails details) {
+    if (_drag case (handle: _, :final before)) {
+      _dragTo(details.localPosition, before: before);
+    }
+  }
+
+  void _dragTo(Offset position, {required double before}) {
+    final value = _valueAt(position);
+    setState(() => _drag = (handle: value, before: before));
+    widget.onChanging(value);
+  }
+
+  void _dragEnded(DragEndDetails _) {
+    if (_drag case (:final handle, before: _)) {
+      setState(() => _drag = null);
+      widget.onChanged(handle);
+    }
+  }
+
+  /// Runs before the recognizer, which reports a cancelled drag as an ended
+  /// one.
+  void _pointerCancelled(PointerCancelEvent _) {
+    if (_drag case (handle: _, :final before)) {
+      setState(() => _drag = null);
+      widget.onCancelled(before);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = _shown;
+    final canStep = _takesInput;
+    String? inWords(double? value) =>
+        value == null ? null : widget.valueInWords(value);
+
+    return Semantics(
+      container: true,
+      slider: true,
+      enabled: widget.enabled,
+      label: widget.label,
+      value: inWords(shown),
+      increasedValue: canStep ? inWords(_stepped(shown!, 1)) : null,
+      decreasedValue: canStep ? inWords(_stepped(shown!, -1)) : null,
+      onIncrease: canStep ? () => _moveBy(1) : null,
+      onDecrease: canStep ? () => _moveBy(-1) : null,
+      child: FocusableActionDetector(
+        enabled: widget.enabled,
+        shortcuts: _stepKeys,
+        actions: _actions,
+        mouseCursor: widget.enabled && widget.value != null
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onShowFocusHighlight: (shows) => setState(() => _showsFocus = shows),
+        child: Listener(
+          onPointerDown: (_) => _followsFinger = widget.enabled,
+          onPointerCancel: _pointerCancelled,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapUp: _tapped,
+            onHorizontalDragStart: _dragStarted,
+            onHorizontalDragUpdate: _dragMoved,
+            onHorizontalDragEnd: _dragEnded,
+            child: _buildTarget(context, shown),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTarget(BuildContext context, double? shown) {
+    final color = context.osml.color;
+    final muted = color(.textMuted);
+
+    return FocusRing(
+      isShown: _showsFocus,
+      child: PrintedLine(
+        value: shown,
+        look: widget.look,
+        inks: widget.enabled
+            ? (
+                signs: color(.firstInk),
+                secondPrint: color(.secondInk),
+                dashes: color(.borderStrong),
+                handle: color(_drag == null ? .text : .tap),
+              )
+            : (signs: muted, secondPrint: muted, dashes: muted, handle: muted),
+        height: 48,
+      ),
+    );
+  }
 }

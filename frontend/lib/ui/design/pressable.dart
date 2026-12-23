@@ -2,11 +2,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'osml_theme.dart';
-import 'tokens.dart';
+import 'focus_ring.dart';
 
 const _minTarget = 48.0;
-const _ringWidth = 2.0;
 
 const _tapKeys = [
   SingleActivator(LogicalKeyboardKey.enter),
@@ -33,9 +31,8 @@ const _menuKeys = [
 /// - `pressed` while a press may still become a tap;
 /// - `disabled`, then the only one.
 ///
-/// Its only look is the focus ring, a line of [OsmlColor.firstInk] along the
-/// inner edge of the target, which moves nothing. It shows while the focus is
-/// shown and is on this target itself.
+/// Its only look is the [FocusRing] along the edge of the target. It shows
+/// while the focus is shown and is on this target itself.
 ///
 /// In one that stands inside another, the inner one takes the input it has a
 /// callback for, and the outer one gets the rest. A disabled inner one takes
@@ -192,16 +189,8 @@ class _PressableState extends State<Pressable> {
       },
     };
 
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        border: showsFocus && focus.hasPrimaryFocus
-            ? Border.all(
-                color: context.osml.color(.firstInk),
-                width: _ringWidth,
-              )
-            : null,
-      ),
+    return FocusRing(
+      isShown: showsFocus && focus.hasPrimaryFocus,
       child: Stack(
         alignment: Alignment.center,
         fit: StackFit.passthrough,
