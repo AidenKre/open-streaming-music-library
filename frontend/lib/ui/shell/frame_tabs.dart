@@ -12,7 +12,8 @@ import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 /// The tabs side by side, 56 pixels high, each a sign over its name. The shown
-/// one stands on a slab.
+/// one stands on a slab. A press counts in the upper 44 pixels, and further
+/// down where the text is larger.
 class FrameTabs extends StatelessWidget {
   const FrameTabs({
     super.key,
@@ -32,16 +33,19 @@ class FrameTabs extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     height: 56,
     child: Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final tab in ShellTab.values)
           Expanded(
-            child: _Tab(
-              sign: _signOf(tab),
-              name: _nameOf(tab),
-              ink: tab == .queue ? .text : .textMuted,
-              isShown: tab == shown,
-              onPress: () => onPress(tab),
+            child: SizedBox(
+              height: 44 * max(1, MediaQuery.textScalerOf(context).scale(1)),
+              child: _Tab(
+                sign: _signOf(tab),
+                name: _nameOf(tab),
+                ink: tab == .queue ? .text : .textMuted,
+                isShown: tab == shown,
+                onPress: () => onPress(tab),
+              ),
             ),
           ),
       ],
