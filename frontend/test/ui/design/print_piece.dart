@@ -8,13 +8,17 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/render_capture.dart';
 
 /// A theme of full red, green and blue on black, to tell the inks of a
-/// painting apart: the letters green, the second ink red, an error blue.
+/// painting apart: the letters green, the second ink red, an error blue, a
+/// strong border yellow, a border cyan and paper grey.
 final plainInks = OsmlTokens(
   color: (token) => switch (token) {
     .text => const Color(0xFF00FF00),
     .secondInk => const Color(0xFFFF0000),
     .error || .firstInk => const Color(0xFF0000FF),
     .background => const Color(0xFF000000),
+    .borderStrong => const Color(0xFFFFFF00),
+    .border => const Color(0xFF00FFFF),
+    .panel || .panelAlt => const Color(0xFF606060),
     _ => const Color(0xFFFFFFFF),
   },
 );
@@ -94,6 +98,18 @@ class Painting {
   final int _width;
 
   bool looksLike(Painting other) => listEquals(_bytes, other._bytes);
+
+  /// The colour of the pixel at [place] from the top left corner of the piece.
+  Color colorAt(Offset place) {
+    final (x, y) = (place.dx + pieceMargin, place.dy + pieceMargin);
+    final i = (y.floor() * _width + x.floor()) * 4;
+    return Color.fromARGB(
+      _bytes[i + 3],
+      _bytes[i],
+      _bytes[i + 1],
+      _bytes[i + 2],
+    );
+  }
 
   /// The least rectangle that holds the pixels of [ink], those in [within]
   /// only when it is given; null when there is none. Both are from the top
