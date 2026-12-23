@@ -74,11 +74,24 @@ class _SessionLaunch {
     );
   }
 
+  /// Closed before anything can end the launch early, so that no later resume
+  /// of the app probes a saved address this platform may not use.
+  Future<void> _closeGateToRefusedAddress() async {
+    final String? url;
+    try {
+      final prefs = await _ref.read(sharedPreferencesProvider.future);
+      url = prefs.getString(SessionService.serverUrlKey);
+    } catch (_) {
+      return; // The pending-reset question reports unreadable settings.
+    }
+    if (url != null && _usableAddress(_ref, url) == null) {
+      _ref.read(serverBindingGateProvider).closeSignedOut();
+    }
+  }
+
   /// A saved address this platform may not use: nothing is sent to it, and
-  /// the sign-in and library stay. The gate is closed so that a later resume
-  /// of the app does not probe it either.
+  /// the sign-in and library stay.
   SessionStart _refuseSavedAddress(String url) {
-    _ref.read(serverBindingGateProvider).closeSignedOut();
     return SessionStart(
       SessionStartKind.serverAddress,
       serverUrl: url,
@@ -98,6 +111,7 @@ class _SessionLaunch {
   /// session becomes ready on its verdict; a different server leaves the app
   /// blocked: offline, with no health polling to flip it back.
   Future<SessionStart> resumeSavedSession() async {
+    await _closeGateToRefusedAddress();
     // A reset that never finished its wipe is finished first, before the
     // saved URL creates a binding row on top of the old store.
     final pending = await _resetCheck.completePendingReset();
