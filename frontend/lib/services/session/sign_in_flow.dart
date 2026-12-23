@@ -12,11 +12,11 @@ class _SignInFlow {
 
   /// Log in to the saved server. See [_signIn].
   Future<SignInOutcome> login(String username, String password) =>
-      _signIn((api) => api.login(username, password));
+      _signIn((api) => api.login(username.trim(), password));
 
   /// Create an account on the saved server and sign in.
   Future<SignInOutcome> register(String username, String password) =>
-      _signIn((api) => api.register(username, password));
+      _signIn((api) => api.register(username.trim(), password));
 
   /// The sign-in awaiting the user's confirmed reset (a user switch or a
   /// different server). Memory only: never persisted until the reset
@@ -46,6 +46,19 @@ class _SignInFlow {
     if (held != null) unawaited(revokeSignIn(held));
   }
 
+  /// The saved address as a sign-in may use it, or why there is none.
+  Future<({String? url, String failure})> _signInAddress() async {
+    final prefs = await _ref.read(sharedPreferencesProvider.future);
+    final saved = prefs.getString(SessionService.serverUrlKey);
+    if (saved == null) {
+      return (
+        url: null,
+        failure: 'No server is set. Enter the server address.',
+      );
+    }
+    return (url: _usableAddress(_ref, saved), failure: httpsRequiredMessage);
+  }
+
   /// The shared login/register flow, in this order: the saved URL,
   /// any pending reset finished first, authentication through the unhooked
   /// client, then the (instance, user) pair compared with the binding row
@@ -60,11 +73,8 @@ class _SignInFlow {
   ) async {
     // A sign-in still held from an earlier attempt is revoked and dropped.
     await cancelPendingSignIn();
-    final prefs = await _ref.read(sharedPreferencesProvider.future);
-    final url = prefs.getString(SessionService.serverUrlKey);
-    if (url == null) {
-      return const SignInFailed('No server is set. Enter the server address.');
-    }
+    final (:url, :failure) = await _signInAddress();
+    if (url == null) return SignInFailed(failure);
     switch (await _resetCheck.completePendingReset()) {
       case _PendingResetFailed(:final message):
         return SignInFailed(message);
