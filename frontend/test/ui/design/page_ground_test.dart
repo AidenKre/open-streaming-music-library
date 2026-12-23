@@ -256,6 +256,24 @@ void _resizeTests() {
     expect(listEquals(settled, await _fresh(tester, 450)), isTrue);
   });
 
+  testWidgets('a screen with other pixels gets a ground printed in them', (
+    tester,
+  ) async {
+    const size = Size(400, 600);
+    useScreen(tester, size: size, pixelRatio: 1);
+    final images = ImageLedger();
+    await _show(tester);
+
+    useScreen(tester, size: size, pixelRatio: 2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    final image = images.live.single;
+    expect((image.width, image.height), (800, 1200));
+    expect(images.made, 2);
+  });
+
   testWidgets('a size that comes back in time prints nothing', (tester) async {
     useScreen(tester, size: const Size(400, 600));
     final images = ImageLedger();

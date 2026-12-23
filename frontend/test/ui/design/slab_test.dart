@@ -85,6 +85,7 @@ void main() {
   _inkTests();
   _closedTests();
   _labelTests();
+  _rimTests();
   _fineTests();
   _pressTests();
 }
@@ -194,10 +195,15 @@ void _closedTests() {
 }
 
 /// The pixels round the letters of a label, by how near they are.
-typedef _Letters = ({Set<Offset> cores, Set<Offset> rim, Set<Offset> round});
+typedef _Letters = ({
+  Set<Offset> cores,
+  Set<Offset> rim,
+  Set<Offset> round,
+  Set<Offset> wide,
+});
 
 /// Where the letters of [label] stand when it is painted at [_corner]: their
-/// solid pixels, and the bare ones up to 1 and up to 2.5 pixels from them.
+/// solid pixels, and the bare ones up to 1, 2.5 and 3 pixels from them.
 Future<_Letters> _lettersOf(WidgetTester tester, Widget label) async {
   final pixels = await _painted(
     tester,
@@ -220,7 +226,7 @@ Future<_Letters> _lettersOf(WidgetTester tester, Widget label) async {
         for (var y = -distance; y <= distance; y++)
           if (x * x + y * y <= distance * distance) core + Offset(x / 2, y / 2),
   }.intersection(bare);
-  return (cores: cores, rim: within(2), round: within(5));
+  return (cores: cores, rim: within(2), round: within(5), wide: within(6));
 }
 
 /// The part of [places] in [colours] that [matches] picks.
@@ -319,6 +325,41 @@ void _labelTests() {
       }
     });
   }
+}
+
+void _rimTests() {
+  testWidgets('the rim of a label grows with letters above the body size and '
+      'with the text scale', (tester) async {
+    useScreen(tester);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final body = OsmlTokens.dark.type(.body);
+    final paper = OsmlTokens.dark.color(.text);
+
+    // The part of the bare pixels up to 3 pixels from the letters that is flat
+    // paper: in the drawing the rim is 1.8 pixels wide at the body size.
+    Future<double> flatAt({required double size, required double scale}) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      final style = body.copyWith(fontSize: body.fontSize! * size);
+      Widget framed(Widget text) =>
+          Padding(padding: const EdgeInsets.all(12), child: text);
+      final letters = await _lettersOf(
+        tester,
+        framed(Text('Pause', style: style)),
+      );
+      final pixels = await _painted(
+        tester,
+        Slab(child: framed(SlabLabel('Pause', style: style))),
+      );
+      final slab = tester.getRect(find.byType(Slab));
+      return _share(letters.wide, {
+        for (final (:at, :color) in pixels.pixelsIn(slab)) at: color,
+      }, (color) => colourDistance(color, paper) < 0.04);
+    }
+
+    expect(await flatAt(size: 1, scale: 1), lessThan(0.9));
+    expect(await flatAt(size: 2, scale: 1), greaterThan(0.95));
+    expect(await flatAt(size: 1, scale: 2), greaterThan(0.95));
+  });
 }
 
 void _fineTests() {

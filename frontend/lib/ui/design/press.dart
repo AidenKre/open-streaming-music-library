@@ -104,8 +104,8 @@ class Press {
 
   /// Fills [area] with [characters] in upright rows. [tone] gives how heavy the
   /// print is at a place, from 0 to 1, and [grain] how far apart chance may
-  /// bring two equal tones: stray characters stand where the tone is 0, and
-  /// none where it is -1.
+  /// bring two equal tones, so that stray characters stand also where the tone
+  /// is 0.
   void field(
     Rect area, {
     required double Function(Offset at) tone,

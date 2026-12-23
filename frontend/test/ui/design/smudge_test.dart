@@ -35,24 +35,39 @@ void main() {
 }
 
 void _shapeTests() {
-  testWidgets('a smudge is a round patch in the middle of its box, as wide as '
-      'the shorter side', (tester) async {
-    useScreen(tester);
-    final pixels = await _painted(tester, const Smudge());
-    final ground = OsmlTokens.dark.color(.background);
-    bool isPrinted(Color color) => colourDistance(color, ground) > 0.03;
+  testWidgets(
+    'a smudge fills a square in the middle of its box, as wide as the '
+    'shorter side, heavier in the middle than in the corners',
+    (tester) async {
+      useScreen(tester);
+      final pixels = await _painted(tester, const Smudge());
+      final ground = OsmlTokens.dark.color(.background);
+      bool isPrinted(Color color) => colourDistance(color, ground) > 0.03;
+      final square = Rect.fromCircle(center: _box.center, radius: 120);
 
-    final printed = [
-      for (final (:at, :color) in pixels.pixelsIn(_box.inflate(40)))
-        if (isPrinted(color)) (at - _box.center).distance,
-    ];
-    // The last characters may stand a little outside the circle.
-    expect(printed.reduce(max), lessThan(120 * 1.25));
+      final bounds = pixels.boundsOf(_box.inflate(40), isPrinted)!;
+      expect(bounds.width, inInclusiveRange(200, 246));
+      expect(bounds.height, inInclusiveRange(200, 246));
+      // The outermost characters may stand a little outside the square.
+      expect(square.inflate(3).expandToInclude(bounds), square.inflate(3));
 
-    final bounds = pixels.boundsOf(_box.inflate(40), isPrinted)!;
-    expect(bounds.width, inInclusiveRange(150, 260));
-    expect(bounds.height, inInclusiveRange(150, 260));
-  });
+      final middle = pixels.inkOn(
+        ground,
+        Rect.fromCircle(center: _box.center, radius: 60),
+      );
+      const corner = Size.square(34);
+      for (final (name, at) in [
+        ('top left', square.topLeft),
+        ('top right', square.topRight - const Offset(34, 0)),
+        ('bottom left', square.bottomLeft - const Offset(0, 34)),
+        ('bottom right', square.bottomRight - const Offset(34, 34)),
+      ]) {
+        final ink = pixels.inkOn(ground, at & corner);
+        expect(ink, greaterThan(0), reason: name);
+        expect(ink, lessThan(middle / 2), reason: name);
+      }
+    },
+  );
 }
 
 void _strengthTests() {

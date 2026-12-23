@@ -29,9 +29,11 @@ typedef _Page = ({String name, Size size, bool moves, List<_Part> parts});
 
 _Part _patch(Rect at) => (at: at, build: (phase) => TonerPatch(phase: phase));
 
-_Part _plates(Rect at, {double degrees = -1.2}) => (
+/// Plates under a cover that is turned by [degrees].
+_Part _plates(Rect at, {required double reach, double degrees = -1.2}) => (
   at: at,
   build: (phase) => CoverPlates(
+    reach: reach,
     phase: phase,
     child: Transform.rotate(
       angle: degrees * pi / 180,
@@ -89,10 +91,14 @@ final _pages = <_Page>[
     moves: true,
     parts: [
       _patch(const Rect.fromLTWH(312, 142, 66, 82)),
-      _plates(const Rect.fromLTWH(26, 146, 136, 136), degrees: -1.8),
+      _plates(
+        const Rect.fromLTWH(26, 146, 136, 136),
+        reach: 0.42,
+        degrees: -1.8,
+      ),
       _button(const Rect.fromLTWH(20, 350, 150, 44), '||', 'Pause'),
       _chosenTab(
-        const Rect.fromLTWH(10, 790, 78, 46),
+        const Rect.fromLTWH(10, 789, 78, 40),
         const _CompactTab(),
         fine: true,
       ),
@@ -104,7 +110,11 @@ final _pages = <_Page>[
     moves: true,
     parts: [
       _patch(const Rect.fromLTWH(714, 260, 134, 124)),
-      _plates(const Rect.fromLTWH(64, 100, 236, 236), degrees: -1.4),
+      _plates(
+        const Rect.fromLTWH(64, 100, 236, 236),
+        reach: 0.8,
+        degrees: -1.4,
+      ),
       _button(const Rect.fromLTWH(352, 260, 150, 44), '||', 'Pause'),
       _chosenTab(
         const Rect.fromLTWH(167, 19, 56, 27),
@@ -118,7 +128,7 @@ final _pages = <_Page>[
     moves: true,
     parts: [
       _patch(const Rect.fromLTWH(130, -36, 150, 56)),
-      _plates(const Rect.fromLTWH(97, 54, 196, 196)),
+      _plates(const Rect.fromLTWH(97, 54, 196, 196), reach: 0.5),
     ],
   ),
   (
@@ -127,7 +137,7 @@ final _pages = <_Page>[
     moves: true,
     parts: [
       _patch(const Rect.fromLTWH(40, 750, 440, 80)),
-      _plates(const Rect.fromLTWH(72, 104, 380, 380), degrees: -1),
+      _plates(const Rect.fromLTWH(72, 104, 380, 380), reach: 1.1, degrees: -1),
     ],
   ),
   (
@@ -144,9 +154,15 @@ final _pages = <_Page>[
     size: _wide,
     moves: false,
     parts: [
-      _plates(const Rect.fromLTWH(60, 136, 336, 336)),
+      _plates(const Rect.fromLTWH(60, 136, 336, 336), reach: 0.9),
       _button(const Rect.fromLTWH(470, 216, 132, 44), '|>', 'Play'),
     ],
+  ),
+  (
+    name: 'album_docked',
+    size: _wide,
+    moves: false,
+    parts: [_plates(const Rect.fromLTWH(60, 136, 236, 236), reach: 0.9)],
   ),
   (
     name: 'edge_empty',
@@ -197,9 +213,9 @@ final _pages = <_Page>[
     moves: false,
     parts: [
       _chosen(
-        const Rect.fromLTWH(24, 282, 44, 44),
+        const Rect.fromLTWH(204, 282, 44, 44),
         'check',
-        const EdgeInsets.all(4),
+        const EdgeInsets.all(5),
         const Slab(
           ink: .plain,
           child: Center(child: _Label('√', size: 20)),
@@ -220,25 +236,18 @@ class _BlankCover extends StatelessWidget {
 
 /// A label in bold letters, each [spacing] further from the next.
 class _Label extends StatelessWidget {
-  const _Label(
-    this.words, {
-    this.size = 12.66,
-    this.spacing = 0,
-    this.height = 1.264,
-  });
+  const _Label(this.words, {this.size = 12.66, this.spacing = 0});
 
   final String words;
   final double size;
   final double spacing;
-  final double height;
 
   @override
-  Widget build(BuildContext context) => Text(
+  Widget build(BuildContext context) => SlabLabel(
     words,
-    softWrap: false,
     style: OsmlTokens.dark
         .type(.title)
-        .copyWith(fontSize: size, letterSpacing: spacing, height: height),
+        .copyWith(fontSize: size, letterSpacing: spacing, height: 1.264),
   );
 }
 
@@ -265,11 +274,11 @@ class _CompactTab extends StatelessWidget {
   const _CompactTab();
 
   @override
-  Widget build(BuildContext context) => const Column(
+  Widget build(BuildContext context) => const Stack(
+    alignment: .topCenter,
     children: [
-      SizedBox(height: 1.5),
-      _Label(r'/^\', size: 15, height: 1.2),
-      _Label('Home'),
+      Positioned(top: 3, child: _Label(r'/^\', size: 15)),
+      Positioned(top: 21, child: _Label('Home')),
     ],
   );
 }

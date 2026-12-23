@@ -19,7 +19,8 @@ enum SlabInk { first, second, plain }
 ///
 /// Text in [child] whose style names no colour is in the inverse text colour,
 /// with a rim of the slab's paper round each letter that keeps it readable. A
-/// style that names a colour or shadows of its own loses that.
+/// style that names a colour or shadows of its own loses that. The rim is as
+/// wide as body text needs; text of another size is a [SlabLabel].
 ///
 /// The slab is printed once into an image. Equal slabs share it, and it is
 /// disposed when the last of them goes or changes.
@@ -78,19 +79,45 @@ class Slab extends StatelessWidget {
         ),
       ],
       child: DefaultTextStyle.merge(
-        style: TextStyle(color: label, shadows: _rim(paper)),
+        style: TextStyle(
+          color: label,
+          shadows: _rim(context, osml.type(.body)),
+        ),
         child: child,
       ),
     );
   }
 }
 
-/// Flat paper round each letter, on ground that is calmed a little further out.
-List<Shadow> _rim(Color paper) {
-  const width = 1.8;
+/// Text on a [Slab], with a rim that grows with letters above the body size.
+class SlabLabel extends StatelessWidget {
+  const SlabLabel(this.text, {super.key, this.style});
+
+  final String text;
+
+  /// Merged into the style that the slab gives its text.
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(this.style);
+    return Text(text, style: style.copyWith(shadows: _rim(context, style)));
+  }
+}
+
+/// Flat paper round each letter of a text in [style], on ground that is calmed
+/// a little further out.
+List<Shadow> _rim(BuildContext context, TextStyle style) {
+  final osml = context.osml;
+  final paper = osml.color(.text);
+  final bodySize = osml.type(.body).fontSize!;
+  final size = MediaQuery.textScalerOf(
+    context,
+  ).scale(style.fontSize ?? bodySize);
+  final width = 1.8 * max(1, size / bodySize);
   return [
     Shadow(color: paper, blurRadius: 5),
-    for (final (radius, steps) in const [(width, 12), (width / 2, 6)])
+    for (final (radius, steps) in [(width, 12), (width / 2, 6)])
       for (var step = 0; step < steps; step++)
         Shadow(
           color: paper,

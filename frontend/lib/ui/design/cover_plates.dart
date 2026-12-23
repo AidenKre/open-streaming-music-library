@@ -9,9 +9,8 @@ import 'printed_box.dart';
 /// Two halftone plates printed under the cover [child]: one in the second
 /// plate ink to the lower left, one in the first to the lower right.
 ///
-/// The cover is laid out and pressed as without them. They reach past it by
-/// about an eleventh of its width, are not clipped, and take no room and no
-/// press.
+/// The cover is laid out and pressed as without them. They stand out from it by
+/// their [reach], are not clipped, and take no room and no press.
 ///
 /// Each plate is printed once into an image, or into a few of them, at most
 /// eight, for one that moves; a [phase] picks and moves these and prints
@@ -21,12 +20,19 @@ class CoverPlates extends StatelessWidget {
   const CoverPlates({
     super.key,
     this.seed = 0,
+    this.reach,
     this.phase,
     required this.child,
   });
 
   /// Another seed prints other characters.
   final int seed;
+
+  /// How far the plates stand out from the cover. At 1 it is 26 pixels to the
+  /// left and 30 down for the second plate ink, and 30 to the right and 22 down
+  /// for the first, and a few pixels more at any reach. Null for a reach that
+  /// grows with the cover and is 1 at a width of about 340.
+  final double? reach;
 
   /// The place in the loop, from 0 to 1, where 1 looks as 0 does: bands of
   /// heavier type run outward from the cover, and the plates slide a few
@@ -48,6 +54,7 @@ class CoverPlates extends StatelessWidget {
         secondPlateInk,
         firstPlateInk,
         blend,
+        reach,
         phase == null,
       ),
       phase: phase,
@@ -55,8 +62,13 @@ class CoverPlates extends StatelessWidget {
         _plate(
           size,
           blend: blend,
-          ink: (color: secondPlateInk, degrees: 75, seed: 10 * seed + 4),
-          reach: Offset(-0.076 * size.width - 3, 0.0876 * size.width + 4),
+          ink: (
+            color: secondPlateInk,
+            degrees: 75,
+            seed: 10 * seed + 4,
+            register: const Offset(-3, 4),
+          ),
+          outward: const Offset(-26, 30),
           tone: (u, v) => 0.25 + 0.7 * (1 - u) * (0.4 + 0.6 * v),
           angleAhead: 2.4,
           bandsAhead: 0.5,
@@ -64,8 +76,13 @@ class CoverPlates extends StatelessWidget {
         _plate(
           size,
           blend: blend,
-          ink: (color: firstPlateInk, degrees: 15, seed: 10 * seed + 3),
-          reach: Offset(0.0876 * size.width + 4, 0.0643 * size.width + 3),
+          ink: (
+            color: firstPlateInk,
+            degrees: 15,
+            seed: 10 * seed + 3,
+            register: const Offset(4, 3),
+          ),
+          outward: const Offset(30, 22),
           tone: (u, v) => 0.25 + 0.7 * u * (0.35 + 0.65 * (1 - v)),
           angleAhead: 0,
           bandsAhead: 0,
@@ -75,13 +92,14 @@ class CoverPlates extends StatelessWidget {
     );
   }
 
-  /// A plate of the size of the cover, moved by [reach]. The angle and the
-  /// bands of a plate that moves are ahead of the phase.
+  /// A plate of the size of the cover, moved [outward] as far as the reach says
+  /// and by the register of its [ink]. The angle and the bands of a plate that
+  /// moves are ahead of the phase.
   Plate _plate(
     Size size, {
     required BlendMode blend,
-    required ({Color color, double degrees, int seed}) ink,
-    required Offset reach,
+    required ({Color color, double degrees, int seed, Offset register}) ink,
+    required Offset outward,
     required double Function(double u, double v) tone,
     required double angleAhead,
     required double bandsAhead,
@@ -95,30 +113,32 @@ class CoverPlates extends StatelessWidget {
       seed: ink.seed,
     );
     final cover = Offset.zero & size;
+    final reach = this.reach ?? size.width * 0.00292;
+    final fromCover = outward * reach + ink.register;
     // Clear of the sides, as a cover may lie a little crooked.
-    final hidden = cover.deflate(10 + 0.03 * size.width).shift(-reach);
+    final hidden = cover.deflate(10 + 0.03 * size.width).shift(-fromCover);
     final phase = this.phase;
     final frame = frameAt(phase, turns: _bands);
 
     double banded(double u, double v) {
       final fromMiddle =
-          reach + Offset((u - 0.5) * size.width, (v - 0.5) * size.height);
-      final outward =
+          fromCover + Offset((u - 0.5) * size.width, (v - 0.5) * size.height);
+      final distance =
           max(fromMiddle.dx.abs(), fromMiddle.dy.abs()) / (size.width / 2);
-      final turns = 3.2 * outward - frame - bandsAhead;
+      final turns = 3.2 * distance - frame - bandsAhead;
       return (tone(u, v) * (0.74 + 0.4 * sin(2 * pi * turns))).clamp(0, 1);
     }
 
     return Plate(
       area: cover.inflate(12),
       shift:
-          reach +
+          fromCover +
           (phase == null
               ? Offset.zero
               : slideAt(
                   phase,
                   ahead: angleAhead,
-                  radii: const Size(0.0123, 0.0093) * size.width,
+                  radii: const Size(4.2, 3.2) * reach,
                 )),
       frame: frame,
       blend: blend,

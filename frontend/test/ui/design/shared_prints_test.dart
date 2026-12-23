@@ -57,7 +57,10 @@ final _prints =
         what: 'pair of cover plates',
         images: 2,
         build: (seed) => CoverPlates(seed: seed, child: _bare),
-        others: const [CoverPlates(phase: 0.3, child: _bare)],
+        others: const [
+          CoverPlates(phase: 0.3, child: _bare),
+          CoverPlates(reach: 0.9, child: _bare),
+        ],
       ),
       (
         what: 'smudge',
@@ -159,6 +162,7 @@ void main() {
   _themeTests();
   _phaseTests();
   _sizeTests();
+  _sharpnessTests();
   _pressTests();
 }
 
@@ -286,6 +290,21 @@ void _phaseTests() {
       expect(images.live, isEmpty);
     });
 
+    testWidgets('a $what that stays in the tree shows each phase it is given', (
+      tester,
+    ) async {
+      useScreen(tester);
+
+      await _show(tester, [_at(0, build(0))]);
+      await _show(tester, [_at(0, build(0.1))]);
+      final moved = (await stagePixels(tester)).bytesIn(_roomOf(0));
+      final before = await _freshly(tester, _at(0, build(0)));
+      final after = await _freshly(tester, _at(0, build(0.1)));
+
+      expect(listEquals(moved, before), isFalse, reason: 'the first phase');
+      expect(listEquals(moved, after), isTrue, reason: 'the second phase');
+    });
+
     testWidgets('the loop of a $what ends where it begins', (tester) async {
       useScreen(tester);
 
@@ -328,6 +347,24 @@ void _sizeTests() {
         _at(0, print.build(0), size: const Size.square(side)),
       );
       expect(listEquals(shown, alone), isTrue, reason: 'as in a new tree');
+    });
+  }
+}
+
+void _sharpnessTests() {
+  for (final print in _prints) {
+    testWidgets('a ${print.what} is printed anew for a screen with other '
+        'pixels', (tester) async {
+      final shown = _at(0, print.build(0));
+      useScreen(tester, pixelRatio: 1);
+      await _show(tester, [shown]);
+
+      useScreen(tester, pixelRatio: 2);
+      await tester.pump();
+      final sharper = (await stagePixels(tester)).bytesIn(_roomOf(0));
+
+      final fresh = await _freshly(tester, shown);
+      expect(listEquals(sharper, fresh), isTrue);
     });
   }
 }

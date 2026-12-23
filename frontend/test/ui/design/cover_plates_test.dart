@@ -4,15 +4,17 @@ import 'package:frontend/ui/design/cover_plates.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
+import '../../helpers/painted_pixels.dart';
 import 'print_stage.dart';
 
 const _coverColor = Color(0xFF00C000);
 
 /// A plain cover at [cover], on its plates.
-Widget _plates(Rect cover, {VoidCallback? onTap}) => Positioned(
+Widget _plates(Rect cover, {double? reach, VoidCallback? onTap}) => Positioned(
   left: cover.left,
   top: cover.top,
   child: CoverPlates(
+    reach: reach,
     child: GestureDetector(
       onTap: onTap,
       child: ColoredBox(
@@ -27,7 +29,29 @@ void main() {
   setUpAll(loadAppFonts);
 
   _placeTests();
+  _reachTests();
   _pressTests();
+}
+
+/// Expects ink directly at [cover] wherever a plate comes out from under it.
+void _expectNoBareStrip(
+  PaintedPixels pixels,
+  Rect cover, {
+  required String reason,
+}) {
+  final Rect(:left, :top, :right, :bottom, center: Offset(:dx, :dy)) = cover;
+  for (final (side, strip, isInk) in [
+    ('left', Rect.fromLTRB(left - 10, dy, left, bottom), isMauve),
+    ('right', Rect.fromLTRB(right, top, right + 10, dy), isBlue),
+    ('lower left', Rect.fromLTRB(left, bottom, dx, bottom + 10), isMauve),
+    ('lower right', Rect.fromLTRB(dx, bottom, right, bottom + 10), isBlue),
+  ]) {
+    expect(
+      pixels.boundsOf(strip, isInk),
+      isNotNull,
+      reason: '$side of $reason',
+    );
+  }
 }
 
 void _placeTests() {
@@ -93,9 +117,54 @@ void _placeTests() {
           {_coverColor},
           reason: 'nothing is printed on $reason',
         );
+        _expectNoBareStrip(pixels, cover, reason: reason);
       }
     });
   }
+}
+
+void _reachTests() {
+  testWidgets('a given reach says how far each plate stands out from the cover '
+      'and leaves no bare strip between them', (tester) async {
+    useScreen(tester, size: const Size(600, 600));
+    const cover = Rect.fromLTWH(90, 80, 236, 236);
+    final room = cover.inflate(80);
+
+    Future<({double left, double right, double mauveFoot, double blueFoot})>
+    endsAt(double reach) async {
+      await tester.pumpWidget(
+        PrintStage(children: [_plates(cover, reach: reach)]),
+      );
+      final pixels = await stagePixels(tester);
+      _expectNoBareStrip(pixels, cover, reason: 'a cover at reach $reach');
+      final leftHalf = Rect.fromLTRB(
+        room.left,
+        cover.bottom,
+        cover.left + 40,
+        room.bottom,
+      );
+      final rightHalf = Rect.fromLTRB(
+        cover.right - 40,
+        cover.bottom,
+        room.right,
+        room.bottom,
+      );
+      return (
+        left: pixels.boundsOf(room, isMauve)!.left,
+        right: pixels.boundsOf(room, isBlue)!.right,
+        mauveFoot: pixels.boundsOf(leftHalf, isMauve)!.bottom,
+        blueFoot: pixels.boundsOf(rightHalf, isBlue)!.bottom,
+      );
+    }
+
+    final near = await endsAt(0.4);
+    final far = await endsAt(1.1);
+
+    expect(near.left - far.left, closeTo(0.7 * 26, 1));
+    expect(far.mauveFoot - near.mauveFoot, closeTo(0.7 * 30, 1));
+    expect(far.right - near.right, closeTo(0.7 * 30, 1));
+    expect(far.blueFoot - near.blueFoot, closeTo(0.7 * 22, 1));
+  });
 }
 
 void _pressTests() {

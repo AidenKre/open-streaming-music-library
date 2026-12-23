@@ -13,8 +13,9 @@ enum SmudgeStrokes { level, slanted }
 /// A faint patch of worn print in the colour of the text, for a page that has
 /// little on it.
 ///
-/// It is round and fills the shorter side of the box it is given, in the
-/// middle. It takes no press, and a screen reader skips it.
+/// It fills a square in the middle of the box it is given, as wide as the
+/// shorter side: blobs of heavy type round the middle, and stray thin strokes
+/// up to the corners. It takes no press, and a screen reader skips it.
 ///
 /// It is printed once into an image, or into a few of them, at most eight, for
 /// one that shimmers; a [phase] picks one and prints nothing anew. Equal
@@ -62,7 +63,7 @@ class Smudge extends StatelessWidget {
 
     double tone(Offset at) {
       final from = at - middle;
-      if (from.distance > radius) return -1;
+      if (from.distance > radius) return 0;
       final spot = place + from;
       final worn =
           smoothNoiseAt(spot.dx / 26, spot.dy / 20, pattern) -
