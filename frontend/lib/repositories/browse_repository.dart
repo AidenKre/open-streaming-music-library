@@ -2,6 +2,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/ui/album_file_facts.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
@@ -103,6 +104,20 @@ class BrowseRepository {
         .watchAlbumSummary(artistId: album.artistId, albumId: album.albumId)
         .map(
           (rows) => rows.isEmpty ? null : AlbumSummary.fromQueryRow(rows.first),
+        );
+  }
+
+  /// The live [AlbumFileFacts] of each of [albumIds], by album id, read in one
+  /// statement however many there are, over the tracks [watchTracks] lists for
+  /// the album. An album without such a track is absent.
+  Stream<Map<int, AlbumFileFacts>> watchAlbumFileFacts(Iterable<int> albumIds) {
+    return _db
+        .watchAlbumFileFacts(albumIds)
+        .map(
+          (rows) => {
+            for (final row in rows)
+              row.read<int>('id'): AlbumFileFacts.fromQueryRow(row),
+          },
         );
   }
 
@@ -308,29 +323,30 @@ class BrowseRepository {
     return [for (final row in rows) row.read<int>('id')];
   }
 
-  /// For each of [artistIds] the uuids of the tracks [getTracksForScope] gives
-  /// for that artist, in its order; an artist without one is left out.
+  /// For each of [artistIds] the uuids of those tracks [getTracksForScope]
+  /// gives for that artist that [filter] keeps, in its order; an artist without
+  /// one is left out.
   Future<Map<int, List<String>>> getTrackUuidsByArtist(
     List<int> artistIds, {
-    required bool downloadedOnly,
+    required LibraryFilter filter,
   }) {
     final order = CollectionOrdering.artistTracks;
     return _db.getTrackUuidsByArtist(
       artistIds,
       albumOrder: order.albums,
       orderBy: order.tracks,
-      downloadedOnly: downloadedOnly,
+      filter: filter,
     );
   }
 
   /// [getTrackUuidsByArtist] for albums, each with its own artist.
   Future<Map<int, List<String>>> getTrackUuidsByAlbum(
     List<int> albumIds, {
-    required bool downloadedOnly,
+    required LibraryFilter filter,
   }) => _db.getTrackUuidsByAlbum(
     albumIds,
     orderBy: CollectionOrdering.albumTracks,
-    downloadedOnly: downloadedOnly,
+    filter: filter,
   );
 
   /// Those of [uuids] whose tracks have a usable file on this device.
