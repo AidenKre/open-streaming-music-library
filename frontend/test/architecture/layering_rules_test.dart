@@ -11,6 +11,7 @@ const _page = 'features/album/view/album_page.dart';
 const _routes = 'features/album/album.dart';
 const _viewModel = 'features/album/viewmodel/album_view_model.dart';
 const _publicViewModel = 'features/album/album_viewmodel.dart';
+const _sharedRow = 'ui/common/track_row.dart';
 
 /// A second feature, for the first to import.
 const _search = {
@@ -43,6 +44,8 @@ void main() {
   _baseClassTests();
   _featureBoundaryTests();
   _designLayerTests();
+  _readyMadeLookTests();
+  _sharedWidgetTests();
   _lowerLayerTests();
   _scenarioTests();
   _soleImporterTests();
@@ -422,6 +425,79 @@ void _designLayerTests() {
       expect(_offences({'ui/common/gaps.dart': source}), isEmpty);
     }
     expect(_offences({file: 'const _gap = 8;'}), isEmpty);
+  });
+}
+
+void _readyMadeLookTests() {
+  test('no view or shared widget uses material or cupertino', () {
+    for (final file in [
+      _page,
+      _routes,
+      'features/album/view/parts/row.dart',
+      _sharedRow,
+    ]) {
+      for (final look in ['material', 'cupertino']) {
+        final uri = 'package:flutter/$look.dart';
+
+        expect(_offences({file: "import '$uri';"}), ['$file imports $uri']);
+        expect(_offences({file: "export '$uri';"}), ['$file exports $uri']);
+      }
+    }
+  });
+}
+
+void _sharedWidgetTests() {
+  test('a shared widget imports no feature, shell or old page, but the model '
+      'and the design layer', () {
+    const forbidden = [
+      _routes,
+      _publicViewModel,
+      'ui/shell/app_shell.dart',
+      'ui/widgets/track_tile.dart',
+      'ui/session_controller.dart',
+      'main.dart',
+    ];
+
+    expect(_offences({_sharedRow: _importing(forbidden)}), [
+      for (final target in forbidden) '$_sharedRow imports $target',
+    ]);
+    expect(
+      _offences({
+        _sharedRow: '''
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/providers/a.dart';
+import 'package:frontend/services/b.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'parts/cover.dart';
+''',
+        'models/app/navigation.dart':
+            "import 'package:riverpod/riverpod.dart';",
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a shared widget hands no view the model', () {
+    expect(
+      _offences({
+        _sharedRow: '''
+export 'package:frontend/services/a.dart';
+export 'package:frontend/models/app/navigation.dart';
+export 'package:frontend/models/track.dart';
+export 'package:frontend/ui/design/tokens.dart';
+export 'parts/cover.dart';
+''',
+        'models/app/navigation.dart':
+            "import 'package:riverpod/riverpod.dart';",
+      }),
+      [
+        '$_sharedRow exports services/a.dart',
+        '$_sharedRow exports models/app/navigation.dart',
+      ],
+    );
   });
 }
 
