@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,12 +6,12 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
@@ -24,6 +22,7 @@ import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_conversion_controls.dart';
 import '../fake_session_controls.dart';
+import 'destination_switch_harness.dart' show pageOf;
 
 const _appInfo = AppInfo(
   entities: {
@@ -130,7 +129,15 @@ void _pushedSearch() {
             sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           ],
         ),
-        (context, _) => openSearchPage(context),
+        (context, _) => Navigator.of(context)
+            .push(
+              MaterialPageRoute<void>(
+                builder: (_) => pageOf(
+                  const OpenSeeAll(SearchSeeAll(MediaKind.artists, query: 'a')),
+                ),
+              ),
+            )
+            .ignore(),
       );
       expect(
         tester.getTopLeft(find.byType(FeedHeader)).dy,
@@ -163,12 +170,10 @@ void _liveMenu() {
               sessionControlsProvider.overrideWithValue(FakeSessionControls()),
             ],
           ),
-          (context, ref) => unawaited(
-            openDestination(
-              context,
-              ref,
-              OpenItemMenu(LibraryItemSubject(scope), Rect.zero),
-            ),
+          (context, ref) => openDestination(
+            context,
+            ref,
+            OpenItemMenu(LibraryItemSubject(scope), Rect.zero),
           ),
         );
         expect(find.text('Delete downloads'), findsOneWidget);
@@ -204,12 +209,10 @@ Future<FakeConversionControls> _trackMenu(
         conversionControlsProvider.overrideWithValue(conversions),
       ],
     ),
-    (context, ref) => unawaited(
-      openDestination(
-        context,
-        ref,
-        OpenItemMenu(LibraryItemSubject(TrackScope(_song)), Rect.zero),
-      ),
+    (context, ref) => openDestination(
+      context,
+      ref,
+      OpenItemMenu(LibraryItemSubject(TrackScope(_song)), Rect.zero),
     ),
   );
   return conversions;

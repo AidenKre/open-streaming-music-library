@@ -17,6 +17,12 @@ OpenAlbum _album(int id) => OpenAlbum(AlbumScope(artistId: 1, albumId: id));
 
 OpenArtist _artist(int id) => OpenArtist(ArtistScope(artistId: id));
 
+OpenPage _onHome(int place, Destination destination) =>
+    OpenPage(ShellTab.home, place, destination);
+
+OpenPage _onLibrary(int place, Destination destination) =>
+    OpenPage(ShellTab.library, place, destination);
+
 void _tabTests() {
   test('starts on Home with every tab at its root', () {
     expect(ShellTab.values.map((tab) => tab.name), [
@@ -98,15 +104,15 @@ void _popTests() {
 
   test('a state already read does not change under the reader', () {
     _commands.open(_album(1));
-    _commands.setScrollOffset(_album(1), 120);
+    _commands.setScrollOffset(_onHome(0, _album(1)), 120);
     final before = _state();
 
-    _commands.setScrollOffset(_album(1), 480);
+    _commands.setScrollOffset(_onHome(0, _album(1)), 480);
     _commands.open(_album(2));
     _commands.setRootScrollOffset(ShellTab.home, 60);
 
     expect(before.pages, [_album(1)]);
-    expect(before.offsetOf(_album(1)), 120);
+    expect(before.offsetOf(_onHome(0, _album(1))), 120);
     expect(before.rootOffsetOf(ShellTab.home), 0);
     expect(before.pages.clear, throwsUnsupportedError);
     expect(_state().pages.clear, throwsUnsupportedError);
@@ -143,14 +149,15 @@ void _offsetTests() {
       ),
     ];
     for (final (index, (make, other)) in samples.indexed) {
+      OpenPage page() => _onHome(2 * index, make());
       _commands.open(make());
       _commands.open(other);
-      expect(_state().offsetOf(make()), 0);
+      expect(_state().offsetOf(page()), 0);
 
-      _commands.setScrollOffset(make(), 100.0 + index);
+      _commands.setScrollOffset(page(), 100.0 + index);
 
-      expect(_state().offsetOf(make()), 100.0 + index);
-      expect(_state().offsetOf(other), 0);
+      expect(_state().offsetOf(page()), 100.0 + index);
+      expect(_state().offsetOf(_onHome(2 * index + 1, other)), 0);
     }
   });
 
@@ -167,29 +174,101 @@ void _offsetTests() {
 
   test('a popped page opens at the top again', () {
     _commands.open(_album(1));
-    _commands.setScrollOffset(_album(1), 320);
+    _commands.setScrollOffset(_onHome(0, _album(1)), 320);
     _commands.pop();
     _commands.open(_album(1));
 
-    expect(_state().offsetOf(_album(1)), 0);
+    expect(_state().offsetOf(_onHome(0, _album(1))), 0);
   });
 
   test('a pop keeps the offset of a page another tab still has open', () {
     _commands.open(_album(1));
+    _commands.setScrollOffset(_onHome(0, _album(1)), 320);
     _commands.open(_album(1), tab: ShellTab.library);
-    _commands.setScrollOffset(_album(1), 320);
+    _commands.setScrollOffset(_onLibrary(0, _album(1)), 96);
     _commands.pop();
 
-    expect(_state().offsetOf(_album(1)), 320);
+    expect(_state().offsetOf(_onHome(0, _album(1))), 320);
+    expect(_state().offsetOf(_onLibrary(0, _album(1))), 0);
+  });
+
+  test('the same page twice in a tab has two offsets, and a pop drops the '
+      'upper one', () {
+    _commands
+      ..open(_album(1))
+      ..open(_album(2))
+      ..open(_album(1))
+      ..setScrollOffset(_onHome(0, _album(1)), 120)
+      ..setScrollOffset(_onHome(2, _album(1)), 480);
+    expect(_state().openPagesOf(ShellTab.home), [
+      _onHome(0, _album(1)),
+      _onHome(1, _album(2)),
+      _onHome(2, _album(1)),
+    ]);
+    expect(_state().offsetOf(_onHome(0, _album(1))), 120);
+    expect(_state().offsetOf(_onHome(2, _album(1))), 480);
+
+    _commands.pop();
+
+    expect(_state().offsetOf(_onHome(0, _album(1))), 120);
+    expect(_state().offsetOf(_onHome(2, _album(1))), 0);
   });
 
   test('an offset reported for a closed page is not kept', () {
     _commands.open(_album(1));
     _commands.pop();
-    _commands.setScrollOffset(_album(1), 320);
+    _commands.setScrollOffset(_onHome(0, _album(1)), 320);
     _commands.open(_album(1));
 
-    expect(_state().offsetOf(_album(1)), 0);
+    expect(_state().offsetOf(_onHome(0, _album(1))), 0);
+  });
+
+  test('an offset is kept only for the tab, the place and the destination '
+      'that are open together, shown or not', () {
+    _commands
+      ..open(_album(1), tab: ShellTab.library)
+      ..open(_album(2))
+      ..selectTab(ShellTab.home)
+      ..setScrollOffset(_onHome(0, _album(1)), 10)
+      ..setScrollOffset(_onLibrary(1, _album(1)), 20)
+      ..setScrollOffset(_onLibrary(2, _album(2)), 30)
+      ..setScrollOffset(_onLibrary(1, _album(2)), 40);
+
+    expect(_state().offsets, {_onLibrary(1, _album(2)): 40.0});
+  });
+}
+
+void _popToRootTests() {
+  test('it empties one tab with its offsets, and leaves its root offset, the '
+      'other tabs and the shown tab', () {
+    _commands
+      ..open(_album(1))
+      ..setScrollOffset(_onHome(0, _album(1)), 120)
+      ..setRootScrollOffset(ShellTab.library, 60)
+      ..open(_album(1), tab: ShellTab.library)
+      ..open(_artist(4))
+      ..setScrollOffset(_onLibrary(0, _album(1)), 240)
+      ..setScrollOffset(_onLibrary(1, _artist(4)), 360)
+      ..selectTab(ShellTab.search)
+      ..popToRoot(ShellTab.library);
+
+    expect(_state().tab, ShellTab.search);
+    expect(_state().stackOf(ShellTab.library), isEmpty);
+    expect(_state().stackOf(ShellTab.home), [_album(1)]);
+    expect(_state().offsets, {_onHome(0, _album(1)): 120.0});
+    expect(_state().rootOffsetOf(ShellTab.library), 60);
+  });
+
+  test('a page opened again after it starts at its top', () {
+    _commands
+      ..open(_album(1))
+      ..setScrollOffset(_onHome(0, _album(1)), 120)
+      ..popToRoot(ShellTab.home)
+      ..popToRoot(ShellTab.home)
+      ..open(_album(1));
+
+    expect(_state().pages, [_album(1)]);
+    expect(_state().offsetOf(_onHome(0, _album(1))), 0);
   });
 }
 
@@ -202,4 +281,5 @@ void main() {
   group('tabs', _tabTests);
   group('pop', _popTests);
   group('scroll offsets', _offsetTests);
+  group('pop to the root', _popToRootTests);
 }

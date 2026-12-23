@@ -171,7 +171,7 @@ void _buildTests() {
     final view = _draw();
 
     _navigation
-      ..setScrollOffset(_album(9), 120)
+      ..setScrollOffset(OpenPage(ShellTab.home, 0, _album(9)), 120)
       ..open(_album(7));
     await _container.pump();
     _navigation

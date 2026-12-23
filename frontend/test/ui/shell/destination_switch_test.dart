@@ -1,27 +1,20 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
-import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
-import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
-import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
-import 'package:frontend/ui/manage_library/manage_library_page.dart';
-import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
-import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/tracks_page.dart';
+import 'package:frontend/ui/shell/destination_answer.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../architecture/layering_rules.dart';
 import '../../helpers/pump_app.dart';
@@ -32,236 +25,239 @@ void main() {
   _libraryPages();
   _listPages();
   _scopePages();
-  _sessionPages();
+  _uploadReview();
+  _tabDestinations();
 }
 
 void _everyDestination() {
   group('every destination', () {
-    testWidgets('is mapped to something that opens', (tester) async {
+    test('says what it opens, on which tab, and whether that takes the place '
+        'of the screen', () {
       expect(
-        {for (final d in everyDestination) '${d.runtimeType}'},
+        {for (final row in destinationRows) '${row.destination.runtimeType}'},
         appSources.subclassesOf('Destination'),
-        reason: 'add a new destination to everyDestination',
+        reason: 'add a new destination to destinationRows',
       );
 
-      final h = await SwitchHarness.pump(tester);
-      for (final destination in everyDestination) {
-        final tabTop = h.top(h.tab);
-        final sessionTop = h.top(h.session);
-        final effects = h.browser.opened.length + h.conversions.calls.length;
-        await h.open(destination);
-        final opened =
-            !identical(h.top(h.tab), tabTop) ||
-            !identical(h.top(h.session), sessionTop) ||
-            h.browser.opened.length + h.conversions.calls.length > effects;
-        expect(opened, isTrue, reason: '$destination opened nothing');
-        h.closeAll();
-        await tester.idle();
+      for (final row in destinationRows) {
+        final answer = answerTo(row.destination);
+        final (opensPage, tab) = switch (answer) {
+          OpensPage(:final tab) => (true, tab),
+          ShowsTabRoot(:final tab) => (false, tab),
+          RunsAction() => (false, null),
+        };
+        expect(
+          (opensPage, tab, answer.takesPlaceOfScreen),
+          (row.page != null, row.tab, row.takesPlace),
+          reason: '${row.destination.runtimeType}',
+        );
       }
-      await teardownTree(tester);
     });
   });
 }
 
 void _libraryPages() {
   group('old library pages', () {
-    testWidgets('each library tab opens its browse page', (tester) async {
-      final h = await SwitchHarness.pump(tester);
+    test('each library tab opens its browse page', () {
       final pages = {
-        MediaKind.artists: isA<ArtistsBrowsePage>(),
         MediaKind.albums: isA<AlbumsBrowsePage>(),
         // The old albums grid is where singles are listed.
         MediaKind.singles: isA<AlbumsBrowsePage>(),
         MediaKind.tracks: isA<TracksBrowsePage>(),
       };
-      expect(pages.keys, MediaKind.values);
-      for (final MapEntry(key: tab, value: page) in pages.entries) {
-        expect(await h.onTab(OpenLibrary(tab: tab)), page, reason: '$tab');
+      // The artists are the list the tab starts with.
+      expect({MediaKind.artists, ...pages.keys}, {...MediaKind.values});
+      for (final MapEntry(key: kind, value: page) in pages.entries) {
+        final answer = answerTo(OpenLibrary(tab: kind)) as OpensPage;
+        expect(answer.page, page, reason: '$kind');
+        expect(answer.tab, ShellTab.library, reason: '$kind');
       }
-      await teardownTree(tester);
     });
 
-    testWidgets('downloaded only opens the old Downloaded page; pick mode '
-        'opens the tracks, where the old per-track actions are', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
-      expect(
-        await h.onTab(const OpenLibrary(downloadedOnly: true)),
-        isA<DownloadedTracksPage>(),
-      );
+    test('downloaded only opens the old Downloaded page; pick mode '
+        'opens the tracks, where the old per-track actions are', () {
+      for (final kind in MediaKind.values) {
+        final library = OpenLibrary(tab: kind, downloadedOnly: true);
+        expect(pageOf(library), isA<DownloadedTracksPage>(), reason: '$kind');
+      }
       for (final pick in PickPurpose.values) {
         expect(
-          await h.onTab(OpenLibrary(pick: pick)),
+          pageOf(OpenLibrary(pick: pick)),
           isA<TracksBrowsePage>(),
           reason: '$pick',
         );
       }
-      await teardownTree(tester);
     });
   });
 }
 
 void _listPages() {
   group('old list pages', () {
-    testWidgets('recently played and its See all carry the Downloaded value', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
-      Future<bool> downloaded(Destination d) async =>
-          (await h.onTab(d) as SeeAllRecentsPage).initialDownloaded;
+    test('recently played and its See all carry the Downloaded value', () {
+      bool downloaded(Destination d) =>
+          (pageOf(d) as SeeAllRecentsPage).initialDownloaded;
 
-      expect(await downloaded(const OpenRecentlyPlayed()), isFalse);
+      expect(downloaded(const OpenRecentlyPlayed()), isFalse);
       const kind = RecentlyPlayedSeeAll(MediaKind.tracks);
-      expect(await downloaded(const OpenSeeAll(kind)), isFalse);
-      expect(
-        await downloaded(const OpenSeeAll(kind, downloadedOnly: true)),
-        isTrue,
-      );
-      await teardownTree(tester);
+      expect(downloaded(const OpenSeeAll(kind)), isFalse);
+      expect(downloaded(const OpenSeeAll(kind, downloadedOnly: true)), isTrue);
     });
 
-    testWidgets('recently added, which has no old page, opens the tracks', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
+    test('recently added, which has no old page, opens the tracks', () {
       for (final destination in const [
         OpenRecentlyAdded(),
         OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),
       ]) {
-        expect(await h.onTab(destination), isA<TracksBrowsePage>());
+        expect(pageOf(destination), isA<TracksBrowsePage>());
       }
-      await teardownTree(tester);
     });
 
-    testWidgets('search and its See all open the old search page with a back '
-        'bar', (tester) async {
-      final h = await SwitchHarness.pump(tester);
-      for (final destination in const [
-        OpenSearch(),
-        OpenSeeAll(SearchSeeAll(MediaKind.artists, query: 'a')),
-      ]) {
-        final page = await h.onTab(destination) as Scaffold;
-        expect(page.appBar, isA<AppBar>());
-        expect(page.body, isA<SearchPage>());
-      }
-      await teardownTree(tester);
-    });
-
-    testWidgets('statistics and a ranking open the old statistics page', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
-      expect(await h.onTab(const OpenStats()), isA<ListeningStatsPage>());
+    test('statistics and a ranking open the old statistics page', () {
+      expect(pageOf(const OpenStats()), isA<ListeningStatsPage>());
       for (final kind in RankingKind.values) {
         final ranking = OpenRanking(kind, const LocalAllTimeRange());
-        expect(await h.onTab(ranking), isA<ListeningStatsPage>());
+        expect(pageOf(ranking), isA<ListeningStatsPage>());
       }
-      await teardownTree(tester);
     });
   });
 }
 
 void _scopePages() {
   group('old pages of one item', () {
-    testWidgets('an album opens its old track list under its name', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
+    test('an album or artist, its info and its conversion open its page', () {
       for (final destination in <Destination>[
         const OpenAlbum(albumScope),
         const OpenGetInfo(albumScope),
         const OpenConvert(albumScope),
       ]) {
-        final page = await h.onTab(destination) as Scaffold;
-        expect(((page.appBar! as AppBar).title! as Text).data, 'Air');
-        expect((page.body! as TracksPage).album, albumScope);
+        expect((pageOf(destination) as AlbumDetailPage).album, albumScope);
       }
-      await teardownTree(tester);
-    });
-
-    testWidgets('an artist opens their old album grid under their name', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
       for (final destination in <Destination>[
         const OpenArtist(artistScope),
         const OpenGetInfo(artistScope),
         const OpenConvert(artistScope),
       ]) {
-        final page = await h.onTab(destination) as Scaffold;
-        expect(((page.appBar! as AppBar).title! as Text).data, 'Ann');
-        expect((page.body! as AlbumsPage).artistId, 4);
+        expect((pageOf(destination) as ArtistDetailPage).artist, artistScope);
       }
-      await teardownTree(tester);
     });
 
-    testWidgets('an album or artist gone from the library opens nothing', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
-      final before = h.top(h.tab);
-      await h.open(const OpenAlbum(AlbumScope(artistId: 4, albumId: 77)));
-      await h.open(const OpenArtist(ArtistScope(artistId: 77)));
-      expect(h.top(h.tab), same(before));
-      expect(h.top(h.session).isFirst, isTrue);
-      await teardownTree(tester);
-    });
-
-    testWidgets('Get info on a track opens the old inspector; several tracks '
-        'open the track list', (tester) async {
-      final h = await SwitchHarness.pump(tester);
-      final info = await h.onTab(OpenGetInfo(songScope)) as GetInfoPage;
+    test('Get info on a track opens the old inspector; several tracks '
+        'open the track list', () {
+      final info = pageOf(OpenGetInfo(songScope)) as GetInfoPage;
       expect(info.track, same(song));
-      expect(await h.onTab(OpenGetInfo(songsScope)), isA<TracksBrowsePage>());
-      expect(await h.onTab(OpenConvert(songsScope)), isA<TracksBrowsePage>());
-      await teardownTree(tester);
+      expect(pageOf(OpenGetInfo(songsScope)), isA<TracksBrowsePage>());
+      expect(pageOf(OpenConvert(songsScope)), isA<TracksBrowsePage>());
     });
   });
 }
 
-void _sessionPages() {
+void _uploadReview() {
   group('old session pages', () {
-    testWidgets('open above the shell', (tester) async {
-      final h = await SwitchHarness.pump(tester);
-      final pages = <Destination, Matcher>{
-        const OpenSettings(): isA<SettingsPage>(),
-        const OpenChangeServer(): isA<SettingsPage>(),
-        const OpenSyncDiagnostics(): isA<SyncDiagnosticsPage>(),
-        const OpenIntegrations(): isA<IntegrationsPage>(),
-        const OpenUploads(): isA<UploadsPage>(),
-        // A file list needs the Uploads page it is opened from.
-        const OpenUploadChildren(batchUuid: 'b1', itemUuid: 'i1'):
-            isA<UploadsPage>(),
-        const OpenManageLibrary(): isA<ManageLibraryPage>(),
-        const OpenDeletionJobs(): isA<ManageLibraryPage>(),
-        const OpenDuplicates(): isA<DuplicatesPage>(),
-        const OpenDownloads(): isA<DownloadingPage>(),
-        const OpenConversions(): isA<ConversionsPage>(),
-      };
-      for (final MapEntry(key: destination, value: page) in pages.entries) {
-        expect(await h.onSession(destination), page, reason: '$destination');
-      }
-      await teardownTree(tester);
-    });
-
-    testWidgets('upload review keeps its batch, run, start and later batches', (
-      tester,
-    ) async {
-      final h = await SwitchHarness.pump(tester);
-      final page = await h.onSession(
-        OpenUploadReview(
-          batchUuid: 'b1',
-          runId: 'r1',
-          startAt: 'i2',
-          moreBatches: const ['b2', 'b3'],
-        ),
-      );
-      page as UploadReviewPage;
+    test('upload review keeps its batch, run, start and later batches', () {
+      final page =
+          pageOf(
+                OpenUploadReview(
+                  batchUuid: 'b1',
+                  runId: 'r1',
+                  startAt: 'i2',
+                  moreBatches: const ['b2', 'b3'],
+                ),
+              )
+              as UploadReviewPage;
       expect(page.batchUuid, 'b1');
       expect(page.runId, 'r1');
       expect(page.startAt, 'i2');
       expect(page.moreBatches, ['b2', 'b3']);
+    });
+  });
+}
+
+const _album = OpenAlbum(AlbumScope(artistId: 4, albumId: 7));
+const _artist = OpenArtist(artistScope);
+
+void _tabDestinations() {
+  group('from another tab and from its own', () {
+    testWidgets('Search is shown at its root', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation
+        ..open(_album, tab: .search)
+        ..open(_artist, tab: .home);
+
+      await h.open(const OpenSearch());
+      expect(h.state.tab, ShellTab.search);
+      expect(h.state.pages, isEmpty);
+      expect(h.state.stackOf(.home), [_artist]);
+
+      h.navigation.open(_album);
+      await h.open(const OpenSearch());
+      expect(h.state.tab, ShellTab.search);
+      expect(h.state.pages, isEmpty);
+      await teardownTree(tester);
+    });
+
+    testWidgets('Library with the list it starts with is shown at its root', (
+      tester,
+    ) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation
+        ..open(_album, tab: .library)
+        ..open(_artist, tab: .home);
+
+      await h.open(const OpenLibrary());
+      expect(h.state.tab, ShellTab.library);
+      expect(h.state.pages, isEmpty);
+      expect(h.state.stackOf(.home), [_artist]);
+
+      await h.open(const OpenLibrary());
+      expect(h.state.pages, isEmpty, reason: 'it was at its root');
+      h.navigation.open(_album);
+      await h.open(const OpenLibrary());
+      expect(h.state.tab, ShellTab.library);
+      expect(h.state.pages, isEmpty);
+      await teardownTree(tester);
+    });
+
+    testWidgets('Library with another list or a filter is a page on top of '
+        'its tab', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation
+        ..open(_album, tab: .library)
+        ..open(_artist, tab: .home);
+      const tracks = OpenLibrary(tab: MediaKind.tracks);
+      const downloaded = OpenLibrary(downloadedOnly: true);
+
+      await h.open(tracks);
+      expect(h.state.tab, ShellTab.library);
+      expect(h.state.pages, [_album, tracks]);
+      expect(h.state.stackOf(.home), [_artist]);
+
+      await h.open(downloaded);
+      expect(h.state.pages, [_album, tracks, downloaded]);
+      await teardownTree(tester);
+    });
+
+    testWidgets('Queue opens the player above the shell and leaves the shown '
+        'tab', (tester) async {
+      for (final tab in [ShellTab.home, ShellTab.queue]) {
+        final h = await SwitchHarness.pump(tester);
+        h.navigation.open(_album, tab: tab);
+        expect(await h.onSession(const OpenQueue()), isA<FullPlayer>());
+        expect(h.state.tab, tab);
+        expect(h.state.pages, [_album]);
+        await teardownTree(tester);
+      }
+    });
+
+    testWidgets('any other page opens on the tab that is shown', (
+      tester,
+    ) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation.selectTab(.search);
+      await h.open(_album);
+      await h.open(const OpenSettings());
+      expect(h.state.tab, ShellTab.search);
+      expect(h.state.pages, [_album, const OpenSettings()]);
+      expect(h.top.isFirst, isTrue, reason: 'nothing is above the shell');
       await teardownTree(tester);
     });
   });
