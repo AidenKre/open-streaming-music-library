@@ -40,6 +40,16 @@ class _QueueStore extends QueueRepository {
   bool failMetadataReadAfterAdd = false;
   bool _failMetadataRead = false;
   int? failTrackReadExceptOf;
+  bool failOrderWrite = false;
+  void Function()? asNextWriteBegins;
+
+  @override
+  Future<T> writeAtomically<T>(Future<T> Function() body) =>
+      super.writeAtomically(() {
+        asNextWriteBegins?.call();
+        asNextWriteBegins = null;
+        return body();
+      });
 
   @override
   Future<void> removeItems(int sessionId, List<int> itemIds) async {
@@ -50,6 +60,10 @@ class _QueueStore extends QueueRepository {
 
   @override
   Future<void> replacePlayOrder(int sessionId, List<int> itemIds) async {
+    if (failOrderWrite) {
+      failOrderWrite = false;
+      throw StateError('order write refused');
+    }
     await super.replacePlayOrder(sessionId, itemIds);
     _failMetadataRead = failMetadataReadAfterAdd;
     failMetadataReadAfterAdd = false;
@@ -221,6 +235,11 @@ class RunningQueue {
     }
   }
 
+  /// The engine plays on to the entry [itemId] while the store begins the next
+  /// queue edit. The player has not heard of it yet.
+  void moveOnAsNextWriteBegins(int itemId) =>
+      _store.asNextWriteBegins = () => engine.commitSilently(itemId);
+
   /// The stored queue in play order.
   Future<List<QueuePlaybackEntry>> entries() async {
     final sessionId = state.queue.sessionId;
@@ -243,6 +262,14 @@ class RunningQueue {
           '${e.queueType} ${e.canonicalPosition}',
     (await repo.getActiveSession())?.currentItemId,
   ];
+
+  /// How many rows the database has written so far.
+  Future<int> rowsWritten() async {
+    final row = await db
+        .customSelect('SELECT total_changes() AS n')
+        .getSingle();
+    return row.read<int>('n');
+  }
 
   /// What playback stands on, and every engine call that a listener hears.
   List<Object?> sound() => [
@@ -274,6 +301,9 @@ class RunningQueue {
   Future<void> refuseRemovalOf(int itemId) => refuseQueueRemoval(db, itemId);
 
   Future<void> allowRemovals() => allowQueueRemovals(db);
+
+  /// The next write of a play order fails.
+  void failNextOrderWrite() => _store.failOrderWrite = true;
 
   /// After the next removal, the first read of what the store holds of the
   /// loaded entries fails.
