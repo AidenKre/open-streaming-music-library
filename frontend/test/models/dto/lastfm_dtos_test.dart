@@ -450,7 +450,7 @@ void main() {
   });
 
   group('complete answer', () {
-    test('the 9D.1d body parses', () {
+    test('the body parses', () {
       final c = LastfmCompleted.fromJson({
         'connection_id': 'c0ffee00-0000-4000-8000-000000000002',
         'account_name': 'listener_01',

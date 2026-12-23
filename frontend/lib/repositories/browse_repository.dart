@@ -1,5 +1,8 @@
+import 'package:drift/drift.dart' show QueryRow;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -7,6 +10,34 @@ import 'package:frontend/repositories/collection_ordering.dart';
 
 /// Entity kinds a [BrowseRepository.search] can be asked for.
 enum SearchType { artists, albums, tracks }
+
+/// One row of a recently added list.
+sealed class RecentlyAddedItem {
+  const RecentlyAddedItem({required this.addedAt});
+
+  /// `TrackUI.createdAt` of the track; for an artist or album, of its newest
+  /// track.
+  final int addedAt;
+}
+
+final class RecentlyAddedArtist extends RecentlyAddedItem {
+  const RecentlyAddedArtist(this.artist, {required super.addedAt});
+
+  final ArtistUI artist;
+}
+
+final class RecentlyAddedAlbum extends RecentlyAddedItem {
+  const RecentlyAddedAlbum(this.album, {required super.addedAt});
+
+  final AlbumUI album;
+}
+
+/// A row of [MediaKind.singles] or [MediaKind.tracks].
+final class RecentlyAddedTrack extends RecentlyAddedItem {
+  RecentlyAddedTrack(this.track) : super(addedAt: track.createdAt);
+
+  final TrackUI track;
+}
 
 /// What a search answers: at most the requested number of rows per kind, and
 /// per kind whether MORE matches exist than the rows returned (the
@@ -28,6 +59,15 @@ const LibrarySearchResults emptySearchResults = (
   moreAlbums: false,
   moreTracks: false,
 );
+
+/// One [LibrarySort] for every kind. [newestFirst] puts the time an album
+/// or artist was added ahead of its own order.
+typedef _SortOrder = ({
+  bool newestFirst,
+  List<OrderParameter> tracks,
+  List<AlbumOrderParameter> albums,
+  List<ArtistOrderParameter> artists,
+});
 
 class BrowseRepository {
   final AppDatabase _db;
@@ -78,6 +118,139 @@ class BrowseRepository {
           downloadedOnly: _gridDownloadedOnly(downloadedOnly, offline),
         )
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
+  }
+
+  // ── Singles ─────────────────────────────────────────────────────────────
+
+  /// Live list of singles: one row per track of an album whose
+  /// [AlbumUI.isSingleGrouping] is true.
+  ///
+  /// [artistId] keeps one artist's singles. [query] keeps the ones [search]
+  /// finds for it; null or blank keeps all. The page is cut after both filters
+  /// and the sort: [offset] rows are skipped, then at most [limit] returned
+  /// (null: all the rest).
+  Stream<List<TrackUI>> watchSingles({
+    int? artistId,
+    String? query,
+    LibrarySort sort = LibrarySort.title,
+    int? limit,
+    int offset = 0,
+  }) {
+    return _db
+        .watchSingles(
+          orderBy: _sortOrder(sort).tracks,
+          artistId: artistId,
+          query: query,
+          limit: limit,
+          offset: offset,
+        )
+        .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
+  }
+
+  // ── Recently added ──────────────────────────────────────────────────────
+
+  /// Live page of what the library holds of one [kind], in [sort] order, with
+  /// no time window. An artist or album is one row whatever its track count,
+  /// and one without a track is not listed. Albums leave single groupings out;
+  /// singles are the rows of [watchSingles], and tracks are all of them.
+  /// [offset] rows are skipped, then at most [limit] returned (null: all the
+  /// rest).
+  Stream<List<RecentlyAddedItem>> watchRecentlyAdded(
+    MediaKind kind, {
+    LibrarySort sort = LibrarySort.dateAdded,
+    int? limit,
+    int offset = 0,
+  }) {
+    final order = _sortOrder(sort);
+    return switch (kind) {
+      MediaKind.artists => _watchAddedArtists(order, limit, offset),
+      MediaKind.albums => _watchAddedAlbums(order, limit, offset),
+      MediaKind.singles =>
+        _db
+            .watchSingles(orderBy: order.tracks, limit: limit, offset: offset)
+            .map(_addedTracks),
+      MediaKind.tracks =>
+        _db
+            .watchTracks(orderBy: order.tracks, limit: limit, offset: offset)
+            .map(_addedTracks),
+    };
+  }
+
+  static _SortOrder _sortOrder(LibrarySort sort) => switch (sort) {
+    LibrarySort.dateAdded => (
+      newestFirst: true,
+      tracks: CollectionOrdering.tracksByAdded,
+      albums: [AlbumOrderParameter(column: 'id')],
+      artists: [ArtistOrderParameter(column: 'id')],
+    ),
+    LibrarySort.title => (
+      newestFirst: false,
+      tracks: CollectionOrdering.tracksByTitle,
+      albums: CollectionOrdering.albumsByTitle,
+      artists: CollectionOrdering.artistsByName,
+    ),
+    LibrarySort.artist => (
+      newestFirst: false,
+      tracks: CollectionOrdering.tracksByArtist,
+      albums: CollectionOrdering.albumsByArtist,
+      artists: CollectionOrdering.artistsByName,
+    ),
+    LibrarySort.year => (
+      newestFirst: false,
+      tracks: CollectionOrdering.tracksByYear,
+      albums: CollectionOrdering.albumsByYear,
+      artists: CollectionOrdering.artistsByName,
+    ),
+  };
+
+  static List<RecentlyAddedItem> _addedTracks(List<QueryRow> rows) => [
+    for (final row in rows) RecentlyAddedTrack(TrackUI.fromQueryRow(row)),
+  ];
+
+  Stream<List<RecentlyAddedItem>> _watchAddedArtists(
+    _SortOrder order,
+    int? limit,
+    int offset,
+  ) {
+    return _db
+        .watchArtistsByAdded(
+          orderBy: order.artists,
+          newestFirst: order.newestFirst,
+          limit: limit,
+          offset: offset,
+        )
+        .map(
+          (rows) => [
+            for (final row in rows)
+              RecentlyAddedArtist(
+                ArtistUI.fromQueryRow(row),
+                addedAt: row.read<int>('added_at'),
+              ),
+          ],
+        );
+  }
+
+  Stream<List<RecentlyAddedItem>> _watchAddedAlbums(
+    _SortOrder order,
+    int? limit,
+    int offset,
+  ) {
+    return _db
+        .watchAlbumsByAdded(
+          orderBy: order.albums,
+          newestFirst: order.newestFirst,
+          limit: limit,
+          offset: offset,
+        )
+        .map(
+          (rows) => [
+            for (final row in rows)
+              RecentlyAddedAlbum(
+                AlbumUI.fromQueryRow(row),
+                addedAt: row.read<int>('added_at'),
+              ),
+          ],
+        );
   }
 
   // ── Tracks ──────────────────────────────────────────────────────────────

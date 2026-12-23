@@ -1,0 +1,5 @@
+import 'package:frontend/scenarios/features/integrations_scenarios.dart';
+import 'package:frontend/scenarios/scenario.dart';
+
+/// One line per `features/<feature>_scenarios.dart` file.
+List<Scenario> allScenarios() => [...integrationsScenarios()];
