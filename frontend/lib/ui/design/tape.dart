@@ -6,7 +6,7 @@ import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'tokens.dart';
 
-enum _Held { cover, sheet, sheetTop }
+enum _Held { cover, sheet, sheetTop, bottomSheet, bottomMenu }
 
 /// Strips of see-through tape over the edge of [child], which they hold.
 ///
@@ -38,6 +38,22 @@ class Tape extends StatelessWidget {
     required this.child,
   }) : seed = 0,
        _held = _Held.sheetTop;
+
+  /// A strip of 64 pixels across each of the two upper corners.
+  const Tape.onBottomSheet({
+    super.key,
+    this.ink = OsmlColor.secondInk,
+    required this.child,
+  }) : seed = 0,
+       _held = _Held.bottomSheet;
+
+  /// A strip of 64 pixels across the upper left corner only.
+  const Tape.onBottomMenu({
+    super.key,
+    this.ink = OsmlColor.secondInk,
+    required this.child,
+  }) : seed = 0,
+       _held = _Held.bottomMenu;
 
   final OsmlColor ink;
 
@@ -92,6 +108,16 @@ class _TapePainter extends CustomPainter {
           inset: inset,
           length: length,
           degrees: (-6, 5),
+        );
+      case .bottomSheet:
+        _paintPair(canvas, size, inset: 14, length: 64, degrees: (-38, 36));
+      case .bottomMenu:
+        _paintStrip(
+          canvas,
+          center: const Offset(14, 6),
+          length: 64,
+          degrees: -38,
+          seed: 3,
         );
     }
   }

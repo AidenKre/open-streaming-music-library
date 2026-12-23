@@ -6,6 +6,7 @@ import '../../helpers/app_fonts.dart';
 import 'print_piece.dart';
 
 bool _red(int red, int green, int blue) => red > 30;
+bool _mark(int red, int green, int blue) => red > 90;
 bool _blue(int red, int green, int blue) => blue > 30;
 
 const _cover = SizedBox.square(dimension: 160);
@@ -23,6 +24,7 @@ void main() {
   _coverTests();
   _sheetTests();
   _sheetTopTests();
+  _bottomTests();
   _childTests();
   _updateTests();
 }
@@ -70,6 +72,17 @@ void _coverTests() {
 
     expect((await paint(3)).looksLike(first), isTrue);
     expect((await paint(4)).looksLike(first), isFalse);
+  });
+
+  testWidgets('the strip carries a row of marks', (tester) async {
+    final painting = await _paint(tester, const Tape.onCover(child: _cover));
+
+    final strip = painting.boundsOf(_red)!;
+    final marks = painting.boundsOf(_mark);
+    expect(marks, isNotNull);
+    expect(marks!.width, closeTo(54, 3));
+    expect(marks.center.dx, closeTo(strip.center.dx, 1.5));
+    expect(marks.center.dy, closeTo(strip.center.dy, 1.5));
   });
 }
 
@@ -137,6 +150,31 @@ void _sheetTopTests() {
   });
 }
 
+void _bottomTests() {
+  testWidgets('a sheet from the bottom is held at both upper corners, a menu '
+      'from the bottom at the left one only', (tester) async {
+    const leftHalf = Rect.fromLTRB(-60, -60, 150, 60);
+    const rightHalf = Rect.fromLTRB(150, -60, 360, 60);
+    final sheet = await _paint(tester, const Tape.onBottomSheet(child: _sheet));
+    final menu = await _paint(tester, const Tape.onBottomMenu(child: _sheet));
+
+    // Strips of 64 by 15 pixels round (14, 6) and (286, 6), turned by -38 and
+    // 36 degrees.
+    for (final painting in [sheet, menu]) {
+      final left = painting.boundsOf(_red, within: leftHalf)!;
+      expect(left.width, closeTo(59.7, 1.8));
+      expect(left.height, closeTo(51.2, 1.8));
+      expect(left.center.dx, closeTo(14, 1.5));
+      expect(left.center.dy, closeTo(6, 1.5));
+    }
+    final right = sheet.boundsOf(_red, within: rightHalf)!;
+    expect(right.width, closeTo(60.6, 1.8));
+    expect(right.center.dx, closeTo(286, 1.5));
+    expect(right.center.dy, closeTo(6, 1.5));
+    expect(menu.boundsOf(_red, within: rightHalf), isNull);
+  });
+}
+
 void _childTests() {
   testWidgets('taped things are laid out and pressed as without the tape', (
     tester,
@@ -145,6 +183,8 @@ void _childTests() {
       (Widget child) => Tape.onCover(child: child),
       (Widget child) => Tape.onSheet(child: child),
       (Widget child) => Tape.onSheetTop(child: child),
+      (Widget child) => Tape.onBottomSheet(child: child),
+      (Widget child) => Tape.onBottomMenu(child: child),
     ]) {
       var presses = 0;
       final taped = tape(
@@ -196,6 +236,14 @@ void _updateTests() {
       (
         Tape.onSheetTop(child: _sheet),
         Tape.onSheetTop(ink: .firstInk, child: _sheet),
+      ),
+      (
+        Tape.onBottomSheet(child: _sheet),
+        Tape.onBottomSheet(ink: .firstInk, child: _sheet),
+      ),
+      (
+        Tape.onBottomMenu(child: _sheet),
+        Tape.onBottomMenu(ink: .firstInk, child: _sheet),
       ),
     ]) {
       final first = await _paint(tester, before);

@@ -206,8 +206,9 @@ void _titleTests(String theme, OsmlTokens tokens) {
   }
 }
 
-/// A cover of Home, a dialog and the card with the server's address, each where
-/// it stands on the approved page, as plain areas.
+/// A cover of Home, a dialog, the card with the server's address, the queue and
+/// the menu of a track, each where it stands on the approved page, as plain
+/// areas.
 final _taped = [
   (
     state: 'cover',
@@ -249,6 +250,20 @@ final _taped = [
     tape: (Widget child) => Tape.onSheetTop(child: child),
     screen: _desktop,
     place: const Rect.fromLTWH(640, 110, 540, 560),
+    degrees: 0.0,
+  ),
+  (
+    state: 'bottom_sheet',
+    tape: (Widget child) => Tape.onBottomSheet(child: child),
+    screen: _phone,
+    place: const Rect.fromLTWH(6, 92, 378, 700),
+    degrees: 0.0,
+  ),
+  (
+    state: 'bottom_menu',
+    tape: (Widget child) => Tape.onBottomMenu(child: child),
+    screen: _phone,
+    place: const Rect.fromLTWH(6, 328, 378, 458),
     degrees: 0.0,
   ),
 ];

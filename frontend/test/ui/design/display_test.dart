@@ -38,6 +38,7 @@ bool _secondPrint(int red, int green, int blue) => red > 120 && green < 100;
 bool _anyRed(int red, int green, int blue) => red > 60;
 bool _anyGreen(int red, int green, int blue) => green > 60;
 bool _errorLetters(int red, int green, int blue) => blue > 200 && green < 60;
+bool _tonerMissing(int red, int green, int blue) => blue < 140;
 bool _anyInk(int red, int green, int blue) => red > 150 || green > 150;
 
 void main() {
@@ -381,6 +382,53 @@ void _inkTests() {
     expect(painting.boundsOf(_errorLetters), isNotNull);
     expect(painting.boundsOf(_anyGreen), isNull);
   });
+
+  testWidgets('toner is missing in the letters of a title', (tester) async {
+    for (final step in _titleSteps) {
+      if (step == .headingCompact) continue;
+      await pumpPiece(
+        tester,
+        Display('IIIIII', step: step, error: true),
+        tokens: plainInks,
+      );
+      final painting = await paintingOf(tester);
+      final letters = painting.boundsOf(_errorLetters)!;
+      final pitch = tester.getSize(_display).width / 6;
+
+      // Down the middle of each stem, clear of its two ends.
+      final gaps = [
+        for (var i = 0; i < 6; i++)
+          painting.boundsOf(
+            _tonerMissing,
+            within: Rect.fromLTRB(
+              (pitch * (i + 0.5)).floorToDouble(),
+              letters.top + 4,
+              (pitch * (i + 0.5)).floorToDouble() + 1,
+              letters.bottom - 4,
+            ),
+          ),
+      ];
+      expect(gaps.nonNulls, isNotEmpty, reason: step.name);
+    }
+  });
+
+  testWidgets('the end of a large title is dragged off', (tester) async {
+    for (final (step, past) in [
+      (OsmlType.display, lessThanOrEqualTo(1)),
+      (OsmlType.displayLarge, greaterThan(5)),
+      (OsmlType.displayPlayer, greaterThan(5)),
+    ]) {
+      await pumpPiece(
+        tester,
+        Display('Library', step: step),
+        tokens: plainInks,
+      );
+      final ink = (await paintingOf(tester)).boundsOf(_anyGreen)!;
+
+      final width = tester.getSize(_display).width;
+      expect(ink.right - width, past, reason: step.name);
+    }
+  });
 }
 
 void _emptyTests() {
@@ -466,6 +514,28 @@ void _updateTests() {
       expect(changed.looksLike(before), isFalse);
     }
   });
+
+  testWidgets(
+    'a title whose box changes its width is painted as a new one is',
+    (tester) async {
+      const title = Display(
+        'Salt and Signal',
+        step: .displaySmall,
+        maxLines: 2,
+      );
+      for (final (before, after) in [(190.0, 151.0), (151.0, 190.0)]) {
+        await pumpPiece(tester, title, width: before);
+        final first = await paintingOf(tester);
+        await pumpPiece(tester, title, width: after);
+        final changed = await paintingOf(tester);
+
+        await tester.pumpWidget(const SizedBox());
+        await pumpPiece(tester, title, width: after);
+        expect(changed.looksLike(await paintingOf(tester)), isTrue);
+        expect(changed.looksLike(first), isFalse);
+      }
+    },
+  );
 }
 
 /// The image [_display] draws when it is painted, the only thing it draws.
