@@ -22,7 +22,7 @@ void _wordTests() {
       'nothing to press', (tester) async {
     await pumpPiece(tester, const DownloadedOnlyBadge(), width: 354);
 
-    expect(_wordsShown(tester), contains(_words));
+    expect(typedIn(tester, _badge), 'v_Showingdownloadedonly');
     expect(spokenLabels(tester), [_words]);
     expect(
       spokenNode(_words),
@@ -56,6 +56,11 @@ void _roomTests() {
       final badge = (Offset.zero & inLines).inflate(0.1);
       expect(badge.expandToInclude(rect), badge, reason: text);
     }
+
+    final [sign, first, second, ...] = linesOf(tester, _badge);
+    expect(sign.text, 'v_');
+    expect(sign.rect.center.dy, closeTo(first.rect.center.dy, 3));
+    expect(sign.rect.bottom, lessThan(second.rect.center.dy));
   });
 
   testWidgets('the badge grows with the text, up to 130%', (tester) async {
