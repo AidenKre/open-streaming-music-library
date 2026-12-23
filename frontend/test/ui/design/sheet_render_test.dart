@@ -10,6 +10,7 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'covered_page_sample.dart';
+import 'menu_sample.dart';
 import 'panel_stage.dart';
 import 'sheet_sample.dart';
 
@@ -53,7 +54,7 @@ final _scenes = [
     'from_bottom',
     page: albumsOnCompact,
     place: PanelPlace.bottom,
-    sheet: albumMenu,
+    sheet: albumMenuSheet,
   ),
   _Scene(
     'narrow',

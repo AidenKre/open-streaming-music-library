@@ -14,6 +14,7 @@ class PageFrameScope extends StatelessWidget {
     this.toTopCount,
     this.bell,
     this.panelArea,
+    this.showsScrollbar,
     required this.child,
   });
 
@@ -33,6 +34,9 @@ class PageFrameScope extends StatelessWidget {
 
   /// Where the panels that the page opens enter themselves.
   final PanelArea? panelArea;
+
+  /// Whether the scrollbar of the page shows before a pointer has been over it.
+  final bool? showsScrollbar;
 
   final Widget child;
 
@@ -61,6 +65,13 @@ class PageFrameScope extends StatelessWidget {
   static PanelArea? _panelAreaOf(BuildContext context) =>
       _PageFrame.of(context, _Part.panelArea)?.panelArea;
 
+  /// The [showsScrollbar], or false; [context] rebuilds when it changes.
+  static bool showsScrollbarOf(BuildContext context) =>
+      _showsScrollbarOf(context) ?? false;
+
+  static bool? _showsScrollbarOf(BuildContext context) =>
+      _PageFrame.of(context, _Part.showsScrollbar)?.showsScrollbar;
+
   /// Tells [offset] to the [onOffset] there is now, if any. [context] does not
   /// rebuild when that changes.
   static void reportOffset(BuildContext context, double offset) => context
@@ -76,11 +87,20 @@ class PageFrameScope extends StatelessWidget {
     toTopCount: toTopCount ?? toTopCountOf(context),
     bell: bell ?? bellOf(context),
     panelArea: panelArea ?? _panelAreaOf(context),
+    showsScrollbar: showsScrollbar ?? _showsScrollbarOf(context),
     child: child,
   );
 }
 
-enum _Part { place, startOffset, onOffset, toTopCount, bell, panelArea }
+enum _Part {
+  place,
+  startOffset,
+  onOffset,
+  toTopCount,
+  bell,
+  panelArea,
+  showsScrollbar,
+}
 
 /// The parts of a [PageFrameScope], with those of the scopes above filled in.
 class _PageFrame extends InheritedModel<_Part> {
@@ -91,6 +111,7 @@ class _PageFrame extends InheritedModel<_Part> {
     required this.toTopCount,
     required this.bell,
     required this.panelArea,
+    required this.showsScrollbar,
     required super.child,
   });
 
@@ -100,6 +121,7 @@ class _PageFrame extends InheritedModel<_Part> {
   final int? toTopCount;
   final Widget? bell;
   final PanelArea? panelArea;
+  final bool? showsScrollbar;
 
   /// The nearest one; [context] rebuilds when its [part] changes.
   ///
@@ -115,6 +137,7 @@ class _PageFrame extends InheritedModel<_Part> {
     _Part.toTopCount => toTopCount,
     _Part.bell => bell,
     _Part.panelArea => panelArea,
+    _Part.showsScrollbar => showsScrollbar,
   };
 
   @override

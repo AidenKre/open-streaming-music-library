@@ -57,6 +57,10 @@ typedef ButtonInks = ({OsmlColor label, OsmlColor? frame});
         enabled: (label: .text, frame: .borderStrong),
         disabled: (label: .textMuted, frame: .border),
       ),
+      .firstInk => (
+        enabled: (label: .firstInk, frame: .borderStrong),
+        disabled: (label: .textMuted, frame: .border),
+      ),
       .quiet => (
         enabled: (label: .textMuted, frame: .border),
         disabled: (label: .textDisabled, frame: .border),

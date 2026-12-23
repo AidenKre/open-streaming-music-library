@@ -8,3 +8,26 @@ Future<TestGesture> mouseAt(WidgetTester tester, Offset place) async {
   await mouse.moveTo(place);
   return mouse;
 }
+
+/// Turns the wheel of a mouse at [place], to scroll down by [by] pixels.
+Future<void> turnWheel(
+  WidgetTester tester,
+  Offset place, {
+  required double by,
+}) {
+  final wheel = TestPointer(90, PointerDeviceKind.mouse)..hover(place);
+  return tester.sendEventToBinding(wheel.scroll(Offset(0, by)));
+}
+
+/// Moves two fingers up a trackpad, to scroll down by [by] pixels what is at
+/// [place].
+Future<void> swipeTrackpad(
+  WidgetTester tester,
+  Offset place, {
+  required double by,
+}) async {
+  final fingers = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+  await fingers.panZoomStart(place);
+  await fingers.panZoomUpdate(place, pan: Offset(0, -by));
+  await fingers.panZoomEnd();
+}

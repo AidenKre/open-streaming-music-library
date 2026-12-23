@@ -21,6 +21,7 @@ import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

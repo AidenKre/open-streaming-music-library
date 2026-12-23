@@ -21,8 +21,12 @@ enum ButtonKind {
   /// Any other action, in a typed frame.
   outlined(_Ground.frame),
 
-  /// What only leads away, such as the way back or out of a mode: a faint
-  /// frame and a muted label.
+  /// As [outlined], with the label in the first ink: the way back on a wide
+  /// layout.
+  firstInk(_Ground.frame),
+
+  /// What only leads away, such as the way out of a mode, and on compact the
+  /// way back: a faint frame and a muted label.
   quiet(_Ground.frame),
 
   /// What cannot be undone: frame and label in [OsmlColor.error].
@@ -197,6 +201,7 @@ class Button extends StatelessWidget {
     _ when !enabled => (label: .textMuted, frame: .border),
     .primary => (label: .textInverse, frame: null),
     .outlined => (label: .text, frame: .borderStrong),
+    .firstInk => (label: .firstInk, frame: .borderStrong),
     .destructive => (label: .error, frame: .error),
   };
 
