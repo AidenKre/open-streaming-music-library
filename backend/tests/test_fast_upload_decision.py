@@ -373,7 +373,7 @@ def test_everything_in_order_goes_to_committing_through_a_server_made_commit(
     ).encode()
     assert receipt["kind"] == "upload_auto_commit"
     assert receipt["request_hash"] == hashlib.sha256(hashed).hexdigest()
-    assert receipt["result_ref"] == staged["item_uuid"]
+    assert receipt["result"] == staged["item_uuid"]
     assert journal["reserved_track_uuid"] not in (journal["operation_uuid"], staged["item_uuid"])
 
 

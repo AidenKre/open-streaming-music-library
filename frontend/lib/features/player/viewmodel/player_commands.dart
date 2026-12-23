@@ -1,0 +1,43 @@
+import 'dart:ui' show Rect;
+
+/// Dragging the place in the current track. Each does nothing while the track
+/// cannot be sought in.
+abstract interface class SeekCommands {
+  /// Holds the shown position where it is until [releaseSeek].
+  void startSeek();
+
+  /// Shows [position] and sends nothing. Ignored without a [startSeek] on the
+  /// same track.
+  void dragSeek(Duration position);
+
+  /// Sends one seek, to the position of the last [dragSeek], and holds the
+  /// shown position there until the player gets near it. Sends nothing when
+  /// nothing was dragged or another track plays by now.
+  void releaseSeek();
+}
+
+/// What the user can do with the player, wherever it is shown.
+abstract interface class PlayerCommands implements SeekCommands {
+  void togglePlayPause();
+
+  void skipNext();
+
+  void skipPrevious();
+
+  void toggleShuffle();
+
+  /// Goes from off to all, to one and back to off.
+  void cycleRepeat();
+
+  /// [volume] is between 0 and 1.
+  void setVolume(double volume);
+
+  /// Opens the full player.
+  void tapMiniPlayer();
+
+  /// Opens the full player.
+  void pressNowPlaying();
+
+  /// Opens the item menu of the current track at [anchor], if one plays.
+  void pressMore(Rect anchor);
+}

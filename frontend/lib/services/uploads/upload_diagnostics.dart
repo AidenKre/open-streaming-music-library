@@ -3,9 +3,9 @@
 // their folder, plus rows left by an earlier sign-in, which are never sent.
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:riverpod/riverpod.dart';
 
 @immutable
 class UploadDiagnostics {

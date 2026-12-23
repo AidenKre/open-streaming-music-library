@@ -86,14 +86,22 @@ CREATE TABLE IF NOT EXISTS tracks (
     "file_folder_fold" TEXT NOT NULL,
     -- Size in bytes of the master file; NULL = unknown (not zero).
     file_size INTEGER CHECK (file_size IS NULL OR file_size >= 0),
+    -- Bit depth of the master file; NULL = lossy, or not analysed yet.
+    bits_per_sample INTEGER,
     "created_at" INTEGER NOT NULL DEFAULT (unixepoch()),
     "last_updated" INTEGER NOT NULL DEFAULT (unixepoch()),
-    -- Monotonic sync watermark, assigned from revision_counter on add/update.
+    -- The track's own version, assigned from revision_counter on add/update: the
+    -- base an edit names and what a download is compared with.
     "revision" INTEGER NOT NULL DEFAULT 0,
+    -- The change stream's watermark, from the same counter: equal to revision
+    -- after an add/update, above it after a write of file_size or
+    -- bits_per_sample alone.
+    "change_revision" INTEGER NOT NULL DEFAULT 0,
     "owner_id" INTEGER NOT NULL REFERENCES users("id")
 );
 
-CREATE INDEX IF NOT EXISTS idx_tracks_owner_revision ON tracks("owner_id", "revision");
+CREATE INDEX IF NOT EXISTS idx_tracks_owner_change_revision
+    ON tracks("owner_id", "change_revision");
 CREATE INDEX IF NOT EXISTS idx_tracks_owner_size ON tracks(owner_id, file_size);
 -- No two tracks name one file (stored paths are absolute and lie in their
 -- owner's library folder, so this holds across owners), and "is this path
@@ -191,9 +199,10 @@ CREATE TABLE IF NOT EXISTS track_tombstones (
 CREATE INDEX IF NOT EXISTS idx_track_tombstones_owner_revision
     ON track_tombstones("owner_id", "revision");
 
--- Single-row monotonic counter (id pinned to 0). Every add/update/delete
--- allocates the next value inside its write transaction, giving incremental
--- sync a gap-free, clock-independent ordering for tracks and tombstones.
+-- Single-row monotonic counter (id pinned to 0). Every add/update/delete, and
+-- every write of a file's size or bit depth alone, allocates the next value
+-- inside its write transaction, giving incremental sync a gap-free,
+-- clock-independent ordering for tracks and tombstones.
 CREATE TABLE IF NOT EXISTS revision_counter (
     "id"    INTEGER PRIMARY KEY CHECK ("id" = 0),
     "value" INTEGER NOT NULL
@@ -462,7 +471,7 @@ CREATE TABLE IF NOT EXISTS upload_item_audio_identity (
 );
 CREATE INDEX IF NOT EXISTS idx_upload_identity_exact ON upload_item_audio_identity(owner_id, exact_kind, exact_digest) WHERE exact_digest IS NOT NULL;
 
--- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns result_ref; the same uuid with a
+-- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns the stored result; the same uuid with a
 -- different hash is 409 operation_conflict. Keyed (owner_id, operation_uuid) so another user's uuid is
 -- invisible. kind is an open set (each kind of operation adds its own). Never pruned, except an upload_auto_commit receipt (a commit the server made, with an
 -- operation uuid no client ever saw), which goes with its finished journal.
@@ -472,7 +481,7 @@ CREATE TABLE IF NOT EXISTS operation_receipts (
   kind           TEXT NOT NULL CHECK (kind <> ''),
   request_hash   TEXT NOT NULL CHECK (length(request_hash) = 64 AND request_hash NOT GLOB '*[^0-9a-f]*'),
   created_at     INTEGER NOT NULL,
-  result_ref     TEXT,
+  result         TEXT,
   PRIMARY KEY (owner_id, operation_uuid)
 );
 

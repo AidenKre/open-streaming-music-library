@@ -9,12 +9,7 @@ import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
-import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
-
-// Moved (B.13); re-exported so importers keep working.
-export 'package:frontend/repositories/sync_cursor_store.dart'
-    show ServerRegressedException;
 
 class SyncResult {
   final Set<int> affectedQueueSessionIds;
@@ -61,7 +56,7 @@ class SyncService {
     required TracksApi api,
     required QueueRepository queueRepository,
     required String bindingToken,
-    OwnedFileCleanup? ownedFileCleanup,
+    required OwnedFileCleanup ownedFileCleanup,
     Future<void> Function(
       Iterable<int> ids,
       Future<bool> Function(int id) inUse,
@@ -74,9 +69,7 @@ class SyncService {
        _binding = ServerBindingRepository(db),
        _cursors = SyncCursorStore(db),
        _removeUnusedCovers = removeUnusedCovers,
-       _ownedCleanup =
-           ownedFileCleanup ??
-           OwnedFileCleanup(db: db, documentsDirectory: appFilesDirectory);
+       _ownedCleanup = ownedFileCleanup;
 
   /// The binding token this run's writes are fenced by, for work sharing the
   /// run's critical section (the edit outbox flush).
@@ -301,7 +294,8 @@ class SyncService {
 
   /// Returns how many artist and album rows the orphan prune removed.
   Future<int> _upsertTracks(List<ClientTrackDto> tracks) async {
-    return _db.transaction(() async {
+    // A name a queued album edit shows may be another album's by now.
+    return _db.withAlbumEditsLifted(() async {
       await _db.batch((batch) {
         // Upsert artists first (parent table)
         for (final dto in tracks) {

@@ -3,22 +3,36 @@ part of 'database.dart';
 mixin _BrowseQueries on _$AppDatabase {
   // ── Track queries ─────────────────────────────────────────────────────
 
-  (String, List<Variable>) _buildTrackQuery({
-    List<SearchParameter> searchParams = const [],
-    List<OrderParameter> orderBy = const [],
-    int? artistId,
-    int? albumId,
-    int? limit,
-    bool downloadedOnly = false,
+  /// The rows of [filter] as `FROM ... WHERE ...` with its variables: a track
+  /// is `tm` and `t`, with [withAlbums] its album, if any, is `a`, and with a
+  /// search text its match is `found` (see [_foundJoin]). [orderJoins] are
+  /// further joins, without variables.
+  (String, List<Variable>) _trackRows(
+    _TrackFilter filter, {
+    bool withAlbums = false,
+    String orderJoins = '',
   }) {
+    final _TrackFilter(:artistId, :albumId, :singlesOnly) = filter;
     if (albumId != null && artistId == null) {
       throw ArgumentError('Cannot filter by album without artist');
     }
 
+    var from =
+        'FROM trackmetadata AS tm '
+        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id$orderJoins';
     final vars = <Variable>[];
     final whereClauses = <String>[];
 
-    for (final param in searchParams) {
+    if (withAlbums || singlesOnly) {
+      from += ' LEFT JOIN albums AS a ON tm.album_id = a.id';
+    }
+    final ftsQuery = prepareFtsQuery(filter.text);
+    if (ftsQuery.isNotEmpty) {
+      from += _foundJoin('fts_tracks', 'tm.rowid');
+      vars.add(Variable.withString(ftsQuery));
+    }
+
+    for (final param in filter.searchParams) {
       final alias = aliasMap(param.column);
       if (param.value == null) {
         whereClauses.add('$alias."${param.column}" IS NULL');
@@ -36,52 +50,83 @@ mixin _BrowseQueries on _$AppDatabase {
       whereClauses.add('tm."album_id" = ?');
       vars.add(Variable.withInt(albumId));
     }
-
-    if (downloadedOnly) {
-      whereClauses.add(usableDownloadPredicate);
+    if (_filterPredicate(filter.filter) case final predicate?) {
+      whereClauses.add(predicate);
     }
-
-    var sql =
-        'SELECT $trackSelectColumns '
-        'FROM trackmetadata AS tm '
-        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id';
+    if (singlesOnly) whereClauses.add(singleGroupingPredicate);
 
     if (whereClauses.isNotEmpty) {
-      sql += ' WHERE ${whereClauses.join(' AND ')}';
+      from += ' WHERE ${whereClauses.join(' AND ')}';
+    }
+    return (from, vars);
+  }
+
+  /// The tracks [filter] keeps, in [orderBy] order: after [offset], at most
+  /// [limit] (null: all the rest). With [albumOrder] they come album by album
+  /// in that order, each album in [orderBy] order; a track on another artist's
+  /// album follows, then one on no album.
+  Selectable<QueryRow> _selectTracks(
+    _TrackFilter filter, {
+    List<AlbumOrderParameter> albumOrder = const [],
+    List<OrderParameter> orderBy = const [],
+    int? limit,
+    int offset = 0,
+  }) {
+    final byPlayed = orderBy.any((o) => o.column == 'last_played_at');
+    final (rows, vars) = _trackRows(
+      filter,
+      withAlbums: albumOrder.isNotEmpty,
+      orderJoins: byPlayed ? _playedJoin('uuid_id', 'tm.uuid_id') : '',
+    );
+    var sql = 'SELECT $trackSelectColumns $rows';
+
+    final terms = [
+      if (albumOrder.isNotEmpty) ...[
+        'a.id IS NULL',
+        'a.artist_id IS NOT tm.artist_id',
+        for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
+      ],
+      if (orderBy.isNotEmpty) trackOrderClause(orderBy),
+    ];
+    if (terms.isNotEmpty) sql += ' ORDER BY ${terms.join(', ')}';
+
+    if (limit != null || offset > 0) {
+      sql += ' LIMIT ? OFFSET ?';
+      vars.addAll(_pageVariables(limit, offset));
     }
 
-    if (orderBy.isNotEmpty) {
-      sql += ' ORDER BY ${trackOrderClause(orderBy)}';
-    }
-
-    if (limit != null) {
-      sql += ' LIMIT ?';
-      vars.add(Variable.withInt(limit));
-    }
-
-    return (sql, vars);
+    return customSelect(
+      sql,
+      variables: vars,
+      readsFrom: {
+        trackmetadata,
+        tracks,
+        if (albumOrder.isNotEmpty || filter.singlesOnly) albums,
+        if (byPlayed) historyEvents,
+      },
+    );
   }
 
   Future<List<QueryRow>> getTracks({
     List<SearchParameter> searchParams = const [],
+    List<AlbumOrderParameter> albumOrder = const [],
     List<OrderParameter> orderBy = const [],
     int? artistId,
     int? albumId,
     int? limit,
     bool downloadedOnly = false,
   }) {
-    final (sql, vars) = _buildTrackQuery(
+    final filter = _TrackFilter(
       searchParams: searchParams,
-      orderBy: orderBy,
       artistId: artistId,
       albumId: albumId,
-      limit: limit,
-      downloadedOnly: downloadedOnly,
+      filter: _downloadedFilter(downloadedOnly),
     );
-    return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {trackmetadata, tracks},
+    return _selectTracks(
+      filter,
+      albumOrder: albumOrder,
+      orderBy: orderBy,
+      limit: limit,
     ).get();
   }
 
@@ -94,18 +139,12 @@ mixin _BrowseQueries on _$AppDatabase {
     int? limit,
     bool downloadedOnly = false,
   }) {
-    final (sql, vars) = _buildTrackQuery(
-      orderBy: orderBy,
+    final filter = _TrackFilter(
       artistId: artistId,
       albumId: albumId,
-      limit: limit,
-      downloadedOnly: downloadedOnly,
+      filter: _downloadedFilter(downloadedOnly),
     );
-    return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {trackmetadata, tracks},
-    ).watch();
+    return _selectTracks(filter, orderBy: orderBy, limit: limit).watch();
   }
 
   Future<List<QueryRow>> getTrackByUuid(String uuid) {
@@ -120,17 +159,174 @@ mixin _BrowseQueries on _$AppDatabase {
   /// Live form of [getTrackByUuid]: re-emits when the track's rows change
   /// (e.g. a `/changes` pull lands a not-yet-synced track).
   Stream<List<QueryRow>> watchTrackByUuid(String uuid) {
-    final (sql, vars) = _buildTrackQuery(
+    final filter = _TrackFilter(
       searchParams: [
         SearchParameter(column: 'uuid_id', operator: '=', value: uuid),
       ],
-      limit: 1,
+    );
+    return _selectTracks(filter, limit: 1).watch();
+  }
+
+  // ── Library lists ─────────────────────────────────────────────────────
+
+  /// Reactive page of a list of tracks or singles; [albumOrder] and [orderBy]
+  /// as in [_selectTracks].
+  Stream<List<QueryRow>> watchTrackList(
+    ListQuery query, {
+    List<AlbumOrderParameter> albumOrder = const [],
+    required List<OrderParameter> orderBy,
+    int? limit,
+    int offset = 0,
+  }) {
+    return _selectTracks(
+      _TrackFilter.of(query),
+      albumOrder: albumOrder,
+      orderBy: orderBy,
+      limit: limit,
+      offset: offset,
+    ).watch();
+  }
+
+  /// Reactive page of a list of albums. [withAddedAt] adds the column
+  /// `added_at` (see [_newestJoin]) in an order that does not need it.
+  Stream<List<QueryRow>> watchAlbumList(
+    ListQuery query, {
+    required List<AlbumOrderParameter> orderBy,
+    bool withAddedAt = false,
+    int? limit,
+    int offset = 0,
+  }) {
+    return _watchParents(
+      query,
+      _albumProjection(
+        downloadedOnly: query.filter == LibraryFilter.downloaded,
+      ),
+      orderColumns: {
+        for (final o in orderBy) o.column,
+        if (withAddedAt) 'added_at',
+      },
+      orderBy: [for (final o in orderBy) _albumOrderTerm(o, '"${o.column}"')],
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  /// The artists' form of [watchAlbumList].
+  Stream<List<QueryRow>> watchArtistList(
+    ListQuery query, {
+    required List<ArtistOrderParameter> orderBy,
+    bool withAddedAt = false,
+    int? limit,
+    int offset = 0,
+  }) {
+    return _watchParents(
+      query,
+      _artistProjection(
+        downloadedOnly: query.filter == LibraryFilter.downloaded,
+      ),
+      orderColumns: {
+        for (final o in orderBy) o.column,
+        if (withAddedAt) 'added_at',
+      },
+      orderBy: [...orderBy.map(_artistOrderTerm)],
+      limit: limit,
+      offset: offset,
+    );
+  }
+
+  /// The [projection] rows of [query], with what [orderColumns] need joined.
+  Stream<List<QueryRow>> _watchParents(
+    ListQuery query,
+    String projection, {
+    required Set<String> orderColumns,
+    required List<String> orderBy,
+    required int? limit,
+    required int offset,
+  }) {
+    final column = _parentOf(query.kind).trackColumn;
+    final withAddedAt = orderColumns.contains('added_at');
+    final byPlayed = orderColumns.contains('last_played_at');
+    final (rows, vars) = _parentRows(
+      query,
+      '($projection)',
+      orderJoins: [
+        if (withAddedAt) _newestJoin(column, 'a.id'),
+        if (byPlayed) _playedJoin(column, 'a.id'),
+      ].join(),
     );
     return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {trackmetadata, tracks},
+      'SELECT a.*${withAddedAt ? ', newest.added_at' : ''} $rows '
+      'ORDER BY ${orderBy.join(', ')} LIMIT ? OFFSET ?',
+      variables: [...vars, ..._pageVariables(limit, offset)],
+      readsFrom: {
+        albums,
+        artists,
+        trackmetadata,
+        tracks,
+        if (byPlayed) historyEvents,
+      },
     ).watch();
+  }
+
+  /// The rows of a list of albums or artists as `FROM ... WHERE ...` with its
+  /// variables. [source] is the table or a projection of it, aliased `a`;
+  /// [orderJoins] are further joins, without variables.
+  (String, List<Variable>) _parentRows(
+    ListQuery query,
+    String source, {
+    String orderJoins = '',
+  }) {
+    final parent = _parentOf(query.kind);
+    var from = 'FROM $source AS a$orderJoins';
+    final vars = <Variable>[];
+    final whereClauses = [_hasTrack(parent.trackColumn, 'a.id', query.filter)];
+
+    final ftsQuery = prepareFtsQuery(query.searchText);
+    if (ftsQuery.isNotEmpty) {
+      from += _foundJoin(parent.index, 'a.id');
+      vars.add(Variable.withString(ftsQuery));
+    }
+    if (query.artistId case final artistId?) {
+      whereClauses.add('a.${parent.artistColumn} = ?');
+      vars.add(Variable.withInt(artistId));
+    }
+    if (query.kind == MediaKind.albums) {
+      whereClauses.add('NOT $singleGroupingPredicate');
+    }
+    return ('$from WHERE ${whereClauses.join(' AND ')}', vars);
+  }
+
+  static ({String table, String index, String trackColumn, String artistColumn})
+  _parentOf(MediaKind kind) => switch (kind) {
+    MediaKind.artists => (
+      table: 'artists',
+      index: 'fts_artists',
+      trackColumn: 'artist_id',
+      artistColumn: 'id',
+    ),
+    MediaKind.albums => (
+      table: 'albums',
+      index: 'fts_albums',
+      trackColumn: 'album_id',
+      artistColumn: 'artist_id',
+    ),
+    MediaKind.singles ||
+    MediaKind.tracks => throw ArgumentError.value(kind, 'kind'),
+  };
+
+  /// Reactive number of rows of the whole list of [query].
+  Stream<int> watchListCount(ListQuery query) {
+    final (rows, vars) = switch (query.kind) {
+      MediaKind.singles ||
+      MediaKind.tracks => _trackRows(_TrackFilter.of(query)),
+      MediaKind.artists ||
+      MediaKind.albums => _parentRows(query, _parentOf(query.kind).table),
+    };
+    return customSelect(
+      'SELECT COUNT(*) AS n $rows',
+      variables: vars,
+      readsFrom: {albums, artists, trackmetadata, tracks},
+    ).watchSingle().map((row) => row.read<int>('n'));
   }
 
   /// By-ID album resolver: one query over the shared album projection,
@@ -255,20 +451,13 @@ mixin _BrowseQueries on _$AppDatabase {
       query += ' WHERE ${whereClauses.join(' AND ')}';
     }
 
-    if (orderBy.isNotEmpty) {
-      final orderParts = <String>[];
-      for (final o in orderBy) {
-        final col = o.column;
-        final dir = o.isAscending ? 'ASC' : 'DESC';
-        final collate = artistTextColumns.contains(col)
-            ? ' COLLATE NOCASE'
-            : '';
-        orderParts.add('"$col"$collate $dir');
-      }
-      query += ' ORDER BY ${orderParts.join(', ')}';
-    } else {
-      query += ' ORDER BY name COLLATE NOCASE ASC';
-    }
+    final order = orderBy.isNotEmpty
+        ? orderBy
+        : [
+            ArtistOrderParameter(column: 'name'),
+            ArtistOrderParameter(column: 'id'),
+          ];
+    query += ' ORDER BY ${order.map(_artistOrderTerm).join(', ')}';
 
     if (limit != null) {
       query += ' LIMIT ?';
@@ -306,18 +495,10 @@ mixin _BrowseQueries on _$AppDatabase {
     }
 
     if (orderBy.isNotEmpty) {
-      final orderParts = <String>[];
-      for (final o in orderBy) {
-        final col = o.column;
-        final colRef = _albumColRef(col);
-        final dir = o.isAscending ? 'ASC' : 'DESC';
-        final collate = albumTextColumns.contains(col) ? ' COLLATE NOCASE' : '';
-        if (o.nullsLast) {
-          orderParts.add('$colRef IS NULL ASC');
-        }
-        orderParts.add('$colRef$collate $dir');
-      }
-      sql += ' ORDER BY ${orderParts.join(', ')}';
+      final terms = orderBy.map(
+        (o) => _albumOrderTerm(o, _albumColRef(o.column)),
+      );
+      sql += ' ORDER BY ${terms.join(', ')}';
     }
 
     if (limit != null) {
@@ -326,25 +507,6 @@ mixin _BrowseQueries on _$AppDatabase {
     }
 
     return (sql, vars);
-  }
-
-  Future<List<QueryRow>> getAlbums({
-    int? artistId,
-    List<AlbumOrderParameter> orderBy = const [],
-    int? limit,
-    bool downloadedOnly = false,
-  }) {
-    final (sql, vars) = _buildAlbumQuery(
-      artistId: artistId,
-      orderBy: orderBy,
-      limit: limit,
-      downloadedOnly: downloadedOnly,
-    );
-    return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {albums, artists, trackmetadata, tracks},
-    ).get();
   }
 
   /// Reactive window of the first [limit] albums in display order. Re-emits on
@@ -367,6 +529,50 @@ mixin _BrowseQueries on _$AppDatabase {
       readsFrom: {albums, artists, trackmetadata, tracks},
     ).watch();
   }
+
+  /// Reactive row of one album with the facts of its tracks, for
+  /// `AlbumSummary.fromQueryRow`; no row for an album without a track.
+  Stream<List<QueryRow>> watchAlbumSummary({
+    required int artistId,
+    required int albumId,
+  }) {
+    const onDevice = 'FILTER (WHERE $usableDownloadPredicate)';
+    return customSelect(
+      'SELECT listed.*, facts.* FROM ('
+      '${_albumProjection(downloadedOnly: false)} WHERE a.id = ?) AS listed '
+      'INNER JOIN (SELECT COUNT(*) AS track_count, '
+      '${_completeSum('tm.duration')} AS duration, '
+      '${_sharedValue('tm.codec')} AS codec, '
+      '${_sharedValue('tm.sample_rate_hz')} AS sample_rate_hz, '
+      'COUNT(*) $onDevice AS downloaded_count, '
+      '${_completeSum('t.file_size_bytes', onDevice)} AS downloaded_bytes, '
+      '${_sharedValue('t.downloaded_quality', onDevice)} '
+      'AS downloaded_quality '
+      'FROM trackmetadata AS tm '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'WHERE tm.artist_id = ? AND tm.album_id = ?) AS facts '
+      'ON facts.track_count > 0',
+      variables: [
+        Variable.withInt(albumId),
+        Variable.withInt(artistId),
+        Variable.withInt(albumId),
+      ],
+      readsFrom: {albums, artists, trackmetadata, tracks},
+    ).watch();
+  }
+
+  /// SQL aggregate: the sum of [column], NULL when a row has no value or there
+  /// is no row. [filter] is the `FILTER` clause that picks the rows.
+  static String _completeSum(String column, [String filter = '']) =>
+      'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
+      'THEN SUM($column) $filter END';
+
+  /// SQL aggregate: the one value of [column] all rows have, NULL when a row
+  /// has none or another, or there is no row. [filter] as in [_completeSum].
+  static String _sharedValue(String column, [String filter = '']) =>
+      'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
+      'AND MIN($column) $filter = MAX($column) $filter '
+      'THEN MIN($column) $filter END';
 
   /// The best [limitPerType] matches per requested kind, in FTS rank order.
   /// Each ranked query reads ONE row beyond the limit: the extra row is never
