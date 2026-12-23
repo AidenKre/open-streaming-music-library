@@ -1,7 +1,15 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/toast.dart';
 
 /// Shows [child] and, above it, what a view model asks for from anywhere: it
 /// opens the destinations and shows the toasts of the effects queue, and asks
@@ -36,8 +44,177 @@ class AppRoot extends ConsumerStatefulWidget {
 }
 
 class _AppRootState extends ConsumerState<AppRoot> {
+  /// The frames below this, the one that came last at the end.
+  final _frames = <_FrameRegistrationState>[];
+
+  /// The toast on screen, with the id that its effect had in the queue.
+  ({int id, ToastMessage message})? _toast;
+
+  /// The last question that was put on the navigator.
+  ({ConfirmPrompt prompt, ConfirmPromptRoute route})? _question;
+
+  FrameRegistration? get _frame => _frames.lastOrNull?.widget;
+
+  /// Work on the navigator waits for a microtask, which never runs in the
+  /// middle of a build. The effects and the prompts have one each, so that what
+  /// is asked for first is done first.
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  void initState() {
+    super.initState();
+    ref
+      ..listenManual(
+        effectsQueueProvider,
+        (_, _) => scheduleMicrotask(_takeEffects),
+        fireImmediately: true,
+      )
+      ..listenManual(
+        activePromptProvider,
+        (_, _) => scheduleMicrotask(_updateQuestion),
+        fireImmediately: true,
+      );
+  }
+
+  void _addFrame(_FrameRegistrationState frame) {
+    _frames.add(frame);
+    _followFrames();
+  }
+
+  void _removeFrame(_FrameRegistrationState frame) {
+    _frames.remove(frame);
+    _followFrames();
+  }
+
+  /// The frames change while the tree is built, when this may not be marked.
+  void _followFrames() => scheduleMicrotask(() {
+    if (!mounted) return;
+    setState(() {});
+    _takeEffects();
+  });
+
+  void _takeEffects() {
+    if (!mounted) return;
+    for (var next = _nextEffect(); next != null; next = _nextEffect()) {
+      final QueuedEffect(:id, :effect) = next;
+      // One that fails is not tried again and does not hold up the others.
+      try {
+        switch (effect) {
+          case ToastEffect(:final toast):
+            setState(() => _toast = (id: id, message: toast));
+          case DestinationEffect(:final destination):
+            _open(destination, _frame!);
+        }
+      } finally {
+        ref.read(effectsCommandsProvider).acknowledge(id);
+      }
+    }
+  }
+
+  QueuedEffect? _nextEffect() => ref
+      .read(effectsQueueProvider)
+      .where((queued) => _frame != null || queued.effect is ToastEffect)
+      .firstOrNull;
+
+  void _open(Destination destination, FrameRegistration frame) {
+    final opener = frame.opener;
+    if (opener.takesPlaceOfScreen(destination) && !_closePanels(frame.area)) {
+      return;
+    }
+    opener.open(destination);
+  }
+
+  /// Answers whether no panel has stayed. The route of a question gives its
+  /// answer only after this, so it is given here.
+  bool _closePanels(PanelArea area) {
+    final asked = _openQuestion?.prompt;
+    final areClosed = area.close();
+    if (asked != null) ref.read(promptCommandsProvider).cancel(asked);
+    return areClosed;
+  }
+
+  /// The question on screen, null also while it is closing.
+  ({ConfirmPrompt prompt, ConfirmPromptRoute route})? get _openQuestion =>
+      _question?.route.isActive ?? false ? _question : null;
+
+  /// Puts the active prompt on screen, in the place of the one before.
+  void _updateQuestion() {
+    if (!mounted) return;
+    final prompt = ref.read(activePromptProvider);
+    final open = _openQuestion;
+    if (identical(prompt, open?.prompt)) return;
+    open?.route.cancelNow();
+    _question = null;
+    if (prompt == null) return;
+
+    final commands = ref.read(promptCommandsProvider);
+    final route = ConfirmPromptRoute(
+      area: _frame?.area ?? PanelArea(),
+      prompt: prompt,
+      onConfirm: () => commands.confirm(prompt),
+      onCancel: () => commands.cancel(prompt),
+    );
+    _question = (prompt: prompt, route: route);
+    unawaited(Navigator.of(context, rootNavigator: true).push(route));
+  }
+
+  void _endToast(int id) {
+    if (_toast?.id == id) setState(() => _toast = null);
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      widget.child,
+      if (_toast case (:final id, :final message))
+        _ToastPlace(
+          frameHeight: _frame?.bottomHeight ?? 0,
+          child: Toast(
+            key: ValueKey(id),
+            title: message.message,
+            detail: message.detail,
+            action: switch (message.action) {
+              final action? => (
+                label: action.label,
+                sign: null,
+                onTap: action.onPressed,
+              ),
+              null => null,
+            },
+            onEnd: () => _endToast(id),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Where a toast stands in the [Stack] of the window, of which the frame takes
+/// [frameHeight] at the bottom.
+class _ToastPlace extends StatelessWidget {
+  const _ToastPlace({required this.frameHeight, required this.child});
+
+  final double frameHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final taken = [
+      frameHeight,
+      MediaQuery.paddingOf(context).bottom,
+      MediaQuery.viewInsetsOf(context).bottom,
+    ].reduce(math.max);
+    return Positioned(
+      left: 10,
+      right: 10,
+      bottom: taken + 12,
+      child: Align(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 754),
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+      ),
+    );
+  }
 }
 
 /// What opens the destinations for an [AppRoot].
@@ -75,6 +252,36 @@ class FrameRegistration extends StatefulWidget {
 }
 
 class _FrameRegistrationState extends State<FrameRegistration> {
+  late _AppRootState _root;
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  void initState() {
+    super.initState();
+    _register();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _register();
+  }
+
+  void _register() =>
+      _root = context.findAncestorStateOfType<_AppRootState>()!
+        .._addFrame(this);
+
+  @override
+  void didUpdateWidget(FrameRegistration oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.bottomHeight != oldWidget.bottomHeight) _root._followFrames();
+  }
+
+  @override
+  void deactivate() {
+    _root._removeFrame(this);
+    super.deactivate();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
