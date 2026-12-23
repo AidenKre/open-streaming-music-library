@@ -5,6 +5,7 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import 'job_row.dart';
 import 'job_row_words.dart';
+import 'row_words.dart';
 
 /// The details of [row] in small letters, in as many lines as they need. Where
 /// it [hasSign], that of its status stands before the first line.
@@ -71,7 +72,7 @@ class JobRowDetails extends StatelessWidget {
     for (final detail in row.details) {
       if (parts.isNotEmpty) {
         final isFirst = parts.length == 1;
-        final joined = '${parts.last}  ·  $detail';
+        final joined = '${parts.last}${RowWords.betweenFacts}$detail';
         if (linesOf(joined, isFirst: isFirst) ==
             linesOf(parts.last, isFirst: isFirst)) {
           parts.last = joined;

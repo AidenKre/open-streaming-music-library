@@ -92,7 +92,12 @@ void _progressTests() {
 
       await _show(tester, _upload(progress: (part: null)), room: room);
       expect(_typed(tester), everyElement(isNot(contains('%'))));
-      expect(spokenNode(_spokenUpload).value, isEmpty);
+      expect(
+        spokenNode(
+          'Still Air.flac, In progress, Uploading, 5.3 MB of 18 MB',
+        ).value,
+        isEmpty,
+      );
       expect(
         tester.widget<ProgressBar>(find.byType(ProgressBar)).value,
         isNull,
@@ -249,6 +254,36 @@ void _spokenTests() {
         'Try again',
         'Dismiss',
       ]);
+    }
+  });
+
+  testWidgets('a job that runs with unknown progress is spoken as one in '
+      'progress, unlike one that waits, and by its status where it has one', (
+    tester,
+  ) async {
+    for (final room in [_onCompact, _onWide]) {
+      for (final (progress, status, spoken)
+          in <(JobProgress?, JobStatus?, String)>[
+            (null, null, _spokenUpload),
+            (
+              (part: null),
+              null,
+              'Still Air.flac, In progress, Uploading, 5.3 MB of 18 MB',
+            ),
+            (
+              (part: null),
+              .incomplete,
+              'Still Air.flac, Warning, Uploading, 5.3 MB of 18 MB',
+            ),
+          ]) {
+        await _show(
+          tester,
+          _upload(progress: progress, status: status),
+          room: room,
+        );
+        expect(spokenLabels(tester), [spoken]);
+        expect(spokenNode(spoken).value, isEmpty);
+      }
     }
   });
 }

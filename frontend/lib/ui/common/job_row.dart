@@ -6,8 +6,8 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'job_row_face.dart';
 import 'job_row_words.dart';
 
-/// How a job stands. Each has a sign in an ink of its own, and a word that a
-/// screen reader says after the title.
+/// How a job stands. Each has a sign and an ink, which no other has together,
+/// and a word that a screen reader says after the title.
 enum JobStatus {
   running,
   done,
@@ -46,7 +46,8 @@ typedef JobProgress = ({double? part});
 ///
 /// A screen reader finds the row as one item, 'Second Sky, Error, The
 /// conversion failed.', with the percent as its value, and each button as an
-/// item of its own.
+/// item of its own. A job that runs with unknown progress has no percent to
+/// hear, so without a [status] it is spoken as [JobStatus.running].
 class JobRow extends StatelessWidget {
   JobRow({
     super.key,

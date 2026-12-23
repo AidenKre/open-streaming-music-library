@@ -12,8 +12,15 @@ extension JobRowWords on JobRow {
     final part => percentText(part.clamp(0, 1)),
   };
 
-  /// For a screen reader, without the [percent].
-  String get spokenText => [title, ?status?.word, ...details].join(', ');
+  /// For a screen reader, without the [percent]. Where that is not known, only
+  /// the word of a status tells a job that runs from one that waits.
+  String get spokenText {
+    final spokenStatus = switch (progress) {
+      (part: null) => status ?? JobStatus.running,
+      _ => status,
+    };
+    return [title, ?spokenStatus?.word, ...details].join(', ');
+  }
 }
 
 /// How a [JobStatus] is shown and spoken.

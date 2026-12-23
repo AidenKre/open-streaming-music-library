@@ -15,9 +15,7 @@ typedef DrawnValues = ({
   List<DrawnValue> lines,
 });
 
-/// The value lines the approved pages have, all of them on a wide screen. The
-/// approved column beside the docked queue cuts 'Salt and Signal' to 'Salt and
-/// Sign…'; a value line shows it whole.
+/// The value lines the approved pages have, all of them on a wide screen.
 final approvedValues = <DrawnValues>[
   (
     name: 'conversions',
@@ -57,24 +55,29 @@ final approvedValues = <DrawnValues>[
     name: 'stats',
     isApprovedInLight: true,
     ground: .background,
-    lines: _topLists(left: 782, width: 432),
+    lines: _topLists(left: 782, width: 432, album: 'Salt and Signal'),
   ),
   (
     name: 'stats_docked',
     isApprovedInLight: false,
     ground: .background,
-    lines: _topLists(left: 530.6, width: 284.1),
+    lines: _topLists(left: 530.6, width: 284.1, album: 'Salt and Sign…'),
   ),
 ];
 
 /// The three top lists of the statistics in a column from [left] on. The values
-/// end at its right end, in letters that are 9 pixels wide.
-List<DrawnValue> _topLists({required double left, required double width}) => [
+/// end at its right end, in letters that are 9 pixels wide. A page with a
+/// narrow column cuts the name of the first [album] itself.
+List<DrawnValue> _topLists({
+  required double left,
+  required double width,
+  required String album,
+}) => [
   for (final (top, number, name, plays) in [
     (366.0, 1, 'Mira Velde', '78 plays'),
     (396.0, 2, 'Halcyon Pier', '20 plays'),
     (426.0, 3, 'Lantern Coast', '17 plays'),
-    (494.0, 1, 'Salt and Signal', '42 plays'),
+    (494.0, 1, album, '42 plays'),
     (524.0, 2, 'Paper Hearts', '15 plays'),
     (554.0, 3, 'Quiet Hours', '14 plays'),
     (622.0, 1, 'Salt Line', '18 plays'),
