@@ -274,14 +274,14 @@ class DatabaseCore(StorageRows, LibraryWrites):
         digest = request_hash(request_model)
         key = str(uuid.UUID(str(operation_uuid)))
         row = conn.execute(
-            "SELECT kind, request_hash, result_ref FROM operation_receipts "
+            "SELECT kind, request_hash, result FROM operation_receipts "
             "WHERE owner_id = ? AND operation_uuid = ?",
             (owner, key),
         ).fetchone()
         if row is None:
             conn.execute(
                 "INSERT INTO operation_receipts "
-                "(owner_id, operation_uuid, kind, request_hash, created_at, result_ref) "
+                "(owner_id, operation_uuid, kind, request_hash, created_at, result) "
                 "VALUES (?, ?, ?, ?, ?, NULL)",
                 (owner, key, kind, digest, now),
             )
@@ -292,7 +292,7 @@ class DatabaseCore(StorageRows, LibraryWrites):
 
     @staticmethod
     def _set_operation_result_in(
-        conn: Connection, *, owner_id: int, operation_uuid: str | uuid.UUID, result_ref: str
+        conn: Connection, *, owner_id: int, operation_uuid: str | uuid.UUID, result: str
     ) -> None:
         """Store the result of an operation; the caller must hold BEGIN IMMEDIATE."""
         owner = _require_owner(owner_id)
@@ -300,9 +300,8 @@ class DatabaseCore(StorageRows, LibraryWrites):
             raise RuntimeError("operation receipts require the caller's write transaction")
         key = str(uuid.UUID(str(operation_uuid)))
         cur = conn.execute(
-            "UPDATE operation_receipts SET result_ref = ? "
-            "WHERE owner_id = ? AND operation_uuid = ?",
-            (result_ref, owner, key),
+            "UPDATE operation_receipts SET result = ? WHERE owner_id = ? AND operation_uuid = ?",
+            (result, owner, key),
         )
         if cur.rowcount != 1:
             raise LookupError(f"no operation receipt for {operation_uuid}")

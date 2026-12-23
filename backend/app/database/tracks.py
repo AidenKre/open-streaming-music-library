@@ -425,7 +425,7 @@ class TracksPart(DatabaseCore):
         changed track's new revision by uuid.
 
         The receipt (kind ``track_batch_edit``, operation uuid = the batch id,
-        the result stored in ``result_ref``) is read first: a replay returns the
+        result = these revisions as JSON) is read first: a replay returns the
         stored result, also when the target is gone by then; another request
         under the id raises ``OperationConflict``. Then, in this order:
         ``TrackNotFound`` / ``TrackPendingDeletion`` for a listed track,
@@ -444,7 +444,7 @@ class TracksPart(DatabaseCore):
                 now=now,
             )
             if isinstance(outcome, Replay):
-                return json.loads(not_none(outcome.result_ref, "the batch edit's result"))
+                return json.loads(not_none(outcome.result, "the batch edit's result"))
             uuids = self._checked_batch_in(conn, request, owner)
             parents = _ParentChanges()
             revisions = {
@@ -452,7 +452,7 @@ class TracksPart(DatabaseCore):
             }
             self._reconcile_parents_in(conn, parents)
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=batch, result_ref=json.dumps(revisions)
+                conn, owner_id=owner, operation_uuid=batch, result=json.dumps(revisions)
             )
             return revisions
 
