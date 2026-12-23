@@ -83,8 +83,6 @@ class _Tab extends StatelessWidget {
   final bool isShown;
   final VoidCallback onPress;
 
-  static const _slabTurn = -1.5 * pi / 180;
-
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(1);
@@ -118,14 +116,13 @@ class _Tab extends StatelessWidget {
   /// Only the slab is turned, [words] stand upright on it.
   Widget _onSlab(Widget words) => !isShown
       ? words
-      : Transform.rotate(
-          angle: _slabTurn,
+      : SlabTurn(
           child: Slab(
             ink: .second,
             fine: true,
             nearSecondPrint: true,
             seed: 11,
-            child: Transform.rotate(angle: -_slabTurn, child: words),
+            child: SlabTurn.back(child: words),
           ),
         );
 

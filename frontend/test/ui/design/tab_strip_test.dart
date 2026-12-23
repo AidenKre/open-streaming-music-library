@@ -43,6 +43,7 @@ void main() {
 
   _firstFrameTests();
   _scrollTests();
+  _movedTabsTests();
   _fewTabsTests();
   _countTests();
   _edgeTests();
@@ -119,9 +120,79 @@ void _scrollTests() {
     }
 
     expect(focusedLabel(tester), 'All time');
-    final tab = _sidesOf(tester, 'All time');
-    expect(tab.left, greaterThanOrEqualTo(0));
-    expect(tab.right, lessThanOrEqualTo(200));
+    expect(_sidesOf(tester, 'All time').right, closeTo(186, 0.5));
+
+    for (var time = 0; time < 4; time++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+    }
+
+    expect(focusedLabel(tester), 'Day');
+    expect(_sidesOf(tester, 'Day').left, closeTo(14, 0.5));
+  });
+}
+
+/// Shows the tabs of the Library in [width] pixels with Tracks chosen, the
+/// second and the last one with a count where it [hasCounts].
+Future<void> _showLibraryTabs(
+  WidgetTester tester, {
+  Key? key,
+  required double width,
+  bool hasCounts = false,
+}) async {
+  await pumpPiece(
+    tester,
+    TabStrip<String>(
+      key: key,
+      margin: 14,
+      tabs: [
+        const StripTab('Artists', label: 'Artists'),
+        StripTab('Albums', label: 'Albums', count: hasCounts ? 3 : null),
+        const StripTab('Singles', label: 'Singles'),
+        StripTab('Tracks', label: 'Tracks', count: hasCounts ? 4 : null),
+      ],
+      chosen: 'Tracks',
+      onChosen: (_) {},
+    ),
+    width: width,
+  );
+  await tester.pumpAndSettle();
+}
+
+void _movedTabsTests() {
+  testWidgets('the chosen tab stays in view when counts move the tabs and when '
+      'the strip becomes narrower', (tester) async {
+    await _showLibraryTabs(tester, width: 390);
+    expect(_sidesOf(tester, 'Tracks').right, lessThan(376));
+    await _showLibraryTabs(tester, width: 390, hasCounts: true);
+    expect(_sidesOf(tester, 'Tracks 4').right, closeTo(376, 0.5));
+
+    final key = UniqueKey();
+    await _showLibraryTabs(tester, key: key, width: 600);
+    await _showLibraryTabs(tester, key: key, width: 250);
+    expect(_sidesOf(tester, 'Tracks').right, closeTo(236, 0.5));
+  });
+
+  testWidgets('a strip that the user scrolled stays there when it is built '
+      'again, and when it changes with the chosen tab out of view', (
+    tester,
+  ) async {
+    await _showLibraryTabs(tester, width: 250);
+
+    // The chosen tab is still in view, nearer to the edge than the margin.
+    await tester.drag(_strip, const Offset(28, 0));
+    await tester.pumpAndSettle();
+    final right = _sidesOf(tester, 'Tracks').right;
+    expect(right, inExclusiveRange(237, 250));
+    await _showLibraryTabs(tester, width: 250);
+    expect(_sidesOf(tester, 'Tracks').right, right);
+
+    await tester.drag(_strip, const Offset(200, 0));
+    await tester.pumpAndSettle();
+    final left = _sidesOf(tester, 'Artists').left;
+    expect(_sidesOf(tester, 'Tracks').left, greaterThan(250));
+    await _showLibraryTabs(tester, width: 240, hasCounts: true);
+    expect(_sidesOf(tester, 'Artists').left, left);
   });
 }
 
@@ -161,23 +232,27 @@ void _fewTabsTests() {
 void _countTests() {
   testWidgets('a tab shows and speaks its count, also none, and leaves out one '
       'that is not given', (tester) async {
-    for (final (look, typed, inks) in const [
-      (
-        TabStripLook.plain,
-        ['Artists', 'Albums (3)', 'Singles (0)', 'Tracks (4)'],
-        [
-          OsmlColor.textMuted,
-          OsmlColor.text,
-          OsmlColor.text,
-          OsmlColor.textInverse,
-        ],
-      ),
-      (
-        TabStripLook.framed,
-        ['ARTISTS', 'ALBUMS (3)', 'SINGLES (0)', 'TRACKS (4)'],
-        [OsmlColor.text, OsmlColor.text, OsmlColor.text, OsmlColor.textInverse],
-      ),
-    ]) {
+    for (final look in TabStripLook.values) {
+      final (typed, inks) = switch (look) {
+        .plain => (
+          ['Artists', 'Albums (3)', 'Singles (0)', 'Tracks (4)'],
+          [
+            OsmlColor.textMuted,
+            OsmlColor.text,
+            OsmlColor.text,
+            OsmlColor.textInverse,
+          ],
+        ),
+        .framed => (
+          ['ARTISTS', 'ALBUMS (3)', 'SINGLES (0)', 'TRACKS (4)'],
+          [
+            OsmlColor.text,
+            OsmlColor.text,
+            OsmlColor.text,
+            OsmlColor.textInverse,
+          ],
+        ),
+      };
       await pumpPiece(
         tester,
         TabStrip<int>(

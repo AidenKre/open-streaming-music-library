@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'arrow_keys.dart';
@@ -15,6 +16,7 @@ import 'pressed_slab.dart';
 import 'slab.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
+import 'typed_width.dart';
 
 /// One tab of a [TabStrip].
 class StripTab<T extends Object> {
@@ -49,8 +51,10 @@ enum TabStripLook {
 /// It is as wide as the room it is given, which has a limit, and scrolls
 /// sideways where that is too little for the tabs. The [chosen] one is in view
 /// from the first frame on. The strip scrolls to it again when another one
-/// becomes chosen, and otherwise stays where the user left it. It scrolls no
-/// further than it takes to have the tab in view with [margin] on both sides.
+/// becomes chosen, and when the tabs get other places or the strip another
+/// width while it is in view. Otherwise the strip stays where the user left it.
+/// It scrolls no further than it takes to have the tab in view with [margin] on
+/// both sides.
 ///
 /// A tab is drawn 44 pixels high, in a target of 48 where the strip is given
 /// that much:
@@ -68,8 +72,8 @@ enum TabStripLook {
 /// Without tabs it has no height.
 ///
 /// With the focus on a tab, the left and right arrow keys move it to the next
-/// one and choose nothing; at both ends it stays. A tab that has the focus is
-/// in view.
+/// one and choose nothing; at both ends it stays. A tab that gets the focus is
+/// brought into view.
 ///
 /// A screen reader finds tabs named by label and count, 'Albums 3', of which
 /// one is selected, each with its place as the value: '2 of 4'.
@@ -131,7 +135,18 @@ extension on TabStripLook {
       tab.label,
       if (tab.count case final count?) '($count)',
     ].join(' ');
-    return this == .framed ? words.toUpperCase() : words;
+    return switch (this) {
+      .plain => words,
+      .framed => words.toUpperCase(),
+    };
+  }
+
+  OsmlColor _inkOf(StripTab<Object> tab, {required bool isChosen}) {
+    if (isChosen) return .textInverse;
+    return switch (this) {
+      .plain => tab.count == null ? .textMuted : .text,
+      .framed => .text,
+    };
   }
 
   /// How the words of a tab are typed, equally wide whether it is chosen.
@@ -154,13 +169,19 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   /// How wide the strip is.
   double _room = 0;
   List<_Place> _places = const [];
+  _Place? _chosenPlace;
+
+  /// Where a glide that is under way ends, null while there is none.
+  double? _glideEnd;
 
   @override
   void didUpdateWidget(TabStrip<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.chosen == oldWidget.chosen) return;
     // The tabs are not laid out yet.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToChosen());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _scrollToChosen(glides: true),
+    );
   }
 
   @override
@@ -181,18 +202,34 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     return min(max(from, least), most);
   }
 
-  void _scrollToChosen() {
+  /// Whether the chosen tab is in view as the strip was last laid out, or will
+  /// be at the end of a glide. Half a pixel out of view does not count.
+  bool get _isChosenInView {
+    final place = _chosenPlace;
+    if (place == null || !_controller.hasClients) return false;
+    final offset = _glideEnd ?? _controller.offset;
+    return place.left > offset - 0.5 && place.right < offset + _room + 0.5;
+  }
+
+  void _scrollToChosen({required bool glides}) {
     if (!mounted || !_controller.hasClients || _chosenIndex < 0) return;
     final offset = _offsetFor(_chosenIndex, from: _controller.offset);
     if (offset == _controller.offset) return;
-    if (!OsmlMotion.allowedOf(context)) return _controller.jumpTo(offset);
-    unawaited(
-      _controller.animateTo(
-        offset,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      ),
+    if (!glides || !OsmlMotion.allowedOf(context)) {
+      return _controller.jumpTo(offset);
+    }
+    unawaited(_glideTo(offset));
+  }
+
+  Future<void> _glideTo(double offset) async {
+    _glideEnd = offset;
+    // Returns too when something else moves the strip.
+    await _controller.animateTo(
+      offset,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
     );
+    if (_glideEnd == offset) _glideEnd = null;
   }
 
   /// At once, for the next key may follow soon.
@@ -213,7 +250,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   }
 
   Widget _buildStrip(BuildContext context, OsmlLayout layout, double room) {
-    final spacing = _layOutTabs(context, layout, room);
+    final spacing = _layOutInView(context, layout, room);
     final chosen = _chosenIndex;
     _controller.start = chosen < 0 ? 0 : _offsetFor(chosen, from: 0);
 
@@ -251,11 +288,38 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     );
   }
 
+  /// Lays the tabs out as [_layOutTabs] does. Where that changes something, a
+  /// chosen tab that was in view is brought back there after the frame: at
+  /// once, as the tabs moved, or in the glide that is under way to it.
+  _Spacing _layOutInView(BuildContext context, OsmlLayout layout, double room) {
+    final wasInView = _isChosenInView;
+    final (roomBefore, placesBefore) = (_room, _places);
+    final spacing = _layOutTabs(context, layout, room);
+    final chosen = _chosenIndex;
+    _chosenPlace = chosen < 0 ? null : _places[chosen];
+    if (wasInView &&
+        (room != roomBefore || !listEquals(_places, placesBefore))) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToChosen(glides: _glideEnd != null),
+      );
+    }
+    return spacing;
+  }
+
   /// Sets where the tabs stand in a strip as wide as [room], and returns the
   /// spacing they have there.
   _Spacing _layOutTabs(BuildContext context, OsmlLayout layout, double room) {
     final (:usual, :tight) = widget.look._spacingsIn(layout);
-    final widths = [for (final tab in widget.tabs) _wordsWidth(context, tab)];
+    final widths = [
+      for (final tab in widget.tabs)
+        typedWidth(
+          context,
+          TextSpan(
+            text: widget.look._wordsOf(tab),
+            style: widget.look._styleIn(context.osml, isChosen: false),
+          ),
+        ),
+    ];
 
     List<_Place> placesWith(_Spacing spacing) {
       final places = <_Place>[];
@@ -273,21 +337,6 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     if (_places.last.right + widget.margin <= room) return usual;
     _places = placesWith(tight);
     return tight;
-  }
-
-  double _wordsWidth(BuildContext context, StripTab<T> tab) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: widget.look._wordsOf(tab),
-        style: widget.look._styleIn(context.osml, isChosen: false),
-      ),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    // The width of the painter itself is rounded up to whole pixels.
-    final width = painter.computeLineMetrics().single.width;
-    painter.dispose();
-    return width;
   }
 
   Widget _buildTab(
@@ -322,11 +371,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
               child: _TabFace(
                 words: widget.look._wordsOf(tab),
                 look: widget.look,
-                ink: switch (widget.look) {
-                  _ when isChosen => .textInverse,
-                  .plain when tab.count == null => .textMuted,
-                  _ => .text,
-                },
+                ink: widget.look._inkOf(tab, isChosen: isChosen),
                 isChosen: isChosen,
                 isPressed: states.contains(WidgetState.pressed),
                 width: width,
@@ -403,8 +448,7 @@ class _TabFace extends StatelessWidget {
         padding: const EdgeInsets.only(top: 4),
         child: isChosen
             ? Center(
-                child: Transform.rotate(
-                  angle: -1.5 * pi / 180,
+                child: SlabTurn(
                   child: SizedBox(
                     width: width - 2 * side + 16,
                     height: 26 * textScaleOf(context),
