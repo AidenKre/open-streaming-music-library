@@ -9,7 +9,7 @@ sealed class SyncLine extends ValueEqual {
   final String? message;
 
   @override
-  List<Object?> get fields => throw UnimplementedError();
+  List<Object?> get fields => [message];
 }
 
 final class NoSyncLine extends SyncLine {

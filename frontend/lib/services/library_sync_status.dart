@@ -47,7 +47,19 @@ final librarySyncRefusalProvider = Provider<String?>((ref) {
 
 /// What every page says about the library sync, sentence included.
 final syncLineProvider = Provider<SyncLine>((ref) {
-  throw UnimplementedError();
+  switch (ref.watch(librarySyncStatusProvider)) {
+    case LibrarySyncStatus.idle:
+      return const NoSyncLine();
+    case LibrarySyncStatus.syncing:
+      return const SyncingLine();
+    case LibrarySyncStatus.failed:
+      final refusal = ref.watch(librarySyncRefusalProvider);
+      return refusal == null
+          ? const SyncFailedLine()
+          : SyncRefusedLine(refusal);
+    case LibrarySyncStatus.serverRestored:
+      return const ServerRestoredLine();
+  }
 });
 
 /// Whether a complete library (catalog) sync has finished since this device

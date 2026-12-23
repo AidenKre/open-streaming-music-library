@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
@@ -19,12 +20,7 @@ class LibrarySyncStatusView extends ConsumerWidget {
   /// False: nothing shows while syncing; failure and restored are unchanged.
   final bool showProgress;
 
-  /// The last library sync failed.
-  static const failedMessage = "Couldn't sync your library.";
-
-  static const serverRestoredMessage =
-      "The server's library looks restored from an older backup. This device "
-      "can't sync with it until it is reset.";
+  static const serverRestoredMessage = ServerRestoredLine.sentence;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,11 +28,11 @@ class LibrarySyncStatusView extends ConsumerWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final status = ref.watch(librarySyncStatusProvider);
-    switch (status) {
-      case LibrarySyncStatus.idle:
+    final line = ref.watch(syncLineProvider);
+    switch (line) {
+      case NoSyncLine():
         return const SizedBox.shrink();
-      case LibrarySyncStatus.syncing:
+      case SyncingLine():
         if (!showProgress) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -45,13 +41,13 @@ class LibrarySyncStatusView extends ConsumerWidget {
             children: [
               const LinearProgressIndicator(),
               const SizedBox(height: 6),
-              Text('Syncing your library…', style: muted),
+              Text(SyncingLine.sentence, style: muted),
             ],
           ),
         );
-      case LibrarySyncStatus.failed:
-      case LibrarySyncStatus.serverRestored:
-        final restored = status == LibrarySyncStatus.serverRestored;
+      case SyncFailedLine():
+      case SyncRefusedLine():
+      case ServerRestoredLine():
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
           child: Row(
@@ -64,15 +60,13 @@ class LibrarySyncStatusView extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  restored
-                      ? serverRestoredMessage
-                      : ref.watch(librarySyncRefusalProvider) ?? failedMessage,
+                  line.message!,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.error,
                   ),
                 ),
               ),
-              if (restored)
+              if (line is ServerRestoredLine)
                 const _RestoredResetButton()
               else
                 TextButton(
