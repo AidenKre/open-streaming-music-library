@@ -101,7 +101,7 @@ void main() {
       expect(await _rows(db), [
         {
           'id': ids.single,
-          'path': f.path,
+          'path': 'u1.m4a',
           'root_kind': 'downloads',
           'size': 3,
           'mtime': stat.modified.microsecondsSinceEpoch,
@@ -389,7 +389,7 @@ void main() {
       ids.single: OwnedCleanupOutcome.failed,
     });
     expect(f.existsSync(), isTrue);
-    expect((await _rows(db)).single['path'], f.path);
+    expect((await _rows(db)).single['path'], 'u1.m4a');
   });
 
   group('the downloads root and the reference lookup', () {

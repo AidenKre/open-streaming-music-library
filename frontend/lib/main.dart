@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/api/no_redirect_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
@@ -17,6 +18,7 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -37,7 +39,10 @@ export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = AppDatabase(openAppDatabase());
-  final coverArtDirectory = await LocalCoverArtStore.ensureDirectory();
+  final filesDirectory = await appFilesDirectory();
+  final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
+    directoryProvider: () async => filesDirectory,
+  );
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();
@@ -76,6 +81,7 @@ Future<void> main() async {
       sessionEventLog: SessionEventLogFile(supportDirectory),
       db: db,
       audioHandler: audioHandler,
+      filesDirectory: filesDirectory,
       coverArtDirectory: coverArtDirectory,
       coverArtDiskCache: coverArtDiskCache,
       scopeTokenRoute: scopeTokenRoute,
@@ -87,6 +93,7 @@ Future<void> main() async {
 class FrontendApp extends StatefulWidget {
   final AppDatabase db;
   final AudioServiceBridge audioHandler;
+  final Directory filesDirectory;
   final Directory coverArtDirectory;
   final BaseCacheManager? coverArtDiskCache;
   final ScopeTokenRoute? scopeTokenRoute;
@@ -106,6 +113,7 @@ class FrontendApp extends StatefulWidget {
     super.key,
     required this.db,
     required this.audioHandler,
+    required this.filesDirectory,
     required this.coverArtDirectory,
     this.coverArtDiskCache,
     this.scopeTokenRoute,
@@ -123,7 +131,7 @@ class FrontendApp extends StatefulWidget {
 
 class _FrontendAppState extends State<FrontendApp> {
   // One transport for the app's lifetime, shared by every scope's clients.
-  final http.Client _httpClient = http.Client();
+  final http.Client _httpClient = NoRedirectClient(http.Client());
   int _providerGeneration = 0;
   String? _sessionUrl;
   Credentials? _credentials;
@@ -201,6 +209,7 @@ class _FrontendAppState extends State<FrontendApp> {
       overrides: [
         databaseProvider.overrideWithValue(widget.db),
         audioServiceProvider.overrideWithValue(widget.audioHandler),
+        filesDirectoryProvider.overrideWithValue(widget.filesDirectory),
         coverArtDirectoryProvider.overrideWithValue(widget.coverArtDirectory),
         coverArtDiskCacheProvider.overrideWithValue(widget.coverArtDiskCache),
         if (widget.scopeTokenRoute != null)
