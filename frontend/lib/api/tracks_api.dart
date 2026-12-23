@@ -1,4 +1,5 @@
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/get_changes_response_dto.dart';
 import 'package:frontend/models/instance_stamp.dart';
@@ -50,4 +51,11 @@ class TracksApi {
   ) {
     return _apiClient.patchJson(['tracks', uuidId], body: body, retry: true);
   }
+
+  /// Applies one edit to every track of an album or an artist, all or nothing.
+  /// Returns the new revision of each changed track. The server answers a
+  /// batch id it has saved with the first result, so a batch whose answer was
+  /// lost is sent again as it was.
+  Future<Map<String, int>> batchEdit(BatchEdit edit) =>
+      throw UnimplementedError();
 }

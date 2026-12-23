@@ -112,7 +112,9 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
       pendingBatchTracks,
     )..where((t) => t.editId.equals(edit.id))).get();
     return tracks.any((track) {
-      final before = _decodeFields(track.originalValuesJson);
+      final original = track.originalValuesJson;
+      if (original == null) return false;
+      final before = _decodeFields(original);
       return _listedArtist(before) != _listedArtist({...before, ...values});
     });
   }

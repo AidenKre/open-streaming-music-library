@@ -146,7 +146,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
                   editId: id,
                   uuidId: track.uuidId,
                   baseRevision: Value(track.baseRevision),
-                  originalValuesJson: jsonEncode(values),
+                  originalValuesJson: Value(jsonEncode(values)),
                 ),
           ]);
         });

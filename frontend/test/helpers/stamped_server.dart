@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
@@ -28,6 +29,17 @@ class StampedServer {
   (int, Object?) Function(String uuid, Map<String, dynamic> body) onPatchTrack =
       (uuid, _) =>
           (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
+
+  /// POST /tracks/batch-edit (an edit of an album or an artist). Default: 404.
+  FutureOr<(int, Object?)> Function(Map<String, dynamic> body) onBatchEdit =
+      (_) => (404, {'detail': 'gone'});
+
+  /// GET /changes after a revision. Default: nothing has changed.
+  Map<String, Object?> Function(int afterRevision) onChanges = (_) => {
+    'changes': <dynamic>[],
+    'latestRevision': 0,
+    'nextCursor': null,
+  };
 
   /// GET /tracks/{uuid} (single-track refetch). Default: 404.
   (int, Object?) Function(String uuid) onGetTrack = (_) =>
@@ -69,11 +81,14 @@ class StampedServer {
         return _answer(status, body);
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {
-        return _answer(200, {
-          'changes': <dynamic>[],
-          'latestRevision': 0,
-          'nextCursor': null,
-        });
+        final after = int.parse(req.url.queryParameters['after_revision']!);
+        return _answer(200, onChanges(after));
+      }
+      if (req.method == 'POST' && req.url.path == '/tracks/batch-edit') {
+        final (status, body) = await onBatchEdit(
+          (jsonDecode(req.body) as Map).cast<String, dynamic>(),
+        );
+        return _answer(status, body);
       }
       if (req.method == 'POST' && segs.length == 1 && segs[0] == 'history') {
         final events = (jsonDecode(req.body) as Map)['events'] as List;

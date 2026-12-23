@@ -11,6 +11,7 @@ import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
+import 'package:frontend/services/server_binding_gate.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/query_probes.dart';
@@ -322,7 +323,9 @@ void _flushTests() {
     await h.editTrack('b', {'genre': 'Behind'});
     await h.editTrack('c', {'title': 'Sent too'});
 
-    await h.outbox.flush();
+    final gate = h.container.read(serverBindingGateProvider);
+    final token = await gate.awaitVerified();
+    await h.outbox.mutex.run(() => h.outbox.flushLocked(bindingToken: token));
 
     expect(server.requests, ['PATCH /tracks/b', 'PATCH /tracks/c']);
     expect(

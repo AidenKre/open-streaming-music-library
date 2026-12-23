@@ -1173,10 +1173,20 @@
             "dsl_features": []
           },
           {
+            "name": "server_revision",
+            "getter_name": "serverRevision",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
             "name": "original_values_json",
             "getter_name": "originalValuesJson",
             "moor_type": "string",
-            "nullable": false,
+            "nullable": true,
             "customConstraints": null,
             "default_dart": null,
             "default_client_dart": null,
@@ -3431,7 +3441,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"pending_batch_tracks\" (\"edit_id\" INTEGER NOT NULL REFERENCES pending_edits (id) ON DELETE CASCADE, \"uuid_id\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"original_values_json\" TEXT NOT NULL, PRIMARY KEY (\"edit_id\", \"uuid_id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"pending_batch_tracks\" (\"edit_id\" INTEGER NOT NULL REFERENCES pending_edits (id) ON DELETE CASCADE, \"uuid_id\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, PRIMARY KEY (\"edit_id\", \"uuid_id\"));"
         }
       ]
     },

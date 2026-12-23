@@ -17,6 +17,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -30,10 +31,6 @@ EditWriteMode _escalate(EditWriteMode a, EditWriteMode b) =>
     (a == EditWriteMode.dbAndMaster || b == EditWriteMode.dbAndMaster)
     ? EditWriteMode.dbAndMaster
     : EditWriteMode.dbOnly;
-
-/// The reason of an edit whose body the server refused as too large (413).
-const editTooLargeRejectionReason =
-    'The server did not accept this edit. It was too large.';
 
 /// What a Get info save needs before it may be submitted.
 enum EditSavePlan { noChanges, confirmMasterWrite, ready }
@@ -312,6 +309,12 @@ class EditOutbox implements LossReporter {
     }
   }
 
+  /// Sends the queued batches, one at a time, outside the edit mutex.
+  Future<void> sendBatches() => throw UnimplementedError();
+
+  /// Sends a batch that waits with the server's sentence again.
+  Future<void> retry(int entryId) => throw UnimplementedError();
+
   /// Flush variant for callers that already hold the mutex (the sync pull path,
   /// which flushes-then-pulls in one critical section). Every write a
   /// response causes is fenced by [bindingToken], the verified connection's
@@ -405,7 +408,7 @@ class EditOutbox implements LossReporter {
           // The edit's new file name is another track's: this edit is refused,
           // not in conflict. Rejected like a 422, with the server's sentence.
           if (e.errorCode == 'name_in_use') {
-            await _reject(row, bindingToken, _rejectionReasonFrom(e));
+            await _reject(row, bindingToken, rejectionReasonFrom(e));
             return;
           }
           // A 409 can be manufactured by our own transport retry: attempt 1
@@ -441,7 +444,7 @@ class EditOutbox implements LossReporter {
           // revert the optimistic write to the pre-edit snapshot so the local
           // DB doesn't keep a value the server refused, refresh caps, and keep
           // the row as a visible rejection until the user dismisses it.
-          await _reject(row, bindingToken, _rejectionReasonFrom(e));
+          await _reject(row, bindingToken, rejectionReasonFrom(e));
           ref.invalidate(appInfoProvider);
         case 413:
           // The body is over a size cap (the server's, or one in front of
@@ -716,23 +719,6 @@ class EditOutbox implements LossReporter {
     );
     developer.log('edit rejected: ${row.uuidId} — $reason', name: 'EditOutbox');
   });
-
-  /// A short human-readable reason from the server's error body (the string
-  /// `detail` FastAPI sends for domain rejections like an empty-track edit);
-  /// generic fallback for shapes we can't parse (pydantic's list detail).
-  String _rejectionReasonFrom(ApiException e) {
-    if (e.errorCode == 'name_in_use') {
-      // Never detailMessage here: on a map it falls back to the error code.
-      for (final key in const ['message', 'msg']) {
-        final value = e.details?[key];
-        if (value is String && value.isNotEmpty) return value;
-      }
-      return 'Another track in your library already has this file name.';
-    }
-    final detail = e.hasStringDetail ? e.detailMessage : null;
-    if (detail != null) return detail;
-    return 'Rejected by the server (invalid or locked field)';
-  }
 
   /// Dismiss a rejected edit from the banner/sheet.
   Future<void> dismissRejected(int entryId) async {
