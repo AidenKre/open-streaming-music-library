@@ -27,6 +27,7 @@ from app.library import Library
 from app.models.batch_edit import BatchEditedTrack, BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
+from app.models.write_mode import WriteMode
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
 from app.services.ffmpeg_runner import ToolOptions
@@ -55,7 +56,6 @@ from app.services.organizer import flush_move, sanitized_destination_path
 from app.services.path_sanitize import assert_within
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
-from app.services.track_edit import WriteMode
 from app.services.track_edit_errors import TagEditDiskFull
 from app.services.work_pool import Slot
 
@@ -181,17 +181,19 @@ class TrackEditor:
         return self._apply_with_master(library, uuid_id, fields, base_revision, track, source, slot)
 
     def apply_batch_edit(
-        self, library: Library, request: TrackBatchEditRequest
+        self, library: Library, request: TrackBatchEditRequest, *, slot: Slot | None = None
     ) -> BatchEditResponse:
         """One database-only edit on every track of one album or artist
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
         No file is read or written. The caller holds the lock of every listed
         track that is the library's."""
+        if request.write_mode is WriteMode.db_and_master:
+            raise NotImplementedError
         revisions = library.apply_batch_metadata_edit(request, now=int(time.time()))
         return BatchEditResponse(
             batch_id=str(request.batch_id),
             tracks=[
-                BatchEditedTrack(uuid_id=uuid_id, revision=revision)
+                BatchEditedTrack(uuid_id=uuid_id, revision=revision, master_written=False)
                 for uuid_id, revision in sorted(revisions.items())
             ],
         )

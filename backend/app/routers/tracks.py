@@ -17,11 +17,12 @@ from app.database import (
 )
 from app.library import Library, current_library, permission_folder_error
 from app.models import ClientTrack, PatchTrackResponse
+from app.models.write_mode import WriteMode
 from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
-from app.services.track_edit import TrackPatchRequest, WriteMode
+from app.services.track_edit import TrackPatchRequest
 from app.services.track_edit_errors import (
     TagEditDiskFull,
     empty_edit,
