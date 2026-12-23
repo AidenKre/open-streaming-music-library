@@ -135,7 +135,6 @@ void _weightTests() {
       page: 'typefaces',
       state: 'weights',
       widths: const [390],
-      height: 200,
       builder: (context) => _onDark((osml) {
         final ink = osml.color(.text);
         final regular = osml.type(.body).copyWith(color: ink, fontSize: 24);

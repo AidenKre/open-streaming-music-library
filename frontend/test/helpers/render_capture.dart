@@ -62,7 +62,8 @@ String _number(double value) =>
 /// - `covers`, the rectangles of the pictures ([RawImage]);
 /// - `texts`, every laid out line of text, typed text too, as
 ///   `{"text": "Night", "rect": [...]}` with the rectangle of its letters,
-///   without the space a line breaks at.
+///   without the space a line breaks at. An ellipsis is in the rectangle but
+///   not in the text.
 ///
 /// What is out of sight is left out: scrolled away, or on a hidden tab. What
 /// the edge of the screen or of a scroll view cuts has its whole rectangle.

@@ -53,53 +53,58 @@ enum OsmlSpace {
   final double _pixels;
 }
 
-/// The typefaces the app ships, each with its family in `pubspec.yaml`.
-enum _Typeface {
+/// The typefaces the app ships, each with its family in `pubspec.yaml` and the
+/// asset that holds its licence.
+enum OsmlTypeface {
   /// One file with a weight axis.
-  text('Atkinson Hyperlegible Mono'),
+  text(
+    'Atkinson Hyperlegible Mono',
+    licence: 'assets/fonts/AtkinsonHyperlegibleMono-OFL.txt',
+  ),
 
   /// A typewriter slab, in a regular and a bold file.
-  headline('IBM Plex Mono');
+  headline('IBM Plex Mono', licence: 'assets/fonts/IBMPlexMono-OFL.txt');
 
-  const _Typeface(this._family);
+  const OsmlTypeface(this.family, {required this.licence});
 
-  final String _family;
+  final String family;
+  final String licence;
 }
 
 /// The text styles, smallest first; the same in every theme. They carry no
 /// colour.
 enum OsmlType {
-  label(_Typeface.text, 11, FontWeight.w700),
-  detail(_Typeface.text, 12.66, FontWeight.w400),
-  body(_Typeface.text, 14.24, FontWeight.w400),
-  title(_Typeface.text, 15.82, FontWeight.w700),
+  label(OsmlTypeface.text, 11, FontWeight.w700),
+  detail(OsmlTypeface.text, 12.66, FontWeight.w400),
+  body(OsmlTypeface.text, 14.24, FontWeight.w400),
+  title(OsmlTypeface.text, 15.82, FontWeight.w700),
 
   /// The heading of a section on compact.
-  headingCompact(_Typeface.headline, 18, FontWeight.w700),
+  headingCompact(OsmlTypeface.headline, 18, FontWeight.w700),
 
   /// The heading of a section on wide.
-  heading(_Typeface.headline, 22, FontWeight.w700),
+  heading(OsmlTypeface.headline, 22, FontWeight.w700),
 
   /// The title of an album, an artist or a dialog on compact.
-  displaySmall(_Typeface.headline, 28, FontWeight.w700),
+  displaySmall(OsmlTypeface.headline, 28, FontWeight.w700),
 
   /// The title of a page on compact.
-  displayCompact(_Typeface.headline, 32, FontWeight.w700),
+  displayCompact(OsmlTypeface.headline, 32, FontWeight.w700),
 
   /// The title of a page on wide, and of the playing track on compact.
-  display(_Typeface.headline, 38, FontWeight.w700),
+  display(OsmlTypeface.headline, 38, FontWeight.w700),
 
   /// The title of an album, an artist or the playing track on wide.
-  displayLarge(_Typeface.headline, 54, FontWeight.w700);
+  displayLarge(OsmlTypeface.headline, 54, FontWeight.w700);
 
   const OsmlType(this._typeface, this._size, this._weight);
 
-  final _Typeface _typeface;
+  final OsmlTypeface _typeface;
   final double _size;
   final FontWeight _weight;
 
   TextStyle get _style => TextStyle(
-    fontFamily: _typeface._family,
+    fontFamily: _typeface.family,
     fontSize: _size,
     fontWeight: _weight,
     height: 1.3,

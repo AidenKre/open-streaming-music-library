@@ -1,19 +1,13 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
+import 'app_fonts.dart';
 
 /// The font files the app ships for [family].
-Future<List<FontFile>> fontFilesOf(String family) async {
-  final manifest =
-      jsonDecode(await rootBundle.loadString('FontManifest.json'))
-          as List<dynamic>;
-  final entries = manifest.cast<Map<String, dynamic>>();
-  return [
-    for (final entry in entries.where((entry) => entry['family'] == family))
-      for (final font in entry['fonts'] as List<dynamic>)
-        FontFile(await rootBundle.load((font as Map)['asset'] as String)),
-  ];
-}
+Future<List<FontFile>> fontFilesOf(String family) async => [
+  for (final file in (await appFontFiles())[family] ?? const <ByteData>[])
+    FontFile(file),
+];
 
 /// What the tables of a TrueType or OpenType file say it can draw.
 class FontFile {

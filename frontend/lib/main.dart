@@ -32,6 +32,7 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/app_theme.dart';
+import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/playback_wiring.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
@@ -94,14 +95,9 @@ Future<void> main() async {
 /// Adds the licence of each typeface the app ships to the ones Flutter's
 /// licence page lists, under the name of the typeface.
 void addFontLicences() => LicenseRegistry.addLicense(() async* {
-  const files = {
-    'Atkinson Hyperlegible Mono':
-        'assets/fonts/AtkinsonHyperlegibleMono-OFL.txt',
-    'IBM Plex Mono': 'assets/fonts/IBMPlexMono-OFL.txt',
-  };
-  for (final MapEntry(key: typeface, value: file) in files.entries) {
-    final licence = await rootBundle.loadString(file);
-    yield LicenseEntryWithLineBreaks([typeface], licence);
+  for (final typeface in OsmlTypeface.values) {
+    final licence = await rootBundle.loadString(typeface.licence);
+    yield LicenseEntryWithLineBreaks([typeface.family], licence);
   }
 });
 

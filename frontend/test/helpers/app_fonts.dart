@@ -10,16 +10,26 @@ import 'package:flutter_test/flutter_test.dart';
 /// test process.
 Future<void> loadAppFonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final manifest =
-      jsonDecode(await rootBundle.loadString('FontManifest.json'))
-          as List<dynamic>;
-  for (final entry in manifest) {
-    final family = (entry as Map<String, dynamic>)['family'] as String;
+  final families = await appFontFiles();
+  for (final MapEntry(key: family, value: files) in families.entries) {
     final loader = FontLoader(family);
-    for (final font in entry['fonts'] as List<dynamic>) {
-      final asset = (font as Map<String, dynamic>)['asset'] as String;
-      loader.addFont(rootBundle.load(asset));
+    for (final file in files) {
+      loader.addFont(Future.value(file));
     }
     await loader.load();
   }
+}
+
+/// The font files in the app's asset bundle, by family.
+Future<Map<String, List<ByteData>>> appFontFiles() async {
+  final manifest =
+      jsonDecode(await rootBundle.loadString('FontManifest.json'))
+          as List<dynamic>;
+  return {
+    for (final entry in manifest.cast<Map<String, dynamic>>())
+      entry['family'] as String: [
+        for (final font in entry['fonts'] as List<dynamic>)
+          await rootBundle.load((font as Map)['asset'] as String),
+      ],
+  };
 }

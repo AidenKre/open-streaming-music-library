@@ -79,6 +79,7 @@ void main() {
   _typefaceTests();
   _nameTests();
   _outOfSightTests();
+  _hiddenTests();
   _writtenTests();
 }
 
@@ -316,6 +317,74 @@ void _outOfSightTests() {
     );
   });
 
+  testWidgets('a part scrolled out of a list smaller than the screen is left '
+      'out', (tester) async {
+    final places = await _placesOf(
+      tester,
+      Stack(
+        children: [
+          _at(
+            const Rect.fromLTWH(0, 100, 400, 100),
+            SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final album in ['Salt', 'Glass', 'Tide'])
+                    SizedBox(height: 80, child: _text(album)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    expect(
+      places['texts'],
+      unorderedEquals([
+        {
+          'text': 'Salt',
+          'rect': [0, 100, 40, 10],
+        },
+        {
+          'text': 'Glass',
+          'rect': [0, 180, 50, 10],
+        },
+      ]),
+    );
+  });
+
+  testWidgets(
+    'a title cut by an ellipsis has only the letters that are drawn',
+    (tester) async {
+      final places = await _placesOf(
+        tester,
+        Stack(
+          children: [
+            _at(
+              const Rect.fromLTWH(20, 30, 60, 10),
+              const Text(
+                'Night Drive',
+                style: _squares,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+
+      expect(places['texts'], [
+        {
+          'text': 'Night',
+          'rect': [20, 30, 60, 10],
+        },
+      ]);
+    },
+  );
+}
+
+void _hiddenTests() {
   testWidgets('a hidden tab adds nothing', (tester) async {
     final cover = await _picture(tester);
 
@@ -341,6 +410,37 @@ void _outOfSightTests() {
       {
         'text': 'Library',
         'rect': [0, 0, 70, 10],
+      },
+    ]);
+  });
+
+  testWidgets('a hidden part that keeps its size adds nothing', (tester) async {
+    final cover = await _picture(tester);
+
+    final places = await _placesOf(
+      tester,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Visibility.maintain(
+            visible: false,
+            child: Column(
+              children: [
+                _text('Home'),
+                RawImage(image: cover, width: 100, height: 100),
+              ],
+            ),
+          ),
+          _text('Library'),
+        ],
+      ),
+    );
+
+    expect(places['covers'], isEmpty);
+    expect(places['texts'], [
+      {
+        'text': 'Library',
+        'rect': [0, 110, 70, 10],
       },
     ]);
   });
