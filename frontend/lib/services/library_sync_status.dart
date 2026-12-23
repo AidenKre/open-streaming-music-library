@@ -1,6 +1,7 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The library (catalog) sync as the user should see it (the session host's
 /// sync has bounded loading/error/retry feedback).
@@ -12,7 +13,8 @@ enum LibrarySyncStatus {
   /// A sync is running.
   syncing,
 
-  /// The last sync failed while online; the user can retry.
+  /// The last sync failed while online; [librarySyncRefusalProvider] has the
+  /// server's own sentence, if it sent one with a refusal.
   failed,
 
   /// The last sync failed because the server's library looks restored from
@@ -20,7 +22,8 @@ enum LibrarySyncStatus {
   serverRestored,
 }
 
-/// One model status for every surface that shows sync feedback.
+/// The state of the library sync; [syncLineProvider] has what a page says
+/// about it.
 final librarySyncStatusProvider = Provider<LibrarySyncStatus>((ref) {
   if (ref.watch(offlineModeProvider)) return LibrarySyncStatus.idle;
   final state = ref.watch(trackSyncProvider).value;
@@ -42,6 +45,23 @@ final librarySyncRefusalProvider = Provider<String?>((ref) {
     return null;
   }
   return ref.watch(trackSyncProvider).value?.libraryRefusal;
+});
+
+/// What every page says about the library sync, sentence included.
+final syncLineProvider = Provider<SyncLine>((ref) {
+  switch (ref.watch(librarySyncStatusProvider)) {
+    case LibrarySyncStatus.idle:
+      return const NoSyncLine();
+    case LibrarySyncStatus.syncing:
+      return const SyncingLine();
+    case LibrarySyncStatus.failed:
+      final refusal = ref.watch(librarySyncRefusalProvider);
+      return refusal == null
+          ? const SyncFailedLine()
+          : SyncRefusedLine(refusal);
+    case LibrarySyncStatus.serverRestored:
+      return const ServerRestoredLine();
+  }
 });
 
 /// Whether a complete library (catalog) sync has finished since this device

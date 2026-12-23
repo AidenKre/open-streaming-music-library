@@ -174,7 +174,7 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(
             )
             conn.execute(
                 "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-                " created_at, result_ref) VALUES (?, ?, 'upload_commit', ?, 1, ?)",
+                " created_at, result) VALUES (?, ?, 'upload_commit', ?, 1, ?)",
                 (owner, op, "1" * 64, item),
             )
             conn.execute(

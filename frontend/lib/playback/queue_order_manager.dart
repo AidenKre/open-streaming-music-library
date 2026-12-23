@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:collection/collection.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 class QueueOrderManager {
@@ -99,6 +100,27 @@ class QueueOrderManager {
       for (final id in canonicalMainIds) ...[id, ...?groups[id]],
     ]);
     return true;
+  }
+
+  /// Those of [itemIds] that are still to play after [currentItemId], in the
+  /// play order of [sessionId]. None when [currentItemId] is not queued.
+  Future<List<QueuePlaybackEntry>> entriesAhead(
+    int sessionId,
+    List<int> itemIds, {
+    required int currentItemId,
+  }) async {
+    final current = await _queueRepo.getPlaybackEntryForItem(
+      sessionId,
+      currentItemId,
+    );
+    if (current == null) return const [];
+    final entries = await _queueRepo.getPlaybackEntriesForItemIds(
+      sessionId,
+      itemIds,
+    );
+    return entries
+        .where((entry) => entry.playPosition > current.playPosition)
+        .sortedBy((entry) => entry.playPosition);
   }
 
   /// Rebuilds the play order of [sessionId] around [currentItemId], for every

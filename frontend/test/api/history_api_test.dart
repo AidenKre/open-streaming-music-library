@@ -232,7 +232,7 @@ void main() {
     }
   });
 
-  group('AppInfo history capability (SC-03)', () {
+  group('AppInfo history capability', () {
     test('advertised version 1 is supported', () {
       final info = AppInfo.fromJson({
         'history': {'version': 1},
