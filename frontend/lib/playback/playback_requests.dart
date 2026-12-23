@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:frontend/database/database.dart' show OrderParameter;
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
@@ -147,8 +148,96 @@ final class Enqueue extends PlaybackRequest {
   final EnqueuePosition position;
 }
 
+/// The queue entries one Play next added to a running queue: what an Undo of
+/// it takes out again.
+final class PlayNextReceipt extends ValueEqual {
+  PlayNextReceipt({required this.sessionId, required List<int> itemIds})
+    : itemIds = List.unmodifiable(itemIds);
+
+  final int sessionId;
+
+  /// The added entries, in the order they play.
+  final List<int> itemIds;
+
+  @override
+  List<Object?> get fields => [sessionId, itemIds];
+}
+
+/// What an [Enqueue] added to a running queue.
+sealed class QueueAddition extends ValueEqual {
+  const QueueAddition({required this.count, required this.title});
+
+  /// How many entries were added. Offline this can be fewer than were asked
+  /// for.
+  final int count;
+
+  /// The title of the one added track; null when it is unknown and when
+  /// several were added.
+  final String? title;
+}
+
+/// Added by Play next.
+final class PlaysNext extends QueueAddition {
+  PlaysNext(this.receipt, {super.title, this.playingTitle})
+    : super(count: receipt.itemIds.length);
+
+  final PlayNextReceipt receipt;
+
+  /// The title of the track that was playing when the entries were added
+  /// behind it; null when it is unknown.
+  final String? playingTitle;
+
+  @override
+  List<Object?> get fields => [receipt, title, playingTitle];
+}
+
+/// Added by Add to queue.
+final class AddedToQueue extends QueueAddition {
+  const AddedToQueue({required super.count, super.title});
+
+  @override
+  List<Object?> get fields => [count, title];
+}
+
+/// What an enqueue at [position] added to the running queue [sessionId]: the
+/// entries [itemIds], while [playingTitle] was playing.
+Future<QueueAddition> describeQueueAddition(
+  QueueRepository queue,
+  int sessionId,
+  List<int> itemIds,
+  EnqueuePosition position, {
+  required String? playingTitle,
+}) async {
+  final only = itemIds.length == 1
+      ? await queue.getTrackForItem(sessionId, itemIds.single)
+      : null;
+  final title = only?.track.title;
+  return switch (position) {
+    EnqueuePosition.next => PlaysNext(
+      PlayNextReceipt(sessionId: sessionId, itemIds: itemIds),
+      title: title,
+      playingTitle: playingTitle,
+    ),
+    EnqueuePosition.end => AddedToQueue(count: itemIds.length, title: title),
+  };
+}
+
 /// How the playback core handled a conditional enqueue.
-enum EnqueueResult { applied, superseded }
+sealed class EnqueueResult {
+  const EnqueueResult();
+}
+
+final class EnqueueApplied extends EnqueueResult {
+  const EnqueueApplied({this.addition});
+
+  /// Null when the queue had ended, so that the first added track became the
+  /// current one.
+  final QueueAddition? addition;
+}
+
+final class EnqueueSuperseded extends EnqueueResult {
+  const EnqueueSuperseded();
+}
 
 /// How the playback core handled a prepared session's activation:
 /// `superseded` when a newer request (or stop) won, `stale` when the
@@ -162,8 +251,12 @@ sealed class PlaybackOutcome {
 }
 
 final class Accepted extends PlaybackOutcome {
-  const Accepted(this.sessionId);
+  const Accepted(this.sessionId, {this.addition});
   final int sessionId;
+
+  /// What an [Enqueue] added to a running queue; null when the request
+  /// started playback instead.
+  final QueueAddition? addition;
   @override
   String toString() => 'Accepted($sessionId)';
 }
@@ -418,9 +511,13 @@ class PlaybackRequests {
       expectedSessionId: sessionId,
       sinceSubmitted: sinceSubmitted,
     );
-    return result == EnqueueResult.applied
-        ? Accepted(sessionId)
-        : const Superseded();
+    return switch (result) {
+      EnqueueApplied(:final addition) => Accepted(
+        sessionId,
+        addition: addition,
+      ),
+      EnqueueSuperseded() => const Superseded(),
+    };
   }
 
   Future<PlaybackOutcome> _replace({

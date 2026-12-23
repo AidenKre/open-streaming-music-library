@@ -11,6 +11,7 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../helpers/fake_library_actions.dart';
+import '../helpers/queued_toasts.dart';
 import '../helpers/run_async_until.dart';
 
 const _album = AlbumScope(artistId: 1, albumId: 2);
@@ -63,13 +64,9 @@ late List<bool> _busy;
 /// What a test does when the view model is given a busy value.
 void Function(bool busy)? _onBusy;
 
-List<ToastMessage> _toasts() => [
-  for (final queued in _container.read(effectsQueueProvider))
-    (queued.effect as ToastEffect).toast,
-];
-
 List<(String, String?)> _toastTexts() => [
-  for (final toast in _toasts()) (toast.message, toast.action?.label),
+  for (final toast in queuedToasts(_container))
+    (toast.message, toast.action?.label),
 ];
 
 /// The view model's next end of an action, waited for from [trigger] on.
@@ -154,7 +151,7 @@ void _busyTests() {
     );
     expect(_actions.calls, ['shuffle album(1,2)']);
     expect(_busy, [true, false, true, false]);
-    expect(_toasts(), isEmpty);
+    expect(queuedToasts(_container), isEmpty);
   });
 
   test('a start held open while the view model is built again still blocks '
@@ -218,7 +215,7 @@ void _tryAgainTests() {
       runs++;
       return runs == 1 ? const Failed('no sound') : again.future;
     });
-    final tryAgain = _toasts().single.action!.onPressed;
+    final tryAgain = queuedToasts(_container).single.action!.onPressed;
 
     await _untilIdle(() {
       tryAgain();
@@ -227,7 +224,11 @@ void _tryAgainTests() {
     });
     expect(runs, 2);
     expect(_busy, [true, false, true, false]);
-    expect(_toasts(), hasLength(1), reason: 'the second run was accepted');
+    expect(
+      queuedToasts(_container),
+      hasLength(1),
+      reason: 'the second run was accepted',
+    );
   });
 
   test(
@@ -242,7 +243,7 @@ void _tryAgainTests() {
       await _runner.run((_) => failing('album'));
       await _runner.run((_) => failing('artist'));
 
-      await _untilIdle(_toasts().first.action!.onPressed);
+      await _untilIdle(queuedToasts(_container).first.action!.onPressed);
       expect(runs, ['album', 'artist', 'album']);
     },
   );
@@ -260,7 +261,7 @@ void _tryAgainTests() {
           .listen(effectsQueueProvider, (_, queued) => onValue(queued))
           .close,
       matches: (queued) => queued.length == 2,
-      trigger: _toasts().single.action!.onPressed,
+      trigger: queuedToasts(_container).single.action!.onPressed,
     );
     expect(runs, 2);
     expect(_toastTexts().last, (_startFailed, 'Try again'));
@@ -279,7 +280,7 @@ void _downloadTests() {
       isTrue,
     );
     expect(_actions.calls, ['download album(1,2)']);
-    expect(_toasts(), isEmpty);
+    expect(queuedToasts(_container), isEmpty);
 
     expect(
       await _runner.runDownloadAction(
@@ -288,7 +289,7 @@ void _downloadTests() {
       ),
       isFalse,
     );
-    expect(_toasts(), const [ToastMessage(_deleteFailed)]);
+    expect(queuedToasts(_container), const [ToastMessage(_deleteFailed)]);
     expect(_busy, [true, false, true, false]);
   });
 
@@ -333,7 +334,7 @@ void _endedTests() {
 
     expect(await delete, isFalse);
     expect(_busy, [true]);
-    expect(_toasts(), const [ToastMessage(_deleteFailed)]);
+    expect(queuedToasts(_container), const [ToastMessage(_deleteFailed)]);
   });
 
   test('an action ends quietly when the whole session ended first', () async {
