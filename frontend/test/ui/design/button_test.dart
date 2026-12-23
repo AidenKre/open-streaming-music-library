@@ -53,7 +53,7 @@ void main() {
   _widthTests();
   _sizeTests();
   _busyMarkTests();
-  _smallTests();
+  _sizeLookTests();
   _focusTests();
   _roomTests();
 }
@@ -189,14 +189,18 @@ void _lookTests() {
         'busy': await painted(make(isBusy: true)),
         'disabled': await painted(make(enabled: false)),
       };
-      for (final MapEntry(key: one, value: look) in looks.entries) {
-        final same = [
-          for (final MapEntry(key: other, value: otherLook) in looks.entries)
-            if (look.looksLike(otherLook)) other,
-        ];
-        expect(same, [one]);
-      }
+      _expectAllDifferent(looks);
     });
+  }
+}
+
+void _expectAllDifferent(Map<String, Painting> looks) {
+  for (final MapEntry(key: one, value: look) in looks.entries) {
+    final same = [
+      for (final MapEntry(key: other, value: otherLook) in looks.entries)
+        if (look.looksLike(otherLook)) other,
+    ];
+    expect(same, [one]);
   }
 }
 
@@ -467,16 +471,33 @@ Future<({String typed, List<TextStyle> styles, Size size})> _settingOf(
   );
 }
 
-void _smallTests() {
-  testWidgets('a small button without a frame, or with a menu, is set as the '
-      'regular one', (tester) async {
+void _sizeLookTests() {
+  testWidgets('a framed button looks different in every size', (tester) async {
+    for (final page in [390.0, 1280.0]) {
+      final looks = <String, Painting>{};
+      for (final size in ButtonSize.values) {
+        final button = Button(
+          label: 'Select',
+          size: size,
+          sign: .unticked,
+          onTap: () {},
+        );
+        await _lay(tester, button, page: page);
+        looks['${size.name} at $page'] = await paintingOf(tester);
+      }
+      _expectAllDifferent(looks);
+    }
+  });
+
+  testWidgets('a button without a frame, or with a menu, is set the same in '
+      'every size', (tester) async {
     for (final page in [390.0, 1280.0]) {
       for (final (kind, menu) in [
         (ButtonKind.textOnly, false),
         for (final kind in ButtonKind.values) (kind, true),
       ]) {
         final looks = [
-          for (final size in [ButtonSize.regular, ButtonSize.small])
+          for (final size in ButtonSize.values)
             await _settingOf(
               tester,
               Button(
@@ -492,9 +513,11 @@ void _smallTests() {
         ];
 
         final reason = '${kind.name}, menu $menu, at $page';
-        expect(looks.last.typed, looks.first.typed, reason: reason);
-        expect(looks.last.styles, looks.first.styles, reason: reason);
-        expect(looks.last.size, looks.first.size, reason: reason);
+        for (final look in looks.skip(1)) {
+          expect(look.typed, looks.first.typed, reason: reason);
+          expect(look.styles, looks.first.styles, reason: reason);
+          expect(look.size, looks.first.size, reason: reason);
+        }
       }
     }
   });

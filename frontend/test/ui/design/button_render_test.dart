@@ -35,10 +35,9 @@ final _sheets = <String, _Sheet>{
   for (final kind in ButtonKind.values)
     'button_${kind.name}': _inEveryState([
       _button(kind, 'Play next'),
-      _button(kind, 'Delete', sign: .close),
       _button(kind, 'Year', opensMenu: true),
-      _button(kind, 'Select', sign: .unticked, size: .small),
-      _button(kind, 'Dismiss', size: .low),
+      for (final size in ButtonSize.values)
+        _button(kind, 'Sort', sign: .sort, size: size),
     ]),
   'button_round': _inEveryState([
     _round(.previous, .small),

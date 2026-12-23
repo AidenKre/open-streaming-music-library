@@ -30,16 +30,43 @@ enum ButtonKind {
 }
 
 enum ButtonSize {
-  regular,
+  regular(
+    lettering: ButtonLettering.regular,
+    letteringOnWide: ButtonLettering.regular,
+    inset: 0,
+  ),
 
   /// Smaller letters, with the sign in the first ink where the label is in
   /// [OsmlColor.text]. On a wide layout they are a little larger. A
   /// [ButtonKind.textOnly] button, and one that opens a menu, stay as they are.
-  small,
+  small(
+    lettering: ButtonLettering.small,
+    letteringOnWide: ButtonLettering.smallOnWide,
+    inset: 0,
+  ),
 
   /// As [regular], with the frame or slab 4 pixels inside the target at the top
   /// and at the bottom, for rows that are close together.
-  low,
+  low(
+    lettering: ButtonLettering.regular,
+    letteringOnWide: ButtonLettering.regular,
+    inset: 4,
+  );
+
+  const ButtonSize({
+    required ButtonLettering lettering,
+    required ButtonLettering letteringOnWide,
+    required double inset,
+  }) : _lettering = lettering,
+       _letteringOnWide = letteringOnWide,
+       _inset = inset;
+
+  final ButtonLettering _lettering;
+  final ButtonLettering _letteringOnWide;
+
+  /// How far the frame or slab stands inside the target at the top and at the
+  /// bottom.
+  final double _inset;
 }
 
 /// Does one thing when it is pressed: 'PLAY', '[ ] SELECT', 'Change  >'.
@@ -113,26 +140,18 @@ class Button extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: _isLow ? 4 : 0),
+            padding: EdgeInsets.symmetric(
+              vertical: kind == .textOnly ? 0 : size._inset,
+            ),
             child: _onGround(
               isPressed: states.contains(WidgetState.pressed),
-              _isSmall
-                  ? OsmlLayoutBuilder(
-                      builder: (_, layout) => _faceIn(
-                        layout.responsive(compact: .small, wide: .smallOnWide),
-                      ),
-                    )
-                  : _faceIn(_lettering),
+              _face,
             ),
           ),
         ),
       ),
     ),
   );
-
-  bool get _isSmall => size == .small && !opensMenu && kind != .textOnly;
-
-  bool get _isLow => size == .low && kind != .textOnly;
 
   bool get _isOnSlab => enabled && kind == .primary;
 
@@ -146,9 +165,15 @@ class Button extends StatelessWidget {
     .destructive => (label: .error, frame: .error),
   };
 
-  ButtonLettering get _lettering {
-    if (kind == .textOnly) return .bare;
-    return opensMenu ? .menu : .regular;
+  Widget get _face {
+    if (kind == .textOnly) return _faceIn(.bare);
+    if (opensMenu) return _faceIn(.menu);
+    final (onCompact, onWide) = (size._lettering, size._letteringOnWide);
+    if (onCompact == onWide) return _faceIn(onCompact);
+    return OsmlLayoutBuilder(
+      builder: (_, layout) =>
+          _faceIn(layout.responsive(compact: onCompact, wide: onWide)),
+    );
   }
 
   Widget _faceIn(ButtonLettering lettering) => ButtonFace(

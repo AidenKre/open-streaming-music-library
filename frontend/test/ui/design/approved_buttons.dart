@@ -5,8 +5,7 @@ import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-const compact = Size(390, 844);
-const wide = Size(1280, 800);
+import 'approved_screens.dart';
 
 /// A part where an approved page has it. [letters] is where all it types begins
 /// and how wide that is, null where the page does not tell it. They stand
