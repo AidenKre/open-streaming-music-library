@@ -116,6 +116,7 @@ class ConversionCapabilities(BaseModel):
 
 class ServerInfo(BaseModel):
     instance_id: str
+    min_app_number: int | None = None
 
 
 class HistoryCapabilities(BaseModel):

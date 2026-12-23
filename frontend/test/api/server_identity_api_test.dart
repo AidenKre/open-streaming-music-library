@@ -49,6 +49,29 @@ void main() {
     expect(identity.authVersion, 2);
   });
 
+  test('the minimum app number is read from the server block', () async {
+    for (final minimum in [0, 1, 7]) {
+      final identity = await _api({
+        'server': {'instance_id': 'inst-1', 'min_app_number': minimum},
+      }).fetch();
+      expect(identity.minAppNumber, minimum);
+    }
+  });
+
+  test('a missing or unreadable minimum app number is no minimum', () async {
+    for (final server in <Map<String, Object?>>[
+      {},
+      for (final bad in [null, '2', 2.5, -1, true, <int>[], <String, int>{}])
+        {'min_app_number': bad},
+    ]) {
+      final identity = await _api({
+        'server': {'instance_id': 'inst-1', ...server},
+      }).fetch();
+      expect(identity.instanceId, 'inst-1', reason: '$server');
+      expect(identity.minAppNumber, isNull, reason: '$server');
+    }
+  });
+
   test('a mistyped auth block is an error, not a version', () async {
     for (final auth in [
       {'version': '1'},

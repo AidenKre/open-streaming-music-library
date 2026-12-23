@@ -74,6 +74,15 @@ About the start command:
 
 **Signup is open by default:** anyone who can reach the port can create an account in the app. Add `OSML_SIGNUP_ENABLED=false` to `.env` if only you should have one.
 
+### Which address the server sees
+
+Sign-in is limited per network address: 20 attempts in 5 minutes, covering log in, sign-up and account deletion. Devices that reach the server from one address share that limit.
+
+- **Directly:** each device has its own address.
+- **Behind a proxy on this computer** (connecting to `127.0.0.1`): the server takes the device's address from the last `X-Forwarded-For` entry, so the proxy must set or append to that header. A proxy that passes a client's own header on unchanged lets the client choose its address and get past the limit; with no header at all, every device counts as one. Do not set `FORWARDED_ALLOW_IPS=*`: any client could then choose its address.
+- **Behind a proxy on another computer:** every device counts as one.
+- **Docker:** the server can see one address for every device (Docker Desktop on Mac and Windows does this). With a proxy on this computer in front of the container, every device counts as one unless the container uses the host network. On Linux, to have it see each device's own, replace `ports` in `docker-compose.yml` with `network_mode: host`; the server then listens on port 8000, whatever `OSML_PORT` says.
+
 ### Master admin
 
 - `OSML_ADMIN_USERNAME` and one of `OSML_ADMIN_PASSWORD` or `OSML_ADMIN_PASSWORD_FILE` are required on every start.
@@ -126,7 +135,7 @@ docker compose up -d
 | Change a setting | Edit `.env`, then `docker compose up -d`. Any setting from [Settings](#settings) works there. |
 
 - `osml-admin` runs the [admin tool](#admin-tool) as your user, so it never leaves files owned by root.
-- `users delete` and `lastfm purge` need the server stopped: `docker compose stop`, then `docker compose run --rm osml osml-admin users delete NAME`, then `docker compose start`.
+- `users delete`, `library write-marks` and `lastfm purge` need the server stopped: `docker compose stop`, then `docker compose run --rm osml osml-admin users delete NAME`, then `docker compose start`.
 - Auto-restart comes from `restart: unless-stopped` in `docker-compose.yml`; remove that line to turn it off. On Mac and Windows, set Docker Desktop to start when you log in.
 - The port is `OSML_PORT` in `.env`; the files folder is `OSML_FILES_DIR`.
 
@@ -206,6 +215,17 @@ backend/
 - A user's `<folder>` is shown by `users list`. It is the username in lower case, with `-2`, `-3`, ... added when that name is taken or reserved.
 - At start the server creates `import-users/` and an import folder for every user, the admin included. A folder made in advance as `import-users/<name>/` is used by the user with that folder name when they sign up (letter case ignored).
 - `.staging/`, `.uploads/`, `.deleting/` and `.import-unpack/` at the top of `music/` are the server's working folders. `.import-unpack/` holds archives from import folders while they are unpacked and is emptied at each start.
+- `.server-mark` in `music/` and in `import-users/` is the server's proof that the right disk is there; see [The music disk](#the-music-disk).
+
+### The music disk
+
+The server wrote one random value into both `.server-mark` files and keeps the same value in its database. While a mark is missing or different (the disk is not mounted, or another disk is at that path), it deletes no account and stops a deletion under way: it says so in its log, naming the mark, at each start, and `users delete` refuses. Deleting an account would otherwise leave its music behind without an owner.
+
+After moving the music to another disk on purpose:
+
+1. If a folder's path changed, set it, then start the server once.
+2. Stop the server.
+3. Check that the music is really there (`music/` holds the users' folders), then run `uv run python -m app.cli library write-marks`. The command marks whatever disk is at that path.
 
 ### Backups and the database files
 
@@ -260,6 +280,7 @@ uv run python -m app.cli users enable NAME
 uv run python -m app.cli users set-storage-limit NAME SIZE|none|default
 uv run python -m app.cli users delete NAME
 uv run python -m app.cli library check [NAME]
+uv run python -m app.cli library write-marks
 uv run python -m app.cli work status
 uv run python -m app.cli lastfm purge
 ```
@@ -272,6 +293,7 @@ uv run python -m app.cli lastfm purge
 | `users set-storage-limit` | Sets one user's own limit, or `default` to follow `STORAGE_LIMIT_DEFAULT_BYTES` | yes |
 | `users delete` | Deletes a user and all their data | **no** |
 | `library check` | Compares music folders with tracks; writes nothing | yes |
+| `library write-marks` | Writes new `.server-mark` files (see [The music disk](#the-music-disk)) | **no** |
 | `work status` | Prints the background work waiting, the work pool's budget and the age of the figures; writes nothing | yes |
 | `lastfm purge` | Deletes all Last.fm data (see [Purging Last.fm data](#7-purging-lastfm-data)) | **no** |
 
@@ -292,7 +314,7 @@ Exit codes: `0` done, `1` refused or failed, `2` bad usage or refused settings.
 2. Run it. It prints `NAME: N tracks, B bytes in <folder>` and asks `Type the username (NAME) to delete it and all its data:`.
 3. It removes the user's music folder, import folder, database rows, sessions and cached encodings.
 
-It refuses when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
+It refuses while a `.server-mark` file is missing or different (see [The music disk](#the-music-disk)), and when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
 
 ### `library check`
 
