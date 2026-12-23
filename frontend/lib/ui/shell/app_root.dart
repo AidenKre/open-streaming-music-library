@@ -68,7 +68,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
     ref
       ..listenManual(
         effectsQueueProvider,
-        (_, _) => scheduleMicrotask(_takeEffects),
+        (_, _) => scheduleMicrotask(_takeEffect),
         fireImmediately: true,
       )
       ..listenManual(
@@ -92,24 +92,26 @@ class _AppRootState extends ConsumerState<AppRoot> {
   void _followFrames() => scheduleMicrotask(() {
     if (!mounted) return;
     setState(() {});
-    _takeEffects();
+    _takeEffect();
   });
 
-  void _takeEffects() {
+  /// Takes one effect. Its acknowledgement changes the queue, which brings the
+  /// next one in a microtask of its own.
+  void _takeEffect() {
     if (!mounted) return;
-    for (var next = _nextEffect(); next != null; next = _nextEffect()) {
-      final QueuedEffect(:id, :effect) = next;
-      // One that fails is not tried again and does not hold up the others.
-      try {
-        switch (effect) {
-          case ToastEffect(:final toast):
-            setState(() => _toast = (id: id, message: toast));
-          case DestinationEffect(:final destination):
-            _open(destination, _frame!);
-        }
-      } finally {
-        ref.read(effectsCommandsProvider).acknowledge(id);
+    final next = _nextEffect();
+    if (next == null) return;
+    final QueuedEffect(:id, :effect) = next;
+    // One that fails is not tried again and does not hold up the others.
+    try {
+      switch (effect) {
+        case ToastEffect(:final toast):
+          setState(() => _toast = (id: id, message: toast));
+        case DestinationEffect(:final destination):
+          _open(destination, _frame!);
       }
+    } finally {
+      ref.read(effectsCommandsProvider).acknowledge(id);
     }
   }
 

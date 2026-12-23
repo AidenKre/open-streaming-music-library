@@ -175,6 +175,28 @@ void _panelTests() {
     expect(stage.activePrompt, isNull);
   });
 
+  testWidgets('a question asked before a destination that takes the place of '
+      'the screen, in one step with it, is cancelled before that opens', (
+    tester,
+  ) async {
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+
+    stage.effects.showToast(const ToastMessage('Saved.'));
+    stage.prompts.publish(stage.prompt('Delete?'));
+    stage.effects.open(albumNo(9));
+    await stage.settle();
+
+    expect(stage.heard, [
+      'done: toast Saved.',
+      'cancelled Delete?',
+      'north opens album 9',
+      'done: album 9',
+    ]);
+    expect(stage.question, isNull);
+    expect(stage.activePrompt, isNull);
+  });
+
   testWidgets('while a panel may not be left a destination that takes the '
       'place of the screen opens nothing and does not stay queued', (
     tester,
