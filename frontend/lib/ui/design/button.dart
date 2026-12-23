@@ -104,6 +104,7 @@ class Button extends StatelessWidget {
     this.opensMenu = false,
     this.enabled = true,
     this.isBusy = false,
+    this.autofocus = false,
     required this.onTap,
   }) : _showsLabel = true,
        assert(label != '', 'A button needs a label.');
@@ -120,6 +121,7 @@ class Button extends StatelessWidget {
     this.isBusy = false,
     required this.onTap,
   }) : opensMenu = false,
+       autofocus = false,
        _showsLabel = false,
        assert(label != '', 'A button needs a spoken label.');
 
@@ -152,6 +154,10 @@ class Button extends StatelessWidget {
   /// [ButtonKind.textOnly] one. The button stays as large as it was.
   final bool isBusy;
 
+  /// As [Pressable.autofocus]: for the safe answer to a question, so that Enter
+  /// gives it.
+  final bool autofocus;
+
   final VoidCallback onTap;
 
   final bool _showsLabel;
@@ -160,6 +166,7 @@ class Button extends StatelessWidget {
   Widget build(BuildContext context) => OsmlTextScaleCap(
     child: Pressable(
       enabled: enabled && !isBusy,
+      autofocus: autofocus,
       onTap: onTap,
       ringOutside: _ground == .none ? 4 : 0,
       builder: (_, states) => Semantics(

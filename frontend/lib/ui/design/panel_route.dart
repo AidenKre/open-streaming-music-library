@@ -54,6 +54,7 @@ class PanelRoute<T> extends PopupRoute<T> {
     required this.area,
     this.place = PanelPlace.centred,
     required this.builder,
+    this.onClosed,
   });
 
   final PanelArea area;
@@ -64,6 +65,10 @@ class PanelRoute<T> extends PopupRoute<T> {
   /// layout is that of the window, the text scale is capped, and a panel that
   /// it opens is in the same [area].
   final WidgetBuilder builder;
+
+  /// Called once with what the panel is closed with, null also when the route
+  /// is removed. It may open the next panel.
+  final void Function(T? result)? onClosed;
 
   OpenPanel? _openPanel;
 
@@ -123,6 +128,10 @@ class PanelRoute<T> extends PopupRoute<T> {
     super.didComplete(result);
     _openPanel?.leave();
     unawaited(_returnFocus());
+    // The navigator takes no new route until this call is over.
+    if (onClosed case final onClosed?) {
+      scheduleMicrotask(() => onClosed(result));
+    }
   }
 
   @override

@@ -43,6 +43,7 @@ class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
     this.enabled = true,
+    this.autofocus = false,
     required this.onTap,
     this.onLongPress,
     this.onRightClick,
@@ -53,6 +54,10 @@ class Pressable extends StatefulWidget {
   /// Whether it takes input. One that is not takes no focus and reports
   /// nothing, not even a press during which it was enabled or disabled.
   final bool enabled;
+
+  /// Whether it has the keyboard focus when it is first shown, unless another
+  /// part of its page or panel has it already.
+  final bool autofocus;
 
   /// Called for a tap, and for Enter and Space, once however long the key is
   /// held. A press ends, for good and without a report, as soon as the pointer
@@ -144,6 +149,7 @@ class _PressableState extends State<Pressable> {
       child: RawGestureDetector(
         gestures: _gestures,
         child: Focus(
+          autofocus: widget.autofocus,
           canRequestFocus: widget.enabled,
           onKeyEvent: _keyPressed,
           child: Builder(builder: _buildTarget),

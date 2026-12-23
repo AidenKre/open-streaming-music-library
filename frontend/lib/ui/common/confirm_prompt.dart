@@ -1,5 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/dialog.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_route.dart';
 
 /// The question of a [ConfirmPrompt], as a dialog over the page.
@@ -22,8 +25,58 @@ class ConfirmPromptRoute extends PanelRoute<bool> {
     required ConfirmPrompt prompt,
     required this.onConfirm,
     required this.onCancel,
-  }) : super(builder: (_) => throw UnimplementedError(prompt.title));
+  }) : super(
+         builder: (_) => _Question(prompt),
+         onClosed: (isConfirmed) =>
+             isConfirmed ?? false ? onConfirm() : onCancel(),
+       );
 
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
+}
+
+class _Question extends StatelessWidget {
+  const _Question(this.prompt);
+
+  final ConfirmPrompt prompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDestructive = prompt.destructive;
+    return Dialog(
+      name: prompt.title,
+      isDestructive: isDestructive,
+      buttons: [
+        Button(
+          label: 'Cancel',
+          kind: isDestructive ? .primary : .outlined,
+          autofocus: isDestructive,
+          onTap: () => _close(context, isConfirmed: false),
+        ),
+        Button(
+          label: prompt.confirmLabel,
+          kind: isDestructive ? .destructive : .primary,
+          onTap: () => _close(context, isConfirmed: true),
+        ),
+      ],
+      child: Padding(
+        padding: isDestructive
+            ? const EdgeInsets.only(top: 8)
+            : const EdgeInsets.only(bottom: 22),
+        child: Text(
+          prompt.body,
+          style: context.osml
+              .type(.body)
+              .copyWith(color: context.osml.color(.text)),
+        ),
+      ),
+    );
+  }
+
+  /// A dialog that is fading out still takes keys, and is then left alone.
+  void _close(BuildContext context, {required bool isConfirmed}) {
+    if (ModalRoute.of(context)!.isCurrent) {
+      Navigator.pop(context, isConfirmed);
+    }
+  }
 }
