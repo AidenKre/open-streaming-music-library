@@ -28,9 +28,12 @@ Duration marqueeCycle({required double textWidth, double pace = 1}) => Duration(
           .round(),
 );
 
-/// The seconds a line takes until its start has come round.
+/// The pixels a line glides until its start has come round.
+double _glideLength(double textWidth, double pace) => textWidth + _gap * pace;
+
+/// The seconds it takes for that.
 double _glideTime(double textWidth, double pace) =>
-    (textWidth + _gap * pace) / (_speed * pace) + _easing;
+    _glideLength(textWidth, pace) / (_speed * pace) + _easing;
 
 /// How far left of its start a line [textWidth] wide stands at [time], in
 /// pixels, from 0 to [textWidth] and the gap, where its start has come round
@@ -51,10 +54,10 @@ double marqueeShift(
   final left = _glideTime(textWidth, pace) - gliding;
   final speed = _speed * pace;
   if (gliding <= 0) return 0;
-  if (left <= 0) return textWidth + _gap * pace;
+  if (left <= 0) return _glideLength(textWidth, pace);
   if (gliding < _easing) return _easedGlide(gliding, speed);
   if (left < _easing) {
-    return textWidth + _gap * pace - _easedGlide(left, speed);
+    return _glideLength(textWidth, pace) - _easedGlide(left, speed);
   }
   return speed * (gliding - _easing / 2);
 }
@@ -293,7 +296,7 @@ class _Glide extends FlowDelegate {
   @override
   void paintChildren(FlowPaintingContext context) {
     final first = -line.shiftAt(time.value, cycle);
-    final second = first + line.size.width + _gap * line.pace;
+    final second = first + _glideLength(line.size.width, line.pace);
     for (final (print, left) in [first, second].indexed) {
       if (left >= context.size.width || left <= -line.size.width) continue;
       context.paintChild(
