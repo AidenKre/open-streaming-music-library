@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
@@ -33,6 +35,19 @@ void _roundTests() {
         final print = pixels.boundsOf(box.inflate(40), inInk)!;
         expect(print.width, inInclusiveRange(200, 260));
         expect(print.height, inInclusiveRange(90, 140));
+      }
+
+      final plates = [
+        tokens.color(.firstInkPlate),
+        tokens.color(.secondInkPlate),
+      ].map((color) => color.computeLuminance());
+      final printed = pixels
+          .coloursIn(box)
+          .map((color) => color.computeLuminance());
+      if (tokens.color(.background).computeLuminance() < 0.5) {
+        expect(printed.reduce(max), greaterThan(plates.reduce(max) + 0.03));
+      } else {
+        expect(printed.reduce(min), lessThan(plates.reduce(min) - 0.03));
       }
 
       Rect round(double x, double y) =>
@@ -92,6 +107,37 @@ void _cornerTests() {
       expect(fullestFirst.first, corner);
       expect(fullestFirst.last, -corner);
     }
+  });
+
+  testWidgets('a corner patch in a box narrower than 100 pixels reaches '
+      'further from its corner', (tester) async {
+    useScreen(tester);
+
+    /// How far the blue print reaches from its corner, in parts of the box.
+    Future<double> reachIn(Size size) async {
+      final box = const Offset(60, 80) & size;
+      await tester.pumpWidget(
+        PrintStage(
+          children: [
+            Positioned.fromRect(
+              rect: box,
+              child: const TonerPatch.corner(.topLeft, slide: Size.zero),
+            ),
+          ],
+        ),
+      );
+      final pixels = await stagePixels(tester);
+      return pixels
+          .pixelsIn(box.inflate(30))
+          .where((pixel) => isBlue(pixel.color))
+          .map((pixel) => pixel.at - box.topLeft)
+          .map((at) => Offset(at.dx / size.width, at.dy / size.height).distance)
+          .reduce(max);
+    }
+
+    final narrow = await reachIn(const Size(99, 92));
+    final wide = await reachIn(const Size(100, 92));
+    expect(narrow, greaterThan(wide + 0.05));
   });
 }
 

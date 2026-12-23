@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/cover_plates.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
@@ -10,11 +11,17 @@ import 'print_stage.dart';
 const _coverColor = Color(0xFF00C000);
 
 /// A plain cover at [cover], on its plates.
-Widget _plates(Rect cover, {double? reach, VoidCallback? onTap}) => Positioned(
+Widget _plates(
+  Rect cover, {
+  double? reach,
+  double? phase,
+  VoidCallback? onTap,
+}) => Positioned(
   left: cover.left,
   top: cover.top,
   child: CoverPlates(
     reach: reach,
+    phase: phase,
     child: GestureDetector(
       onTap: onTap,
       child: ColoredBox(
@@ -30,6 +37,7 @@ void main() {
 
   _placeTests();
   _reachTests();
+  _phaseTests();
   _pressTests();
 }
 
@@ -164,6 +172,64 @@ void _reachTests() {
     expect(far.mauveFoot - near.mauveFoot, closeTo(0.7 * 30, 1));
     expect(far.right - near.right, closeTo(0.7 * 30, 1));
     expect(far.blueFoot - near.blueFoot, closeTo(0.7 * 22, 1));
+  });
+}
+
+void _phaseTests() {
+  const cover = Rect.fromLTWH(90, 80, 380, 380);
+
+  /// The ink from [near] to [far] pixels right of the cover, over its upper
+  /// half.
+  Future<double> inkAt(
+    WidgetTester tester,
+    double phase, {
+    required double near,
+    required double far,
+  }) async {
+    await tester.pumpWidget(
+      PrintStage(children: [_plates(cover, reach: 1.1, phase: phase)]),
+    );
+    final pixels = await stagePixels(tester);
+    return pixels.inkOn(
+      OsmlTokens.dark.color(.background),
+      Rect.fromLTRB(
+        cover.right + near,
+        cover.top,
+        cover.right + far,
+        cover.center.dy,
+      ),
+    );
+  }
+
+  testWidgets('the bands of a plate run outward from the cover', (
+    tester,
+  ) async {
+    useScreen(tester, size: const Size(600, 600));
+    Future<double> outerToInner(double phase) async =>
+        await inkAt(tester, phase, near: 14, far: 24) /
+        await inkAt(tester, phase, near: 0, far: 10);
+
+    // A crest is about 18 pixels out at 0.05, and a trough at 0.15.
+    final crest = await outerToInner(0.05);
+    final trough = await outerToInner(0.15);
+    expect(crest, greaterThan(trough));
+  });
+
+  testWidgets('plates are heavier on a beat than between two', (tester) async {
+    useScreen(tester, size: const Size(600, 600));
+
+    // Over the four beats of a band, its crests and troughs even out.
+    Future<double> inkOverABand({required double fromBeat}) async {
+      var sum = 0.0;
+      for (var beat = 0; beat < 4; beat++) {
+        sum += await inkAt(tester, (beat + fromBeat) / 20, near: 0, far: 24);
+      }
+      return sum / 4;
+    }
+
+    final on = await inkOverABand(fromBeat: 0);
+    final between = await inkOverABand(fromBeat: 0.5);
+    expect(on, greaterThan(1.05 * between));
   });
 }
 

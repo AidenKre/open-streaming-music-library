@@ -43,9 +43,14 @@ _Part _plates(Rect at, {required double reach, double degrees = -1.2}) => (
   ),
 );
 
-_Part _smudge(Offset center, double radius, SmudgeStrokes strokes) => (
+_Part _smudge(
+  Offset center,
+  double radius,
+  SmudgeStrokes strokes, {
+  int seed = 0,
+}) => (
   at: Rect.fromCircle(center: center, radius: radius),
-  build: (_) => Smudge(strokes: strokes, place: center),
+  build: (_) => Smudge(strokes: strokes, place: center, seed: seed),
 );
 
 /// The main button of a page, with its sign and its name.
@@ -55,12 +60,20 @@ _Part _button(Rect at, String sign, String name) => (
     button: true,
     label: name,
     excludeSemantics: true,
-    child: Slab(child: Center(child: _ButtonLabel(sign, name))),
+    child: Slab(
+      seed: name.length + at.width.round(),
+      child: Center(child: _ButtonLabel(sign, name)),
+    ),
   ),
 );
 
 /// The chosen page in the bar, a little turned.
-_Part _chosenTab(Rect at, Widget label, {bool fine = false}) => (
+_Part _chosenTab(
+  Rect at,
+  Widget label, {
+  required int seed,
+  bool fine = false,
+}) => (
   at: at,
   build: (_) => Transform.rotate(
     angle: -1.5 * pi / 180,
@@ -68,6 +81,7 @@ _Part _chosenTab(Rect at, Widget label, {bool fine = false}) => (
       ink: .second,
       nearSecondPrint: true,
       fine: fine,
+      seed: seed,
       child: Center(child: label),
     ),
   ),
@@ -101,6 +115,7 @@ final _pages = <_Page>[
       _chosenTab(
         const Rect.fromLTWH(10, 789, 78, 40),
         const _CompactTab(),
+        seed: 11,
         fine: true,
       ),
     ],
@@ -120,6 +135,7 @@ final _pages = <_Page>[
       _chosenTab(
         const Rect.fromLTWH(167, 19, 56, 27),
         const _Label('Home', size: 15.03),
+        seed: 9,
       ),
     ],
   ),
@@ -185,6 +201,26 @@ final _pages = <_Page>[
     ],
   ),
   (
+    name: 'edge_error',
+    size: _wide,
+    moves: false,
+    parts: [
+      _smudge(const Offset(1040, 560), 120, .level, seed: -2),
+      _smudge(const Offset(200, 240), 100, .slanted),
+    ],
+  ),
+  (
+    name: 'settings',
+    size: _compact,
+    moves: false,
+    parts: [
+      (
+        at: const Rect.fromLTWH(334, 0, 56, 52),
+        build: (phase) => TonerPatch.corner(.topRight, phase: phase),
+      ),
+    ],
+  ),
+  (
     name: 'search_none',
     size: _wide,
     moves: false,
@@ -204,7 +240,11 @@ final _pages = <_Page>[
         const Rect.fromLTWH(20, 254, 232, 44),
         'sort Recently added',
         const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-        const Slab(nearSecondPrint: true, child: _RowLabel('Recently added')),
+        const Slab(
+          nearSecondPrint: true,
+          seed: 67,
+          child: _RowLabel('Recently added'),
+        ),
       ),
     ],
   ),
@@ -219,6 +259,7 @@ final _pages = <_Page>[
         const EdgeInsets.all(5),
         const Slab(
           ink: .plain,
+          seed: 41,
           child: Center(child: _Label('√', size: 20)),
         ),
       ),

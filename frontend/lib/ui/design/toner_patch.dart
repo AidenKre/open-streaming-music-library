@@ -24,7 +24,8 @@ class TonerPatch extends StatelessWidget {
     this.phase,
   }) : corner = null;
 
-  /// The quarter of a patch, fullest in [corner] of the box.
+  /// The quarter of a patch, fullest in [corner] of the box. In a box narrower
+  /// than 100 pixels the type is smaller and reaches a little further.
   const TonerPatch.corner(
     Alignment this.corner, {
     super.key,
@@ -93,16 +94,20 @@ class TonerPatch extends StatelessWidget {
   }) {
     final corner = this.corner;
     final box = Offset.zero & size;
+    final (cell, typeSize, radius) = switch (corner) {
+      null => (const Size(7.6, 10), 12.0, 0.5),
+      _ when size.width < 100 => (const Size(7.4, 9.6), 11.0, 1.1),
+      _ => (const Size(8.4, 11), 13.0, 1.0),
+    };
     final halftone = Halftone(
       color: ink.color,
       degrees: ink.degrees,
-      cell: corner == null ? const Size(7.6, 10) : const Size(8.4, 11),
-      size: corner == null ? 12 : 13,
+      cell: cell,
+      size: typeSize,
       seed: ink.seed,
     );
-    final tone = corner == null
-        ? _bloom(const Offset(0.5, 0.5), 0.5)
-        : _bloom(corner.alongSize(const Size.square(1)), 1);
+    final middle = (corner ?? Alignment.center).alongSize(const Size.square(1));
+    final tone = _bloom(middle, radius);
     return Plate(
       area: box.inflate(12),
       shift: shift,

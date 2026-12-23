@@ -63,12 +63,8 @@ class Smudge extends StatelessWidget {
     final phase = this.phase;
     final frame = frameAt(phase, turns: _waves);
     final (ownPlace, pattern, characters) = switch (strokes) {
-      .level => (const Offset(300, 640), 53 + 10 * seed, ToneCharacters.level),
-      .slanted => (
-        const Offset(1000, 250),
-        52 + 10 * seed,
-        ToneCharacters.slanted,
-      ),
+      .level => (const Offset(300, 640), 53 + seed, ToneCharacters.level),
+      .slanted => (const Offset(1000, 250), 52 + seed, ToneCharacters.slanted),
     };
 
     double tone(Offset at) {

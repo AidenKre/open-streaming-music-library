@@ -96,19 +96,25 @@ void _inkTests() {
         'or 3, and a plain slab has none, $theme', (tester) async {
       useScreen(tester);
 
-      for (final ink in [SlabInk.first, SlabInk.second]) {
+      for (final ink in SlabInk.values) {
+        final hasSecondPrint = switch (ink) {
+          .first || .second => true,
+          .plain => false,
+        };
         final far = await _reach(tester, ink: ink, tokens: tokens);
+        expect(far.left, lessThan(2), reason: ink.name);
+        expect(far.top, lessThan(2), reason: ink.name);
+        if (!hasSecondPrint) {
+          expect(far.right, lessThan(2), reason: ink.name);
+          expect(far.bottom, lessThan(2), reason: ink.name);
+          continue;
+        }
         final near = await _reach(tester, ink: ink, tokens: tokens, near: true);
         expect(far.right, inInclusiveRange(3, 7), reason: ink.name);
         expect(far.bottom, inInclusiveRange(3, 7), reason: ink.name);
         expect(far.right - near.right, closeTo(2, 0.75), reason: ink.name);
         expect(far.bottom - near.bottom, closeTo(2, 0.75), reason: ink.name);
-        expect(far.left, lessThan(2), reason: ink.name);
-        expect(far.top, lessThan(2), reason: ink.name);
       }
-      final plain = await _reach(tester, ink: .plain, tokens: tokens);
-      expect(plain.right, lessThan(2));
-      expect(plain.bottom, lessThan(2));
     });
 
     testWidgets('each slab shows its own ink beside the paper, $theme', (
@@ -116,13 +122,13 @@ void _inkTests() {
     ) async {
       useScreen(tester);
       const slab = Rect.fromLTWH(40, 60, 150, 44);
-      const shown = <SlabInk, (bool, bool)>{
-        .first: (true, false),
-        .second: (false, true),
-        .plain: (false, false),
-      };
 
-      for (final MapEntry(key: ink, value: inks) in shown.entries) {
+      for (final ink in SlabInk.values) {
+        final inks = switch (ink) {
+          .first => (true, false),
+          .second => (false, true),
+          .plain => (false, false),
+        };
         final pixels = await _painted(
           tester,
           Slab(

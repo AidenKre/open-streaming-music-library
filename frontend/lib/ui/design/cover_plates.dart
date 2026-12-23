@@ -35,9 +35,10 @@ class CoverPlates extends StatelessWidget {
   final double? reach;
 
   /// The place in the loop, from 0 to 1, where 1 looks as 0 does: bands of
-  /// heavier type run outward from the cover, and the plates slide a few
-  /// pixels. A loop is drawn for 10 seconds and holds five bands. Null for
-  /// plates that stand still, without bands.
+  /// heavier type run outward from the cover, and the plates slide a few pixels
+  /// and swell on each of the 20 beats of the loop. A loop is drawn for
+  /// 10 seconds and holds five bands. Null for plates that stand still, without
+  /// bands or beats.
   final double? phase;
 
   final Widget child;
@@ -126,7 +127,9 @@ class CoverPlates extends StatelessWidget {
       final distance =
           max(fromMiddle.dx.abs(), fromMiddle.dy.abs()) / (size.width / 2);
       final turns = 3.2 * distance - frame - bandsAhead;
-      return (tone(u, v) * (0.74 + 0.4 * sin(2 * pi * turns))).clamp(0, 1);
+      final beat = exp(-(4 * frame % 1) * 0.5 / 0.13);
+      return (tone(u, v) * (0.74 + 0.4 * sin(2 * pi * turns)) + 0.1 * beat)
+          .clamp(0, 1);
     }
 
     return Plate(
