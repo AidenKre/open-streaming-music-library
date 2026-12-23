@@ -18,9 +18,12 @@ abstract final class CollectionOrdering {
   ];
 
   /// The whole library (Tracks and Downloaded lists): artist, album (unknown
-  /// last), disc, track, uuid.
+  /// last), disc, track, uuid. The artist id keeps equal-named albums of "The
+  /// Band" and "Band", which are ordered as one name, apart. The index
+  /// `idx_tm_library_queue_order` holds this order.
   static final List<OrderParameter> libraryTracks = [
     OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'artist_id'),
     OrderParameter(column: 'album', caseInsensitive: true, nullsLast: true),
     OrderParameter(column: 'disc_number'),
     OrderParameter(column: 'track_number'),

@@ -35,6 +35,20 @@ Future<List<String>> _libraryTracks() async => [
   for (final track in await _repo.watchTracks().first) track.uuidId,
 ];
 
+/// The queue a tap on [uuid] in the whole library's list builds.
+Future<List<String>> _queueOfTap(String uuid) async {
+  await seedTestBinding(_db);
+  final queue = QueueRepository(_db);
+  final session = await queue.createSessionFromQuery(
+    sourceType: 'library',
+    currentUuid: uuid,
+    orderBy: CollectionOrdering.tracksFor(null),
+  );
+  return [
+    for (final entry in await queue.getPlaybackEntries(session)) entry.uuidId,
+  ];
+}
+
 void _nameTests() {
   test('a name is ordered without its leading "The ", in any case', () async {
     for (final (id, name) in [
@@ -270,21 +284,49 @@ void _libraryTracksTests() {
     });
 
     test('in the queue a tap builds', () async {
-      await seedTestBinding(_db);
       await _seedLibraryTracks(_tracksOfFiveArtists);
-      final queue = QueueRepository(_db);
-
-      final session = await queue.createSessionFromQuery(
-        sourceType: 'library',
-        currentUuid: 'c',
-        orderBy: CollectionOrdering.tracksFor(null),
-      );
-
-      final entries = await queue.getPlaybackEntries(session);
-      expect(entries.map((e) => e.uuidId), ['e', 'd', 'c', 'b', 'a']);
+      expect(await _queueOfTap('c'), ['e', 'd', 'c', 'b', 'a']);
     });
   });
 }
+
+/// "The Band" (artist 1, tracks `the-…`) and "Band" (artist 2, tracks
+/// `band-…`), each with an album "Live" and a self-titled one of two tracks.
+Future<void> _seedEqualNamedAlbums() async {
+  for (final (id, name, prefix) in [
+    (1, 'The Band', 'the'),
+    (2, 'Band', 'band'),
+  ]) {
+    await _seed.artist(id, name);
+    for (final (albumId, album, key) in [
+      (id * 10, 'Live', 'live'),
+      (id * 10 + 1, name, 'self'),
+    ]) {
+      await _seed.album(albumId, artistId: id, name: album);
+      for (final number in [1, 2]) {
+        await _seed.track(
+          '$prefix-$key-$number',
+          artistId: id,
+          albumId: albumId,
+          artistName: name,
+          albumName: album,
+          trackNumber: number,
+        );
+      }
+    }
+  }
+}
+
+const _equalNamedAlbumsInOrder = [
+  'the-self-1',
+  'the-self-2',
+  'the-live-1',
+  'the-live-2',
+  'band-self-1',
+  'band-self-2',
+  'band-live-1',
+  'band-live-2',
+];
 
 void _tieTests() {
   group('"The Band" and "Band"', () {
@@ -337,6 +379,18 @@ void _tieTests() {
 
       final albums = await _repo.watchAlbums().first;
       expect(albums.map((a) => a.id), [11, 10, 20, 21]);
+    });
+
+    test('keep the tracks of equal-named albums apart in the whole '
+        'library', () async {
+      await _seedEqualNamedAlbums();
+      expect(await _libraryTracks(), _equalNamedAlbumsInOrder);
+    });
+
+    test('keep the tracks of equal-named albums apart in the queue a tap '
+        'builds', () async {
+      await _seedEqualNamedAlbums();
+      expect(await _queueOfTap('band-live-1'), _equalNamedAlbumsInOrder);
     });
   });
 }

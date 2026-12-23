@@ -21,6 +21,10 @@ const allowedMetadataColumns = {
   'cover_art_id',
 };
 
+/// Metadata columns a track list may be ordered by but not searched by; the
+/// backend has no such order.
+const _orderOnlyMetadataColumns = {'artist_id'};
+
 /// The track columns that hold an artist's or album's name.
 const _trackNameColumns = {'artist', 'album', 'album_artist'};
 
@@ -79,9 +83,11 @@ class OrderParameter {
     this.nullsLast = false,
   }) {
     if (!allowedMetadataColumns.contains(column) &&
+        !_orderOnlyMetadataColumns.contains(column) &&
         !allowedTrackColumns.contains(column)) {
       throw ArgumentError(
-        'column must be in allowedMetadataColumns or allowedTrackColumns',
+        'column must be in allowedMetadataColumns, _orderOnlyMetadataColumns '
+        'or allowedTrackColumns',
       );
     }
   }
@@ -142,7 +148,10 @@ class _TrackFilter {
 // ── Helper functions ────────────────────────────────────────────────────
 
 String aliasMap(String column) {
-  return allowedMetadataColumns.contains(column) ? 'tm' : 't';
+  final isMetadata =
+      allowedMetadataColumns.contains(column) ||
+      _orderOnlyMetadataColumns.contains(column);
+  return isMetadata ? 'tm' : 't';
 }
 
 /// The SQL value an artist's or album's name in [ref] is ordered by: the name
