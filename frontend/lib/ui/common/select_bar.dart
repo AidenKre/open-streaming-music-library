@@ -1,7 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
+import 'package:frontend/models/count_text.dart';
+import 'package:frontend/ui/design/bottom_bar_ground.dart';
+import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import 'row_action.dart';
+import 'select_bar_buttons.dart';
+import 'select_bar_texts.dart';
 
 /// What the last button of a [SelectBar] does.
 enum SelectBarExit {
@@ -72,5 +82,162 @@ class SelectBar extends StatelessWidget {
   final VoidCallback onExit;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: OsmlLayoutBuilder(
+      builder: (_, layout) =>
+          layout.atLeast(.wide) ? _WideBar(this) : _CompactBar(this),
+    ),
+  );
+
+  String get _countText => selectedText ?? '${formatCount(count)} selected';
+
+  Widget _button(RowAction action, ButtonKind kind) => Button(
+    label: action.label,
+    sign: action.sign,
+    kind: kind,
+    enabled: count > 0 && action.enabled,
+    onTap: action.onTap,
+  );
+
+  List<Widget> get _actionButtons => [
+    for (final (index, action) in actions.indexed)
+      _button(action, index == 0 ? .primary : .outlined),
+  ];
+
+  Widget? get _menuButton => switch (menu) {
+    null => null,
+    (:final spokenLabel, :final onTap) => Button.signOnly(
+      sign: .down,
+      label: spokenLabel,
+      enabled: count > 0,
+      onTap: onTap,
+    ),
+  };
+
+  Widget? get _destructiveButton => switch (destructive) {
+    null => null,
+    final action => _button(action, .destructive),
+  };
+
+  /// As wide as it needs, but at least [minWidth].
+  Widget _exitButton({required double minWidth}) => Container(
+    height: selectBarButtonHeight,
+    constraints: BoxConstraints(minWidth: minWidth),
+    child: Button(
+      label: exit.label,
+      sign: exit.sign,
+      kind: .quiet,
+      onTap: onExit,
+    ),
+  );
+}
+
+class _CompactBar extends StatelessWidget {
+  const _CompactBar(this.bar);
+
+  final SelectBar bar;
+
+  /// Between the top of the bar and its paper.
+  static const _abovePaper = 9.0;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.osml.color(.background),
+    child: Padding(
+      padding: const EdgeInsets.only(top: _abovePaper),
+      child: BottomBarGround(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16 - _abovePaper, 16, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: SharedButtonLines.gap,
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: SelectBarTexts(
+                          selected: bar._countText,
+                          secondLine: bar.secondLine,
+                          isWide: false,
+                        ),
+                      ),
+                      bar._exitButton(minWidth: 116),
+                    ],
+                  ),
+                  SharedButtonLines(
+                    actions: bar._actionButtons,
+                    menu: bar._menuButton,
+                  ),
+                ],
+              ),
+              if (bar._destructiveButton case final button?)
+                SharedButtonLines(actions: [button]),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _WideBar extends StatelessWidget {
+  const _WideBar(this.bar);
+
+  final SelectBar bar;
+
+  /// Between two buttons, and between the texts and the buttons.
+  static const _gap = 14.0;
+
+  @override
+  Widget build(BuildContext context) => BottomBarGround(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(44, 0, 40, 12),
+      child: LayoutBuilder(
+        builder: (context, room) {
+          final leastTexts = 200 * textScaleOf(context);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: _gap,
+            children: [
+              Expanded(
+                child: SelectBarTexts(
+                  selected: bar._countText,
+                  secondLine: bar.secondLine,
+                  isWide: true,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.only(top: 18),
+                constraints: BoxConstraints(
+                  maxWidth: math.max(0, room.maxWidth - leastTexts - _gap),
+                ),
+                child: _buttons,
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget get _buttons => Wrap(
+    alignment: WrapAlignment.end,
+    spacing: _gap,
+    runSpacing: SharedButtonLines.gap,
+    children: [
+      for (final button in bar._actionButtons) RoomyButton(child: button),
+      if (bar._menuButton case final menu?)
+        SizedBox(width: 52, height: selectBarButtonHeight, child: menu),
+      if (bar._destructiveButton case final button?) RoomyButton(child: button),
+      bar._exitButton(minWidth: 130),
+    ],
+  );
 }
