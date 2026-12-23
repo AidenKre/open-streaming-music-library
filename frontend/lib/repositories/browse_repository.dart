@@ -107,8 +107,13 @@ class BrowseRepository {
 
   /// The live summary of [album], over the tracks [watchTracks] lists for it.
   /// Null while the library has no such album or no track of it.
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) =>
-      throw UnimplementedError();
+  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
+    return _db
+        .watchAlbumSummary(artistId: album.artistId, albumId: album.albumId)
+        .map(
+          (rows) => rows.isEmpty ? null : AlbumSummary.fromQueryRow(rows.first),
+        );
+  }
 
   // ── Artists ─────────────────────────────────────────────────────────────
 

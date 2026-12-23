@@ -37,7 +37,16 @@ final class AlbumSummary extends ValueEqual {
   /// are none.
   final String? downloadedQuality;
 
-  factory AlbumSummary.fromQueryRow(QueryRow row) => throw UnimplementedError();
+  factory AlbumSummary.fromQueryRow(QueryRow row) => AlbumSummary(
+    album: AlbumUI.fromQueryRow(row),
+    trackCount: row.read<int>('track_count'),
+    duration: row.readNullable<double>('duration'),
+    codec: row.readNullable<String>('codec'),
+    sampleRateHz: row.readNullable<int>('sample_rate_hz'),
+    downloadedCount: row.read<int>('downloaded_count'),
+    downloadedBytes: row.readNullable<int>('downloaded_bytes'),
+    downloadedQuality: row.readNullable<String>('downloaded_quality'),
+  );
 
   @override
   List<Object?> get fields => [
