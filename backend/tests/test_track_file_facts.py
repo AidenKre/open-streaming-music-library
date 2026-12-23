@@ -9,10 +9,12 @@ together.
 import random
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from app.database.browse import TrackChange
+from app.database.revisions import FileFacts, Revisions
 from app.database.size_pass_queries import FoundSize
 from app.database.track_writes import AudioColumns, ConversionResult
 from app.database.tracks import SIZE_UNCHANGED
@@ -22,13 +24,14 @@ from app.services.audio_identity import (
     KIND_PCM,
     AudioIdentity,
     ExactAudioHash,
+    ExactUnavailable,
 )
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_rows import DIGEST
 from tests.identity_worker_fakes import FakeCompute, make_worker
 from tests.rows import must, running_conversion_job, track_of
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_dicts, sql_rows
 from tests.track_removal import delete_track
 
 
@@ -79,11 +82,13 @@ def _fill(db: OwnedTestDatabase, *sizes: tuple[Track, int]) -> int:
     )
 
 
-def _analyse(db: OwnedTestDatabase, exact: ExactAudioHash) -> None:
+def _analyse(
+    db: OwnedTestDatabase, exact: ExactAudioHash | ExactUnavailable, outcome: str = "written"
+) -> None:
     """One step of the identity worker, whose analysis answers ``exact``."""
     compute = FakeCompute()
     compute.results.append(exact)
-    assert make_worker(db, compute=compute).process_one().outcome == "written"
+    assert make_worker(db, compute=compute).process_one().outcome == outcome
 
 
 # --- the answers ----------------------------------------------------------------------------------
@@ -222,6 +227,33 @@ def test_facts_written_as_they_are_recorded_move_nothing(
     assert _numbers(db, track) == (revision, change_revision)
     assert _entries_after(db, change_revision) == []
     assert _latest(db) == change_revision
+
+
+def test_an_analysis_that_could_not_read_the_file_keeps_what_is_known(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
+    track = _add(db, tmp_path / "a.flac", write=b"12345", bits=24)
+    db.mark_audio_identity_stale(track.uuid_id, "tag_write", owner_id=db.owner_id)
+
+    _analyse(db, ExactUnavailable("failed", "decode_error"), outcome="failed")
+
+    kept = must(db.get_track_by_uuid(track.uuid_id))
+    assert (kept.master_size, kept.bits_per_sample) == (5, 24)
+    assert _entries_after(db, track.revision) == []
+
+
+@pytest.mark.parametrize("fact", list(FileFacts.__annotations__))
+def test_each_fact_of_a_file_is_recorded_and_moves_only_the_streams_number(
+    db: OwnedTestDatabase, tmp_path: Path, fact: str
+) -> None:
+    track = _add(db, tmp_path / "a.flac")
+
+    with db._connection(commit=True) as conn:
+        Revisions._record_file_facts_in(conn, track.uuid_id, cast(FileFacts, {fact: 7}))
+
+    [row] = sql_dicts(db, "SELECT * FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
+    assert row[fact] == 7
+    assert _numbers(db, track) == (track.revision, track.revision + 1)
 
 
 @pytest.mark.parametrize("reason", ["settle", "conversion"])

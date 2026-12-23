@@ -199,9 +199,10 @@ CREATE TABLE IF NOT EXISTS track_tombstones (
 CREATE INDEX IF NOT EXISTS idx_track_tombstones_owner_revision
     ON track_tombstones("owner_id", "revision");
 
--- Single-row monotonic counter (id pinned to 0). Every add/update/delete
--- allocates the next value inside its write transaction, giving incremental
--- sync a gap-free, clock-independent ordering for tracks and tombstones.
+-- Single-row monotonic counter (id pinned to 0). Every add/update/delete, and
+-- every write of a file's size or bit depth alone, allocates the next value
+-- inside its write transaction, giving incremental sync a gap-free,
+-- clock-independent ordering for tracks and tombstones.
 CREATE TABLE IF NOT EXISTS revision_counter (
     "id"    INTEGER PRIMARY KEY CHECK ("id" = 0),
     "value" INTEGER NOT NULL
