@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The session-ready signal: set when a live session is entered
 /// with the offline state already determined (the health probe ran). The

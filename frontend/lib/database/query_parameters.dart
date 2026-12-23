@@ -21,6 +21,13 @@ const allowedMetadataColumns = {
   'cover_art_id',
 };
 
+/// Metadata columns a track list may be ordered by but not searched by; the
+/// backend has no such order.
+const _orderOnlyMetadataColumns = {'artist_id'};
+
+/// The track columns that hold an artist's or album's name.
+const _trackNameColumns = {'artist', 'album', 'album_artist'};
+
 const allowedTrackColumns = {'uuid_id', 'created_at', 'last_updated'};
 
 // The editable-column set lives in models/editable_fields.dart, derived from
@@ -34,10 +41,10 @@ const allowedAlbumColumns = {
   'year',
   'is_single_grouping',
 };
-const albumTextColumns = {'name', 'artist'};
+const _albumNameColumns = {'name', 'artist'};
 
 const allowedArtistColumns = {'id', 'name'};
-const artistTextColumns = {'name'};
+const _artistNameColumns = {'name'};
 
 const allowedOperators = {'=', '>=', '<=', '<', '>'};
 
@@ -66,17 +73,21 @@ class OrderParameter {
   final bool isAscending;
   final int? nullsAs;
   final bool caseInsensitive;
+  final bool nullsLast;
 
   OrderParameter({
     required this.column,
     this.isAscending = true,
     this.nullsAs,
     this.caseInsensitive = false,
+    this.nullsLast = false,
   }) {
     if (!allowedMetadataColumns.contains(column) &&
+        !_orderOnlyMetadataColumns.contains(column) &&
         !allowedTrackColumns.contains(column)) {
       throw ArgumentError(
-        'column must be in allowedMetadataColumns or allowedTrackColumns',
+        'column must be in allowedMetadataColumns, _orderOnlyMetadataColumns '
+        'or allowedTrackColumns',
       );
     }
   }
@@ -109,28 +120,101 @@ class ArtistOrderParameter {
   }
 }
 
+/// Which tracks a track query keeps: those that pass every part given.
+class _TrackFilter {
+  const _TrackFilter({
+    this.searchParams = const [],
+    this.artistId,
+    this.albumId,
+    this.downloadedOnly = false,
+    this.singlesOnly = false,
+    this.text,
+  });
+
+  final List<SearchParameter> searchParams;
+  final int? artistId;
+
+  /// Needs [artistId].
+  final int? albumId;
+  final bool downloadedOnly;
+
+  /// Only the tracks whose album is a single grouping.
+  final bool singlesOnly;
+
+  /// What the search index must find the track for; blank asks nothing.
+  final String? text;
+}
+
 // ── Helper functions ────────────────────────────────────────────────────
 
 String aliasMap(String column) {
-  return allowedMetadataColumns.contains(column) ? 'tm' : 't';
+  final isMetadata =
+      allowedMetadataColumns.contains(column) ||
+      _orderOnlyMetadataColumns.contains(column);
+  return isMetadata ? 'tm' : 't';
 }
+
+/// The SQL value an artist's or album's name in [ref] is ordered by: the name
+/// without a leading "The ", in any case. A name with nothing after it stays
+/// whole, and NULL stays NULL.
+String _nameSortKey(String ref) =>
+    "CASE WHEN $ref LIKE 'the _%' THEN substr($ref, 5) ELSE $ref END";
 
 /// The one ORDER BY body for track queries (browse windows and the queue
 /// insert), so every list orders a given [OrderParameter] list the
-/// same way. [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
-/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`.
+/// same way. An artist or album is compared by its [_nameSortKey].
+/// [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
+/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
+/// [OrderParameter.nullsLast] puts NULL after every value in either direction.
 String trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
+        final value = _trackNameColumns.contains(o.column)
+            ? _nameSortKey(column)
+            : column;
         final key = o.nullsAs == null
-            ? column
-            : 'COALESCE($column, ${o.nullsAs})';
+            ? value
+            : 'COALESCE($value, ${o.nullsAs})';
         final collate = o.caseInsensitive ? ' COLLATE NOCASE' : '';
-        return '$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
+        final nulls = o.nullsLast ? '$column IS NULL, ' : '';
+        return '$nulls$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
       })
       .join(', ');
 }
+
+/// One ORDER BY term of an album or artist list, over the SQL reference [ref];
+/// [isName] compares by [_nameSortKey], ignoring case.
+String _orderTerm(
+  String ref, {
+  required bool isAscending,
+  required bool isName,
+  bool nullsLast = false,
+}) {
+  final nulls = nullsLast ? '$ref IS NULL, ' : '';
+  final key = isName ? '${_nameSortKey(ref)} COLLATE NOCASE' : ref;
+  return '$nulls$key ${isAscending ? 'ASC' : 'DESC'}';
+}
+
+String _albumOrderTerm(AlbumOrderParameter o, String ref) => _orderTerm(
+  ref,
+  isAscending: o.isAscending,
+  isName: _albumNameColumns.contains(o.column),
+  nullsLast: o.nullsLast,
+);
+
+String _artistOrderTerm(ArtistOrderParameter o) => _orderTerm(
+  '"${o.column}"',
+  isAscending: o.isAscending,
+  isName: _artistNameColumns.contains(o.column),
+);
+
+/// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as
+/// "no limit".
+List<Variable> _pageVariables(int? limit, int offset) => [
+  Variable.withInt(limit ?? -1),
+  Variable.withInt(offset),
+];
 
 Variable _variableFrom(Object value) {
   if (value is String) return Variable.withString(value);

@@ -27,12 +27,11 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';
-import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/fake_home_controls.dart';
 
@@ -227,12 +226,12 @@ void main() {
 
   Future<void> settle() => pumpEventQueue();
 
-  /// Builds the controller and lets the stored hide preference load.
+  /// Builds the controller and lets the stored settings load.
   Future<void> start() async {
     container = makeContainer();
-    final prefsSub = container.listen(homeLayoutPreferencesProvider, (_, _) {});
+    final prefsSub = container.listen(settingsProvider, (_, _) {});
     addTearDown(prefsSub.close);
-    await container.read(homeLayoutPreferencesProvider.future);
+    await container.read(settingsProvider.future);
     controls = container.read(homeSuggestionsControlsProvider);
     notifications = 0;
     controls.addListener(() => notifications++);
@@ -605,12 +604,9 @@ void main() {
       () async {
         container = makeContainer();
         container.read(_current.notifier).state = track('R1-0');
-        final prefsSub = container.listen(
-          homeLayoutPreferencesProvider,
-          (_, _) {},
-        );
+        final prefsSub = container.listen(settingsProvider, (_, _) {});
         addTearDown(prefsSub.close);
-        await container.read(homeLayoutPreferencesProvider.future);
+        await container.read(settingsProvider.future);
         controls = container.read(homeSuggestionsControlsProvider);
         await settle();
         await land();
@@ -676,8 +672,8 @@ void main() {
         'anew', () async {
       await start();
       await container
-          .read(homeLayoutPreferencesProvider.notifier)
-          .setHidden(HomeSectionIds.rediscover, true);
+          .read(settingsProvider.notifier)
+          .set(Setting.showRediscover, false);
       await land(service.captures.first);
       expect(stateOf(_rd), isNot(isA<SuggestionRailReady>()));
       expect(shown(_more), ['M1-0', 'M1-1', 'M1-2']);
@@ -690,8 +686,8 @@ void main() {
       expect(service.captures, hasLength(captures));
 
       await container
-          .read(homeLayoutPreferencesProvider.notifier)
-          .setHidden(HomeSectionIds.rediscover, false);
+          .read(settingsProvider.notifier)
+          .set(Setting.showRediscover, true);
       await settle();
       expect(stateOf(_rd), isA<SuggestionRailLoading>());
       expect(service.captures, hasLength(captures + 1));
@@ -702,18 +698,16 @@ void main() {
 
     test('a hidden rail stored before launch never loads', () async {
       SharedPreferences.setMockInitialValues({
-        'settings.homeHiddenSections': [
-          HomeSectionIds.rediscover,
-          HomeSectionIds.moreFromArtists,
-        ],
+        'settings.home.showRediscover': false,
+        'settings.home.showMoreFromArtists': false,
       });
       await start();
       expect(service.captures, isEmpty);
     });
   });
 
-  group('review r1', () {
-    test('F1: a Home-visible refresh is held when the user scrolled in after '
+  group('refreshes around a scroll, a load and an error', () {
+    test('a Home-visible refresh is held when the user scrolled in after '
         'the trigger', () async {
       await start();
       await land();
@@ -730,7 +724,7 @@ void main() {
       expect(shown(_more), ['M2-0', 'M2-1', 'M2-2']);
     });
 
-    test('F2: a rail that collapsed while scrolled in comes back on new '
+    test('a rail that collapsed while scrolled in comes back on new '
         'history', () async {
       service.candidates[2] = {
         _rd: const [],
@@ -752,7 +746,7 @@ void main() {
     });
 
     test(
-      'F3: a failed background refresh keeps the rail pending, so it '
+      'a failed background refresh keeps the rail pending, so it '
       'retries later (the real freshness stream emits each change once)',
       () async {
         await start();
@@ -771,46 +765,40 @@ void main() {
       },
     );
 
-    test(
-      'F4: a download change during a load refreshes once it lands',
-      () async {
-        await start();
-        downloads.add((count: 0, totalBytes: 0)); // baseline
-        downloads.add((count: 1, totalBytes: 5)); // a download finished
-        await settle();
-        expect(service.captures, hasLength(1));
-        await land();
-        expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
-        expect(service.captures, hasLength(2));
-        await land();
-        expect(shown(_rd), ['R2-0', 'R2-1', 'R2-2']);
-      },
-    );
+    test('a download change during a load refreshes once it lands', () async {
+      await start();
+      downloads.add((count: 0, totalBytes: 0)); // baseline
+      downloads.add((count: 1, totalBytes: 5)); // a download finished
+      await settle();
+      expect(service.captures, hasLength(1));
+      await land();
+      expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
+      expect(service.captures, hasLength(2));
+      await land();
+      expect(shown(_rd), ['R2-0', 'R2-1', 'R2-2']);
+    });
 
-    test(
-      'F5: a refill overtaken by a refresh that is held still lands',
-      () async {
-        await start();
-        await land();
-        service.resolveGate = Completer<void>();
-        container.read(_current.notifier).state = track('R1-0');
-        await settle();
-        expect(shown(_rd), ['R1-1', 'R1-2']);
-        final slow = service.resolveGate!;
-        service.resolveGate = null;
-        service.last.staleness.add(SnapshotStaleness.newActivity);
-        await settle();
-        expect(service.captures, hasLength(2));
-        controls.setRailEngagement(_rd, _scrolledIn);
-        await land();
-        expect(ready(_rd).showNotice, isTrue);
-        slow.complete();
-        await settle();
-        expect(shown(_rd), ['R1-1', 'R1-2', 'R1-3']);
-      },
-    );
+    test('a refill overtaken by a refresh that is held still lands', () async {
+      await start();
+      await land();
+      service.resolveGate = Completer<void>();
+      container.read(_current.notifier).state = track('R1-0');
+      await settle();
+      expect(shown(_rd), ['R1-1', 'R1-2']);
+      final slow = service.resolveGate!;
+      service.resolveGate = null;
+      service.last.staleness.add(SnapshotStaleness.newActivity);
+      await settle();
+      expect(service.captures, hasLength(2));
+      controls.setRailEngagement(_rd, _scrolledIn);
+      await land();
+      expect(ready(_rd).showNotice, isTrue);
+      slow.complete();
+      await settle();
+      expect(shown(_rd), ['R1-1', 'R1-2', 'R1-3']);
+    });
 
-    test('F1 re-check N1: dragging further into a rail scrolled in at the '
+    test('dragging further into a rail scrolled in at the '
         'trigger holds the visible refresh', () async {
       await start();
       await land();
@@ -827,7 +815,7 @@ void main() {
       expect(ready(_rd).resetToken, token);
     });
 
-    test('F1 re-check N2: a visible refresh lands when the rail is at rest at '
+    test('a visible refresh lands when the rail is at rest at '
         'landing', () async {
       await start();
       await land();
@@ -842,22 +830,19 @@ void main() {
       expect(ready(_rd).showNotice, isFalse);
     });
 
-    test(
-      'F10: an error on the freshness stream keeps the frozen items',
-      () async {
-        await start();
-        await land();
-        final captures = service.captures.length;
-        service.last.staleness.addError(StateError('db closed'));
-        await settle();
-        expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
-        expect(
-          service.captures,
-          hasLength(captures),
-          reason: 'the error starts no refresh that would replace them',
-        );
-      },
-    );
+    test('an error on the freshness stream keeps the frozen items', () async {
+      await start();
+      await land();
+      final captures = service.captures.length;
+      service.last.staleness.addError(StateError('db closed'));
+      await settle();
+      expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
+      expect(
+        service.captures,
+        hasLength(captures),
+        reason: 'the error starts no refresh that would replace them',
+      );
+    });
   });
 
   group('disposal', () {
