@@ -73,6 +73,13 @@ void _fourthClassTests() {
     expect(at(1600).atLeast(.wide), isTrue);
     expect(_nameOf(at(1600)), 'wide');
   });
+
+  test('a class that is not in the table is refused', () {
+    expect(
+      () => OsmlLayout.forWidth(900).atLeast(const OsmlWidthClass(from: 800)),
+      throwsAssertionError,
+    );
+  });
 }
 
 /// A page of 840 pixels that adds its layout to [seen] each time it is built.

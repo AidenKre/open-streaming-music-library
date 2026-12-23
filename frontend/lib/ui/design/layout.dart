@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 /// A class of widths, by the width it begins at.
 @immutable
 class OsmlWidthClass {
+  @visibleForTesting
   const OsmlWidthClass({required double from}) : _from = from;
 
   static const compact = OsmlWidthClass(from: 0);
@@ -19,21 +20,30 @@ class OsmlWidthClass {
 /// `layout.responsive(compact: 2, wide: 6)`.
 @immutable
 class OsmlLayout {
-  const OsmlLayout._(this._widthClass);
+  const OsmlLayout._(this._widthClass, this._table);
 
   /// The layout for the widest class of [table] that begins at [width] or
   /// below. [table] is in order, the narrowest class first and beginning at 0.
+  @visibleForTesting
   factory OsmlLayout.forWidth(
     double width, {
     List<OsmlWidthClass> table = OsmlWidthClass.values,
-  }) =>
-      OsmlLayout._(table.lastWhere((widthClass) => widthClass._from <= width));
+  }) => OsmlLayout._(
+    table.lastWhere((widthClass) => widthClass._from <= width),
+    table,
+  );
 
   final OsmlWidthClass _widthClass;
+  final List<OsmlWidthClass> _table;
 
   /// Whether the class of this layout is [widthClass] or a wider one.
-  bool atLeast(OsmlWidthClass widthClass) =>
-      _widthClass._from >= widthClass._from;
+  bool atLeast(OsmlWidthClass widthClass) {
+    assert(
+      _table.contains(widthClass),
+      'This width class is not in the table.',
+    );
+    return _widthClass._from >= widthClass._from;
+  }
 
   /// The value given for the class of this layout, or else for the nearest
   /// narrower class that has one.
