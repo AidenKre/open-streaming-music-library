@@ -39,6 +39,19 @@ String editTrackName({TrackUI? track, String? originalValuesJson}) {
   return unknownTrackName;
 }
 
+/// The name a person reads for an unsent edit of a whole album (`Album —
+/// Artist`) or artist: the one it had before the edit. An album without a name
+/// gathers an artist's singles.
+String editCollectionName({
+  required bool isAlbum,
+  required String? originalValuesJson,
+}) {
+  final original = _decodeObject(originalValuesJson);
+  final artist = original?['artist'] as String?;
+  if (!isAlbum) return artist ?? unknownArtistName;
+  return _name(original?['album'] as String? ?? 'Singles', artist);
+}
+
 String _name(String title, String? artist) =>
     artist == null || artist.isEmpty ? title : '$title — $artist';
 
