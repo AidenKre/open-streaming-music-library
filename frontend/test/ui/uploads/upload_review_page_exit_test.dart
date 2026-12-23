@@ -164,7 +164,7 @@ void main() {
     );
   }
 
-  testWidgets('7-L-10 leaving the review page with no preview raises nothing', (
+  testWidgets('leaving the review page with no preview raises nothing', (
     tester,
   ) async {
     await openReview(tester);

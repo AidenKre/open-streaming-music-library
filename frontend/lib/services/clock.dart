@@ -1,4 +1,4 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Elapsed time from a monotonic source (never jumps with wall-clock
 /// changes).

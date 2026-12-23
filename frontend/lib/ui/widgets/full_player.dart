@@ -12,6 +12,15 @@ import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/queue_list_controller.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+void showFullPlayer(BuildContext context) => unawaited(
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => const FullPlayer(),
+  ),
+);
+
 class FullPlayer extends ConsumerStatefulWidget {
   const FullPlayer({super.key});
 

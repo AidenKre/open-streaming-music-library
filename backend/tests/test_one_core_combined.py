@@ -1018,7 +1018,7 @@ def test_a_tag_edit_without_its_slot_in_time_answers_busy_and_changes_nothing_th
         lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1,
         "the tag edit asking for its slot",
     )
-    rig.clock.advance(tracks_router.TAG_EDIT_SLOT_WAIT_S)
+    rig.clock.advance(tracks_router.TAG_EDIT_WAIT_S)
     rig.until(lambda: "answer" in answer, "the tag edit's answer after its wait")
     busy = answer["answer"]
     assert isinstance(busy, HTTPException), busy

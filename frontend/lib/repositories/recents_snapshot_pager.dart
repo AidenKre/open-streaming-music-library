@@ -1,7 +1,7 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The See all snapshot's filter key (value-equal record).
 typedef RecentsFilterKey = ({bool downloadedOnly});
