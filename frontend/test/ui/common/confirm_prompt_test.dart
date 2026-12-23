@@ -7,6 +7,7 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/dialog.dart';
+import 'package:frontend/ui/design/focus_ring.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -403,6 +404,19 @@ void _warningTests() {
       await asking.press('Cancel');
     }
   });
+
+  testWidgets('the lines of a warning stand a little closer than those of the '
+      'body', (tester) async {
+    final asking = _Asking(tester);
+    await asking.stage.show();
+    await asking.ask(asking.prompt(warning: 'Gone for good.\nReally.'));
+
+    final lines = _lines(tester);
+    expect(
+      lines['Really.']!.top - lines['Gone for good.']!.top,
+      closeTo(20, 0.6),
+    );
+  });
 }
 
 void _warningInSightTests() {
@@ -534,6 +548,29 @@ void _focusTests() {
     await pressKey(tester, LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(asking.answers, ['confirm']);
+  });
+
+  testWidgets('once a key was used, a destructive prompt opens with the focus '
+      'ring around Cancel, and any other without one', (tester) async {
+    final asking = _Asking(tester);
+    await asking.stage.show();
+    bool hasRing(String label) => tester
+        .widget<FocusRing>(
+          find.descendant(of: _button(label), matching: find.byType(FocusRing)),
+        )
+        .isShown;
+
+    await pressKey(tester, LogicalKeyboardKey.shiftLeft);
+    for (final destructive in [true, false]) {
+      final reason = 'destructive: $destructive';
+      await asking.ask(asking.prompt(destructive: destructive));
+      expect(hasRing('Cancel'), destructive, reason: reason);
+      expect(hasRing('Delete'), isFalse, reason: reason);
+      // By key, as a touch would hide the ring of the next prompt.
+      await pressKey(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing, reason: reason);
+    }
   });
 }
 

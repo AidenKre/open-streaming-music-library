@@ -19,14 +19,21 @@ Widget deleteDialog(ui.Image cover, {int times = 1}) => Dialog(
     Button(label: 'Cancel', kind: .primary, onTap: _drop),
     Button(label: 'Delete', kind: .destructive, onTap: _drop),
   ],
+  remark: const PanelRemark(
+    OsmlSign.close,
+    'Removed from the server and from every device for good.',
+    ink: .error,
+    indent: 22,
+    signAt: 6,
+    width: 250,
+  ),
   child: Padding(
     padding: const EdgeInsets.only(top: 8),
     child: _DeletedTracks(cover, times: times),
   ),
 );
 
-/// What the question before three tracks are deleted says. With [times] above 1
-/// it names them over and over.
+/// The three tracks, [times] times over.
 class _DeletedTracks extends StatelessWidget {
   const _DeletedTracks(this.cover, {required this.times});
 
@@ -36,6 +43,7 @@ class _DeletedTracks extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 8,
     children: [
       for (var time = 0; time < times; time++)
         for (final (title, length) in const [
@@ -43,8 +51,8 @@ class _DeletedTracks extends StatelessWidget {
           ('Velvet Notes', '2:43'),
           ('Hollow Road', '4:29'),
         ])
-          SizedBox(
-            height: 46,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 38),
             child: PanelTrack(
               cover,
               coverSize: 36,
@@ -53,15 +61,6 @@ class _DeletedTracks extends StatelessWidget {
               detail: 'Salt and Signal · $length',
             ),
           ),
-      const SizedBox(height: 8),
-      const PanelRemark(
-        OsmlSign.close,
-        'Removed from the server and from every device for good.',
-        ink: .error,
-        indent: 22,
-        signAt: 6,
-        width: 250,
-      ),
     ],
   );
 }
@@ -73,25 +72,21 @@ Widget masterFileDialog() => const Dialog(
     Button(label: 'Cancel', onTap: _drop),
     Button(label: 'Edit file', kind: .primary, onTap: _drop),
   ],
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      PanelWords(
-        'This permanently rewrites the master audio file’s tags on the backend '
-        'server’s disk. If the artist or album changed, the server may move '
-        'the file.',
-      ),
-      SizedBox(height: 14),
-      PanelRemark(
-        OsmlSign.close,
-        'The app cannot undo this.',
-        ink: .error,
-        indent: 22,
-        signAt: 6,
-        width: 250,
-      ),
-      SizedBox(height: 22),
-    ],
+  remark: Padding(
+    padding: EdgeInsets.only(bottom: 22),
+    child: PanelRemark(
+      OsmlSign.close,
+      'The app cannot undo this.',
+      ink: .error,
+      indent: 22,
+      signAt: 6,
+      width: 250,
+    ),
+  ),
+  child: PanelWords(
+    'This permanently rewrites the master audio file’s tags on the backend '
+    'server’s disk. If the artist or album changed, the server may move '
+    'the file.',
   ),
 );
 

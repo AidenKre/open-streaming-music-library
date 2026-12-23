@@ -34,6 +34,12 @@ class ConfirmPromptRoute extends PanelRoute<bool> {
   }
 }
 
+/// A line height that makes room between the lines, not above or below them.
+const _betweenLinesOnly = TextHeightBehavior(
+  applyHeightToFirstAscent: false,
+  applyHeightToLastDescent: false,
+);
+
 class _Question extends StatelessWidget {
   const _Question(this.prompt);
 
@@ -77,11 +83,7 @@ class _Question extends StatelessWidget {
             color: context.osml.color(.text),
             height: 21 / words.fontSize!,
           ),
-          // Wider between the lines only, not above or below them.
-          textHeightBehavior: const TextHeightBehavior(
-            applyHeightToFirstAscent: false,
-            applyHeightToLastDescent: false,
-          ),
+          textHeightBehavior: _betweenLinesOnly,
         ),
       ),
     );
@@ -103,32 +105,37 @@ class _Warning extends StatelessWidget {
   final String words;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(
-          width: 12,
-          child: Center(
-            child: Sign(.close, label: 'Warning', ink: .error),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Flexible(
-          child: ConstrainedBox(
-            // Short lines, so that it reads as a remark beside the body.
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.textScalerOf(context).scale(250),
-            ),
-            child: Text(
-              words,
-              style: context.osml
-                  .type(.body)
-                  .copyWith(color: context.osml.color(.error)),
+  Widget build(BuildContext context) {
+    final style = context.osml.type(.body);
+    return MergeSemantics(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(
+            width: 12,
+            child: Center(
+              child: Sign(.close, label: 'Warning', ink: .error),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(width: 10),
+          Flexible(
+            child: ConstrainedBox(
+              // Short lines, so that it reads as a remark beside the body.
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.textScalerOf(context).scale(250),
+              ),
+              child: Text(
+                words,
+                style: style.copyWith(
+                  color: context.osml.color(.error),
+                  height: 20 / style.fontSize!,
+                ),
+                textHeightBehavior: _betweenLinesOnly,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

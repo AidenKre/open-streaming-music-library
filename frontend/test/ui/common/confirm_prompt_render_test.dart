@@ -65,11 +65,17 @@ void _renderTests() {
       tester,
     ) async {
       final cover = sampleCover();
+      final focus = FocusManager.instance;
+      addTearDown(() => focus.highlightStrategy = .automatic);
       for (final MapEntry(key: state, value: scene) in _scenes.entries) {
         for (final (window, page) in [
           (compactWindow, scene.onCompact),
           (wideWindow, albumOnWide),
         ]) {
+          // A desktop shows the focus from the start, a phone after a key.
+          focus.highlightStrategy = window == wideWindow
+              ? .alwaysTraditional
+              : .alwaysTouch;
           await captureRenders(
             tester,
             page: 'confirm_prompt_$theme',
