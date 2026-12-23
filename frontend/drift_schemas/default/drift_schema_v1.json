@@ -2382,14 +2382,9 @@
       "data": {
         "on": 2,
         "name": "idx_tracks_damaged_file_path",
-        "sql": null,
+        "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL",
         "unique": false,
-        "columns": [
-          {
-            "column": "damaged_file_path",
-            "order_by": null
-          }
-        ]
+        "columns": []
       }
     },
     {
@@ -3394,7 +3389,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path)"
+          "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL"
         }
       ]
     },

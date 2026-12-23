@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'panel_area.dart';
+
 /// What the frame of the app offers the page below it. Every part is optional.
 /// A scope inside another adds to it: a part that it leaves null is that of
 /// the next scope above.
@@ -11,6 +13,7 @@ class PageFrameScope extends StatelessWidget {
     this.onOffset,
     this.toTopCount,
     this.bell,
+    this.panelArea,
     required this.child,
   });
 
@@ -27,6 +30,9 @@ class PageFrameScope extends StatelessWidget {
 
   /// The frame's bell, for the first line of the page.
   final Widget? bell;
+
+  /// Where the panels that the page opens enter themselves.
+  final PanelArea? panelArea;
 
   final Widget child;
 
@@ -47,6 +53,14 @@ class PageFrameScope extends StatelessWidget {
   static Widget? bellOf(BuildContext context) =>
       _PageFrame.of(context, _Part.bell)?.bell;
 
+  /// The [panelArea], or a new one when there is none, which no frame owns.
+  /// [context] rebuilds when it is another area.
+  static PanelArea panelAreaOf(BuildContext context) =>
+      _panelAreaOf(context) ?? PanelArea();
+
+  static PanelArea? _panelAreaOf(BuildContext context) =>
+      _PageFrame.of(context, _Part.panelArea)?.panelArea;
+
   /// Tells [offset] to the [onOffset] there is now, if any. [context] does not
   /// rebuild when that changes.
   static void reportOffset(BuildContext context, double offset) => context
@@ -61,11 +75,12 @@ class PageFrameScope extends StatelessWidget {
     onOffset: onOffset ?? _PageFrame.of(context, _Part.onOffset)?.onOffset,
     toTopCount: toTopCount ?? toTopCountOf(context),
     bell: bell ?? bellOf(context),
+    panelArea: panelArea ?? _panelAreaOf(context),
     child: child,
   );
 }
 
-enum _Part { place, startOffset, onOffset, toTopCount, bell }
+enum _Part { place, startOffset, onOffset, toTopCount, bell, panelArea }
 
 /// The parts of a [PageFrameScope], with those of the scopes above filled in.
 class _PageFrame extends InheritedModel<_Part> {
@@ -75,6 +90,7 @@ class _PageFrame extends InheritedModel<_Part> {
     required this.onOffset,
     required this.toTopCount,
     required this.bell,
+    required this.panelArea,
     required super.child,
   });
 
@@ -83,6 +99,7 @@ class _PageFrame extends InheritedModel<_Part> {
   final ValueChanged<double>? onOffset;
   final int? toTopCount;
   final Widget? bell;
+  final PanelArea? panelArea;
 
   /// The nearest one; [context] rebuilds when its [part] changes.
   ///
@@ -97,6 +114,7 @@ class _PageFrame extends InheritedModel<_Part> {
     _Part.onOffset => onOffset,
     _Part.toTopCount => toTopCount,
     _Part.bell => bell,
+    _Part.panelArea => panelArea,
   };
 
   @override
