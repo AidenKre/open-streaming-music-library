@@ -96,23 +96,23 @@ void _grain(
   }
 }
 
-/// Broken lines down the page.
 void _streaks(Press press, Size size, Color color, {required bool wide}) {
-  const characters = "|:!'.|;";
   final places = wide ? const [0.262, 0.688, 0.955] : const [0.36, 0.93];
+  final streaks = Streaks(
+    color: color,
+    stretch: 110,
+    bare: 0.42,
+    missing: 0.25,
+    seed: 31,
+  );
   for (final (index, place) in places.indexed) {
-    for (var y = 4; y < size.height; y += 9) {
-      if (smoothNoiseAt(y / 110, index * 7.3, 31) < 0.42) continue;
-      if (noiseAt(y, index, 32) < 0.25) continue;
-      final aside = (noiseAt(y, index, 34) - 0.5) * 1.6;
-      press.type(
-        pickCharacter(characters, noiseAt(y, index, 33)),
-        Offset(place * size.width + aside, y.toDouble()),
-        size: 10,
-        weight: 400,
-        color: color,
-      );
-    }
+    streaks.print(
+      press,
+      index,
+      x: place * size.width,
+      top: 4,
+      bottom: size.height,
+    );
   }
 }
 

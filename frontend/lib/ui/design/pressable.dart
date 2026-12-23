@@ -179,9 +179,7 @@ class _PressableState extends State<Pressable> {
   /// [context] is below the [Focus], so this runs again when the focus moves.
   Widget _buildTarget(BuildContext context) {
     final focus = Focus.of(context);
-    final showsFocus =
-        widget.enabled &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final showsFocus = widget.enabled && isFocusShown;
     final states = {
       if (!widget.enabled)
         WidgetState.disabled

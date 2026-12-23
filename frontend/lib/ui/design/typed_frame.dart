@@ -4,10 +4,11 @@ import 'ink_marks.dart';
 
 /// The marks the edges of a typed frame are picked from.
 enum FrameMarks {
-  /// Closed, for what has the focus.
+  /// Closed, for a field that has the focus, and for a toast.
   closed(level: '=', upright: '|'),
 
-  /// With wide gaps, for what waits to be typed in.
+  /// With wide gaps, for a field that waits to be typed in, and for the row
+  /// that stands for more notices.
   broken(level: '- - - - -=- -', upright: ':'),
 
   /// [broken] without its heavier marks, for one of many fields in a form.
@@ -65,4 +66,30 @@ void paintFrame(
     corners.strike('+', corner, 11, ink);
   }
   corners.dispose();
+}
+
+/// Types a frame along the edges of its box, as [paintFrame] does.
+class FramePainter extends CustomPainter {
+  const FramePainter({
+    required this.marks,
+    required this.ink,
+    required this.seed,
+  });
+
+  final FrameMarks marks;
+  final Color ink;
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) => paintFrame(
+    canvas,
+    Offset.zero & size,
+    marks: marks,
+    ink: ink,
+    seed: seed,
+  );
+
+  @override
+  bool shouldRepaint(FramePainter old) =>
+      marks != old.marks || ink != old.ink || seed != old.seed;
 }
