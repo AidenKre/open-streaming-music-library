@@ -316,8 +316,8 @@ class LibraryActions implements LibraryActionControls {
   @override
   Stream<bool> watchCanPlay(PlayableList list) {
     final tracks = _ref.read(playableListRepositoryProvider);
-    // A provider nobody listens to is paused, and with it what it listens to:
-    // only the container hears every change.
+    // What a provider listens to is paused once its last listener has gone;
+    // what the container listens to never is.
     final container = _ref.container;
     late final StreamController<bool> answers;
     late final ProviderSubscription<bool> unavailable;

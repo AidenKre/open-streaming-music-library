@@ -338,7 +338,10 @@ void _canPlayTests() {
           return answers.current;
         }
 
+        // Another page that used the actions closes meanwhile.
+        final page = queue.container.listen(libraryActionsProvider, (_, _) {});
         expect(await next(), isTrue);
+        page.close();
         offline.set(true);
         expect(await next(), isFalse);
         offline.set(false);
