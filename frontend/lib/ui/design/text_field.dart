@@ -520,9 +520,6 @@ class _TextFieldState extends State<TextField> {
     child: child,
   );
 
-  MouseCursor get _cursor =>
-      widget.enabled ? SystemMouseCursors.text : SystemMouseCursors.basic;
-
   /// The sign, the text and the note.
   Widget _buildInside(FieldMeasures measures) {
     final sign = widget.sign;
@@ -741,7 +738,8 @@ class _TextFieldState extends State<TextField> {
       selectAllOnFocus: false,
       selectionHeightStyle: ui.BoxHeightStyle.max,
       selectionWidthStyle: ui.BoxWidthStyle.tight,
-      mouseCursor: _cursor,
+      // That of the press area around it.
+      mouseCursor: MouseCursor.defer,
       rendererIgnoresPointer: true,
       clipBehavior: .none,
     );
