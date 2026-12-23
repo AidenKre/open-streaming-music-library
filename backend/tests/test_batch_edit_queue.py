@@ -41,7 +41,7 @@ def test_the_tracks_whose_files_wait_are_left_out_of_the_analysis_through_an_ind
     assert reads
     for read in reads:
         plan = [str(row[3]) for row in sql_rows(db, f"EXPLAIN QUERY PLAN {read}")]
-        assert any("idx_edit_journal_track" in step for step in plan), plan
+        assert any("idx_edit_journal_track (uuid_id=?)" in step for step in plan), plan
 
 
 class _Queue:
