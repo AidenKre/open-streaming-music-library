@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
@@ -26,6 +25,9 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session/session_outcomes.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';
+import 'package:frontend/services/settings_service.dart'
+    show settingsUnreadableMessage;
+import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/models/server_blocked_reason.dart';
 export 'package:frontend/services/session/session_outcomes.dart';

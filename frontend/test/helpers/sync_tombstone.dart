@@ -1,18 +1,11 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
-import 'package:frontend/services/storage/owned_file_cleanup.dart';
 import 'package:frontend/services/sync_service.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 import 'server_binding.dart';
+import 'test_sync_service.dart';
 
 /// A server tombstone of [uuids], applied by the product's own sync path: a
 /// `/changes` page of delete entries that [SyncService] applies, so a test
@@ -37,37 +30,8 @@ Future<SyncResult> applySyncTombstone(
       (await ServerBindingRepository(db).current())?.localBindingId ??
       await seedTestBinding(db);
   final revision = await SyncCursorStore(db).read(SyncStream.catalog) + 1;
-  final page = {
-    'changes': [
-      for (final u in uuids)
-        {'type': 'delete', 'revision': revision, 'uuid_id': u, 'track': null},
-    ],
-    'nextCursor': null,
-    'latestRevision': revision,
-  };
-  final api = testApiClient(
-    'http://test',
-    MockClient((request) async {
-      if (request.url.path == '/changes') {
-        return http.Response(
-          jsonEncode(page),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      }
-      throw StateError('Unexpected tombstone request: ${request.url}');
-    }),
-  );
-  return SyncService(
-    db: db,
-    api: TracksApi(api: api),
-    queueRepository: queueRepository ?? QueueRepository(db),
-    bindingToken: token,
-    ownedFileCleanup: OwnedFileCleanup(
-      db: db,
-      documentsDirectory: () async => Directory('/osml-test-no-downloads'),
-      locks: OwnedPathLocks(),
-      deleteFile: (_) async {},
-    ),
-  ).syncChanges();
+  return syncEntries(db, token, [
+    for (final u in uuids)
+      {'type': 'delete', 'revision': revision, 'uuid_id': u, 'track': null},
+  ], queueRepository: queueRepository);
 }

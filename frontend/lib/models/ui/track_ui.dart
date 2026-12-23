@@ -27,6 +27,12 @@ class TrackUI {
   final double? bitrateKbps;
   final int? sampleRateHz;
   final int? channels;
+  // Bit depth of the file on the server. Null for a lossy file, or while
+  // unknown.
+  final int? bitDepth;
+  // Size in bytes of the file on the server, null while unknown; the size of
+  // this device's download is [fileSizeBytes].
+  final int? masterSizeBytes;
   final bool hasAlbumArt;
   final int? coverArtId;
   // Bitrate of the file actually on disk. Null until a download completes.
@@ -76,6 +82,11 @@ class TrackUI {
     return revision! > staleDismissedAtRevision!;
   }
 
+  /// [filePath] as shown to the user (a damaged copy keeps its path), or '—'
+  /// when the track has no local file. Features show this and never read the
+  /// path.
+  String get localPathLabel => filePath ?? '\u2014';
+
   /// The current value of the editable field [key] (a key of
   /// `defaultEditableTrackFields`); null for an unknown key.
   Object? editableValue(String key) => switch (key) {
@@ -116,6 +127,8 @@ class TrackUI {
     required this.bitrateKbps,
     required this.sampleRateHz,
     required this.channels,
+    this.bitDepth,
+    this.masterSizeBytes,
     required this.hasAlbumArt,
     this.coverArtId,
     this.downloadedBitrateKbps,
@@ -157,6 +170,8 @@ class TrackUI {
       bitrateKbps: row.readNullable<double>('bitrate_kbps'),
       sampleRateHz: row.readNullable<int>('sample_rate_hz'),
       channels: row.readNullable<int>('channels'),
+      bitDepth: row.readNullable<int>('bit_depth'),
+      masterSizeBytes: row.readNullable<int>('master_size_bytes'),
       hasAlbumArt: row.read<bool>('has_album_art'),
       coverArtId: row.readNullable<int>('cover_art_id'),
       downloadedBitrateKbps: row.readNullable<int>('downloaded_bitrate_kbps'),
@@ -181,4 +196,16 @@ class TrackUI {
     }
     return row.readNullable<String>('damaged_file_path');
   }
+}
+
+/// The size in bytes of the files of [tracks] on the server; null when any of
+/// them is unknown, because the sum of the others would be too small.
+int? totalMasterSizeBytes(Iterable<TrackUI> tracks) {
+  var total = 0;
+  for (final track in tracks) {
+    final size = track.masterSizeBytes;
+    if (size == null) return null;
+    total += size;
+  }
+  return total;
 }

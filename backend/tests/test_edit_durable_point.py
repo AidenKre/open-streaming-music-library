@@ -30,9 +30,9 @@ import pytest
 
 import tests.conversion_fixtures as conv
 from app.models import Track
+from app.models.write_mode import WriteMode
 from app.services import metadata, track_editor
 from app.services.conversion import ConversionOrchestrator, PendingRecovery
-from app.services.track_edit import WriteMode
 from app.services.track_editor import (
     MasterWriteError,
     PendingOldMasters,

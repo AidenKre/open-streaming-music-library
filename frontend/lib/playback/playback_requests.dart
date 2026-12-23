@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart' show OrderParameter;
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
@@ -15,6 +15,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/click_recorder.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Where a queue came from (typed, not a free string). Its
 /// [sourceType] is what the queue session row records.
@@ -74,6 +75,13 @@ final class CollectionSource extends QueueSource {
   final int? albumId;
 }
 
+/// Tracks the user picked by hand.
+final class SelectionSource extends QueueSource {
+  const SelectionSource();
+  @override
+  String get sourceType => 'selection';
+}
+
 enum EnqueuePosition { next, end }
 
 /// A request to the playback model.
@@ -124,6 +132,13 @@ final class PlayCollection extends PlaybackRequest {
   final ShuffleStart shuffle;
 }
 
+/// Play the tracks the user picked (a replacement) in the order given, not
+/// shuffled even when the sticky shuffle is on.
+final class PlaySelection extends PlaybackRequest {
+  const PlaySelection(this.uuids, {super.intent});
+  final List<String> uuids;
+}
+
 /// Play next / add to queue. With no session it starts one (a replacement).
 /// Offline, into an active queue, only the members that play from a local
 /// file are enqueued; none playable is [RejectedUnplayableOffline].
@@ -133,8 +148,114 @@ final class Enqueue extends PlaybackRequest {
   final EnqueuePosition position;
 }
 
+/// The queue entries one Play next added to a running queue: what an Undo of
+/// it takes out again.
+final class PlayNextReceipt extends ValueEqual {
+  PlayNextReceipt({required this.sessionId, required List<int> itemIds})
+    : itemIds = List.unmodifiable(itemIds);
+
+  final int sessionId;
+
+  /// The added entries, in the order they play.
+  final List<int> itemIds;
+
+  @override
+  List<Object?> get fields => [sessionId, itemIds];
+}
+
+/// The entries added by hand that one Clear took out of the queue
+/// [sessionId]: what an Undo of it puts back.
+final class ClearedQueue extends ValueEqual {
+  ClearedQueue({
+    required this.sessionId,
+    required List<({int itemId, String uuid})> entries,
+  }) : entries = List.unmodifiable(entries);
+
+  final int sessionId;
+
+  /// The removed entries, in the order they would have played. Their item ids
+  /// tell two Clears of the same tracks apart.
+  final List<({int itemId, String uuid})> entries;
+
+  @override
+  List<Object?> get fields => [sessionId, entries];
+}
+
+/// What an [Enqueue] added to a running queue.
+sealed class QueueAddition extends ValueEqual {
+  const QueueAddition({required this.count, required this.title});
+
+  /// How many entries were added. Offline this can be fewer than were asked
+  /// for.
+  final int count;
+
+  /// The title of the one added track; null when it is unknown and when
+  /// several were added.
+  final String? title;
+}
+
+/// Added by Play next.
+final class PlaysNext extends QueueAddition {
+  PlaysNext(this.receipt, {super.title, this.playingTitle})
+    : super(count: receipt.itemIds.length);
+
+  final PlayNextReceipt receipt;
+
+  /// The title of the track that was playing when the entries were added
+  /// behind it; null when it is unknown.
+  final String? playingTitle;
+
+  @override
+  List<Object?> get fields => [receipt, title, playingTitle];
+}
+
+/// Added by Add to queue.
+final class AddedToQueue extends QueueAddition {
+  const AddedToQueue({required super.count, super.title});
+
+  @override
+  List<Object?> get fields => [count, title];
+}
+
+/// What an enqueue at [position] added to the running queue [sessionId]: the
+/// entries [itemIds], while [playingTitle] was playing.
+Future<QueueAddition> describeQueueAddition(
+  QueueRepository queue,
+  int sessionId,
+  List<int> itemIds,
+  EnqueuePosition position, {
+  required String? playingTitle,
+}) async {
+  final only = itemIds.length == 1
+      ? await queue.getTrackForItem(sessionId, itemIds.single)
+      : null;
+  final title = only?.track.title;
+  return switch (position) {
+    EnqueuePosition.next => PlaysNext(
+      PlayNextReceipt(sessionId: sessionId, itemIds: itemIds),
+      title: title,
+      playingTitle: playingTitle,
+    ),
+    EnqueuePosition.end => AddedToQueue(count: itemIds.length, title: title),
+  };
+}
+
 /// How the playback core handled a conditional enqueue.
-enum EnqueueResult { applied, superseded }
+sealed class EnqueueResult {
+  const EnqueueResult();
+}
+
+final class EnqueueApplied extends EnqueueResult {
+  const EnqueueApplied({this.addition});
+
+  /// Null when the queue had ended, so that the first added track became the
+  /// current one.
+  final QueueAddition? addition;
+}
+
+final class EnqueueSuperseded extends EnqueueResult {
+  const EnqueueSuperseded();
+}
 
 /// How the playback core handled a prepared session's activation:
 /// `superseded` when a newer request (or stop) won, `stale` when the
@@ -148,8 +269,12 @@ sealed class PlaybackOutcome {
 }
 
 final class Accepted extends PlaybackOutcome {
-  const Accepted(this.sessionId);
+  const Accepted(this.sessionId, {this.addition});
   final int sessionId;
+
+  /// What an [Enqueue] added to a running queue; null when the request
+  /// started playback instead.
+  final QueueAddition? addition;
   @override
   String toString() => 'Accepted($sessionId)';
 }
@@ -207,6 +332,7 @@ final class Failed extends PlaybackOutcome {
 /// (canonical, or a full random permutation from the injected generator
 /// written before activation) and keeps the current repeat mode. The caller
 /// resolves the membership; the playback model never queries the library.
+/// [PlaySelection] is the same with a canonical start.
 class PlaybackRequests {
   PlaybackRequests(this._ref);
   final Ref _ref;
@@ -271,34 +397,44 @@ class PlaybackRequests {
           ),
         ),
         Enqueue() => await _enqueue(request),
-        PlayCollection() => await _playCollection(request),
+        // A scope that is no collection fails here, before anything is
+        // admitted or prepared.
+        PlayCollection() => await _playMembers(
+          CollectionSource.of(request.collection),
+          request.uuids,
+          request.shuffle,
+        ),
+        PlaySelection() => await _playMembers(
+          const SelectionSource(),
+          request.uuids,
+          ShuffleStart.canonical,
+        ),
       };
     } catch (error) {
       return Failed(error);
     }
   }
 
-  Future<PlaybackOutcome> _playCollection(PlayCollection request) {
-    // A scope that is no collection fails here, before anything is admitted
-    // or prepared.
-    final source = CollectionSource.of(request.collection);
-    final random = request.shuffle == ShuffleStart.random;
+  Future<PlaybackOutcome> _playMembers(
+    QueueSource source,
+    List<String> uuids,
+    ShuffleStart shuffle,
+  ) {
+    final random = shuffle == ShuffleStart.random;
     return _replace(
-      empty: request.uuids.isEmpty,
+      empty: uuids.isEmpty,
       prepare: (_, repeat) => _queue.createSessionFromExplicitList(
         sourceType: source.sourceType,
         sourceArtistId: source.artistId,
         sourceAlbumId: source.albumId,
-        trackUuids: request.uuids,
+        trackUuids: uuids,
         currentIndex: 0,
         repeatMode: repeat,
         shuffleEnabled: random,
         playOrder: random
             ? _ref
                   .read(queueOrderManagerProvider)
-                  .initializeShuffled(
-                    List.generate(request.uuids.length, (i) => i),
-                  )
+                  .initializeShuffled(List.generate(uuids.length, (i) => i))
             : null,
         activate: false,
       ),
@@ -393,9 +529,13 @@ class PlaybackRequests {
       expectedSessionId: sessionId,
       sinceSubmitted: sinceSubmitted,
     );
-    return result == EnqueueResult.applied
-        ? Accepted(sessionId)
-        : const Superseded();
+    return switch (result) {
+      EnqueueApplied(:final addition) => Accepted(
+        sessionId,
+        addition: addition,
+      ),
+      EnqueueSuperseded() => const Superseded(),
+    };
   }
 
   Future<PlaybackOutcome> _replace({
