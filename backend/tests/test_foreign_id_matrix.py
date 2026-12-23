@@ -867,7 +867,7 @@ def _resolve_duplicate_body(w: World) -> None:
     sql(
         w.db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-        " result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        " result) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
         (w.sam_id, sams_op, "0" * 64, UNKNOWN_UPLOAD),
     )
     [mine] = [_item_reporting(w, w.alex_id, w.mine.uuid_id, b"alex body three")]

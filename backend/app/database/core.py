@@ -292,7 +292,7 @@ class DatabaseCore(StorageRows, LibraryWrites):
 
     @staticmethod
     def _set_operation_result_in(
-        conn: Connection, *, owner_id: int, operation_uuid: str | uuid.UUID, result_ref: str
+        conn: Connection, *, owner_id: int, operation_uuid: str | uuid.UUID, result: str
     ) -> None:
         """Store the result of an operation; the caller must hold BEGIN IMMEDIATE."""
         owner = _require_owner(owner_id)
@@ -302,7 +302,7 @@ class DatabaseCore(StorageRows, LibraryWrites):
         cur = conn.execute(
             "UPDATE operation_receipts SET result_ref = ? "
             "WHERE owner_id = ? AND operation_uuid = ?",
-            (result_ref, owner, key),
+            (result, owner, key),
         )
         if cur.rowcount != 1:
             raise LookupError(f"no operation receipt for {operation_uuid}")
