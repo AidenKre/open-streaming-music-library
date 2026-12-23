@@ -31,9 +31,11 @@ class _Panels {
   OpenPanel open(
     String name, {
     bool blursPage = true,
+    bool coversPlayer = false,
     VoidCallback? whenCancelled,
   }) => area.enter(
     blursPage: blursPage,
+    coversPlayer: coversPlayer,
     cancel: () {
       asked.add(name);
       whenCancelled?.call();
@@ -161,6 +163,27 @@ void _coverTests() {
     expect(panels.cover, PageCover.none);
   });
 
+  test('the mini player is covered while one of the panels lies over it', () {
+    final panels = _Panels();
+    final heard = <bool>[];
+    final isCovered = panels.area.isPlayerCovered;
+    isCovered.addListener(() => heard.add(isCovered.value));
+    expect(isCovered.value, isFalse);
+
+    final sheet = panels.open('sheet');
+    expect(isCovered.value, isFalse);
+
+    final menu = panels.open('item menu', coversPlayer: true);
+    final dialog = panels.open('dialog');
+    expect(isCovered.value, isTrue);
+
+    menu.leave();
+    expect(isCovered.value, isFalse);
+    dialog.leave();
+    sheet.leave();
+    expect(heard, [true, false]);
+  });
+
   test('over many steps the area knows which panels are open', () {
     final random = Random(11);
     final panels = _Panels();
@@ -239,6 +262,7 @@ void _scopeTests() {
 
       final panel = area.enter(
         blursPage: true,
+        coversPlayer: false,
         cancel: () => true,
         remove: () {},
       );
@@ -349,6 +373,7 @@ class _PanelState extends State<_Panel> {
     super.initState();
     _entry = widget.area.enter(
       blursPage: true,
+      coversPlayer: false,
       cancel: () {
         if (widget.mayBeLeft) _remove();
         return widget.mayBeLeft;

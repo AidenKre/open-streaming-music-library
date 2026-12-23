@@ -7,6 +7,7 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
+import 'print_piece.dart';
 
 final _button = find.byType(RoundButton);
 
@@ -16,6 +17,7 @@ void main() {
   _labelTests();
   _onTests();
   _signTests();
+  _ringTests();
 }
 
 void _labelTests() {
@@ -111,6 +113,33 @@ void _signTests() {
         final busy = await _shown(tester, sign, size, isBusy: true);
         expect(busy.$1, {'~'}, reason: reason);
         expect(busy.$2, target, reason: reason);
+      }
+    }
+  });
+}
+
+void _ringTests() {
+  testWidgets('the ring of a round button has the radius of its size and grows '
+      'with the text up to 130%', (tester) async {
+    for (final (RoundButtonSize size, radius) in [
+      (.small, 14.0),
+      (.regular, 18.0),
+      (.large, 20.0),
+    ]) {
+      for (final (textScale, grown) in [(1.0, 1.0), (1.3, 1.3), (2.0, 1.3)]) {
+        await pumpPiece(
+          tester,
+          RoundButton(sign: .next, label: 'Next', size: size, onTap: () {}),
+          textScale: textScale,
+          tokens: plainInks,
+        );
+
+        final ring = (await paintingOf(tester)).boundsOf(yellowInk)!;
+        final reason = '${size.name} at $textScale';
+        // The marks are typed on the ring, half of each outside it.
+        final across = closeTo((2 * radius + 3) * grown, 2.5);
+        expect(ring.width, across, reason: reason);
+        expect(ring.height, across, reason: reason);
       }
     }
   });

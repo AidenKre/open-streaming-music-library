@@ -71,15 +71,15 @@ void _stateTests() {
       isChosen: true,
       enabled: false,
       typed: '[√]Downloaded',
-      boxInk: OsmlColor.borderStrong,
-      labelInk: OsmlColor.borderStrong,
+      boxInk: OsmlColor.textDisabled,
+      labelInk: OsmlColor.textDisabled,
     ),
     (
       isChosen: false,
       enabled: false,
       typed: '[]Downloaded',
-      boxInk: OsmlColor.borderStrong,
-      labelInk: OsmlColor.borderStrong,
+      boxInk: OsmlColor.textDisabled,
+      labelInk: OsmlColor.textDisabled,
     ),
   ]) {
     testWidgets('a chip that is ${isChosen ? 'chosen' : 'not chosen'} and '

@@ -11,6 +11,8 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import '../../helpers/typed_parts.dart';
+import 'approved_places.dart';
 import 'approved_signs.dart';
 
 /// [child] with its middle at [middle] of a [Stack].
@@ -51,8 +53,8 @@ Widget _signOf(DrawnSign drawn, OsmlTokens osml) {
 }
 
 /// The parts of [page], each where the approved picture has it.
-class _ApprovedPlaces extends StatelessWidget {
-  const _ApprovedPlaces(this.page);
+class _ApprovedSigns extends StatelessWidget {
+  const _ApprovedSigns(this.page);
 
   final DrawnPage page;
 
@@ -219,26 +221,18 @@ void main() {
 
 void _approvedPageTests() {
   for (final page in approvedPages) {
-    for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-      if (theme == 'light' && !page.isApprovedInLight) continue;
-      testWidgets('the parts of the ${page.name} page at ${page.screen.width} '
-          'are as wide as the approved ones in the $theme theme', (
-        tester,
-      ) async {
-        await captureRenders(
-          tester,
-          page: 'signs_${page.name}',
-          state: theme,
-          widths: [page.screen.width],
-          height: page.screen.height,
-          builder: (context) => osmlApp(tokens, _ApprovedPlaces(page)),
-          beforeCapture: (tester) => tester.pump(),
-        );
-
-        expect(tester.takeException(), isNull);
-        _expectApprovedSizes(tester, page);
-      });
-    }
+    testApprovedPlaces(
+      (theme) =>
+          'the parts of the ${page.name} page at ${page.screen.width} are as '
+          'wide as the approved ones in the $theme theme',
+      page: 'signs_${page.name}',
+      screen: page.screen,
+      parts: [page],
+      placeOf: (page) =>
+          (at: Offset.zero & page.screen, part: _ApprovedSigns(page)),
+      expectAsApproved: (tester, _, page) => _expectApprovedSizes(tester, page),
+      themes: approvedThemes(isApprovedInLight: page.isApprovedInLight),
+    );
   }
 }
 
@@ -248,7 +242,7 @@ const _letterWidth = 0.632;
 /// The approved pages set signs in more sizes than the app has, up to one pixel
 /// from the app's, which is 0.632 a letter. Two sizes of the app are always
 /// further apart than this.
-const _letterTolerance = 0.66;
+const _letterTolerance = 0.64;
 
 /// The same for the width of a whole sign, of up to five letters.
 const _signTolerance = 3.0;
@@ -259,8 +253,9 @@ void _expectApprovedSizes(WidgetTester tester, DrawnPage page) {
     if (size == null) continue;
     final sign = find.byKey(ValueKey(drawn));
     final width = tester.getSize(sign).width;
+    final spacing = textStylesIn(tester, sign).first.letterSpacing!;
     expect(
-      width / drawn.sign.characters.length,
+      width / drawn.sign.characters.length - spacing,
       closeTo(size * _letterWidth, _letterTolerance),
       reason: drawn.label,
     );

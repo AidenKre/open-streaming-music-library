@@ -5,8 +5,7 @@ import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-const compact = Size(390, 844);
-const wide = Size(1280, 800);
+import 'approved_screens.dart';
 
 /// A part where an approved page has it. [letters] is where all it types begins
 /// and how wide that is, null where the page does not tell it. They stand
@@ -85,6 +84,16 @@ DrawnPart _button(
           at.$1 + at.$3,
           at.$2 + height - frameInset,
         ),
+);
+
+/// The '...' of a page, which opens the menu of what the page shows.
+DrawnPart _more((double left, double top, double width) at, double letters) => (
+  at: Rect.fromLTWH(at.$1, at.$2, at.$3, 44),
+  part: const Button.signOnly(sign: .more, label: 'More', onTap: _ignore),
+  typed: '...',
+  letters: (left: letters, width: 28.2),
+  rise: 0,
+  frame: Rect.fromLTWH(at.$1, at.$2, at.$3, 44),
 );
 
 /// A button at the end of a row of a list.
@@ -182,6 +191,7 @@ final _albumCompact = DrawnButtons('album', compact, [
     typed: '>x>SHUFFLE',
     sign: .shuffle,
   ),
+  _more((324, 506, 50), 334.9),
   _button(
     'Download album',
     (18, 560, 153.2),
@@ -517,6 +527,7 @@ final _playerCompact = DrawnButtons('player', compact, [
     kind: .quiet,
     sign: .closeDown,
   ),
+  _more((332, 4, 48), 341.9),
   ..._controls(498, .regular, const [
     (.shuffle, 'Shuffle', 29, 38, 25),
     (.previous, 'Previous', 87, 96, 25),
@@ -526,14 +537,13 @@ final _playerCompact = DrawnButtons('player', compact, [
   ]),
 ]);
 
-final _playerWide = DrawnButtons(
-  'player',
-  wide,
-  _controls(312, .large, const [
+final _playerWide = DrawnButtons('player', wide, [
+  _more((1168, 92, 48), 1177.9),
+  ..._controls(312, .large, const [
     (.shuffle, 'Shuffle', 716, 723.7, 27.6),
     (.previous, 'Previous', 786, 793.7, 27.6),
     (.pause, 'Pause', 856, 865, 24.9),
     (.next, 'Next', 926, 933.7, 27.6),
     (.repeat, 'Repeat', 996, 1003.7, 27.6),
   ]),
-);
+]);

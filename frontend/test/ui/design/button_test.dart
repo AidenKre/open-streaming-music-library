@@ -53,7 +53,7 @@ void main() {
   _widthTests();
   _sizeTests();
   _busyMarkTests();
-  _smallTests();
+  _sizeLookTests();
   _focusTests();
   _roomTests();
 }
@@ -189,14 +189,18 @@ void _lookTests() {
         'busy': await painted(make(isBusy: true)),
         'disabled': await painted(make(enabled: false)),
       };
-      for (final MapEntry(key: one, value: look) in looks.entries) {
-        final same = [
-          for (final MapEntry(key: other, value: otherLook) in looks.entries)
-            if (look.looksLike(otherLook)) other,
-        ];
-        expect(same, [one]);
-      }
+      _expectAllDifferent(looks);
     });
+  }
+}
+
+void _expectAllDifferent(Map<String, Painting> looks) {
+  for (final MapEntry(key: one, value: look) in looks.entries) {
+    final same = [
+      for (final MapEntry(key: other, value: otherLook) in looks.entries)
+        if (look.looksLike(otherLook)) other,
+    ];
+    expect(same, [one]);
   }
 }
 
@@ -208,16 +212,7 @@ Future<Set<Color?>> _inksOf(WidgetTester tester, Widget button) async {
 
 void _inkTests() {
   for (final kind in ButtonKind.values) {
-    final (:ink, :disabledInk) = switch (kind) {
-      .primary => (
-        ink: OsmlColor.textInverse,
-        disabledInk: OsmlColor.textMuted,
-      ),
-      .outlined => (ink: OsmlColor.text, disabledInk: OsmlColor.textMuted),
-      .quiet => (ink: OsmlColor.textMuted, disabledInk: OsmlColor.borderStrong),
-      .destructive => (ink: OsmlColor.error, disabledInk: OsmlColor.textMuted),
-      .textOnly => (ink: OsmlColor.firstInk, disabledInk: OsmlColor.textMuted),
-    };
+    final (:enabled, :disabled) = buttonInks(kind);
     testWidgets('the ${kind.name} button is in the ink of its kind, a disabled '
         'one in a quieter one, and only a primary one has a slab', (
       tester,
@@ -234,12 +229,14 @@ void _inkTests() {
         );
 
         final slabs = kind == .primary ? findsOneWidget : findsNothing;
-        expect(await _inksOf(tester, make()), {color.color(ink)});
+        expect(await _inksOf(tester, make()), {color.color(enabled.label)});
         expect(find.byType(Slab), slabs);
-        expect(await _inksOf(tester, make(isBusy: true)), {color.color(ink)});
+        expect(await _inksOf(tester, make(isBusy: true)), {
+          color.color(enabled.label),
+        });
         expect(find.byType(Slab), slabs);
         expect(await _inksOf(tester, make(enabled: false)), {
-          color.color(disabledInk),
+          color.color(disabled.label),
         });
         expect(find.byType(Slab), findsNothing);
       }
@@ -419,14 +416,13 @@ void _sizeTests() {
 void _busyMarkTests() {
   testWidgets('the busy mark of a framed button stays inside it and clear of '
       'the label where the sides are narrow', (tester) async {
-    final framed = ButtonKind.values.where((kind) => kind != .textOnly);
     for (final (room, textScale) in [
       (100.0, 1.0),
       (100.0, 1.3),
       (112.7, 1.0),
       (112.7, 1.3),
     ]) {
-      for (final kind in framed) {
+      for (final kind in ButtonKind.values) {
         Button make({required bool isBusy}) => Button(
           label: 'Play next',
           kind: kind,
@@ -436,6 +432,7 @@ void _busyMarkTests() {
         final reason = '${kind.name} in $room at $textScale';
         final atRest = make(isBusy: false);
         await _lay(tester, atRest, room: room, textScale: textScale);
+        if (buttonGround.evaluate().isEmpty) continue;
         final size = tester.getSize(_shown);
         final busy = make(isBusy: true);
         await _lay(tester, busy, room: room, textScale: textScale);
@@ -467,16 +464,33 @@ Future<({String typed, List<TextStyle> styles, Size size})> _settingOf(
   );
 }
 
-void _smallTests() {
-  testWidgets('a small button without a frame, or with a menu, is set as the '
-      'regular one', (tester) async {
+void _sizeLookTests() {
+  testWidgets('a framed button looks different in every size', (tester) async {
+    for (final page in [390.0, 1280.0]) {
+      final looks = <String, Painting>{};
+      for (final size in ButtonSize.values) {
+        final button = Button(
+          label: 'Select',
+          size: size,
+          sign: .unticked,
+          onTap: () {},
+        );
+        await _lay(tester, button, page: page);
+        looks['${size.name} at $page'] = await paintingOf(tester);
+      }
+      _expectAllDifferent(looks);
+    }
+  });
+
+  testWidgets('a button without a frame, or with a menu, is set the same in '
+      'every size', (tester) async {
     for (final page in [390.0, 1280.0]) {
       for (final (kind, menu) in [
         (ButtonKind.textOnly, false),
         for (final kind in ButtonKind.values) (kind, true),
       ]) {
         final looks = [
-          for (final size in [ButtonSize.regular, ButtonSize.small])
+          for (final size in ButtonSize.values)
             await _settingOf(
               tester,
               Button(
@@ -492,9 +506,11 @@ void _smallTests() {
         ];
 
         final reason = '${kind.name}, menu $menu, at $page';
-        expect(looks.last.typed, looks.first.typed, reason: reason);
-        expect(looks.last.styles, looks.first.styles, reason: reason);
-        expect(looks.last.size, looks.first.size, reason: reason);
+        for (final look in looks.skip(1)) {
+          expect(look.typed, looks.first.typed, reason: reason);
+          expect(look.styles, looks.first.styles, reason: reason);
+          expect(look.size, looks.first.size, reason: reason);
+        }
       }
     }
   });

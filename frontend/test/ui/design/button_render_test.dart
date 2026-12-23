@@ -2,14 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
-import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -17,6 +15,7 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'approved_buttons.dart';
+import 'approved_places.dart';
 import 'buttons.dart';
 
 /// The states of a sheet. The focused one is the first, which the keyboard
@@ -35,11 +34,16 @@ final _sheets = <String, _Sheet>{
   for (final kind in ButtonKind.values)
     'button_${kind.name}': _inEveryState([
       _button(kind, 'Play next'),
-      _button(kind, 'Delete', sign: .close),
       _button(kind, 'Year', opensMenu: true),
-      _button(kind, 'Select', sign: .unticked, size: .small),
-      _button(kind, 'Dismiss', size: .low),
+      for (final size in ButtonSize.values)
+        _button(kind, 'Sort', sign: .sort, size: size),
     ]),
+  'button_sign_only': _inEveryState([
+    for (final kind in ButtonKind.values) _signOnly(kind, .more),
+    _signOnly(.quiet, .back),
+    _signOnly(.outlined, .more, size: .small),
+    _signOnly(.outlined, .more, size: .low),
+  ]),
   'button_round': _inEveryState([
     _round(.previous, .small),
     _round(.pause, .small),
@@ -78,6 +82,21 @@ _MakePart _button(
       size: size,
       sign: sign,
       opensMenu: opensMenu,
+      enabled: state != .disabled,
+      isBusy: state == .busy,
+      onTap: () {},
+    );
+
+_MakePart _signOnly(
+  ButtonKind kind,
+  OsmlSign sign, {
+  ButtonSize size = .regular,
+}) =>
+    (state) => Button.signOnly(
+      sign: sign,
+      label: sign.name,
+      kind: kind,
+      size: size,
       enabled: state != .disabled,
       isBusy: state == .busy,
       onTap: () {},
@@ -141,70 +160,27 @@ void main() {
 
 void _approvedTests() {
   for (final page in approvedButtons) {
-    for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-      if (theme == 'light' && !page.isApprovedInLight) continue;
-      testWidgets('the buttons of the ${page.name} page at '
+    testApprovedPlaces(
+      (theme) =>
+          'the buttons of the ${page.name} page at '
           '${page.screen.width.round()} are typed where the approved ones '
-          'are, $theme', (tester) async {
-        await captureRenders(
-          tester,
-          page: 'buttons_${page.name}',
-          state: theme,
-          widths: [page.screen.width],
-          height: page.screen.height,
-          builder: (_) => osmlApp(tokens, _ApprovedPlaces(page)),
-          beforeCapture: (tester) => tester.pump(),
-        );
-
-        expect(tester.takeException(), isNull);
-        for (final (index, part) in page.allParts.indexed) {
-          _expectAsApproved(tester, find.byKey(ValueKey(index)), part);
-        }
-      });
-    }
+          'are, $theme',
+      page: 'buttons_${page.name}',
+      screen: page.screen,
+      parts: page.allParts,
+      placeOf: (part) => (at: part.at, part: part.part),
+      expectAsApproved: _expectAsApproved,
+      ground: page.ground,
+      barTop: page.bar?.top,
+      themes: approvedThemes(isApprovedInLight: page.isApprovedInLight),
+    );
   }
 }
-
-/// The parts of [page], each where the approved picture has it.
-class _ApprovedPlaces extends StatelessWidget {
-  const _ApprovedPlaces(this.page);
-
-  final DrawnButtons page;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.osml.color(page.ground),
-    child: OsmlLayoutBuilder(
-      builder: (_, _) => Stack(
-        children: [
-          if (page.bar case final bar?)
-            Positioned.fill(
-              top: bar.top,
-              child: ColoredBox(color: context.osml.color(.panel)),
-            ),
-          for (final (index, part) in page.allParts.indexed)
-            Positioned.fromRect(
-              key: ValueKey(index),
-              rect: part.at,
-              child: part.part,
-            ),
-        ],
-      ),
-    ),
-  );
-}
-
-/// How far a letter may stand from its approved place. The approved pages set
-/// the same sign in sizes up to one and a half pixels apart.
-const _tolerance = 3.0;
 
 void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
   final (:at, part: _, :typed, :letters, :rise, :frame) = part;
   expect(tester.getRect(shown), rectMoreOrLessEquals(at, epsilon: 0.1));
-  final shownFrame = find.descendant(
-    of: shown,
-    matching: find.byWidgetPredicate((part) => part is Box || part is Slab),
-  );
+  final shownFrame = find.descendant(of: shown, matching: buttonGround);
   expect(shownFrame, frame == null ? findsNothing : findsOneWidget);
   if (frame != null) {
     expect(
@@ -226,12 +202,12 @@ void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
   }
   expect(
     at.left + place.left,
-    closeTo(letters.left, _tolerance),
+    closeTo(letters.left, approvedLetterTolerance),
     reason: '$typed, its left edge',
   );
   expect(
     place.width,
-    closeTo(letters.width, _tolerance),
+    closeTo(letters.width, approvedLetterTolerance),
     reason: '$typed, its width',
   );
 }

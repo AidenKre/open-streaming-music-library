@@ -17,6 +17,8 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/batch_edit_sender.dart';
+import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -31,10 +33,6 @@ EditWriteMode _escalate(EditWriteMode a, EditWriteMode b) =>
     ? EditWriteMode.dbAndMaster
     : EditWriteMode.dbOnly;
 
-/// The reason of an edit whose body the server refused as too large (413).
-const editTooLargeRejectionReason =
-    'The server did not accept this edit. It was too large.';
-
 /// What a Get info save needs before it may be submitted.
 enum EditSavePlan { noChanges, confirmMasterWrite, ready }
 
@@ -42,7 +40,8 @@ enum EditSavePlan { noChanges, confirmMasterWrite, ready }
 /// edit writes optimistically to the local DB and queues here. A track has one
 /// row, or one more after each batch (one edit of every track of an album or
 /// an artist) queued since; its rows flush via PATCH — online or on reconnect —
-/// through one path. Batches are kept and not sent.
+/// through one path. Batches are sent by a [BatchEditSender]. An edit waits
+/// behind each earlier one that is still open and shares a track with it.
 ///
 /// Every state write is fenced by the session binding: a
 /// user-initiated write captures `local_binding_id` when it starts, a flush
@@ -68,6 +67,15 @@ class EditOutbox implements LossReporter {
   final AsyncMutex mutex;
   final Ref ref;
   final ServerBindingRepository binding;
+
+  late final _batches = BatchEditSender(
+    db: db,
+    api: api,
+    mutex: mutex,
+    binding: binding,
+    ref: ref,
+    sendTrackEdits: (token) => flushLocked(bindingToken: token),
+  );
 
   /// The current binding token, captured when a user-initiated write starts
   /// (before waiting on the mutex). No binding row: refused.
@@ -157,8 +165,7 @@ class EditOutbox implements LossReporter {
     required int? baseRevision,
   }) async {
     // An empty edit is still queued when it escalates to a master-file write
-    // (re-tag the file from current DB values); only a no-op DB-only edit
-    // exits.
+    // (re-tag the file from current DB values); a DB-only one is a no-op.
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return;
     final token = await _captureToken();
     // Held under the shared mutex so a concurrent `/changes` pull can't land its
@@ -244,6 +251,7 @@ class EditOutbox implements LossReporter {
             );
       }),
     );
+    _batches.releaseAll();
   }
 
   /// Applies [edit] at once to every one of [tracks], which are those of
@@ -269,30 +277,37 @@ class EditOutbox implements LossReporter {
     final queued = await mutex.run(
       () => binding.runFenced(token, () => db.queueBatchEdit(batch, now: now)),
     );
-    return queued ? batch.batchId : null;
+    if (!queued) return null;
+    _batches.releaseAll();
+    return batch.batchId;
   }
 
-  /// Undoes a batch on this device and drops it. A later edit of one of its
-  /// tracks keeps its values.
-  Future<void> takeBackBatch(String batchId) async {
-    final token = await _captureToken();
-    await mutex.run(
-      () => binding.runFenced(token, () async {
-        final batch = await (db.select(
-          db.pendingEdits,
-        )..where((t) => t.batchId.equals(batchId))).getSingleOrNull();
-        if (batch == null) return;
-        await db.takeBackEdit(batch);
-        await db.deleteEdit(batch.id);
-      }),
-    );
+  /// Sends what waits: the pending rows of single tracks under the shared
+  /// mutex, so a `/changes` pull cannot interleave (and clobber an in-flight
+  /// edit), then the batches outside it. Ends when all of it was tried.
+  Future<void> flush() => _onVerifiedConnection((token) async {
+    if (await _flushTrackEdits(token)) await _batches.send(token);
+  });
+
+  Future<bool> _flushTrackEdits(String token) =>
+      mutex.run(() => flushLocked(bindingToken: token));
+
+  /// Sends the queued batches. Must not be called with the mutex held.
+  Future<void> sendBatches() => _onVerifiedConnection(_batches.send);
+
+  /// Sends the edit [entryId], which waits with the server's sentence, again
+  /// now. A batch is otherwise not sent again until the next start of the app
+  /// or the next edit; the edit of a single track goes with every flush.
+  Future<void> retry(int entryId) {
+    _batches.release(entryId);
+    return flush();
   }
 
-  /// Flush the pending rows of single tracks. Waits for a verified connection
-  /// first WITHOUT holding the edit mutex, so a blocked server can't freeze
-  /// editing; then flushes under the shared mutex so a `/changes` pull cannot
-  /// interleave (and clobber an in-flight edit).
-  Future<void> flush() async {
+  /// Waits for a verified connection first WITHOUT holding the edit mutex, so
+  /// a blocked server can't freeze editing. Does nothing offline.
+  Future<void> _onVerifiedConnection(
+    Future<void> Function(String token) send,
+  ) async {
     if (ref.read(offlineModeProvider)) return;
     final gate = ref.read(serverBindingGateProvider);
     final String token;
@@ -306,18 +321,19 @@ class EditOutbox implements LossReporter {
       return;
     }
     try {
-      await mutex.run(() => flushLocked(bindingToken: token));
+      await send(token);
     } on ServerInstanceChangedException catch (e) {
       if (connection != null) gate.reportDifferentInstance(connection, e);
     }
   }
 
-  /// Flush variant for callers that already hold the mutex (the sync pull path,
-  /// which flushes-then-pulls in one critical section). Every write a
-  /// response causes is fenced by [bindingToken], the verified connection's
-  /// binding token. Returns false when the flush stopped because the gate no
-  /// longer carries that token (a different-server report, a new connection or
-  /// a sign-out): the caller must send nothing further, e.g. skip its pull.
+  /// Sends the rows of single tracks, never a batch, for callers that already
+  /// hold the mutex (the sync pull path, which flushes-then-pulls in one
+  /// critical section). Every write a response causes is fenced by
+  /// [bindingToken], the verified connection's binding token. Returns false
+  /// when the flush stopped because the gate no longer carries that token (a
+  /// different-server report, a new connection or a sign-out): the caller must
+  /// send nothing further, e.g. skip its pull.
   Future<bool> flushLocked({required String bindingToken}) async {
     if (ref.read(offlineModeProvider)) return true;
     // The token may predate a reset fence (the flush waited on the mutex
@@ -375,22 +391,20 @@ class EditOutbox implements LossReporter {
       // value (which would 409 against this client's own edit), then drop the
       // row. This path holds the shared mutex, so the write can't race a pull.
       final newRevision = resp['revision'];
-      await binding.runFenced(bindingToken, () async {
-        if (newRevision is int) {
+      await binding.runFenced(
+        bindingToken,
+        () => db.settleTrackEdit(
+          row,
+          revision: newRevision is int ? newRevision : null,
           // A 200 means the server held exactly `base_revision` right before
           // this edit (anything else 409s), so a download current as of that
           // revision differs from server truth only by this user's own edit
           // -- carry it forward rather than flag the user's own save as a
           // stale download. Server-originated changes never pass through
           // here.
-          await db.recordOwnEditRevision(
-            row.uuidId!,
-            newRevision,
-            currentAsOf: row.baseRevision,
-          );
-        }
-        await db.deleteEdit(row.id);
-      });
+          currentAsOf: row.baseRevision,
+        ),
+      );
     } on ApiException catch (e) {
       final waits = e.statusCode >= 500 && e.finalRefusalMessage != null;
       // A waiting edit keeps the sentence it waited with through any answer
@@ -405,7 +419,7 @@ class EditOutbox implements LossReporter {
           // The edit's new file name is another track's: this edit is refused,
           // not in conflict. Rejected like a 422, with the server's sentence.
           if (e.errorCode == 'name_in_use') {
-            await _reject(row, bindingToken, _rejectionReasonFrom(e));
+            await _reject(row, bindingToken, rejectionReasonFrom(e));
             return;
           }
           // A 409 can be manufactured by our own transport retry: attempt 1
@@ -441,7 +455,7 @@ class EditOutbox implements LossReporter {
           // revert the optimistic write to the pre-edit snapshot so the local
           // DB doesn't keep a value the server refused, refresh caps, and keep
           // the row as a visible rejection until the user dismisses it.
-          await _reject(row, bindingToken, _rejectionReasonFrom(e));
+          await _reject(row, bindingToken, rejectionReasonFrom(e));
           ref.invalidate(appInfoProvider);
         case 413:
           // The body is over a size cap (the server's, or one in front of
@@ -531,12 +545,11 @@ class EditOutbox implements LossReporter {
       final carryForward =
           localRevision == row.baseRevision &&
           await _audioAndArtUnchanged(row.uuidId!, dto);
-      await db.recordOwnEditRevision(
-        row.uuidId!,
-        dto.revision,
+      await db.settleTrackEdit(
+        row,
+        revision: dto.revision,
         currentAsOf: carryForward ? row.baseRevision : null,
       );
-      await db.deleteEdit(row.id);
     });
     developer.log(
       '409 was our own applied edit — resolved: ${row.uuidId}',
@@ -569,7 +582,8 @@ class EditOutbox implements LossReporter {
         local.coverArtId == m.coverArtId;
   }
 
-  /// "Keep my edit": rebase onto the server's current revision and re-queue.
+  /// "Keep my edit": rebase onto the server's current revision and re-queue. A
+  /// batch is answered as a whole.
   Future<void> resolveKeepMine(int entryId) async {
     final token = await _captureToken();
     // Held under the shared mutex so this read-modify-write can't race a
@@ -581,7 +595,7 @@ class EditOutbox implements LossReporter {
                   ..where((t) => t.id.equals(entryId) & t.uuidId.isNotNull())
                   ..where((t) => t.status.equals(PendingEditStatus.conflicted)))
                 .getSingleOrNull();
-        if (row == null) return false;
+        if (row == null) return db.rebaseBatch(entryId);
         await (db.update(
           db.pendingEdits,
         )..where((t) => t.id.equals(entryId))).write(
@@ -618,83 +632,62 @@ class EditOutbox implements LossReporter {
     // Only an unresolved conflict (or an earlier take-server marker) is
     // resolved: a row a tombstone already rejected keeps its rejection.
     final marked = await mutex.run(
-      () => binding.runFenced(
-        token,
-        () =>
-            (db.update(db.pendingEdits)
-                  ..where((t) => t.id.equals(entryId) & t.uuidId.isNotNull())
-                  ..where(
-                    (t) => t.status.isIn(const [
-                      PendingEditStatus.conflicted,
-                      PendingEditStatus.takeServer,
-                    ]),
-                  ))
-                .writeReturning(
-                  const PendingEditsCompanion(
-                    status: Value(PendingEditStatus.takeServer),
-                    serverRevision: Value(null),
-                  ),
-                ),
-      ),
+      () => binding.runFenced(token, () => db.markTakeServer(entryId)),
     );
-    if (marked.isEmpty) return;
-    await _refetchTakeServer(marked.single.uuidId!);
+    if (!marked) return;
+    // The edits behind it are free now.
+    if (await _finishTakeServer(entryId: entryId)) await flush();
   }
 
-  /// Refetch server truth for a take-server marker; the row is deleted only
-  /// when the refetch actually ran (refreshTrack returns false when offline,
-  /// when a sync is in flight, or on failure — the marker then survives for
-  /// the next retry).
-  Future<void> _refetchTakeServer(
-    String uuidId, {
-    bool rebuildParentFts = true,
-  }) async {
-    // The reap is fenced by the binding the refetch started under; a reset
+  /// Refetch server truth for the tracks of every take-server marker, or of
+  /// [entryId]'s. A marker is deleted only when the refetch of each of its
+  /// tracks actually ran (refreshTrack returns false when offline, when a sync
+  /// is in flight, or on failure — the marker then survives for the next
+  /// retry, with the tracks that are left). Returns whether one was finished.
+  Future<bool> _finishTakeServer({int? entryId}) async {
+    final open = await db.tracksToTakeFromServer(entryId: entryId);
+    // The reap is fenced by the binding the refetches started under; a reset
     // in between makes it a no-op (swallowed: nothing left to reap).
     final token = (await binding.current())?.localBindingId;
-    if (token == null) return;
-    final refreshed = await ref
-        .read(trackSyncProvider.notifier)
-        .refreshTrack(uuidId, rebuildParentFts: rebuildParentFts);
-    if (!refreshed) return;
-    // Reap under the shared mutex, and only while the row is still a marker:
-    // a re-edit queued behind the refetch replaces the row with a fresh
-    // pending edit that must survive (deleting it would silently discard a
-    // save the user was already told succeeded).
-    try {
-      await mutex.run(
-        () => binding.runFenced(
-          token,
-          () =>
-              (db.delete(db.pendingEdits)
-                    ..where((t) => t.uuidId.equals(uuidId))
-                    ..where(
-                      (t) => t.status.equals(PendingEditStatus.takeServer),
-                    ))
-                  .go(),
-        ),
-      );
-    } on BindingFencedException {
-      // Reset (or re-bind) since the refetch started: leave the new store be.
+    if (open.isEmpty || token == null) return false;
+    var finished = false;
+    for (final track in open) {
+      if (!ref.mounted) break;
+      final refreshed = await ref
+          .read(trackSyncProvider.notifier)
+          .refreshTrack(track.uuidId, rebuildParentFts: open.length == 1);
+      if (!refreshed) continue;
+      // Reap under the shared mutex, and only while the row is still a marker:
+      // a re-edit queued behind the refetch replaces the row with a fresh
+      // pending edit that must survive (deleting it would silently discard a
+      // save the user was already told succeeded).
+      try {
+        final gone = await mutex.run(
+          () => binding.runFenced(
+            token,
+            () => db.finishTakeServer(track.entryId, track.uuidId),
+          ),
+        );
+        finished = finished || gone;
+      } on BindingFencedException {
+        // Reset (or re-bind) since the refetch started: leave the new store be.
+        break;
+      }
     }
+    // The (small, cheap, but still redundant N times) parent-FTS rebuild,
+    // once after all of them instead of once per track.
+    if (open.length > 1) await db.rebuildParentFtsIndexes();
+    return finished && ref.mounted;
   }
 
   /// Finish take-server resolutions whose refetch couldn't run when the user
   /// made them. Called after each sync completes, outside its critical
-  /// section (refreshTrack re-takes the shared guards itself).
+  /// section (refreshTrack re-takes the shared guards itself), and before it
+  /// sends the batches.
   Future<void> retryTakeServerResolutions() async {
-    final rows =
-        await (db.select(db.pendingEdits)
-              ..where((t) => t.status.equals(PendingEditStatus.takeServer))
-              ..where((t) => t.uuidId.isNotNull()))
-            .get();
-    if (rows.isEmpty) return;
-    // Defer the (small, cheap, but still redundant N times) parent-FTS
-    // rebuild to once after all of them instead of once per row.
-    for (final row in rows) {
-      await _refetchTakeServer(row.uuidId!, rebuildParentFts: false);
+    if (await _finishTakeServer()) {
+      await _onVerifiedConnection(_flushTrackEdits);
     }
-    await db.rebuildParentFtsIndexes();
   }
 
   /// Take back a permanently refused edit: its optimistic write is reverted,
@@ -705,33 +698,9 @@ class EditOutbox implements LossReporter {
     PendingEdit row,
     String bindingToken,
     String reason,
-  ) => binding.runFenced(bindingToken, () async {
-    await db.takeBackEdit(row);
-    await (db.update(db.pendingEdits)..where((t) => t.id.equals(row.id))).write(
-      PendingEditsCompanion(
-        status: const Value(PendingEditStatus.rejected),
-        rejectionReason: Value(reason),
-        serverRevision: const Value(null),
-      ),
-    );
+  ) async {
+    await binding.runFenced(bindingToken, () => db.rejectEdit(row.id, reason));
     developer.log('edit rejected: ${row.uuidId} — $reason', name: 'EditOutbox');
-  });
-
-  /// A short human-readable reason from the server's error body (the string
-  /// `detail` FastAPI sends for domain rejections like an empty-track edit);
-  /// generic fallback for shapes we can't parse (pydantic's list detail).
-  String _rejectionReasonFrom(ApiException e) {
-    if (e.errorCode == 'name_in_use') {
-      // Never detailMessage here: on a map it falls back to the error code.
-      for (final key in const ['message', 'msg']) {
-        final value = e.details?[key];
-        if (value is String && value.isNotEmpty) return value;
-      }
-      return 'Another track in your library already has this file name.';
-    }
-    final detail = e.hasStringDetail ? e.detailMessage : null;
-    if (detail != null) return detail;
-    return 'Rejected by the server (invalid or locked field)';
   }
 
   /// Dismiss a rejected edit from the banner/sheet.

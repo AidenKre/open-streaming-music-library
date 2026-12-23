@@ -198,6 +198,7 @@ class SyncService {
       final before = await _db.readTrackFtsEntry(uuidId);
       if (dto != null) {
         await _upsertTracks([dto]);
+        await _db.buildOnTakenServerVersion(uuidId, dto.revision);
       } else {
         await _deleteTracks([uuidId], effects);
       }
@@ -359,6 +360,7 @@ class SyncService {
           );
         }
       });
+      await _db.showWaitingEditsAgain({for (final dto in tracks) dto.uuidId});
       return _pruneOrphanParents();
     });
   }

@@ -10,36 +10,71 @@ import 'slab.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+/// What the label of a [Button] stands on.
+enum _Ground { slab, frame, none }
+
 /// What a [Button] is for, which is how it looks.
 enum ButtonKind {
   /// The main action of several, on a [Slab].
-  primary,
+  primary(_Ground.slab),
 
   /// Any other action, in a typed frame.
-  outlined,
+  outlined(_Ground.frame),
 
   /// What only leads away, such as the way back or out of a mode: a faint
   /// frame and a muted label.
-  quiet,
+  quiet(_Ground.frame),
 
   /// What cannot be undone: frame and label in [OsmlColor.error].
-  destructive,
+  destructive(_Ground.frame),
 
   /// Without a frame, in the first ink, for the end of a line: 'Change  >'.
-  textOnly,
+  textOnly(_Ground.none);
+
+  const ButtonKind(this._ground);
+
+  /// Its ground while the button is enabled.
+  final _Ground _ground;
 }
 
 enum ButtonSize {
-  regular,
+  regular(
+    lettering: ButtonLettering.regular,
+    letteringOnWide: ButtonLettering.regular,
+    inset: 0,
+  ),
 
-  /// Smaller letters, with the sign in the first ink where the label is in
-  /// [OsmlColor.text]. On a wide layout they are a little larger. A
-  /// [ButtonKind.textOnly] button, and one that opens a menu, stay as they are.
-  small,
+  /// Smaller letters, a little larger on a wide layout. A sign beside a label
+  /// in [OsmlColor.text] is in the first ink. A [ButtonKind.textOnly] button,
+  /// and one that opens a menu, stay as they are.
+  small(
+    lettering: ButtonLettering.small,
+    letteringOnWide: ButtonLettering.smallOnWide,
+    inset: 0,
+  ),
 
   /// As [regular], with the frame or slab 4 pixels inside the target at the top
   /// and at the bottom, for rows that are close together.
-  low,
+  low(
+    lettering: ButtonLettering.regular,
+    letteringOnWide: ButtonLettering.regular,
+    inset: 4,
+  );
+
+  const ButtonSize({
+    required ButtonLettering lettering,
+    required ButtonLettering letteringOnWide,
+    required double inset,
+  }) : _lettering = lettering,
+       _letteringOnWide = letteringOnWide,
+       _inset = inset;
+
+  final ButtonLettering _lettering;
+  final ButtonLettering _letteringOnWide;
+
+  /// How far the frame or slab stands inside the target at the top and at the
+  /// bottom.
+  final double _inset;
 }
 
 /// Does one thing when it is pressed: 'PLAY', '[ ] SELECT', 'Change  >'.
@@ -48,13 +83,14 @@ enum ButtonSize {
 /// one 12; one that is given a size fills it, with the label in the middle.
 /// Where there is less room, the sides shrink to 6 pixels, and then the label
 /// goes on in more lines and the button grows. A [ButtonKind.textOnly] button
-/// is as wide as its text.
+/// is as wide as its text. One made with [Button.signOnly] shows a sign in the
+/// place of the label, with 10 pixels beside it, and is at least 44 wide.
 ///
 /// While it is pressed, [OsmlColor.tap] shows through its ground, and a primary
 /// one sinks towards its second print. A disabled one has a label in
 /// [OsmlColor.textMuted] and a faint frame, also a primary one; the label of a
 /// [ButtonKind.quiet] one, which has that ink at rest, is in
-/// [OsmlColor.borderStrong]. A busy one keeps the look of its kind.
+/// [OsmlColor.textDisabled]. A busy one keeps the look of its kind.
 ///
 /// A screen reader finds a button named [label], and a disabled one while it is
 /// busy.
@@ -69,23 +105,41 @@ class Button extends StatelessWidget {
     this.enabled = true,
     this.isBusy = false,
     required this.onTap,
-  }) : assert(label != '', 'A button needs a label.');
+  }) : _showsLabel = true,
+       assert(label != '', 'A button needs a label.');
+
+  /// A button for what is known by its sign, such as [OsmlSign.more]. The sign
+  /// stands in the place of the label, in its ink.
+  const Button.signOnly({
+    super.key,
+    required OsmlSign this.sign,
+    required this.label,
+    this.kind = ButtonKind.outlined,
+    this.size = ButtonSize.regular,
+    this.enabled = true,
+    this.isBusy = false,
+    required this.onTap,
+  }) : opensMenu = false,
+       _showsLabel = false,
+       assert(label != '', 'A button needs a spoken label.');
 
   /// What it does, as it is spoken: 'Play next'. It is drawn in capitals, but
   /// as it is written on a [ButtonKind.textOnly] button and on one that opens a
-  /// menu.
+  /// menu. A [Button.signOnly] does not draw it.
   final String label;
   final ButtonKind kind;
   final ButtonSize size;
 
   /// Drawn before the label. The signs that lead to another page,
   /// [OsmlSign.back], [OsmlSign.closeDown] and [OsmlSign.forward], are set like
-  /// its letters and two letters away from it, [OsmlSign.forward] after it.
+  /// its letters and two letters away from it, [OsmlSign.forward] after it. In
+  /// a [Button.signOnly] it stands alone in the place of the label.
   final OsmlSign? sign;
 
-  /// Whether a press opens a menu. The label is then set as body text, 12
-  /// pixels from the left, and [OsmlSign.down] stands at the right end, in the
-  /// first ink where the label is in [OsmlColor.text].
+  /// Whether it is drawn as a button that opens a menu: the label is set as
+  /// body text, 12 pixels from the left, and [OsmlSign.down] stands at the
+  /// right end, in the first ink where the label is in [OsmlColor.text]. A
+  /// [Button.signOnly] never is, also where its press opens one.
   final bool opensMenu;
 
   /// Whether it can be pressed. One that cannot takes no press and no focus.
@@ -100,29 +154,30 @@ class Button extends StatelessWidget {
 
   final VoidCallback onTap;
 
+  final bool _showsLabel;
+
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
     child: Pressable(
       enabled: enabled && !isBusy,
       onTap: onTap,
-      ringOutside: kind == .textOnly ? 4 : 0,
+      ringOutside: _ground == .none ? 4 : 0,
       builder: (_, states) => Semantics(
         button: true,
         label: label,
         excludeSemantics: true,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: BoxConstraints(
+            minWidth: _showsLabel ? 0 : 44,
+            minHeight: 44,
+          ),
           child: Padding(
-            padding: EdgeInsets.symmetric(vertical: _isLow ? 4 : 0),
+            padding: EdgeInsets.symmetric(
+              vertical: _ground == .none ? 0 : size._inset,
+            ),
             child: _onGround(
               isPressed: states.contains(WidgetState.pressed),
-              _isSmall
-                  ? OsmlLayoutBuilder(
-                      builder: (_, layout) => _faceIn(
-                        layout.responsive(compact: .small, wide: .smallOnWide),
-                      ),
-                    )
-                  : _faceIn(_lettering),
+              _face,
             ),
           ),
         ),
@@ -130,29 +185,35 @@ class Button extends StatelessWidget {
     ),
   );
 
-  bool get _isSmall => size == .small && !opensMenu && kind != .textOnly;
+  _Ground get _ground =>
+      kind._ground == .slab && !enabled ? .frame : kind._ground;
 
-  bool get _isLow => size == .low && kind != .textOnly;
-
-  bool get _isOnSlab => enabled && kind == .primary;
+  bool get _isOnSlab => _ground == .slab;
 
   /// What the label and the frame are in; without a frame that is null.
   ({OsmlColor label, OsmlColor? frame}) get _inks => switch (kind) {
     .textOnly => (label: enabled ? .firstInk : .textMuted, frame: null),
-    .quiet => (label: enabled ? .textMuted : .borderStrong, frame: .border),
+    .quiet => (label: enabled ? .textMuted : .textDisabled, frame: .border),
     _ when !enabled => (label: .textMuted, frame: .border),
     .primary => (label: .textInverse, frame: null),
     .outlined => (label: .text, frame: .borderStrong),
     .destructive => (label: .error, frame: .error),
   };
 
-  ButtonLettering get _lettering {
-    if (kind == .textOnly) return .bare;
-    return opensMenu ? .menu : .regular;
+  Widget get _face {
+    if (_ground == .none) return _faceIn(.bare);
+    if (opensMenu) return _faceIn(.menu);
+    final (onCompact, onWide) = (size._lettering, size._letteringOnWide);
+    if (onCompact == onWide) return _faceIn(onCompact);
+    return OsmlLayoutBuilder(
+      builder: (_, layout) =>
+          _faceIn(layout.responsive(compact: onCompact, wide: onWide)),
+    );
   }
 
   Widget _faceIn(ButtonLettering lettering) => ButtonFace(
     label: label,
+    showsLabel: _showsLabel,
     sign: sign,
     opensMenu: opensMenu,
     isBusy: isBusy,
@@ -165,21 +226,20 @@ class Button extends StatelessWidget {
   Widget _onGround(Widget face, {required bool isPressed}) {
     final ground = PressedGround(isPressed: isPressed, child: face);
     final seed = label.length;
-    if (_isOnSlab) {
+    return switch (_ground) {
       // The second print is nearer by as much as the slab sinks, so it stays
       // where it is.
-      return Transform.translate(
+      .slab => Transform.translate(
         offset: isPressed ? const Offset(2, 2) : Offset.zero,
         child: Slab(nearSecondPrint: isPressed, seed: seed, child: ground),
-      );
-    }
-    final frame = _inks.frame;
-    if (frame == null) return ground;
-    return Box(
-      color: frame,
-      marks: opensMenu ? .broken : .plain,
-      seed: seed,
-      child: ground,
-    );
+      ),
+      .frame => Box(
+        color: _inks.frame!,
+        marks: opensMenu ? .broken : .plain,
+        seed: seed,
+        child: ground,
+      ),
+      .none => ground,
+    };
   }
 }
