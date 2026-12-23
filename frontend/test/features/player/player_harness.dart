@@ -13,6 +13,7 @@ import 'package:frontend/services/library_sync_status.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/recording_queue_player.dart';
+import '../../helpers/run_async_until.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
@@ -81,14 +82,13 @@ class PlayerHarness {
   }
 
   /// Completes once [provider] has [expected].
-  Future<void> until<T>(ProviderListenable<T> provider, T expected) async {
-    final reached = Completer<void>();
-    final subscription = container.listen(provider, (_, next) {
-      if (next == expected && !reached.isCompleted) reached.complete();
-    }, fireImmediately: true);
-    await reached.future;
-    subscription.close();
-  }
+  Future<void> until<T>(ProviderListenable<T> provider, T expected) =>
+      waitForEmission<T>(
+        subscribe: (onValue) => container
+            .listen(provider, (_, next) => onValue(next), fireImmediately: true)
+            .close,
+        matches: (value) => value == expected,
+      );
 }
 
 /// A track of which only what is given is known.
