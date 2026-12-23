@@ -1,4 +1,35 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+
+import 'motion.dart';
+import 'noise.dart';
+import 'osml_theme.dart';
+import 'typed_character.dart';
+
+/// The characters of a cover place, thin to heavy. Neighbours take the next.
+const _screens = [
+  '.:;+x%#@',
+  '.,coO08@',
+  '.-~+==##',
+  "'\"//(X%&",
+  r':;*?&$@M',
+  ".'!|][H#",
+  "'`^\"*+%#",
+];
+
+/// The weight of each character of a screen.
+const _weights = [
+  FontWeight(300),
+  FontWeight(340),
+  FontWeight(380),
+  FontWeight(430),
+  FontWeight(500),
+  FontWeight(580),
+  FontWeight(680),
+  FontWeight(800),
+];
 
 /// How strongly a loading place is printed at [time], from 0.3 to 1: one wave
 /// of 2 s that crosses all places on the page.
@@ -6,7 +37,15 @@ import 'package:flutter/widgets.dart';
 /// [seed] is the number of the row or tile; the wave reaches each one 0.44 s
 /// after the one before. [along] is the position in it, from 0 to 1.
 double shimmerWave(Duration time, {required int seed, double along = 0}) =>
-    throw UnimplementedError();
+    0.3 + 0.7 * _wave(time, 0.22 * seed + along);
+
+/// A wave from 0 to 1 that takes 2 s to pass, with narrow crests. It comes to
+/// a place 1 further [ahead] a whole wave later.
+double _wave(Duration time, double ahead) {
+  final passed = time.inMicroseconds / (2 * Duration.microsecondsPerSecond);
+  final height = 0.5 + 0.5 * sin(2 * pi * (ahead - passed));
+  return height * height;
+}
 
 /// The place of a cover that loads: a field of typed characters, in the muted
 /// text colour, that fills the box it is given. A band of heavier ones crosses
@@ -22,7 +61,12 @@ class CoverShimmer extends StatelessWidget {
   final int seed;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final color = context.osml.color(.textMuted);
+    return _Shimmer(
+      painter: (time) => _CoverPainter(time, seed: seed, color: color),
+    );
+  }
 }
 
 /// The two lines under a cover whose names load: dashes over 72% and 46% of
@@ -36,7 +80,15 @@ class NameShimmer extends StatelessWidget {
   final int seed;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final color = context.osml.color(.border);
+    return SizedBox(
+      height: 36,
+      child: _Shimmer(
+        painter: (time) => _NamePainter(time, seed: seed, color: color),
+      ),
+    );
+  }
 }
 
 /// A list row that loads, as wide as its room and 46 px high: the outline of a
@@ -51,5 +103,173 @@ class RowShimmer extends StatelessWidget {
   final int seed;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final color = context.osml.color(.borderStrong);
+    return SizedBox(
+      height: 46,
+      child: _Shimmer(
+        painter: (time) => _RowPainter(time, seed: seed, color: color),
+      ),
+    );
+  }
+}
+
+/// Fills its room with a print that changes with the time.
+class _Shimmer extends StatelessWidget {
+  const _Shimmer({required this.painter});
+
+  final _ShimmerPainter Function(ValueListenable<Duration> time) painter;
+
+  @override
+  Widget build(BuildContext context) => MotionClock(
+    builder: (context, time) => RepaintBoundary(
+      child: CustomPaint(size: Size.infinite, painter: painter(time)),
+    ),
+  );
+}
+
+abstract class _ShimmerPainter extends CustomPainter {
+  const _ShimmerPainter(this.time, {required this.seed, required this.color})
+    : super(repaint: time);
+
+  final ValueListenable<Duration> time;
+  final int seed;
+  final Color color;
+
+  @override
+  bool shouldRepaint(_ShimmerPainter oldDelegate) =>
+      time != oldDelegate.time ||
+      seed != oldDelegate.seed ||
+      color != oldDelegate.color;
+
+  /// [color] at [opacity] of the strength the wave has [along] this place.
+  Color inkAt(double along, {double opacity = 1}) {
+    // As many strengths as can be told apart, for each is laid out and kept.
+    const steps = 40;
+    final strength = shimmerWave(time.value, seed: seed, along: along);
+    final printed = (strength * steps).round() / steps;
+    return color.withValues(alpha: color.a * opacity * printed);
+  }
+}
+
+class _CoverPainter extends _ShimmerPainter {
+  const _CoverPainter(super.time, {required super.seed, required super.color});
+
+  static const _cell = Size(6, 9);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final screen = _screens[seed % _screens.length];
+    final ink = color.withValues(alpha: color.a * 0.8);
+    for (var row = 0; row < size.height ~/ _cell.height; row++) {
+      for (var column = 0; column < size.width ~/ _cell.width; column++) {
+        final x = (column + 0.5) * _cell.width;
+        final y = (row + 0.5) * _cell.height;
+        final across = (x / size.width + y / size.height) / 2;
+        final grain = 0.5 * (noiseAt(column, row, 7 + seed) - 0.5);
+        final tone = 0.6 * _wave(time.value, across + 0.15 * seed) + grain;
+        if (tone <= 0.02) continue;
+        final step = (tone * screen.length).floor();
+        typeCharacter(
+          canvas,
+          screen[step],
+          Offset(x, y),
+          size: 10.5,
+          weight: _weights[step],
+          color: ink,
+        );
+      }
+    }
+  }
+}
+
+class _NamePainter extends _ShimmerPainter {
+  const _NamePainter(super.time, {required super.seed, required super.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _dashes(canvas, (0, 0.72 * size.width), 9, inkAt(0.1), heavy: true);
+    _dashes(canvas, (0, 0.46 * size.width), 27, inkAt(0.2));
+  }
+}
+
+class _RowPainter extends _ShimmerPainter {
+  const _RowPainter(super.time, {required super.seed, required super.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _outline(canvas, const Rect.fromLTWH(2, 5, 36, 36));
+
+    const start = 54.0;
+    final room = size.width - 120;
+    final first = room * (0.35 + 0.4 * noiseAt(seed, 1, 81));
+    final second = room * (0.2 + 0.25 * noiseAt(seed, 2, 81));
+    _dashes(
+      canvas,
+      (start, start + first),
+      14,
+      inkAt(0.08, opacity: 0.8),
+      heavy: true,
+    );
+    _dashes(canvas, (start, start + second), 32, inkAt(0.14, opacity: 0.55));
+    _dashes(
+      canvas,
+      (size.width - 40, size.width),
+      23,
+      inkAt(0.5, opacity: 0.55),
+    );
+  }
+
+  /// A typed box, with some of the characters of its top and foot missing.
+  void _outline(Canvas canvas, Rect box) {
+    final ink = inkAt(0, opacity: 0.8);
+    void type(String character, Offset at) => typeCharacter(
+      canvas,
+      character,
+      at,
+      size: character == '+' ? 11 : 10.5,
+      weight: character == '+' ? FontWeight.w500 : FontWeight.w400,
+      color: ink,
+    );
+
+    for (final (side, y) in [box.top, box.bottom].indexed) {
+      final noise = 80 + seed + side;
+      for (var i = 0; i < 5; i++) {
+        if (noiseAt(i, noise, 7) < 0.04 || noiseAt(i, noise, 3) >= 0.5) {
+          continue;
+        }
+        type('-', Offset(box.left + 7 + 5.5 * i, y));
+      }
+    }
+    for (final x in [box.left, box.right]) {
+      for (final y in [9.0, 18.0, 27.0]) {
+        type(':', Offset(x, box.top + y));
+      }
+      type('+', Offset(x, box.top));
+      type('+', Offset(x, box.bottom));
+    }
+  }
+}
+
+/// Types dashes from one end of [span] to the other at the height [y]; in a
+/// [heavy] line every second one is double.
+void _dashes(
+  Canvas canvas,
+  (double, double) span,
+  double y,
+  Color color, {
+  bool heavy = false,
+}) {
+  final (start, end) = span;
+  final gaps = max(1, ((end - start) / 6).round());
+  for (var i = 0; i <= gaps; i++) {
+    typeCharacter(
+      canvas,
+      heavy && i.isOdd ? '=' : '-',
+      Offset(start + (end - start) * i / gaps, y),
+      size: 11,
+      weight: heavy ? FontWeight.w700 : FontWeight.w600,
+      color: color,
+    );
+  }
 }
