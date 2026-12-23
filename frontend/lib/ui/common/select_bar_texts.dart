@@ -23,11 +23,11 @@ class SelectBarTexts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (:sign, :texts) = switch ((isWide, secondLine)) {
-      (false, null) => (sign: 12.0, texts: 13.0),
-      (false, _) => (sign: 7.0, texts: 3.0),
-      (true, null) => (sign: 30.0, texts: 30.0),
-      (true, _) => (sign: 16.0, texts: 18.0),
+    final (:signTop, :textsTop) = switch ((isWide, secondLine)) {
+      (false, null) => (signTop: 12.0, textsTop: 13.0),
+      (false, _) => (signTop: 7.0, textsTop: 3.0),
+      (true, null) => (signTop: 30.0, textsTop: 30.0),
+      (true, _) => (signTop: 16.0, textsTop: 18.0),
     };
     final (:signLeft, :textsAfter) = isWide
         ? (signLeft: 0.0, textsAfter: 40.0)
@@ -38,14 +38,14 @@ class SelectBarTexts extends StatelessWidget {
         ExcludeSemantics(
           child: Container(
             width: signLeft + textsAfter * textScaleOf(context),
-            padding: EdgeInsets.only(left: signLeft, top: sign),
+            padding: EdgeInsets.only(left: signLeft, top: signTop),
             alignment: Alignment.topLeft,
             child: Sign(.ticked, label: selected, ink: .firstInk),
           ),
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.only(top: texts),
+            padding: EdgeInsets.only(top: textsTop),
             child: _lines(context.osml),
           ),
         ),

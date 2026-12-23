@@ -151,35 +151,30 @@ class _CompactBar extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: SharedButtonLines.gap,
             children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 8,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: [
-                      Expanded(
-                        child: SelectBarTexts(
-                          selected: bar._countText,
-                          secondLine: bar.secondLine,
-                          isWide: false,
-                        ),
-                      ),
-                      bar._exitButton(minWidth: 116),
-                    ],
+                  Expanded(
+                    child: SelectBarTexts(
+                      selected: bar._countText,
+                      secondLine: bar.secondLine,
+                      isWide: false,
+                    ),
                   ),
-                  SharedButtonLines(
-                    actions: bar._actionButtons,
-                    menu: bar._menuButton,
-                  ),
+                  bar._exitButton(minWidth: 116),
                 ],
               ),
-              if (bar._destructiveButton case final button?)
+              const SizedBox(height: 8),
+              SharedButtonLines(
+                actions: bar._actionButtons,
+                menu: bar._menuButton,
+              ),
+              if (bar._destructiveButton case final button?) ...[
+                const SizedBox(height: SharedButtonLines.gap),
                 SharedButtonLines(actions: [button]),
+              ],
             ],
           ),
         ),

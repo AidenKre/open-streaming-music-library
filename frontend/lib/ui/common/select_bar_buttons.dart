@@ -6,13 +6,13 @@ import 'package:flutter/widgets.dart';
 /// How high a button is whose label stands in one line.
 const selectBarButtonHeight = 44.0;
 
-/// How much narrower than it likes to be a button can be with its label still
-/// in one line: each of its sides shrinks from 15 pixels to 6.
-const _sidesGive = 18.0;
-
 /// How wide [button] likes to be.
 double _widthOf(RenderBox button) =>
     button.getMaxIntrinsicWidth(double.infinity);
+
+/// How narrow [button] can be with its label still in one line: each of its
+/// sides shrinks from 15 pixels to 6.
+double _leastWidthOf(RenderBox button) => _widthOf(button) - 2 * (15 - 6);
 
 /// Makes [button] as wide as [width], and higher only where its label breaks.
 void _layOut(RenderBox button, double width) => button.layout(
@@ -20,7 +20,7 @@ void _layOut(RenderBox button, double width) => button.layout(
     minWidth: width,
     maxWidth: width,
     minHeight: selectBarButtonHeight,
-    maxHeight: _widthOf(button) - _sidesGive > width
+    maxHeight: _leastWidthOf(button) > width
         ? double.infinity
         : selectBarButtonHeight,
   ),
@@ -116,7 +116,7 @@ class _RenderSharedButtonLines extends RenderBox
     final lines = [<RenderBox>[]];
     var widest = 0.0;
     for (final action in actions) {
-      final needed = _widthOf(action) - _sidesGive;
+      final needed = _leastWidthOf(action);
       final room = action == actions.last ? lastWidth : width;
       final share = _shareOf(room, lines.last.length + 1);
       if (lines.last.isNotEmpty && math.max(widest, needed) > share) {
