@@ -86,6 +86,16 @@ DrawnPart _button(
         ),
 );
 
+/// The '...' of a page, which opens the menu of what the page shows.
+DrawnPart _more((double left, double top, double width) at, double letters) => (
+  at: Rect.fromLTWH(at.$1, at.$2, at.$3, 44),
+  part: const Button.signOnly(sign: .more, label: 'More', onTap: _ignore),
+  typed: '...',
+  letters: (left: letters, width: 28.2),
+  rise: 0,
+  frame: Rect.fromLTWH(at.$1, at.$2, at.$3, 44),
+);
+
 /// A button at the end of a row of a list.
 DrawnPart _rowButton(
   String label,
@@ -137,7 +147,8 @@ List<DrawnPart> _controls(
     ),
 ];
 
-DrawnPart _downloaded({required bool isChosen}) => (
+/// The chip that narrows the Library to what is on this device, on a phone.
+DrawnPart approvedDownloadedChip({required bool isChosen}) => (
   at: const Rect.fromLTWH(196, 166, 178, 44),
   part: Chip(label: 'Downloaded', isChosen: isChosen, onTap: _ignore),
   typed: isChosen ? '[√]Downloaded' : '[]Downloaded',
@@ -181,6 +192,7 @@ final _albumCompact = DrawnButtons('album', compact, [
     typed: '>x>SHUFFLE',
     sign: .shuffle,
   ),
+  _more((324, 506, 50), 334.9),
   _button(
     'Download album',
     (18, 560, 153.2),
@@ -487,11 +499,11 @@ final _albums = DrawnButtons('albums', compact, [
     typed: 'Recentlyaddedv',
     opensMenu: true,
   ),
-  _downloaded(isChosen: false),
+  approvedDownloadedChip(isChosen: false),
 ]);
 
 final _tracksOffline = DrawnButtons('banners', compact, [
-  _downloaded(isChosen: true),
+  approvedDownloadedChip(isChosen: true),
 ], isApprovedInLight: false);
 
 final _settings = DrawnButtons('settings', compact, [
@@ -516,6 +528,7 @@ final _playerCompact = DrawnButtons('player', compact, [
     kind: .quiet,
     sign: .closeDown,
   ),
+  _more((332, 4, 48), 341.9),
   ..._controls(498, .regular, const [
     (.shuffle, 'Shuffle', 29, 38, 25),
     (.previous, 'Previous', 87, 96, 25),
@@ -525,14 +538,13 @@ final _playerCompact = DrawnButtons('player', compact, [
   ]),
 ]);
 
-final _playerWide = DrawnButtons(
-  'player',
-  wide,
-  _controls(312, .large, const [
+final _playerWide = DrawnButtons('player', wide, [
+  _more((1168, 92, 48), 1177.9),
+  ..._controls(312, .large, const [
     (.shuffle, 'Shuffle', 716, 723.7, 27.6),
     (.previous, 'Previous', 786, 793.7, 27.6),
     (.pause, 'Pause', 856, 865, 24.9),
     (.next, 'Next', 926, 933.7, 27.6),
     (.repeat, 'Repeat', 996, 1003.7, 27.6),
   ]),
-);
+]);

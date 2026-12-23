@@ -2,14 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
-import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -40,6 +38,12 @@ final _sheets = <String, _Sheet>{
       for (final size in ButtonSize.values)
         _button(kind, 'Sort', sign: .sort, size: size),
     ]),
+  'button_sign_only': _inEveryState([
+    for (final kind in ButtonKind.values) _signOnly(kind, .more),
+    _signOnly(.quiet, .back),
+    _signOnly(.outlined, .more, size: .small),
+    _signOnly(.outlined, .more, size: .low),
+  ]),
   'button_round': _inEveryState([
     _round(.previous, .small),
     _round(.pause, .small),
@@ -78,6 +82,21 @@ _MakePart _button(
       size: size,
       sign: sign,
       opensMenu: opensMenu,
+      enabled: state != .disabled,
+      isBusy: state == .busy,
+      onTap: () {},
+    );
+
+_MakePart _signOnly(
+  ButtonKind kind,
+  OsmlSign sign, {
+  ButtonSize size = .regular,
+}) =>
+    (state) => Button.signOnly(
+      sign: sign,
+      label: sign.name,
+      kind: kind,
+      size: size,
       enabled: state != .disabled,
       isBusy: state == .busy,
       onTap: () {},
@@ -161,10 +180,7 @@ void _approvedTests() {
 void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
   final (:at, part: _, :typed, :letters, :rise, :frame) = part;
   expect(tester.getRect(shown), rectMoreOrLessEquals(at, epsilon: 0.1));
-  final shownFrame = find.descendant(
-    of: shown,
-    matching: find.byWidgetPredicate((part) => part is Box || part is Slab),
-  );
+  final shownFrame = find.descendant(of: shown, matching: buttonGround);
   expect(shownFrame, frame == null ? findsNothing : findsOneWidget);
   if (frame != null) {
     expect(
