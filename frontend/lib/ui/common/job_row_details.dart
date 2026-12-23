@@ -89,9 +89,7 @@ class JobRowDetails extends StatelessWidget {
     final osml = context.osml;
     final style = osml
         .type(.detail)
-        .copyWith(
-          color: osml.color(row.status == .failed ? .error : .textMuted),
-        );
+        .copyWith(color: osml.color(row.status?.detailsInk ?? .textMuted));
     return TextSpan(
       style: style,
       children: [

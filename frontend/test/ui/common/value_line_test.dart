@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -196,5 +197,24 @@ void _pressTests() {
     expect(presses, 6);
     tester.semantics.tap(find.semantics.byLabel('Mira Velde, 78 plays'));
     expect(presses, 7);
+  });
+
+  testWidgets('a value line that can be pressed is 48 pixels high where it has '
+      'the room, and all of that shows a press', (tester) async {
+    await _show(
+      tester,
+      ValueLine(label: 'Mira Velde', value: '78 plays', onTap: () {}),
+    );
+    expect(tester.getSize(_shown).height, 48);
+
+    const above = Offset(180, 3);
+    const below = Offset(180, 45);
+    final ground = (await paintingOf(tester)).colorAt(above);
+    final press = await tester.startGesture(tester.getCenter(_shown));
+    await tester.pump(kPressTimeout);
+    final pressed = await paintingOf(tester);
+    expect(pressed.colorAt(above), isNot(ground));
+    expect(pressed.colorAt(below), pressed.colorAt(above));
+    await press.up();
   });
 }

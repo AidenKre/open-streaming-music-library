@@ -22,11 +22,30 @@ extension JobStatusLook on JobStatus {
   OsmlColor get ink => _look.ink;
   String get word => _look.word;
 
-  ({OsmlSign sign, OsmlColor ink, String word}) get _look => switch (this) {
-    .running => (sign: .pending, ink: .firstInk, word: 'In progress'),
-    .done => (sign: .done, ink: .success, word: 'Done'),
-    .skipped => (sign: .pending, ink: .warning, word: 'Skipped'),
-    .incomplete => (sign: .attention, ink: .warning, word: 'Warning'),
-    .failed => (sign: .close, ink: .error, word: 'Error'),
+  /// Of the details of the job.
+  OsmlColor get detailsInk => _look.detailsInk;
+
+  ({OsmlSign sign, OsmlColor ink, String word, OsmlColor detailsInk})
+  get _look => switch (this) {
+    .running => (
+      sign: .pending,
+      ink: .firstInk,
+      word: 'In progress',
+      detailsInk: .textMuted,
+    ),
+    .done => (sign: .done, ink: .success, word: 'Done', detailsInk: .textMuted),
+    .skipped => (
+      sign: .pending,
+      ink: .warning,
+      word: 'Skipped',
+      detailsInk: .textMuted,
+    ),
+    .incomplete => (
+      sign: .attention,
+      ink: .warning,
+      word: 'Warning',
+      detailsInk: .textMuted,
+    ),
+    .failed => (sign: .close, ink: .error, word: 'Error', detailsInk: .error),
   };
 }

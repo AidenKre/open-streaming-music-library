@@ -204,7 +204,10 @@ enum SampleAlbum {
   glassHarbour(_paintLattice),
   lowTideHymns(_paintRays),
   paperOrchard(_paintWaves),
-  cinderRoad(_paintRings);
+  cinderRoad(_paintRings),
+  signalDrift(_paintSplit),
+  quietHours(_paintStripes),
+  paperHearts(_paintWideRings);
 
   const SampleAlbum(this._paintCover);
 
@@ -243,25 +246,61 @@ void _paintMoon(Canvas canvas) => canvas
   );
 
 /// A pink disc on green stripes that cross blue ones.
-void _paintLattice(Canvas canvas) {
-  canvas.drawColor(const Color(0xFF252A24), BlendMode.src);
-  final green = Paint()
-    ..color = const Color(0xFF5E7A3A)
-    ..strokeWidth = 12;
-  final blue = Paint()
-    ..color = const Color(0xFF4A6388)
-    ..strokeWidth = 7;
-  for (var x = -80.0; x <= 100; x += 40) {
-    canvas.drawLine(Offset(x, 0), Offset(x + 100, 100), green);
+void _paintLattice(Canvas canvas) => _paintDiscOnStripes(
+  canvas,
+  ground: const Color(0xFF252A24),
+  falling: (
+    ink: const Color(0xFF5E7A3A),
+    width: 12,
+    from: [for (var x = -80.0; x <= 100; x += 40) x],
+  ),
+  rising: (
+    ink: const Color(0xFF4A6388),
+    width: 7,
+    from: [for (var x = 0.0; x <= 200; x += 31) x],
+  ),
+  disc: const Color(0xFFE3B9D3),
+);
+
+/// A lilac disc on olive stripes that cross wider spaced blue ones.
+void _paintStripes(Canvas canvas) => _paintDiscOnStripes(
+  canvas,
+  ground: const Color(0xFF1C1C16),
+  falling: (
+    ink: const Color(0xFF6E6633),
+    width: 14,
+    from: [for (var x = -70.0; x <= 100; x += 40) x],
+  ),
+  rising: (
+    ink: const Color(0xFF4F6C9C),
+    width: 9,
+    from: [for (var x = 6.0; x <= 200; x += 37) x],
+  ),
+  disc: const Color(0xFFC8B3D6),
+);
+
+/// Slanting stripes, each beginning at one of [from] on the top edge.
+typedef _Stripes = ({Color ink, double width, List<double> from});
+
+/// A [disc] on stripes that go down to the right, [falling], under others that
+/// go down to the left, [rising].
+void _paintDiscOnStripes(
+  Canvas canvas, {
+  required Color ground,
+  required _Stripes falling,
+  required _Stripes rising,
+  required Color disc,
+}) {
+  canvas.drawColor(ground, BlendMode.src);
+  for (final (stripes, slant) in [(falling, 100.0), (rising, -100.0)]) {
+    final paint = Paint()
+      ..color = stripes.ink
+      ..strokeWidth = stripes.width;
+    for (final x in stripes.from) {
+      canvas.drawLine(Offset(x, 0), Offset(x + slant, 100), paint);
+    }
   }
-  for (var x = 0.0; x <= 200; x += 31) {
-    canvas.drawLine(Offset(x, 0), Offset(x - 100, 100), blue);
-  }
-  canvas.drawCircle(
-    const Offset(65, 40),
-    22,
-    Paint()..color = const Color(0xFFE3B9D3),
-  );
+  canvas.drawCircle(const Offset(65, 40), 22, Paint()..color = disc);
 }
 
 /// Eight violet rays round a small pink disc.
@@ -304,21 +343,66 @@ void _paintWaves(Canvas canvas) {
 }
 
 /// A mint ring round a red one.
-void _paintRings(Canvas canvas) {
-  canvas.drawColor(const Color(0xFF2A1C46), BlendMode.src);
-  for (final (radius, width, color) in const [
-    (37.0, 11.0, Color(0xFFB4DBC4)),
-    (27.0, 9.0, Color(0xFFA0486A)),
-  ]) {
+void _paintRings(Canvas canvas) => _paintRingsOn(
+  canvas,
+  ground: const Color(0xFF2A1C46),
+  rings: const [(37, 11, Color(0xFFB4DBC4)), (27, 9, Color(0xFFA0486A))],
+);
+
+/// A lilac ring round a turquoise and an olive one, and the last two again in
+/// the corners.
+void _paintWideRings(Canvas canvas) => _paintRingsOn(
+  canvas,
+  ground: const Color(0xFF1E1D16),
+  rings: const [
+    (15, 10, Color(0xFF55562B)),
+    (25, 10, Color(0xFF76CDD2)),
+    (35, 10, Color(0xFFC4AFD8)),
+    (55, 10, Color(0xFF62632F)),
+    (65, 10, Color(0xFF76CDD2)),
+  ],
+);
+
+/// [rings] of a radius, a width and an ink round one middle.
+void _paintRingsOn(
+  Canvas canvas, {
+  required Color ground,
+  required List<(double, double, Color)> rings,
+}) {
+  canvas.drawColor(ground, BlendMode.src);
+  for (final (radius, width, ink) in rings) {
     canvas.drawCircle(
       const Offset(47, 50),
       radius,
       Paint()
-        ..color = color
+        ..color = ink
         ..style = PaintingStyle.stroke
         ..strokeWidth = width,
     );
   }
+}
+
+/// A pale ring on violet, and a pale bar from it across yellow stripes.
+void _paintSplit(Canvas canvas) {
+  const pale = Color(0xFFCADBB8);
+  final yellow = Paint()..color = const Color(0xFFCDBB72);
+  canvas
+    ..drawColor(const Color(0xFF14131A), BlendMode.src)
+    ..drawRect(
+      const Rect.fromLTWH(0, 0, 47, 100),
+      Paint()..color = const Color(0xFF241A40),
+    )
+    ..drawRect(const Rect.fromLTWH(62.5, 0, 12.5, 100), yellow)
+    ..drawRect(const Rect.fromLTWH(87.5, 0, 12.5, 100), yellow)
+    ..drawRect(const Rect.fromLTWH(47, 40, 53, 12), Paint()..color = pale)
+    ..drawCircle(
+      const Offset(25, 50),
+      20,
+      Paint()
+        ..color = pale
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 8,
+    );
 }
 
 const albumOnCompact = SamplePage(

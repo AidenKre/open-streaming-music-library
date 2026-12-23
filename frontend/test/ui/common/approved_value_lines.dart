@@ -15,7 +15,9 @@ typedef DrawnValues = ({
   List<DrawnValue> lines,
 });
 
-/// The value lines the approved pages have, all of them on a wide screen.
+/// The value lines the approved pages have, all of them on a wide screen. The
+/// approved column beside the docked queue cuts 'Salt and Signal' to 'Salt and
+/// Sign…'; a value line shows it whole.
 final approvedValues = <DrawnValues>[
   (
     name: 'conversions',
@@ -55,24 +57,34 @@ final approvedValues = <DrawnValues>[
     name: 'stats',
     isApprovedInLight: true,
     ground: .background,
-    lines: [
-      for (final (top, number, name, plays, left) in [
-        (366.0, 1, 'Mira Velde', '78 plays', 1142.0),
-        (396.0, 2, 'Halcyon Pier', '20 plays', 1142.0),
-        (426.0, 3, 'Lantern Coast', '17 plays', 1142.0),
-        (494.0, 1, 'Salt and Signal', '42 plays', 1142.0),
-        (524.0, 2, 'Paper Hearts', '15 plays', 1142.0),
-        (554.0, 3, 'Quiet Hours', '14 plays', 1142.0),
-        (622.0, 1, 'Salt Line', '18 plays', 1142.0),
-        (652.0, 2, 'Night Drive', '7 plays', 1151.0),
-        (682.0, 3, 'Velvet Notes', '5 plays', 1151.0),
-      ])
-        (
-          at: Rect.fromLTWH(782, top, 432, 18),
-          line: ValueLine(number: number, label: name, value: plays),
-          label: 782,
-          value: left,
-        ),
-    ],
+    lines: _topLists(left: 782, width: 432),
   ),
+  (
+    name: 'stats_docked',
+    isApprovedInLight: false,
+    ground: .background,
+    lines: _topLists(left: 530.6, width: 284.1),
+  ),
+];
+
+/// The three top lists of the statistics in a column from [left] on. The values
+/// end at its right end, in letters that are 9 pixels wide.
+List<DrawnValue> _topLists({required double left, required double width}) => [
+  for (final (top, number, name, plays) in [
+    (366.0, 1, 'Mira Velde', '78 plays'),
+    (396.0, 2, 'Halcyon Pier', '20 plays'),
+    (426.0, 3, 'Lantern Coast', '17 plays'),
+    (494.0, 1, 'Salt and Signal', '42 plays'),
+    (524.0, 2, 'Paper Hearts', '15 plays'),
+    (554.0, 3, 'Quiet Hours', '14 plays'),
+    (622.0, 1, 'Salt Line', '18 plays'),
+    (652.0, 2, 'Night Drive', '7 plays'),
+    (682.0, 3, 'Velvet Notes', '5 plays'),
+  ])
+    (
+      at: Rect.fromLTWH(left, top, width, 18),
+      line: ValueLine(number: number, label: name, value: plays),
+      label: left,
+      value: left + width - 9 * plays.length,
+    ),
 ];

@@ -164,12 +164,13 @@ InkTest _of(OsmlColor token) {
 
 void _statusTests() {
   for (final status in JobStatus.values) {
-    final (sign, ink, word) = switch (status) {
-      .running => ('~', OsmlColor.firstInk, 'In progress'),
-      .done => ('*', OsmlColor.success, 'Done'),
-      .skipped => ('~', OsmlColor.warning, 'Skipped'),
-      .incomplete => ('!', OsmlColor.warning, 'Warning'),
-      .failed => ('x', OsmlColor.error, 'Error'),
+    const muted = OsmlColor.textMuted;
+    final (sign, ink, word, detailsInk) = switch (status) {
+      .running => ('~', OsmlColor.firstInk, 'In progress', muted),
+      .done => ('*', OsmlColor.success, 'Done', muted),
+      .skipped => ('~', OsmlColor.warning, 'Skipped', muted),
+      .incomplete => ('!', OsmlColor.warning, 'Warning', muted),
+      .failed => ('x', OsmlColor.error, 'Error', OsmlColor.error),
     };
     testWidgets('the status ${status.name} has its sign and ink, and its word '
         'for a screen reader', (tester) async {
@@ -184,10 +185,7 @@ void _statusTests() {
         for (final (words, wanted) in [
           (sign, ink),
           ('Still Air.flac', OsmlColor.text),
-          (
-            'Since noon',
-            status == .failed ? OsmlColor.error : OsmlColor.textMuted,
-          ),
+          ('Since noon', detailsInk),
         ]) {
           expect(
             painting.boundsOf(_of(wanted), within: _lineOf(tester, words)),
@@ -199,6 +197,29 @@ void _statusTests() {
       }
     });
   }
+
+  testWidgets('a job without details keeps its sign on a phone', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      _upload(details: const [], status: .failed),
+      tokens: _inks,
+    );
+    final painting = await paintingOf(tester);
+    expect(
+      painting.boundsOf(
+        _of(.error),
+        within: Offset.zero & tester.getSize(_shown),
+      ),
+      isNotNull,
+    );
+    expect(
+      _lineOf(tester, 'x').top,
+      greaterThanOrEqualTo(_lineOf(tester, 'Still Air.flac').bottom - 1),
+    );
+    expectLinesFit(tester, _shown, name: 'the row');
+  });
 }
 
 void _spokenTests() {
@@ -320,6 +341,20 @@ void _buttonTests() {
         );
       }
     }
+  });
+
+  testWidgets('a button that is wider than the row is narrowed to it', (
+    tester,
+  ) async {
+    const label = 'Upload this file anyway';
+    await _show(
+      tester,
+      _failed([_button(label)]),
+      room: (page: 240, row: 240),
+      textScale: 1.3,
+    );
+    expect(tester.takeException(), isNull);
+    expect(_placeOf(tester, label).right, lessThanOrEqualTo(240.1));
   });
 }
 

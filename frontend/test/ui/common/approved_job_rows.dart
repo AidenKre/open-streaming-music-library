@@ -281,7 +281,7 @@ final _conversionsOnCompact = [
     _onCompact(
       top,
       height: 66,
-      album: .glassHarbour,
+      album: .quietHours,
       titleLines: [title],
       details: ['To MP3 320 kbps', sizes],
       detailLines: ['To MP3 320 kbps', sizes],
@@ -290,7 +290,7 @@ final _conversionsOnCompact = [
   _onCompact(
     532,
     height: 66,
-    album: .glassHarbour,
+    album: .quietHours,
     titleLines: ['Paper Grass'],
     details: ['Converted to MP3', '320 kbps', '9 MB'],
     detailLines: ['Converted to MP3', '320 kbps  ·  9 MB'],
@@ -300,7 +300,7 @@ final _conversionsOnCompact = [
   _onCompact(
     598,
     height: 92,
-    album: .glassHarbour,
+    album: .quietHours,
     titleLines: ['Clear Signal'],
     details: ['The conversion failed.'],
     detailLines: ['The conversion failed.'],
@@ -329,7 +329,7 @@ final _conversionsOnWide = [
       top,
       left: 48,
       right: 620,
-      album: .glassHarbour,
+      album: .quietHours,
       title: title,
       details: ['To MP3 320 kbps', sizes],
       button: 'Cancel',
@@ -344,7 +344,7 @@ final _conversionsOnWide = [
       top,
       left: 690,
       right: 1216,
-      album: .glassHarbour,
+      album: .quietHours,
       title: title,
       details: ['Converted to MP3', '320 kbps', size],
       status: .done,
@@ -354,7 +354,7 @@ final _conversionsOnWide = [
     294,
     left: 690,
     right: 1216,
-    album: .glassHarbour,
+    album: .quietHours,
     title: 'Clear Signal',
     details: ['The conversion failed.'],
     status: .failed,
@@ -371,7 +371,7 @@ final _uploadsOnCompact = [
     _onCompact(
       top,
       height: 78,
-      album: .lowTideHymns,
+      album: .signalDrift,
       titleLines: [title],
       details: ['Uploading', sizes],
       detailLines: ['Uploading', sizes],
@@ -450,7 +450,7 @@ final _uploadsOnWide = [
       top,
       left: 48,
       right: 780,
-      album: .lowTideHymns,
+      album: .signalDrift,
       title: title,
       details: details,
       status: status,
@@ -610,7 +610,7 @@ final _downloadsOnCompact = [
   _onCompact(
     500,
     height: 66,
-    album: .cinderRoad,
+    album: .paperHearts,
     titleLines: ['Paper Hearts'],
     details: ['Album', '6 of 9 tracks', '32 MB'],
     detailLines: ['Album  ·  6 of 9 tracks', '32 MB'],
@@ -650,7 +650,7 @@ final _downloadsOnWide = [
   for (final (top, album, title, details) in [
     (
       520.0,
-      SampleAlbum.cinderRoad,
+      SampleAlbum.paperHearts,
       'Paper Hearts',
       ['Album', '6 of 9 tracks', '32 MB'],
     ),
@@ -675,9 +675,9 @@ final _downloadsOnWide = [
     (250.0, SampleAlbum.saltAndSignal, 'Soft Moon', '5.2 MB'),
     (312.0, SampleAlbum.saltAndSignal, 'Second Sky', '7.0 MB'),
     (374.0, SampleAlbum.saltAndSignal, 'Amber Garden', '4.9 MB'),
-    (498.0, SampleAlbum.cinderRoad, 'Slow Light', '4.8 MB'),
-    (560.0, SampleAlbum.cinderRoad, 'Lantern Gate', '4.5 MB'),
-    (622.0, SampleAlbum.cinderRoad, 'Low Bridge', '4.3 MB'),
+    (498.0, SampleAlbum.paperHearts, 'Slow Light', '4.8 MB'),
+    (560.0, SampleAlbum.paperHearts, 'Lantern Gate', '4.5 MB'),
+    (622.0, SampleAlbum.paperHearts, 'Low Bridge', '4.3 MB'),
   ])
     _onWide(
       top,
