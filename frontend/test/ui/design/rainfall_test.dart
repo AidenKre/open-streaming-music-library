@@ -181,7 +181,7 @@ void _landingTests() {
     final line = rain.waterAt(landed).where((mark) => !isSpray(mark));
     for (final x in [67.5, 76.5, 85.5]) {
       expect(
-        line.any((mark) => (mark.center - Offset(x, 89)).distance < 0.05),
+        line.any((mark) => (mark.center - Offset(x, 90)).distance < 0.05),
         isTrue,
         reason: 'the line of water at $x',
       );

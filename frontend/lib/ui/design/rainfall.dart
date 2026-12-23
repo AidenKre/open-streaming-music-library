@@ -51,8 +51,8 @@ class Rainfall {
     ];
     final middle = edge - rainCell.height / 2;
     return [
-      // Its other print is struck 3 pixels lower and has to be in sight too.
-      ..._lineOfWater(landings, now, middle - 3),
+      // Raised so far that its other print, struck lower, ends on the edge.
+      ..._lineOfWater(landings, now, middle - 2),
       for (final landing in landings)
         if (landing.age < _splashSeconds)
           ..._splashOf(landing, middle, leastInk),

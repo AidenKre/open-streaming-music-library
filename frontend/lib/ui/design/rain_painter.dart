@@ -20,7 +20,8 @@ abstract class RainPainter extends CustomPainter {
   final Color firstInk;
   final Color secondInk;
 
-  /// What the marks are printed on.
+  /// The colour of the page, from which the least ink is worked out, also for
+  /// drips on a bar.
   final Color background;
 
   late final leastInk = LeastInk.on(

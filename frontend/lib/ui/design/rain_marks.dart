@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-/// A character struck once: with its middle at [center] of the page, in the
-/// type size [size] and turned clockwise by [turn] radians, in the first or the
-/// second of the two print inks.
+/// A character struck once: with its middle at [center], measured from the top
+/// left corner of the box that is painted, in the type size [size] and turned
+/// clockwise by [turn] radians, in the first or the second of the two print
+/// inks.
 typedef RainMark = ({
   String character,
   Offset center,
