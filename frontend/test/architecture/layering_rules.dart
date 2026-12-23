@@ -75,6 +75,29 @@ Layer _plainModels(SourceTree lib) => Layer(
 bool _isRiverpod(String target) =>
     _packages.holds(target) && target.split('/').first.contains('riverpod');
 
+/// What a view model is made of, and how long it and a view may be.
+List<Rule> _shapeRules(Layer viewModels, Layer views, Layer plainModels) => [
+  const StateHolderShapeRule(
+    'ViewModel',
+    because: 'a view reads a state provider and calls a commands provider',
+  ),
+  StateTypesRule(
+    'ViewModel',
+    mayHold: [plainModels],
+    because: 'a state hands a view plain data, never a type of the model',
+  ),
+  FileLengthRule(
+    viewModels,
+    atMost: 400,
+    because: 'a longer view model does the work of several',
+  ),
+  FileLengthRule(
+    views,
+    atMost: 300,
+    because: 'a longer view is split into sections',
+  ),
+];
+
 /// The rules for [lib]. It is needed first to find the view models, which are
 /// known by their class and not by where they are.
 List<Rule> layeringRules(SourceTree lib) {
@@ -111,25 +134,7 @@ List<Rule> layeringRules(SourceTree lib) {
       barred: _stateHolders,
       because: 'state in a feature is held by a ViewModel',
     ),
-    const StateHolderShapeRule(
-      'ViewModel',
-      because: 'a view reads a state provider and calls a commands provider',
-    ),
-    StateTypesRule(
-      'ViewModel',
-      mayHold: [plainModels],
-      because: 'a state hands a view plain data, never a type of the model',
-    ),
-    FileLengthRule(
-      viewModels,
-      atMost: 400,
-      because: 'a longer view model does the work of several',
-    ),
-    FileLengthRule(
-      views,
-      atMost: 300,
-      because: 'a longer view is split into sections',
-    ),
+    ..._shapeRules(viewModels, views, plainModels),
     LayerRule(
       _design,
       mayImport: [_design, _unstyledPackages],
