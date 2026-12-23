@@ -1,0 +1,478 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/display.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/page_spec.dart';
+import 'package:frontend/ui/design/refresh_button.dart';
+import 'package:frontend/ui/design/select_button.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/toner_patch.dart';
+
+import '../../helpers/app_fonts.dart';
+import '../../helpers/pressables.dart';
+import '../../helpers/typed_parts.dart';
+import 'page_stage.dart';
+
+final _title = find.byType(Display);
+final _refresh = find.byType(RefreshButton);
+final _select = find.byType(SelectButton);
+final _patch = find.byType(TonerPatch);
+
+RefreshButton _refreshButton() => RefreshButton(onRefresh: () async {});
+
+SelectButton _selectButton() => SelectButton(isSelecting: false, onTap: () {});
+
+/// Shows [spec] in a new window of [size], where the frame has a [bell].
+Future<PageStage> _open(
+  WidgetTester tester,
+  PageSpec spec, {
+  Size size = compactWindow,
+  Widget? bell,
+}) async {
+  final stage = PageStage(tester, size: size);
+  await tester.pumpWidget(const SizedBox());
+  await stage.show(
+    spec,
+    frame: (page) => PageFrameScope(bell: bell, child: page),
+  );
+  return stage;
+}
+
+/// Whether two parts stand side by side, on one line.
+bool _areOnOneLine(Rect one, Rect other) =>
+    one.top < other.bottom && other.top < one.bottom && !one.overlaps(other);
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _absentPartTests();
+  _titleTests();
+  _refreshTests();
+  _patchTests();
+  _lineTests();
+  _textScaleTests();
+}
+
+void _absentPartTests() {
+  testWidgets('a page with nothing but its body begins with that', (
+    tester,
+  ) async {
+    for (final size in [compactWindow, wideWindow]) {
+      final spec = PageSpec(body: [pageRows(3)]);
+      await _open(tester, spec, size: size);
+      expect(tester.getTopLeft(rowAt(0)), Offset.zero, reason: '$size');
+    }
+  });
+
+  testWidgets('a part that is not there leaves no gap on the first line', (
+    tester,
+  ) async {
+    const some = [true, false];
+    final titles = <Rect>{};
+    final gaps = <double>{};
+    for (final (hasRefresh, hasButton, hasBell) in [
+      for (final refresh in some)
+        for (final button in some)
+          for (final bell in some) (refresh, button, bell),
+    ]) {
+      final spec = PageSpec(
+        title: const PageTitle('Library'),
+        refresh: hasRefresh ? _refreshButton() : null,
+        headerButtons: [if (hasButton) part('button', width: 80)],
+        body: [pageRows(3)],
+      );
+      await _open(tester, spec, bell: hasBell ? part('bell') : null);
+
+      titles.add(tester.getRect(_title));
+      final button = hasButton ? targetOf(tester, 'button') : null;
+      final bell = hasBell ? targetOf(tester, 'bell') : null;
+      final last = bell ?? button;
+      if (last != null) expect(last.right, closeTo(374, 0.1));
+      if (bell != null && button != null) gaps.add(bell.left - button.right);
+    }
+    expect(titles, hasLength(1));
+    expect(gaps.single, inInclusiveRange(4, 16));
+  });
+
+  testWidgets('a page can leave the bell of the frame out, and has its room', (
+    tester,
+  ) async {
+    for (final showsBell in [true, false]) {
+      final spec = PageSpec(
+        title: const PageTitle('Library'),
+        showsBell: showsBell,
+        headerButtons: [part('button')],
+        body: [pageRows(3)],
+      );
+      await _open(tester, spec, bell: part('bell'));
+
+      expect(isSeen('bell'), showsBell);
+      final last = targetOf(tester, showsBell ? 'bell' : 'button');
+      expect(last.right, closeTo(374, 0.1));
+    }
+  });
+
+  testWidgets('what leads the first line stands at its left on compact, and is '
+      'not on a wide page', (tester) async {
+    final spec = PageSpec(leading: part('mark'), body: [pageRows(3)]);
+
+    await _open(tester, spec, bell: part('bell'));
+    expect(targetOf(tester, 'mark').left, closeTo(16, 2));
+    expect(targetOf(tester, 'bell').right, closeTo(374, 0.1));
+    expect(
+      _areOnOneLine(targetOf(tester, 'mark'), targetOf(tester, 'bell')),
+      isTrue,
+    );
+
+    await _open(tester, spec, size: wideWindow);
+    expect(named('mark'), findsNothing);
+    expect(tester.getTopLeft(rowAt(0)), Offset.zero);
+  });
+}
+
+void _titleTests() {
+  testWidgets('each kind of title has its size, and stands beside Back or on a '
+      'line below it', (tester) async {
+    for (final (size, title, step, isBesideExit) in [
+      (compactWindow, const PageTitle('Tides'), OsmlType.displayCompact, false),
+      (
+        compactWindow,
+        const PageTitle('Tides', isBesideExit: true),
+        OsmlType.displayCompact,
+        true,
+      ),
+      (wideWindow, const PageTitle('Tides'), OsmlType.display, true),
+      (
+        compactWindow,
+        const PageTitle('Tides', kind: .item),
+        OsmlType.displaySmall,
+        false,
+      ),
+      (
+        wideWindow,
+        const PageTitle('Tides', kind: .item),
+        OsmlType.displayLarge,
+        false,
+      ),
+    ]) {
+      final spec = PageSpec(title: title, exit: .back, body: [pageRows(3)]);
+      await _open(tester, spec, size: size);
+
+      final reason = '${title.kind} at ${size.width}';
+      final exit = tester.getRect(exitButton());
+      final place = tester.getRect(_title);
+      expect(tester.widget<Display>(_title).step, step, reason: reason);
+      expect(_areOnOneLine(exit, place), isBesideExit, reason: reason);
+      if (isBesideExit) {
+        expect(place.left, greaterThan(exit.right), reason: reason);
+      } else {
+        expect(place.top, greaterThanOrEqualTo(exit.bottom - 2));
+      }
+    }
+  });
+
+  testWidgets('the lines of a title stand right above and below it', (
+    tester,
+  ) async {
+    final spec = PageSpec(
+      title: const PageTitle(
+        'Salt and Signal',
+        kind: .item,
+        lineAbove: 'Library · Album',
+        lineBelow: 'Mira Velde',
+      ),
+      exit: .back,
+      body: [pageRows(3)],
+    );
+    for (final size in [compactWindow, wideWindow]) {
+      await _open(tester, spec, size: size);
+
+      final title = tester.getRect(_title);
+      final above = tester.getRect(
+        find.textContaining(
+          RegExp(r'library\s+·\s+album', caseSensitive: false),
+        ),
+      );
+      final below = tester.getRect(find.text('Mira Velde'));
+      expect(above.bottom, lessThanOrEqualTo(title.top + 8), reason: '$size');
+      expect(above.top, greaterThan(tester.getRect(exitButton()).top));
+      expect(below.top, greaterThanOrEqualTo(title.bottom - 8));
+      expect(below.bottom, lessThanOrEqualTo(tester.getRect(rowAt(0)).top));
+    }
+  });
+}
+
+/// Pages on which the title leaves room for the refresh button.
+final _refreshedPages =
+    <({String name, Size size, PageTitle title, PageExit? exit})>[
+      (
+        name: 'a page on compact',
+        size: compactWindow,
+        title: const PageTitle('Library', lineBelow: '23 albums'),
+        exit: null,
+      ),
+      (
+        name: 'an album on compact',
+        size: compactWindow,
+        title: const PageTitle('Tides', kind: .item, lineAbove: 'Album'),
+        exit: .back,
+      ),
+      (
+        name: 'a page on wide',
+        size: wideWindow,
+        title: const PageTitle('Downloaded', lineBelow: '70 tracks'),
+        exit: .back,
+      ),
+      (
+        name: 'an album on wide',
+        size: wideWindow,
+        title: const PageTitle('Tides', kind: .item, lineAbove: 'Album'),
+        exit: .back,
+      ),
+      (
+        name: 'a page on wide with its tabs beside the title',
+        size: wideWindow,
+        title: const PageTitle('Library', lineBelow: '23 albums'),
+        exit: null,
+      ),
+    ];
+
+/// Where each part of a page is but the patch, which takes the room that is
+/// left.
+Map<String, Rect> _placesOfAll(WidgetTester tester) => {
+  'title': tester.getRect(_title),
+  if (exitButton().evaluate().isNotEmpty) 'exit': tester.getRect(exitButton()),
+  'select': tester.getRect(_select),
+  for (final name in ['button', 'bell', 'action', 'tabs', 'search', 'sort'])
+    if (named(name).evaluate().isNotEmpty) name: targetOf(tester, name),
+  'first row': tester.getRect(rowAt(0)),
+};
+
+void _refreshTests() {
+  for (final (:name, :size, :title, :exit) in _refreshedPages) {
+    testWidgets('no other part has another place because of the refresh '
+        'button: $name', (tester) async {
+      // There the search has the right end of the line.
+      final hasButtons = size == compactWindow || exit != null;
+      PageSpec spec({RefreshButton? refresh, RefreshPlace? place}) => PageSpec(
+        title: title,
+        exit: exit,
+        tonerPatch: const TonerPatch(),
+        headerButtons: [if (hasButtons) part('button')],
+        refresh: refresh,
+        refreshPlace: place ?? .afterTitle,
+        actions: [part('action')],
+        tools: PageTools(
+          tabs: part('tabs', width: 200),
+          search: part('search'),
+          sort: part('sort'),
+        ),
+        select: _selectButton(),
+        body: [pageRows(3)],
+      );
+      final bell = hasButtons ? part('bell') : null;
+      await _open(tester, spec(), size: size, bell: bell);
+      final without = _placesOfAll(tester);
+
+      for (final place in RefreshPlace.values) {
+        await _open(
+          tester,
+          spec(refresh: _refreshButton(), place: place),
+          size: size,
+          bell: bell,
+        );
+        final places = _placesOfAll(tester);
+        expect(places, without, reason: place.name);
+
+        final refresh = tester.getRect(_refresh);
+        final (:left, :right) = switch (place) {
+          .afterTitle => (left: places['title']!, right: null),
+          .besideSelect => (left: null, right: places['select']!),
+        };
+        if (left != null) {
+          expect(refresh.left - left.right, inInclusiveRange(0, 16));
+        }
+        if (right != null) {
+          expect(right.left - refresh.right, inInclusiveRange(0, 16));
+        }
+        expect(_areOnOneLine(refresh, left ?? right!), isTrue);
+        for (final MapEntry(:key, :value) in places.entries) {
+          expect(refresh.overlaps(value), isFalse, reason: '$place, $key');
+        }
+      }
+    });
+  }
+
+  testWidgets('a title too long for both wraps, and the refresh button stays '
+      'in the window', (tester) async {
+    final spec = PageSpec(
+      title: const PageTitle('Songs for a very long drive home', kind: .item),
+      refresh: _refreshButton(),
+      tonerPatch: const TonerPatch(),
+      body: [pageRows(3)],
+    );
+    await _open(tester, spec);
+
+    final title = tester.getRect(_title);
+    final refresh = tester.getRect(_refresh);
+    expect(title.height, greaterThan(50));
+    expect(refresh.left, greaterThanOrEqualTo(title.right));
+    expect(refresh.right, lessThanOrEqualTo(376));
+    expect(tester.getRect(rowAt(0)).top, greaterThanOrEqualTo(title.bottom));
+  });
+}
+
+void _patchTests() {
+  testWidgets('the toner patch says nothing to a screen reader and is behind '
+      'no button', (tester) async {
+    PageSpec spec({required TonerPatch? patch, PageTitle? title}) => PageSpec(
+      title: title,
+      exit: .back,
+      tonerPatch: patch,
+      refresh: title == null ? null : _refreshButton(),
+      headerButtons: [part('button', width: 40)],
+      body: [pageRows(3)],
+    );
+    const beside = PageTitle('Up', isBesideExit: true);
+    for (final title in [null, beside, const PageTitle('Tides', kind: .item)]) {
+      final bell = part('bell', width: 40);
+      await _open(tester, spec(patch: null, title: title), bell: bell);
+      final spoken = spokenLabels(tester);
+      await _open(
+        tester,
+        spec(patch: const TonerPatch(), title: title),
+        bell: bell,
+      );
+
+      final reason = '${title?.kind}, ${title?.isBesideExit}';
+      final patch = tester.getRect(_patch);
+      expect(spokenLabels(tester), spoken, reason: reason);
+      expect(spoken, contains('Back'), reason: reason);
+      expect(patch.width, greaterThan(20), reason: reason);
+      final others = [
+        tester.getRect(exitButton()),
+        targetOf(tester, 'button'),
+        targetOf(tester, 'bell'),
+        if (title != null) ...[
+          tester.getRect(_title),
+          tester.getRect(_refresh),
+        ],
+      ];
+      for (final other in others) {
+        expect(patch.overlaps(other), isFalse, reason: '$reason, $other');
+      }
+      if (title != null) {
+        final refresh = tester.getRect(_refresh);
+        expect(patch.left, greaterThanOrEqualTo(refresh.right), reason: reason);
+        expect(_areOnOneLine(patch, refresh), isTrue, reason: reason);
+      }
+    }
+  });
+}
+
+/// The page of the library, whose parts stand on fewer lines where it is wide.
+final _library = PageSpec(
+  title: const PageTitle('Library', lineBelow: '23 albums'),
+  actions: [part('action')],
+  tools: PageTools(
+    tabs: part('tabs', width: 300),
+    search: part('search', width: 200),
+    sort: part('sort', width: 160),
+  ),
+  select: _selectButton(),
+  body: [pageRows(3)],
+);
+
+void _lineTests() {
+  testWidgets('on compact each of the tools has its line below the actions, '
+      'and the last line has the line of the title and Select', (tester) async {
+    await _open(tester, _library);
+
+    final lines = [
+      tester.getRect(_title),
+      for (final name in ['action', 'tabs', 'search', 'sort'])
+        targetOf(tester, name),
+      tester.getRect(_select),
+      tester.getRect(rowAt(0)),
+    ];
+    for (var line = 1; line < lines.length; line++) {
+      expect(
+        lines[line].top,
+        greaterThanOrEqualTo(lines[line - 1].bottom - 2),
+        reason: 'line $line',
+      );
+    }
+    final lineBelow = tester.getRect(find.text('23 albums'));
+    final select = tester.getRect(_select);
+    expect(lineBelow.center.dy, closeTo(select.center.dy, 3));
+    expect(lineBelow.right, lessThan(select.left));
+    expect(select.right, closeTo(374, 2.1));
+  });
+
+  testWidgets('on a wide page the tabs and the search are on the line of the '
+      'title, and the sort is on that of the actions', (tester) async {
+    await _open(tester, _library, size: wideWindow);
+
+    final title = tester.getRect(_title);
+    final tabs = targetOf(tester, 'tabs');
+    final search = targetOf(tester, 'search');
+    final action = targetOf(tester, 'action');
+    final sort = targetOf(tester, 'sort');
+    final select = tester.getRect(_select);
+    final lineBelow = tester.getRect(find.text('23 albums'));
+
+    expect(_areOnOneLine(title, tabs), isTrue);
+    expect(tabs.left, greaterThan(title.right));
+    expect(_areOnOneLine(tabs, search), isTrue);
+    expect(search.right, closeTo(1240, 0.1));
+    expect(lineBelow.top, greaterThanOrEqualTo(tabs.bottom - 12));
+    expect(lineBelow.left, greaterThan(title.right));
+    expect(_areOnOneLine(action, sort), isTrue);
+    expect(_areOnOneLine(sort, select), isTrue);
+    expect(sort.top, greaterThanOrEqualTo(title.bottom - 12));
+    expect(select.right, closeTo(1240, 2.1));
+  });
+
+  testWidgets('actions that do not fit go on in the next row', (tester) async {
+    final spec = PageSpec(
+      actions: [for (final name in 'abcd'.split('')) part(name, width: 150)],
+      body: [pageRows(3)],
+    );
+    await _open(tester, spec);
+
+    final [a, b, c, d] = [
+      for (final name in 'abcd'.split('')) targetOf(tester, name),
+    ];
+    expect(_areOnOneLine(a, b), isTrue);
+    expect(c.top, greaterThanOrEqualTo(a.bottom));
+    expect(c.left, a.left);
+    expect(_areOnOneLine(c, d), isTrue);
+    expect(tester.getRect(rowAt(0)).top, greaterThanOrEqualTo(d.bottom));
+  });
+}
+
+void _textScaleTests() {
+  testWidgets('all text on the page grows to 130% and no further', (
+    tester,
+  ) async {
+    setTextScale(tester, 2);
+    final sizes = <String, double>{};
+    Widget reader(String place) => Builder(
+      builder: (context) {
+        sizes[place] = MediaQuery.textScalerOf(context).scale(10);
+        return const SizedBox(width: 20, height: 20);
+      },
+    );
+    final spec = PageSpec(
+      actions: [reader('header')],
+      bottomSlot: reader('bottom slot'),
+      body: [SliverToBoxAdapter(child: reader('body'))],
+    );
+    await PageStage(tester).show(spec);
+
+    expect(sizes.keys, unorderedEquals(['header', 'bottom slot', 'body']));
+    for (final MapEntry(key: place, value: size) in sizes.entries) {
+      expect(size, closeTo(13, 1e-9), reason: place);
+    }
+  });
+}

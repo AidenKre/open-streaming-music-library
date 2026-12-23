@@ -1,0 +1,182 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/page_spec.dart';
+import 'package:frontend/ui/design/page_template.dart';
+import 'package:frontend/ui/design/refresh_button.dart';
+
+import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_app.dart';
+import '../../helpers/osml_themes.dart';
+import '../../helpers/render_capture.dart';
+import 'covered_page_sample.dart';
+import 'page_samples.dart';
+import 'page_stage.dart';
+
+const _bothWindows = [compactWindow, wideWindow];
+
+/// A page in a state that its renders show.
+class _Scene {
+  const _Scene(
+    this.state,
+    this.spec, {
+    this.windows = _bothWindows,
+    this.bell,
+    this.enter = _asOpened,
+    this.times = const {'': Duration.zero},
+  });
+
+  final String state;
+  final PageSpec Function(SamplePages pages) spec;
+  final List<Size> windows;
+  final Widget? bell;
+
+  /// What a user does on the page before the picture.
+  final Future<void> Function(WidgetTester tester) enter;
+
+  /// When a picture is taken, each by the end of its name.
+  final Map<String, Duration> times;
+}
+
+Future<void> _asOpened(WidgetTester _) async {}
+
+/// Scrolls the header out of sight.
+Future<void> _scrollDown(WidgetTester tester) async {
+  final page = tester.getRect(find.byType(PageTemplate));
+  for (var drag = 0; drag < 3; drag++) {
+    await tester.dragFrom(
+      page.bottomCenter - const Offset(0, 30),
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _pressRefresh(WidgetTester tester) async {
+  await tester.tap(find.byType(RefreshButton));
+  await tester.pump();
+}
+
+/// A refresh that goes on for as long as the picture is taken.
+Future<void> _endless() => Completer<void>().future;
+
+final _scenes = [
+  _Scene('library', (pages) => pages.library()),
+  _Scene('library_selecting', (pages) => pages.library(isSelecting: true)),
+  _Scene('library_scrolled', (pages) => pages.library(), enter: _scrollDown),
+  _Scene(
+    'album',
+    (pages) => pages.album,
+    windows: const [compactWindow],
+    bell: const SampleBell(count: 3),
+  ),
+  _Scene(
+    'album_scrolled',
+    (pages) => pages.albumAtTracks,
+    windows: const [compactWindow],
+    bell: const SampleBell(count: 3),
+  ),
+  _Scene(
+    'home',
+    (pages) => pages.home,
+    windows: const [compactWindow],
+    bell: const SampleBell(count: 3),
+    times: const {
+      '_t00': Duration.zero,
+      '_t13': Duration(milliseconds: 1300),
+      '_t26': Duration(milliseconds: 2600),
+      '_t39': Duration(milliseconds: 3900),
+    },
+  ),
+  _Scene(
+    'settings',
+    (pages) => pages.settings,
+    windows: const [compactWindow],
+    bell: const SampleBell(),
+  ),
+  _Scene('title_only', (pages) => pages.titleOnly),
+  _Scene('large_title', (pages) => pages.largeTitle(onRefresh: _endless)),
+  _Scene(
+    'large_title_busy',
+    (pages) => pages.largeTitle(onRefresh: _endless),
+    enter: _pressRefresh,
+  ),
+  _Scene('large_title_without_refresh', (pages) => pages.largeTitle()),
+  _Scene(
+    'every_part',
+    (pages) => pages.everyPart,
+    bell: const SampleBell(count: 3),
+  ),
+  _Scene(
+    'every_part_scrolled',
+    (pages) => pages.everyPart,
+    bell: const SampleBell(count: 3),
+    enter: _scrollDown,
+  ),
+];
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _renderTests();
+}
+
+void _renderTests() {
+  for (final scene in _scenes) {
+    for (final theme in osmlThemes.keys) {
+      final name = scene.state.replaceAll('_', ' ');
+      testWidgets('$name: the page fits its window at both text sizes, in the '
+          '$theme theme', (tester) async {
+        for (final window in scene.windows) {
+          await _draw(tester, scene, theme: theme, window: window);
+        }
+      });
+    }
+  }
+}
+
+Future<void> _draw(
+  WidgetTester tester,
+  _Scene scene, {
+  required String theme,
+  required Size window,
+}) async {
+  final cover = sampleCover();
+  final pages = SamplePages(cover, isWide: window == wideWindow);
+  for (final MapEntry(key: ending, value: time) in scene.times.entries) {
+    await captureRenders(
+      tester,
+      page: 'page_${scene.state}',
+      state: '$theme$ending',
+      widths: [window.width],
+      height: window.height,
+      textScales: const [1, 1.3],
+      builder: (_) => osmlApp(
+        osmlThemes[theme]!,
+        SampleFrame(spec: scene.spec(pages), cover: cover, bell: scene.bell),
+      ),
+      beforeCapture: (tester) async {
+        await tester.pump();
+        await scene.enter(tester);
+        await tester.pump(time);
+        expect(tester.takeException(), isNull);
+        _expectInWindow(tester, window);
+      },
+    );
+  }
+}
+
+/// All that can be pressed is whole between the sides of the window.
+void _expectInWindow(WidgetTester tester, Size window) {
+  final places = placesOn(tester.element(find.byType(SampleFrame)));
+  final targets = (places['targets']! as List<Object>)
+      .cast<Map<String, Object>>();
+  expect(targets, isNotEmpty);
+  for (final target in targets) {
+    final [left, _, width, _] = target['rect']! as List<double>;
+    final name = target['name']! as String;
+    expect(left, greaterThanOrEqualTo(0), reason: name);
+    expect(left + width, lessThanOrEqualTo(window.width), reason: name);
+  }
+}
