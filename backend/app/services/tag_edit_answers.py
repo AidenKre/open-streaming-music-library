@@ -4,7 +4,7 @@ routes, and the worker that runs a batch in the background."""
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from app.core.api_errors import operation_conflict
+from app.core.api_errors import operation_conflict, server_busy
 from app.core.permission_refusal import permission_refused_error
 from app.database import (
     AlbumNameInUse,
@@ -35,7 +35,6 @@ from app.services.track_edit_errors import (
     empty_edit,
     master_write_failed,
     name_in_use,
-    server_busy,
     track_not_found,
 )
 from app.services.track_editor import MasterFileRefused, MasterWriteError, NameInUse
