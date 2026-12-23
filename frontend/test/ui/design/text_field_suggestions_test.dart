@@ -206,7 +206,7 @@ void _choosingTests() {
       expect(shownIn(tester, _artist), 'Mirage');
       expect(caretIn(tester, _artist), 6);
       expect(reports, ['mir', 'Mirage']);
-      expect((submitted, keys), (isEmpty, isEmpty));
+      expect([submitted, keys], [isEmpty, isEmpty]);
       expect((focus.hasFocus, losses), (true, 0));
       // The caller has found it once more.
       expect(_listed(tester), isEmpty);
@@ -256,7 +256,13 @@ void _markingTests() {
     expect(keys, [_enter]);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect((reports, submitted), (['mir'], ['mir']));
+    expect(
+      [reports, submitted],
+      [
+        ['mir'],
+        ['mir'],
+      ],
+    );
     expect(_listed(tester), isEmpty);
   });
 }
