@@ -75,7 +75,6 @@ from app.database.tracks import ConversionJobActive
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.models.write_mode import WriteMode
 from app.services import audio_identity, file_ops, metadata, transcoder
 from app.services import conversion as conversion_module
 from app.services import track_editor as track_editor_module
@@ -89,6 +88,7 @@ from app.services.encoded_cache import evict_track_caches
 from app.services.keyed_locks import KeyedLocks
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, AudioReading
 from app.services.storage_ledger import StorageLedger
+from app.services.track_edit import WriteMode
 from app.services.track_editor import (
     MasterWriteError,
     PendingOldMasters,
