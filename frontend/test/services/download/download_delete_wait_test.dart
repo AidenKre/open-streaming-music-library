@@ -1,0 +1,123 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/download/bounded_wait.dart';
+import 'package:frontend/services/download/worker_pool.dart';
+import 'package:frontend/services/download_manager.dart';
+import 'package:frontend/services/quality_presets.dart';
+
+import '../../helpers/download_freeze_world.dart';
+import '../../helpers/upload_manager_harness.dart' show ManualTimers;
+
+/// Holds the first download just before its rename, as a stuck disk would:
+/// inside the commit step, holding its file's path lock.
+({Future<void> held, void Function() release}) _stick(DownloadManager m) {
+  final held = Completer<void>();
+  final release = Completer<void>();
+  m.testHookBeforeRename = (_) async {
+    if (held.isCompleted) return;
+    held.complete();
+    await release.future;
+  };
+  return (held: held.future, release: release.complete);
+}
+
+void _waitTests() {
+  test('work that ends in time ends the wait and its timer', () async {
+    final timers = ManualTimers();
+
+    await waitAtMost(Future.value(), const Duration(seconds: 1), timers.call);
+
+    expect(timers.active, isEmpty);
+  });
+
+  test("work's error in time is passed on", () async {
+    await expectLater(
+      waitAtMost(
+        Future.error(StateError('x')),
+        const Duration(seconds: 1),
+        ManualTimers().call,
+      ),
+      throwsStateError,
+    );
+  });
+
+  test('the bound ends the wait; a later error goes nowhere', () async {
+    final timers = ManualTimers();
+    final work = Completer<void>();
+    final wait = waitAtMost(
+      work.future,
+      const Duration(seconds: 1),
+      timers.call,
+    );
+
+    timers.fire();
+    await wait;
+    work.completeError(StateError('late'));
+    await pumpEventQueue();
+  });
+}
+
+void main() {
+  group('waitAtMost', _waitTests);
+
+  late DownloadFreezeWorld world;
+  late DownloadManager manager;
+
+  setUp(() async {
+    world = await DownloadFreezeWorld.create();
+    manager = await world.manager();
+  });
+
+  test('a delete waits at most the set time for a running download', () async {
+    final stuck = _stick(manager);
+    final track = await world.track('a');
+    await manager.enqueueTracks([track], quality: originalQuality);
+    await stuck.held;
+
+    var deleted = false;
+    final delete = manager.deleteDownload('a').then((_) => deleted = true);
+    await pumpEventQueue();
+    expect(deleted, isFalse);
+    world.timers.fire(WorkerPool.deleteWorkerWaitBound);
+    await delete;
+
+    expect(manager.state.jobs, isEmpty);
+    expect((await world.row('a')).filePath, isNull);
+
+    // Asked for again, it waits for the download that is still running.
+    await manager.enqueueTracks([track], quality: originalQuality);
+    await pumpEventQueue();
+    expect(manager.state.jobs.single.isQueued, isTrue);
+    expect(world.requests, 1);
+
+    stuck.release();
+    await downloadsAre(manager, (s) => s.jobs.single.isCompleted);
+    expect(world.requests, 2);
+    expect((await world.row('a')).filePath, 'a.m4a');
+    expect(world.files(), ['a.m4a']);
+  });
+
+  // The row names a file that is gone, so the download writes that name.
+  test('a delete does not wait for the file a stuck download holds', () async {
+    final stuck = _stick(manager);
+    final track = await world.track('a', filePath: 'a.m4a');
+    await manager.enqueueTracks([track], quality: originalQuality);
+    await stuck.held;
+
+    final delete = manager.deleteDownloadsForUuids(['a']);
+    world.timers.fire(WorkerPool.deleteWorkerWaitBound);
+    await delete;
+
+    expect((await world.row('a')).filePath, isNull);
+    stuck.release();
+    await manager.enqueueTracks([
+      await world.track('b'),
+    ], quality: originalQuality);
+    await manager.cancelActive('a');
+    await downloadsAre(manager, (s) => s.jobs.single.isCompleted);
+    await pumpEventQueue();
+    expect((await world.row('a')).filePath, isNull);
+    expect(world.files(), ['b.m4a']);
+  });
+}
