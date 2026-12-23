@@ -1,8 +1,11 @@
+import contextlib
 import logging
 import os
 import time
 import unicodedata
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.disk_full import is_disk_full
@@ -15,6 +18,7 @@ from app.core.permission_refusal import (
     report_permission_refusal,
 )
 from app.database import DatabaseError, DatabaseRefused
+from app.database.batch_edits import PreparedCopy, SavedTrack
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
 from app.database.tracks import (
@@ -44,12 +48,13 @@ from app.services.journal_recovery import (  # noqa: F401
     reached_durable_point,
 )
 from app.services.journal_settle import reconcile_journal  # noqa: F401
-from app.services.master_replace import (  # noqa: F401
+from app.services.master_replace import (
+    Move,
     MoveRefused,
-    flush_journal_row,
+    move_all_to_new_paths,
     move_to_new_path,
+    refuse_taken_paths,
     report_move_refusal,
-    settle_old_master,
 )
 from app.services.metadata import TagWriteError, build_ffmpeg_tags, is_wav, write_metadata_tags
 from app.services.organizer import flush_move, sanitized_destination_path
@@ -88,8 +93,23 @@ class MasterSwapPending(Exception):
 
 logger = logging.getLogger(__name__)
 
-# Room a tag edit reserves beyond the source's size for its staged copy.
+# Room a tag edit reserves beyond the sources' sizes for its staged copies.
 TAG_WRITE_HEADROOM_BYTES = 16 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class _PlannedCopy:
+    """The new file an edit makes of a track's master."""
+
+    uuid_id: str
+    source: Path
+    dest: Path  # ``source`` itself when the edit keeps the path
+    tag_fields: dict
+    size: int
+
+    @property
+    def moves(self) -> bool:
+        return self.dest != self.source
 
 
 class TrackEditor:
@@ -159,44 +179,150 @@ class TrackEditor:
         # apply_track_metadata_edit stays the authoritative one.
         if base_revision is None or base_revision != track.revision:
             raise RevisionConflict(uuid_id, base_revision, track.revision)
-        source = Path(track.file_path)
-        # WAV tagging is out of scope: the file is never written, so it is
-        # never looked at either.
-        if is_wav(source):
+        copy = self._plan_copy(library, track, fields)
+        if copy is None:
             return self._without_master(library, uuid_id, fields, base_revision, slot)
-
-        try:
-            master_missing = not master_is_there(source, library.root, owner_id=library.owner_id)
-        except TrackFileUnreadable as e:
-            # A file that cannot be examined is not a missing one: nothing is
-            # written, and the edit does not fall back to DB-only.
-            if e.refused:
-                raise MasterFileRefused() from e
-            raise MasterWriteError("the server can't read this track's file") from e
-        if master_missing:
-            # A missing master can't be written; degrade to DB-only rather
-            # than fail the edit.
-            return self._without_master(library, uuid_id, fields, base_revision, slot)
-
-        return self._apply_with_master(library, uuid_id, fields, base_revision, track, source, slot)
+        return self._apply_with_master(library, copy, fields, base_revision, slot)
 
     def apply_batch_edit(
         self, library: Library, request: TrackBatchEditRequest, *, slot: Slot | None = None
     ) -> BatchEditResponse:
-        """One database-only edit on every track of one album or artist
+        """One edit on every track of one album or artist, in one database save
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
-        No file is read or written. The caller holds the lock of every listed
-        track that is the library's."""
-        if request.write_mode is WriteMode.db_and_master:
-            raise NotImplementedError
-        revisions = library.apply_batch_metadata_edit(request, now=int(time.time()))
+        ``db_and_master`` prepares the copy of every file first, with the refusals
+        of ``apply_edit`` for any one track; a failure up to the save changes
+        nothing. The caller holds the lock of every listed track that is the
+        library's; ``slot`` is as in ``apply_edit``."""
+        if request.write_mode is WriteMode.db_only:
+            saved = library.apply_batch_metadata_edit(request, now=int(time.time()))
+        else:
+            saved = library.find_saved_batch_edit(request)
+            if saved is None:
+                saved = self._apply_batch_with_masters(library, request, slot)
+        return self._batch_answer(library, request, saved)
+
+    @staticmethod
+    def _batch_answer(
+        library: Library, request: TrackBatchEditRequest, saved: dict[str, SavedTrack]
+    ) -> BatchEditResponse:
+        # A track's file is written once its journal row is gone.
+        unfinished = (
+            {row["uuid_id"] for row in library.list_journal_entries()}
+            if any(track.copied for track in saved.values())
+            else set()
+        )
         return BatchEditResponse(
             batch_id=str(request.batch_id),
             tracks=[
-                BatchEditedTrack(uuid_id=uuid_id, revision=revision, master_written=False)
-                for uuid_id, revision in sorted(revisions.items())
+                BatchEditedTrack(
+                    uuid_id=uuid_id,
+                    revision=track.revision,
+                    master_written=track.copied and uuid_id not in unfinished,
+                )
+                for uuid_id, track in sorted(saved.items())
             ],
         )
+
+    def _apply_batch_with_masters(
+        self, library: Library, request: TrackBatchEditRequest, slot: Slot | None
+    ) -> dict[str, SavedTrack]:
+        fields = normalize_edit_fields(request.edit_fields())
+        copies: list[_PlannedCopy] = []
+        for uuid_id in sorted(str(t.uuid_id) for t in request.tracks):
+            track = library.get_track_by_uuid(uuid_id)
+            if track is None:
+                raise TrackNotFound(uuid_id)
+            copy = self._plan_copy(library, track, fields)
+            if copy is not None:
+                copies.append(copy)
+        try:
+            refuse_taken_paths(library, ((c.uuid_id, c.dest) for c in copies if c.moves))
+        except MoveRefused as refused:
+            raise NameInUse() from refused
+        # Room for all of them, or none is made.
+        reservation = self._reserve(library, str(request.batch_id), copies)
+        try:
+            staged = self._stage_batch(copies, slot)
+            saved = self._save_batch(library, request, copies, staged)
+        finally:
+            if reservation is not None:
+                self._release(reservation)
+        self._notify_identity()
+        return saved
+
+    def _stage_batch(self, copies: Sequence[_PlannedCopy], slot: Slot | None) -> dict[str, Path]:
+        """The staged copy of every track by uuid, or none when one fails."""
+        staged: dict[str, Path] = {}
+        try:
+            for copy in copies:
+                staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
+        except BaseException:
+            for temp in staged.values():
+                temp.unlink(missing_ok=True)
+            raise
+        return staged
+
+    def _save_batch(
+        self,
+        library: Library,
+        request: TrackBatchEditRequest,
+        copies: Sequence[_PlannedCopy],
+        staged: dict[str, Path],
+    ) -> dict[str, SavedTrack]:
+        """Place the copies that move, save every track, then swap in the others."""
+        root = not_none(library.root, "the library's root")
+        moves = [
+            Move(c.uuid_id, "relocate", c.source, c.dest, staged[c.uuid_id])
+            for c in copies
+            if c.moves
+        ]
+        swaps = [(c, staged[c.uuid_id]) for c in copies if not c.moves]
+        saved: dict[str, SavedTrack] = {}
+
+        def prepared(copy: _PlannedCopy) -> PreparedCopy:
+            now_at = copy.dest if copy.moves else staged[copy.uuid_id]
+            return PreparedCopy(
+                path=str(copy.dest),
+                file_size=snapshot_size(stat_snapshot(now_at)),
+                staged=None if copy.moves else str(now_at),
+            )
+
+        def save() -> None:
+            saved.update(
+                library.apply_batch_metadata_edit(
+                    request, now=int(time.time()), copies={c.uuid_id: prepared(c) for c in copies}
+                )
+            )
+
+        def swap_all() -> None:
+            for copy, temp in swaps:
+                entry = not_none(saved[copy.uuid_id].journal_id, "the swap's journal row")
+                # The row of a refused swap stays: runtime recovery makes the swap.
+                with contextlib.suppress(OSError):
+                    self._swap_in(library, copy.uuid_id, copy.source, temp, entry)
+
+        try:
+            move_all_to_new_paths(
+                library,
+                moves,
+                root=root,
+                commit=save,
+                release_staged=lambda move: move.staged.unlink(missing_ok=True),
+                pending_old_masters=self._pending,
+                after_commit=swap_all,
+            )
+        except BaseException as e:
+            if saved:
+                raise
+            # Nothing was saved, so no journal row names these.
+            for _, temp in swaps:
+                temp.unlink(missing_ok=True)
+            if isinstance(e, MoveRefused):
+                raise self._placement_error(library, root, e) from None
+            if isinstance(e, DatabaseRefused) and is_disk_full(e):
+                raise TagEditDiskFull() from e
+            raise
+        return saved
 
     def _without_master(
         self,
@@ -225,17 +351,26 @@ class TrackEditor:
         if library.has_journal_entry_for_uuid(uuid_id):
             raise MasterWriteError("an earlier file operation on this track could not be finished")
 
-    def _apply_with_master(
-        self,
-        library: Library,
-        uuid_id: str,
-        fields: dict,
-        base_revision: int | None,
-        track: Track,
-        source: Path,
-        slot: Slot | None = None,
-    ) -> tuple[int, bool]:
-        self._finish_kept_rows(library, uuid_id)
+    def _plan_copy(self, library: Library, track: Track, fields: dict) -> _PlannedCopy | None:
+        """The new file ``fields`` make of the track's master, once it is shown that
+        it can be read and that no earlier file operation on it is unfinished.
+        None for a file an edit never writes: a WAV, or a missing one."""
+        source = Path(track.file_path)
+        # WAV tagging is out of scope: the file is never written, so it is
+        # never looked at either.
+        if is_wav(source):
+            return None
+        try:
+            if not master_is_there(source, library.root, owner_id=library.owner_id):
+                return None
+        except TrackFileUnreadable as e:
+            # A file that cannot be examined is not a missing one: nothing is
+            # written, and the edit does not fall back to DB-only.
+            if e.refused:
+                raise MasterFileRefused() from e
+            raise MasterWriteError("the server can't read this track's file") from e
+
+        self._finish_kept_rows(library, track.uuid_id)
         merged = track.metadata.model_copy(update=fields)
         root = library.root
         if root is None:
@@ -257,46 +392,52 @@ class TrackEditor:
                 exc=refused,
             )
             raise MasterFileRefused() from refused
+        try:
+            size = source.stat().st_size
+        except FileNotFoundError:
+            # It went after the look above: the same edit a moment later would
+            # find it missing.
+            return None
+        # On a case-insensitive disk a case-only rename builds another spelling
+        # of the same file: edit in place, keeping the on-disk spelling (it
+        # resolves on both kinds of disk, so the next edit takes this branch).
+        if _another_spelling_of(dest, source):
+            dest = source
+        return _PlannedCopy(track.uuid_id, source, dest, _reconcile_fields(merged, fields), size)
+
+    def _apply_with_master(
+        self,
+        library: Library,
+        copy: _PlannedCopy,
+        fields: dict,
+        base_revision: int | None,
+        slot: Slot | None = None,
+    ) -> tuple[int, bool]:
         # Released however the edit ends; a staged copy
         # a kept journal row owns needs no reservation.
+        reservation = self._reserve(library, copy.uuid_id, [copy])
         try:
-            reservation = self._reserve(library, uuid_id, source)
-        except FileNotFoundError:
-            # The master went after apply_edit saw it: the same edit a moment
-            # later would find it missing and degrade, so this one does too.
-            return self._without_master(library, uuid_id, fields, base_revision, slot)
-        try:
-            temp = self._stage_edited_copy(uuid_id, source, _reconcile_fields(merged, fields), slot)
-            # On a case-insensitive disk a case-only rename builds another spelling
-            # of the same file: edit in place, keeping the on-disk spelling (it
-            # resolves on both kinds of disk, so the next edit takes this branch).
-            if dest == source or _another_spelling_of(dest, source):
-                rev = self._inplace(library, uuid_id, fields, base_revision, source, temp)
-            else:
-                rev = self._relocate(
-                    library, uuid_id, fields, base_revision, source, dest, temp, root
-                )
-            return rev, True
+            temp = self._stage_edited_copy(copy, slot)
+            write = self._relocate if copy.moves else self._inplace
+            return write(library, copy, fields, base_revision, temp), True
         finally:
             if reservation is not None:
                 self._release(reservation)
 
-    def _stage_edited_copy(
-        self, uuid_id: str, source: Path, tag_fields: dict, slot: Slot | None
-    ) -> Path:
-        """A flushed copy of ``source`` with ``tag_fields`` written, in staging
-        (outside the watched folders; ``-c copy`` keeps the encoded cache valid)."""
+    def _stage_edited_copy(self, copy: _PlannedCopy, slot: Slot | None) -> Path:
+        """The planned copy, flushed, in staging (outside the watched folders;
+        ``-c copy`` keeps the encoded cache valid)."""
         self._staging.mkdir(parents=True, exist_ok=True)
         # One name per operation, so a later edit of the track never touches a
         # temp a kept journal row still owns.
         temp = self._staging / staged_name(
-            uuid_id, uuid.uuid4().hex, StagedKind.EDITED, source.suffix
+            copy.uuid_id, uuid.uuid4().hex, StagedKind.EDITED, copy.source.suffix
         )
         try:
             write_metadata_tags(
-                source,
+                copy.source,
                 temp,
-                build_ffmpeg_tags(tag_fields),
+                build_ffmpeg_tags(copy.tag_fields),
                 options=ToolOptions(held=slot),
             )
         except TagWriteError as e:
@@ -307,7 +448,7 @@ class TrackEditor:
             fsync_file(temp)
         except OSError as e:
             temp.unlink(missing_ok=True)
-            logger.warning("could not flush the staged master of %s", uuid_id)
+            logger.warning("could not flush the staged master of %s", copy.uuid_id)
             if is_disk_full(e):
                 raise TagEditDiskFull() from e
             raise MasterWriteError("could not write the new master to disk") from e
@@ -322,95 +463,103 @@ class TrackEditor:
             # releases the lease of this server run.
             logger.warning("tag edit storage release failed (%s)", type(e).__name__)
 
-    def _reserve(self, library: Library, uuid_id: str, source: Path) -> int | None:
-        if self._ledger is None:
+    def _reserve(
+        self, library: Library, subject_ref: str, copies: Sequence[_PlannedCopy]
+    ) -> int | None:
+        if self._ledger is None or not copies:
             return None
         return self._ledger.reserve(
             owner_id=library.owner_id,
             purpose=TAG_WRITE,
-            nbytes=source.stat().st_size + TAG_WRITE_HEADROOM_BYTES,
-            subject_ref=uuid_id,
+            nbytes=sum(copy.size for copy in copies) + TAG_WRITE_HEADROOM_BYTES,
+            subject_ref=subject_ref,
         )
 
     def _inplace(
         self,
         library: Library,
-        uuid_id: str,
+        copy: _PlannedCopy,
         fields: dict,
         base_revision: int | None,
-        source: Path,
         temp: Path,
     ) -> int:
-        journaled = False
+        # The journal row is saved in the edit's own commit, before the replace
+        # (file old, database new is harmless). From then on the journal owns
+        # `temp`: reconcile_journal finishes the swap, so a failing swap must
+        # not delete it.
         try:
-            # The journal row is saved in the edit's own commit, before the replace
-            # (file old, database new is harmless). From then on the journal owns
-            # `temp`: reconcile_journal finishes the swap, so the error paths below
-            # must not delete it.
-            try:
-                rev, entry = library.apply_track_metadata_edit(
-                    uuid_id,
-                    fields,
-                    base_revision,
-                    file_size=snapshot_size(stat_snapshot(temp)),
-                    journal=(str(source), str(temp)),
-                )
-            except DatabaseRefused as e:
-                # The edit and its row are one transaction: neither was saved.
-                if is_disk_full(e):
-                    raise TagEditDiskFull() from e
-                raise
-            journaled = True
-            try:
-                os.replace(temp, source)
-            except OSError as e:
-                if isinstance(e, PermissionError):
-                    report_permission_refusal(
-                        user_id=library.owner_id,
-                        root=library.root,
-                        path=source,
-                        attempt=OPEN_FOR_WRITING,
-                        exc=e,
-                    )
-                else:
-                    logger.warning(
-                        "could not swap in the new master of %s: %s",
-                        uuid_id,
-                        type(e).__name__,
-                    )
-                raise MasterSwapPending(rev) from e
-            flush_move(source, temp)
-            # The new bytes are in place: mark the audio identity stale in its own
-            # short txn (the edit committed before the replace).
-            try:
-                library.mark_audio_identity_stale(uuid_id, "tag_write")
-            # Reason: The edit is complete; the kept journal row is settled later.
-            except Exception as e:  # noqa: BLE001
-                # Complete; the kept journal row is settled
-                # later by the identity worker or start-up.
-                logger.warning(
-                    "identity mark failed after tag write for %s: %s",
-                    uuid_id,
-                    type(e).__name__,
-                )
-                return rev
-            try:
-                library.delete_journal_entry(entry)
-            except DatabaseError as e:
-                # Complete; the row is kept (busy or full database alike).
-                logger.warning(
-                    "journal row kept after tag write for %s: %s",
-                    uuid_id,
-                    type(e).__name__,
-                )
-                return rev
-            self._notify_identity()
-            return rev
-        except BaseException:
-            if not journaled:
-                # DB commit or journal insert failed — nothing references `temp`.
-                temp.unlink(missing_ok=True)
+            rev, entry = library.apply_track_metadata_edit(
+                copy.uuid_id,
+                fields,
+                base_revision,
+                file_size=snapshot_size(stat_snapshot(temp)),
+                journal=(str(copy.source), str(temp)),
+            )
+        except BaseException as e:
+            # The edit and its row are one transaction: neither was saved, and
+            # nothing references `temp`.
+            temp.unlink(missing_ok=True)
+            if isinstance(e, DatabaseRefused) and is_disk_full(e):
+                raise TagEditDiskFull() from e
             raise
+        try:
+            finished = self._swap_in(library, copy.uuid_id, copy.source, temp, entry)
+        except OSError as e:
+            raise MasterSwapPending(rev) from e
+        if finished:
+            self._notify_identity()
+        return rev
+
+    @staticmethod
+    def _swap_in(library: Library, uuid_id: str, source: Path, temp: Path, entry: int) -> bool:
+        """Replace the master of a saved edit by its staged copy and end its journal
+        row ``entry``. Raises the OSError of a refused replace, which is logged; the
+        row then stays and runtime recovery makes the swap. False when the swap was
+        made and the row is still kept."""
+        try:
+            os.replace(temp, source)
+        except OSError as e:
+            if isinstance(e, PermissionError):
+                report_permission_refusal(
+                    user_id=library.owner_id,
+                    root=library.root,
+                    path=source,
+                    attempt=OPEN_FOR_WRITING,
+                    exc=e,
+                )
+            else:
+                logger.warning(
+                    "could not swap in the new master of %s: %s",
+                    uuid_id,
+                    type(e).__name__,
+                )
+            raise
+        flush_move(source, temp)
+        # The new bytes are in place: mark the audio identity stale in its own
+        # short txn (the edit committed before the replace).
+        try:
+            library.mark_audio_identity_stale(uuid_id, "tag_write")
+        # Reason: The edit is complete; the kept journal row is settled later.
+        except Exception as e:  # noqa: BLE001
+            # Complete; the kept journal row is settled
+            # later by the identity worker or start-up.
+            logger.warning(
+                "identity mark failed after tag write for %s: %s",
+                uuid_id,
+                type(e).__name__,
+            )
+            return False
+        try:
+            library.delete_journal_entry(entry)
+        except DatabaseError as e:
+            # Complete; the row is kept (busy or full database alike).
+            logger.warning(
+                "journal row kept after tag write for %s: %s",
+                uuid_id,
+                type(e).__name__,
+            )
+            return False
+        return True
 
     def _notify_identity(self) -> None:
         """Wake the identity worker; call only after the marking txn committed."""
@@ -420,28 +569,26 @@ class TrackEditor:
     def _relocate(
         self,
         library: Library,
-        uuid_id: str,
+        copy: _PlannedCopy,
         fields: dict,
         base_revision: int | None,
-        source: Path,
-        dest: Path,
         temp: Path,
-        root: Path,
     ) -> int:
         # The shared moving sequence journals the move before doing it and
         # undoes it when the commit raises. The staged temp is dropped here,
         # at once, whenever the sequence releases it (no row names it then).
         commit_errors = []
+        root = not_none(library.root, "the library's root")
 
         def commit() -> int:
             try:
                 return library.apply_track_metadata_edit(
-                    uuid_id,
+                    copy.uuid_id,
                     fields,
                     base_revision,
-                    new_file_path=str(dest),
+                    new_file_path=str(copy.dest),
                     master_rewritten=True,
-                    file_size=snapshot_size(stat_snapshot(dest)),
+                    file_size=snapshot_size(stat_snapshot(copy.dest)),
                 ).revision
             except BaseException as e:
                 commit_errors.append(e)
@@ -450,10 +597,10 @@ class TrackEditor:
         try:
             rev = move_to_new_path(
                 library,
-                uuid_id,
+                copy.uuid_id,
                 intent="relocate",
-                source=source,
-                dest=dest,
+                source=copy.source,
+                dest=copy.dest,
                 staged=temp,
                 root=root,
                 pending_old_masters=self._pending,
@@ -461,7 +608,7 @@ class TrackEditor:
                 release_staged=lambda: temp.unlink(missing_ok=True),
             )
         except MoveRefused as refused:
-            raise self._placement_error(library, uuid_id, root, dest, refused) from None
+            raise self._placement_error(library, root, refused) from None
         except DatabaseRefused as e:
             # The commit's own error comes back only once the copy was moved
             # back and the row removed: then nothing was changed.
@@ -472,16 +619,15 @@ class TrackEditor:
         return rev
 
     @staticmethod
-    def _placement_error(
-        library: Library, uuid_id: str, root: Path, dest: Path, refused: MoveRefused
-    ) -> Exception:
-        """The edit's error when the master could not be placed at ``dest``."""
+    def _placement_error(library: Library, root: Path, refused: MoveRefused) -> Exception:
+        """The edit's error when a master could not be placed at its new path."""
         if refused.reason == MoveRefused.PATH_RECORDED:
             return NameInUse()
+        move = not_none(refused.move, "the move that was refused")
         if refused.refusal is not None:
-            report_move_refusal(library, root, dest, refused.refusal)
+            report_move_refusal(library, root, move.dest, refused.refusal)
             return MasterFileRefused()
-        logger.warning("could not place the master of %s at its new location", uuid_id)
+        logger.warning("could not place the master of %s at its new location", move.uuid_id)
         return MasterWriteError("could not place the master at its new location")
 
 

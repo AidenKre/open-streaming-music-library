@@ -360,7 +360,7 @@ class TestTrackEditorMaster:
     ) -> None:
         # The track is the last one under its artist and is renamed to another
         # artist: once the old master is removed after the commit
-        # (`master_replace.settle_old_master`), its now-empty folder is pruned
+        # (`master_replace.settle_old_masters`), its now-empty folder is pruned
         # too (`prune_empty_dirs`), so no empty "Old" folder is left behind.
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"

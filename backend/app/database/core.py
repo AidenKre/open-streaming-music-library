@@ -249,8 +249,9 @@ class DatabaseCore(StorageRows, LibraryWrites):
         if held is not None:
             held()
 
-    @staticmethod
+    @classmethod
     def _with_operation_in(
+        cls,
         conn: Connection,
         *,
         owner_id: int,
@@ -271,21 +272,43 @@ class DatabaseCore(StorageRows, LibraryWrites):
         owner = _require_owner(owner_id)
         if not conn.in_transaction:
             raise RuntimeError("operation receipts require the caller's write transaction")
+        replay = cls._find_operation_in(
+            conn,
+            owner_id=owner,
+            operation_uuid=operation_uuid,
+            kind=kind,
+            request_model=request_model,
+        )
+        if replay is not None:
+            return replay
+        conn.execute(
+            "INSERT INTO operation_receipts "
+            "(owner_id, operation_uuid, kind, request_hash, created_at, result) "
+            "VALUES (?, ?, ?, ?, ?, NULL)",
+            (owner, str(uuid.UUID(str(operation_uuid))), kind, request_hash(request_model), now),
+        )
+        return OpNew()
+
+    @staticmethod
+    def _find_operation_in(
+        conn: Connection,
+        *,
+        owner_id: int,
+        operation_uuid: str | uuid.UUID,
+        kind: str,
+        request_model: BaseModel,
+    ) -> OpReplay | None:
+        """The receipt of this very request, or None when the operation uuid is
+        unused; ``OperationConflict`` when another request used it."""
         digest = request_hash(request_model)
         key = str(uuid.UUID(str(operation_uuid)))
         row = conn.execute(
             "SELECT kind, request_hash, result FROM operation_receipts "
             "WHERE owner_id = ? AND operation_uuid = ?",
-            (owner, key),
+            (_require_owner(owner_id), key),
         ).fetchone()
         if row is None:
-            conn.execute(
-                "INSERT INTO operation_receipts "
-                "(owner_id, operation_uuid, kind, request_hash, created_at, result) "
-                "VALUES (?, ?, ?, ?, ?, NULL)",
-                (owner, key, kind, digest, now),
-            )
-            return OpNew()
+            return None
         if row[0] == kind and row[1] == digest:
             return OpReplay(row[2])
         raise OperationConflict(f"operation {key} was already used for a different request")

@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.database.batch_edits import SavedTrack
 from app.database.operation_receipts import OperationConflict
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.deletions import DeletionJobRequest
@@ -45,7 +46,7 @@ def test_an_album_edit_changes_every_track_of_the_album_under_their_locks(
 
     def spy(
         request: TrackBatchEditRequest, *, owner_id: int, now: int, timeout: float = 5
-    ) -> dict[str, int]:
+    ) -> dict[str, SavedTrack]:
         held.extend(locks.lock_for(t.uuid_id).locked() for t in album)
         return real(request, owner_id=owner_id, now=now, timeout=timeout)
 

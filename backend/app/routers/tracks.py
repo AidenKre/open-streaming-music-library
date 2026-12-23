@@ -78,15 +78,15 @@ class TagEditCounts:
 
 
 @contextmanager
-def _tag_edit_slot(
-    http_request: Request, library: Library, request: TrackPatchRequest
+def tag_edit_slot(
+    http_request: Request, library: Library, write_mode: WriteMode
 ) -> Iterator[Slot | None]:
-    """The pool slot of an edit that writes the file; None for one that writes
-    only the database. A file write is an interactive pool job: its slot is
-    asked for before the track lock (no thread waits for a slot holding one),
-    and the wait is bounded. The slot is released, and the user's count given
+    """The pool slot of an edit, of one track or of a batch, that writes files;
+    None for one that writes only the database. A file write is an interactive
+    pool job: its slot is asked for before any track lock (no thread waits for a
+    slot holding one), and the wait is bounded. The slot is released, and the user's count given
     back, however the edit ends."""
-    if request.write_mode is not WriteMode.db_and_master:
+    if write_mode is not WriteMode.db_and_master:
         yield None
         return
     counts: TagEditCounts = http_request.app.state.tag_edit_counts
@@ -109,6 +109,22 @@ def _tag_edit_slot(
             slot.release()
     finally:
         counts.give_back(library.owner_id)
+
+
+@contextmanager
+def file_write_errors() -> Iterator[None]:
+    """Answer the refusals of a file write that one track's edit and a batch
+    share; a full disk is worded by each route."""
+    try:
+        yield
+    except NameInUse as err:
+        raise name_in_use().to_http() from err
+    except LibraryFolderUnusable as err:
+        raise permission_folder_error() from err
+    except MasterFileRefused as err:
+        raise permission_refused_error(500, "track_file_unreadable") from err
+    except (TagWriteError, MasterWriteError) as err:
+        raise master_write_failed(err) from err
 
 
 @router.get("/tracks/{uuid_id:uuid}", response_model=ClientTrack)
@@ -142,7 +158,7 @@ def patch_track(
     track_editor: TrackEditor = http_request.app.state.track_editor
     track_locks: TrackLocks = http_request.app.state.track_locks
 
-    with _tag_edit_slot(http_request, library, request) as slot:
+    with tag_edit_slot(http_request, library, request.write_mode) as slot, file_write_errors():
         try:
             with track_locks.lock(track_uuid):
                 new_revision, master_written = track_editor.apply_edit(
@@ -161,21 +177,13 @@ def patch_track(
             raise revision_conflict(e.current_revision) from e
         except EmptyTrackEdit as err:
             raise empty_edit() from err
-        except NameInUse as err:
-            raise name_in_use().to_http() from err
         except InsufficientStorage as e:
             raise tag_edit_storage_refused(e).to_http() from e
         # Saved; the kept journal row finishes the file write later.
         except MasterSwapPending as e:
             return PatchTrackResponse(uuid_id=track_uuid, revision=e.revision, master_written=False)
-        except LibraryFolderUnusable as err:
-            raise permission_folder_error() from err
         except TagEditDiskFull as err:
             raise tag_edit_disk_full().to_http() from err
-        except MasterFileRefused as err:
-            raise permission_refused_error(500, "track_file_unreadable") from err
-        except (TagWriteError, MasterWriteError) as e:
-            raise master_write_failed(e) from e
 
     return PatchTrackResponse(
         uuid_id=track_uuid, revision=new_revision, master_written=master_written

@@ -82,7 +82,14 @@ def test_a_batch_moves_the_files_whose_folder_changes_and_rewrites_the_others_in
         # Marked once: the hash of the file is checked again.
         assert must(_identity(rig.db, track.uuid_id))["generation"] == 4
     # The old files, their folders and the staged copies are gone.
-    assert len(rig.files()) == len(["admin", "Radiohead", "OK Computer", *tracks])
+    assert {path.name for path in rig.folder.rglob("*")} == {
+        "Radiohead",
+        "OK Computer",
+        "Airbag.flac",
+        "Creep.flac",
+        "Optimistic.flac",
+    }
+    assert rig.staged() == []
     assert rig.sql("SELECT * FROM edit_journal") == []
     assert rig.sql("SELECT * FROM storage_reservations") == []
 
@@ -378,6 +385,38 @@ def test_a_failed_save_takes_every_placed_copy_back(rig: FileRig) -> None:
 
     assert placed == [True] * 6  # old and new files were there when the save began
     assert rig.state() == before
+
+
+def test_a_copy_that_cannot_be_taken_back_does_not_keep_the_others(rig: FileRig) -> None:
+    album = _album(rig)
+    new = rig.folder / "Radiohead" / "OKNOTOK"
+    stuck = new / Path(album[0].file_path).name
+    replace = cast("Callable[..., None]", os.replace)
+    unlink = Path.unlink
+
+    def refuse_replace(source: Path, target: Path, **kwargs: object) -> None:
+        if Path(source) == stuck:
+            raise OSError(errno.EBUSY, "busy")
+        replace(source, target, **kwargs)
+
+    def refuse_unlink(path: Path, missing_ok: bool = False) -> None:
+        if path == stuck:
+            raise OSError(errno.EBUSY, "busy")
+        unlink(path, missing_ok)
+
+    rig.patch.setattr(os, "replace", refuse_replace)
+    rig.patch.setattr(Path, "unlink", refuse_unlink)
+    _full_at_the_save(rig, album)
+    before = [rig.track(t.uuid_id) for t in album]
+
+    with pytest.raises(OSError, match="busy"):
+        rig.write(album, album="OKNOTOK")
+
+    assert [rig.track(t.uuid_id) for t in album] == before
+    assert [rig.tags(t) for t in album] == [{}] * 3
+    assert list(new.iterdir()) == [stuck]
+    # Its row stays, for the next start to remove it.
+    assert rig.sql("SELECT uuid_id, new_path FROM edit_journal") == [(album[0].uuid_id, str(stuck))]
 
 
 def test_an_old_file_that_cannot_be_deleted_leaves_every_track_playable(rig: FileRig) -> None:
