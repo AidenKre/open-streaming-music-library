@@ -2,16 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/ui/conversions_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
-import 'package:frontend/ui/duplicates/duplicates_page.dart';
-import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/manage_library/manage_library_page.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
-import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
 
 /// Session-level destinations: pushed above the whole shell by the
 /// session host, inside the live-session provider scope, so every one of
@@ -45,15 +39,15 @@ enum SessionDestination {
   integrations,
 }
 
-Widget _pageOf(SessionDestination destination) => switch (destination) {
-  SessionDestination.settings => const SettingsPage(),
-  SessionDestination.downloadProgress => const DownloadingPage(),
-  SessionDestination.conversions => const ConversionsPage(),
-  SessionDestination.syncDiagnostics => const SyncDiagnosticsPage(),
-  SessionDestination.uploads => const UploadsPage(),
-  SessionDestination.manageLibrary => const ManageLibraryPage(),
-  SessionDestination.duplicates => const DuplicatesPage(),
-  SessionDestination.integrations => const IntegrationsPage(),
+Destination _named(SessionDestination destination) => switch (destination) {
+  SessionDestination.settings => const OpenSettings(),
+  SessionDestination.downloadProgress => const OpenDownloads(),
+  SessionDestination.conversions => const OpenConversions(),
+  SessionDestination.syncDiagnostics => const OpenSyncDiagnostics(),
+  SessionDestination.uploads => const OpenUploads(),
+  SessionDestination.manageLibrary => const OpenManageLibrary(),
+  SessionDestination.duplicates => const OpenDuplicates(),
+  SessionDestination.integrations => const OpenIntegrations(),
 };
 
 /// The session route host: a navigator above the shell (its root
@@ -75,10 +69,11 @@ class SessionHost extends ConsumerStatefulWidget {
         .getInheritedWidgetOfExactType<_SessionNavigatorScope>();
     final navigator = scope?.navigatorKey.currentState;
     if (navigator == null) return; // no live session (e.g. disposed)
+    final page = pageToPush(context, _named(destination));
     await navigator.push(
       MaterialPageRoute<void>(
         settings: RouteSettings(name: 'session/${destination.name}'),
-        builder: (_) => _pageOf(destination),
+        builder: (_) => page,
       ),
     );
   }

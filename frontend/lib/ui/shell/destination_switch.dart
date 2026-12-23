@@ -56,8 +56,8 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
   ),
   OpenConvert(:final scope) => OpensPage(_scopePage(scope)),
-  OpenRecentlyPlayed() => const OpensPage(
-    SeeAllRecentsPage(initialDownloaded: false),
+  OpenRecentlyPlayed(:final downloadedOnly) => OpensPage(
+    SeeAllRecentsPage(initialDownloaded: downloadedOnly),
   ),
   OpenRecentlyAdded() => const OpensPage(TracksBrowsePage()),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
@@ -117,6 +117,23 @@ void openDestination(
     case RunsAction(:final run):
       run(context, ref);
   }
+}
+
+/// The page of [destination] for a navigator that has no tabs of its own: the
+/// tab the switch names does not matter, and the Library tab at its root is the
+/// Artists page. Any other answer throws a [StateError].
+Widget pageToPush(BuildContext context, Destination destination) {
+  final answerOf = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(destinationSwitchProvider);
+  return switch (answerOf(destination)) {
+    OpensPage(:final page) => page,
+    ShowsTabRoot(tab: ShellTab.library) => const ArtistsBrowsePage(),
+    ShowsTabRoot() || RunsAction() => throw StateError(
+      '${destination.runtimeType} is no page and cannot be pushed.',
+    ),
+  };
 }
 
 /// An action whose sheets and dialogs open above the shell, on the session's

@@ -18,6 +18,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_home_controls.dart';
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 
@@ -53,6 +54,17 @@ void main() {
 
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
+    // The library that [_album] and [_artist] are in.
+    await seedLibrary(db, const [
+      SeedTrack(
+        uuid: 'u1',
+        title: 'First',
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 2,
+        album: 'Second',
+      ),
+    ]);
     harness = await BrowseHarness.create(db);
   });
   tearDown(() async {
