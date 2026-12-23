@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 import 'app_fonts.dart';
 
@@ -135,7 +136,7 @@ Future<List<String>> captureRenders(
         final path = '$folder/$name';
         fileSystem.file(path).writeAsBytesSync(bytes!);
         fileSystem
-            .file(path.replaceFirst(RegExp(r'\.png$'), '.json'))
+            .file(p.setExtension(path, '.json'))
             .writeAsStringSync(jsonEncode(_placesOn(boundary.currentContext!)));
         written.add(path);
       }
@@ -177,8 +178,8 @@ Map<String, Object> _placesOn(BuildContext picture) {
   final covers = <Object>[];
   final texts = <Object>[];
 
-  void addLines(RenderObject object, Iterable<_Line> lines) {
-    for (final line in lines) {
+  void addLines(RenderObject object, String text, _BoxesOf boxesOf) {
+    for (final line in _linesOf(text, boxesOf)) {
       final rect = _placeOf(line.letters, object, ground);
       if (rect != null) texts.add({'text': line.text, 'rect': rect});
     }
@@ -202,12 +203,9 @@ Map<String, Object> _placesOn(BuildContext picture) {
         if (rect != null) covers.add(rect);
       case RenderParagraph():
         final text = object.text.toPlainText(includeSemanticsLabels: false);
-        addLines(object, _linesOf(text, object.getBoxesForSelection));
+        addLines(object, text, object.getBoxesForSelection);
       case RenderEditable():
-        addLines(
-          object,
-          _linesOf(object.plainText, object.getBoxesForSelection),
-        );
+        addLines(object, object.plainText, object.getBoxesForSelection);
     }
   }
   return {
@@ -268,13 +266,14 @@ String? _kindOf(SemanticsData data) {
   return presses.any(data.hasAction) ? 'row' : null;
 }
 
-typedef _Line = ({String text, Rect letters});
+/// The boxes a render object laid out for a part of its text.
+typedef _BoxesOf = List<TextBox> Function(TextSelection selection);
 
 /// The laid out lines of [text]. Neither render object says where its lines
 /// break, so a letter left of the end of the one before it begins a line.
-Iterable<_Line> _linesOf(
+Iterable<({String text, Rect letters})> _linesOf(
   String text,
-  List<TextBox> Function(TextSelection selection) boxesOf,
+  _BoxesOf boxesOf,
 ) sync* {
   var line = '';
   Rect? letters;
@@ -296,7 +295,7 @@ Iterable<_Line> _linesOf(
 /// that an ellipsis or a limit of lines cuts off is left out.
 Iterable<({String character, Rect? box})> _lettersOf(
   String text,
-  List<TextBox> Function(TextSelection selection) boxesOf,
+  _BoxesOf boxesOf,
 ) sync* {
   var end = 0;
   for (final character in text.characters) {
