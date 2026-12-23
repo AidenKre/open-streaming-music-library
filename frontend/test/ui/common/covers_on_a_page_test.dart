@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
+import 'package:frontend/ui/design/panel_route.dart';
+import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/fake_covers.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/painted_parts.dart';
 import '../../helpers/test_offline.dart';
 import '../design/motion_stage.dart' show expectNoMoreFrames;
@@ -198,6 +203,40 @@ void _clockTests() {
       await expectNoMoreFrames(tester);
     });
   }
+
+  testWidgets('the covers that load in a panel share one clock', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      CoverScope(
+        covers: FakeCovers(),
+        offline: TestOffline(false),
+        motion: true,
+        child: osmlApp(OsmlTokens.dark, const PageTemplate(PageSpec(body: []))),
+      ),
+    );
+    unawaited(
+      showPanel<void>(
+        tester.element(find.byType(PageTemplate)),
+        builder: (_) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final id in [1, 2, 3])
+              SizedBox.square(dimension: 60, child: Cover(id)),
+          ],
+        ),
+      ),
+    );
+    // Past the transition, which has a clock too.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    for (final id in [1, 2, 3]) {
+      expect(lookOf(tester, coverOf(id)), {CoverLook.shimmer});
+    }
+    expect(_runningClocks(tester), 1);
+  });
 
   testWidgets('a cover that loads stands still, without a frame, where motion '
       'is not allowed', (tester) async {

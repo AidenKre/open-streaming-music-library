@@ -47,12 +47,12 @@ class CoverPicture extends ConsumerStatefulWidget {
 typedef _WantedPicture = ({int coverArtId, int? width, int? height});
 
 class _CoverPictureState extends ConsumerState<CoverPicture> {
-  /// Tells the loads of one cover apart in the image cache, which keeps a load
-  /// that failed.
+  /// Gives a new load of the same cover a key of its own.
   int _retry = 0;
 
-  /// What failed to load, null when what is shown now did not.
-  _WantedPicture? _failed;
+  /// What failed to load and how often the connection had returned by then,
+  /// null when what is shown now did not fail.
+  ({_WantedPicture picture, int reconnects})? _failed;
 
   /// Names the [Image]. One that failed shows its failure until it gets a
   /// picture, whichever it is to load, so another has to take its place.
@@ -61,9 +61,10 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// Leaves a failure behind when [wanted] is another picture, or when the
   /// connection has returned since.
   void _prepareLoad(_WantedPicture wanted, {required int reconnects}) {
-    if (_failed == null) return;
-    if (_failed == wanted) {
-      if (reconnects == _retry) return;
+    final failed = _failed;
+    if (failed == null) return;
+    if (failed.picture == wanted) {
+      if (reconnects == failed.reconnects) return;
       _retry = reconnects;
     }
     _failed = null;
@@ -110,7 +111,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
             return widget.frame?.call(picture) ?? picture;
           },
           errorBuilder: (_, _, _) {
-            _failed = wanted;
+            _failed = (picture: wanted, reconnects: reconnects);
             return widget.missing;
           },
         );

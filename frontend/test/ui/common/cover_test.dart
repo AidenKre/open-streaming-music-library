@@ -311,6 +311,23 @@ void _reconnectTests() {
     await stage.reconnect();
     expect(stage.covers.loadedIds, [1, 2, 3, 3, 3]);
   });
+
+  testWidgets('a cover that fails after the connection returned waits for the '
+      'next return, also when it is built again', (tester) async {
+    final stage = CoverStage(tester);
+    await stage.show(const [Cover(1)]);
+    await stage.arrive(1, stripes());
+    await stage.reconnect();
+
+    await stage.show(const [Cover(2)]);
+    await stage.fail(2);
+    await stage.show(const [Cover(2, seed: 1)]);
+    expect(stage.covers.loadedIds, [1, 2]);
+    expect(lookOf(tester), {CoverLook.placeholder});
+
+    await stage.reconnect();
+    expect(stage.covers.loadedIds, [1, 2, 2]);
+  });
 }
 
 void _sizeTests() {
