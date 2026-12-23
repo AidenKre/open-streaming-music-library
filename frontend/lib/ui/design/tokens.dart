@@ -53,23 +53,57 @@ enum OsmlSpace {
   final double _pixels;
 }
 
+/// The typefaces the app ships, each with its family in `pubspec.yaml`.
+enum _Typeface {
+  /// One file with a weight axis.
+  text('Atkinson Hyperlegible Mono'),
+
+  /// A typewriter slab, in a regular and a bold file.
+  headline('IBM Plex Mono');
+
+  const _Typeface(this._family);
+
+  final String _family;
+}
+
 /// The text styles, smallest first; the same in every theme. They carry no
 /// colour.
 enum OsmlType {
-  label(11, FontWeight.w700),
-  detail(12.66, FontWeight.w400),
-  body(14.24, FontWeight.w400),
-  title(15.82, FontWeight.w700),
-  heading(20, FontWeight.w700),
-  display(30, FontWeight.w700);
+  label(_Typeface.text, 11, FontWeight.w700),
+  detail(_Typeface.text, 12.66, FontWeight.w400),
+  body(_Typeface.text, 14.24, FontWeight.w400),
+  title(_Typeface.text, 15.82, FontWeight.w700),
 
-  const OsmlType(this._size, this._weight);
+  /// The heading of a section on compact.
+  headingCompact(_Typeface.headline, 18, FontWeight.w700),
 
+  /// The heading of a section on wide.
+  heading(_Typeface.headline, 22, FontWeight.w700),
+
+  /// The title of an album, an artist or a dialog on compact.
+  displaySmall(_Typeface.headline, 28, FontWeight.w700),
+
+  /// The title of a page on compact.
+  displayCompact(_Typeface.headline, 32, FontWeight.w700),
+
+  /// The title of a page on wide, and of the playing track on compact.
+  display(_Typeface.headline, 38, FontWeight.w700),
+
+  /// The title of an album, an artist or the playing track on wide.
+  displayLarge(_Typeface.headline, 54, FontWeight.w700);
+
+  const OsmlType(this._typeface, this._size, this._weight);
+
+  final _Typeface _typeface;
   final double _size;
   final FontWeight _weight;
 
-  TextStyle get _style =>
-      TextStyle(fontSize: _size, fontWeight: _weight, height: 1.3);
+  TextStyle get _style => TextStyle(
+    fontFamily: _typeface._family,
+    fontSize: _size,
+    fontWeight: _weight,
+    height: 1.3,
+  );
 }
 
 /// What the tokens are in one theme: `context.osml.color(.panel)`,

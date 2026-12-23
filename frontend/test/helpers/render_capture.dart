@@ -39,11 +39,30 @@ String _number(double value) =>
 /// unset or empty, nothing is written and no font is loaded. Otherwise each
 /// pump is saved as a PNG, [pixelRatio] pixels per logical pixel, under
 /// [renderFileName] in that folder of [fileSystem], which is created if
-/// missing. Returns the paths written.
+/// missing. Returns the paths of the pictures.
 ///
-/// Before the first saved pump, every family in the test asset bundle's
-/// `FontManifest.json` is loaded, and `Roboto` from the Flutter SDK's material
-/// fonts (under `FLUTTER_ROOT`), which text with no family of its own uses.
+/// Before the first saved pump the app's fonts are loaded, and `Roboto` from
+/// the Flutter SDK's material fonts (under `FLUTTER_ROOT`), which text with no
+/// family of its own uses.
+///
+/// Beside each picture stands a list of the places on it, under the same name
+/// with `.json`. Everything is in logical pixels of the picture, a rectangle
+/// as `[left, top, width, height]`:
+///
+/// - `width` and `height` of the picture;
+/// - `targets`, all that can be pressed or dragged and every text field, as
+///   `{"name": "button Play", "rect": [...]}`. The name is a kind word and the
+///   label a screen reader gets, its lines joined by a space. The kind is the
+///   role the target has for a screen reader: `field`, `seek` (a slider),
+///   `tab` or `button`, also a disabled one; what can be pressed and has none
+///   of these is a `row`. What only scrolls is no target;
+/// - `covers`, the rectangles of the pictures ([RawImage]);
+/// - `texts`, every laid out line of text, typed text too, as
+///   `{"text": "Night", "rect": [...]}` with the rectangle of its letters,
+///   without the space a line breaks at.
+///
+/// What is out of sight is left out: scrolled away, or on a hidden tab. What
+/// the edge of the screen or of a scroll view cuts has its whole rectangle.
 Future<List<String>> captureRenders(
   WidgetTester tester, {
   required String page,

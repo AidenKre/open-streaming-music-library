@@ -89,7 +89,7 @@ void main() {
       state: 'dark',
       widths: const [390, 430, 1280],
       textScales: const [1, 1.3, 2],
-      height: 1100,
+      height: 1600,
       builder: (context) {
         final width = MediaQuery.sizeOf(context).width;
         return OsmlTheme(

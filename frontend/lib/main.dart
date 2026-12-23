@@ -40,6 +40,7 @@ export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  addFontLicences();
   final db = AppDatabase(openAppDatabase());
   final capabilities = Capabilities.ofThisDevice();
   final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
@@ -87,6 +88,10 @@ Future<void> main() async {
     ),
   );
 }
+
+/// Adds the licence of each typeface the app ships to the ones Flutter's
+/// licence page lists, under the name of the typeface.
+void addFontLicences() => throw UnimplementedError();
 
 class FrontendApp extends StatefulWidget {
   final AppDatabase db;
