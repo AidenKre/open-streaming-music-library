@@ -213,7 +213,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   }
 
   Widget _buildStrip(BuildContext context, OsmlLayout layout, double room) {
-    final spacing = _place(context, layout, room);
+    final spacing = _layOutTabs(context, layout, room);
     final chosen = _chosenIndex;
     _controller.start = chosen < 0 ? 0 : _offsetFor(chosen, from: 0);
 
@@ -251,8 +251,9 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     );
   }
 
-  /// Works out where the tabs stand in a strip as wide as [room].
-  _Spacing _place(BuildContext context, OsmlLayout layout, double room) {
+  /// Sets where the tabs stand in a strip as wide as [room], and returns the
+  /// spacing they have there.
+  _Spacing _layOutTabs(BuildContext context, OsmlLayout layout, double room) {
     final (:usual, :tight) = widget.look._spacingsIn(layout);
     final widths = [for (final tab in widget.tabs) _wordsWidth(context, tab)];
 
@@ -296,6 +297,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     required bool isChosen,
   }) {
     final (:left, :right) = _places[index];
+    final width = right - left;
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -304,7 +306,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
         if (hasFocus) _showFocused(index);
       },
       child: SizedBox(
-        width: right - left,
+        width: width,
         child: Pressable(
           onTap: () {
             if (!isChosen) widget.onChosen(tab.value);
@@ -327,7 +329,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
                 },
                 isChosen: isChosen,
                 isPressed: states.contains(WidgetState.pressed),
-                width: right - left,
+                width: width,
                 side: spacing.side,
               ),
             ),
@@ -390,7 +392,7 @@ class _TabFace extends StatelessWidget {
   };
 
   Widget _plain(BuildContext context) {
-    final words = Padding(
+    final typed = Padding(
       padding: const EdgeInsets.only(bottom: 1),
       child: Center(child: _type(context)),
     );
@@ -406,23 +408,23 @@ class _TabFace extends StatelessWidget {
                   child: SizedBox(
                     width: width - 2 * side + 16,
                     height: 26 * textScaleOf(context),
-                    child: Slab(nearSecondPrint: true, seed: 13, child: words),
+                    child: Slab(nearSecondPrint: true, seed: 13, child: typed),
                   ),
                 ),
               )
-            : words,
+            : typed,
       ),
     );
   }
 
   Widget _framed(BuildContext context) {
-    final words = Center(child: _type(context));
-    final seed = this.words.length + width.round();
+    final typed = Center(child: _type(context));
+    final seed = words.length + width.round();
     return isChosen
-        ? PressedSlab(isPressed: isPressed, seed: seed, child: words)
+        ? PressedSlab(isPressed: isPressed, seed: seed, child: typed)
         : Box(
             seed: seed,
-            child: PressedGround(isPressed: isPressed, child: words),
+            child: PressedGround(isPressed: isPressed, child: typed),
           );
   }
 

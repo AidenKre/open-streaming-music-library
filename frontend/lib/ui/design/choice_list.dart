@@ -38,6 +38,8 @@ class Choice<T extends Object> {
 
   /// Why it cannot be chosen, a sentence below [detail]; null while it can.
   final String? disabledBecause;
+
+  bool get _isEnabled => disabledBecause == null;
 }
 
 /// Framed rows below each other, of which one can be chosen: it is a printed
@@ -99,8 +101,9 @@ class ChoiceList<T extends Object> extends StatelessWidget {
 
   Widget _buildRow(int index, Choice<T> choice, {required bool isChosen}) {
     final Choice(:title, :detail, :mark, :disabledBecause) = choice;
+    final isOnSlab = isChosen && choice._isEnabled;
     return Pressable(
-      enabled: disabledBecause == null,
+      enabled: choice._isEnabled,
       onTap: () {
         if (!isChosen) onChosen(choice.value);
       },
@@ -111,9 +114,9 @@ class ChoiceList<T extends Object> extends StatelessWidget {
         value: '${index + 1} of ${choices.length}',
         excludeSemantics: true,
         child: _onGround(
-          _ChoiceFace(choice, isChosen: isChosen),
+          _ChoiceFace(choice, isChosen: isChosen, isOnSlab: isOnSlab),
           index: index,
-          isOnSlab: isChosen && disabledBecause == null,
+          isOnSlab: isOnSlab,
           states: states,
         ),
       ),
@@ -142,27 +145,28 @@ class ChoiceList<T extends Object> extends StatelessWidget {
 
 /// The words of a choice, with the tick of the chosen one.
 class _ChoiceFace extends StatelessWidget {
-  const _ChoiceFace(this.choice, {required this.isChosen});
+  const _ChoiceFace(
+    this.choice, {
+    required this.isChosen,
+    required this.isOnSlab,
+  });
 
   final Choice<Object> choice;
   final bool isChosen;
-
-  bool get _isEnabled => choice.disabledBecause == null;
-
-  bool get _isOnSlab => isChosen && _isEnabled;
+  final bool isOnSlab;
 
   /// What the title and the tick, the detail and the mark are in.
   ({OsmlColor strong, OsmlColor weak, OsmlColor mark}) get _inks {
-    if (!_isEnabled) {
+    if (!choice._isEnabled) {
       return (strong: .textMuted, weak: .textMuted, mark: .textMuted);
     }
-    return isChosen
+    return isOnSlab
         ? (strong: .textInverse, weak: .textInverse, mark: .textInverse)
         : (strong: .text, weak: .textMuted, mark: .firstInk);
   }
 
   /// How thick the title and the mark are.
-  FontWeight get _heavy => FontWeight(_isOnSlab ? 750 : 600);
+  FontWeight get _heavy => FontWeight(isOnSlab ? 750 : 600);
 
   @override
   Widget build(BuildContext context) {
@@ -183,7 +187,7 @@ class _ChoiceFace extends StatelessWidget {
                 _type(
                   osml,
                   choice.detail,
-                  body.copyWith(fontWeight: FontWeight(_isOnSlab ? 520 : 320)),
+                  body.copyWith(fontWeight: FontWeight(isOnSlab ? 520 : 320)),
                   _inks.weak,
                 ),
                 if (choice.disabledBecause case final reason?)
@@ -236,6 +240,6 @@ class _ChoiceFace extends StatelessWidget {
 
   Widget _type(OsmlTokens osml, String text, TextStyle style, OsmlColor ink) {
     final inked = style.copyWith(color: osml.color(ink));
-    return _isOnSlab ? SlabLabel(text, style: inked) : Text(text, style: inked);
+    return isOnSlab ? SlabLabel(text, style: inked) : Text(text, style: inked);
   }
 }
