@@ -6,6 +6,7 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/shell/frame_page_area.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/shell_banner_region.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
@@ -31,8 +32,9 @@ typedef MiniPlayerBuilder =
 /// While the on-screen keyboard is up, the banners, the mini player and the
 /// tabs are hidden and the page area ends at the keyboard. The top bar goes too
 /// where it would leave no room for a line of input below it. The banners take
-/// at most 30% of the height of the frame; when they need more they scroll, and
-/// a line above them says how many there are.
+/// at most 30% of the height of the frame, and in a low one only what is left
+/// beside a line of input in the page; when they need more they scroll, and a
+/// line above them says how many there are.
 ///
 /// While a panel is open, all but the mini player or page bar and the tabs is
 /// covered. A press on a tab and a tap that opens the player first close the
@@ -157,20 +159,7 @@ class _AppFrameState extends State<AppFrame> {
           Expanded(
             child: CoveredPage(
               area: _area,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ..._buildTopBarAndPage(media, height),
-                  _buildHideable(
-                    _bannersKey,
-                    isHidden: isTyping,
-                    child: _InBar(
-                      insets: sides,
-                      child: _buildBanners(context, maxHeight: height * 0.3),
-                    ),
-                  ),
-                ],
-              ),
+              child: _buildPageArea(context, height),
             ),
           ),
           _buildHideable(
@@ -200,30 +189,41 @@ class _AppFrameState extends State<AppFrame> {
     );
   }
 
-  List<Widget> _buildTopBarAndPage(MediaQueryData media, double height) {
+  /// What a panel covers: all above the bar at the bottom.
+  Widget _buildPageArea(BuildContext context, double height) {
+    final media = MediaQuery.of(context);
     final insets = media.padding;
     final keyboard = media.viewInsets.bottom;
     final roomBelowTopBar = height - keyboard - insets.top - _topBarHeight;
     final hasTopBar =
         widget.showsTopBar &&
         (keyboard == 0 || roomBelowTopBar >= _lineOfInput);
-    return [
-      if (hasTopBar)
-        _InBar(insets: insets.copyWith(bottom: 0), child: _buildTopBar()),
-      Expanded(
-        child: MediaQuery(
-          data: media
-              .removePadding(removeTop: hasTopBar, removeBottom: true)
-              .removeViewInsets(removeBottom: true),
-          child: PageFrameScope(
-            place: _pageBarPlace,
-            bell: widget.showsTopBar ? null : widget.bell,
-            panelArea: _area,
-            child: widget.child,
-          ),
+    return FramePageArea(
+      topBar: hasTopBar
+          ? _InBar(insets: insets.copyWith(bottom: 0), child: _buildTopBar())
+          : null,
+      minPageHeight: _lineOfInput + (hasTopBar ? 0 : insets.top),
+      page: MediaQuery(
+        data: media
+            .removePadding(removeTop: hasTopBar, removeBottom: true)
+            .removeViewInsets(removeBottom: true),
+        child: PageFrameScope(
+          place: _pageBarPlace,
+          bell: widget.showsTopBar ? null : widget.bell,
+          panelArea: _area,
+          child: widget.child,
         ),
       ),
-    ];
+      maxBannersHeight: height * 0.3,
+      banners: _buildHideable(
+        _bannersKey,
+        isHidden: keyboard > 0,
+        child: _InBar(
+          insets: insets.copyWith(top: 0, bottom: 0),
+          child: _buildBanners(context),
+        ),
+      ),
+    );
   }
 
   Widget _buildTopBar() => SizedBox(
@@ -245,13 +245,15 @@ class _AppFrameState extends State<AppFrame> {
     ),
   );
 
-  Widget _buildBanners(BuildContext context, {required double maxHeight}) {
+  Widget _buildBanners(BuildContext context) {
     final osml = context.osml;
-    return ShellBannerRegion(
-      maxHeight: maxHeight,
-      ground: osml.color(.background),
-      countStyle: osml.type(.detail).copyWith(color: osml.color(.textMuted)),
-      banners: widget.banners,
+    return LayoutBuilder(
+      builder: (_, room) => ShellBannerRegion(
+        maxHeight: room.maxHeight,
+        ground: osml.color(.background),
+        countStyle: osml.type(.detail).copyWith(color: osml.color(.textMuted)),
+        banners: widget.banners,
+      ),
     );
   }
 

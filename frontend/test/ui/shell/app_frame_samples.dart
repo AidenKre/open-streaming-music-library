@@ -1,7 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -12,7 +14,7 @@ import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 
 // What the approved pages show in the places of the frame, at the places that
-// they have it.
+// they have it. The actions of the top bar are on no approved page.
 
 void _ignore() {}
 
@@ -208,7 +210,7 @@ class SampleSelectBar extends StatelessWidget {
   );
 }
 
-/// The banner that says that there is no connection.
+/// The banner that says that there is no connection, 58 high.
 class SampleBanner extends StatelessWidget {
   const SampleBanner({super.key});
 
@@ -216,38 +218,71 @@ class SampleBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final osml = context.osml;
     return Container(
-      constraints: const BoxConstraints(minHeight: 60),
-      padding: const EdgeInsets.fromLTRB(20, 6, 16, 6),
-      decoration: BoxDecoration(
-        color: osml.color(.panelAlt),
-        border: Border(left: BorderSide(color: osml.color(.text), width: 6)),
-      ),
-      child: Row(
-        children: [
-          const Sign(.close, label: 'Attention'),
-          const SizedBox(width: 14),
-          const Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _Line('Offline', .body),
-                SizedBox(height: 3),
-                _Line(
-                  'Only 70 downloaded tracks can play',
-                  .detail,
-                  color: .textMuted,
-                ),
-              ],
+      color: osml.color(.background),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: ColoredBox(
+        color: osml.color(.panel),
+        child: Stack(
+          children: [
+            Container(
+              constraints: const BoxConstraints(minHeight: 58),
+              padding: const EdgeInsets.fromLTRB(44, 9, 50, 6),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Line('Offline', .body, weight: .w600),
+                  SizedBox(height: 2),
+                  _Line(
+                    'Only 70 downloaded tracks can play',
+                    .detail,
+                    color: .textMuted,
+                  ),
+                ],
+              ),
             ),
-          ),
-          RoundButton(
-            sign: .close,
-            label: 'Dismiss',
-            size: .small,
-            onTap: _ignore,
-          ),
-        ],
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 6,
+              child: ColoredBox(color: osml.color(.warning)),
+            ),
+            const Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 48,
+              child: Center(
+                child: Sign(
+                  .close,
+                  label: 'Attention',
+                  size: .extraLarge,
+                  ink: .warning,
+                ),
+              ),
+            ),
+            const Positioned(
+              right: 6,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 44,
+                  child: Box(
+                    child: Center(
+                      child: Sign(
+                        .close,
+                        label: 'Dismiss',
+                        size: .chip,
+                        ink: .textMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -296,7 +331,11 @@ class SampleFramePage extends StatelessWidget {
       child: ClipRect(
         child: Stack(
           children: [
-            Positioned(left: 18, top: 15, child: _Line(title, .displayCompact)),
+            Positioned(
+              left: 18,
+              top: 15,
+              child: Display(title, step: .displayCompact),
+            ),
             for (final (left, top) in const [
               (18.0, 78.0),
               (200.0, 78.0),

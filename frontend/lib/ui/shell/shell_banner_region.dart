@@ -66,13 +66,16 @@ class _ShellBannerRegionState extends State<ShellBannerRegion> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (isCapped)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
-                child: Text(
-                  'Notifications ($count)',
-                  style: widget.countStyle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: widget.maxHeight),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+                  child: Text(
+                    'Notifications ($count)',
+                    style: widget.countStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             Flexible(

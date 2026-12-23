@@ -156,20 +156,58 @@ void _shortWindowTests() {
           name == 'track' ? 'open player' : name,
         ]);
       }
-      for (final label in ['Home', 'Library', 'Search', 'Queue 7']) {
-        final name = find.text(label);
-        expect(name.hitTestable(), findsOneWidget, reason: label);
-        expect(tester.getRect(name).bottom, lessThanOrEqualTo(320));
-        final target = tester.getRect(
-          find.ancestor(of: name, matching: find.byType(Pressable)),
-        );
-        expect(
-          tester.getRect(name).bottom,
-          lessThanOrEqualTo(target.bottom),
-          reason: '$label is not cut',
-        );
+      _expectWholeTabs(tester);
+
+      stage.selectBar.value = 126;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(stage.placeOf('page').height, greaterThanOrEqualTo(48));
+      expect(find.text('Notifications (3)').hitTestable(), findsOneWidget);
+      for (final name in ['settings', 'bell', 'add']) {
+        expect(await stage.press(name), [name]);
       }
+      _expectWholeTabs(tester);
     });
+  }
+
+  for (final (showsTopBar, pageHeight) in [(false, 48.0), (true, 34.0)]) {
+    testWidgets('at 390 x 320 with safe areas, a page bar and '
+        '${showsTopBar ? 'a' : 'no'} top bar the banners take only what the '
+        'page can spare', (tester) async {
+      setWindow(
+        tester,
+        _short,
+        safeArea: const EdgeInsets.only(top: 24, bottom: 24),
+      );
+      final stage = FrameStage(tester, banners: [80, 80])
+        ..showsTopBar = showsTopBar
+        ..queueCount = 7
+        ..selectBar.value = 126;
+
+      await stage.show();
+
+      expect(tester.takeException(), isNull);
+      expect(stage.placeOf('page').height, pageHeight);
+      expect(await stage.press('add'), ['add']);
+      _expectWholeTabs(tester);
+    });
+  }
+}
+
+/// Expects that every tab can be pressed and that none cuts its name.
+void _expectWholeTabs(WidgetTester tester) {
+  for (final label in ['Home', 'Library', 'Search', 'Queue 7']) {
+    final name = find.text(label);
+    expect(name.hitTestable(), findsOneWidget, reason: label);
+    expect(tester.getRect(name).bottom, lessThanOrEqualTo(320));
+    final target = tester.getRect(
+      find.ancestor(of: name, matching: find.byType(Pressable)),
+    );
+    expect(
+      tester.getRect(name).bottom,
+      lessThanOrEqualTo(target.bottom),
+      reason: '$label is not cut',
+    );
   }
 }
 

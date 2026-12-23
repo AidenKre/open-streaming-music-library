@@ -109,7 +109,7 @@ class _SceneFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final page = SampleFramePage(
-      title: scene.tab.label.toUpperCase(),
+      title: scene.tab.label,
       cover: cover,
       selectBar: scene.hasSelectBar ? const SampleSelectBar() : null,
     );
