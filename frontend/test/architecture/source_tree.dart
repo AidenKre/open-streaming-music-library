@@ -3,9 +3,12 @@
 // values and providers it offers. Dart's own parser reads them; nothing is
 // resolved, so a type is known by its name and, through
 // [SourceTree.fileDeclaring], by the file that declares it.
+import 'dart:convert';
+
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 
 /// One Dart file. A target of [imports] or [exports] in the same package is
 /// its path under lib/ (`ui/login_page.dart`); any other is its URI
@@ -24,6 +27,7 @@ class SourceFile {
   final List<SourceType> types = [];
   final List<SourceValue> values = [];
   final List<SourceProvider> providers = [];
+  final List<_Link> _links = [];
 
   Set<String> get targets => {...imports, ...exports};
 
@@ -31,6 +35,10 @@ class SourceFile {
   /// first two parts of its path.
   String get feature => '${path.split('/').take(2).join('/')}/';
 }
+
+/// One import or export of [target]. Of the names there it shows those that its
+/// [combinators] (`show`, `hide`) let through.
+typedef _Link = ({String target, bool isExport, List<Combinator> combinators});
 
 /// A class or mixin. [supertypes] are the names it takes code from (`extends`,
 /// `with`, a mixin's `on`); [interfaces] are those it only `implements`. No
@@ -113,21 +121,60 @@ class SourceTree {
   /// The file that declares the type [name] means in the file [seenFrom]: that
   /// file, or one it imports, or one that such a file exports, and so on. Null
   /// when none does, as for a type of a package.
-  String? fileDeclaring(String name, {required String seenFrom}) =>
-      throw UnimplementedError();
+  String? fileDeclaring(String name, {required String seenFrom}) {
+    final searched = <String>{};
+    String? search(String path) {
+      final file = files[path];
+      if (file == null || !searched.add(path)) return null;
+      if (file.types.any((type) => type.name == name)) return path;
+      return file._links
+          .where((link) => link.isExport || path == seenFrom)
+          .where((link) => _shows(link, name))
+          .map((link) => search(link.target))
+          .nonNulls
+          .firstOrNull;
+    }
+
+    return search(seenFrom);
+  }
 }
 
+bool _shows(_Link link, String name) => link.combinators.every(
+  (combinator) => switch (combinator) {
+    ShowCombinator(:final shownNames) => shownNames.any(
+      (shown) => shown.name == name,
+    ),
+    HideCombinator(:final hiddenNames) => hiddenNames.every(
+      (hidden) => hidden.name != name,
+    ),
+  },
+);
+
 SourceFile _read(String path, String text, String package) {
-  final file = SourceFile(path, lines: 0);
+  final file = SourceFile(
+    path,
+    lines: const LineSplitter().convert(text).length,
+  );
   final unit = parseString(content: text, throwIfDiagnostics: false).unit;
   for (final directive in unit.directives) {
-    final targets = directive is ExportDirective ? file.exports : file.imports;
+    final isExport = directive is ExportDirective;
     for (final uri in _urisOf(directive)) {
-      if (!uri.endsWith('.g.dart')) targets.add(_target(path, uri, package));
+      if (uri.endsWith('.g.dart')) continue;
+      final target = _target(path, uri, package);
+      (isExport ? file.exports : file.imports).add(target);
+      file._links.add((
+        target: target,
+        isExport: isExport,
+        combinators: directive is NamespaceDirective
+            ? directive.combinators
+            : const [],
+      ));
     }
   }
   file.classes.addAll(unit.declarations.map(_classOf).nonNulls);
+  file.types.addAll(unit.declarations.map(_typeOf).nonNulls);
   file.values.addAll(unit.declarations.expand(_valuesOf));
+  file.providers.addAll(unit.declarations.expand(_providersOf));
   return file;
 }
 
@@ -149,7 +196,9 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
     switch (declaration) {
       ClassDeclaration() => (
         name: declaration.namePart.typeName.lexeme,
-        isAbstract: false,
+        isAbstract:
+            declaration.abstractKeyword != null ||
+            declaration.sealedKeyword != null,
         supertypes: _names([
           ?declaration.extendsClause?.superclass,
           ...?declaration.withClause?.mixinTypes,
@@ -158,7 +207,9 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
       ),
       ClassTypeAlias() => (
         name: declaration.name.lexeme,
-        isAbstract: false,
+        isAbstract:
+            declaration.abstractKeyword != null ||
+            declaration.sealedKeyword != null,
         supertypes: _names([
           declaration.superclass,
           ...declaration.withClause.mixinTypes,
@@ -167,7 +218,7 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
       ),
       MixinDeclaration() => (
         name: declaration.name.lexeme,
-        isAbstract: false,
+        isAbstract: true,
         supertypes: _names(declaration.onClause?.superclassConstraints),
         interfaces: _names(declaration.implementsClause?.interfaces),
       ),
@@ -177,6 +228,117 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
 List<String> _names(Iterable<NamedType>? types) => [
   for (final type in types ?? const <NamedType>[]) type.name.lexeme,
 ];
+
+SourceType? _typeOf(CompilationUnitMember declaration) => switch (declaration) {
+  ClassDeclaration(:final namePart, :final body) => (
+    name: namePart.typeName.lexeme,
+    holds: _heldBy(body),
+  ),
+  ClassTypeAlias(:final name) => (name: name.lexeme, holds: const {}),
+  MixinDeclaration(:final name, :final body) => (
+    name: name.lexeme,
+    holds: _heldBy(body),
+  ),
+  EnumDeclaration(:final namePart, :final body) => (
+    name: namePart.typeName.lexeme,
+    holds: _heldBy(body),
+  ),
+  ExtensionTypeDeclaration(:final primaryConstructor) => (
+    name: primaryConstructor.typeName.lexeme,
+    holds: _typeNamesIn([primaryConstructor.formalParameters]),
+  ),
+  GenericTypeAlias(:final name, :final type) => (
+    name: name.lexeme,
+    holds: _typeNamesIn([type]),
+  ),
+  FunctionTypeAlias(:final name, :final returnType, :final parameters) => (
+    name: name.lexeme,
+    holds: _typeNamesIn([?returnType, parameters]),
+  ),
+  _ => null,
+};
+
+/// The names in the declared types of the instance fields in [body], the body
+/// of a class, mixin or enum.
+Set<String> _heldBy(AstNode body) => _typeNamesIn([
+  for (final member in body.childEntities)
+    if (member is FieldDeclaration && !member.isStatic) ?member.fields.type,
+]);
+
+/// The name of every type written in [nodes], at any depth.
+Set<String> _typeNamesIn(Iterable<AstNode> nodes) {
+  final visitor = _TypeNames();
+  for (final node in nodes) {
+    node.accept(visitor);
+  }
+  return visitor.names;
+}
+
+class _TypeNames extends RecursiveAstVisitor<void> {
+  final Set<String> names = {};
+
+  @override
+  void visitNamedType(NamedType node) {
+    names.add(node.name.lexeme);
+    super.visitNamedType(node);
+  }
+}
+
+/// The names Riverpod has for the providers of [SourceProvider].
+const _providerTypes = {
+  'Provider': 'Provider',
+  'ProviderFamily': 'Provider',
+  'NotifierProvider': 'NotifierProvider',
+  'NotifierProviderFamily': 'NotifierProvider',
+};
+
+Iterable<SourceProvider> _providersOf(CompilationUnitMember declaration) => [
+  if (declaration is TopLevelVariableDeclaration)
+    for (final variable in declaration.variables.variables)
+      ?_providerOfType(declaration.variables.type) ??
+          _providerMadeBy(variable.initializer),
+];
+
+SourceProvider? _providerOfType(TypeAnnotation? type) =>
+    type is NamedType ? _provider(type.name.lexeme, type.typeArguments) : null;
+
+SourceProvider? _providerMadeBy(Expression? call) {
+  if (call is! MethodInvocation) return null;
+  final made = [..._identifiersOf(call.target), call.methodName.name].lastWhere(
+    (name) => name != 'family' && name != 'autoDispose',
+    orElse: () => '',
+  );
+  return _provider(made, call.typeArguments);
+}
+
+SourceProvider? _provider(String name, TypeArgumentList? arguments) =>
+    switch (_providerTypes[name]) {
+      final type? => (
+        type: type,
+        arguments: [
+          for (final argument in arguments?.arguments ?? <TypeAnnotation>[])
+            (
+              name: argument is NamedType ? argument.name.lexeme : null,
+              names: _typeNamesIn([argument]),
+            ),
+        ],
+      ),
+      null => null,
+    };
+
+/// `[m, Provider, family]` for `m.Provider.family`.
+List<String> _identifiersOf(Expression? expression) => switch (expression) {
+  SimpleIdentifier(:final name) => [name],
+  PrefixedIdentifier(:final prefix, :final identifier) => [
+    prefix.name,
+    identifier.name,
+  ],
+  PropertyAccess(:final target, :final propertyName) => [
+    ..._identifiersOf(target),
+    propertyName.name,
+  ],
+  _ => const [],
+};
 
 Iterable<SourceValue> _valuesOf(CompilationUnitMember declaration) {
   final values = switch (declaration) {
