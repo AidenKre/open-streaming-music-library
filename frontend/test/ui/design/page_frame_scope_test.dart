@@ -132,6 +132,43 @@ void _placeTests() {
     await frame.open();
     expect(frame.bar, ['mini player']);
   });
+
+  testWidgets('a bar that turns to another place follows that one', (
+    tester,
+  ) async {
+    final first = BottomSlotPlace();
+    final second = BottomSlotPlace();
+    final pages = ValueNotifier<Widget>(_page('album', slot: 'select bar'));
+    addTearDown(pages.dispose);
+    Future<void> open(BottomSlotPlace shown) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: [
+            BottomSlotView(place: shown, empty: const Text('mini player')),
+            PageFrameScope(
+              place: second,
+              child: ValueListenableBuilder(
+                valueListenable: pages,
+                builder: (_, page, _) => page,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await open(first);
+    expect(find.text('mini player'), findsOneWidget);
+
+    await open(second);
+    expect(find.text('select bar'), findsOneWidget);
+
+    pages.value = const SizedBox();
+    await tester.pump();
+    expect(find.text('mini player'), findsOneWidget);
+    expect(find.text('select bar'), findsNothing);
+  });
 }
 
 void _turnTests() {
@@ -245,6 +282,26 @@ void _moveTests() {
     await frame.show([PageFrameScope(child: page)]);
     expect(frame.bar, ['select bar']);
   });
+
+  testWidgets('a covered page that moves in the tree does not take the bar', (
+    tester,
+  ) async {
+    final frame = _Frame(tester);
+    await frame.open();
+    final lower = PageBottomSlot(
+      key: GlobalKey(),
+      slot: const Text('lower bar'),
+      child: const SizedBox(),
+    );
+    final upper = _page('upper', slot: 'upper bar');
+
+    await frame.show([lower, upper]);
+    await frame.show([Center(child: lower), upper]);
+    expect(frame.bar, ['upper bar']);
+
+    await frame.show([Center(child: lower)]);
+    expect(frame.bar, ['lower bar']);
+  });
 }
 
 /// The builds of three pages, each of which reads one part of the scope.
@@ -352,6 +409,27 @@ void _nestedScopeTests() {
       ('bell', _otherBell),
     ]);
     expect(await buildsWith(outerOffset: 8, bell: _otherBell), isEmpty);
+  });
+
+  testWidgets('an inner scope without an offset has that of the outer one', (
+    tester,
+  ) async {
+    final readers = _Readers();
+    final inner = PageFrameScope(toTopCount: 5, child: readers.pages);
+
+    await tester.pumpWidget(
+      PageFrameScope(startOffset: 40, toTopCount: 3, bell: _bell, child: inner),
+    );
+    expect(readers.takeBuilds(), [
+      ('offset', 40.0),
+      ('count', 5),
+      ('bell', _bell),
+    ]);
+
+    await tester.pumpWidget(
+      PageFrameScope(startOffset: 90, toTopCount: 3, bell: _bell, child: inner),
+    );
+    expect(readers.takeBuilds(), [('offset', 90.0)]);
   });
 }
 
