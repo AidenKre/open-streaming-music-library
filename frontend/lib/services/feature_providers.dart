@@ -1,7 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One feature block as this scope knows it.
 class AdvertisedFeature<T> {
