@@ -1,17 +1,15 @@
 """The picture stored inside an uploaded file that waits for review."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
+from app.library import Library
 from app.services.cover_art_manager import open_cover_art
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.media_input import demuxer_for
 from app.services.metadata import CoverArtTooLarge, extract_cover_art_bytes, tool_options
 from app.services.uploads import open_review_source
 from app.services.work_pool import Slot
-
-if TYPE_CHECKING:
-    from app.library import Library
 
 
 class UploadCover(NamedTuple):
@@ -20,7 +18,7 @@ class UploadCover(NamedTuple):
 
 
 def read_upload_cover(
-    library: "Library", item_uuid: str, uploads_root: Path, slot: Slot
+    library: Library, item_uuid: str, uploads_root: Path, slot: Slot
 ) -> UploadCover | None:
     """The picture of the caller's own review_ready item, read under ``slot`` and
     not stored; None when the file has none that an import would keep. An item that
