@@ -22,8 +22,6 @@ AlbumState buildAlbumState(
 }) {
   final summary = reading.summary.value;
   final availability = reading.availability;
-  final canPlay = summary != null && availability.canPlay;
-  final isKnownOff = summary != null && !canPlay && !availability.isUnknown;
   final shown = {for (final row in shownRows) row.id: row};
   return AlbumState(
     status: _status(reading),
@@ -39,8 +37,8 @@ AlbumState buildAlbumState(
           ),
     ],
     moreStatus: _moreStatus(reading),
-    canPlay: canPlay,
-    playOffReason: isKnownOff ? nothingPlaysOfflineMessage : null,
+    canPlay: summary != null && availability.canPlay,
+    playOffReason: summary == null ? null : playOffReasonOf(availability),
     offersDownload:
         summary != null &&
         !availability.offline &&
