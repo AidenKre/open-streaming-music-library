@@ -89,19 +89,16 @@ class LibraryActionRunner {
     }
   }
 
-  /// Runs a download or delete [action], with the sentence [failure] to show
+  /// Runs an [action] that gives no outcome, and shows the sentence [failure]
   /// if it throws. Returns whether it went through: false also when it was
   /// ignored.
-  Future<bool> runDownloadAction(
+  Future<bool> runOrTell(
     Future<void> Function(LibraryActionControls actions) action, {
     required String failure,
   }) async {
     var wentThrough = false;
     await _unlessBusy(() async {
-      final message = await downloadActionMessage(
-        () => action(_actions),
-        failure,
-      );
+      final message = await failureMessageOf(() => action(_actions), failure);
       if (message != null) _effects.showToast(ToastMessage(message));
       wentThrough = message == null;
     });

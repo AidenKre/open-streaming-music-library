@@ -134,7 +134,7 @@ void _busyTests() {
 
     expect(await _runner.run((actions) => actions.play(_album)), isNull);
     expect(
-      await _runner.runDownloadAction(
+      await _runner.runOrTell(
         (actions) => actions.deleteDownloads(_album),
         failure: _deleteFailed,
       ),
@@ -273,7 +273,7 @@ void _downloadTests() {
   test('a download action that goes through is silent; one that fails shows '
       'its sentence without Try again', () async {
     expect(
-      await _runner.runDownloadAction(
+      await _runner.runOrTell(
         (actions) => actions.download(_album),
         failure: "Couldn't queue the downloads.",
       ),
@@ -283,7 +283,7 @@ void _downloadTests() {
     expect(queuedToasts(_container), isEmpty);
 
     expect(
-      await _runner.runDownloadAction(
+      await _runner.runOrTell(
         (_) async => throw StateError('disk'),
         failure: _deleteFailed,
       ),
@@ -295,7 +295,7 @@ void _downloadTests() {
 
   test('a held download action blocks a start until it has ended', () async {
     final held = Completer<void>();
-    final download = _runner.runDownloadAction(
+    final download = _runner.runOrTell(
       (_) => held.future,
       failure: _deleteFailed,
     );
@@ -325,7 +325,7 @@ void _endedTests() {
   test('a view model that ended while a delete ran hears nothing more, and '
       'the toast is queued', () async {
     final held = Completer<void>();
-    final delete = _runner.runDownloadAction(
+    final delete = _runner.runOrTell(
       (_) => held.future,
       failure: _deleteFailed,
     );
