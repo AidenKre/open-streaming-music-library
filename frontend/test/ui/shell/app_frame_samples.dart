@@ -273,7 +273,7 @@ class SampleBanner extends StatelessWidget {
                       child: Sign(
                         .close,
                         label: 'Dismiss',
-                        size: .chip,
+                        size: .extraSmall,
                         ink: .textMuted,
                       ),
                     ),
