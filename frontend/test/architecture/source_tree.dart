@@ -1,8 +1,8 @@
 // What the architecture tests know of a tree of Dart files: how long each one
-// is, which files it imports and exports, which types it declares and which
-// values and providers it offers. Dart's own parser reads them; nothing is
-// resolved, so a type is known by its name and, through
-// [SourceTree.fileDeclaring], by the file that declares it.
+// is, which files it imports and exports, which types it declares, which values
+// and providers it offers and which names and numbers its code holds. Dart's
+// own parser reads them; nothing is resolved, so a type is known by its name
+// and, through [SourceTree.fileDeclaring], by the file that declares it.
 import 'dart:convert';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
@@ -32,6 +32,19 @@ class SourceFile {
 
   /// The files it names in a `part` directive, generated ones too.
   final List<String> _parts = [];
+
+  /// The names in its code, declared or used, one entry for each place, in the
+  /// order of the code. Directives, comments and the text of strings hold none.
+  ///
+  /// A name after a dot comes with the name right before it, or with the bare
+  /// dot where that is no name: `Theme.of(context)?.platform` gives `Theme`,
+  /// `Theme.of`, `context` and `.platform`. An operator that a type declares
+  /// comes with the type: `Money.operator ==`. A word that Dart itself uses,
+  /// such as `show`, is a name only after a dot.
+  final List<String> names = [];
+
+  /// In the order of the code.
+  final List<SourceNumber> numbers = [];
 
   Set<String> get targets => {...imports, ...exports};
 
@@ -95,6 +108,18 @@ typedef SourceProvider = ({String type, List<SourceTypeArgument> arguments});
 /// A type argument as written: `List<Coin>` has the [name] `List` and the
 /// [names] `List` and `Coin`. A record or function type has no [name].
 typedef SourceTypeArgument = ({SourceName? name, Set<SourceName> names});
+
+/// A number literal that a call is handed, as written: the `8` in `Coin(8)`,
+/// `Coin(-8 * rate)`, `Coin(rate ?? 8)` and `Coin(big ? 8 : rate)`. One handed
+/// to a call inside the argument (`Coin(mint(8))`) is that call's, and one that
+/// is only compared with or looked up by (`Coin(n > 8 ? a : b)`,
+/// `Coin(sizes[8])`) is none.
+///
+/// [call] is what is called, a constructor or a function, written as in
+/// [SourceFile.names]: `Coin`, `Coin.of`, `money.Coin`, and `.of` for the
+/// shorthand. It is empty where that has no name, as in `super(8)`. [argument]
+/// is the name of a named argument.
+typedef SourceNumber = ({String literal, String call, String? argument});
 
 /// The files of one package's lib/, by path, generated `.g.dart` files left
 /// out.
@@ -230,7 +255,114 @@ SourceFile _read(String path, String text, String package) {
   file.types.addAll(_typesOf(unit));
   file.values.addAll(unit.declarations.expand(_valuesOf));
   file.providers.addAll(unit.declarations.expand(_providersOf));
+  final code = _CodeReader();
+  unit.accept(code);
+  file.names.addAll(_namesIn(unit, code.operators));
+  file.numbers.addAll(code.numbers);
   return file;
+}
+
+/// [operators] holds the names of the declared operators by their `operator`.
+Iterable<String> _namesIn(
+  CompilationUnit unit,
+  Map<Token, String> operators,
+) sync* {
+  Token? token = unit.directives.lastOrNull?.endToken.next ?? unit.beginToken;
+  while (token != null && !token.isEof) {
+    final name = operators[token] ?? _nameAt(token);
+    if (name != null) yield name;
+    token = token.next;
+  }
+}
+
+/// The entry of [SourceFile.names] for [token], null when it is no name.
+String? _nameAt(Token token) {
+  if (!_isName(token)) return null;
+  final dot = token.previous!;
+  if (!_dots.contains(dot.type)) return token.lexeme;
+  // What a cascade reads belongs to the object before the first `..`, which is
+  // not always the name right before this one.
+  final owner = _cascades.contains(dot.type) ? null : dot.previous;
+  final hasNamedOwner = owner != null && _isName(owner);
+  return '${hasNamedOwner ? owner.lexeme : ''}.${token.lexeme}';
+}
+
+bool _isName(Token token) =>
+    token.type == TokenType.IDENTIFIER ||
+    token.isKeywordOrIdentifier && _dots.contains(token.previous?.type);
+
+const _cascades = {TokenType.PERIOD_PERIOD, TokenType.QUESTION_PERIOD_PERIOD};
+const _dots = {TokenType.PERIOD, TokenType.QUESTION_PERIOD, ..._cascades};
+
+/// Finds what single tokens do not tell.
+class _CodeReader extends RecursiveAstVisitor<void> {
+  final Map<Token, String> operators = {};
+  final List<SourceNumber> numbers = [];
+
+  /// The `<` of each list of type arguments by its `>`.
+  final Map<Token, Token> _typeArguments = {};
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (node.operatorKeyword case final keyword?) {
+      final type = switch (node.parent?.parent) {
+        ClassDeclaration(:final namePart) => namePart.typeName,
+        EnumDeclaration(:final namePart) => namePart.typeName,
+        MixinDeclaration(:final name) => name,
+        ExtensionDeclaration(:final name) => name,
+        ExtensionTypeDeclaration(:final primaryConstructor) =>
+          primaryConstructor.typeName,
+        _ => null,
+      };
+      operators[keyword] = '${type?.lexeme ?? ''}.operator ${node.name.lexeme}';
+    }
+    super.visitMethodDeclaration(node);
+  }
+
+  @override
+  void visitTypeArgumentList(TypeArgumentList node) {
+    _typeArguments[node.rightBracket] = node.leftBracket;
+    super.visitTypeArgumentList(node);
+  }
+
+  @override
+  void visitIntegerLiteral(IntegerLiteral node) => _addNumber(node);
+
+  @override
+  void visitDoubleLiteral(DoubleLiteral node) => _addNumber(node);
+
+  void _addNumber(Literal number) {
+    String? argument;
+    AstNode node = number;
+    while (true) {
+      final parent = node.parent;
+      switch (parent) {
+        case ArgumentList():
+          numbers.add((
+            literal: number.beginToken.lexeme,
+            call: _callOf(parent),
+            argument: argument,
+          ));
+          return;
+        case NamedExpression():
+          argument = parent.name.label.name;
+        case BinaryExpression(operator: Token(:final type))
+            when !type.isRelationalOperator && !type.isEqualityOperator:
+        case SwitchExpression() when node != parent.expression:
+        case SwitchExpressionCase() || ConditionalExpression():
+        case ParenthesizedExpression() || PrefixExpression():
+          break;
+        default:
+          return;
+      }
+      node = parent!;
+    }
+  }
+
+  String _callOf(ArgumentList arguments) {
+    final last = arguments.leftParenthesis.previous!;
+    return _nameAt(_typeArguments[last]?.previous ?? last) ?? '';
+  }
 }
 
 CompilationUnit _parse(String text) =>

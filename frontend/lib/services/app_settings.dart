@@ -34,7 +34,7 @@ enum Setting<T extends Object> {
     defaultValue: originalQuality,
   ),
 
-  /// Whether a banner tells of downloads whose track changed on the server.
+  /// Whether the app tells of downloads whose track changed on the server.
   notifyStaleDownloads<bool>(
     'settings.notifyStaleDownloads',
     _Flag(),

@@ -7,81 +7,19 @@ import sqlite3
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
 
-from app.database.database import Database
+from app.database.batch_edits import SavedTrack
 from app.database.operation_receipts import OperationConflict
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.deletions import DeletionJobRequest
 from app.models.track import Track
+from tests.batch_edit_rig import Body, Rig
 from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
-from tests.rows import must, track_of
-
-URL = "/tracks/batch-edit"
-TABLES = ("tracks", "trackmetadata", "artists", "albums", "operation_receipts", "revision_counter")
-Body = dict[str, Any]
-
-
-class Rig:
-    """The admin's catalog behind a running app, and the requests made on it."""
-
-    def __init__(self, client: AppClient, tmp_path: Path) -> None:
-        self.client = client
-        self.db: Database = client.app.state.database
-        self.owner: int = client.app.state.admin_library.owner_id
-        self.folder = tmp_path / "music" / "admin"
-
-    def add(
-        self,
-        name: str,
-        *,
-        artist: str = "Radiohead",
-        album: str = "OK Computer",
-        owner_id: int | None = None,
-    ) -> Track:
-        owner = self.owner if owner_id is None else owner_id
-        track = track_of(
-            self.folder / str(owner) / f"{name}.flac", name, artist=artist, album=album
-        )
-        assert self.db.add_track(track, owner_id=owner)
-        return self.track(track.uuid_id, owner)
-
-    def track(self, uuid_id: str, owner_id: int | None = None) -> Track:
-        owner = self.owner if owner_id is None else owner_id
-        return must(self.db.get_track_by_uuid(uuid_id, owner_id=owner))
-
-    def body(self, tracks: list[Track], **parts: object) -> Body:
-        """A batch listing ``tracks`` as they are now; with no target in
-        ``parts``, the target is the first track's album."""
-        body: Body = {
-            "batch_id": str(uuid.uuid4()),
-            "tracks": [{"uuid_id": t.uuid_id, "base_revision": t.revision} for t in tracks],
-        }
-        if "album_id" not in parts and "artist_id" not in parts:
-            body["album_id"] = tracks[0].metadata.album_id
-        return body | parts
-
-    def post(self, body: Body) -> httpx.Response:
-        return self.client.post(URL, json=body)
-
-    def sql(self, statement: str) -> list[tuple[Any, ...]]:
-        conn = sqlite3.connect(self.db.context.database_path)
-        try:
-            rows = conn.execute(statement).fetchall()
-            conn.commit()
-            return rows
-        finally:
-            conn.close()
-
-    def snapshot(self) -> dict[str, list[tuple[Any, ...]]]:
-        return {
-            table: self.sql(f"SELECT * FROM {table} ORDER BY 1, 2") for table in TABLES[:-1]
-        } | {"revision_counter": self.sql("SELECT * FROM revision_counter")}
 
 
 @pytest.fixture
@@ -92,7 +30,7 @@ def rig(app_client: AppClient, tmp_path: Path) -> Rig:
 def _answer(rig: Rig, tracks: list[Track]) -> list[Body]:
     """The ``tracks`` of the answer: each listed track at its stored revision."""
     return [
-        {"uuid_id": uuid_id, "revision": rig.track(uuid_id).revision}
+        {"uuid_id": uuid_id, "revision": rig.track(uuid_id).revision, "master_written": False}
         for uuid_id in sorted(t.uuid_id for t in tracks)
     ]
 
@@ -108,7 +46,7 @@ def test_an_album_edit_changes_every_track_of_the_album_under_their_locks(
 
     def spy(
         request: TrackBatchEditRequest, *, owner_id: int, now: int, timeout: float = 5
-    ) -> dict[str, int]:
+    ) -> dict[str, SavedTrack]:
         held.extend(locks.lock_for(t.uuid_id).locked() for t in album)
         return real(request, owner_id=owner_id, now=now, timeout=timeout)
 
@@ -207,7 +145,9 @@ def test_the_receipt_keeps_the_new_revisions_as_its_result(rig: Rig) -> None:
     assert response.status_code == 200, response.text
 
     [(stored,)] = rig.sql("SELECT result FROM operation_receipts")
-    assert json.loads(stored) == {t.uuid_id: rig.track(t.uuid_id).revision for t in album}
+    assert json.loads(stored) == {
+        t.uuid_id: {"revision": rig.track(t.uuid_id).revision, "copied": False} for t in album
+    }
 
 
 def _other_value(body: Body) -> Body:
@@ -400,7 +340,7 @@ def test_a_refused_batch_saves_nothing(
         lambda body: body | {"tracks": body["tracks"] * 2},
         lambda body: body | {"tracks": []},
         lambda body: body | {"tracks": [{"uuid_id": body["tracks"][0]["uuid_id"]}]},
-        lambda body: body | {"write_mode": "db_and_master"},
+        lambda body: body | {"write_mode": "master_only"},
         lambda body: {k: v for k, v in body.items() if k != "batch_id"},
     ],
     ids=["two_targets", "no_target", "twice", "no_tracks", "no_base", "write_mode", "no_batch_id"],

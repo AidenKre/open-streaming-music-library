@@ -23,10 +23,10 @@ import pytest
 from app.database import RevisionConflict, TrackNotFound, TrackPendingDeletion
 from app.library import Library
 from app.models import Track
+from app.models.write_mode import WriteMode
 from app.routers import tracks as tracks_router
 from app.services import track_editor as track_editor_module
 from app.services.storage_ledger import InsufficientStorage
-from app.services.track_edit import WriteMode
 from app.services.track_edit_errors import TagEditDiskFull
 from app.services.track_editor import NameInUse, TrackEditor
 from app.services.work_pool import Slot, WorkLevel, WorkPool
