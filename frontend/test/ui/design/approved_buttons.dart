@@ -103,15 +103,20 @@ DrawnPart _rowButton(
   frameInset: 4,
 );
 
-DrawnPart _back(double left, double top, double width, double letters) =>
-    _button(
-      'Back',
-      (left, top, width),
-      (letters, 65.8),
-      typed: '<BACK',
-      kind: .quiet,
-      sign: .back,
-    );
+DrawnPart _back(
+  double left,
+  double top,
+  double width,
+  double letters, {
+  ButtonKind kind = .quiet,
+}) => _button(
+  'Back',
+  (left, top, width),
+  (letters, 65.8),
+  typed: '<BACK',
+  kind: kind,
+  sign: .back,
+);
 
 /// The buttons of the player in a row with its top at [top], each with the left
 /// edge of its button and of its sign. Shuffle and repeat are on.
@@ -215,7 +220,7 @@ final _albumWide = DrawnButtons(
       typed: '>x>SHUFFLELIBRARY',
       sign: .shuffle,
     ),
-    _back(40, 72, 103.6, 58.9),
+    _back(40, 72, 103.6, 58.9, kind: .firstInk),
     _button(
       'Go to artist',
       (62, 572, 155.2),

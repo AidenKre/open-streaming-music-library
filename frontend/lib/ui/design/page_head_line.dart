@@ -28,7 +28,8 @@ class PageExitButton extends StatelessWidget {
 
   final PageExit exit;
 
-  /// Whether it is on a wide layout, where it has more room at its sides.
+  /// Whether it is on a wide layout, where it stands out more and has more room
+  /// at its sides.
   final bool isWide;
   final VoidCallback onTap;
 
@@ -40,7 +41,7 @@ class PageExitButton extends StatelessWidget {
       ),
       child: Button(
         label: exit.label,
-        kind: .quiet,
+        kind: isWide ? .firstInk : .quiet,
         sign: exit.sign,
         onTap: onTap,
       ),

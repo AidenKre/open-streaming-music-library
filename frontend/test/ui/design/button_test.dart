@@ -219,6 +219,7 @@ void _inkTests() {
         disabledInk: OsmlColor.textMuted,
       ),
       .outlined => (ink: OsmlColor.text, disabledInk: OsmlColor.textMuted),
+      .firstInk => (ink: OsmlColor.firstInk, disabledInk: OsmlColor.textMuted),
       .quiet => (ink: OsmlColor.textMuted, disabledInk: OsmlColor.textDisabled),
       .destructive => (ink: OsmlColor.error, disabledInk: OsmlColor.textMuted),
       .textOnly => (ink: OsmlColor.firstInk, disabledInk: OsmlColor.textMuted),
