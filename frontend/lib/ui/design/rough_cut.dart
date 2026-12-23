@@ -6,6 +6,7 @@ import 'ink_marks.dart';
 /// The outline of [strip] as if cut by hand: its edges wander up to
 /// [amplitude] pixels off the line, for the same [seed] always alike.
 Path cutRoughly(Rect strip, {required int seed, required double amplitude}) {
+  if (strip.isEmpty) return Path();
   final corners = [
     strip.topLeft,
     strip.topRight,

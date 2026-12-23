@@ -23,14 +23,16 @@ const _besideBar = Offset(377, 40);
 const _thumbAtTop = Rect.fromLTRB(391, 0, 396, 80);
 const _trackUnderIt = Rect.fromLTRB(392, 80, 395, 199);
 
-/// A list 400 wide and 200 high of rows of 50, under a scrollbar. Shown a
-/// second time it is the same list with other rows.
+/// A list 400 wide of rows of 50, under a scrollbar. Shown a second time
+/// it is the same list with other rows.
 class _List {
   final controller = ScrollController();
 
   Future<void> show(
     WidgetTester tester, {
+    double height = 200,
     int rows = 10,
+    Widget firstRow = const SizedBox(),
     bool shownAtFirst = true,
     OsmlTokens tokens = OsmlTokens.dark,
   }) async {
@@ -39,7 +41,7 @@ class _List {
       tokens: tokens,
       SizedBox(
         width: 400,
-        height: 200,
+        height: height,
         child: OsmlScrollbar(
           controller: controller,
           shownAtFirst: shownAtFirst,
@@ -47,7 +49,10 @@ class _List {
             controller: controller,
             padding: EdgeInsets.zero,
             itemExtent: 50,
-            children: [for (var row = 0; row < rows; row++) const SizedBox()],
+            children: [
+              firstRow,
+              for (var row = 1; row < rows; row++) const SizedBox(),
+            ],
           ),
         ),
       ),
@@ -248,6 +253,38 @@ void _mouseTests() {
       }
     });
   }
+
+  testWidgets('a trackpad flick over the bar carries the list on as far as one '
+      'over the list does', (tester) async {
+    final list = _newList();
+    await list.show(tester, rows: 100);
+
+    final offsets = <double>[];
+    for (final start in [_onList, _onTrack]) {
+      list.controller.jumpTo(0);
+      await _flick(tester, start);
+      offsets.add(list.controller.offset);
+    }
+    final [overList, overBar] = offsets;
+    expect(overList, greaterThan(150), reason: 'the fingers went 100');
+    expect(overBar, closeTo(overList, 0.1));
+  });
+}
+
+/// Two fingers on a trackpad go up by 100 pixels in a tenth of a second and
+/// leave it at that speed, the pointer at [place].
+Future<void> _flick(WidgetTester tester, Offset place) async {
+  final fingers = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+  await fingers.panZoomStart(_at(tester, place));
+  for (var step = 1; step <= 10; step++) {
+    await fingers.panZoomUpdate(
+      _at(tester, place),
+      pan: Offset(0, -10.0 * step),
+      timeStamp: Duration(milliseconds: 10 * step),
+    );
+  }
+  await fingers.panZoomEnd(timeStamp: const Duration(milliseconds: 101));
+  await tester.pumpAndSettle();
 }
 
 /// Two fingers on a trackpad go up by 100 pixels, the pointer at [place].
@@ -420,5 +457,31 @@ void _contentTests() {
 
     await list.show(tester, rows: 4);
     expect(await _look(tester), isEmpty);
+  });
+
+  testWidgets('a bar with no height paints without an error', (tester) async {
+    await _newList().show(tester, height: 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a row inside the list that shrinks until it fits leaves the bar '
+      'of the list as it is', (tester) async {
+    final list = _newList();
+    for (final covers in [8, 2]) {
+      await list.show(
+        tester,
+        firstRow: ListView(
+          scrollDirection: Axis.horizontal,
+          itemExtent: 100,
+          children: [
+            for (var cover = 0; cover < covers; cover++) const SizedBox(),
+          ],
+        ),
+      );
+      expect(await _look(tester), {
+        OsmlColor.firstInk: _thumbAtTop,
+        OsmlColor.border: _trackUnderIt,
+      }, reason: '$covers covers');
+    }
   });
 }
