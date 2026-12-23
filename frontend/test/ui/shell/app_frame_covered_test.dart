@@ -122,25 +122,23 @@ void _focusTests() {
     }
   });
 
-  testWidgets('from a tab the keyboard goes round the tabs while a sheet from '
-      'the bottom is open', (tester) async {
+  testWidgets('backwards from the first tab the keyboard goes past the player '
+      'into the sheet from the bottom', (tester) async {
     final stage = await _showFrame(tester, _phone);
     await stage.showPanelAt(.bottom);
-
     tester.semantics.performAction(
       find.semantics.byLabel('Home'),
       SemanticsAction.focus,
     );
     await tester.pump();
+    expect(stage.focusedPlace, const Rect.fromLTRB(0, 788, 97.5, 832));
 
-    final lefts = <double>[];
-    for (var step = 0; step < 6; step++) {
-      expect(stage.focusedPlace.top, 788, reason: 'step $step');
-      lefts.add(stage.focusedPlace.left);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-    }
-    expect(lefts, [0, 97.5, 195, 292.5, 0, 97.5]);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    await tester.pump();
+
+    expect(stage.focusedPlace, stage.placeOf('done'));
   });
 }
 
@@ -165,5 +163,19 @@ void _buildTests() {
 
     await whileBuilding(panel.leave);
     expect(_spokenNames(tester), containsAll(_phonePlayer));
+  });
+
+  testWidgets('the player stays hidden when one panel goes and the next comes '
+      'at once', (tester) async {
+    final stage = await _showFrame(tester, _phone);
+    final first = stage.enter(stage.area, coversPlayer: true);
+    await tester.pumpAndSettle();
+
+    first.leave();
+    stage.enter(stage.area, coversPlayer: true);
+    await tester.pumpAndSettle();
+
+    expect(_spokenNames(tester), _tabs.toSet());
+    expect(await stage.takesFocus('pause'), isFalse);
   });
 }
