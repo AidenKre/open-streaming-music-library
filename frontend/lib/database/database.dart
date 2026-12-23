@@ -20,6 +20,7 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 part 'album_edit_rows.dart';
 part 'autocomplete_queries.dart';
+part 'batch_edit_queries.dart';
 part 'browse_queries.dart';
 part 'database.g.dart';
 part 'download_state_queries.dart';
@@ -170,7 +171,8 @@ class AppDatabase extends _$AppDatabase
         _BrowseQueries,
         // Must follow _SearchIndex: their 'on' clauses need that mixin.
         _AlbumEditRows,
-        _EditOutboxQueries
+        _EditOutboxQueries,
+        _BatchEditQueries
     implements LocalResettable {
   AppDatabase(super.e);
 

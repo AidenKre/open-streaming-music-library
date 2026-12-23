@@ -188,11 +188,11 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       await h.editTrack('b', {'year': 1999});
       await h.outbox.resolveTakeServer(entry.id);
 
-      expect(server().http.requestsMatching('GET /tracks/'), [
+      expect(server().http.requestsMatching('GET /tracks/').toSet(), {
         'GET /tracks/b',
         'GET /tracks/a',
         'GET /tracks/n',
-      ]);
+      });
       expect(server().batches, hasLength(1));
       expect(await h.shownOnAll('genre'), {
         'b': 'Theirs',

@@ -21,7 +21,8 @@ const _editedTracks =
     'b.original_values_json FROM pending_batch_tracks b '
     'JOIN pending_edits e ON e.id = b.edit_id';
 
-/// What one entry of the outbox did to one track.
+/// What one entry of the outbox did to one track; [before] is empty when it is
+/// not shown on it.
 typedef _TrackEdit = ({
   int entryId,
   bool inBatch,
@@ -29,6 +30,15 @@ typedef _TrackEdit = ({
   Map<String, Object?> values,
   Map<String, Object?> before,
 });
+
+/// One row of [_editedTracks].
+_TrackEdit _trackEditOf(QueryRow row) => (
+  entryId: row.read<int>('id'),
+  inBatch: row.read<bool>('in_batch'),
+  uuidId: row.read<String>('uuid_id'),
+  values: _decodeFields(row.read<String>('values_json')),
+  before: _decodeFields(row.read<String?>('original_values_json') ?? '{}'),
+);
 
 mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// A tombstoned track can never accept its unsent edits: resolve the
@@ -79,8 +89,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     Set<String> uuids,
     Map<String, Object?> values,
   ) async {
-    final cols = values.keys.where(editableMetadataColumns.contains).toList();
-    if (cols.isEmpty) return;
+    if (!values.keys.any(editableMetadataColumns.contains)) return;
 
     await transaction(() async {
       final before = await readSearchBeforePage(
@@ -90,24 +99,35 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
       );
       if (before.tracks.isEmpty) return;
 
-      final setSql = cols.map((c) => '"$c" = ?').join(', ');
-      for (final chunk in _chunked(uuids)) {
-        // customUpdate (not customStatement) so drift notifies `trackmetadata`
-        // stream watchers — the reactive browse lists must re-render on the
-        // edit.
-        await customUpdate(
-          'UPDATE trackmetadata SET $setSql '
-          'WHERE uuid_id IN (${_placeholders(chunk.length)})',
-          variables: [
-            ...cols.map((c) => Variable(values[c])),
-            for (final uuid in chunk) Variable.withString(uuid),
-          ],
-          updates: {trackmetadata},
-          updateKind: UpdateKind.update,
-        );
-      }
+      await _writeEditableColumns(uuids, values);
       await applySearchDeltaOfPage(before, parentsPruned: false);
     });
+  }
+
+  /// Writes the editable ones of [values] to every one of [uuids]. The caller
+  /// updates the search entries, in the same transaction.
+  Future<void> _writeEditableColumns(
+    Set<String> uuids,
+    Map<String, Object?> values,
+  ) async {
+    final cols = values.keys.where(editableMetadataColumns.contains).toList();
+    if (cols.isEmpty) return;
+    final setSql = cols.map((c) => '"$c" = ?').join(', ');
+    for (final chunk in _chunked(uuids)) {
+      // customUpdate (not customStatement) so drift notifies `trackmetadata`
+      // stream watchers — the reactive browse lists must re-render on the
+      // edit.
+      await customUpdate(
+        'UPDATE trackmetadata SET $setSql '
+        'WHERE uuid_id IN (${_placeholders(chunk.length)})',
+        variables: [
+          ...cols.map((c) => Variable(values[c])),
+          for (final uuid in chunk) Variable.withString(uuid),
+        ],
+        updates: {trackmetadata},
+        updateKind: UpdateKind.update,
+      );
+    }
   }
 
   /// [applyOptimisticTrackEdits] for one track.
@@ -176,29 +196,22 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
               ..where((t) => t.status.equals(PendingEditStatus.pending))
               ..orderBy([(t) => OrderingTerm.asc(t.id)]))
             .get();
-    return [
-      for (final entry in entries)
-        BatchEdit(
-          batchId: entry.batchId!,
-          target: switch (entry.albumId) {
-            null => ArtistScope(artistId: entry.artistId!),
-            final albumId => AlbumScope(
-              artistId: entry.artistId!,
-              albumId: albumId,
-            ),
-          },
-          tracks: [
-            for (final track in await _tracksOfBatch(entry.id))
-              BatchEditTrack(
-                uuidId: track.uuidId,
-                baseRevision: track.baseRevision,
-              ),
-          ],
-          values: entry.values,
-          writeMode: EditWriteMode.fromWire(entry.writeMode),
-        ),
-    ];
+    return [for (final entry in entries) await _batchOf(entry)];
   });
+
+  Future<BatchEdit> _batchOf(PendingEdit entry) async => BatchEdit(
+    batchId: entry.batchId!,
+    target: switch (entry.albumId) {
+      null => ArtistScope(artistId: entry.artistId!),
+      final albumId => AlbumScope(artistId: entry.artistId!, albumId: albumId),
+    },
+    tracks: [
+      for (final track in await _tracksOfBatch(entry.id))
+        BatchEditTrack(uuidId: track.uuidId, baseRevision: track.baseRevision),
+    ],
+    values: entry.values,
+    writeMode: EditWriteMode.fromWire(entry.writeMode),
+  );
 
   /// Undoes what [entry] wrote on this device: each touched field of its
   /// tracks goes back to its value from before, and so does the album's own
@@ -209,37 +222,43 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// undoing that one too ends at the right value. A field that no longer
   /// holds [entry]'s value keeps what it has: a `/changes` pull wrote server
   /// truth there, which is at/below the watermark and would never be re-sent.
-  Future<void> takeBackEdit(PendingEdit entry) => transaction(() async {
-    final (own, later) = await _trackEditsFrom(entry.id);
-    final now = await readEditableColumnsOf(own.keys.toSet());
-    // Tracks that go back to the same values are written together.
-    final restored = <String, Set<String>>{};
-    for (final edit in own.values) {
-      final open = {...edit.values.keys};
-      for (final next in later[edit.uuidId] ?? const <_TrackEdit>[]) {
-        final handedOver = {
-          for (final field in open)
-            if (next.before[field] == edit.values[field])
-              field: edit.before[field],
-        };
-        if (handedOver.isNotEmpty) await _rebaseSnapshot(next, handedOver);
-        open.removeAll(next.values.keys);
-      }
-      final shown = now[edit.uuidId];
-      if (shown == null) continue; // track row already gone locally
-      final back = {
-        for (final field in open)
-          if (shown[field] == edit.values[field]) field: edit.before[field],
-      };
-      (restored[jsonEncode(back)] ??= {}).add(edit.uuidId);
-    }
-    for (final MapEntry(key: values, value: uuids) in restored.entries) {
-      await applyOptimisticTrackEdits(uuids, _decodeFields(values));
-    }
-    if (entry.albumId != null) {
-      await withAlbumEditsLifted(() async {}, leavingOut: entry.id);
-    }
-  });
+  ///
+  /// With [only], the entry's other tracks keep it.
+  Future<void> takeBackEdit(PendingEdit entry, {Set<String>? only}) =>
+      transaction(() async {
+        final (own, later) = await _trackEditsFrom(entry.id);
+        if (only != null) own.removeWhere((uuid, _) => !only.contains(uuid));
+        final now = await readEditableColumnsOf(own.keys.toSet());
+        // Tracks that go back to the same values are written together.
+        final restored = <String, Set<String>>{};
+        for (final edit in own.values) {
+          final open = {...edit.values.keys};
+          for (final next in later[edit.uuidId] ?? const <_TrackEdit>[]) {
+            final handedOver = {
+              for (final field in open)
+                if (next.before[field] == edit.values[field])
+                  field: edit.before[field],
+            };
+            if (handedOver.isNotEmpty) {
+              await _setSnapshot(next, {...next.before, ...handedOver});
+            }
+            open.removeAll(next.values.keys);
+          }
+          final shown = now[edit.uuidId];
+          if (shown == null) continue; // track row already gone locally
+          final back = {
+            for (final field in open)
+              if (shown[field] == edit.values[field]) field: edit.before[field],
+          };
+          (restored[jsonEncode(back)] ??= {}).add(edit.uuidId);
+        }
+        for (final MapEntry(key: values, value: uuids) in restored.entries) {
+          await applyOptimisticTrackEdits(uuids, _decodeFields(values));
+        }
+        if (entry.albumId != null) {
+          await withAlbumEditsLifted(() async {}, leavingOut: entry.id);
+        }
+      });
 
   /// What entry [id] did to each of its tracks, and what the entries after it
   /// that are not rejected did to theirs, in order; both by track. A rejected
@@ -256,13 +275,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     final own = <String, _TrackEdit>{};
     final later = <String, List<_TrackEdit>>{};
     for (final row in rows) {
-      final edit = (
-        entryId: row.read<int>('id'),
-        inBatch: row.read<bool>('in_batch'),
-        uuidId: row.read<String>('uuid_id'),
-        values: _decodeFields(row.read<String>('values_json')),
-        before: _decodeFields(row.read<String>('original_values_json')),
-      );
+      final edit = _trackEditOf(row);
       if (edit.entryId == id) {
         own[edit.uuidId] = edit;
       } else {
@@ -272,11 +285,12 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     return (own, later);
   }
 
-  Future<void> _rebaseSnapshot(
+  /// Replaces what undoing [edit] goes back to.
+  Future<void> _setSnapshot(
     _TrackEdit edit,
-    Map<String, Object?> fields,
+    Map<String, Object?> before,
   ) async {
-    final json = jsonEncode({...edit.before, ...fields});
+    final json = jsonEncode(before);
     if (edit.inBatch) {
       await (update(pendingBatchTracks)..where(
             (t) => t.editId.equals(edit.entryId) & t.uuidId.equals(edit.uuidId),

@@ -27,7 +27,7 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
   Future<List<PendingEdit>> _albumEdits() =>
       (select(pendingEdits)
             ..where((t) => t.albumId.isNotNull())
-            ..where((t) => t.status.equals(PendingEditStatus.rejected).not())
+            ..where((t) => t.status.isIn(PendingEditStatus.unsettled))
             ..orderBy([(t) => OrderingTerm.asc(t.id)]))
           .get();
 

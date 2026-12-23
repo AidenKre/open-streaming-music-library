@@ -73,6 +73,23 @@ void _whileSendingTests() {
     });
   });
 
+  test("a batch that was saved before another device's change does not cover "
+      'that change once its lost answer comes', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz', 'year': 2001});
+    server.loseAnswerOnce(saved: true);
+    await h.outbox.flush();
+    server.change('a', {'genre': 'Theirs'});
+    await h.sync();
+    await h.outbox.flush();
+    expect(await h.entries(), isEmpty);
+    expect(await h.shown('a', 'genre'), 'Theirs');
+    expect(await h.shown('a', 'year'), 2001);
+    expect(await h.shown('b', 'genre'), 'Jazz');
+    expect(await h.track('a'), (revision: 4, staleDownload: false));
+  });
+
   test('a sync sends the queued batches after its pull and does not wait for '
       'the answer', () async {
     final server = EditServer();
@@ -149,6 +166,9 @@ void _propertyTests() {
             server.answerOnce(random.nextBool() ? serverBusy : diskFull);
           case 6:
             await h.sync();
+            // The sync does not wait for the batches it sends; a start of the
+            // app in a later step must not find the one before still at work.
+            await h.outbox.sendBatches();
           case 7:
             if (random.nextBool()) h = EditOutboxHarness.online(db, server);
             await h.outbox.flush();

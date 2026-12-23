@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -144,7 +146,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     // or skipped it, or it is in conflict or rejected) stays in the outbox;
     // if the pull carries a newer server version of that track, the upsert
     // replaces the edit's optimistic local values, and the outbox still holds
-    // them to send or resolve later.
+    // them to send or resolve later. Only the values of a queued batch, and of
+    // the other edits of its tracks, stay on top of what the pull writes.
     final ran = await _runGuarded((service) async {
       final flushed = await ref
           .read(editOutboxProvider)
@@ -159,6 +162,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     if (ran) {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
     }
+    // Not awaited: a batch can take minutes.
+    if (ref.mounted) unawaited(ref.read(editOutboxProvider).sendBatches());
     return ran;
   }
 

@@ -1,0 +1,185 @@
+import 'dart:developer' as developer;
+
+import 'package:frontend/api/api_client.dart';
+import 'package:frontend/api/tracks_api.dart';
+import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/edit_refusals.dart';
+import 'package:frontend/services/edit_sync_mutex.dart';
+import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// Sends the edit outbox's batches, one at a time, in the order they were
+/// made.
+///
+/// A batch that writes files can take minutes, so its request runs outside the
+/// edit mutex: edits and the library sync go on meanwhile. Only taking a batch
+/// from the queue and recording its answer hold the mutex. Every write is
+/// fenced by the binding token, like the outbox's own.
+class BatchEditSender {
+  BatchEditSender({
+    required this.db,
+    required this.api,
+    required this.mutex,
+    required this.binding,
+    required this.ref,
+    required this.sendTrackEdits,
+  });
+
+  final AppDatabase db;
+  final TracksApi api;
+  final AsyncMutex mutex;
+  final ServerBindingRepository binding;
+  final Ref ref;
+
+  /// Sends the edits of single tracks that wait for nothing; false when
+  /// nothing further may be sent. Called with the mutex held.
+  final Future<bool> Function(String bindingToken) sendTrackEdits;
+
+  /// The entries the server refused for a state of its own, such as a full
+  /// disk. They are not sent until something released them.
+  final _held = <int>{};
+
+  final _passes = AsyncMutex();
+  Future<void>? _nextPass;
+  late String _token;
+
+  /// The person asked for entry [entryId] again.
+  void release(int entryId) => _held.remove(entryId);
+
+  /// The person edited again.
+  void releaseAll() => _held.clear();
+
+  /// Sends every batch that may go, each once. A call during a pass runs
+  /// another one after it, since what may go can have changed. A
+  /// [ServerInstanceChangedException] is the caller's to report.
+  Future<void> send(String bindingToken) {
+    _token = bindingToken;
+    return _nextPass ??= _passes.run(() {
+      _nextPass = null;
+      return _pass(_token);
+    });
+  }
+
+  Future<void> _pass(String token) async {
+    final tried = <int>{};
+    try {
+      while (true) {
+        final next = await mutex.run(() async {
+          if (!_maySend(token)) return null;
+          return binding.runFenced(
+            token,
+            () => db.takeBatchToSend(leavingOut: {..._held, ...tried}),
+          );
+        });
+        if (next == null) return;
+        tried.add(next.entryId);
+        if (!await _send(next, token)) continue;
+        final goOn = await mutex.run(
+          () async => _maySend(token) && await sendTrackEdits(token),
+        );
+        if (!goOn) return;
+      }
+    } on ServerInstanceChangedException {
+      rethrow;
+    } on NetworkException catch (e) {
+      // The server is unreachable or takes too long; the batch keeps its
+      // request for the next pass.
+      developer.log('batches wait: $e', name: 'BatchEditSender');
+    } on BindingFencedException {
+      // A reset or a new sign-in: nothing here is this queue's any more.
+    } catch (e) {
+      // Callers do not wait for a pass; the queue is still as it was stored.
+      developer.log('batches stopped: $e', name: 'BatchEditSender');
+    }
+  }
+
+  bool _maySend(String token) {
+    if (!ref.mounted || ref.read(offlineModeProvider)) return false;
+    final gate = ref.read(serverBindingGateProvider).state;
+    return gate is BindingVerified && gate.token == token;
+  }
+
+  /// True when the batch is out of the way of the edits behind it.
+  Future<bool> _send(OutgoingBatch next, String token) async {
+    Future<void> record(Future<void> Function() write) =>
+        mutex.run(() => binding.runFenced(token, write));
+
+    try {
+      final revisions = await api.batchEdit(next.batch);
+      await record(() => db.settleSavedBatch(next.entryId, revisions));
+      return true;
+    } on ServerInstanceChangedException {
+      // Not delivered to the bound server.
+      await record(() => db.keepBatchWaiting(next));
+      rethrow;
+    } on NetworkException {
+      rethrow;
+    } on BindingFencedException {
+      rethrow;
+    } on ApiException catch (e) {
+      developer.log(
+        'batch ${next.batch.batchId} was not saved: $e',
+        name: 'BatchEditSender',
+      );
+      if (_rejectionOf(e, next.batch.target) case final reason?) {
+        await record(() => db.rejectEdit(next.entryId, reason));
+        // What may be edited can have changed on the server.
+        if (e.statusCode == 422 && ref.mounted) ref.invalidate(appInfoProvider);
+        return true;
+      }
+      if (_conflictsOf(e) case final conflicts?) {
+        await record(() => db.setBatchInConflict(next.entryId, conflicts));
+        return false;
+      }
+      final sentence = e.statusCode == 507
+          ? serverSentence(e)
+          : e.finalRefusalMessage;
+      if (sentence != null) _held.add(next.entryId);
+      // A 5xx that is not the server's own answer says nothing about the
+      // request: it stays marked as sent.
+      if (e.statusCode < 500 || e.errorCode != null) {
+        await record(() => db.keepBatchWaiting(next, sentence: sentence));
+      }
+      return false;
+    } catch (e) {
+      // Such as an answer this app cannot read. One batch must not hold up the
+      // others, and this one is asked about again by the next pass.
+      developer.log(
+        'batch ${next.batch.batchId} skipped: $e',
+        name: 'BatchEditSender',
+      );
+      return false;
+    }
+  }
+
+  /// Why the server will never take this batch; null when it may.
+  static String? _rejectionOf(ApiException e, CollectionScope target) =>
+      switch ((e.statusCode, e.errorCode)) {
+        (404, _) => switch (target) {
+          AlbumScope() =>
+            'The album or one of its tracks is no longer on the server.',
+          ArtistScope() =>
+            'The artist or one of their tracks is no longer on the server.',
+        },
+        (413, _) => editTooLargeRejectionReason,
+        (422, _) || (409, 'name_in_use') => rejectionReasonFrom(e),
+        // Made again, the edit gets an id of its own.
+        (409, 'operation_conflict') =>
+          'The server did not accept this edit. Make it again.',
+        _ => null,
+      };
+
+  /// The current revision of each track the server has a newer version of;
+  /// null when the answer is no revision conflict.
+  static Map<String, int>? _conflictsOf(ApiException e) {
+    if (e.statusCode != 409 || e.errorCode != 'revision_conflict') return null;
+    return {
+      for (final track in e.details!['conflicts'] as List)
+        (track as Map)['uuid_id'] as String: track['current_revision'] as int,
+    };
+  }
+}
