@@ -42,6 +42,8 @@ class _Question extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDestructive = prompt.destructive;
+    final words = context.osml.type(.body);
+    final aboveButtons = EdgeInsets.only(bottom: isDestructive ? 0 : 22);
     return Dialog(
       name: prompt.title,
       isDestructive: isDestructive,
@@ -58,24 +60,28 @@ class _Question extends StatelessWidget {
           onTap: () => _close(context, isConfirmed: true),
         ),
       ],
+      remark: switch (prompt.warning) {
+        final warning? => Padding(
+          padding: aboveButtons,
+          child: _Warning(warning),
+        ),
+        null => null,
+      },
       child: Padding(
-        padding: isDestructive
-            ? const EdgeInsets.only(top: 8)
-            : const EdgeInsets.only(bottom: 22),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              prompt.body,
-              style: context.osml
-                  .type(.body)
-                  .copyWith(color: context.osml.color(.text)),
-            ),
-            if (prompt.warning case final warning?) ...[
-              const SizedBox(height: 14),
-              _Warning(warning),
-            ],
-          ],
+        padding: EdgeInsets.only(
+          top: isDestructive ? 8 : 0,
+        ).add(prompt.warning == null ? aboveButtons : EdgeInsets.zero),
+        child: Text(
+          prompt.body,
+          style: words.copyWith(
+            color: context.osml.color(.text),
+            height: 21 / words.fontSize!,
+          ),
+          // Wider between the lines only, not above or below them.
+          textHeightBehavior: const TextHeightBehavior(
+            applyHeightToFirstAscent: false,
+            applyHeightToLastDescent: false,
+          ),
         ),
       ),
     );

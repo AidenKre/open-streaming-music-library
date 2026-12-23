@@ -28,6 +28,7 @@ void main() {
   _bodyTests();
   _marginTests();
   _warningTests();
+  _warningInSightTests();
   _emphasisTests();
   _focusTests();
   _areaTests();
@@ -280,8 +281,8 @@ void _bodyTests() {
     final first = lines['Salt Line']!.top;
     final second = lines['Velvet Notes']!.top;
     final afterEmpty = lines['Gone for good.']!.top;
-    expect(second, greaterThan(first + 10));
-    expect(afterEmpty - second, closeTo(2 * (second - first), 2));
+    expect(second - first, closeTo(21, 0.6));
+    expect(afterEmpty - second, closeTo(42, 0.6));
   });
 
   testWidgets('a body that is too long scrolls to its last line above the '
@@ -311,7 +312,9 @@ void _bodyTests() {
 
 void _marginTests() {
   testWidgets('the body stands further from the title in a destructive prompt, '
-      'and further from the buttons in any other', (tester) async {
+      'and it or its warning further from the buttons in any other', (
+    tester,
+  ) async {
     final asking = _Asking(tester);
     await asking.stage.show();
 
@@ -329,6 +332,23 @@ void _marginTests() {
       final cancel = tester.getRect(_button('Cancel'));
       expect(line.top - paper.top, closeTo(below, 1), reason: reason);
       expect(cancel.top - line.bottom, closeTo(above, 1), reason: reason);
+      await asking.press('Cancel');
+
+      await asking.ask(
+        asking.prompt(
+          body: 'Salt Line',
+          warning: 'Gone for good.',
+          destructive: destructive,
+        ),
+      );
+      final warned = _lines(tester);
+      final warning = warned['Gone for good.']!;
+      expect(warning.top - warned['Salt Line']!.bottom, closeTo(16, 1));
+      expect(
+        tester.getRect(_button('Cancel')).top - warning.bottom,
+        closeTo(above, 1),
+        reason: reason,
+      );
       await asking.press('Cancel');
     }
   });
@@ -382,6 +402,78 @@ void _warningTests() {
       expect(_lines(tester), isNot(contains(words)), reason: reason);
       await asking.press('Cancel');
     }
+  });
+}
+
+void _warningInSightTests() {
+  const words = 'Gone for good.';
+  final long = [for (var i = 1; i <= 60; i++) 'Track $i'].join('\n');
+
+  testWidgets('the warning of a body that is too long is in sight when the '
+      'dialog opens, and stays there while the body scrolls', (tester) async {
+    final asking = _Asking(tester);
+    for (final (window, bar) in const [
+      (compactWindow, compactBar),
+      (wideWindow, wideBar),
+    ]) {
+      await asking.stage.show(window: window, heights: bar);
+      for (final destructive in [true, false]) {
+        final reason = 'destructive: $destructive, in $window';
+        await asking.ask(
+          asking.prompt(body: long, warning: words, destructive: destructive),
+        );
+
+        final opened = _lines(tester);
+        final warning = opened[words]!;
+        expect(opened, contains('Track 1'), reason: reason);
+        expect(opened, isNot(contains('Track 60')), reason: reason);
+        expect(
+          warning.bottom,
+          lessThan(tester.getRect(_button('Delete')).top),
+          reason: reason,
+        );
+
+        await tester.dragFrom(
+          opened['Track 1']!.center,
+          const Offset(0, -4000),
+        );
+        await tester.pumpAndSettle();
+        final scrolled = _lines(tester);
+        expect(scrolled[words], warning, reason: reason);
+        expect(
+          scrolled['Track 60']!.bottom,
+          lessThan(warning.top),
+          reason: reason,
+        );
+        await asking.press('Cancel');
+      }
+    }
+  });
+
+  testWidgets('a warning too long for a low window scrolls on its own, and '
+      'leaves the buttons in reach', (tester) async {
+    final asking = _Asking(tester);
+    await asking.stage.show(window: const Size(844, 390));
+    await asking.ask(
+      asking.prompt(
+        body: 'Salt Line',
+        warning: [for (var i = 1; i <= 20; i++) 'Reason $i'].join('\n'),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final first = _lines(tester)['Reason 1']!;
+    final delete = tester.getRect(_button('Delete'));
+    expect(
+      delete.bottom,
+      lessThan(tester.getRect(find.byType(TornSheet)).bottom),
+    );
+
+    await tester.dragFrom(first.center, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(_lines(tester)['Reason 20']!.bottom, lessThan(delete.top));
+    await asking.press('Delete');
+    expect(asking.answers, ['confirm']);
   });
 }
 

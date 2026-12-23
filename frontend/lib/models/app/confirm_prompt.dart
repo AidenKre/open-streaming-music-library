@@ -18,7 +18,8 @@ final class ConfirmPrompt {
   final String body;
 
   /// The sentence that must not be missed, such as that the answer cannot be
-  /// undone. It stands out below [body]; null for none.
+  /// undone. It stands out below [body] and stays in sight while a long [body]
+  /// scrolls; null for none.
   final String? warning;
   final String confirmLabel;
   final bool destructive;
