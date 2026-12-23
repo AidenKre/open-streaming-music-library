@@ -109,7 +109,7 @@ Future<List<String>> captureRenders(
                 child: Directionality(
                   textDirection: TextDirection.ltr,
                   child: DefaultTextStyle(
-                    style: TextStyle(fontFamily: saving ? 'Roboto' : null),
+                    style: TextStyle(fontFamily: saving ? _plainFamily : null),
                     child: Builder(builder: builder),
                   ),
                 ),
@@ -161,10 +161,19 @@ Future<void> _write(
       .writeAsStringSync(jsonEncode(placesOn(context)));
 }
 
+/// The family of text that names none.
+///
+/// A loaded font stays for the tests that run later in the same process, and
+/// the old pages lay out their text in `Roboto` once it is there. So it has
+/// that name only in a process that is asked for pictures.
+final _plainFamily = (Platform.environment[renderDirVariable] ?? '').isEmpty
+    ? 'Roboto of a test'
+    : 'Roboto';
+
 Future<void> _loadFonts() async {
   await loadAppFonts();
 
-  final robotoLoader = FontLoader('Roboto');
+  final robotoLoader = FontLoader(_plainFamily);
   for (final face in ['Regular', 'Medium', 'Bold']) {
     final file = const LocalFileSystem().file(
       '${_flutterRoot()}/bin/cache/artifacts/material_fonts/Roboto-$face.ttf',
