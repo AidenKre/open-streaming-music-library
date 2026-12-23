@@ -1,6 +1,5 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/providers/providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The source codec of one track in the local catalog (null when unknown or
 /// not synced). A single-track read, not a membership query; injected into

@@ -32,6 +32,16 @@ class TrackNotFound(Exception):
     """Raised when a metadata edit targets a uuid that no longer exists."""
 
 
+class TrackPendingDeletion(Exception):
+    """A mutator met the pending-deletion marker (a ``deletion_journal`` row)
+    under the track lock. Retryable: a rolled-back deletion leaves a healthy
+    track."""
+
+    def __init__(self, uuid_id: str) -> None:
+        self.uuid_id = uuid_id
+        super().__init__(f"track {uuid_id} is pending deletion")
+
+
 class TrackAlreadyDeleted(Exception):
     """``_delete_track_in`` met the owner's own tombstone for the uuid: the
     track is already deleted, and its tombstone revision is not bumped again."""
