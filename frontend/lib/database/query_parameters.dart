@@ -22,7 +22,7 @@ const allowedMetadataColumns = {
 };
 
 /// The track columns that hold an artist's or album's name.
-const trackNameColumns = {'artist', 'album'};
+const _trackNameColumns = {'artist', 'album', 'album_artist'};
 
 const allowedTrackColumns = {'uuid_id', 'created_at', 'last_updated'};
 
@@ -37,10 +37,10 @@ const allowedAlbumColumns = {
   'year',
   'is_single_grouping',
 };
-const albumNameColumns = {'name', 'artist'};
+const _albumNameColumns = {'name', 'artist'};
 
 const allowedArtistColumns = {'id', 'name'};
-const artistNameColumns = {'name'};
+const _artistNameColumns = {'name'};
 
 const allowedOperators = {'=', '>=', '<=', '<', '>'};
 
@@ -161,7 +161,7 @@ String trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
-        final value = trackNameColumns.contains(o.column)
+        final value = _trackNameColumns.contains(o.column)
             ? _nameSortKey(column)
             : column;
         final key = o.nullsAs == null
@@ -190,14 +190,14 @@ String _orderTerm(
 String _albumOrderTerm(AlbumOrderParameter o, String ref) => _orderTerm(
   ref,
   isAscending: o.isAscending,
-  isName: albumNameColumns.contains(o.column),
+  isName: _albumNameColumns.contains(o.column),
   nullsLast: o.nullsLast,
 );
 
 String _artistOrderTerm(ArtistOrderParameter o) => _orderTerm(
   '"${o.column}"',
   isAscending: o.isAscending,
-  isName: artistNameColumns.contains(o.column),
+  isName: _artistNameColumns.contains(o.column),
 );
 
 /// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as

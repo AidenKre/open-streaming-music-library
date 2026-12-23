@@ -10,6 +10,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
+import 'recently_added_keys.dart';
 
 late AppDatabase _db;
 late BrowseRepository _repo;
@@ -28,25 +29,6 @@ void main() {
   _listTests();
   _libraryTracksTests();
   _tieTests();
-}
-
-Future<List<String>> _recent(
-  MediaKind kind,
-  LibrarySort sort, {
-  int? limit,
-  int offset = 0,
-}) async {
-  final rows = await _repo
-      .watchRecentlyAdded(kind, sort: sort, limit: limit, offset: offset)
-      .first;
-  return [
-    for (final row in rows)
-      switch (row) {
-        RecentlyAddedArtist(:final artist) => '${artist.id}',
-        RecentlyAddedAlbum(:final album) => '${album.id}',
-        RecentlyAddedTrack(:final track) => track.uuidId,
-      },
-  ];
 }
 
 Future<List<String>> _libraryTracks() async => [
@@ -139,10 +121,11 @@ void _listTests() {
       expect(artists.map((a) => a.id), [3, 2, 1]);
     });
 
-    test('the artist query without an order', () async {
+    test('the artist query without an order, equal names by id', () async {
       await _seedArtists();
+      await _seed.artist(4, 'Band');
       final rows = await _db.watchArtists().first;
-      expect(rows.map((row) => row.read<int>('id')), [3, 2, 1]);
+      expect(rows.map((row) => row.read<int>('id')), [3, 2, 4, 1]);
     });
 
     test('albums by artist', () async {
@@ -171,29 +154,56 @@ void _listTests() {
 
     test('recently added artists of one time', () async {
       await _seedArtists();
-      expect(await _recent(MediaKind.artists, LibrarySort.title), [
-        '3',
-        '2',
-        '1',
-      ]);
+      expect(
+        await recentlyAddedKeys(
+          _repo,
+          MediaKind.artists,
+          sort: LibrarySort.title,
+        ),
+        ['artist:3', 'artist:2', 'artist:1'],
+      );
     });
 
     test('recently added albums of one time, by artist', () async {
       await _seedArtists();
-      expect(await _recent(MediaKind.albums, LibrarySort.artist), [
-        '30',
-        '20',
-        '10',
-      ]);
+      expect(
+        await recentlyAddedKeys(
+          _repo,
+          MediaKind.albums,
+          sort: LibrarySort.artist,
+        ),
+        ['album:30', 'album:20', 'album:10'],
+      );
     });
 
     test('recently added albums of one time, by name', () async {
       await _seedAlbums();
-      expect(await _recent(MediaKind.albums, LibrarySort.title), [
-        '30',
-        '20',
-        '10',
-      ]);
+      expect(
+        await recentlyAddedKeys(
+          _repo,
+          MediaKind.albums,
+          sort: LibrarySort.title,
+        ),
+        ['album:30', 'album:20', 'album:10'],
+      );
+    });
+
+    test('tracks by album artist', () async {
+      for (final (uuid, name) in [
+        ('a', 'Cher'),
+        ('b', 'The Band'),
+        ('c', 'Ace'),
+      ]) {
+        await _seed.track(uuid);
+        await (_db.update(_db.trackmetadata)
+              ..where((t) => t.uuidId.equals(uuid)))
+            .write(TrackmetadataCompanion(albumArtist: Value(name)));
+      }
+
+      final rows = await _db
+          .watchTracks(orderBy: [OrderParameter(column: 'album_artist')])
+          .first;
+      expect(rows.map((row) => row.read<String>('uuid_id')), ['c', 'b', 'a']);
     });
 
     test('tracks by artist, while it counts in a title', () async {
@@ -207,13 +217,14 @@ void _listTests() {
         await _seed.track(uuid, artistName: artist, title: title);
       }
 
-      expect(await _recent(MediaKind.tracks, LibrarySort.artist), [
-        'e',
-        'd',
-        'c',
-        'b',
-        'a',
-      ]);
+      expect(
+        await recentlyAddedKeys(
+          _repo,
+          MediaKind.tracks,
+          sort: LibrarySort.artist,
+        ),
+        ['e', 'd', 'c', 'b', 'a'],
+      );
     });
   });
 }
@@ -278,8 +289,8 @@ void _libraryTracksTests() {
 void _tieTests() {
   group('"The Band" and "Band"', () {
     for (final (kind, sort, first, second) in [
-      (MediaKind.artists, LibrarySort.title, '1', '2'),
-      (MediaKind.albums, LibrarySort.title, '10', '20'),
+      (MediaKind.artists, LibrarySort.title, 'artist:1', 'artist:2'),
+      (MediaKind.albums, LibrarySort.title, 'album:10', 'album:20'),
       (MediaKind.tracks, LibrarySort.artist, 'a', 'b'),
     ]) {
       test('${kind.name}: pages of one row follow the id', () async {
@@ -298,9 +309,17 @@ void _tieTests() {
           );
         }
 
-        expect(await _recent(kind, sort, limit: 1), [first]);
-        expect(await _recent(kind, sort, limit: 1, offset: 1), [second]);
-        expect(await _recent(kind, sort, limit: 1, offset: 2), isEmpty);
+        expect(await recentlyAddedKeys(_repo, kind, sort: sort, limit: 1), [
+          first,
+        ]);
+        expect(
+          await recentlyAddedKeys(_repo, kind, sort: sort, limit: 1, offset: 1),
+          [second],
+        );
+        expect(
+          await recentlyAddedKeys(_repo, kind, sort: sort, limit: 1, offset: 2),
+          isEmpty,
+        );
       });
     }
 
