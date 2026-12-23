@@ -20,7 +20,7 @@ final _inks = OsmlColor.textsOnPage.toSet().difference({
 
 /// What may stand on what, in every theme, with the least contrast between the
 /// two. `steps` are all the type steps a text may have there; null where only
-/// lines and shapes stand.
+/// lines, shapes and the labels of disabled parts stand.
 const _pairs =
     <
       ({
@@ -56,6 +56,7 @@ const _pairs =
         ],
       ),
       (inks: [.borderStrong], grounds: _grounds, least: 3, steps: null),
+      (inks: [.textDisabled], grounds: _grounds, least: 2.8, steps: null),
     ];
 
 /// What carries no meaning, so that nobody has to see it.
@@ -82,6 +83,11 @@ void _pairTests() {
     expect({...paired, ..._decoration}, OsmlColor.values.toSet());
 
     for (final MapEntry(key: theme, value: osml) in osmlThemes.entries) {
+      expect(
+        contrastRatio(osml.color(.textMuted), osml.color(.textDisabled)),
+        greaterThan(1.8),
+        reason: 'a disabled label beside a muted one, $theme',
+      );
       for (final (:inks, :grounds, :least, :steps) in _pairs) {
         for (final (ink, ground) in [
           for (final ink in inks)

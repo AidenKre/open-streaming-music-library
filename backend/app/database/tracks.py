@@ -17,10 +17,13 @@ from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
 from app.database.batch_edits import (
     BATCH_EDIT_KIND,
+    BatchPlanChanged,
     PreparedCopy,
+    SavedBatch,
     SavedTrack,
     batch_result,
     checked_batch,
+    rename_fields,
     saved_batch,
 )
 from app.database.core import (
@@ -395,12 +398,23 @@ class TracksPart(DatabaseCore):
             )
             return EditApplied(revision, entry)
 
-    def find_saved_batch_edit(
+    @staticmethod
+    def _batch_fields_in(
+        conn: Connection, request: TrackBatchEditRequest, owner_id: int
+    ) -> dict[str, dict]:
+        """The fields the batch gives each of its tracks, by uuid, once it passes the
+        checks that come before any write."""
+        uuids = checked_batch(conn, request, owner_id)
+        if request.new_artist_name is None:
+            return dict.fromkeys(uuids, normalize_edit_fields(request.edit_fields()))
+        return rename_fields(conn, request, uuids, owner_id)
+
+    def plan_batch_edit(
         self, request: TrackBatchEditRequest, *, owner_id: int
-    ) -> dict[str, SavedTrack] | None:
-        """What ``apply_batch_metadata_edit`` stored for this batch, or None when it
-        was not saved yet and passes every check that comes before the save's writes
-        (the same errors). Writes nothing: asked before the files are copied."""
+    ) -> SavedBatch | dict[str, dict]:
+        """What ``apply_batch_metadata_edit`` stored for this batch, or when it was not
+        saved yet the fields it will give each track, by uuid, with the same errors
+        before any write. Writes nothing: asked before the files are copied."""
         owner = _require_owner(owner_id)
         with self._connection() as conn:
             replay = self._find_operation_in(
@@ -412,8 +426,7 @@ class TracksPart(DatabaseCore):
             )
             if replay is not None:
                 return saved_batch(replay)
-            checked_batch(conn, request, owner)
-            return None
+            return self._batch_fields_in(conn, request, owner)
 
     def apply_batch_metadata_edit(
         self,
@@ -422,22 +435,22 @@ class TracksPart(DatabaseCore):
         owner_id: int,
         now: int,
         copies: Mapping[str, PreparedCopy] | None = None,
+        planned: Mapping[str, dict] | None = None,
         timeout: float = 5,
-    ) -> dict[str, SavedTrack]:
+    ) -> SavedBatch:
         """One edit on every live track of one album or artist, in one
         ``BEGIN IMMEDIATE`` transaction: every check comes before any write, and
         any error rolls back everything, the receipt included. ``copies`` holds,
         by uuid, the files already written: the save points a moved track at its
-        new path and journals each swap that is still to be made. Returns every
-        changed track by uuid.
+        new path and journals each swap that is still to be made. ``planned`` is
+        what ``plan_batch_edit`` gave for them.
 
         The receipt (kind ``BATCH_EDIT_KIND``, operation uuid = the batch id) is
         read first: a replay returns the stored result, also when the target is
         gone by then; another request under the id raises ``OperationConflict``.
-        Then the errors of ``checked_batch``, and ``EmptyTrackEdit`` and
-        ``TrackPathTaken`` from the edit itself."""
+        Then the errors of ``checked_batch``, ``AlbumNameInUse``, ``BatchPlanChanged``,
+        and ``EmptyTrackEdit`` and ``TrackPathTaken`` from the edit itself."""
         owner = _require_owner(owner_id)
-        fields = normalize_edit_fields(request.edit_fields())
         copies = copies or {}
         with self._connection(commit=True, timeout=timeout, immediate=True) as conn:
             outcome = self._with_operation_in(
@@ -452,14 +465,21 @@ class TracksPart(DatabaseCore):
                 if copies:
                     raise RuntimeError("the batch was saved while its files were copied")
                 return saved_batch(outcome)
+            edits = self._batch_fields_in(conn, request, owner)
+            if planned is not None and edits != planned:
+                raise BatchPlanChanged()
+            if request.new_artist_name is not None:
+                self._rename_whole_artist_in(conn, *request.renamed_artist(), edits, owner_id=owner)
+            renamed = self._change_whole_albums_in(conn, edits, owner_id=owner)
             parents = _ParentChanges()
-            saved = {
+            tracks = {
                 u: self._save_batch_track_in(
                     conn, u, fields, copies.get(u), parents=parents, owner_id=owner
                 )
-                for u in checked_batch(conn, request, owner)
+                for u, fields in edits.items()
             }
             self._reconcile_parents_in(conn, parents)
+            saved = SavedBatch(tracks, renamed)
             self._set_operation_result_in(
                 conn, owner_id=owner, operation_uuid=request.batch_id, result=batch_result(saved)
             )

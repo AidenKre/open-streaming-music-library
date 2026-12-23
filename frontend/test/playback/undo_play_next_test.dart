@@ -6,10 +6,6 @@ import 'package:frontend/playback/playback_requests.dart';
 
 import '../helpers/running_queue.dart';
 
-/// Tracks `f0` to `f59`: more than the engine is ever given ahead of the
-/// playing one.
-final _sixty = [for (var i = 0; i < 60; i++) 'f$i'];
-
 void main() {
   _additionTests();
   _unreadTitleTests();
@@ -123,7 +119,7 @@ void _storedEditTests() {
       final queue = await RunningQueue.create(['a', 'x']);
       await queue.start(['a'], at: 'a');
       final version = queue.state.queue.queueVersion;
-      final issues = _issuesOf(queue);
+      final issues = queue.collectIssues();
       queue.failMetadataReadAfterAdd();
 
       final accepted = await queue.submit(Enqueue(const ['x'], position));
@@ -146,7 +142,7 @@ void _storedEditTests() {
         final queue = await RunningQueue.create(['a', 'x', 'y']);
         await queue.start(['a'], at: 'a');
         await queue.playToTheEnd();
-        final issues = _issuesOf(queue);
+        final issues = queue.collectIssues();
         fail(queue);
 
         final accepted = await queue.submit(Enqueue(const ['x'], position));
@@ -168,7 +164,7 @@ void _storedEditTests() {
       final queue = await RunningQueue.create(['a', 'b', 'c']);
       await queue.start(['a', 'b', 'c'], at: 'a');
       final version = queue.state.queue.queueVersion;
-      final issues = _issuesOf(queue);
+      final issues = queue.collectIssues();
       queue.failMetadataReadAfterRemoval();
 
       await queue.player.removeFromQueue((await queue.itemIds())[1]);
@@ -180,17 +176,6 @@ void _storedEditTests() {
       expect(now, greaterThan(version), reason: 'lists reload');
     },
   );
-}
-
-/// The playback issues that [queue] publishes from now on.
-List<PlaybackIssue> _issuesOf(RunningQueue queue) {
-  final issues = <PlaybackIssue>[];
-  final heard = queue.container
-      .read(playbackIssueBusProvider)
-      .issues
-      .listen(issues.add);
-  addTearDown(heard.cancel);
-  return issues;
 }
 
 void _startedTests() {
@@ -394,14 +379,20 @@ void _staleTests() {
 void _windowTests() {
   test('entries that are not loaded are taken out too, and so are more than '
       'are ever loaded', () async {
-    final queue = await RunningQueue.create(['a', 'b', 'c', 'x', ..._sixty]);
+    final queue = await RunningQueue.create([
+      'a',
+      'b',
+      'c',
+      'x',
+      ...sixtyTracks,
+    ]);
     await queue.start(['a', 'b', 'c'], at: 'a');
     final far = await queue.playNext(['x']);
-    final many = await queue.playNext(_sixty);
+    final many = await queue.playNext(sixtyTracks);
     expect(queue.engine.hasItem(far.itemIds.single), isFalse);
 
     await queue.player.undoPlayNext(far);
-    expect(await queue.uuids(), ['a', ..._sixty, 'b', 'c']);
+    expect(await queue.uuids(), ['a', ...sixtyTracks, 'b', 'c']);
     await queue.expectLoadedAsStored();
 
     await queue.player.undoPlayNext(many);
@@ -413,9 +404,9 @@ void _windowTests() {
 
   test('an Undo of a very long Play next, pressed in the middle of it, takes '
       'out all that is still ahead', () async {
-    final queue = await RunningQueue.create(['a', 'b', ..._sixty]);
+    final queue = await RunningQueue.create(['a', 'b', ...sixtyTracks]);
     await queue.start(['a', 'b'], at: 'a');
-    final long = [for (var i = 0; i < 20; i++) ..._sixty];
+    final long = [for (var i = 0; i < 20; i++) ...sixtyTracks];
     final receipt = await queue.playNext(long);
     await queue.moved(() => queue.player.skipToTrack(receipt.itemIds[99]));
     final sound = queue.sound();
@@ -433,11 +424,11 @@ void _manyStepsTests() {
     test('over many steps with shuffle ${shuffle ? 'on' : 'off'} every Undo '
         'takes out its own upcoming entries and nothing else', () async {
       final main = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-      final queue = await RunningQueue.create([...main, ..._sixty]);
+      final queue = await RunningQueue.create([...main, ...sixtyTracks]);
       await queue.start(main, at: 'a');
       if (shuffle) await queue.player.toggleShuffle();
       final random = Random(5);
-      final receipts = <PlayNextReceipt>[await queue.playNext(_sixty)];
+      final receipts = <PlayNextReceipt>[await queue.playNext(sixtyTracks)];
 
       for (var step = 0; step < 60; step++) {
         final before = await queue.itemIds();
@@ -447,7 +438,7 @@ void _manyStepsTests() {
             final from = random.nextInt(50);
             receipts.add(
               await queue.playNext(
-                _sixty.sublist(from, from + 1 + random.nextInt(4)),
+                sixtyTracks.sublist(from, from + 1 + random.nextInt(4)),
               ),
             );
           case 2:

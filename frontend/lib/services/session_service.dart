@@ -25,6 +25,8 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session/session_outcomes.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';
+import 'package:frontend/services/settings_service.dart'
+    show settingsUnreadableMessage;
 import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/models/server_blocked_reason.dart';

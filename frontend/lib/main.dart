@@ -34,6 +34,7 @@ import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/app_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/shell/settings_rows.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -241,6 +242,7 @@ class _FrontendAppState extends State<FrontendApp> {
         ),
         if (widget.sessionEventLog != null)
           sessionEventLogFileProvider.overrideWithValue(widget.sessionEventLog),
+        settingsRowsOverride,
         ...widget.testOverrides,
       ],
       child: const Frontend(),

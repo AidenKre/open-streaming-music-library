@@ -77,14 +77,19 @@ class ApiException implements Exception {
     return detail is Map<String, dynamic> ? detail : null;
   }
 
-  /// The server's own sentence for an answer it calls final: its `message`,
-  /// only when the body says `retryable: false`; null for a retryable answer,
-  /// one that does not say, and one without a message (unknown is not "final").
-  String? get finalRefusalMessage {
-    if (retryable != false) return null;
-    final value = details?['message'];
-    return value is String && value.trim().isNotEmpty ? value : null;
+  /// The sentence for a person in the answer's body; null when it has none.
+  /// Never the error code, which a person must not read.
+  String? get serverSentence {
+    for (final key in const ['message', 'msg']) {
+      final value = details?[key];
+      if (value is String && value.trim().isNotEmpty) return value;
+    }
+    return null;
   }
+
+  /// [serverSentence] of an answer the server calls final (`retryable: false`);
+  /// null for a retryable one and one that does not say (unknown is not final).
+  String? get finalRefusalMessage => retryable == false ? serverSentence : null;
 
   /// FastAPI field-validation errors, parsed through the shared envelope.
   List<dynamic>? get validationErrors => _detail is List ? _detail : null;
@@ -102,13 +107,7 @@ class ApiException implements Exception {
       ];
       if (messages.isNotEmpty) return messages.join('; ');
     }
-    if (detail is Map) {
-      for (final key in const ['message', 'msg', 'error']) {
-        final value = detail[key];
-        if (value is String && value.isNotEmpty) return value;
-      }
-    }
-    return null;
+    return serverSentence ?? errorCode;
   }
 
   @override

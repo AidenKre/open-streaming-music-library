@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -134,9 +135,7 @@ class ConversionService {
 
     final current = await browse.getTrack(uuidId);
     if (current == null) {
-      return const ConversionRefused(
-        'This track is no longer in your library.',
-      );
+      return const ConversionRefused(trackGoneMessage);
     }
 
     final appInfo = await (_ref.mounted
@@ -302,20 +301,15 @@ ConvertTargetChoice? _presetChoice(
 /// earlier change before it answered and looks again at its next start, so
 /// trying again sooner does not help. Where it knows the job's own sentence
 /// it sends it as `message`.
-String _pendingRecoveryMessage(ApiException error) {
-  final message = error.details?['message'];
-  if (message is String && message.isNotEmpty) return message;
-  return 'The server has not finished an earlier change to this track. '
-      'The server checks this track at its next start.';
-}
+String _pendingRecoveryMessage(ApiException error) =>
+    error.serverSentence ??
+    'The server has not finished an earlier change to this track. '
+        'The server checks this track at its next start.';
 
 /// The text for a 409 `track_pending_deletion`: the server's own sentence
 /// when it sent one, else the same words.
-String _pendingDeletionMessage(ApiException error) {
-  final message = error.details?['message'];
-  if (message is String && message.isNotEmpty) return message;
-  return 'This track is being deleted.';
-}
+String _pendingDeletionMessage(ApiException error) =>
+    error.serverSentence ?? 'This track is being deleted.';
 
 /// User-facing text for a failed `POST /jobs`. Never shows the raw
 /// `ApiException(...)` string.

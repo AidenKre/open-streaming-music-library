@@ -1,14 +1,17 @@
 """What the batch edit's save checks and records: its refusals, the check that comes
-before any write, and the form of its receipt's result."""
+before any write, the tags a rename gives, and the form of its receipt's result."""
 
 import json
-from sqlite3 import Connection
+from collections.abc import Iterable
+from sqlite3 import Connection, Row
 from typing import Literal, NamedTuple
 
 from app.core.invariant import not_none
 from app.database.errors import TrackNotFound, TrackPendingDeletion
+from app.database.library_writes import other_artist_named
 from app.database.operation_receipts import Replay
-from app.models.batch_edit import TrackBatchEditRequest
+from app.database.track_rows import tag_match_key
+from app.models.batch_edit import RenamedAlbum, TrackBatchEditRequest
 
 # The kind of a batch edit's operation receipt.
 BATCH_EDIT_KIND = "track_batch_edit"
@@ -36,6 +39,19 @@ class BatchTargetMismatch(Exception):
     """A batch edit lists a track that is not under its album or artist."""
 
 
+class AlbumNameInUse(Exception):
+    """A merge would give an album the name ``name``, which another album has."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__("album name in use")
+
+
+class BatchPlanChanged(Exception):
+    """The library changed while the batch's files were copied, and the save would now
+    give a track other tags than its copy has."""
+
+
 class PreparedCopy(NamedTuple):
     """A track's file with the edit's tags, made before the save."""
 
@@ -60,17 +76,65 @@ class SavedTrack(NamedTuple):
     """The ``edit_journal`` row of a swap still to be made; not in the receipt."""
 
 
-def batch_result(saved: dict[str, SavedTrack]) -> str:
-    """The receipt's result, by uuid."""
+class SavedBatch(NamedTuple):
+    tracks: dict[str, SavedTrack]
+    """Every changed track by uuid."""
+
+    renamed_albums: list[RenamedAlbum]
+
+
+def batch_result(saved: SavedBatch) -> str:
+    """The receipt's result."""
     return json.dumps(
-        {u: {"revision": track.revision, "copied": track.copied} for u, track in saved.items()}
+        {
+            "tracks": {
+                u: {"revision": track.revision, "copied": track.copied}
+                for u, track in saved.tracks.items()
+            },
+            "renamed_albums": [album.model_dump() for album in saved.renamed_albums],
+        }
     )
 
 
-def saved_batch(replay: Replay) -> dict[str, SavedTrack]:
-    """The tracks of the batch whose receipt was found."""
+def saved_batch(replay: Replay) -> SavedBatch:
+    """The batch whose receipt was found."""
     stored = json.loads(not_none(replay.result, "the batch edit's result"))
-    return {u: SavedTrack(**track) for u, track in stored.items()}
+    return SavedBatch(
+        {u: SavedTrack(**track) for u, track in stored["tracks"].items()},
+        [RenamedAlbum(**album) for album in stored["renamed_albums"]],
+    )
+
+
+def _artist_tags_matching(track: Row, key: str | None) -> list[str]:
+    """Which of the track's tags that name an artist have this ``tag_match_key``."""
+    return [tag for tag in ("artist", "album_artist") if tag_match_key(track[tag]) == key]
+
+
+def _target(conn: Connection, request: TrackBatchEditRequest, owner_id: int) -> dict[str, int]:
+    """The revision of every track the batch is about, by uuid."""
+    if request.new_artist_name is None:
+        # The id that was not given is NULL, which matches no track.
+        return dict(
+            conn.execute(
+                "SELECT t.uuid_id, t.revision FROM live_tracks l "
+                "JOIN tracks t ON t.id = l.id JOIN trackmetadata m ON m.uuid_id = t.uuid_id "
+                "WHERE l.owner_id = ? AND (m.album_id = ? OR m.artist_id = ?)",
+                (owner_id, request.album_id, request.artist_id),
+            )
+        )
+    artist = conn.execute(
+        "SELECT name FROM artists WHERE id = ? AND owner_id = ?", (request.artist_id, owner_id)
+    ).fetchone()
+    if artist is None:
+        return {}
+    key = tag_match_key(artist["name"])
+    tracks = conn.execute(
+        "SELECT t.uuid_id, t.revision, m.artist, m.album_artist FROM live_tracks l "
+        "JOIN tracks t ON t.id = l.id JOIN trackmetadata m ON m.uuid_id = t.uuid_id "
+        "WHERE l.owner_id = ?",
+        (owner_id,),
+    )
+    return {t["uuid_id"]: t["revision"] for t in tracks if _artist_tags_matching(t, key)}
 
 
 def checked_batch(conn: Connection, request: TrackBatchEditRequest, owner_id: int) -> list[str]:
@@ -91,15 +155,7 @@ def checked_batch(conn: Connection, request: TrackBatchEditRequest, owner_id: in
         if row["live"] is None:
             raise TrackPendingDeletion(uuid_id)
         stored[uuid_id] = row["revision"]
-    # The id that was not given is NULL, which matches no track.
-    target = dict(
-        conn.execute(
-            "SELECT t.uuid_id, t.revision FROM live_tracks l "
-            "JOIN tracks t ON t.id = l.id JOIN trackmetadata m ON m.uuid_id = t.uuid_id "
-            "WHERE l.owner_id = ? AND (m.album_id = ? OR m.artist_id = ?)",
-            (owner_id, request.album_id, request.artist_id),
-        )
-    )
+    target = _target(conn, request, owner_id)
     conflicts = [(u, r) for u, r in sorted((target | stored).items()) if listed.get(u) != r]
     if conflicts:
         raise BatchRevisionConflict(conflicts)
@@ -108,3 +164,50 @@ def checked_batch(conn: Connection, request: TrackBatchEditRequest, owner_id: in
     if not listed.keys() <= target.keys():
         raise BatchTargetMismatch()
     return sorted(target)
+
+
+def rename_fields(
+    conn: Connection, request: TrackBatchEditRequest, uuids: Iterable[str], owner_id: int
+) -> dict[str, dict]:
+    """The fields that rename the batch's artist on each of these tracks, by uuid. When another
+    artist has the name, the tracks get it as that artist spells it, and an album both
+    have gets the old name in parentheses. Raises ``AlbumNameInUse``; writes nothing."""
+    artist_id, new_name = request.renamed_artist()
+    old_name = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()[0]
+    other = other_artist_named(conn, new_name, artist_id=artist_id, owner_id=owner_id)
+    albums: dict[int, str] = {}
+    if other is not None:
+        new_name = other["name"]
+        albums = _names_of_shared_albums(conn, artist_id, old_name, other["id"])
+    key = tag_match_key(old_name)
+    fields: dict[str, dict] = {}
+    for uuid_id in uuids:
+        track = conn.execute(
+            "SELECT artist, album_artist, album_id FROM trackmetadata WHERE uuid_id = ?",
+            (uuid_id,),
+        ).fetchone()
+        fields[uuid_id] = dict.fromkeys(_artist_tags_matching(track, key), new_name)
+        if track["album_id"] in albums:
+            fields[uuid_id]["album"] = albums[track["album_id"]]
+    return fields
+
+
+def _names_of_shared_albums(
+    conn: Connection, artist_id: int, artist_name: str, other_id: int
+) -> dict[int, str]:
+    """The new names of the artist's albums whose name the other artist has too, by id."""
+    shared = conn.execute(
+        "SELECT a.id, a.name FROM albums a JOIN albums b ON b.name_lower = a.name_lower "
+        "WHERE a.artist_id = ? AND b.artist_id = ? "
+        "AND a.is_single_grouping = 0 AND b.is_single_grouping = 0 ORDER BY a.id",
+        (artist_id, other_id),
+    ).fetchall()
+    names = {album["id"]: f"{album['name']} ({artist_name})" for album in shared}
+    for name in names.values():
+        taken = conn.execute(
+            "SELECT 1 FROM albums WHERE name_lower = LOWER(?) AND artist_id IN (?, ?)",
+            (name, artist_id, other_id),
+        ).fetchone()
+        if taken is not None:
+            raise AlbumNameInUse(name)
+    return names

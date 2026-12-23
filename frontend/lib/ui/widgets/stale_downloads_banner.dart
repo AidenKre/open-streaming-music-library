@@ -9,7 +9,7 @@ import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart'
-    show redownloadResultMessage;
+    show redownloadQueuedMessage, redownloadResultMessage;
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/downloads_controller.dart';
@@ -200,7 +200,7 @@ class _StaleDownloadsList extends ConsumerWidget {
     final result = await ref
         .read(downloadsControlsProvider)
         .redownloadStale(tracks);
-    final message = redownloadResultMessage(result) ?? 'Re-download queued';
+    final message = redownloadResultMessage(result) ?? redownloadQueuedMessage;
     messenger?.showSnackBar(SnackBar(content: Text(message)));
   }
 }
