@@ -160,7 +160,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     if (subject case QueueEntrySubject(:final entryId)) {
       final player = ref.read(queuePlayerProvider.notifier);
       unawaited(
-        _runner.runDownloadAction(
+        _runner.runOrTell(
           (_) => player.removeFromQueue(entryId),
           failure: removeFromQueueFailedMessage,
         ),
@@ -170,7 +170,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
 
   Future<void> _download(LibraryScope scope, {required String failure}) async {
     final effects = ref.read(effectsCommandsProvider);
-    final isQueued = await _runner.runDownloadAction(
+    final isQueued = await _runner.runOrTell(
       (actions) => actions.download(scope),
       failure: failure,
     );
@@ -208,7 +208,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
   }
 
   void _delete(LibraryScope scope) => unawaited(
-    _runner.runDownloadAction(
+    _runner.runOrTell(
       (actions) => actions.deleteDownloads(scope),
       failure: deleteDownloadsFailedMessage(scope),
     ),

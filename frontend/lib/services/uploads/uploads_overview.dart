@@ -8,6 +8,7 @@ import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadTally, UploadUsage;
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -72,7 +73,7 @@ String? tallyText({
   int leftOut = 0,
   int needAttention = 0,
 }) {
-  final parts = [
+  return joinKnownFacts([
     if (total != null) '${formatCount(total)} ${total == 1 ? 'file' : 'files'}',
     if (tally.imported > 0) '${formatCount(tally.imported)} imported',
     if (tally.skipped > 0)
@@ -92,8 +93,7 @@ String? tallyText({
     if (tally.cancelled > 0) '${formatCount(tally.cancelled)} cancelled',
     if (tally.expired > 0) '${formatCount(tally.expired)} expired',
     if (leftOut > 0) '${formatCount(leftOut)} left out',
-  ];
-  return parts.isEmpty ? null : parts.join(' · ');
+  ]);
 }
 
 /// What the tally lines need besides the batches: the run each batch belongs

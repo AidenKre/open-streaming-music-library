@@ -386,9 +386,9 @@ ConfirmPrompt deleteDownloadsPrompt(
   onCancel: onCancel,
 );
 
-/// Awaits a download or delete action: null when it went through (downloads
-/// show their progress elsewhere), else [failure].
-Future<String?> downloadActionMessage(
+/// Awaits an [action] that gives no outcome: null when it went through, else
+/// [failure].
+Future<String?> failureMessageOf(
   Future<void> Function() action,
   String failure,
 ) async {
