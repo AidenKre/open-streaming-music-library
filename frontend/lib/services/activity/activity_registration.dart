@@ -30,8 +30,18 @@ final activitySourcesProvider = Provider<List<Provider<List<ActivityItem>>>>(
   (ref) => [for (final kind in ActivityKind.values) _sourceOf(kind)],
 );
 
-/// The ids of the items that may not be shown now, not even as over, of the
-/// adapters in [activitySourcesProvider].
+/// The ids an adapter withdraws now, for each adapter that withdraws any.
+final Map<Provider<List<ActivityItem>>, Provider<Set<String>>> _withdrawnBy = {
+  offlineActivityProvider: offlineWithdrawnIdsProvider,
+  librarySyncActivityProvider: librarySyncWithdrawnIdsProvider,
+  staleDownloadsActivityProvider: staleDownloadsWithdrawnIdsProvider,
+};
+
+/// The ids of the items that may not stand in the feed now, not even as over,
+/// from the adapters in [activitySourcesProvider].
 final activityWithdrawnIdsProvider = Provider<Set<String>>(
-  (ref) => throw UnimplementedError(),
+  (ref) => {
+    for (final source in ref.watch(activitySourcesProvider))
+      if (_withdrawnBy[source] case final withdrawn?) ...ref.watch(withdrawn),
+  },
 );

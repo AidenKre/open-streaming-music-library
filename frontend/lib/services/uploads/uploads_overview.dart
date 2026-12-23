@@ -286,6 +286,7 @@ class UploadCounts {
   }) {
     var total = 0, inProgress = 0, ready = 0, attention = 0;
     var done = 0, cancelled = 0, expired = 0, waitingForFolder = 0;
+    var possibleDuplicates = 0;
     byGroup.forEach((group, n) {
       total += n;
       if (group == UploadIntentStore.waitingForFolderGroup) {
@@ -316,6 +317,7 @@ class UploadCounts {
       if (!sending && (uploadAttentionStates.contains(state) || refused)) {
         attention += n;
       }
+      if (state == ServerItemState.duplicateConflict) possibleDuplicates += n;
       if (doneStates.contains(state)) done += n;
       if (_countsCancelled(state)) cancelled += n;
       if (state == ServerItemState.expired) expired += n;
@@ -326,6 +328,7 @@ class UploadCounts {
       waitingForFolder: waitingForFolder,
       readyForReview: ready,
       needsAttention: attention,
+      possibleDuplicates: possibleDuplicates,
       done: done,
       cancelled: cancelled,
       expired: expired,

@@ -22,9 +22,9 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
 
 /// The counts also cover runs that no longer offer Cancel. The ids are fixed,
 /// so a closed banner also hides uploads that join its count later, until the
-/// count is 0.
+/// count is 0. Possible duplicates have an item of their own.
 List<ActivityItem> _countItems(UploadCounts counts) {
-  final attention = counts.needsAttention;
+  final attention = counts.needsAttention - counts.possibleDuplicates;
   final review = counts.readyForReview;
   return [
     if (attention > 0)
@@ -78,6 +78,22 @@ double? _progress(UploadRunSummary run) {
   return (found - left) / found;
 }
 
-final possibleDuplicatesActivityProvider = Provider<List<ActivityItem>>(
-  (ref) => throw UnimplementedError(),
-);
+/// The uploads that wait for the user to say whether they are duplicates.
+final possibleDuplicatesActivityProvider = Provider<List<ActivityItem>>((ref) {
+  final count = ref.watch(uploadsOverviewProvider)?.counts.possibleDuplicates;
+  return [
+    if (count != null && count > 0)
+      ActivityItem(
+        id: 'upload:duplicates',
+        kind: ActivityKind.possibleDuplicates,
+        severity: ActivitySeverity.warning,
+        title: countText(
+          count,
+          '1 upload is a possible duplicate',
+          'uploads are possible duplicates',
+        ),
+        destination: const OpenUploads(),
+        endedTitle: 'No upload is a possible duplicate',
+      ),
+  ];
+});

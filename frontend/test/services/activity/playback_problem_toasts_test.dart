@@ -177,7 +177,8 @@ void _stopTests() {
     toasts.missing('b');
     await tester.pump();
     toasts.stop();
-    await tester.pump();
+    // An unwatched provider goes in a timer of its own, not at once.
+    await tester.pump(const Duration(milliseconds: 1));
     toasts.publish(const PlaybackSourceFailed('a', SourceFailureKind.gone));
     expect(await toasts.after(2000), isEmpty);
   });

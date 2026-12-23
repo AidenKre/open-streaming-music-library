@@ -65,12 +65,39 @@ final class ActivityItem extends ValueEqual {
   /// Its banner was closed. Kept in memory only.
   final bool dismissedFromBanner;
 
-  /// This item with the two flags only the feed sets.
+  /// This item with the two flags only the feed sets. A cleared item has no
+  /// progress and no detail; one with an [endedTitle] stands under it and
+  /// leads nowhere.
   ActivityItem flagged({
     required bool cleared,
     required bool dismissedFromBanner,
-  }) => throw UnimplementedError();
+  }) {
+    final ended = cleared ? endedTitle : null;
+    return ActivityItem(
+      id: id,
+      kind: kind,
+      severity: severity,
+      title: ended ?? title,
+      detail: cleared ? null : detail,
+      endedTitle: endedTitle,
+      destination: ended == null ? destination : null,
+      progress: cleared ? null : progress,
+      cleared: cleared,
+      dismissedFromBanner: dismissedFromBanner,
+    );
+  }
 
   @override
-  List<Object?> get fields => throw UnimplementedError();
+  List<Object?> get fields => [
+    id,
+    kind,
+    severity,
+    title,
+    detail,
+    endedTitle,
+    destination,
+    progress,
+    cleared,
+    dismissedFromBanner,
+  ];
 }
