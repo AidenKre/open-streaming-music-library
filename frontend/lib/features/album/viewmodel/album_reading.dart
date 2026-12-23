@@ -74,7 +74,7 @@ final albumReadingProvider = Provider.autoDispose
         syncLine: ref.watch(syncLineProvider),
         isOffline: ref.watch(offlineModeProvider),
         summary: summary,
-        isGone: summary.hasValue && summary.value == null,
+        isGone: summary.isGone,
         availability: ref.watch(playbackAvailabilityProvider(album)),
         tracks: (
           items: tracks.items,

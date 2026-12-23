@@ -70,6 +70,12 @@ final albumSummaryProvider = StreamProvider.autoDispose
           ref.watch(browseRepositoryProvider).watchAlbumSummary(album),
     );
 
+/// For a read that gives null while the library does not have the item.
+extension LibraryLookup on AsyncValue<Object?> {
+  /// Whether the item was looked up and the library does not have it.
+  bool get isGone => hasValue && value == null;
+}
+
 /// Home's recents read model, built on this scope's database.
 final recentlyPlayedRepositoryProvider = Provider<RecentlyPlayedRepository>(
   (ref) => RecentlyPlayedRepository(

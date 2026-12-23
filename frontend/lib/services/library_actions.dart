@@ -275,8 +275,7 @@ extension StatsTrackPlay on LibraryActionControls {
       playFromList([track], 0, source: listeningStatsQueueSource);
 }
 
-/// Shown when nothing in a collection plays on this device offline (the
-/// collection header's disabled note and the menu actions' message).
+/// Shown when nothing of an item or a collection plays on this device offline.
 const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
 
 /// Why playing and queueing are off; null when they are on, or when that is

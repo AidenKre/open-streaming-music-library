@@ -82,7 +82,7 @@ ItemMenuReading _watchTrack(
       isDamaged: track.isDownloadDamaged,
       isCurrentEntry: _watchIsCurrentEntry(ref, subject),
     ),
-    isGone: _isGone(read),
+    isGone: read.isGone,
   );
 }
 
@@ -108,7 +108,7 @@ ItemMenuReading _watchAlbum(
       null => null,
     },
     facts: _collectionFacts(ref, scope, counts?.downloaded),
-    isGone: _isGone(read),
+    isGone: read.isGone,
   );
 }
 
@@ -135,7 +135,7 @@ ItemMenuReading _watchArtist(
       null => null,
     },
     facts: _collectionFacts(ref, scope, counts?.downloaded),
-    isGone: _isGone(read),
+    isGone: read.isGone,
   );
 }
 
@@ -145,8 +145,6 @@ ItemMenuFacts _collectionFacts(Ref ref, LibraryScope scope, int? downloaded) =>
       downloadedCount: downloaded,
       offersConvert: false,
     );
-
-bool _isGone(AsyncValue<Object?> read) => read.hasValue && read.value == null;
 
 /// An artist with the numbers of their albums, without the single groupings,
 /// and of their singles; null while the library does not have the artist.

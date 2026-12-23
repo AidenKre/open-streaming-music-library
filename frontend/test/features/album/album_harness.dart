@@ -215,13 +215,13 @@ class AlbumHarness extends LibraryHarness {
 class SteeredReads extends BrowseRepository {
   SteeredReads(super._db);
 
-  /// What the next read of tracks waits for before it gives anything.
+  /// What every read of tracks waits for before it gives anything.
   Future<void>? tracksGate;
 
-  /// Whether the next read of tracks fails.
+  /// Whether reads of tracks fail.
   bool areTracksFailing = false;
 
-  /// Whether the next read of an album's facts fails.
+  /// Whether reads of an album's facts fail.
   bool isSummaryFailing = false;
 
   /// How many rows each read of an album's tracks asked for.
