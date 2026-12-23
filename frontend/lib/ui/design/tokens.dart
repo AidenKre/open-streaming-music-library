@@ -37,7 +37,13 @@ enum OsmlColor {
   warning(dark: Color(0xFFC3B6CE), light: Color(0xFF715985)),
 
   /// What a sheet that lies over the page casts on it, before it is blurred.
-  shadow(dark: Color(0xE6000000), light: Color(0x45000000));
+  shadow(dark: Color(0xE6000000), light: Color(0x45000000)),
+
+  /// The [background] as it lies over a page behind a sheet or a dialog.
+  scrim(dark: Color(0xCC09090B), light: Color(0xCCFFFFFF)),
+
+  /// [scrim] behind a sheet that comes from the bottom.
+  bottomSheetScrim(dark: Color(0xB809090B), light: Color(0xCCFFFFFF));
 
   const OsmlColor({required Color dark, required Color light})
     : _dark = dark,
@@ -118,13 +124,15 @@ enum OsmlType {
   /// The heading of a section on wide.
   heading(OsmlTypeface.headline, 22, FontWeight.w700),
 
-  /// The title of an album, an artist or a dialog on compact.
+  /// The title of an album, an artist, a dialog or a sheet on compact, and of a
+  /// sheet wider than the narrow one on wide.
   displaySmall(OsmlTypeface.headline, 28, FontWeight.w700),
 
   /// The title of a page on compact.
   displayCompact(OsmlTypeface.headline, 32, FontWeight.w700),
 
-  /// The title of a page on wide, and of the playing track on compact.
+  /// The title of a page, a dialog or a narrow sheet on wide, and of the
+  /// playing track on compact.
   display(OsmlTypeface.headline, 38, FontWeight.w700),
 
   /// The title of an album or an artist on wide, and of Home's playing track.

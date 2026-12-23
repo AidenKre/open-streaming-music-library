@@ -91,6 +91,7 @@ class _Stage {
   Future<OpenPanel> open({required bool blursPage}) async {
     final panel = area.enter(
       blursPage: blursPage,
+      coversPlayer: false,
       cancel: () => true,
       remove: () {},
     );
@@ -293,7 +294,12 @@ void _blurTests() {
 }
 
 Future<OpenPanel> _openPanel(WidgetTester tester, PanelArea area) async {
-  final panel = area.enter(blursPage: true, cancel: () => true, remove: () {});
+  final panel = area.enter(
+    blursPage: true,
+    coversPlayer: false,
+    cancel: () => true,
+    remove: () {},
+  );
   await tester.pump();
   return panel;
 }

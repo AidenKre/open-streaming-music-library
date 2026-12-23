@@ -41,7 +41,12 @@ class RainStage {
 
   /// Opens a panel over the page.
   Future<void> cover() {
-    _panel = _area.enter(blursPage: false, cancel: () => true, remove: () {});
+    _panel = _area.enter(
+      blursPage: false,
+      coversPlayer: false,
+      cancel: () => true,
+      remove: () {},
+    );
     return _tester.pump();
   }
 
