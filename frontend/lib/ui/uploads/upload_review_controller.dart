@@ -17,6 +17,7 @@ import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart'
@@ -359,11 +360,6 @@ class UploadReviewController extends ChangeNotifier
       if (startAt != null && at < 0) {
         _notice = 'That file is no longer waiting for review.';
       }
-      // What the snapshot read is the baseline of the first intent emission:
-      // a state that changed since the page was read is a change.
-      for (final item in _items.values) {
-        _lastStates.putIfAbsent(item.itemUuid, () => item.rawState);
-      }
       await _loadDraft(_currentUuid);
       if (_disposed) return;
       _load = ReviewLoad.ready;
@@ -435,6 +431,11 @@ class UploadReviewController extends ChangeNotifier
         _items[i.itemUuid] = old[i.itemUuid] ?? i;
       }
     }
+    // An item is followed from its first read: a state that changed since then
+    // is a change, also in the first intent emission.
+    for (final item in _items.values) {
+      _lastStates.putIfAbsent(item.itemUuid, () => item.rawState);
+    }
     _order = [for (final i in list) i.itemUuid];
     list.forEach(_watchTrack);
   }
@@ -443,7 +444,7 @@ class UploadReviewController extends ChangeNotifier
     final uuid = item.resultTrackUuid;
     if (uuid == null || !_trackWatches.add(uuid)) return;
     _subs.add(
-      _ref.listen<AsyncValue<TrackUI?>>(uploadedTrackProvider(uuid), (_, v) {
+      _ref.listen<AsyncValue<TrackUI?>>(libraryTrackProvider(uuid), (_, v) {
         _tracks[uuid] = v.value;
         _notify();
       }, fireImmediately: true),
@@ -711,10 +712,6 @@ class UploadReviewController extends ChangeNotifier
       }
       final uuid = _currentUuid;
       _setItems(list, ticket);
-      // A batch added here is followed from its first read, as at start.
-      for (final item in _items.values) {
-        _lastStates.putIfAbsent(item.itemUuid, () => item.rawState);
-      }
       final at = uuid == null ? -1 : _order.indexOf(uuid);
       _position = at < 0 ? 0 : at;
       if (_currentUuid != uuid) unawaited(_preview.close());

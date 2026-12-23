@@ -87,10 +87,7 @@ class RevokedSession {
     final storeDirectory = await Directory.systemTemp.createTemp(
       'revoked_session_',
     );
-    final store = CredentialStore(
-      secure: FakeSecureBackend(),
-      directory: storeDirectory,
-    );
+    final store = FakeKeychainStore(FakeSecureBackend(), storeDirectory);
     await store.save(testCredentials);
     final server = RevokedServer();
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
