@@ -32,6 +32,7 @@ void main() {
   _shownTests();
   _touchTests();
   _placeTests();
+  _movedTests();
   _spokenTests();
 }
 
@@ -121,6 +122,27 @@ void _touchTests() {
     await tester.pumpAndSettle();
     expect(_message, findsNothing, reason: 'the focus is hidden');
   });
+
+  testWidgets('a press on a tooltip reaches the part under it', (tester) async {
+    final parts = Pressables();
+    await showPressables(tester, [
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _button(presses: parts.reports),
+          parts('under', drawing: const Size(200, 100)),
+        ],
+      ),
+    ]);
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+
+    final slip = tester.getCenter(_message);
+    expect(targetOf(tester, 'under').contains(slip), isTrue);
+    await tester.tapAt(slip);
+
+    expect(parts.reports, ['under: tap']);
+  });
 }
 
 void _placeTests() {
@@ -191,6 +213,33 @@ void _placeTests() {
 
     expect(sizes[1.3]!.width, closeTo(sizes[1.0]!.width * 1.3, 2));
     expect(sizes[2.0], sizes[1.3]);
+  });
+}
+
+void _movedTests() {
+  testWidgets('a tooltip that is shown goes along when its child moves', (
+    tester,
+  ) async {
+    Future<void> showAt(Alignment alignment) => showPressables(tester, [
+      SizedBox(
+        width: 600,
+        height: 400,
+        child: Align(alignment: alignment, child: _button()),
+      ),
+    ]);
+    await showAt(Alignment.topLeft);
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    final before = tester.getRect(_tip);
+
+    await showAt(Alignment.center);
+    await tester.pump();
+
+    final child = tester.getRect(_tip);
+    expect(child, isNot(before));
+    final slip = tester.getRect(_message);
+    expect(slip.top - child.bottom, inInclusiveRange(0, 24));
+    expect(slip.center.dx, closeTo(child.center.dx, 1));
   });
 }
 

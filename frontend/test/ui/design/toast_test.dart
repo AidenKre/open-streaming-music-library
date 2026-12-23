@@ -37,31 +37,46 @@ Future<void> _expectEndsIn(
   expect(stage.isShowing, isFalse, reason: reason);
 }
 
-void _askFor(WidgetTester tester, FakeAccessibilityFeatures features) {
+void _askFor(
+  WidgetTester tester,
+  FakeAccessibilityFeatures features, {
+  required bool semantics,
+}) {
   final dispatcher = tester.platformDispatcher
-    ..accessibilityFeaturesTestValue = features;
+    ..accessibilityFeaturesTestValue = features
+    ..semanticsEnabledTestValue = semantics;
   addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+  addTearDown(dispatcher.clearSemanticsEnabledTestValue);
 }
 
 void _timeTests() {
-  for (final (name, features, plain, withButton) in [
-    ('', const FakeAccessibilityFeatures(), 4000, 8000),
+  for (final (name, features, semantics, plain, withButton) in [
+    ('', const FakeAccessibilityFeatures(), false, 4000, 8000),
     (
       ' with a screen reader on',
       const FakeAccessibilityFeatures(accessibleNavigation: true),
+      false,
+      8000,
+      16000,
+    ),
+    (
+      ' with a screen reader on that only turns semantics on',
+      const FakeAccessibilityFeatures(),
+      true,
       8000,
       16000,
     ),
     (
       ' with reduced motion',
       const FakeAccessibilityFeatures(disableAnimations: true),
+      false,
       4000,
       8000,
     ),
   ]) {
     testWidgets('a toast$name ends once after ${plain ~/ 1000} seconds, and '
         'after ${withButton ~/ 1000} with a button', (tester) async {
-      _askFor(tester, features);
+      _askFor(tester, features, semantics: semantics);
       final stage = ToastStage(tester)..put('plain', detail: 'A second line.');
       await stage.open();
       await _expectEndsIn(tester, stage, plain);
@@ -72,6 +87,9 @@ void _timeTests() {
 
       await letPass(tester, 60000);
       expect(stage.reports, ['plain ended', 'with a button ended']);
+
+      // A test may not end with semantics that the platform has turned on.
+      tester.platformDispatcher.semanticsEnabledTestValue = false;
     });
   }
 

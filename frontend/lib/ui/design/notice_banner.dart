@@ -39,7 +39,8 @@ enum NoticeSeverity {
 /// [OsmlColor.panel].
 ///
 /// A screen reader hears the severity, the title and the detail as one item and
-/// the x as another, 'Dismiss Offline'.
+/// the x as another, 'Dismiss Offline'. A [progress] is an item of its own
+/// between them, with the title and the percentage.
 class NoticeBanner extends StatelessWidget {
   const NoticeBanner({
     super.key,

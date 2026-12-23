@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'button.dart';
 import 'cut_paper.dart';
+import 'hover_and_focus.dart';
 import 'notice_lines.dart';
 import 'osml_theme.dart';
 import 'sign.dart';
@@ -19,8 +20,9 @@ typedef ToastButton = ({String label, OsmlSign? sign, VoidCallback onTap});
 /// A short message over the page that goes by itself: a [title], a second line
 /// and a button.
 ///
-/// It stays 4 seconds, or 8 with an [action], and twice as long while the
-/// system asks for accessible navigation, as it does with a screen reader on.
+/// It stays 4 seconds, or 8 with an [action], and twice as long with a screen
+/// reader on: while the system asks for accessible navigation, as a phone does,
+/// or has turned semantics on, which is all that a computer does.
 /// While a mouse is over it or the keyboard focus is in it, its time stands
 /// still, and it goes on from there afterwards. Neither a rebuild nor reduced
 /// motion changes the time.
@@ -73,9 +75,8 @@ class _ToastState extends State<Toast> {
   Duration _passed = Duration.zero;
   bool _hasEnded = false;
 
-  bool _isHovered = false;
-  bool _hasFocus = false;
-  bool _isReadAloud = false;
+  /// Whether a mouse is over the toast or the focus is in it.
+  bool _isHeld = false;
 
   @override
   void initState() {
@@ -84,22 +85,21 @@ class _ToastState extends State<Toast> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _isReadAloud = MediaQuery.accessibleNavigationOf(context);
-  }
-
-  @override
   void dispose() {
     _steps?.cancel();
     super.dispose();
   }
 
-  Duration get _time =>
-      Duration(seconds: widget.action == null ? 4 : 8) * (_isReadAloud ? 2 : 1);
+  Duration get _time {
+    final isReadAloud =
+        MediaQuery.accessibleNavigationOf(context) ||
+        View.of(context).platformDispatcher.semanticsEnabled;
+    return Duration(seconds: widget.action == null ? 4 : 8) *
+        (isReadAloud ? 2 : 1);
+  }
 
   void _runOrHold() {
-    if (_hasEnded || _isHovered || _hasFocus) {
+    if (_hasEnded || _isHeld) {
       _steps?.cancel();
       _steps = null;
     } else {
@@ -110,13 +110,8 @@ class _ToastState extends State<Toast> {
     }
   }
 
-  void _setHovered(bool isHovered) {
-    _isHovered = isHovered;
-    _runOrHold();
-  }
-
-  void _setFocus(bool hasFocus) {
-    _hasFocus = hasFocus;
+  void _setHoverAndFocus(HoverFocus now) {
+    _isHeld = now.isHovered || now.hasFocus;
     _runOrHold();
   }
 
@@ -134,19 +129,13 @@ class _ToastState extends State<Toast> {
 
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
-    child: MouseRegion(
-      onEnter: (_) => _setHovered(true),
-      onExit: (_) => _setHovered(false),
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        includeSemantics: false,
-        onFocusChange: _setFocus,
-        child: _ToastPaper(
-          child: LayoutBuilder(
-            builder: (context, constraints) =>
-                _content(context, isNarrow: constraints.maxWidth < 380),
-          ),
+    child: HoverAndFocus(
+      hitTestBehavior: HitTestBehavior.opaque,
+      onChanged: _setHoverAndFocus,
+      child: _ToastPaper(
+        child: LayoutBuilder(
+          builder: (context, constraints) =>
+              _content(context, isNarrow: constraints.maxWidth < 380),
         ),
       ),
     ),

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'box.dart';
 import 'cut_paper.dart';
+import 'hover_and_focus.dart';
 import 'osml_theme.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
@@ -35,8 +36,7 @@ class Tooltip extends StatefulWidget {
 
 class _TooltipState extends State<Tooltip> {
   final _slip = OverlayPortalController();
-  bool _isHovered = false;
-  bool _hasFocus = false;
+  HoverFocus _now = (isHovered: false, hasFocus: false);
 
   @override
   void initState() {
@@ -52,21 +52,16 @@ class _TooltipState extends State<Tooltip> {
 
   void _highlightModeChanged(FocusHighlightMode _) => _showOrHide();
 
-  void _setHovered(bool isHovered) {
-    _isHovered = isHovered;
-    _showOrHide();
-  }
-
-  void _setFocus(bool hasFocus) {
-    _hasFocus = hasFocus;
+  void _setHoverAndFocus(HoverFocus now) {
+    _now = now;
     _showOrHide();
   }
 
   void _showOrHide() {
     final showsFocus =
-        _hasFocus &&
+        _now.hasFocus &&
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
-    _isHovered || showsFocus ? _slip.show() : _slip.hide();
+    _now.isHovered || showsFocus ? _slip.show() : _slip.hide();
   }
 
   @override
@@ -85,18 +80,7 @@ class _TooltipState extends State<Tooltip> {
         ),
       ),
     ),
-    child: MouseRegion(
-      hitTestBehavior: HitTestBehavior.deferToChild,
-      onEnter: (_) => _setHovered(true),
-      onExit: (_) => _setHovered(false),
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        includeSemantics: false,
-        onFocusChange: _setFocus,
-        child: widget.child,
-      ),
-    ),
+    child: HoverAndFocus(onChanged: _setHoverAndFocus, child: widget.child),
   );
 }
 

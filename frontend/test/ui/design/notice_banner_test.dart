@@ -105,6 +105,11 @@ void _progressTests() {
       );
 
       expect(find.semantics.byValue(percent), findsOne, reason: percent);
+      expect(spokenLabels(tester), [
+        'Information\nUploading 12 files\n5 are done',
+        'Uploading 12 files',
+        'Dismiss Uploading 12 files',
+      ], reason: percent);
       final texts = linesOf(tester, _banner);
       final detail = texts.singleWhere((line) => line.text == '5 are done');
       final place = tester.getRect(bar).shift(-tester.getTopLeft(_banner));
@@ -143,6 +148,33 @@ void _bannerPressTests() {
     tester.semantics.tap(find.semantics.byLabel('Dismiss Offline'));
     expect(dismissed, 3);
     expect(spokenNode('Dismiss Offline'), isSemantics(isButton: true));
+  });
+
+  testWidgets('a press on the paper of a banner reaches neither its x nor what '
+      'is behind it', (tester) async {
+    var (behind, dismissed) = (0, 0);
+    await showPressables(tester, [
+      SizedBox(
+        width: 370,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => behind++,
+              ),
+            ),
+            _notice(onDismiss: () => dismissed++),
+          ],
+        ),
+      ),
+    ]);
+
+    final corner = tester.getTopLeft(_banner);
+    for (final place in const [Offset(3, 29), Offset(250, 50)]) {
+      await tester.tapAt(corner + place);
+      expect((behind, dismissed), (0, 0), reason: '$place');
+    }
   });
 }
 

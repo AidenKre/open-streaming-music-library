@@ -23,6 +23,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _approvedTests();
+  _wideLargeTextTests();
   _toastSheetTests();
   _noticeSheetTests();
   _tooltipTests();
@@ -103,10 +104,70 @@ void _expectAsApproved(WidgetTester tester, Finder shown, DrawnNotice part) {
       (part) => part is Button || part is DismissButton,
     ),
   );
-  final x = tester.getCenter(pressedAtTheEnd) - tester.getTopLeft(shown);
-  expect(x.dx, closeTo(part.x.dx, 2));
-  expect(x.dy, closeTo(part.x.dy, 1));
+  final endTarget =
+      tester.getCenter(pressedAtTheEnd) - tester.getTopLeft(shown);
+  expect(endTarget.dx, closeTo(part.endTarget.dx, 2));
+  expect(endTarget.dy, closeTo(part.endTarget.dy, 1));
 }
+
+/// The parts of the approved wide pages with large text, each as wide as there
+/// and as high as it wants to be.
+void _wideLargeTextTests() {
+  const screen = Size(1280, 800);
+  final parts = [
+    for (final page in approvedNotices)
+      if (page.screen == screen) ...page.parts,
+  ];
+  for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
+    testWidgets('the notices of the wide pages grow with text at 130%, '
+        '$theme', (tester) async {
+      await captureRenders(
+        tester,
+        page: 'notices_wide',
+        state: theme,
+        widths: [screen.width],
+        textScales: const [1.3],
+        height: screen.height,
+        builder: (_) => osmlApp(tokens, _wideSheetOf(parts)),
+        beforeCapture: (tester) => tester.pump(),
+      );
+
+      expect(tester.takeException(), isNull);
+      for (final (index, part) in parts.indexed) {
+        final shown = find.byKey(ValueKey(index));
+        final size = tester.getSize(shown);
+        expect(size.width, part.at.width);
+        expect(size.height, greaterThanOrEqualTo(part.at.height));
+        final lines = linesOf(tester, shown);
+        // Only the detail of the banner needs a second line.
+        final more = part.part is NoticeBanner ? 1 : 0;
+        expect(lines, hasLength(part.lines.length + more));
+        final inside = (Offset.zero & size).inflate(0.1);
+        for (final (:text, :rect) in lines) {
+          expect(inside.expandToInclude(rect), inside, reason: text);
+        }
+      }
+    });
+  }
+}
+
+Widget _wideSheetOf(List<DrawnNotice> parts) => OsmlLayoutBuilder(
+  builder: (_, _) => Padding(
+    padding: const EdgeInsets.all(20),
+    child: Column(
+      crossAxisAlignment: .start,
+      spacing: 20,
+      children: [
+        for (final (index, part) in parts.indexed)
+          SizedBox(
+            key: ValueKey(index),
+            width: part.at.width,
+            child: part.part,
+          ),
+      ],
+    ),
+  ),
+);
 
 /// The parts of a sheet below each other, as wide as on a phone.
 Widget _sheetOf(List<Widget> parts) => OsmlLayoutBuilder(

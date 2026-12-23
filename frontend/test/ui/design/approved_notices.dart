@@ -7,9 +7,14 @@ import 'package:frontend/ui/design/toast.dart';
 /// middle of its height is, from the top left corner of the part.
 typedef DrawnLine = ({String text, double left, double width, double middle});
 
-/// A part where an approved page has it. [x] is the middle of what is pressed
-/// at its right end, from the top left corner of the part.
-typedef DrawnNotice = ({Rect at, Widget part, List<DrawnLine> lines, Offset x});
+/// A part where an approved page has it. [endTarget] is the middle of what is
+/// pressed at its right end, from the top left corner of the part.
+typedef DrawnNotice = ({
+  Rect at,
+  Widget part,
+  List<DrawnLine> lines,
+  Offset endTarget,
+});
 
 /// The toast or the notices of an approved page.
 class ApprovedNotices {
@@ -59,7 +64,7 @@ final approvedNotices = [
         (text: '<-', left: 294.8, width: 15.2, middle: 27.1),
         (text: 'UNDO', left: 317.6, width: 30.4, middle: 27.1),
       ],
-      x: const Offset(321.4, 29),
+      endTarget: const Offset(321.4, 29),
     ),
   ]),
   ApprovedNotices('album_playnext', _wide, [
@@ -72,7 +77,7 @@ final approvedNotices = [
         (text: '<-', left: 674.6, width: 16.4, middle: 27.6),
         (text: 'UNDO', left: 699.2, width: 32.8, middle: 27.6),
       ],
-      x: const Offset(703.3, 29),
+      endTarget: const Offset(703.3, 29),
     ),
   ]),
   ApprovedNotices('banners', _compact, [
@@ -85,7 +90,7 @@ final approvedNotices = [
         (text: _tracksCanPlay, left: 44, width: 272, middle: 38),
         (text: 'x', left: 338.2, width: 7.6, middle: 29.6),
       ],
-      x: const Offset(342, 29),
+      endTarget: const Offset(342, 29),
     ),
     (
       at: const Rect.fromLTWH(10, 662, 370, 44),
@@ -96,7 +101,7 @@ final approvedNotices = [
         (text: '>', left: 299, width: 9, middle: 21),
         (text: 'x', left: 342.2, width: 7.6, middle: 22.6),
       ],
-      x: const Offset(346, 22),
+      endTarget: const Offset(346, 22),
     ),
   ]),
   ApprovedNotices('banners', _wide, [
@@ -109,7 +114,7 @@ final approvedNotices = [
         (text: _tracksPlay, left: 48, width: 240, middle: 38),
         (text: 'x', left: 306.2, width: 7.6, middle: 29.6),
       ],
-      x: const Offset(310, 29),
+      endTarget: const Offset(310, 29),
     ),
     (
       at: const Rect.fromLTWH(880, 676, 336, 44),
@@ -120,7 +125,7 @@ final approvedNotices = [
         (text: '>', left: 265, width: 9, middle: 21),
         (text: 'x', left: 308.2, width: 7.6, middle: 22.6),
       ],
-      x: const Offset(312, 22),
+      endTarget: const Offset(312, 22),
     ),
   ]),
 ];
