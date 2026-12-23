@@ -1,7 +1,7 @@
 // What the architecture tests know of a tree of Dart files: which files each
-// one imports and exports, which classes it declares and which values it
-// offers. Dart's own parser reads them; nothing is resolved, so a class is
-// known by its name.
+// one imports and exports, which classes it declares, which values it offers
+// and which names and numbers its code holds. Dart's own parser reads them;
+// nothing is resolved, so a class is known by its name.
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
@@ -18,6 +18,18 @@ class SourceFile {
   final Set<String> exports = {};
   final List<SourceClass> classes = [];
   final List<SourceValue> values = [];
+
+  /// The names in its code, declared or used, one entry for each place, in the
+  /// order of the code. Directives, comments and the text of strings hold none.
+  ///
+  /// A name after a dot comes with the name right before it, or with the bare
+  /// dot where that is no name: `Theme.of(context)?.platform` gives `Theme`,
+  /// `Theme.of`, `context` and `.platform`. An operator that a type declares
+  /// comes with the type: `Money.operator ==`.
+  final List<String> names = [];
+
+  /// In the order of the code.
+  final List<SourceNumber> numbers = [];
 
   Set<String> get targets => {...imports, ...exports};
 }
@@ -36,6 +48,17 @@ typedef SourceClass = ({
 /// and those of the number literals in it, looking into collections and
 /// records.
 typedef SourceValue = ({String name, Set<String> types});
+
+/// A number literal that a call is handed, as written: the `8` in `Coin(8)`,
+/// `Coin(-8 * rate)`, `Coin(rate ?? 8)` and `Coin(big ? 8 : rate)`. One handed
+/// to a call inside the argument (`Coin(mint(8))`) is that call's, and one that
+/// is only compared with or looked up by (`Coin(n > 8 ? a : b)`,
+/// `Coin(sizes[8])`) is none.
+///
+/// [call] is what is called, a constructor or a function, written as in
+/// [SourceFile.names]: `Coin`, `Coin.of`, `money.Coin`, and `.of` for the
+/// shorthand. [argument] is the name of a named argument.
+typedef SourceNumber = ({String literal, String call, String? argument});
 
 /// The files of one package's lib/, by path, generated `.g.dart` files left
 /// out.

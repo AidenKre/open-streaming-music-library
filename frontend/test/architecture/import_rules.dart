@@ -164,3 +164,46 @@ class OfferedValuesRule extends Rule {
     }
   }
 }
+
+/// No file in [layer] uses one of the [barred] names, but for the [allowed]
+/// ones. A barred `Platform` is found alone and after a dot (`io.Platform`),
+/// `DateTime.now` only as a whole, and `.platform` after any dot, but not
+/// alone. The [allowed] are whole entries of [SourceFile.names].
+class NamesRule extends Rule {
+  const NamesRule(
+    this.layer, {
+    required this.barred,
+    this.allowed = const {},
+    required super.because,
+  });
+
+  final Layer layer;
+  final Set<String> barred;
+  final Set<String> allowed;
+
+  /// A file `uses io.Platform`, each entry of [SourceFile.names] told once.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}
+
+/// No file in [layer] writes a number other than 0 (see [SourceNumber]) in one
+/// of [calls], or for an argument named in [arguments], whatever is called.
+/// `Color` in [calls] stands for all constructors of the class, `.all` only for
+/// the shorthand.
+class NumbersRule extends Rule {
+  const NumbersRule(
+    this.layer, {
+    this.calls = const {},
+    this.arguments = const {},
+    required super.because,
+  });
+
+  final Layer layer;
+  final Set<String> calls;
+  final Set<String> arguments;
+
+  /// A file `passes 8 to EdgeInsets.all` or `passes 14 as fontSize`, each told
+  /// once.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}

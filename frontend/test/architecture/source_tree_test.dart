@@ -9,6 +9,8 @@ void main() {
   _directiveTests();
   _classTests();
   _valueTests();
+  _nameTests();
+  _numberTests();
 }
 
 void _directiveTests() {
@@ -188,5 +190,93 @@ set j(int k) {}
     for (final other in ['Coin(1)', 'const Coin(value: 1)', 'mint(1)']) {
       expect(values('final a = $other;'), {'a': isEmpty}, reason: other);
     }
+  });
+}
+
+void _nameTests() {
+  test('a name after a dot comes with the name before it', () {
+    for (final (code, names) in [
+      ('Till? a;', ['Till', 'a']),
+      (
+        'final a = Till.open(b)?.tray;',
+        ['a', 'Till', 'Till.open', 'b', '.tray'],
+      ),
+      ('final a = m.Clock.now();', ['a', 'm', 'm.Clock', 'Clock.now']),
+      ('final a = const Clock.now();', ['a', 'Clock', 'Clock.now']),
+      ('final a = Clock.now;', ['a', 'Clock', 'Clock.now']),
+      ('Till a(Till b) => b.tray;', ['Till', 'a', 'Till', 'b', 'b', 'b.tray']),
+    ]) {
+      expect(_file(code).names, names, reason: code);
+    }
+  });
+
+  test('comments, strings and directives hold no names, but the code in a '
+      'string does', () {
+    final file = _file('''
+import 'till.dart' show Till;
+/// Opens a [Till], see [Till.open].
+// Till
+/* Till */
+final a = 'Till \${b.tray} \$c' r"\$Till";
+''');
+
+    expect(file.names, ['a', 'b', 'b.tray', 'c']);
+  });
+
+  test('an operator is named where a type declares it, not where it is '
+      'used', () {
+    final names = _file('''
+class Money { bool operator ==(Object a) => a == b; }
+mixin Coin { Coin operator +(Coin a) => a + b; }
+''').names;
+
+    expect(names.where((name) => name.contains('operator')), [
+      'Money.operator ==',
+      'Coin.operator +',
+    ]);
+  });
+}
+
+void _numberTests() {
+  List<SourceNumber> numbers(String argument) =>
+      _file('final a = $argument;').numbers;
+
+  test('a number is read with the call and the argument it is for', () {
+    for (final (code, call, argument) in [
+      ('Till(8)', 'Till', null),
+      ('const Till(tray: 8)', 'Till', 'tray'),
+      ('Till.open(8)', 'Till.open', null),
+      ('const Till.open(tray: 8)', 'Till.open', 'tray'),
+      ('m.Till.open(8)', 'Till.open', null),
+      ('const m.Till.open(8)', 'Till.open', null),
+      ('till().open(8)', '.open', null),
+      ('.open(8)', '.open', null),
+      ('const .open(tray: 8)', '.open', 'tray'),
+    ]) {
+      expect(numbers(code), [
+        (literal: '8', call: call, argument: argument),
+      ], reason: code);
+    }
+    expect(numbers('Till(0xFF, 8.5)').map((number) => number.literal), [
+      '0xFF',
+      '8.5',
+    ]);
+  });
+
+  test('a number counts in a sign, a sum or a choice, not in a comparison, an '
+      'index or a comment', () {
+    for (final made in ['-8', '(8)', 'b * 8', '8 + b', 'b ?? 8']) {
+      expect(numbers('Till($made)'), hasLength(1), reason: made);
+    }
+    expect(numbers('Till(b ? 8 : 9)'), hasLength(2));
+    for (final other in ['b > 8 ? c : d', 'b[8]', "'8'", 'b /* 8 */']) {
+      expect(numbers('Till($other)'), isEmpty, reason: other);
+    }
+  });
+
+  test('a number handed on inside an argument is for the inner call only', () {
+    expect(numbers('Till(tray: mint(8))'), [
+      (literal: '8', call: 'mint', argument: null),
+    ]);
   });
 }

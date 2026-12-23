@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/capabilities.dart';
 
+import '../architecture/layering_rules.dart';
+
 const _macOS = TargetPlatform.macOS;
 const _windows = TargetPlatform.windows;
 const _linux = TargetPlatform.linux;
@@ -80,6 +82,8 @@ Set<TargetPlatform> _yesOn(_Answer answer, {required bool isWeb}) => {
 };
 
 void main() {
+  _readsTests();
+
   for (final MapEntry(key: name, value: (answer, :app, :web))
       in _answers.entries) {
     test(name, () {
@@ -124,5 +128,17 @@ void main() {
         }
       });
     }
+  });
+}
+
+void _readsTests() {
+  // A test cannot run as if in a browser, so the code is asked.
+  test('the platform and the browser are each read once, to pass on', () {
+    final names = appSources.files['services/capabilities.dart']!.names;
+
+    expect(names.where(const {'defaultTargetPlatform', 'kIsWeb'}.contains), [
+      'defaultTargetPlatform',
+      'kIsWeb',
+    ]);
   });
 }

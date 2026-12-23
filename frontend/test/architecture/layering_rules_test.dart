@@ -45,9 +45,14 @@ void main() {
   _featureBoundaryTests();
   _designLayerTests();
   _readyMadeLookTests();
+  _viewNameTests();
+  _viewNumberTests();
+  _featureCodeTests();
+  _platformTests();
   _sharedWidgetTests();
   _lowerLayerTests();
   _scenarioTests();
+  _scenarioCodeTests();
   _soleImporterTests();
   _oldPageTests();
   _libTests();
@@ -456,6 +461,156 @@ void _readyMadeLookTests() {
   });
 }
 
+void _viewNameTests() {
+  const widgets = "import 'package:flutter/widgets.dart';";
+
+  test('a view makes no gesture, route, dialog or text style of its own', () {
+    for (final (code, name) in [
+      ('final a = GestureDetector(onTap: b);', 'GestureDetector'),
+      ('void a(BuildContext b) => Navigator.of(b).pop();', 'Navigator'),
+      ('final a = showGeneralDialog(context: b);', 'showGeneralDialog'),
+      ('const a = TextStyle(inherit: false);', 'TextStyle'),
+    ]) {
+      for (final view in [_page, _routes, 'features/album/cover_button.dart']) {
+        expect(_offences({view: '$widgets$code'}), ['$view uses $name']);
+      }
+      expect(_offences({'ui/design/button.dart': '$widgets$code'}), isEmpty);
+      expect(_offences({_sharedRow: '$widgets$code'}), isEmpty);
+    }
+  });
+
+  test('what only Material offers is told once, by its import', () {
+    expect(
+      _offences({
+        _page: '''
+import 'package:flutter/material.dart';
+final a = InkWell(onTap: () => showDialog(context: b));
+final c = GestureDetector(onTap: () => showModalBottomSheet(context: b));
+final d = [showMenu, ScaffoldMessenger.of(b)];
+''',
+      }),
+      unorderedEquals([
+        '$_page imports package:flutter/material.dart',
+        '$_page uses GestureDetector',
+      ]),
+    );
+  });
+}
+
+void _viewNumberTests() {
+  List<String> offences(String expression) => _offences({
+    _page: "import 'package:flutter/widgets.dart'; final a = $expression;",
+  });
+
+  test('a view writes no number for a colour, an inset or a font size', () {
+    for (final (expression, passes) in [
+      ('Color(0xFF112233)', '0xFF112233 to Color'),
+      ('const Color.fromRGBO(0, 0, 0, 0.5)', '0.5 to Color.fromRGBO'),
+      ('EdgeInsets.all(8)', '8 to EdgeInsets.all'),
+      ('const EdgeInsets.only(left: 8)', '8 to EdgeInsets.only'),
+      ('EdgeInsets.symmetric(vertical: 8)', '8 to EdgeInsets.symmetric'),
+      ('EdgeInsets.fromLTRB(0, 8, 0, 0)', '8 to EdgeInsets.fromLTRB'),
+      ('EdgeInsetsGeometry.all(8)', '8 to EdgeInsetsGeometry.all'),
+      (
+        'EdgeInsetsDirectional.only(start: 8)',
+        '8 to EdgeInsetsDirectional.only',
+      ),
+      ('style.copyWith(fontSize: 14)', '14 as fontSize'),
+    ]) {
+      expect(offences(expression), ['$_page passes $passes']);
+    }
+    for (final allowed in [
+      'EdgeInsets.all(osml.space(.md))',
+      'EdgeInsets.zero',
+      'EdgeInsets.only(left: 0, top: 0.0)',
+      'const Color(0x00000000)',
+      'style.copyWith(fontSize: osml.size(.md))',
+      'Text(b, maxLines: 2)',
+    ]) {
+      expect(offences(allowed), isEmpty, reason: allowed);
+    }
+  });
+
+  test('a view writes no number in a shorthand for a colour or an inset', () {
+    for (final (call, number) in [
+      ('.all(8)', '8 to .all'),
+      ('const .only(left: 8)', '8 to .only'),
+      ('.symmetric(vertical: 8)', '8 to .symmetric'),
+      ('const .fromLTRB(0, 8, 0, 0)', '8 to .fromLTRB'),
+      ('const .directional(start: 8)', '8 to .directional'),
+      ('.fromSTEB(0, 8, 0, 0)', '8 to .fromSTEB'),
+      ('.fromARGB(255, 0, 0, 0)', '255 to .fromARGB'),
+      ('const .fromRGBO(0, 0, 0, 0.5)', '0.5 to .fromRGBO'),
+    ]) {
+      expect(offences('Panel(b: $call)'), ['$_page passes $number']);
+    }
+  });
+}
+
+void _featureCodeTests() {
+  const viewModel = 'class AlbumViewModel extends ViewModel<int> {}';
+
+  test('no feature file, view model or view, names the path of a file', () {
+    const code = 'final a = [track.filePath, track.damagedFilePath];';
+
+    for (final (file, source) in [
+      (_page, "import 'package:flutter/widgets.dart'; $code"),
+      (_viewModel, '$viewModel $code'),
+    ]) {
+      expect(_offences({file: source}), [
+        '$file uses track.filePath',
+        '$file uses track.damagedFilePath',
+      ]);
+    }
+    expect(_offences({'services/a.dart': code}), isEmpty);
+  });
+
+  test('in features/ and models/app/ only ValueEqual declares its ==', () {
+    const code = 'class Money { bool operator ==(Object other) => true; }';
+    const valueEqual = 'models/app/value_equal.dart';
+
+    for (final (file, source) in [
+      (_page, "import 'package:flutter/widgets.dart'; $code"),
+      (_viewModel, '$viewModel $code'),
+      ('models/app/toast.dart', code),
+      (valueEqual, '${code.replaceFirst('Money', 'ValueEqual')} $code'),
+    ]) {
+      expect(_offences({file: source}), ['$file uses Money.operator ==']);
+    }
+    expect(_offences({'models/track.dart': code}), isEmpty);
+  });
+}
+
+void _platformTests() {
+  test('only the capabilities service reads the platform', () {
+    expect(
+      _offences({
+        'services/capabilities.dart':
+            'final a = [kIsWeb, defaultTargetPlatform, TargetPlatform.iOS];',
+        'main.dart': 'final a = defaultTargetPlatform;',
+        'services/a.dart': 'final a = kIsWeb;',
+        'services/b.dart': '// kIsWeb in a comment',
+        'services/c.dart': 'final a = Platform.isMacOS;',
+        'services/d.dart': 'const a = Capabilities(platform: b);',
+        'services/e.dart': 'final a = b == TargetPlatform.macOS;',
+        'ui/f.dart': 'final a = Theme.of(context).platform;',
+        'ui/g.dart': 'final a = theme.platform;',
+        'ui/h.dart': 'final a = SystemChannels.platform.invokeMethod(b);',
+        'scenarios/i.dart': 'const a = kIsWasm;',
+      }),
+      [
+        'main.dart uses defaultTargetPlatform',
+        'services/a.dart uses kIsWeb',
+        'services/c.dart uses Platform',
+        'services/e.dart uses TargetPlatform',
+        'ui/f.dart uses .platform',
+        'ui/g.dart uses theme.platform',
+        'scenarios/i.dart uses kIsWasm',
+      ],
+    );
+  });
+}
+
 void _sharedWidgetTests() {
   test('a shared widget imports no feature, shell or old page, but the model '
       'and the design layer', () {
@@ -656,6 +811,35 @@ void _scenarioTests() {
       }),
       ['$fake declares A, a ViewModel', '$fake declares B, a ChangeNotifier'],
     );
+  });
+}
+
+void _scenarioCodeTests() {
+  test('the scenario code opens no connection or database and reads no '
+      'clock', () {
+    const code = '''
+final a = ApiClient(b);
+final c = HttpClient();
+AppDatabase? d;
+final e = DateTime.now();
+final f = DateTime.timestamp;
+const g = SystemClock();
+final h = Stopwatch()..start();
+final i = DateTime.utc(2026);
+''';
+
+    for (final file in ['scenario_main.dart', 'scenarios/fakes/albums.dart']) {
+      expect(_offences({file: code}), [
+        '$file uses ApiClient',
+        '$file uses HttpClient',
+        '$file uses AppDatabase',
+        '$file uses DateTime.now',
+        '$file uses DateTime.timestamp',
+        '$file uses SystemClock',
+        '$file uses Stopwatch',
+      ]);
+    }
+    expect(_offences({'services/a.dart': code}), isEmpty);
   });
 }
 

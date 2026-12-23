@@ -1,7 +1,6 @@
 // What the rows for the scenario code in layering_rules.dart cannot say.
 import 'package:flutter_test/flutter_test.dart';
 
-import '../helpers/lib_sources.dart';
 import 'layering_rules.dart';
 
 final _scenarioFiles = [
@@ -32,22 +31,6 @@ void main() {
         for (final type in file.classes)
           for (final base in [...type.supertypes, ...type.interfaces])
             if (name.hasMatch(base)) '${file.path}: ${type.name} is a $base',
-    ], isEmpty);
-  });
-
-  test('the scenario code opens no connection or database and reads no '
-      'clock', () {
-    final calls = RegExp(
-      r'ApiClient\(|HttpClient\(|AppDatabase|'
-      r'DateTime\.now|DateTime\.timestamp|SystemClock|Stopwatch\(',
-    );
-
-    expect([
-      for (final file in _scenarioFiles)
-        for (final match in calls.allMatches(
-          sourceWithoutLineComments(libSources()[file.path]!),
-        ))
-          '${file.path}: ${match[0]}',
     ], isEmpty);
   });
 }
