@@ -12,6 +12,7 @@ from typing import Self, cast
 
 import pytest
 
+from app.library import Library
 from app.services import account_removal
 from app.services.account_removal import QUIET_PASSES, AccountRemovalWorker
 from app.services.disk_marks import MARK_FILE
@@ -27,6 +28,7 @@ from tests.cli_fixtures import add_track, run_cli, sql
 from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.rows import must
+from tests.track_removal import delete_track
 from tests.user_delete_world import _deletion_rows, dump
 
 __all__ = ["removal"]
@@ -164,12 +166,11 @@ def test_a_cover_only_a_track_deletion_still_to_clean_up_names_goes_with_the_acc
     named = removal.covers.add_album_art(picture(150), owner_id=world.sam)
     path = must(world.db.get_cover_art_by_id(named)).file_path
     # Committed, its clean-up failed: the track row is gone, the journal is left.
-    _deletion_rows(world, world.sam, "gone-track")
-    sql(
-        world.db,
-        "UPDATE deletion_journal SET cover_art_id = ? WHERE uuid_id = 'gone-track'",
-        (named,),
-    )
+    gone = add_track(world.db, world.settings, world.sam, title="Gone", track_number=3)
+    _deletion_rows(world, world.sam, gone.uuid_id)
+    sql(world.db, "UPDATE deletion_journal SET cover_art_id = ?", (named,))
+    assert delete_track(Library(world.db, world.sam), gone.uuid_id)
+    gone.file_path.unlink()
     if also_used:
         add_track(world.db, world.settings, world.alex, title="Third", cover_art_id=named)
     removal.close_sam()
