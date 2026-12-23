@@ -1,7 +1,14 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show ApplyInterceptor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:path/path.dart' as p;
+
+/// The file on disk of the download a row names, in the files folder [files].
+File disk(Directory files, String name) =>
+    File(p.join(files.path, 'tracks', name));
 
 /// A fresh in-memory [AppDatabase], opened through the normal `onCreate`.
 /// With [interceptor] every statement goes through it, once. With

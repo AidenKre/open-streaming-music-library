@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 
 import 'package:frontend/database/database.dart';
+import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
 
@@ -24,17 +26,20 @@ class DownloadReconciliationService {
   DownloadReconciliationService({
     required AppDatabase db,
     required DownloadStatusReader statusReader,
+    Future<Directory> Function()? filesFolder,
     Future<bool> Function(String path)? fileExists,
     OwnedPathLocks? locks,
     int batchSize = 32,
   }) : _db = db,
        _statusReader = statusReader,
+       _filesFolder = filesFolder ?? appFilesDirectory,
        _fileExists = fileExists ?? _defaultFileExists,
        _locks = locks ?? sharedOwnedPathLocks,
        _batchSize = batchSize;
 
   final AppDatabase _db;
   final DownloadStatusReader _statusReader;
+  final Future<Directory> Function() _filesFolder;
   final Future<bool> Function(String path) _fileExists;
   final OwnedPathLocks _locks;
   final int _batchSize;
@@ -42,6 +47,9 @@ class DownloadReconciliationService {
   Future<bool>? _running;
 
   static Future<bool> _defaultFileExists(String path) => File(path).exists();
+
+  Future<bool> _onDisk(String stored) async =>
+      _fileExists(await downloadFile(_filesFolder, stored));
 
   /// Walks `tracks.file_path IS NOT NULL`, clears the download columns for
   /// rows whose file is missing, and bumps the download-status version when
@@ -62,7 +70,7 @@ class DownloadReconciliationService {
       _db.tracks,
     )..where((t) => t.uuidId.equals(trackUuid))).getSingleOrNull();
     final path = row?.filePath;
-    if (path == null || await _fileExists(path)) return false;
+    if (path == null || await _onDisk(path)) return false;
     if (!await _clearIfStillMissing(trackUuid, path)) return false;
     _statusReader.bumpVersion();
     return true;
@@ -74,7 +82,7 @@ class DownloadReconciliationService {
   /// meanwhile wins. Returns true iff the row changed. Never deletes a file.
   Future<bool> _clearIfStillMissing(String uuid, String path) =>
       _locks.withLock(path, () async {
-        if (await _fileExists(path)) return false;
+        if (await _onDisk(path)) return false;
         final changed =
             await (_db.update(_db.tracks)..where(
                   (t) => t.uuidId.equals(uuid) & t.filePath.equals(path),
@@ -118,7 +126,7 @@ class DownloadReconciliationService {
       final results = await Future.wait(
         batch.map((r) async {
           final path = r.read<String>('file_path');
-          final exists = await _fileExists(path);
+          final exists = await _onDisk(path);
           return exists ? null : (r.read<String>('uuid_id'), path);
         }),
       );

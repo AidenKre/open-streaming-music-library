@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/services/download/bounded_wait.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
 
@@ -20,7 +22,7 @@ class WorkerPool {
     required bool Function() isOffline,
     required void Function() onCompleted,
     Duration resetWorkerWait = resetWorkerWaitBound,
-    Timer Function(Duration, void Function()) timer = Timer.new,
+    StartTimer timer = Timer.new,
     void Function(String uuid)? onWorkerFinished,
   }) : _queue = queue,
        _downloader = downloader,
@@ -34,13 +36,16 @@ class WorkerPool {
 
   /// How long [reset] waits for cancelled workers before abandoning the ones
   /// that have not finished (a hung disk or DB write must not hold a log-out
-  /// or server switch forever). Delete fences are not bounded.
+  /// or server switch forever).
   static const Duration resetWorkerWaitBound = Duration(seconds: 5);
   final Duration _resetWorkerWait;
 
-  /// Arms [reset]'s bound on the wait for cancelled workers. Test seam:
+  /// How long a delete fence waits for the workers it cancelled.
+  static const Duration deleteWorkerWaitBound = Duration(seconds: 5);
+
+  /// Arms the bound on the wait for cancelled workers. Test seam:
   /// `Timer.new` in the app.
-  final Timer Function(Duration, void Function()) _timer;
+  final StartTimer _timer;
 
   /// Test seam (null in the app): told when any worker for the uuid
   /// finishes, an abandoned one (one that ends after a [reset]) included,
@@ -62,12 +67,34 @@ class WorkerPool {
   // Per active job: marks it cancelled by the person. Its
   // generation check then fails for that job alone.
   final Map<String, void Function()> _cancelRequests = {};
-  // Per-uuid tombstones held only for the duration of a [fenceUuid] call so
-  // an in-flight worker that's already past its last generation check can
-  // still observe the fence at the rename/DB-write boundaries (and clean up).
-  // Scoped this narrowly because a long-lived tombstone would block the
-  // immediate re-enqueue that callers like enqueueTracksAtQuality rely on.
+  // Per-uuid tombstones so an in-flight worker that's already past its last
+  // generation check can still observe the fence at the rename/DB-write
+  // boundaries (and clean up). Held for the duration of a [fenceUuid] call,
+  // and past it only for an [isOverdue] uuid, until its worker ends: a
+  // longer one would block the immediate re-enqueue that callers like
+  // enqueueTracksAtQuality rely on.
   final Set<String> _fencedUuids = {};
+
+  /// Whether a delete went on while the download of [uuidId] was still running
+  /// and it has not ended yet. Such a uuid stays fenced, and no new download
+  /// of it starts, until then.
+  bool isOverdue(String uuidId) => _queue.held.contains(uuidId);
+
+  /// Set when a write found no room on the device: [pump] schedules nothing
+  /// until [resumeAfterNoSpace] (or a new pool, at the next app start).
+  bool get spacePaused => _spacePaused;
+  bool _spacePaused = false;
+
+  /// The person resumes downloads: those that found no room are queued again.
+  void resumeAfterNoSpace() {
+    _spacePaused = false;
+    for (final job in _queue.snapshot()) {
+      if (job.status case Failed(message: notEnoughSpaceMessage)) {
+        _queue.markJobByUuid(job.uuidId, (j) => j.withStatus(const Queued()));
+      }
+    }
+    pump();
+  }
 
   /// Set by a 401: [pump] schedules nothing. Not the offline flag. Cleared
   /// only by [resumeAfterBoundServerBack] (the 401 came from another server
@@ -105,7 +132,7 @@ class WorkerPool {
   void pump() {
     // Paused while offline. Jobs sit in `queued` and get picked up by [pump]
     // again on recovery.
-    if (_isOffline() || _authPaused || _verifyPaused) return;
+    if (_isOffline() || _authPaused || _verifyPaused || _spacePaused) return;
     while (_activeCount < maxConcurrent) {
       final idx = _queue.findFirstQueuedIndex();
       if (idx < 0) return;
@@ -145,17 +172,9 @@ class WorkerPool {
   /// worker (if any) so the caller can safely clear DB state afterward
   /// without racing against a late `_commitDownload`.
   ///
-  /// The fence is released once this future completes; callers that need the
-  /// uuid blocked for longer should hold the fence themselves.
-  Future<void> fenceUuid(String uuidId) async {
-    _fencedUuids.add(uuidId);
-    try {
-      _queue.removeJob(uuidId);
-      await _cancelAndAwait([uuidId]);
-    } finally {
-      _fencedUuids.remove(uuidId);
-    }
-  }
+  /// The wait ends after [deleteWorkerWaitBound]. A worker still running then
+  /// is [isOverdue]: its fence stays until it ends, so it records nothing.
+  Future<void> fenceUuid(String uuidId) => fenceUuids([uuidId]);
 
   /// The person cancelled the download of [uuidId] in progress. The
   /// downloader stops at its next check up to the row swap, so
@@ -191,9 +210,13 @@ class WorkerPool {
       for (final uuid in list) {
         _queue.removeJob(uuid);
       }
-      await _cancelAndAwait(list);
+      final running = <String>{};
+      await _cancelAndAwait(list, deleteWorkerWaitBound, running);
+      _queue.held.addAll(running);
+      // Another delete of the uuid may have lifted the fence during the wait.
+      _fencedUuids.addAll(running);
     } finally {
-      _fencedUuids.removeAll(list);
+      _fencedUuids.removeAll(list.where((uuid) => !isOverdue(uuid)));
     }
   }
 
@@ -205,10 +228,11 @@ class WorkerPool {
     _resetGeneration++;
 
     final waitedFor = Map<String, Future<void>>.of(_activeWorkers);
-    await _cancelAndAwait(
-      waitedFor.keys.toList(growable: false),
-      bound: _resetWorkerWait,
-    );
+    try {
+      await _cancelAndAwait(waitedFor.keys, _resetWorkerWait, {});
+    } catch (_) {
+      // A worker's error does not stop the reset.
+    }
     // Forget any worker that did not finish: its generation is already bumped,
     // so a late commit is refused, and a later fence must not wait on it.
     // Only those waited for: a worker started during the wait stays tracked.
@@ -243,54 +267,49 @@ class WorkerPool {
   }
 
   /// Cancels the in-flight canceller (if any) for each uuid, then awaits the
-  /// matching active workers in parallel. Cancelling ALL workers before
-  /// awaiting any is the load-bearing ordering: awaiting one worker before
-  /// cancelling the rest would serialise the teardown. Workers are snapshotted
-  /// up front because a worker completing mid-call mutates [_activeWorkers].
-  ///
-  /// With a [bound] (reset only) the wait for the workers gives up after that
-  /// long; without one (the delete fences) it waits for as long as it takes.
+  /// matching active workers, for at most [bound] in all. Cancelling ALL
+  /// workers before awaiting any is the load-bearing ordering: awaiting one
+  /// worker before cancelling the rest would serialise the teardown. Workers
+  /// are snapshotted up front because a worker completing mid-call mutates
+  /// [_activeWorkers]. [running] is left holding the uuids whose worker has
+  /// not finished.
   Future<void> _cancelAndAwait(
-    Iterable<String> uuids, {
-    Duration? bound,
-  }) async {
-    final list = uuids.toList(growable: false);
-    if (list.isEmpty) return;
+    Iterable<String> uuids,
+    Duration bound,
+    Set<String> running,
+  ) async {
     final workers = [
-      for (final uuid in list)
-        if (_activeWorkers[uuid] != null) _activeWorkers[uuid]!,
+      for (final uuid in uuids)
+        if (_activeWorkers[uuid] case final worker?)
+          _watched(uuid, worker, running),
     ];
-    for (final uuid in list) {
-      final canceller = _activeCancellers[uuid];
-      if (canceller != null) {
-        try {
-          await canceller();
-        } catch (_) {}
-      }
-    }
-    if (workers.isEmpty) return;
-    if (bound == null) {
+    final cancellers = [for (final uuid in uuids) ?_activeCancellers[uuid]];
+    if (workers.isEmpty && cancellers.isEmpty) return;
+    Future<void> stop() async {
+      await Future.wait([
+        for (final cancel in cancellers) cancel().catchError((_) {}),
+      ]);
       await Future.wait(workers);
-      return;
     }
-    // Bounded: stop waiting after [bound]; the timer is cancelled as soon as
-    // the workers finish first so none outlives the call.
-    final done = Completer<void>();
-    final timer = _timer(bound, () {
-      if (!done.isCompleted) done.complete();
+
+    await waitAtMost(stop(), bound, _timer);
+  }
+
+  /// [worker], listed in [running] until it ends. An overdue one's end lifts
+  /// its fence and lets a waiting download of the uuid start.
+  Future<void> _watched(
+    String uuidId,
+    Future<void> worker,
+    Set<String> running,
+  ) {
+    running.add(uuidId);
+    return worker.whenComplete(() {
+      running.remove(uuidId);
+      if (_queue.held.remove(uuidId)) {
+        _fencedUuids.remove(uuidId);
+        pump();
+      }
     });
-    unawaited(
-      Future.wait(workers).then<void>(
-        (_) {
-          if (!done.isCompleted) done.complete();
-        },
-        onError: (Object _) {
-          if (!done.isCompleted) done.complete();
-        },
-      ),
-    );
-    await done.future;
-    timer.cancel();
   }
 
   Future<void> _runJob(String uuidId, int generation) async {
@@ -334,69 +353,7 @@ class WorkerPool {
         },
       );
       if (generation != _resetGeneration) return;
-      if (cancelRequested && outcome.kind != DownloadOutcomeKind.success) {
-        // Cancelled by the person: the row goes whatever else happened (a
-        // network failure must not queue it again). A pause the outcome
-        // calls for still applies to the other jobs.
-        _queue.removeJob(uuidId);
-        if (outcome.kind == DownloadOutcomeKind.authRequired) {
-          _authPaused = true;
-        }
-        if (outcome.kind == DownloadOutcomeKind.notVerified) {
-          _verifyPaused = true;
-        }
-        return;
-      }
-      switch (outcome.kind) {
-        case DownloadOutcomeKind.success:
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(Completed(sizeBytes: outcome.sizeBytes)),
-            where: (j) => j.isActive,
-          );
-          _onCompleted();
-        case DownloadOutcomeKind.networkFailure:
-          // Transport failure — revert to queued so the worker pool retries
-          // once we're back online. The download restarts from zero, so the
-          // status resets to a fresh Queued (no progress, no error).
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(const Queued()),
-            where: (j) => j.isActive,
-          );
-        case DownloadOutcomeKind.authRequired:
-          // A 401 (a sign-out, or another server at the address): back to
-          // queued, and stop scheduling so the job can't hot-loop on 401s.
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(const Queued()),
-            where: (j) => j.isActive,
-          );
-          _authPaused = true;
-        case DownloadOutcomeKind.otherFailure:
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(
-              Failed(
-                message: outcome.errorMessage ?? 'unknown error',
-                serverSentence: outcome.serverSentence,
-              ),
-            ),
-            where: (j) => j.isActive,
-          );
-        case DownloadOutcomeKind.cancelled:
-          _queue.removeJob(uuidId);
-          return;
-        case DownloadOutcomeKind.notVerified:
-          // Nothing was sent: back to a fresh Queued and stop scheduling
-          // until the next verification, so the job can't hot-loop.
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(const Queued()),
-            where: (j) => j.isActive,
-          );
-          _verifyPaused = true;
-      }
+      _settle(uuidId, outcome, cancelled: cancelRequested);
     } finally {
       // Only this worker's own entry (a newer worker may hold the uuid).
       if (identical(_cancelRequests[uuidId], requestCancel)) {
@@ -408,4 +365,67 @@ class WorkerPool {
       }
     }
   }
+
+  /// The queue's end of a finished download. An overdue one's job left the
+  /// queue with the delete, so only the pause it calls for applies.
+  void _settle(
+    String uuidId,
+    DownloadOutcome outcome, {
+    required bool cancelled,
+  }) {
+    _pauseFor(outcome.kind);
+    if (isOverdue(uuidId)) return;
+    if (cancelled && outcome.kind != DownloadOutcomeKind.success) {
+      // Cancelled by the person: the row goes whatever else happened (a
+      // network failure must not queue it again). A pause the outcome
+      // calls for still applies to the other jobs.
+      _queue.removeJob(uuidId);
+      return;
+    }
+    switch (outcome.kind) {
+      case DownloadOutcomeKind.success:
+        _setActive(uuidId, Completed(sizeBytes: outcome.sizeBytes));
+        _onCompleted();
+      // Back to a fresh Queued: the download restarts from zero, so there is
+      // no progress and no error. A transport failure is retried once we're
+      // back online; a 401 or a withheld request waits for the pause to end.
+      case DownloadOutcomeKind.networkFailure:
+      case DownloadOutcomeKind.authRequired:
+      case DownloadOutcomeKind.notVerified:
+        _setActive(uuidId, const Queued());
+      case DownloadOutcomeKind.otherFailure:
+        _setActive(
+          uuidId,
+          Failed(
+            message: outcome.errorMessage ?? 'unknown error',
+            serverSentence: outcome.serverSentence,
+          ),
+        );
+      case DownloadOutcomeKind.noSpace:
+        _setActive(
+          uuidId,
+          const Failed(
+            message: notEnoughSpaceMessage,
+            serverSentence: notEnoughSpaceMessage,
+          ),
+        );
+      case DownloadOutcomeKind.cancelled:
+        _queue.removeJob(uuidId);
+    }
+  }
+
+  /// Stops scheduling where the outcome says every other job would end the
+  /// same way, so none can hot-loop: a 401 (a sign-out, or another server at
+  /// the address), a server not verified, a full device.
+  void _pauseFor(DownloadOutcomeKind kind) {
+    if (kind == DownloadOutcomeKind.authRequired) _authPaused = true;
+    if (kind == DownloadOutcomeKind.notVerified) _verifyPaused = true;
+    if (kind == DownloadOutcomeKind.noSpace) _spacePaused = true;
+  }
+
+  void _setActive(String uuidId, DownloadStatus status) => _queue.markJobByUuid(
+    uuidId,
+    (j) => j.withStatus(status),
+    where: (j) => j.isActive,
+  );
 }
