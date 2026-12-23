@@ -7,9 +7,9 @@ import 'package:frontend/ui/design/tokens.dart';
 /// One line, with the top left corner of its letters.
 typedef SampleWords = (String words, Offset at, OsmlType step, OsmlColor color);
 
-/// Something for a panel to cover: the words, boxes and covers of an approved
-/// page, where they stand on it. The words are painted, so that they are in no
-/// list of the places on a render.
+/// The words, boxes and covers of an approved page, where they stand on it, for
+/// renders of what is drawn behind or over a page. The words are painted, so
+/// that they are in no list of the places on a render.
 class SamplePage {
   const SamplePage({
     this.frames = const [],
@@ -334,28 +334,48 @@ const albumsOnCompact = SamplePage(
   ],
 );
 
-/// The mini player with the tabs, 112 high.
+/// What stands on the mini player and the tabs, whichever tab is chosen: the
+/// music that plays, the ground of the tabs and the last two of them.
+const _compactBarFills = <(Rect, OsmlColor)>[
+  (Rect.fromLTWH(0, 736, 172, 3), .firstInk),
+  (Rect.fromLTWH(0, 788, 390, 56), .panel),
+];
+const _compactBarCovers = [Rect.fromLTWH(14, 739.5, 44, 43.5)];
+const _compactBarWords = <SampleWords>[
+  ('Night Drive', Offset(66, 742.5), .title, .text),
+  ('Mira Velde', Offset(66, 762.5), .detail, .textMuted),
+  ('<<-', Offset(254, 754), .body, .text),
+  ('||', Offset(299, 752), .title, .text),
+  ('->>', Offset(342, 754), .body, .text),
+  (r'o\', Offset(234.5, 792), .title, .textMuted),
+  ('Search', Offset(220, 810), .detail, .textMuted),
+  (':=', Offset(331.5, 792), .title, .text),
+  ('Queue 7', Offset(313, 810), .detail, .text),
+];
+
+/// The mini player with the tabs, Library chosen, 112 high.
 const barOnCompact = SamplePage(
-  fills: [
-    (Rect.fromLTWH(0, 736, 172, 3), .firstInk),
-    (Rect.fromLTWH(0, 788, 390, 56), .panel),
-    (Rect.fromLTWH(106, 790, 88, 40), .text),
-  ],
-  covers: [Rect.fromLTWH(14, 739.5, 44, 43.5)],
+  fills: [..._compactBarFills, (Rect.fromLTWH(106, 790, 88, 40), .text)],
+  covers: _compactBarCovers,
   words: [
-    ('Night Drive', Offset(66, 742.5), .title, .text),
-    ('Mira Velde', Offset(66, 762.5), .detail, .textMuted),
-    ('<<-', Offset(254, 754), .body, .text),
-    ('||', Offset(299, 752), .title, .text),
-    ('->>', Offset(342, 754), .body, .text),
-    (r'/^\', Offset(35, 792), .title, .textMuted),
+    ..._compactBarWords,
+    (r'/^\', Offset(34.8, 792), .title, .textMuted),
     ('Home', Offset(33, 810), .detail, .textMuted),
-    ('[#]', Offset(132, 792), .title, .textInverse),
+    ('[#]', Offset(131.8, 792), .title, .textInverse),
     ('Library', Offset(118, 810), .detail, .textInverse),
-    (r'o\', Offset(235, 792), .title, .textMuted),
-    ('Search', Offset(220, 810), .detail, .textMuted),
-    (':=', Offset(332, 792), .title, .text),
-    ('Queue 7', Offset(313, 810), .detail, .text),
+  ],
+);
+
+/// The mini player with the tabs, Home chosen, 112 high.
+const homeBarOnCompact = SamplePage(
+  fills: [..._compactBarFills, (Rect.fromLTWH(10, 790, 78, 40), .text)],
+  covers: _compactBarCovers,
+  words: [
+    ..._compactBarWords,
+    (r'/^\', Offset(34.8, 792), .title, .textInverse),
+    ('Home', Offset(33, 810), .detail, .textInverse),
+    ('[#]', Offset(131.8, 792), .title, .textMuted),
+    ('Library', Offset(118, 810), .detail, .textMuted),
   ],
 );
 

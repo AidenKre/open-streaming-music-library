@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 
+import '../../helpers/app_lifecycle.dart' as app_lifecycle;
 import 'print_piece.dart';
 
 /// How long the rain shows one picture.
@@ -49,19 +50,11 @@ class RainStage {
     return _tester.pump();
   }
 
-  Future<void> hideApp() async => const [
-    AppLifecycleState.inactive,
-    AppLifecycleState.hidden,
-    AppLifecycleState.paused,
-  ].forEach(_tester.binding.handleAppLifecycleStateChanged);
+  Future<void> hideApp() async => app_lifecycle.sendAppToBackground(_tester);
 
-  Future<void> bringAppBack() async {
-    const [
-      AppLifecycleState.hidden,
-      AppLifecycleState.inactive,
-      AppLifecycleState.resumed,
-    ].forEach(_tester.binding.handleAppLifecycleStateChanged);
-    await _tester.pump();
+  Future<void> bringAppBack() {
+    app_lifecycle.bringAppBack(_tester);
+    return _tester.pump();
   }
 
   /// How many frames are drawn in [span], when the screen could draw one every
