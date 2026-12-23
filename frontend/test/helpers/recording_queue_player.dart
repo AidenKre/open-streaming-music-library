@@ -4,11 +4,16 @@ import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
 
 /// The audio player, faked: every activation succeeds and its session id is
-/// recorded in [activated]. A fresh instance belongs to the provider scope
-/// that overrides `queuePlayerProvider` with it:
+/// recorded in [activated], and what is asked of one entry in [entryCalls]. A
+/// fresh instance belongs to the provider scope that overrides
+/// `queuePlayerProvider` with it:
 /// `queuePlayerProvider.overrideWith(() => player)`.
 class RecordingQueuePlayer extends QueuePlayer {
   final activated = <int>[];
+  final entryCalls = <String>[];
+
+  /// What a call on one entry throws after it was recorded.
+  Error? entryError;
 
   @override
   AudioState build() => const AudioState();
@@ -29,4 +34,15 @@ class RecordingQueuePlayer extends QueuePlayer {
     Iterable<Object?> issues, {
     bool publish = true,
   }) async {}
+
+  @override
+  Future<void> skipToTrack(int itemId) => _onEntry('skipTo $itemId');
+
+  @override
+  Future<void> removeFromQueue(int itemId) => _onEntry('remove $itemId');
+
+  Future<void> _onEntry(String call) async {
+    entryCalls.add(call);
+    if (entryError case final error?) throw error;
+  }
 }

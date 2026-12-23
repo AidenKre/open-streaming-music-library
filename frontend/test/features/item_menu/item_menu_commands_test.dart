@@ -1,0 +1,377 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/playback/playback_requests.dart';
+
+import '../../helpers/queued_toasts.dart';
+import '../../helpers/run_async_until.dart';
+import 'item_menu_harness.dart';
+
+const _air = LibraryItemSubject(air);
+const _ann = LibraryItemSubject(ann);
+
+typedef _SubjectOf = FutureOr<ItemMenuSubject> Function(ItemMenuHarness h);
+
+/// Runs [trigger] and waits until [count] toasts are queued.
+Future<List<ToastMessage>> _toasts(
+  ItemMenuHarness h,
+  FutureOr<void> Function() trigger, {
+  int count = 1,
+}) async {
+  await waitForEmission<List<QueuedEffect>>(
+    subscribe: (onValue) => h.container
+        .listen(effectsQueueProvider, (_, queued) => onValue(queued))
+        .close,
+    matches: (queued) => queued.length == count,
+    trigger: trigger,
+  );
+  return queuedToasts(h.container);
+}
+
+void main() {
+  _callTests();
+  _destinationTests();
+  _refusedPressTests();
+  _toastTests();
+  _failureTests();
+  _questionTests();
+}
+
+void _callTests() {
+  group('pressed, it makes one call:', () {
+    for (final (name, subjectOf, kind, call)
+        in <(String, _SubjectOf, ItemActionKind, String)>[
+          for (final (kind, call) in [
+            (ItemActionKind.play, 'play album(4,9)'),
+            (ItemActionKind.shuffle, 'shuffle album(4,9)'),
+            (ItemActionKind.playNext, 'playNext album(4,9)'),
+            (ItemActionKind.addToQueue, 'addToQueue album(4,9)'),
+            (ItemActionKind.download, 'download album(4,9)'),
+          ])
+            ('${kind.name} of an album', (_) => _air, kind, call),
+          (
+            'play of a track',
+            (h) => h.song('a4'),
+            ItemActionKind.play,
+            'play track(a4)',
+          ),
+          (
+            'play next of a queue entry',
+            (h) => h.entry(72, 'a4'),
+            ItemActionKind.playNext,
+            'playNext track(a4)',
+          ),
+          (
+            'cancel conversion',
+            (h) {
+              h.conversions.put([
+                conversionOf('a5', jobId: 6),
+                conversionOf('a4', jobId: 5),
+              ]);
+              return h.song('a4');
+            },
+            ItemActionKind.cancelConversion,
+            'cancel job 5',
+          ),
+          for (final (kind, call) in [
+            (ItemActionKind.downloadAgain, 'download track(a1)'),
+            (ItemActionKind.deleteDamagedFile, 'deleteDownloads track(a1)'),
+          ])
+            (
+              kind.name,
+              (h) async {
+                await h.damage('a1');
+                return h.song('a1');
+              },
+              kind,
+              call,
+            ),
+        ]) {
+      test(name, () async {
+        final h = await ItemMenuHarness.create();
+        await h.press(await subjectOf(h), kind);
+        await turnsUntil(() => h.calls.isNotEmpty, reason: call);
+        expect(h.calls, [call]);
+        expect(h.destinations, isEmpty);
+      });
+    }
+
+    test('play and remove of the entry that was pressed, where the same track '
+        'is queued twice', () async {
+      final h = await ItemMenuHarness.create();
+      final first = await h.entry(71, 'a4');
+      final second = await h.entry(72, 'a4');
+      h.container
+        ..listen(itemMenuProvider(first), (_, _) {})
+        ..listen(itemMenuProvider(second), (_, _) {});
+
+      await h.press(second, ItemActionKind.play);
+      await turnsUntil(() => h.calls.isNotEmpty, reason: 'the jump');
+      expect(h.container.read(itemMenuProvider(first)).isOpen, isTrue);
+      expect(h.container.read(itemMenuProvider(second)).isOpen, isFalse);
+      await h.press(first, ItemActionKind.removeFromQueue);
+      await turnsUntil(() => h.calls.length > 1, reason: 'the removal');
+      expect(h.calls, ['skipTo 72', 'remove 71']);
+    });
+  });
+}
+
+void _destinationTests() {
+  test('Go to album, Go to artist, Get info and Convert each open their page '
+      'and call nothing', () async {
+    final h = await ItemMenuHarness.create();
+    final track = await h.track('a4');
+    final song = LibraryItemSubject(track);
+    final entry = QueueEntrySubject(entryId: 72, scope: track);
+
+    for (final (subject, kind) in [
+      (song, ItemActionKind.goToAlbum),
+      (entry, ItemActionKind.goToArtist),
+      (_air, ItemActionKind.goToArtist),
+      (entry, ItemActionKind.getInfo),
+      (song, ItemActionKind.convert),
+    ]) {
+      await h.press(subject, kind);
+    }
+    expect(h.destinations, [
+      const OpenAlbum(air),
+      const OpenArtist(ann),
+      const OpenArtist(ann),
+      OpenGetInfo(track),
+      OpenConvert(track),
+    ]);
+    expect(h.calls, isEmpty);
+  });
+}
+
+void _refusedPressTests() {
+  test('an action that is off or not offered does nothing and leaves the menu '
+      'open; one pressed twice runs once', () async {
+    final h = await ItemMenuHarness.create(offline: true);
+    final song = await h.song('a4');
+    final menu = h.container.listen(itemMenuProvider(song), (_, _) {});
+    final commands = h.commands(song)
+      ..pressAction(ItemActionKind.play)
+      ..pressAction(ItemActionKind.download)
+      ..pressAction(ItemActionKind.shuffle)
+      ..pressAction(ItemActionKind.removeFromQueue);
+    await h.container.pump();
+    expect(menu.read().isOpen, isTrue);
+
+    commands
+      ..pressAction(ItemActionKind.goToAlbum)
+      ..pressAction(ItemActionKind.goToAlbum)
+      ..pressAction(ItemActionKind.getInfo);
+    await h.container.pump();
+    expect(menu.read().isOpen, isFalse);
+    expect(h.destinations, const [OpenAlbum(air)]);
+    expect(h.calls, isEmpty);
+  });
+}
+
+void _toastTests() {
+  test('Play next says what it added, and its Undo takes that back', () async {
+    final h = await ItemMenuHarness.create();
+    h.actions.scopeOutcome = Accepted(
+      5,
+      addition: PlaysNext(PlayNextReceipt(sessionId: 5, itemIds: [81, 83])),
+    );
+    final toasts = await _toasts(
+      h,
+      () => h.press(_air, ItemActionKind.playNext),
+    );
+    expect(toasts.single.message, '2 tracks play next.');
+    expect(toasts.single.action!.label, 'Undo');
+
+    toasts.single.action!.onPressed();
+    await turnsUntil(() => h.calls.length > 1, reason: 'the undo');
+    expect(h.calls, ['playNext album(4,9)', 'undoPlayNext 5 81,83']);
+  });
+
+  test('Add to queue says what it added', () async {
+    final h = await ItemMenuHarness.create();
+    h.actions.scopeOutcome = const Accepted(
+      5,
+      addition: AddedToQueue(count: 1, title: 'Night Drive'),
+    );
+    expect(
+      await _toasts(h, () => h.press(_ann, ItemActionKind.addToQueue)),
+      const [ToastMessage('“Night Drive” added to the queue.')],
+    );
+  });
+
+  test('a download is told once it is queued, also when the menu has gone by '
+      'then', () async {
+    final h = await ItemMenuHarness.create();
+    final queued = Completer<void>();
+    h.actions.downloadGate = queued.future;
+    await h.press(_air, ItemActionKind.download);
+    expect(h.container.exists(itemMenuProvider(_air)), isFalse);
+    expect(queuedToasts(h.container), isEmpty);
+
+    expect(await _toasts(h, queued.complete), const [
+      ToastMessage('Downloads queued.'),
+    ]);
+  });
+}
+
+void _failureTests() {
+  group('what did not go through is told:', () {
+    for (final (name, subjectOf, kind, message)
+        in <(String, _SubjectOf, ItemActionKind, String)>[
+          (
+            'a download',
+            (h) => h.song('a4'),
+            ItemActionKind.download,
+            "Couldn't queue the download.",
+          ),
+          (
+            'a download again',
+            (h) async {
+              await h.damage('a1');
+              return h.song('a1');
+            },
+            ItemActionKind.downloadAgain,
+            "Couldn't queue re-download.",
+          ),
+          (
+            'a removal',
+            (h) => h.entry(72, 'a4'),
+            ItemActionKind.removeFromQueue,
+            "Couldn't remove the track from the queue.",
+          ),
+          (
+            'a cancel',
+            (h) {
+              h.conversions.put([conversionOf('a4', jobId: 5)]);
+              return h.song('a4');
+            },
+            ItemActionKind.cancelConversion,
+            "Couldn't cancel the conversion. Try again.",
+          ),
+        ]) {
+      test(name, () async {
+        final h = await ItemMenuHarness.create();
+        h.actions.downloadError = StateError('disk');
+        h.player.entryError = StateError('disk');
+        h.conversions.cancelError = StateError('no answer');
+        final subject = await subjectOf(h);
+        expect(await _toasts(h, () => h.press(subject, kind)), [
+          ToastMessage(message),
+        ]);
+      });
+    }
+
+    test('a refused start, without Try again', () async {
+      final h = await ItemMenuHarness.create();
+      h.actions.scopeOutcome = const RejectedEmpty();
+      expect(
+        await _toasts(h, () => h.press(_air, ItemActionKind.shuffle)),
+        const [ToastMessage('Nothing to play here right now.')],
+      );
+    });
+
+    test('a jump to a queue entry, which Try again makes again', () async {
+      final h = await ItemMenuHarness.create();
+      h.player.entryError = StateError('no engine');
+      final entry = await h.entry(72, 'a4');
+      final toasts = await _toasts(
+        h,
+        () => h.press(entry, ItemActionKind.play),
+      );
+      expect(toasts.single.message, "Couldn't start playback.");
+      expect(toasts.single.action!.label, 'Try again');
+
+      await _toasts(h, toasts.single.action!.onPressed, count: 2);
+      expect(h.calls, ['skipTo 72', 'skipTo 72']);
+    });
+  });
+}
+
+void _questionTests() {
+  test('Delete download asks with the number on the device and deletes nothing '
+      'yet', () async {
+    final h = await ItemMenuHarness.create();
+    for (final (subject, title) in [
+      (_air, 'Delete 3 downloads?'),
+      (_ann, 'Delete 4 downloads?'),
+      (await h.song('a1'), 'Delete 1 download?'),
+    ]) {
+      expect((await h.question(subject)).title, title);
+    }
+    expect(h.calls, isEmpty);
+  });
+
+  test('confirmed twice after the menu has gone it deletes once, and a failure '
+      'is told', () async {
+    final h = await ItemMenuHarness.create();
+    h.actions.downloadError = StateError('disk');
+    final question = await h.question(_air);
+    final commands = h.commands(_air);
+
+    final toasts = await _toasts(h, () {
+      h.container.read(promptCommandsProvider).confirm(question);
+      commands.confirmDeleteDownload();
+    });
+    expect(toasts, const [ToastMessage("Couldn't delete the downloads.")]);
+    expect(h.calls, ['deleteDownloads album(4,9)']);
+    expect(h.container.read(activePromptProvider), isNull);
+  });
+
+  test('the question outlives a change of the facts', () async {
+    final h = await ItemMenuHarness.create();
+    h.container.listen(itemMenuProvider(_air), (_, _) {});
+    final question = await h.question(_air);
+
+    h.goOffline();
+    await h.shows(
+      _air,
+      (state) => !state.actions.any((a) => a.kind == ItemActionKind.download),
+    );
+    h.container.read(promptCommandsProvider).confirm(question);
+    await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
+    expect(h.calls, ['deleteDownloads album(4,9)']);
+  });
+
+  for (final (name, answer) in <(String, void Function(ItemMenuHarness))>[
+    (
+      'Cancel',
+      (h) => h.container
+          .read(promptCommandsProvider)
+          .cancel(h.container.read(activePromptProvider)!),
+    ),
+    (
+      'another question in its place',
+      (h) => h.container
+          .read(promptCommandsProvider)
+          .publish(
+            ConfirmPrompt(
+              title: 'Sign out?',
+              body: '',
+              confirmLabel: 'Sign out',
+              onConfirm: () {},
+              onCancel: () {},
+            ),
+          ),
+    ),
+  ]) {
+    test('$name deletes nothing and lets the menu go', () async {
+      final h = await ItemMenuHarness.create();
+      await h.question(_air);
+      final commands = h.commands(_air);
+      expect(h.container.exists(itemMenuProvider(_air)), isTrue);
+
+      answer(h);
+      commands.confirmDeleteDownload();
+      await h.container.pump();
+      expect(h.calls, isEmpty);
+      expect(h.container.exists(itemMenuProvider(_air)), isFalse);
+    });
+  }
+}
