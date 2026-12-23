@@ -200,6 +200,7 @@ void _nothingAskedTests() {
 
       await h.watch();
       expect(h.reads, 2);
+      expect(h.shown, isNull);
       expect(await h.answer(1, dupSummary(open: 2)), 2);
     });
 

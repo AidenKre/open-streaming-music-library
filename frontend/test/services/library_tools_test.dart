@@ -185,13 +185,17 @@ void _shortcutTests() {
 
 void _uploadCountTests() {
   group('Uploads without an upload', () {
-    ProviderContainer containerOn(AppDatabase db) => testContainer(
+    ProviderContainer containerOn(
+      AppDatabase db, [
+      List<Override> overrides = const [],
+    ]) => testContainer(
       db: db,
       overrides: [
         ..._advertised(duplicates: false),
         downloadedStatsProvider.overrideWith(
           (ref) => Stream.value((count: 1, totalBytes: 1)),
         ),
+        ...overrides,
       ],
     );
 
@@ -205,11 +209,20 @@ void _uploadCountTests() {
     });
 
     test('stands without a number when it is bound to none', () async {
-      final c = containerOn(testDatabase());
-      c.listen(homeShortcutsProvider, (_, _) {});
-      await c.read(uploadStateCountsProvider.future);
-      await c.pump();
-      expect(_lines(c.read(homeShortcutsProvider)), [
+      final groups = StreamController<Map<String, int>>();
+      addTearDown(groups.close);
+      final c = containerOn(testDatabase(), [
+        uploadStateCountsProvider.overrideWith((ref) => groups.stream),
+      ]);
+      // A number first, so that the unknown one is seen to arrive.
+      groups.add({'failed': 3});
+      await _showsLines(c, [
+        ('Downloaded', 1),
+        ('Uploads', 3),
+        ('Listening stats', null),
+      ]);
+      groups.add({});
+      await _showsLines(c, [
         ('Downloaded', 1),
         ('Uploads', null),
         ('Listening stats', null),
