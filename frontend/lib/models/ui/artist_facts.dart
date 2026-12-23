@@ -30,8 +30,23 @@ final class ArtistFacts extends ValueEqual {
   /// without a cover is left out, and no later one takes its place.
   final List<int> coverArtIds;
 
-  factory ArtistFacts.fromQueryRow(QueryRow row) => throw UnimplementedError();
+  factory ArtistFacts.fromQueryRow(QueryRow row) => ArtistFacts(
+    albumCount: row.read<int>('album_count'),
+    singleCount: row.read<int>('single_count'),
+    trackCount: row.read<int>('track_count'),
+    duration: row.readNullable<double>('duration'),
+    coverArtIds: [
+      for (var place = 1; place <= coveredAlbums; place++)
+        ?row.readNullable<int>('cover_$place'),
+    ],
+  );
 
   @override
-  List<Object?> get fields => throw UnimplementedError();
+  List<Object?> get fields => [
+    albumCount,
+    singleCount,
+    trackCount,
+    duration,
+    coverArtIds,
+  ];
 }

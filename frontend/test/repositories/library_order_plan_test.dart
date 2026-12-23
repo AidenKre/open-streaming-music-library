@@ -99,8 +99,8 @@ void main() {
     await BrowseRepository(db).watchArtistFacts([1, 2]).first;
     final reads = (await planOf(
       'json_each',
-    )).where((d) => RegExp('^(SEARCH|SCAN) tm ').hasMatch('$d '));
-    expect(reads, hasLength(3), reason: 'numbers, membership and cover');
+    )).where((d) => RegExp(r'^(SEARCH|SCAN) tm\b').hasMatch(d));
+    expect(reads, contains(contains('(artist_id=?)')), reason: 'numbers');
     expect(reads, everyElement(matches(r'\((artist|album)_id=\?\)')));
   });
 

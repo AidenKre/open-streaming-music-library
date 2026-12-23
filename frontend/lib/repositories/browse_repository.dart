@@ -129,7 +129,21 @@ class BrowseRepository {
   Stream<Map<int, ArtistFacts>> watchArtistFacts(
     Iterable<int> artistIds, {
     bool downloadedOnly = false,
-  }) => throw UnimplementedError();
+  }) {
+    return _db
+        .watchArtistFacts(
+          artistIds,
+          albumOrder: CollectionOrdering.artistAlbums,
+          coveredAlbums: ArtistFacts.coveredAlbums,
+          downloadedOnly: downloadedOnly,
+        )
+        .map(
+          (rows) => {
+            for (final row in rows)
+              row.read<int>('id'): ArtistFacts.fromQueryRow(row),
+          },
+        );
+  }
 
   // ── Library lists ───────────────────────────────────────────────────────
 
