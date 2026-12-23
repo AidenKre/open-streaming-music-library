@@ -64,8 +64,26 @@ enum TextFieldSize {
 /// it lifts, so that a page can be scrolled from here. A press outside takes
 /// the focus away, but for that of a finger.
 ///
+/// The text is selected by what each pointer is used to, on every system alike:
+///
+/// - A mouse selects as it is dragged, or pressed with Shift. Two presses
+///   select a word and three the whole text. A right click opens the edit menu
+///   at the pointer; a selection it is in stays, and elsewhere it puts the
+///   caret there first.
+/// - A long press or two taps of a finger select a word. It gets the edit menu
+///   and, at the lower corner of its first and of its last letter, a handle in
+///   [OsmlColor.firstInk] to drag. A long press beside the text puts the caret
+///   there and opens the menu.
+///
+/// The edit menu is a row of what can be done of Cut, Copy, Paste and Select
+/// all. It stands above the selection, or below it where it has no room above,
+/// 8 pixels or more from the edges of the window. It closes with a press
+/// outside of it, with Escape and as soon as something is typed. Copy leaves
+/// the selection as it is, and Select all leaves the menu open.
+///
 /// A screen reader finds a text field named [label], or [hint] without one. It
 /// says the [helper] with it, and the [hint] of an empty field with a [label].
+/// It can select in the field, cut, copy and paste.
 class TextField extends StatefulWidget {
   const TextField({
     super.key,
@@ -90,6 +108,7 @@ class TextField extends StatefulWidget {
     this.sign,
     this.note,
     this.hasClearButton = false,
+    this.suggestions = const [],
   }) : assert(
          (label ?? hint ?? '') != '',
          'A field without a label is named by its hint.',
@@ -110,11 +129,11 @@ class TextField extends StatefulWidget {
   /// What stands in the field. The caller keeps it up to date from
   /// [onChanged]. A new one that differs from what is typed takes its place,
   /// with the caret at its end, and is not reported; any other rebuild leaves
-  /// the text and the caret alone.
+  /// the text and the caret alone, also while an input method composes.
   final String text;
 
-  /// Called once with the whole text for each change the user makes, and with
-  /// '' for a press on the clear button.
+  /// Called once with the whole text for each change the user makes, with ''
+  /// for a press on the clear button and with a chosen one of [suggestions].
   final ValueChanged<String> onChanged;
 
   /// What the text has to be, in a line below the frame: 'At least 8
@@ -179,6 +198,30 @@ class TextField extends StatefulWidget {
   /// It leaves the focus where it is, and Tab passes it by. A screen reader
   /// calls it 'Clear'.
   final bool hasClearButton;
+
+  /// What the user may be about to type, no two the same: names that begin with
+  /// [text]. They are not used where [isMultiLine].
+  ///
+  /// They stand in a list over the page, below the frame and as wide, or above
+  /// it where they have no room below and more above. It keeps clear of the
+  /// on-screen keyboard, scrolls where it is too long, and stays at the frame
+  /// when the page scrolls.
+  ///
+  /// The list opens once the user has typed or deleted something and there are
+  /// any. It closes with a choice, Escape, a press outside of it and the field,
+  /// and the loss of the focus, and then stays closed until something is typed
+  /// again, whatever new ones are given.
+  ///
+  /// A press chooses one. So does Enter for the marked one: the arrows down and
+  /// up mark the next and the one before, and go round at the ends. None is
+  /// marked at first, and Enter is then the [action] key. The marked one stays
+  /// marked for as long as it is among those given. The chosen one takes the
+  /// place of the whole text, with the caret at its end.
+  ///
+  /// The focus stays in the field, and Tab passes the list by. A screen reader
+  /// finds a button for each, the marked one selected, and says how many there
+  /// are when that changes: '3 suggestions'.
+  final List<String> suggestions;
 
   @override
   State<TextField> createState() => _TextFieldState();

@@ -90,6 +90,36 @@ Future<void> showFields(
   await tester.pump();
 }
 
+/// Shows [field] on a phone, 358 pixels wide and [top] pixels from the top of
+/// the window, over an on-screen keyboard [keyboard] pixels high.
+Future<void> showFieldOnPhone(
+  WidgetTester tester,
+  Widget field, {
+  required double top,
+  double keyboard = 0,
+}) async {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = phoneWindow
+    ..viewInsets = FakeViewPadding(bottom: keyboard);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    osmlApp(
+      OsmlTokens.dark,
+      OsmlLayoutBuilder(
+        builder: (_, _) => Padding(
+          padding: EdgeInsets.fromLTRB(16, top, 16, 0),
+          child: Align(alignment: .topCenter, child: field),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+/// The window of [showFieldOnPhone].
+const phoneWindow = Size(390, 844);
+
 /// What [showFields] has painted.
 Future<PaintedPixels> fieldPixels(WidgetTester tester) async {
   // The focus arrives after the frame that asked for it.
@@ -111,6 +141,10 @@ String shownIn(WidgetTester tester, Finder field) =>
 
 TextSelection selectionIn(WidgetTester tester, Finder field) =>
     _editingIn(tester, field).textEditingValue.selection;
+
+/// The part of [field] that an input method still composes.
+TextRange composingIn(WidgetTester tester, Finder field) =>
+    _editingIn(tester, field).textEditingValue.composing;
 
 /// How many letters stand before the caret of [field], which selects nothing.
 int caretIn(WidgetTester tester, Finder field) {
@@ -144,6 +178,19 @@ Future<void> typeIn(WidgetTester tester, Finder field, String letters) async {
   final value = _editingIn(tester, field).textEditingValue;
   tester.testTextInput.updateEditingValue(
     value.replaced(value.selection, letters),
+  );
+  await tester.pump();
+}
+
+/// Has an input method compose [text], in the place of all that the focused
+/// field holds.
+Future<void> composeText(WidgetTester tester, String text) async {
+  tester.testTextInput.updateEditingValue(
+    TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+      composing: TextRange(start: 0, end: text.length),
+    ),
   );
   await tester.pump();
 }
