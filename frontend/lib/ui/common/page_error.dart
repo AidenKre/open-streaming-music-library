@@ -7,6 +7,7 @@ import 'package:frontend/ui/design/tape.dart';
 import 'package:frontend/ui/design/torn_sheet.dart';
 
 import 'error_card_content.dart';
+import 'smudged_column.dart';
 
 /// A page that could not load, as `PageState` describes it.
 class PageError extends StatelessWidget {
@@ -25,29 +26,20 @@ class PageError extends StatelessWidget {
   Widget build(BuildContext context) => OsmlLayoutBuilder(
     builder: (context, layout) {
       final isWide = layout.atLeast(.wide);
-      return Stack(
-        children: [
-          if (isWide) ..._smudges,
-          Align(
-            alignment: .topCenter,
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600 + 2 * 16),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(16, isWide ? 160 : 68, 16, 24),
-                child: _FocusableSheet(
-                  builder: (hasFocus) => ErrorCardContent(
-                    status: status,
-                    isRoomy: layout.atLeast(.medium),
-                    scrollsTitle: hasFocus,
-                    onAction: onAction,
-                    onTryAgain: onTryAgain,
-                  ),
-                ),
-              ),
+      return SmudgedColumn(
+        smudges: isWide ? _smudges : const [],
+        child: Padding(
+          padding: EdgeInsets.only(top: isWide ? 160 : 68, bottom: 24),
+          child: _FocusableSheet(
+            builder: (hasFocus) => ErrorCardContent(
+              status: status,
+              isRoomy: layout.atLeast(.medium),
+              scrollsTitle: hasFocus,
+              onAction: onAction,
+              onTryAgain: onTryAgain,
             ),
           ),
-        ],
+        ),
       );
     },
   );

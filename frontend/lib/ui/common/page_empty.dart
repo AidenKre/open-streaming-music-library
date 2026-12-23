@@ -8,6 +8,7 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import 'crossed_cover_place.dart';
 import 'page_state_buttons.dart';
+import 'smudged_column.dart';
 
 /// Where the parts of an empty page stand. A button alone is
 /// [_Measures.onlyButton] wide, one of several [_Measures.button].
@@ -63,28 +64,13 @@ class PageEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(
-    builder: (context, layout) => Stack(
-      children: [
-        ..._smudges(isWide: layout.atLeast(.wide)),
-        Align(
-          alignment: .topCenter,
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600 + 2 * 16),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _content(
-                context,
-                layout.atLeast(.medium) ? _roomy : _narrow,
-              ),
-            ),
-          ),
-        ),
-      ],
+    builder: (context, layout) => SmudgedColumn(
+      smudges: _smudges(isWide: layout.atLeast(.wide)),
+      child: _content(context, layout.atLeast(.medium) ? _roomy : _narrow),
     ),
   );
 
-  List<Widget> _smudges({required bool isWide}) => isWide
+  List<Positioned> _smudges({required bool isWide}) => isWide
       ? const [
           Positioned(
             left: 180,
