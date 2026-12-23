@@ -8,6 +8,7 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/shell/bottom_bar_ground.dart';
 import 'package:frontend/ui/shell/coverable_bar.dart';
 import 'package:frontend/ui/shell/frame_banner_column.dart';
@@ -56,7 +57,8 @@ typedef PlayerPartBuilder =
 /// [bell]. A page bar stands in the place of the mini player, or of the whole
 /// bottom bar, for as long as its page gives it. Every part of the frame, a
 /// page bar too, finds the [PanelArea] of this frame in its [PageFrameScope].
-/// An [OsmlLayoutBuilder] in [child] has the layout of the frame's width.
+/// An [OsmlLayoutBuilder] in [child] has the layout of the frame's width. The
+/// whole frame is one [ShimmerGroup].
 ///
 /// Below the wide class the page area ends where the banners begin. [child]
 /// finds in its [MediaQuery] only the insets that no bar of the frame has
@@ -263,17 +265,19 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   // A page gives its bar while it is built, so whatever builds in the layout
   // is around the page and the place of that bar.
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (_, constraints) => OsmlLayoutBuilder(
-      builder: (context, layout) {
-        _place = QueuePlace.of(
-          constraints.maxWidth,
-          isWide: layout.atLeast(.wide),
-          leftInset: MediaQuery.paddingOf(context).left,
-        );
-        SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
-        return _buildParts(context, constraints.maxHeight);
-      },
+  Widget build(BuildContext context) => ShimmerGroup(
+    child: LayoutBuilder(
+      builder: (_, constraints) => OsmlLayoutBuilder(
+        builder: (context, layout) {
+          _place = QueuePlace.of(
+            constraints.maxWidth,
+            isWide: layout.atLeast(.wide),
+            leftInset: MediaQuery.paddingOf(context).left,
+          );
+          SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
+          return _buildParts(context, constraints.maxHeight);
+        },
+      ),
     ),
   );
 

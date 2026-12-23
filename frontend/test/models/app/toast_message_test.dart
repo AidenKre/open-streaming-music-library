@@ -8,11 +8,11 @@ void main() {
 
   ToastMessage toast({
     String message = 'Set aside',
-    String label = 'Undo',
+    ToastActionKind kind = .undo,
     void Function()? onPressed,
   }) => ToastMessage(
     message,
-    action: ToastAction(label: label, onPressed: onPressed ?? undo),
+    action: ToastAction(kind, onPressed: onPressed ?? undo),
   );
 
   test('a toast is plain value-equal data', () {
@@ -22,7 +22,7 @@ void main() {
     expect(toast().action, toast().action);
 
     expect(toast() == toast(message: 'Removed'), isFalse);
-    expect(toast() == toast(label: 'Retry'), isFalse);
+    expect(toast() == toast(kind: .tryAgain), isFalse);
     expect(toast() == toast(onPressed: retry), isFalse);
     expect(toast() == ToastMessage('Set aside'), isFalse);
     expect(ToastMessage('Set aside'), ToastMessage('Set aside'));

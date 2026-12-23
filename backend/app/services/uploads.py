@@ -738,25 +738,35 @@ def commit(
     return status, item_out(row, library)
 
 
-def open_preview(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[BinaryIO, str]:
-    """Open the staged source of the caller's own review_ready item for a preview.
-    Returns ``(handle, mime)``. Everything that is not servable (no such item,
-    another state, a path outside the tree, a missing file, unreadable
-    metadata) is the same ``upload_item_not_found``: never a path."""
+def open_review_source(
+    library: "Library", item_uuid: str, uploads_root: Path
+) -> tuple[BinaryIO, dict]:
+    """Open the staged source of the caller's own review_ready item. Returns
+    ``(handle, detected metadata)``, the metadata with a usable ``mime``.
+    Everything that is not servable (no such item, another state, a path outside
+    the tree, a missing file, unreadable metadata) is the same
+    ``upload_item_not_found``: never a path."""
     stored = library.get_upload_preview(item_uuid)
     if stored is None or stored["source_path"] is None or stored["detected_metadata"] is None:
         raise upload_item_not_found()
     try:
-        mime = json.loads(stored["detected_metadata"])["mime"]
+        detected = json.loads(stored["detected_metadata"])
+        mime = detected["mime"]
         if not isinstance(mime, str) or not mime:
             raise ValueError("no mime")
         path = Path(stored["source_path"])
         assert_within(path, owner_dir(uploads_root, library.owner_id))
-        return open(path, "rb"), mime
-    # Reason: Any failure to open the preview is answered as not found, with no detail.
+        return open(path, "rb"), detected
+    # Reason: Any failure to open the source is answered as not found, with no detail.
     except Exception as exc:  # noqa: BLE001
-        logger.warning("upload preview unavailable: %s", type(exc).__name__)
+        logger.warning("upload source unavailable: %s", type(exc).__name__)
         raise upload_item_not_found() from None
+
+
+def open_preview(library: "Library", item_uuid: str, uploads_root: Path) -> tuple[BinaryIO, str]:
+    """``(handle, mime)`` of the caller's own review_ready item."""
+    handle, detected = open_review_source(library, item_uuid, uploads_root)
+    return handle, detected["mime"]
 
 
 def upload_usage(

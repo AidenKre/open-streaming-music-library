@@ -10,16 +10,10 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 
+import 'approved_places.dart';
+
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
-
-/// The times the approved pages are drawn at, by the name of the picture.
-const _times = {
-  't00': Duration.zero,
-  't13': Duration(milliseconds: 1300),
-  't26': Duration(milliseconds: 2600),
-  't39': Duration(milliseconds: 3900),
-};
 
 // The sample content of the approved pages.
 const _title = 'Symphony No. 5 in C Minor, Op. 67 (Live, 1977)';
@@ -67,7 +61,8 @@ void _pageTests() {
     for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
       testWidgets('the moving parts of ${page.name} at ${page.size.width} lay '
           'out in the $theme theme at every time', (tester) async {
-        for (final MapEntry(key: name, value: time) in _times.entries) {
+        for (final MapEntry(key: name, value: time)
+            in approvedFrameTimes.entries) {
           await captureRenders(
             tester,
             page: page.name,

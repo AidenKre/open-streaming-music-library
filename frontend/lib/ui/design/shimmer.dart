@@ -50,7 +50,7 @@ double _wave(Duration time, double ahead) {
 
 /// Lets all loading places below it share one wave, whenever each of them
 /// appears. A place without a group above it has a wave of its own, which
-/// starts when the place appears.
+/// starts when the place appears. A group inside another one is a part of that.
 ///
 /// A place also stands still where its own [OsmlMotion] or ticker mode says so.
 /// While no place moves, the group asks for no frame.
@@ -60,9 +60,13 @@ class ShimmerGroup extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => MotionClock(
-    builder: (context, time) => _GroupTime(time: time, child: child),
-  );
+  Widget build(BuildContext context) {
+    final outer = context.dependOnInheritedWidgetOfExactType<_GroupTime>();
+    if (outer != null) return child;
+    return MotionClock(
+      builder: (context, time) => _GroupTime(time: time, child: child),
+    );
+  }
 }
 
 class _GroupTime extends InheritedWidget {
@@ -257,7 +261,7 @@ class _RowPainter extends _ShimmerPainter {
     paintFrame(
       canvas,
       const Rect.fromLTWH(2, 5, 36, 36),
-      marks: .loading,
+      marks: .sparse,
       ink: inkAt(0, opacity: 0.8),
       seed: 80 + seed,
     );

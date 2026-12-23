@@ -61,6 +61,9 @@ class RowWords extends StatelessWidget {
   /// speaks it.
   final String? explanation;
 
+  /// Between two facts of a row.
+  static const betweenFacts = '  ·  ';
+
   /// How [words] are typed.
   static TextSpan spanOf(
     OsmlTokens osml,
@@ -71,7 +74,7 @@ class RowWords extends StatelessWidget {
     style: osml.type(step).copyWith(color: osml.color(ink)),
     children: [
       for (final (index, word) in words.indexed) ...[
-        if (index > 0) TextSpan(text: word.isState ? ' · ' : '  ·  '),
+        if (index > 0) TextSpan(text: word.isState ? ' · ' : betweenFacts),
         TextSpan(
           text: word.isInCapitals ? word.text.toUpperCase() : word.text,
           style: word._styleIn(osml),
@@ -91,17 +94,4 @@ class RowWords extends StatelessWidget {
     if (explanation == null) return line;
     return Tooltip(message: explanation, child: line);
   }
-}
-
-/// How wide [span] is typed in one line at [context].
-double typedWidth(BuildContext context, TextSpan span) {
-  final painter = TextPainter(
-    text: span,
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
-    maxLines: 1,
-  )..layout();
-  final width = painter.width;
-  painter.dispose();
-  return width;
 }

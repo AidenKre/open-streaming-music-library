@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from app.models.track import Track
+from app.routers import request_slot
 from app.routers import tracks as tracks_router
 from app.services import track_editor
 from app.services.conversion import LibraryFolderUnusable
@@ -122,14 +123,14 @@ def test_a_batch_takes_one_tag_edit_slot_before_its_locks_and_only_when_it_write
     album = _album(rig)
     state = rig.client.app.state
     asked: list[tuple[object, bool]] = []
-    real = cast("Callable[..., object]", tracks_router.acquire_for)
+    real = cast("Callable[..., object]", request_slot.acquire_for)
 
     def acquire_for(pool: object, source: object, **kwargs: object) -> object:
         locked = any(state.track_locks.lock_for(t.uuid_id).locked() for t in album)
         asked.append((source, locked))
         return real(pool, source, **kwargs)
 
-    rig.patch.setattr(tracks_router, "acquire_for", acquire_for)
+    rig.patch.setattr(request_slot, "acquire_for", acquire_for)
 
     assert written(rig.write(album, genre="Rock")) == {t.uuid_id: True for t in album}
 

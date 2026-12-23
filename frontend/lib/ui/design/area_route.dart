@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'layout.dart';
 import 'page_frame_scope.dart';
 import 'panel_area.dart';
+import 'shimmer.dart';
 import 'text_scale_cap.dart';
 
 /// A route over the page that is in [area] for as long as it is open. It
@@ -39,7 +40,7 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
 
   /// Builds what stands over the page. Below it the layout is that of the
   /// window, the text scale is capped, and a panel that it opens is in the same
-  /// [area].
+  /// [area]. The places that load in it share one wave, as [ShimmerGroup] says.
   Widget buildPanel(BuildContext context);
 
   /// Opens this from the page that [context] is in, and gives what it is closed
@@ -147,10 +148,14 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
     scopesRoute: true,
     explicitChildNodes: true,
     onDismiss: cancel,
-    child: OsmlTextScaleCap(
-      child: PageFrameScope(
-        panelArea: area,
-        child: OsmlLayoutBuilder(builder: (context, _) => buildPanel(context)),
+    child: ShimmerGroup(
+      child: OsmlTextScaleCap(
+        child: PageFrameScope(
+          panelArea: area,
+          child: OsmlLayoutBuilder(
+            builder: (context, _) => buildPanel(context),
+          ),
+        ),
       ),
     ),
   );

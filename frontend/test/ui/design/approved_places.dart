@@ -11,9 +11,29 @@ import '../../helpers/render_capture.dart';
 /// A part and where an approved page has it.
 typedef PlacedPart = ({Rect at, Widget part});
 
+/// [part] at the top of [at] and as wide, but as high as it likes to be.
+PlacedPart atOwnHeight(Rect at, Widget part) => (
+  at: at,
+  part: OverflowBox(
+    alignment: Alignment.topLeft,
+    minHeight: 0,
+    maxHeight: double.infinity,
+    child: part,
+  ),
+);
+
 /// How far a letter may stand from its approved place. The approved pages set
 /// the same sign in sizes up to one and a half pixels apart.
 const approvedLetterTolerance = 3.0;
+
+/// The times the frames of an approved page that moves are drawn at, by the
+/// name of the picture.
+const approvedFrameTimes = {
+  't00': Duration.zero,
+  't13': Duration(milliseconds: 1300),
+  't26': Duration(milliseconds: 2600),
+  't39': Duration(milliseconds: 3900),
+};
 
 /// The themes a page was approved in, by name.
 Map<String, OsmlTokens> approvedThemes({required bool isApprovedInLight}) => {
