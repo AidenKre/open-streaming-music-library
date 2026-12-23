@@ -48,7 +48,7 @@ def _seed_revisions(
     try:
         with conn:
             conn.executemany(
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
+                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, change_revision, owner_id)"
                 f" VALUES (?, {PATH_MARKS}, ?, ?)",
                 [
                     (f"t-{owner_id}-{r}", *path_values(f"/m/{owner_id}/{r}.flac"), r, owner_id)
@@ -135,7 +135,7 @@ def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
             # A plain UNION ALL over both tables gives the same answer.
             (before,) = conn.execute(
                 "SELECT COALESCE(MAX(revision), 0) FROM ("
-                "SELECT revision FROM tracks WHERE owner_id = ? UNION ALL "
+                "SELECT change_revision AS revision FROM tracks WHERE owner_id = ? UNION ALL "
                 "SELECT revision FROM track_tombstones WHERE owner_id = ?)",
                 (owner, owner),
             ).fetchone()
@@ -850,7 +850,7 @@ def _seed_tracks_with_metadata(db: OwnedTestDatabase, owner_id: int, n: int) -> 
         with conn:
             for i in range(1, n + 1):
                 cursor = conn.execute(
-                    f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
+                    f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, change_revision, owner_id)"
                     f" VALUES (?, {PATH_MARKS}, ?, ?)",
                     (
                         f"m-{owner_id}-{i}",
