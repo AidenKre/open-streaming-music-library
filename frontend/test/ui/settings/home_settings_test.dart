@@ -1,6 +1,6 @@
 // Settings registers a "Home" section with one toggle per hideable Home
 // rail. A toggle shows whether the rail is shown; flipping it goes through
-// the Settings controller and lands in `HomeLayoutPreferences`.
+// the Settings controller and is stored on this device.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -10,7 +10,6 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/settings_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:http/http.dart' as http;
@@ -23,7 +22,7 @@ import '../../helpers/test_offline.dart';
 
 /// Records the Home toggles; everything else is irrelevant here.
 class _RecordingSettings implements SettingsControls {
-  final hidden = <(String, bool)>[];
+  final calls = <(Setting<Object>, Object)>[];
 
   @override
   bool get canChangeServerQuality => true;
@@ -32,12 +31,8 @@ class _RecordingSettings implements SettingsControls {
   @override
   void setStreamQualityForSession(String quality) {}
   @override
-  Future<void> setDownloadQuality(String quality) async {}
-  @override
-  Future<void> setNotifyStaleDownloads(bool notify) async {}
-  @override
-  Future<void> setHomeSectionHidden(String key, bool hidden) async =>
-      this.hidden.add((key, hidden));
+  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
+      calls.add((setting, value));
   @override
   void onSettingsOpened() {}
 }
@@ -45,7 +40,7 @@ class _RecordingSettings implements SettingsControls {
 /// Every Home toggle fails to save (a SharedPreferences failure).
 class _FailingSettings extends _RecordingSettings {
   @override
-  Future<void> setHomeSectionHidden(String key, bool hidden) async =>
+  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
       throw StateError('prefs write failed');
 }
 
@@ -123,7 +118,7 @@ void main() {
 
   testWidgets('a stored hidden rail shows its toggle off', (tester) async {
     SharedPreferences.setMockInitialValues({
-      'settings.homeHiddenSections': [HomeSectionIds.moreFromArtists],
+      'settings.home.showMoreFromArtists': false,
     });
     await pumpSettings(tester);
     expect(switchValue(tester, _showRediscover), isTrue);
@@ -131,7 +126,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a toggle sends its section id to the Settings controller', (
+  testWidgets('a toggle sends its setting to the Settings controller', (
     tester,
   ) async {
     final settings = _RecordingSettings();
@@ -143,9 +138,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(SwitchListTile, _showMore));
     await tester.pumpAndSettle();
-    expect(settings.hidden, [
-      (HomeSectionIds.rediscover, true),
-      (HomeSectionIds.moreFromArtists, true),
+    expect(settings.calls, [
+      (Setting.showRediscover, false),
+      (Setting.showMoreFromArtists, false),
     ]);
     await teardownTree(tester);
   });
@@ -175,14 +170,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(switchValue(tester, _showRediscover), isFalse);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('settings.homeHiddenSections'), [
-      HomeSectionIds.rediscover,
-    ]);
+    expect(prefs.getBool('settings.home.showRediscover'), isFalse);
 
     await tester.tap(find.widgetWithText(SwitchListTile, _showRediscover));
     await tester.pumpAndSettle();
     expect(switchValue(tester, _showRediscover), isTrue);
-    expect(prefs.getStringList('settings.homeHiddenSections'), isEmpty);
+    expect(prefs.getBool('settings.home.showRediscover'), isTrue);
     await teardownTree(tester);
   });
 }
