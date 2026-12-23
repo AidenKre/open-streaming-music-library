@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.services import audio_identity, ingestion, user_delete
+from app.services.disk_marks import MARK_FILE
 from app.services.file_watcher import ImportFolderLook
 from app.services.user_delete import DeletePaths, run_user_delete
 from tests.cli_fixtures import sql
@@ -131,7 +132,7 @@ def test_the_boot_resume_runs_right_after_bootstrap_and_before_the_reconciles(
     _crash_after(user_delete_world, monkeypatch, 1)
     main = configure_app(encoders=())
     calls = []
-    real_resume = main.resume_user_deletes
+    real_resume = main.start_user_deletes
     real_bootstrap = main.bootstrap_master_admin
     real_reconcile = main.reconcile_journal
 
@@ -148,7 +149,7 @@ def test_the_boot_resume_runs_right_after_bootstrap_and_before_the_reconciles(
         return real_reconcile(*args, **kwargs)
 
     monkeypatch.setattr(main, "bootstrap_master_admin", bootstrap)
-    monkeypatch.setattr(main, "resume_user_deletes", resume)
+    monkeypatch.setattr(main, "start_user_deletes", resume)
     monkeypatch.setattr(main, "reconcile_journal", reconcile)
 
     with TestClient(main.app):
@@ -245,3 +246,59 @@ def test_a_resumed_delete_is_finished_before_the_import_folders_and_scans(
     assert "Sam" not in folders_seen and "Alex" in folders_seen
     assert user_delete_world.db.get_user(user_delete_world.sam) is None
     assert not exists(user_delete_world.settings.user_import_dir / "Sam")
+
+
+@pytest.mark.parametrize("name,content", [("music", None), ("import-users", "another disk")])
+def test_a_boot_without_proven_marks_deletes_nobody_and_says_so_once(
+    user_delete_world: World,
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    name: str,
+    content: str | None,
+) -> None:
+    _crash_after(user_delete_world, monkeypatch, 1)
+    sql(user_delete_world.db, "UPDATE users SET deleting_at = 1 WHERE username = 'Alex'")
+    mark = tmp_path / name / MARK_FILE
+    if content is None:
+        mark.unlink()
+    else:
+        mark.write_text(content)
+    tracks_before = sql(user_delete_world.db, "SELECT count(*) FROM tracks")
+    caplog.set_level(logging.ERROR)
+
+    main = configure_app(encoders=())
+    with TestClient(main.app) as client:
+        assert client.get("/app/info").status_code == 200
+
+    said = [r.getMessage() for r in caplog.records if "No account is deleted" in r.getMessage()]
+    assert len(said) == 1, said
+    assert MARK_FILE in said[0] and str(tmp_path) not in said[0]
+    for uid in (user_delete_world.sam, user_delete_world.alex):
+        assert must(user_delete_world.db.get_user(uid))["deleting_at"] is not None
+    assert sql(user_delete_world.db, "SELECT count(*) FROM tracks") == tracks_before
+    assert exists(user_delete_world.files["sam_music"])
+    assert user_delete_world.files["alex_master"].exists()
+
+
+def test_a_disk_gone_between_two_resumed_deletes_stops_and_says_so_once(
+    user_delete_world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sql(user_delete_world.db, "UPDATE users SET deleting_at = 1 WHERE username != 'admin'")
+    paths = DeletePaths.from_settings(user_delete_world.settings)
+    ran = []
+
+    def lose_the_disk(*args: object) -> None:
+        ran.append(args)
+        (paths.music_library_dir / MARK_FILE).unlink()
+
+    monkeypatch.setattr(user_delete, "STEPS", [lose_the_disk])
+    caplog.set_level(logging.ERROR)
+
+    user_delete.resume_user_deletes(user_delete_world.db, paths)
+
+    assert len(ran) == 1
+    assert caplog.text.count("No account is deleted") == 1

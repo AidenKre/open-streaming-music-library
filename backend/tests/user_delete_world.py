@@ -20,6 +20,7 @@ from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
+from app.services.disk_marks import write_disk_marks_once
 from app.services.user_delete import DeletePaths
 from tests.auth_helpers import create_session
 from tests.cli_fixtures import ADMIN, add_track, add_user, cli_settings, open_server_database, sql
@@ -394,6 +395,7 @@ def build_world(settings: Settings) -> World:
     # A symlink inside Sam's folder to Alex's: the delete must not follow it.
     (music / "Sam" / "link-to-alex").symlink_to(music / "Alex", target_is_directory=True)
     (music / "Sam" / "link-to-alex-file").symlink_to(a_lucky.file_path)
+    write_disk_marks_once(db, music, settings.user_import_dir)  # as start-up does
     return world
 
 
