@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 
@@ -87,6 +88,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
                   cacheWidth: cacheWidth,
                   cacheHeight: cacheHeight,
                   retry: _retry,
+                  size: CoverSize.forWidth(cacheWidth),
                 ),
             width: width,
             height: height,

@@ -1,8 +1,8 @@
 // Whether Manage library may offer
 // server deletion, and the typed-count rule. Model code: nothing from ui/.
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 enum ServerDeleteAvailability {
   /// The server's info is still loading.

@@ -71,6 +71,19 @@ class QueueWindow {
     _revision++;
   }
 
+  /// The entries at [playPositions] left the queue and the engine: the places
+  /// behind each of them move up, and the window with them.
+  void followRemoval(List<int> playPositions) {
+    final start = _start;
+    if (start == null) return;
+    int moved(int bound) =>
+        bound - playPositions.where((p) => p < bound).length;
+    replaceWindow(
+      start: moved(start),
+      end: moved(nextForwardHydrationPlayPosition),
+    );
+  }
+
   /// Acknowledges an applied extension. Returns false (and changes
   /// nothing) for a proposal of an older window.
   bool acknowledge(QueueWindowProposal proposal) {
