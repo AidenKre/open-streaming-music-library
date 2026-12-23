@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -7,9 +8,11 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
-import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/shell/frame_bottom_bar.dart';
+import 'package:frontend/ui/shell/frame_insets.dart';
 import 'package:frontend/ui/shell/frame_page_area.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/shell/shell_banner_region.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
@@ -189,16 +192,32 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   /// The room that a page needs for a line of input.
   static const _lineOfInput = 48.0;
 
+  static const _dockedWidth = 414.0;
+  static const _leastPageWidth = 760.0;
+
   final _area = PanelArea();
   final _pageBarPlace = BottomSlotPlace();
   final _bannersKey = GlobalKey();
   final _barKey = GlobalKey();
   final _tabsKey = GlobalKey();
+  final _bannersHeight = ValueNotifier<double>(0);
   double? _toldHeight;
+
+  /// Where the queue has a place in the frame that was built last.
+  late QueuePlace _place;
+  QueuePlace? _toldPlace;
+  bool _hasLeftQueueTab = false;
+
+  bool get _isWide => _place != .tab;
+
+  bool get _isDocked => _place == .docked && widget.isQueueOpen;
+
+  bool get _hasTopBar => _isWide || widget.showsTopBar;
 
   @override
   void dispose() {
     _area.dispose();
+    _bannersHeight.dispose();
     super.dispose();
   }
 
@@ -206,8 +225,10 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     if (_area.close()) widget.onSelectTab(tab);
   }
 
-  void _openPlayer() {
-    if (_area.close()) widget.onOpenPlayer();
+  void _openPlayer() => _closePanelsThen(widget.onOpenPlayer);
+
+  void _closePanelsThen(VoidCallback act) {
+    if (_area.close()) act();
   }
 
   /// All three are read for each that changed, so that no sum of an old and a
@@ -218,11 +239,34 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final tabs = heightOf(_tabsKey);
     final bar = heightOf(_barKey) + tabs;
     _area.setHeights(bar: bar, tabs: tabs);
+    _bannersHeight.value = heightOf(_bannersKey);
 
-    final height = heightOf(_bannersKey) + bar;
+    final height = _bannersHeight.value + bar;
     if (height == _toldHeight) return;
     _toldHeight = height;
     widget.onBottomHeightChanged(height);
+  }
+
+  QueuePlace _placeIn(double width, {required bool isWide}) {
+    if (!isWide) return .tab;
+    final pageWidth = width - _dockedWidth - MediaQuery.paddingOf(context).left;
+    return pageWidth >= _leastPageWidth ? .docked : .none;
+  }
+
+  /// Runs once the frame is drawn: what it calls may build the app anew.
+  void _tellPlace(Duration _) {
+    if (!mounted) return;
+    if (_place != _toldPlace) {
+      _toldPlace = _place;
+      widget.onQueuePlaceChanged(_place);
+    }
+
+    final leavesQueueTab = _isWide && widget.tab == .queue;
+    if (leavesQueueTab == _hasLeftQueueTab) return;
+    _hasLeftQueueTab = leavesQueueTab;
+    if (!leavesQueueTab) return;
+    ref.read(navigationCommandsProvider).selectTab(.home);
+    widget.onAskForQueue();
   }
 
   // A page gives its bar while it is built, so whatever builds in the layout
@@ -230,9 +274,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, constraints) => OsmlLayoutBuilder(
-      builder: (context, layout) => layout.atLeast(.wide)
-          ? throw UnimplementedError()
-          : _buildParts(context, constraints.maxHeight),
+      builder: (context, layout) {
+        _place = _placeIn(constraints.maxWidth, isWide: layout.atLeast(.wide));
+        SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
+        return _buildParts(context, constraints.maxHeight);
+      },
     ),
   );
 
@@ -240,7 +286,8 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final media = MediaQuery.of(context);
     final keyboard = media.viewInsets.bottom;
     final isTyping = keyboard > 0;
-    final sides = media.padding.copyWith(top: 0, bottom: 0);
+    final aboveSafeArea = media.padding.copyWith(top: 0);
+    final sides = aboveSafeArea.copyWith(bottom: 0);
 
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
@@ -257,23 +304,28 @@ class _AppFrameState extends ConsumerState<AppFrame> {
             _barKey,
             isHidden: isTyping,
             child: ColoredBox(
-              color: context.osml.color(.background),
-              child: _InBar(insets: sides, child: _buildBar()),
+              color: context.osml.color(_isWide ? .panel : .background),
+              child: FrameInsets(
+                insets: _isWide ? aboveSafeArea : sides,
+                child: _buildBar(),
+              ),
             ),
           ),
           _buildHideable(
             _tabsKey,
             isHidden: isTyping,
-            child: TabsGround(
-              child: _InBar(
-                insets: media.padding.copyWith(top: 0),
-                child: FrameTabs(
-                  shown: widget.tab,
-                  queueCount: widget.queueCount,
-                  onPress: _selectTab,
-                ),
-              ),
-            ),
+            child: _isWide
+                ? const SizedBox.shrink()
+                : TabsGround(
+                    child: FrameInsets(
+                      insets: aboveSafeArea,
+                      child: FrameTabs(
+                        shown: widget.tab,
+                        queueCount: widget.queueCount,
+                        onPress: _selectTab,
+                      ),
+                    ),
+                  ),
           ),
         ],
       ),
@@ -285,37 +337,65 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final media = MediaQuery.of(context);
     final insets = media.padding;
     final keyboard = media.viewInsets.bottom;
-    final roomBelowTopBar = height - keyboard - insets.top - _topBarHeight;
-    final hasTopBar =
-        widget.showsTopBar &&
-        (keyboard == 0 || roomBelowTopBar >= _lineOfInput);
+    final topBarHeight = _isWide ? WideTopBar.height : _topBarHeight;
+    final roomBelowTopBar = height - keyboard - insets.top - topBarHeight;
+    final showsTopBar =
+        _hasTopBar && (keyboard == 0 || roomBelowTopBar >= _lineOfInput);
+    final inPageArea = media
+        .removePadding(removeTop: showsTopBar, removeBottom: true)
+        .removeViewInsets(removeBottom: true);
     return FramePageArea(
-      topBar: hasTopBar
-          ? _InBar(insets: insets.copyWith(bottom: 0), child: _buildTopBar())
+      topBar: showsTopBar
+          ? FrameInsets(
+              insets: insets.copyWith(bottom: 0),
+              child: _isWide ? _buildWideTopBar() : _buildTopBar(),
+            )
           : null,
-      minPageHeight: _lineOfInput + (hasTopBar ? 0 : insets.top),
-      page: MediaQuery(
-        data: media
-            .removePadding(removeTop: hasTopBar, removeBottom: true)
-            .removeViewInsets(removeBottom: true),
-        child: PageFrameScope(
-          place: _pageBarPlace,
-          bell: widget.showsTopBar ? null : widget.bell,
-          panelArea: _area,
-          child: widget.child,
-        ),
-      ),
+      minPageHeight: _lineOfInput + (showsTopBar ? 0 : insets.top),
+      page: _buildPage(inPageArea.removePadding(removeRight: _isDocked)),
+      docked: _isDocked
+          ? SizedBox(
+              width: _dockedWidth,
+              child: MediaQuery(
+                data: inPageArea.removePadding(removeLeft: true),
+                child: widget.dockedQueue,
+              ),
+            )
+          : null,
       maxBannersHeight: height * 0.3,
+      bannersLieOverPage: _isWide,
       banners: _buildHideable(
         _bannersKey,
         isHidden: keyboard > 0,
-        child: _InBar(
-          insets: insets.copyWith(top: 0, bottom: 0),
-          child: _buildBanners(context),
+        child: FrameInsets(
+          insets: insets.copyWith(
+            top: 0,
+            right: _isDocked ? 0 : null,
+            bottom: 0,
+          ),
+          child: _buildBannerColumn(context),
         ),
       ),
     );
   }
+
+  Widget _buildPage(MediaQueryData media) => ValueListenableBuilder(
+    valueListenable: _bannersHeight,
+    builder: (_, bannersHeight, page) => MediaQuery(
+      data: _isWide
+          ? media.copyWith(
+              padding: media.padding.copyWith(bottom: bannersHeight),
+            )
+          : media,
+      child: page!,
+    ),
+    child: PageFrameScope(
+      place: _pageBarPlace,
+      bell: _hasTopBar ? null : widget.bell,
+      panelArea: _area,
+      child: widget.child,
+    ),
+  );
 
   Widget _buildTopBar() => SizedBox(
     height: _topBarHeight,
@@ -329,12 +409,55 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     ),
   );
 
+  Widget _buildWideTopBar() => WideTopBar(
+    tab: widget.tab,
+    onPressTab: _selectTab,
+    markLettering: widget.markLettering,
+    markLabel: widget.markLabel,
+    actions: widget.topBarActions,
+    bell: widget.bell,
+    shuffleButton: widget.shuffleButton,
+    connection: widget.connection,
+  );
+
   Widget _buildBar() => BottomSlotView(
     place: _pageBarPlace,
     empty: Builder(
-      builder: (context) => widget.miniPlayer(context, _openPlayer),
+      builder: (context) => _isWide
+          ? TabsGround(child: _buildWideBar(context))
+          : widget.miniPlayer(context, _openPlayer),
     ),
   );
+
+  Widget _buildWideBar(BuildContext context) {
+    final pressNowPlaying = widget.onPressNowPlaying;
+    return WideBottomBar(
+      controls: widget.playerControls(context, _openPlayer),
+      queueCount: widget.queueCount,
+      isQueueDocked: _isDocked,
+      onPressNowPlaying: pressNowPlaying == null
+          ? null
+          : () => _closePanelsThen(pressNowPlaying),
+      onPressQueue: () => _closePanelsThen(widget.onPressQueue),
+    );
+  }
+
+  /// The banners across the page area, or in the right column of a wide page.
+  Widget _buildBannerColumn(BuildContext context) {
+    final (:width, :right) = switch (_isWide) {
+      false => (width: double.infinity, right: 0.0),
+      true when _isDocked => (width: 284.0, right: 26.0),
+      true => (width: 336.0, right: 64.0),
+    };
+    return Padding(
+      padding: EdgeInsets.only(right: right),
+      child: Align(
+        alignment: Alignment.topRight,
+        heightFactor: 1,
+        child: SizedBox(width: width, child: _buildBanners(context)),
+      ),
+    );
+  }
 
   Widget _buildBanners(BuildContext context) {
     final osml = context.osml;
@@ -357,27 +480,5 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     key: key,
     onChange: _tellHeights,
     child: Visibility(visible: !isHidden, maintainState: true, child: child),
-  );
-}
-
-/// [child] clear of [insets], with no inset left for it to keep clear of, and
-/// its text held to the cap.
-class _InBar extends StatelessWidget {
-  const _InBar({required this.insets, required this.child});
-
-  final EdgeInsets insets;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => MediaQuery.removePadding(
-    context: context,
-    removeLeft: true,
-    removeTop: true,
-    removeRight: true,
-    removeBottom: true,
-    child: Padding(
-      padding: insets,
-      child: OsmlTextScaleCap(child: child),
-    ),
   );
 }

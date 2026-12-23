@@ -11,6 +11,13 @@ import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+/// The name of the queue with the number of its tracks, which is left out when
+/// it is 0 or, as unknown, null.
+String queueName(int? count) => switch (count) {
+  final count? when count > 0 => '${ShellTab.queue.label} $count',
+  _ => ShellTab.queue.label,
+};
+
 /// The tabs side by side, 56 pixels high, each a sign over its name. The shown
 /// one stands on a slab. A press counts in the upper 44 pixels, and further
 /// down where the text is larger.
@@ -52,10 +59,8 @@ class FrameTabs extends StatelessWidget {
     ),
   );
 
-  String _nameOf(ShellTab tab) => switch (queueCount) {
-    final count? when tab == .queue && count > 0 => '${tab.label} $count',
-    _ => tab.label,
-  };
+  String _nameOf(ShellTab tab) =>
+      tab == .queue ? queueName(queueCount) : tab.label;
 
   static OsmlSign _signOf(ShellTab tab) => switch (tab) {
     .home => .home,
@@ -175,8 +180,8 @@ class _Tab extends StatelessWidget {
   }
 }
 
-/// The paper under the tabs, torn along its top. The tear reaches a few pixels
-/// past the top of [child].
+/// The paper under a bar at the bottom of the window, torn along its top. The
+/// tear reaches a few pixels past the top of [child].
 class TabsGround extends StatelessWidget {
   const TabsGround({super.key, required this.child});
 
