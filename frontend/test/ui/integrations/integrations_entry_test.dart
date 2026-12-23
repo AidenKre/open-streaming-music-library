@@ -21,6 +21,7 @@ import 'package:frontend/ui/integrations/integrations_controller.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/settings/library_tools_settings.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 
@@ -56,8 +57,9 @@ Future<bool> _entry(ProviderContainer c) async {
   return c.read(lastfmIntegrationsEntryProvider);
 }
 
-SettingsRowContribution _row(ProviderContainer c) => c
-    .read(settingsRowsProvider)
+SettingsRow _row(ProviderContainer c) => c
+    .read(settingsSectionsProvider)
+    .expand((s) => s.rows)
     .singleWhere((r) => r.isAvailable == lastfmIntegrationsEntryProvider);
 
 void main() {
@@ -213,7 +215,7 @@ void main() {
   group('the row and the destination', () {
     test('the row is under Library tools', () {
       final c = _scope(FakeLastfmApi());
-      expect(_row(c).sectionId, 'library_tools');
+      expect(libraryToolsSettings.rows, contains(_row(c)));
     });
 
     testWidgets('the row opens SessionDestination.integrations', (

@@ -10,7 +10,6 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -137,7 +136,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   DownloadManager({
     required AppDatabase db,
     required LocalCoverArtStore coverArtStore,
-    Future<Directory> Function()? directoryProvider,
+    required Future<Directory> Function() directoryProvider,
     QueueWarmService? warmService,
     String Function()? streamQualityFn,
     required ApiClient apiClient,
@@ -159,10 +158,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
        _coverArtStore = coverArtStore,
        _ownedCleanup =
            ownedFileCleanup ??
-           OwnedFileCleanup(
-             db: db,
-             documentsDirectory: directoryProvider ?? appFilesDirectory,
-           ),
+           OwnedFileCleanup(db: db, documentsDirectory: directoryProvider),
        _onOwnedCleanupPending = onOwnedCleanupPending,
        _deleteChunkSize = deleteChunkSize,
        _warmService = warmService,
@@ -183,7 +179,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
         TrackDownloader(
           db: db,
           coverArtStore: coverArtStore,
-          directoryProvider: directoryProvider ?? appFilesDirectory,
+          directoryProvider: directoryProvider,
           apiClient: apiClient,
           ownedFileCleanup: _ownedCleanup,
           onOwnedCleanupPending: onOwnedCleanupPending,

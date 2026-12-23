@@ -1,0 +1,401 @@
+import 'dart:developer' as developer;
+
+import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/history_intent.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/collection_ordering.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// The library's play, queue, download and delete actions on a
+/// [LibraryScope]. They hold no state and do not navigate.
+///
+/// The play and queue actions on a scope find its tracks with
+/// `BrowseRepository.getTracksForScope`, passing only whether streams are
+/// unavailable now (offline, or the server check failed), and return the
+/// outcome of `PlaybackRequests.submit`. Play and Shuffle replace the queue
+/// with an album or artist, and Play also with a picked list or one track; Play
+/// Next and Add to Queue enqueue any scope.
+abstract interface class LibraryActionControls {
+  Future<PlaybackOutcome> playNext(LibraryScope scope);
+
+  Future<PlaybackOutcome> addToQueue(LibraryScope scope);
+
+  /// Takes back the Play next that gave [receipt], as
+  /// `QueuePlayer.undoPlayNext` does. Never throws: a failure puts
+  /// [undoPlayNextFailedMessage] on the effects queue. Does nothing once the
+  /// session has ended.
+  Future<void> undoPlayNext(PlayNextReceipt receipt);
+
+  /// Replace the queue with an album or artist [collection] in its canonical
+  /// order, or with a picked [TracksScope] in the order given; a [TrackScope]
+  /// is a picked list of one (shuffle off for the new session).
+  Future<PlaybackOutcome> play(LibraryScope collection);
+
+  /// Replace the queue with [collection] from a random member, followed by a
+  /// random permutation of the rest.
+  Future<PlaybackOutcome> shuffle(LibraryScope collection);
+
+  /// Play an explicit ordered list (e.g. search results) from
+  /// [startIndex].
+  Future<PlaybackOutcome> playFromList(
+    List<TrackUI> tracks,
+    int startIndex, {
+    required String source,
+  });
+
+  /// A browse row tap: play [album]'s list (or, null, the library's) from
+  /// [track], in the list's [CollectionOrdering], keeping the list's
+  /// [downloadedOnly] filter so the queue is what the list shows.
+  Future<PlaybackOutcome> playQuery(
+    TrackUI track, {
+    AlbumScope? album,
+    required bool downloadedOnly,
+  });
+
+  /// Download the scope's missing tracks at the default download quality.
+  Future<void> download(LibraryScope scope);
+
+  Future<void> downloadAtQuality(LibraryScope scope, String quality);
+
+  /// Delete the scope's local downloads (never anything on the server).
+  Future<void> deleteDownloads(LibraryScope scope);
+}
+
+final libraryActionsProvider = Provider<LibraryActionControls>(
+  LibraryActions.new,
+);
+
+class LibraryActions implements LibraryActionControls {
+  LibraryActions(this._ref);
+
+  final Ref _ref;
+
+  // Offline, or the server check failed: the one rule
+  // every play path reads, so only members that can play now are queued.
+  Future<List<TrackUI>> _members(LibraryScope scope) => _ref
+      .read(browseRepositoryProvider)
+      .getTracksForScope(
+        scope,
+        offline: _ref.read(streamsUnavailableProvider)(),
+      );
+
+  // Download and Delete act on the whole collection, offline or not: Delete
+  // must reach damaged files and fence queued downloads of every member, and
+  // Download fetches the missing members.
+  Future<List<TrackUI>> _allMembers(LibraryScope scope) => _ref
+      .read(browseRepositoryProvider)
+      .getTracksForScope(scope, offline: false);
+
+  @override
+  Future<PlaybackOutcome> playNext(LibraryScope scope) =>
+      _enqueue(scope, EnqueuePosition.next);
+
+  @override
+  Future<PlaybackOutcome> addToQueue(LibraryScope scope) =>
+      _enqueue(scope, EnqueuePosition.end);
+
+  @override
+  Future<void> undoPlayNext(PlayNextReceipt receipt) async {
+    if (!_ref.mounted) return;
+    final effects = _ref.read(effectsCommandsProvider);
+    try {
+      await _ref.read(queuePlayerProvider.notifier).undoPlayNext(receipt);
+    } catch (error, stack) {
+      developer.log(
+        'Undo of Play next failed',
+        name: 'LibraryActions',
+        error: error,
+        stackTrace: stack,
+      );
+      effects.showToast(ToastMessage(undoPlayNextFailedMessage(receipt)));
+    }
+  }
+
+  @override
+  Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
+    collection,
+    (uuids, intent) => switch (collection) {
+      TracksScope() || TrackScope() => PlaySelection(uuids, intent: intent),
+      AlbumScope() || ArtistScope() => PlayCollection(
+        collection,
+        uuids,
+        shuffle: ShuffleStart.canonical,
+        intent: intent,
+      ),
+    },
+  );
+
+  @override
+  Future<PlaybackOutcome> shuffle(LibraryScope collection) => _submitMembers(
+    collection,
+    (uuids, intent) => PlayCollection(
+      collection,
+      uuids,
+      shuffle: ShuffleStart.random,
+      intent: intent,
+    ),
+  );
+
+  Future<PlaybackOutcome> _enqueue(
+    LibraryScope scope,
+    EnqueuePosition position,
+  ) => _submitMembers(
+    scope,
+    (uuids, intent) => Enqueue(uuids, position, intent: intent),
+  );
+
+  /// The shared pipeline: membership, then the server binding, then one
+  /// submit. An ended session or an empty membership is [RejectedEmpty]
+  /// without submitting (an empty request would still admit a revision and
+  /// supersede an in-flight one). A throw from the membership or binding
+  /// read is [Failed]; the submit reports its own outcomes.
+  Future<PlaybackOutcome> _submitMembers(
+    LibraryScope scope,
+    PlaybackRequest Function(List<String> uuids, HistoryIntent? intent) build,
+  ) async {
+    final List<TrackUI> tracks;
+    final ServerBindingRecord? binding;
+    try {
+      tracks = await _members(scope);
+      if (!_ref.mounted || tracks.isEmpty) return const RejectedEmpty();
+      binding = await _ref.read(serverBindingRepositoryProvider).current();
+    } catch (error) {
+      return Failed(error);
+    }
+    if (!_ref.mounted) return const RejectedEmpty();
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          build([
+            for (final t in tracks) t.uuidId,
+          ], HistoryIntent.forScope(scope, binding)),
+        );
+  }
+
+  @override
+  Future<PlaybackOutcome> playFromList(
+    List<TrackUI> tracks,
+    int startIndex, {
+    required String source,
+  }) async {
+    // A stale tap (the list changed under it) has nothing to start.
+    if (startIndex < 0 || startIndex >= tracks.length) {
+      return const RejectedEmpty();
+    }
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          PlayList(
+            [for (final t in tracks) t.uuidId],
+            startIndex,
+            ListSource(source),
+            intent: HistoryIntent.track(tracks[startIndex].uuidId),
+          ),
+        );
+  }
+
+  @override
+  Future<PlaybackOutcome> playQuery(
+    TrackUI track, {
+    AlbumScope? album,
+    required bool downloadedOnly,
+  }) {
+    return _ref
+        .read(playbackRequestsProvider)
+        .submit(
+          PlayQuery(
+            source: BrowseSource(
+              browseQueueSource(album),
+              artistId: album?.artistId,
+              albumId: album?.albumId,
+            ),
+            currentUuid: track.uuidId,
+            order: CollectionOrdering.tracksFor(album),
+            downloadedOnly: downloadedOnly,
+            intent: HistoryIntent.track(track.uuidId),
+          ),
+        );
+  }
+
+  @override
+  Future<void> download(LibraryScope scope) async {
+    final tracks = await _allMembers(scope);
+    if (!_ref.mounted || tracks.isEmpty) return;
+    await _ref
+        .read(downloadManagerProvider)
+        .enqueueTracks(tracks, quality: _ref.read(downloadQualityProvider));
+  }
+
+  @override
+  Future<void> downloadAtQuality(LibraryScope scope, String quality) async {
+    final tracks = await _allMembers(scope);
+    if (!_ref.mounted || tracks.isEmpty) return;
+    await _ref
+        .read(downloadManagerProvider)
+        .enqueueTracksAtQuality(tracks, quality: quality);
+  }
+
+  @override
+  Future<void> deleteDownloads(LibraryScope scope) async {
+    final tracks = await _allMembers(scope);
+    if (!_ref.mounted || tracks.isEmpty) return;
+    await _ref
+        .read(downloadManagerProvider)
+        .deleteDownloadsForUuids(tracks.map((t) => t.uuidId));
+  }
+}
+
+/// The queue source of a track tapped in the recents surfaces.
+const recentsQueueSource = 'recents';
+
+extension RecentTrackPlay on LibraryActionControls {
+  /// A recent track tap: a new single-track queue and one track click.
+  Future<PlaybackOutcome> playRecentTrack(TrackUI track) =>
+      playFromList([track], 0, source: recentsQueueSource);
+}
+
+/// The queue source of a track tapped on the statistics screens.
+const listeningStatsQueueSource = 'listening_stats';
+
+extension StatsTrackPlay on LibraryActionControls {
+  /// A statistics track tap: a new single-track queue and one track click.
+  Future<PlaybackOutcome> playStatsTrack(TrackUI track) =>
+      playFromList([track], 0, source: listeningStatsQueueSource);
+}
+
+/// Shown when nothing in a collection plays on this device offline (the
+/// collection header's disabled note and the menu actions' message).
+const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
+
+/// Why a playback request did not play; null when it was accepted or
+/// superseded. What an accepted request added to the queue is told by
+/// [playbackOutcomeToast].
+String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
+  Accepted() || Superseded() => null,
+  RejectedEmpty() => 'Nothing to play here right now.',
+  RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
+  Failed() => "Couldn't start playback.",
+};
+
+/// The toast that says how a playback action went; null when there is nothing
+/// to say. Only a failed start offers Try again, which calls [tryAgain]: the
+/// other answers would be the same again. Only a Play next into a running
+/// queue offers Undo, which calls [undo] with its receipt.
+ToastMessage? playbackOutcomeToast(
+  PlaybackOutcome outcome, {
+  required void Function() tryAgain,
+  required void Function(PlayNextReceipt receipt) undo,
+}) {
+  if (outcome case Accepted(:final addition?)) {
+    return _queueAdditionToast(addition, undo);
+  }
+  final message = playbackOutcomeMessage(outcome);
+  if (message == null) return null;
+  return ToastMessage(
+    message,
+    action: outcome is Failed
+        ? ToastAction(label: 'Try again', onPressed: tryAgain)
+        : null,
+  );
+}
+
+ToastMessage _queueAdditionToast(
+  QueueAddition addition,
+  void Function(PlayNextReceipt receipt) undo,
+) {
+  final QueueAddition(:count, :title) = addition;
+  final added = title == null
+      ? countText(count, '1 track', 'tracks')
+      : '“$title”';
+  return switch (addition) {
+    PlaysNext(:final receipt, :final playingTitle) => ToastMessage(
+      '$added ${count == 1 ? 'plays' : 'play'} next.',
+      detail: playingTitle == null ? null : 'After “$playingTitle”.',
+      action: ToastAction(label: 'Undo', onPressed: () => undo(receipt)),
+    ),
+    AddedToQueue() => ToastMessage('$added added to the queue.'),
+  };
+}
+
+/// Shown when an Undo of Play next could not be stored.
+String undoPlayNextFailedMessage(PlayNextReceipt receipt) =>
+    receipt.itemIds.length == 1
+    ? "Couldn't undo. The track stays in the queue."
+    : "Couldn't undo. The tracks stay in the queue.";
+
+/// Shown when a Remove from queue could not be stored.
+const removeFromQueueFailedMessage =
+    "Couldn't remove the track from the queue.";
+
+/// Shown when a Download went through. The downloads wait their turn, so none
+/// may have started yet.
+String downloadQueuedMessage(LibraryScope scope) =>
+    scope is TrackScope ? 'Download queued.' : 'Downloads queued.';
+
+/// Shown when a library menu's Download did not go through. It
+/// fails only on a local fault of unknown cause, which a retry is not known
+/// to fix, so no "Try again."
+String downloadFailedMessage(LibraryScope scope) => scope is TrackScope
+    ? "Couldn't queue the download."
+    : "Couldn't queue the downloads.";
+
+/// Shown when no re-download could be queued: a damaged or out-of-date
+/// download's re-download, or the library menu's damaged re-download.
+const redownloadFailedMessage = "Couldn't queue re-download.";
+
+/// The message after a damaged or out-of-date re-download: null when every
+/// track was queued, [redownloadFailedMessage] when none was, else how many
+/// of them could not be.
+String? redownloadResultMessage(({int failed, int total}) r) => r.failed == 0
+    ? null
+    : r.failed == r.total
+    ? redownloadFailedMessage
+    : "Couldn't queue re-download for ${r.failed} of ${r.total} "
+          'tracks.';
+
+/// Shown when a library menu's Delete download(s) did not finish.
+String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
+    ? "Couldn't delete the download."
+    : "Couldn't delete the downloads.";
+
+/// The question before [count] downloads are deleted from this device.
+ConfirmPrompt deleteDownloadsPrompt(
+  int count, {
+  required void Function() onConfirm,
+  required void Function() onCancel,
+}) => ConfirmPrompt(
+  title: 'Delete ${countText(count, '1 download', 'downloads')}?',
+  body: count == 1
+      ? 'It is removed from this device only. The track stays in your library.'
+      : 'They are removed from this device only. The tracks stay in your '
+            'library.',
+  confirmLabel: 'Delete',
+  destructive: true,
+  onConfirm: onConfirm,
+  onCancel: onCancel,
+);
+
+/// Awaits an [action] that gives no outcome: null when it went through, else
+/// [failure].
+Future<String?> failureMessageOf(
+  Future<void> Function() action,
+  String failure,
+) async {
+  try {
+    await action();
+    return null;
+  } catch (_) {
+    return failure;
+  }
+}
