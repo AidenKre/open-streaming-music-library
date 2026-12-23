@@ -3,6 +3,10 @@
 // bytes"); from there on KB, MB and GB.
 import 'package:frontend/models/count_text.dart';
 
+/// What a download that found no room on the device says.
+const notEnoughSpaceMessage =
+    'Not enough space on this device. Downloads are paused.';
+
 String formatBytes(int bytes) {
   if (bytes < 1024) return countText(bytes, '1 byte', 'bytes');
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';

@@ -28,6 +28,8 @@ instead of renting it from a big streaming service.
    iPhone, iPad and Mac need an `https://` address for a server on another
    computer; on a Mac, for a server on that Mac, `http://localhost:8000` works.
 
+Invited to someone else's server? Read [Connecting](CONNECTING.md).
+
 ## Checks
 
 Run `make hooks` once per clone: the pre-commit hook then formats and checks the
