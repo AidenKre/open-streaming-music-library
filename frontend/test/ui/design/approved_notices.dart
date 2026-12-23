@@ -28,7 +28,9 @@ class ApprovedNotices {
 void _ignore() {}
 
 const _compact = Size(390, 844);
-const _wide = Size(1280, 800);
+
+/// The screen of the approved wide pages.
+const wide = Size(1280, 800);
 
 const _playsNext = '“Hollow Road” plays next.';
 const _afterNightDrive = 'After “Night Drive”.';
@@ -67,7 +69,7 @@ final approvedNotices = [
       endTarget: const Offset(321.4, 29),
     ),
   ]),
-  ApprovedNotices('album_playnext', _wide, [
+  ApprovedNotices('album_playnext', wide, [
     (
       at: const Rect.fromLTWH(466, 650, 754, 58),
       part: _toast(_addedAfterNightDrive),
@@ -104,7 +106,7 @@ final approvedNotices = [
       endTarget: const Offset(346, 22),
     ),
   ]),
-  ApprovedNotices('banners', _wide, [
+  ApprovedNotices('banners', wide, [
     (
       at: const Rect.fromLTWH(880, 612, 336, 58),
       part: _offline(_tracksPlay),

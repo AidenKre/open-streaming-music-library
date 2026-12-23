@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/round_button.dart';
+import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/tooltip.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -30,6 +31,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _shownTests();
+  _paintedTests();
   _touchTests();
   _placeTests();
   _movedTests();
@@ -94,6 +96,30 @@ void _shownTests() {
       await tester.pumpAndSettle();
       expect(_message, findsNothing, reason: '$leavesFirst left first');
     }
+  });
+}
+
+void _paintedTests() {
+  testWidgets('the message of a tooltip stands on a slip of paper', (
+    tester,
+  ) async {
+    await showPressables(tester, [
+      // The slip is painted in the overlay, so that has to be in the picture.
+      SizedBox(
+        width: 300,
+        height: 200,
+        child: Overlay.wrap(child: Center(child: _button())),
+      ),
+    ]);
+    final paper = OsmlTokens.dark.color(.panelAlt);
+    expect(await boundsOf(tester, paper), isNull);
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+
+    final slip = await boundsOf(tester, paper);
+    expect(slip, isNotNull);
+    expect(slip!.expandToInclude(tester.getRect(_message)), slip);
   });
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'box.dart';
 import 'cut_paper.dart';
+import 'focus_ring.dart';
 import 'hover_and_focus.dart';
 import 'osml_theme.dart';
 import 'text_scale_cap.dart';
@@ -58,9 +59,7 @@ class _TooltipState extends State<Tooltip> {
   }
 
   void _showOrHide() {
-    final showsFocus =
-        _now.hasFocus &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final showsFocus = _now.hasFocus && isFocusShown;
     _now.isHovered || showsFocus ? _slip.show() : _slip.hide();
   }
 

@@ -137,25 +137,20 @@ void main() {
 void _approvedTests() {
   for (final page in approvedButtons) {
     testApprovedPlaces(
-      'the buttons of the ${page.name} page at ${page.screen.width.round()} '
-      'are typed where the approved ones are',
+      (theme) =>
+          'the buttons of the ${page.name} page at '
+          '${page.screen.width.round()} are typed where the approved ones '
+          'are, $theme',
       page: 'buttons_${page.name}',
       screen: page.screen,
       parts: page.parts,
       placeOf: (part) => (at: part.at, part: part.part),
       expectAsApproved: _expectAsApproved,
       ground: page.ground,
-      themes: {
-        for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries)
-          if (theme != 'light' || page.isApprovedInLight) theme: tokens,
-      },
+      themes: approvedThemes(isApprovedInLight: page.isApprovedInLight),
     );
   }
 }
-
-/// How far a letter may stand from its approved place. The approved pages set
-/// the same sign in sizes up to one and a half pixels apart.
-const _tolerance = 3.0;
 
 void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
   final (:at, part: _, :typed, :letters) = part;
@@ -173,12 +168,12 @@ void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
   }
   expect(
     at.left + place.left,
-    closeTo(letters.left, _tolerance),
+    closeTo(letters.left, approvedLetterTolerance),
     reason: '$typed, its left edge',
   );
   expect(
     place.width,
-    closeTo(letters.width, _tolerance),
+    closeTo(letters.width, approvedLetterTolerance),
     reason: '$typed, its width',
   );
 }

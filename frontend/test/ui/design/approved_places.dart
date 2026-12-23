@@ -11,14 +11,24 @@ import '../../helpers/render_capture.dart';
 /// A part and where an approved page has it.
 typedef PlacedPart = ({Rect at, Widget part});
 
+/// How far a letter may stand from its approved place. The approved pages set
+/// the same sign in sizes up to one and a half pixels apart.
+const approvedLetterTolerance = 3.0;
+
+/// The themes a page was approved in, by name.
+Map<String, OsmlTokens> approvedThemes({required bool isApprovedInLight}) => {
+  for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries)
+    if (tokens != OsmlTokens.light || isApprovedInLight) theme: tokens,
+};
+
 /// Registers a test for each of [themes] that draws [parts] on [ground], each
 /// at the place that [placeOf] tells, and hands every one of them as it is
 /// shown to [expectAsApproved].
 ///
-/// The tests are called [description] and the theme. The pictures are named for
-/// [page] and the theme as [captureRenders] does.
+/// Each test is called what [nameIn] says for its theme. The pictures are named
+/// for [page] and the theme as [captureRenders] does.
 void testApprovedPlaces<P>(
-  String description, {
+  String Function(String theme) nameIn, {
   required String page,
   required Size screen,
   required List<P> parts,
@@ -29,7 +39,7 @@ void testApprovedPlaces<P>(
   Map<String, OsmlTokens> themes = osmlThemes,
 }) {
   for (final MapEntry(key: theme, value: tokens) in themes.entries) {
-    testWidgets('$description, $theme', (tester) async {
+    testWidgets(nameIn(theme), (tester) async {
       await captureRenders(
         tester,
         page: page,

@@ -21,6 +21,7 @@ void main() {
   _buttonTests();
   _spokenTests();
   _layoutTests();
+  _paintedTests();
 }
 
 /// Expects that the toast on [stage] is there for [milliseconds] more, and then
@@ -353,5 +354,38 @@ void _layoutTests() {
     for (final word in '$title $detail'.split(' ')) {
       expect(words, contains(word));
     }
+  });
+}
+
+void _paintedTests() {
+  testWidgets('a toast is paper in a closed frame, over a hatched print that '
+      'shows below it', (tester) async {
+    await pumpPiece(
+      tester,
+      Toast(
+        key: const ValueKey('toast'),
+        title: 'Queue cleared.',
+        onEnd: () {},
+      ),
+      width: 370,
+      tokens: plainInks,
+    );
+
+    final painting = await paintingOf(tester);
+    for (final (part, place) in const [
+      ('the frame', Rect.fromLTRB(20, -4, 350, 4)),
+      ('the hatched print', Rect.fromLTRB(20, 61, 350, 64)),
+    ]) {
+      expect(
+        painting.boundsOf(blueInk, within: place),
+        isNotNull,
+        reason: part,
+      );
+    }
+    expect(
+      painting.colorAt(const Offset(8, 29)),
+      plainInks.color(.panelAlt),
+      reason: 'the paper',
+    );
   });
 }

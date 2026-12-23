@@ -33,8 +33,10 @@ void main() {
 void _approvedTests() {
   for (final page in approvedNotices) {
     testApprovedPlaces(
-      'the notices of the ${page.name} page at ${page.screen.width.round()} '
-      'stand where the approved ones do',
+      (theme) =>
+          'the notices of the ${page.name} page at '
+          '${page.screen.width.round()} stand where the approved ones do, '
+          '$theme',
       page: 'notices_${page.name}',
       screen: page.screen,
       parts: page.parts,
@@ -43,10 +45,6 @@ void _approvedTests() {
     );
   }
 }
-
-/// How far a letter may stand from its approved place. The approved pages set
-/// the same sign in sizes up to one and a half pixels apart.
-const _tolerance = 3.0;
 
 void _expectAsApproved(WidgetTester tester, Finder shown, DrawnNotice part) {
   final lines = linesOf(tester, shown)
@@ -62,8 +60,16 @@ void _expectAsApproved(WidgetTester tester, Finder shown, DrawnNotice part) {
   for (final (index, drawn) in part.lines.indexed) {
     final rect = lines[index].rect;
     final reason = '${drawn.text} at $rect';
-    expect(rect.left, closeTo(drawn.left, _tolerance), reason: reason);
-    expect(rect.width, closeTo(drawn.width, _tolerance), reason: reason);
+    expect(
+      rect.left,
+      closeTo(drawn.left, approvedLetterTolerance),
+      reason: reason,
+    );
+    expect(
+      rect.width,
+      closeTo(drawn.width, approvedLetterTolerance),
+      reason: reason,
+    );
     expect(rect.center.dy, closeTo(drawn.middle, 2.5), reason: reason);
   }
 
@@ -82,10 +88,9 @@ void _expectAsApproved(WidgetTester tester, Finder shown, DrawnNotice part) {
 /// The parts of the approved wide pages with large text, each as wide as there
 /// and as high as it wants to be.
 void _wideLargeTextTests() {
-  const screen = Size(1280, 800);
   final parts = [
     for (final page in approvedNotices)
-      if (page.screen == screen) ...page.parts,
+      if (page.screen == wide) ...page.parts,
   ];
   for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
     testWidgets('the notices of the wide pages grow with text at 130%, '
@@ -94,9 +99,9 @@ void _wideLargeTextTests() {
         tester,
         page: 'notices_wide',
         state: theme,
-        widths: [screen.width],
+        widths: [wide.width],
         textScales: const [1.3],
-        height: screen.height,
+        height: wide.height,
         builder: (_) => osmlApp(tokens, _wideSheetOf(parts)),
         beforeCapture: (tester) => tester.pump(),
       );

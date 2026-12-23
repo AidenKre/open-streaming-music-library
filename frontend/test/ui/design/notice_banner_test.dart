@@ -59,6 +59,7 @@ void main() {
   _bannerLayoutTests();
   _rowPressTests();
   _rowWordTests();
+  _rowPaintedTests();
 }
 
 void _severityTests() {
@@ -332,5 +333,14 @@ void _rowWordTests() {
       expect(sizes[1.3]![index].width, closeTo(size.width * 1.3, 2));
     }
     expect(sizes[2.0], sizes[1.3]);
+  });
+}
+
+void _rowPaintedTests() {
+  testWidgets('the frame of the row goes on round its x', (tester) async {
+    await pumpPiece(tester, _more(2), width: 370, tokens: plainInks);
+
+    final frame = (await paintingOf(tester)).boundsOf(yellowInk)!;
+    expect(frame.right, closeTo(370, 5));
   });
 }
