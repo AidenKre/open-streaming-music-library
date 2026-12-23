@@ -41,8 +41,18 @@ class SourceFile {
 }
 
 /// One import or export of [target]. Of the names there it shows those that its
-/// [combinators] (`show`, `hide`) let through.
-typedef _Link = ({String target, bool isExport, List<Combinator> combinators});
+/// [combinators] (`show`, `hide`) let through, an import with a [prefix] only
+/// behind that prefix.
+typedef _Link = ({
+  String target,
+  bool isExport,
+  String? prefix,
+  List<Combinator> combinators,
+});
+
+/// The name of a type as written: `db.Coin` has the [prefix] `db`, `Coin` has
+/// none.
+typedef SourceName = ({String? prefix, String name});
 
 /// A class, mixin or enum. [supertypes] are the names it takes code from
 /// (`extends`, `with`, a mixin's `on`); [interfaces] are those it only
@@ -51,8 +61,8 @@ typedef _Link = ({String target, bool isExport, List<Combinator> combinators});
 typedef SourceClass = ({
   String name,
   bool isAbstract,
-  List<String> supertypes,
-  List<String> interfaces,
+  List<SourceName> supertypes,
+  List<SourceName> interfaces,
 });
 
 /// A variable or getter with a public name that is read without making an
@@ -69,7 +79,11 @@ typedef SourceValue = ({String name, Set<String> types});
 /// deep: in the type arguments of any type, in records and in functions. With
 /// [hasUntypedField], an instance field of its own has no written type, so
 /// [holds] does not tell what that one is.
-typedef SourceType = ({String name, Set<String> holds, bool hasUntypedField});
+typedef SourceType = ({
+  String name,
+  Set<SourceName> holds,
+  bool hasUntypedField,
+});
 
 /// A top-level variable that is one of Riverpod's `Provider` or
 /// `NotifierProvider`; [type] says which. Their `family` and `autoDispose`
@@ -80,7 +94,7 @@ typedef SourceProvider = ({String type, List<SourceTypeArgument> arguments});
 
 /// A type argument as written: `List<Coin>` has the [name] `List` and the
 /// [names] `List` and `Coin`. A record or function type has no [name].
-typedef SourceTypeArgument = ({String? name, Set<String> names});
+typedef SourceTypeArgument = ({SourceName? name, Set<SourceName> names});
 
 /// The files of one package's lib/, by path, generated `.g.dart` files left
 /// out.
@@ -121,9 +135,9 @@ class SourceTree {
   Set<String> ancestorsOf(SourceClass type, {String? upTo}) {
     final found = <String>{};
     void visit(SourceClass type) {
-      for (final name in type.supertypes) {
-        if (found.add(name) && name != upTo) {
-          _classesByName[name]?.forEach(visit);
+      for (final base in type.supertypes) {
+        if (found.add(base.name) && base.name != upTo) {
+          _classesByName[base.name]?.forEach(visit);
         }
       }
     }
@@ -139,27 +153,30 @@ class SourceTree {
       if (ancestorsOf(type).contains(name)) type.name,
   };
 
-  /// The file that declares the type [name] means in the file [seenFrom]: that
+  /// The file that declares what [type] means in the file [seenFrom]: that
   /// file, or one it imports, or one that such a file exports, and so on. A
+  /// name with a prefix means only what the imports with that prefix show. A
   /// library and its parts see and show the same types. For a type of a
   /// generated part, which is not in [files], it is the library. Null when no
   /// file declares it, as for a type of a package.
-  String? fileDeclaring(String name, {required String seenFrom}) {
-    final start = _libraryOf[seenFrom] ?? seenFrom;
+  String? fileDeclaring(SourceName type, {required String seenFrom}) {
+    final (:prefix, :name) = type;
+    final start = files[_libraryOf[seenFrom] ?? seenFrom];
+    if (start == null) return null;
     final searched = <String>{};
-    String? search(String path) {
-      final file = files[path];
-      if (file == null || !searched.add(path)) return null;
-      return _declaringIn(file, name) ??
-          file._links
-              .where((link) => link.isExport || path == start)
-              .where((link) => _shows(link, name))
-              .map((link) => search(link.target))
-              .nonNulls
-              .firstOrNull;
-    }
+    String? searchBehind(Iterable<_Link> links) => links
+        .where((link) => _shows(link, name))
+        .map((link) {
+          final file = files[link.target];
+          if (file == null || !searched.add(file.path)) return null;
+          return _declaringIn(file, name) ??
+              searchBehind(file._links.where((link) => link.isExport));
+        })
+        .nonNulls
+        .firstOrNull;
 
-    return search(start);
+    return (prefix == null ? _declaringIn(start, name) : null) ??
+        searchBehind(start._links.where((link) => link.prefix == prefix));
   }
 
   /// The path of [library] or of its part that declares the type [name].
@@ -203,6 +220,7 @@ SourceFile _read(String path, String text, String package) {
         file._links.add((
           target: target,
           isExport: isExport,
+          prefix: directive is ImportDirective ? directive.prefix?.name : null,
           combinators: directive.combinators,
         ));
       }
@@ -274,9 +292,12 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
       _ => null,
     };
 
-List<String> _names(Iterable<NamedType>? types) => [
-  for (final type in types ?? const <NamedType>[]) type.name.lexeme,
+List<SourceName> _names(Iterable<NamedType>? types) => [
+  ...?types?.map(_nameOf),
 ];
+
+SourceName _nameOf(NamedType type) =>
+    (prefix: type.importPrefix?.name.lexeme, name: type.name.lexeme);
 
 SourceType? _typeOf(CompilationUnitMember declaration) => switch (declaration) {
   ClassDeclaration(
@@ -325,7 +346,7 @@ SourceType _type(Token name, List<AstNode> nodes, {AstNode? body}) {
 }
 
 /// The name of every type written in [nodes], at any depth.
-Set<String> _typeNamesIn(Iterable<AstNode> nodes) {
+Set<SourceName> _typeNamesIn(Iterable<AstNode> nodes) {
   final visitor = _TypeNames();
   for (final node in nodes) {
     node.accept(visitor);
@@ -334,11 +355,11 @@ Set<String> _typeNamesIn(Iterable<AstNode> nodes) {
 }
 
 class _TypeNames extends RecursiveAstVisitor<void> {
-  final Set<String> names = {};
+  final Set<SourceName> names = {};
 
   @override
   void visitNamedType(NamedType node) {
-    names.add(node.name.lexeme);
+    names.add(_nameOf(node));
     super.visitNamedType(node);
   }
 }
@@ -377,7 +398,7 @@ SourceProvider? _provider(String name, TypeArgumentList? arguments) =>
         arguments: [
           for (final argument in arguments?.arguments ?? <TypeAnnotation>[])
             (
-              name: argument is NamedType ? argument.name.lexeme : null,
+              name: argument is NamedType ? _nameOf(argument) : null,
               names: _typeNamesIn([argument]),
             ),
         ],

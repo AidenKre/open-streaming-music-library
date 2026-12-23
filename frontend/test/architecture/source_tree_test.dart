@@ -5,6 +5,17 @@ import 'source_tree.dart';
 SourceFile _file(String text, {String path = 'shop/till/drawer.dart'}) =>
     SourceTree({path: text}, package: 'shop').files[path]!;
 
+/// `db.Coin` for a name with a prefix, `Coin` for one without.
+String _written(SourceName type) => [?type.prefix, type.name].join('.');
+
+String? _declaring(SourceTree tree, String written, {required String from}) {
+  final parts = written.split('.');
+  return tree.fileDeclaring((
+    prefix: parts.length > 1 ? parts.first : null,
+    name: parts.last,
+  ), seenFrom: from);
+}
+
 void main() {
   _directiveTests();
   _classTests();
@@ -78,7 +89,7 @@ import 'c.dart';
 void _classTests() {
   test('a class is read with what it extends, mixes in and implements', () {
     final classes = _file('''
-class A<T> extends m.Base<T> with Mix, More implements Face {}
+class A<T> extends m.Base<T> with Mix, More implements m.Face {}
 class B = Base with Mix implements Face;
 mixin C on Base implements Face {}
 class D {}
@@ -86,15 +97,15 @@ enum E with Mix implements Face { one }
 ''').classes;
 
     expect(classes.map((type) => type.name), ['A', 'B', 'C', 'D', 'E']);
-    expect(classes.map((type) => type.supertypes), [
-      ['Base', 'Mix', 'More'],
+    expect(classes.map((type) => type.supertypes.map(_written)), [
+      ['m.Base', 'Mix', 'More'],
       ['Base', 'Mix'],
       ['Base'],
       isEmpty,
       ['Mix'],
     ]);
-    expect(classes.map((type) => type.interfaces), [
-      ['Face'],
+    expect(classes.map((type) => type.interfaces.map(_written)), [
+      ['m.Face'],
       ['Face'],
       ['Face'],
       isEmpty,
@@ -229,7 +240,8 @@ mixin H {}
   });
 
   Map<String, Set<String>> holds(String text) => {
-    for (final type in _file(text).types) type.name: type.holds,
+    for (final type in _file(text).types)
+      type.name: type.holds.map(_written).toSet(),
   };
 
   test('every kind of type is read with what it holds', () {
@@ -260,7 +272,7 @@ typedef H = void Function(Coin);
   test('a held type is found at any depth', () {
     for (final (type, names) in [
       ('List<Map<String, Coin?>>', {'List', 'Map', 'String', 'Coin'}),
-      ('Loaded<m.Coin>', {'Loaded', 'Coin'}),
+      ('Loaded<m.Coin>', {'Loaded', 'm.Coin'}),
       ('(int, {Loaded<Coin> a})', {'int', 'Loaded', 'Coin'}),
       ('Coin Function(Note)', {'Coin', 'Note'}),
     ]) {
@@ -270,7 +282,7 @@ typedef H = void Function(Coin);
 
   test('a type holds the names in what it takes code from', () {
     for (final (source, names) in [
-      ('class A extends m.Base<List<Coin>> {}', {'Base', 'List', 'Coin'}),
+      ('class A extends m.Base<List<Coin>> {}', {'m.Base', 'List', 'Coin'}),
       ('class A with Mix<Coin> { int? a; }', {'Mix', 'Coin', 'int'}),
       ('class A = Base<Coin> with Mix<Note>;', {'Base', 'Coin', 'Mix', 'Note'}),
       ('mixin A on Base<Coin> {}', {'Base', 'Coin'}),
@@ -292,9 +304,12 @@ typedef H = void Function(Coin);
 }
 
 void _providerTests() {
-  List<(String, List<String?>)> providers(String text) => [
+  List<(String, List<String>)> providers(String text) => [
     for (final provider in _file(text).providers)
-      (provider.type, [for (final type in provider.arguments) type.name]),
+      (
+        provider.type,
+        [for (final type in provider.arguments) _written(type.name!)],
+      ),
   ];
 
   test('each form of a provider is the same type', () {
@@ -342,14 +357,15 @@ void _providerTests() {
     'a type argument has the names in it and, but for a record, its own',
     () {
       final provider = _file(
-        'final a = NotifierProvider<A, B<List<C>>>(A.new);'
+        'final a = NotifierProvider<A, m.B<List<m.C>>>(A.new);'
         'final d = Provider<(A, {B b})>(c);',
       ).providers;
 
-      expect(provider.first.arguments.last.name, 'B');
-      expect(provider.first.arguments.last.names, {'B', 'List', 'C'});
+      final argument = provider.first.arguments.last;
+      expect(_written(argument.name!), 'm.B');
+      expect(argument.names.map(_written), {'m.B', 'List', 'm.C'});
       expect(provider.last.arguments.single.name, isNull);
-      expect(provider.last.arguments.single.names, {'A', 'B'});
+      expect(provider.last.arguments.single.names.map(_written), {'A', 'B'});
     },
   );
 
@@ -385,7 +401,7 @@ void _declaringFileTests() {
         'class Coin {} class Drawer {}',
   }, package: 'shop');
   String? declaring(String name, {String seenFrom = 'till/drawer.dart'}) =>
-      tree.fileDeclaring(name, seenFrom: seenFrom);
+      _declaring(tree, name, from: seenFrom);
 
   test('a type is declared in the file itself, else in one it imports', () {
     expect(declaring('Drawer'), 'till/drawer.dart');
@@ -413,9 +429,35 @@ void _declaringFileTests() {
       'd.dart': 'class Coin {} class Note {}',
     }, package: 'shop');
 
-    expect(tree.fileDeclaring('Coin', seenFrom: 'a.dart'), 'd.dart');
-    expect(tree.fileDeclaring('Mint', seenFrom: 'a.dart'), 'b.dart');
-    expect(tree.fileDeclaring('Note', seenFrom: 'a.dart'), isNull);
+    expect(_declaring(tree, 'Coin', from: 'a.dart'), 'd.dart');
+    expect(_declaring(tree, 'Mint', from: 'a.dart'), 'b.dart');
+    expect(_declaring(tree, 'Note', from: 'a.dart'), isNull);
+  });
+
+  test('a prefix leads only to the imports that have it', () {
+    final tree = SourceTree({
+      'a.dart':
+          "import 'b.dart' as b; import 'c.dart'; import 'd.dart' as b;"
+          'class Coin {}',
+      'b.dart': 'class Coin {} class Note {}',
+      'c.dart': 'class Coin {} class Mint {}',
+      'd.dart': "import 'c.dart'; export 'e.dart'; class Till {}",
+      'e.dart': 'class Box {}',
+    }, package: 'shop');
+
+    for (final (written, file) in [
+      ('Coin', 'a.dart'),
+      ('b.Coin', 'b.dart'),
+      ('Mint', 'c.dart'),
+      ('b.Mint', null),
+      ('b.Note', 'b.dart'),
+      ('Note', null),
+      ('b.Till', 'd.dart'),
+      ('b.Box', 'e.dart'),
+      ('c.Coin', null),
+    ]) {
+      expect(_declaring(tree, written, from: 'a.dart'), file, reason: written);
+    }
   });
 
   test('a library and its parts see and show the same types', () {
@@ -429,11 +471,11 @@ void _declaringFileTests() {
     }, package: 'shop');
 
     for (final from in ['a.dart', 'stock/stock.dart', 'stock/box.dart']) {
-      expect(tree.fileDeclaring('Box', seenFrom: from), 'stock/box.dart');
-      expect(tree.fileDeclaring('Row', seenFrom: from), 'stock/stock.dart');
+      expect(_declaring(tree, 'Box', from: from), 'stock/box.dart');
+      expect(_declaring(tree, 'Row', from: from), 'stock/stock.dart');
     }
-    expect(tree.fileDeclaring('Mint', seenFrom: 'stock/box.dart'), 'mint.dart');
-    expect(tree.fileDeclaring('Mint', seenFrom: 'a.dart'), isNull);
+    expect(_declaring(tree, 'Mint', from: 'stock/box.dart'), 'mint.dart');
+    expect(_declaring(tree, 'Mint', from: 'a.dart'), isNull);
     expect(tree.files.keys, isNot(contains('stock/stock.g.dart')));
   });
 }

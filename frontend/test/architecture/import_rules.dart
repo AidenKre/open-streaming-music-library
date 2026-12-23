@@ -284,13 +284,15 @@ class StateTypesRule extends Rule {
       for (final other in tree.files.values)
         if (other.feature == file.feature)
           for (final declared in other.classes)
-            if ([
-              ...declared.supertypes,
-              ...declared.interfaces,
-            ].contains(type.name))
-              if (tree.fileDeclaring(type.name, seenFrom: other.path) ==
-                  type.file)
-                (name: declared.name, file: other.path),
+            if (_declaredAs(
+              tree,
+              [
+                ...declared.supertypes,
+                ...declared.interfaces,
+              ].where((base) => base.name == type.name),
+              seenFrom: other.path,
+            ).contains(type))
+              (name: declared.name, file: other.path),
     };
   }
 }
@@ -325,32 +327,45 @@ typedef _Declared = ({String name, String file});
 /// The types of the app that [names] mean in the file [seenFrom].
 Set<_Declared> _declaredAs(
   SourceTree tree,
-  Iterable<String> names, {
+  Iterable<SourceName> names, {
   required String seenFrom,
 }) => {
   for (final name in names)
     if (tree.fileDeclaring(name, seenFrom: seenFrom) case final file?)
-      (name: name, file: file),
+      (name: name.name, file: file),
 };
 
-/// The classes that extend [base] and of which an object can be made.
-Iterable<_Declared> _holdersOf(SourceTree tree, String base) => [
-  for (final file in tree.files.values)
-    for (final type in file.classes)
-      if (!type.isAbstract && tree.ancestorsOf(type).contains(base))
-        (name: type.name, file: file.path),
-];
+/// The classes that extend [base], directly or through a class of the app, and
+/// of which an object can be made.
+Iterable<_Declared> _holdersOf(SourceTree tree, String base) {
+  bool extendsBase(_Declared type) => _codeOf(tree, type)
+      .expand((code) => code.$2.supertypes)
+      .any((supertype) => supertype.name == base);
+
+  return [
+    for (final file in tree.files.values)
+      for (final declared in file.classes)
+        if (!declared.isAbstract) (name: declared.name, file: file.path),
+  ].where(extendsBase);
+}
 
 /// The interfaces of the app that [type], or a class it takes code from,
 /// `implements`.
-Set<_Declared> _interfacesOf(SourceTree tree, _Declared type) {
-  final found = <_Declared>{};
+Set<_Declared> _interfacesOf(SourceTree tree, _Declared type) => {
+  for (final (file, declared) in _codeOf(tree, type))
+    ..._declaredAs(tree, declared.interfaces, seenFrom: file),
+};
+
+/// The class [type] and the classes of the app it takes code from, each with
+/// the path of its file.
+Iterable<(String, SourceClass)> _codeOf(SourceTree tree, _Declared type) {
+  final code = <(String, SourceClass)>[];
   final visited = <_Declared>{};
   void visit(_Declared type) {
     if (!visited.add(type)) return;
     for (final declared in tree.files[type.file]!.classes) {
       if (declared.name != type.name) continue;
-      found.addAll(_declaredAs(tree, declared.interfaces, seenFrom: type.file));
+      code.add((type.file, declared));
       _declaredAs(
         tree,
         declared.supertypes,
@@ -360,7 +375,7 @@ Set<_Declared> _interfacesOf(SourceTree tree, _Declared type) {
   }
 
   visit(type);
-  return found;
+  return code;
 }
 
 /// The providers of the kind [type] whose first type argument is one of [of],

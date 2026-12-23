@@ -330,7 +330,7 @@ Set<String> oldViewFiles(SourceTree lib) => {
         !file.classes.any(
           (type) =>
               lib.ancestorsOf(type).contains('ChangeNotifier') ||
-              type.interfaces.any((name) => name.endsWith('Controls')),
+              type.interfaces.any((base) => base.name.endsWith('Controls')),
         ))
       file.path,
 };

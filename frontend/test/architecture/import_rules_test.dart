@@ -247,6 +247,21 @@ void _holderPartsTests() {
     );
   });
 
+  test('a class is not taken for one whose base has the same name', () {
+    expect(
+      _offences(_shape, {
+        'a.dart':
+            'abstract class _Base extends Holder<int> {}'
+            'class Till extends _Base {}',
+        'b.dart': 'class _Base {} class Row extends _Base {}',
+      }),
+      [
+        'a.dart declares Till without a commands interface (why)',
+        'a.dart declares Till without a state provider (why)',
+      ],
+    );
+  });
+
   test('a provider of a type of the same name elsewhere is not the part', () {
     expect(
       _offences(_shape, {
@@ -339,6 +354,12 @@ void _stateTypesTests() {
         'TeaState',
       ),
       ('class TeaState with Page<Cup> {} mixin Page<T> { T? a; }', 'TeaState'),
+      (
+        "import '../../stock/cups.dart' as stock;"
+            'class TeaState { final Cup a; }'
+            'class Cup { final stock.Cup row; }',
+        'Cup',
+      ),
     ]) {
       expect(_stateOffences(source), [
         '$state keeps $cup in $holder (why)',
