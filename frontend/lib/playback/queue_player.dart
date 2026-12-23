@@ -489,22 +489,24 @@ class QueuePlayer extends Notifier<AudioState>
 
   Future<void> skipPrevious() => _skip(PlayOrderDirection.backward);
 
-  /// Backward restarts the current track once 4 seconds of it have
-  /// played, and when there is no entry to go back to.
+  /// Backward restarts the current track once 4 seconds of it have played, and
+  /// when there is no entry to go back to.
   Future<void> _skip(PlayOrderDirection direction) {
     return _serialize(() async {
       _resetFailureRun(); // a user move starts a new failure run
       _startRebuildRun();
       final backward = direction == PlayOrderDirection.backward;
-      Future<void> stay() async {
+      Future<void> stayOnTrack() async {
         if (!backward) return;
         final wantPlay = state.playback.playWhenReady;
         await _seekCurrentInLane(Duration.zero, wantPlay: wantPlay);
       }
 
-      if (backward && state.playback.position.inSeconds > 3) return stay();
+      if (backward && state.playback.position.inSeconds > 3) {
+        return stayOnTrack();
+      }
       final QueueSlice(:sessionId, :currentItemId) = state.queue;
-      if (sessionId == null || currentItemId == null) return stay();
+      if (sessionId == null || currentItemId == null) return stayOnTrack();
 
       if (state.queue.repeatMode == QueueRepeatMode.one) {
         await _seekCurrentInLane(Duration.zero, wantPlay: true);
@@ -516,7 +518,7 @@ class QueuePlayer extends Notifier<AudioState>
         sessionId: sessionId,
         direction: direction,
       );
-      if (target == null) return stay();
+      if (target == null) return stayOnTrack();
       await _playEntry(sessionId, target.entry, target.sourceKind);
     });
   }
@@ -643,7 +645,8 @@ class QueuePlayer extends Notifier<AudioState>
     return result;
   }
 
-  /// The engine's own first: it can be one entry further than the state.
+  /// The playing entry. The engine's own first: it can be one entry further
+  /// than the state.
   int? get _currentItemId => _player.currentItemId ?? state.queue.currentItemId;
 
   /// Adds entries with [add] ([QueueOrderManager.addEntries]) and returns what
@@ -690,6 +693,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Takes the entries of [receipt] that are still ahead of the playing one
   /// out of the queue; nothing when another queue has replaced the receipt's.
+  /// Throws, with the queue as it was, when the change cannot be stored.
   Future<void> undoPlayNext(PlayNextReceipt receipt) {
     return _serialize(() async {
       if (state.queue.sessionId != receipt.sessionId) return;
@@ -698,7 +702,8 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Takes the entries added by hand that are still ahead of the playing one
-  /// out of the queue and returns them; null when there are none.
+  /// out of the queue and returns them; null when there are none. Throws, with
+  /// the queue as it was, when the change cannot be stored.
   Future<ClearedQueue?> clearManual() async {
     ClearedQueue? cleared;
     await _serialize(() async {
@@ -720,16 +725,17 @@ class QueuePlayer extends Notifier<AudioState>
   /// Puts the tracks of [cleared] that are still in the library back, behind
   /// the others added by hand. Never starts or moves playback, also when the
   /// queue has ended. Does nothing when another queue has replaced theirs, and
-  /// nothing the second time.
+  /// nothing the second time. Throws, with the queue as it was, when the change
+  /// cannot be stored.
   Future<void> restoreCleared(ClearedQueue cleared) {
     return _serialize(() async {
       final ClearedQueue(:sessionId, :entries) = cleared;
       if (state.queue.sessionId != sessionId) return;
       if (_restoredClears.contains(cleared)) return;
       final restored = await _applyQueueEdit(sessionId, () async {
-        final uuids = await _queueRepo.inLibrary([
-          for (final entry in entries) entry.uuid,
-        ]);
+        final uuids = [for (final entry in entries) entry.uuid];
+        final known = await _queueRepo.getLocalSourcesForUuids(uuids);
+        uuids.retainWhere(known.containsKey);
         if (uuids.isEmpty) return null;
         return _queueRepo.appendManualItems(sessionId, uuids);
       });
