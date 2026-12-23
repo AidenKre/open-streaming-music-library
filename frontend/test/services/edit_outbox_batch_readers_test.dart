@@ -55,6 +55,13 @@ void _countTests(EditOutboxHarness Function() harness, _SetState set) {
     expect(await h.db.pendingWriteMode('c'), 'db_only');
     expect(await h.db.pendingWriteMode('s'), isNull);
     expect(await h.outbox.hasPendingMasterWrite('b'), isTrue);
+    await h.editAll(
+      theBand,
+      ['c'],
+      {'year': 2001},
+      mode: EditWriteMode.dbAndMaster,
+    );
+    expect(await h.db.pendingWriteMode('c'), 'db_and_master');
 
     await h.db
         .update(h.db.pendingEdits)

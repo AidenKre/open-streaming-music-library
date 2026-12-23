@@ -1,9 +1,9 @@
 part of 'database.dart';
 
 /// What the search maintenance of many tracks written at once, a catalog page
-/// or an edit, reads before they are written
-/// ([AppDatabase.readSearchBeforePage]) and hands to
-/// [AppDatabase.applySearchDeltaOfPage] after it, in the same transaction.
+/// or an edit, reads before the write ([AppDatabase.readSearchBeforePage]) and
+/// hands to [AppDatabase.applySearchDeltaOfPage] after it, in the same
+/// transaction.
 final class PageSearchBefore {
   const PageSearchBefore._({
     required this.trackIds,
@@ -152,11 +152,10 @@ mixin _SearchIndex on _$AppDatabase {
   }
 
   /// Run inside the transaction of a catalog page or an edit, before its
-  /// writes: the indexed
-  /// values of the page's tracks (one query per 500 ids; a contentless index
-  /// must be given the exact old values to delete them) and what the parent
-  /// indexes hold for the artist and album ids the page writes. A page with
-  /// no entries reads nothing.
+  /// writes: the indexed values of the page's tracks (one query per 500 ids; a
+  /// contentless index must be given the exact old values to delete them) and
+  /// what the parent indexes hold for the artist and album ids the page
+  /// writes. A page with no entries reads nothing.
   Future<PageSearchBefore> readSearchBeforePage({
     required Set<String> trackIds,
     required Set<int> artistIds,
