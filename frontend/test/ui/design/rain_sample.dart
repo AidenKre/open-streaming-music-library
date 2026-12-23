@@ -26,8 +26,8 @@ const homeOnCompact = SamplePage(
   ],
   covers: [
     Rect.fromLTWH(19, 139, 150, 150),
-    Rect.fromLTWH(20, 492, 170, 170),
-    Rect.fromLTWH(200, 492, 170, 170),
+    Rect.fromLTWH(15, 487, 180, 180),
+    Rect.fromLTWH(195, 487, 180, 180),
   ],
   tapes: [
     Rect.fromLTWH(61, 138, 55, 14),
@@ -127,11 +127,11 @@ const homeOnWide = SamplePage(
     Rect.fromLTWH(880, 246, 40, 40),
     Rect.fromLTWH(880, 300, 40, 40),
     Rect.fromLTWH(880, 354, 40, 40),
-    Rect.fromLTWH(63, 443, 124, 124),
-    Rect.fromLTWH(227, 443, 124, 124),
-    Rect.fromLTWH(391, 443, 124, 124),
-    Rect.fromLTWH(555, 443, 124, 124),
-    Rect.fromLTWH(719, 443, 124, 124),
+    Rect.fromLTWH(59, 439, 132, 132),
+    Rect.fromLTWH(223, 439, 132, 132),
+    Rect.fromLTWH(387, 439, 132, 132),
+    Rect.fromLTWH(551, 439, 132, 132),
+    Rect.fromLTWH(715, 439, 132, 132),
   ],
   tapes: [Rect.fromLTWH(141, 92, 64, 14)],
   words: [
