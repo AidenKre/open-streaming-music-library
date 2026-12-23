@@ -120,7 +120,7 @@ void main() {
     expect(state.quality, isNull);
   });
 
-  test('reconciles one track on request (5B.0d playback recovery)', () async {
+  test('reconciles one track on request (playback recovery)', () async {
     await _insertTrack(
       db,
       'a',
@@ -370,7 +370,7 @@ void main() {
   // Reconcile drops a download's reference only for the path it found
   // missing, re-checked under the app-wide path lock the downloader holds
   // from its rename to its DB write.
-  group('8B.2b: reconcile vs a download committing meanwhile', () {
+  group('reconcile vs a download committing meanwhile', () {
     test(
       'a full reconcile keeps a new path committed during the scan',
       () async {
@@ -460,7 +460,7 @@ void main() {
   });
   // Rows are cleared one by one; a failure on a later row must not hide
   // the rows already cleared from the download status.
-  test('8B.2b review: a failure after a row was cleared still publishes '
+  test('a failure after a row was cleared still publishes '
       'the change', () async {
     final a = p.join(tmp.path, 'a.m4a');
     final b = p.join(tmp.path, 'b.m4a');

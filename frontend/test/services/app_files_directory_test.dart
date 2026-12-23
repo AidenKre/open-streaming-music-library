@@ -5,71 +5,56 @@
 // macOS (sandboxed), iOS and Android keep the documents folder.
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+import '../helpers/devices.dart';
 
 const _selector = 'lib/services/app_files_directory.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   group('the folder for downloads and stored covers', () {
-    for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
-      test('is the support folder on ${platform.name}', () {
+    for (final (name, device) in [
+      ('linux', linuxDevice),
+      ('windows', windowsDevice),
+    ]) {
+      test('is the support folder on $name', () {
         expect(
-          appFilesDirectoryFor(platform),
+          appFilesDirectoryFor(device),
           equals(getApplicationSupportDirectory),
         );
       });
     }
 
-    for (final platform in [
-      TargetPlatform.macOS,
-      TargetPlatform.iOS,
-      TargetPlatform.android,
+    for (final (name, device) in [
+      ('macOS', macDevice),
+      ('iOS', iPhoneDevice),
+      ('android', androidDevice),
     ]) {
-      test('is the documents folder on ${platform.name}, as before', () {
+      test('is the documents folder on $name, as before', () {
         expect(
-          appFilesDirectoryFor(platform),
+          appFilesDirectoryFor(device),
           equals(getApplicationDocumentsDirectory),
         );
       });
     }
   });
 
-  // The app's own lookup follows the platform it runs on.
-  group('appFilesDirectory on this device', () {
-    const channel = MethodChannel('plugins.flutter.io/path_provider');
-    final asked = <String>[];
-
-    setUp(() {
-      asked.clear();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            asked.add(call.method);
-            return '/no-such-folder/${call.method}';
-          });
-    });
-    tearDown(() {
-      debugDefaultTargetPlatformOverride = null;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
-    });
-
-    for (final (platform, method) in [
-      (TargetPlatform.linux, 'getApplicationSupportDirectory'),
-      (TargetPlatform.windows, 'getApplicationSupportDirectory'),
-      (TargetPlatform.android, 'getApplicationDocumentsDirectory'),
-    ]) {
-      test('asks for $method on ${platform.name}', () async {
-        debugDefaultTargetPlatformOverride = platform;
-        await appFilesDirectory();
-        expect(asked, [method]);
-      });
+  // The app's own lookup follows the device it runs on.
+  test('downloads go to the folder of the device the app runs on', () {
+    for (final device in [linuxDevice, macDevice]) {
+      final container = ProviderContainer.test(
+        overrides: [capabilitiesProvider.overrideWithValue(device)],
+      );
+      expect(
+        container.read(downloadDirectoryProvider),
+        equals(appFilesDirectoryFor(device)),
+      );
     }
   });
 
