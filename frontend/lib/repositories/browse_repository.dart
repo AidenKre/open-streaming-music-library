@@ -4,6 +4,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
@@ -120,6 +121,15 @@ class BrowseRepository {
         )
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
   }
+
+  /// The live facts of each of [artistIds], by artist id, read in one
+  /// statement however many there are. The numbers are those of [watchCount]
+  /// for the artist with the same filter. An id the library does not have is
+  /// absent; an artist of whom the filter keeps nothing has zeros.
+  Stream<Map<int, ArtistFacts>> watchArtistFacts(
+    Iterable<int> artistIds, {
+    bool downloadedOnly = false,
+  }) => throw UnimplementedError();
 
   // ── Library lists ───────────────────────────────────────────────────────
 
