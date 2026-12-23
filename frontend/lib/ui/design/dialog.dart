@@ -7,6 +7,7 @@ import 'ink_marks.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'panel_paper.dart';
+import 'scrolling_content.dart';
 
 /// A question on a torn sheet of paper with tape at its upper corners, for a
 /// centred `PanelRoute`. On a phone it has 16 pixels of page at each side,
@@ -86,7 +87,7 @@ class Dialog extends StatelessWidget {
         const SizedBox(height: 16),
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: highestRemark),
-          child: PanelScroll(child: remark),
+          child: ScrollingContent(child: remark),
         ),
       ],
       const SizedBox(height: 18),
