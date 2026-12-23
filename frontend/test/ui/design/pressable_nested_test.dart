@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction, Tristate;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +27,7 @@ void main() {
   _pointerTests();
   _disabledTests();
   _keyboardTests();
+  _screenReaderTests();
 }
 
 void _pointerTests() {
@@ -181,5 +184,19 @@ void _keyboardTests() {
     await tester.pump();
     await pressKey(tester, LogicalKeyboardKey.enter);
     expect(pressable.reports, ['row: tap']);
+  });
+}
+
+void _screenReaderTests() {
+  testWidgets('a screen reader finds a disabled button in a row on its own, as '
+      'disabled and with nothing to press', (tester) async {
+    final pressable = Pressables();
+    await _showRowWithButton(tester, pressable, enabled: false);
+
+    final button = tester.getSemantics(named('drawing of button'));
+    final data = button.getSemanticsData();
+    expect(button.rect.size, const Size(48, 48));
+    expect(data.hasAction(SemanticsAction.tap), isFalse);
+    expect(data.flagsCollection.isEnabled, Tristate.isFalse);
   });
 }

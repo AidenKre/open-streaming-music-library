@@ -41,6 +41,9 @@ const _menuKeys = [
 /// callback for, and the outer one gets the rest. A disabled inner one takes
 /// the same presses and reports none of them: a tap on a disabled button in a
 /// row is not a tap on the row.
+///
+/// A screen reader finds each one as an item of its own, so a role or a label
+/// for it is set inside [builder], not around the [Pressable].
 class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
@@ -128,6 +131,8 @@ class _PressableState extends State<Pressable> {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    container: true,
+    enabled: widget.enabled,
     onTap: widget.enabled ? widget.onTap : null,
     onLongPress: widget.enabled ? widget.onLongPress : null,
     child: MouseRegion(
