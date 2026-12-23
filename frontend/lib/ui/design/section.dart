@@ -122,8 +122,6 @@ class _PlainHeading extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     container: true,
     header: true,
-    label: title,
-    excludeSemantics: true,
     child: Padding(
       padding: EdgeInsets.only(left: context.osml.space(.xxs)),
       child: SpacedCapitals(title, ink: .firstInk),

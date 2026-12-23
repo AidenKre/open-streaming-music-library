@@ -332,11 +332,8 @@ class PageHeader {
   /// The line below the name of a page.
   Widget _lineBelow(String line) => Padding(
     padding: isWide
-        ? EdgeInsets.only(
-            left: _spec.exit == null ? 40 : 48,
-            right: _right,
-          ).add(const EdgeInsets.only(top: 19, bottom: 8))
-        : const EdgeInsets.fromLTRB(18, 0, 16, 8),
+        ? EdgeInsets.fromLTRB(_spec.exit == null ? 40 : 48, 19, _right, 8)
+        : EdgeInsets.fromLTRB(18, 0, _right, 8),
     child: _MutedLine(line, step: isWide ? .body : .detail),
   );
 }

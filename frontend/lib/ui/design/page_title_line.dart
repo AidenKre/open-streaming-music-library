@@ -94,8 +94,10 @@ class RenderPageTitleLine extends RenderBox
     if (child.parentData is! BoxParentData) child.parentData = BoxParentData();
   }
 
+  BoxParentData _placeOf(RenderBox child) => child.parentData! as BoxParentData;
+
   void _put(RenderBox child, double left, double top) =>
-      (child.parentData! as BoxParentData).offset = Offset(left, top);
+      _placeOf(child).offset = Offset(left, top);
 
   Size _layOut(PageTitleLinePart part, double maxWidth) {
     final child = childForSlot(part);
@@ -130,15 +132,16 @@ class RenderPageTitleLine extends RenderBox
     if (childForSlot(.beside) case final child?) {
       final left = end == 0 ? 0.0 : end + _beforeBeside;
       // Its first line is as high as a button; what is below hangs over.
-      _put(child, left, middle - 24);
-      bottom = math.max(bottom, middle - 24 + beside.height);
+      final top = middle - 24;
+      _put(child, left, top);
+      bottom = math.max(bottom, top + beside.height);
     }
     if (childForSlot(.refresh) case final child?) {
       _put(child, end + _beforeRefresh, middle - refresh.height / 2);
       end += _beforeRefresh + refresh.width;
     }
     if (childForSlot(.beside) case final child?) {
-      end = (child.parentData! as BoxParentData).offset.dx + beside.width;
+      end = _placeOf(child).offset.dx + beside.width;
     }
     _layOutPatch(from: end + _gap, to: width + _measures.patch.reach);
     size = constraints.constrain(Size(width, bottom));
@@ -171,8 +174,7 @@ class RenderPageTitleLine extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     for (final child in _shownChildren.toList().reversed) {
-      final place = (child.parentData! as BoxParentData).offset;
-      context.paintChild(child, offset + place);
+      context.paintChild(child, offset + _placeOf(child).offset);
     }
   }
 
@@ -183,7 +185,7 @@ class RenderPageTitleLine extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       _shownChildren.any(
         (child) => result.addWithPaintOffset(
-          offset: (child.parentData! as BoxParentData).offset,
+          offset: _placeOf(child).offset,
           position: position,
           hitTest: (result, position) =>
               child.hitTest(result, position: position),
