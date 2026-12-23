@@ -571,7 +571,7 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 
 ### After an account is deleted
 
-- Signing in ends at once on every device and the username is free. The server removes the files, the database rows and the covers, usually within seconds.
+- Signing in ends at once on every device and the username is free. The running server then removes the files, the database rows and the covers.
 - The account's import folder is emptied once. Files put there afterwards stay.
 - An empty user row stays for about 15 minutes, while the server looks again for anything written late. It counts toward `OSML_MAX_USERS`. A restart removes it at once.
 - While the music disk is not there, nothing is removed; removal goes on when it is back.
