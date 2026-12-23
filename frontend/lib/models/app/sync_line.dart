@@ -1,7 +1,7 @@
 import 'package:frontend/models/app/value_equal.dart';
 
-/// What a page says about the library sync, in one line. The type names the
-/// one button the line offers, if any.
+/// What a page says about the library sync, in one line. The type tells
+/// whether another sync, or only a reset of this device, can help.
 sealed class SyncLine extends ValueEqual {
   const SyncLine(this.message);
 
@@ -16,27 +16,27 @@ final class NoSyncLine extends SyncLine {
   const NoSyncLine() : super(null);
 }
 
-/// A sync is running; no button.
+/// A sync is running.
 final class SyncingLine extends SyncLine {
   const SyncingLine() : super(sentence);
 
   static const sentence = 'Syncing your library…';
 }
 
-/// The last sync failed and another may succeed; the button is "Try again".
+/// The last sync failed, and the server sent no sentence saying why.
 final class SyncFailedLine extends SyncLine {
   const SyncFailedLine() : super(sentence);
 
   static const sentence = "Couldn't sync your library.";
 }
 
-/// The server refused the last sync and said, in its own [message], why
-/// another cannot help; no button.
+/// The server refused the last sync; [message] is its own sentence. Another
+/// sync cannot help until the server is repaired.
 final class SyncRefusedLine extends SyncLine {
   const SyncRefusedLine(String super.message);
 }
 
-/// Only a reset of this device helps; the button opens Settings.
+/// Only a reset of this device helps.
 final class ServerRestoredLine extends SyncLine {
   const ServerRestoredLine() : super(sentence);
 

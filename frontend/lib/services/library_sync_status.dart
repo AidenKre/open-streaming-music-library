@@ -14,7 +14,7 @@ enum LibrarySyncStatus {
   syncing,
 
   /// The last sync failed while online; [librarySyncRefusalProvider] has the
-  /// server's reason when it said a retry cannot help.
+  /// server's own sentence, if it sent one with a refusal.
   failed,
 
   /// The last sync failed because the server's library looks restored from
