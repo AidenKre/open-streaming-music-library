@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 
@@ -91,6 +92,10 @@ Future<void> _drawScene(WidgetTester tester, _Scene scene, String theme) async {
       }
       expect(tester.takeException(), isNull);
       _expectTabs(tester, scene);
+      if (scene.hasSelectBar) {
+        final bar = tester.getRect(find.byType(SelectBar));
+        expect((bar.top, bar.bottom), (662, 788));
+      }
       if (scene.hasDialog) {
         final dimmed = find.byKey(const ValueKey('dimmed'));
         expect(tester.getRect(dimmed).bottom, 732);
@@ -111,7 +116,9 @@ class _SceneFrame extends StatelessWidget {
     final page = SampleFramePage(
       title: scene.tab.label,
       cover: cover,
-      selectBar: scene.hasSelectBar ? const SampleSelectBar() : null,
+      selectBar: scene.hasSelectBar
+          ? sampleSelectBar(secondLine: 'Albums')
+          : null,
     );
     return SampleDialog(
       place: const RelativeRect.fromLTRB(16, 221, 16, 241),

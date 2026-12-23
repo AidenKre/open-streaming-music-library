@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import 'approved_places.dart' show approvedFrameTimes;
 import 'covered_page_sample.dart';
 import 'rain_sample.dart';
 
@@ -50,9 +51,6 @@ const _scenes = <_Scene>[
   ),
   (state: 'sign_in', size: _wide, page: signInOnWide, bar: null, barHeight: 0),
 ];
-
-/// The moments the approved pages are drawn at, in tenths of a second.
-const _moments = [0, 13, 26, 39];
 
 void main() {
   setUpAll(loadAppFonts);
@@ -107,17 +105,17 @@ void _renderTests() {
     ) async {
       final cover = sampleCover();
       for (final scene in _scenes) {
-        for (final tenths in _moments) {
+        for (final MapEntry(key: name, value: time)
+            in approvedFrameTimes.entries) {
           await captureRenders(
             tester,
             page: 'rain_$theme',
-            state: '${scene.state}_t${'$tenths'.padLeft(2, '0')}',
+            state: '${scene.state}_$name',
             widths: [scene.size.width],
             height: scene.size.height,
-            textScales: [1, if (tenths == 13) 1.3],
+            textScales: [1, if (time == approvedFrameTimes['t13']) 1.3],
             builder: (_) => _window(scene, tokens, cover),
-            beforeCapture: (tester) =>
-                tester.pump(Duration(milliseconds: 100 * tenths)),
+            beforeCapture: (tester) => tester.pump(time),
           );
           expect(tester.takeException(), isNull, reason: scene.state);
         }

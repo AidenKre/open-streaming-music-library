@@ -12,6 +12,7 @@ import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/select_button.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/painted_parts.dart';
 import '../../helpers/painted_pixels.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
@@ -231,31 +232,20 @@ void _groundTests() {
   });
 }
 
-/// Records the parts of the header and the slim head that are built while
-/// [body] runs. The rows have none of these.
-Future<List<Widget>> _headBuildsDuring(Future<void> Function() body) async {
-  final builds = <Widget>[];
-  debugOnRebuildDirtyWidget = (element, _) {
-    final widget = element.widget;
-    switch (widget) {
-      case Button() || Display() || SelectButton() || RefreshButton() || Text():
-        builds.add(widget);
-    }
-  };
-  try {
-    await body();
-  } finally {
-    debugOnRebuildDirtyWidget = null;
-  }
-  return builds;
-}
+/// Whether [element] is a part of the header or the slim head. The rows have
+/// none of these.
+bool _isInHead(Element element) => switch (element.widget) {
+  Button() || Display() || SelectButton() || RefreshButton() || Text() => true,
+  _ => false,
+};
 
 void _buildTests() {
   testWidgets('scrolling builds neither head again while the slim head stays '
       'shown or stays hidden', (tester) async {
     final stage = PageStage(tester);
-    final atFirst = await _headBuildsDuring(
+    final atFirst = await widgetsBuiltDuring(
       () => stage.show(_album(), frame: _withBell),
+      where: _isInHead,
     );
     expect(atFirst.whereType<Display>(), isNotEmpty);
     final headerHeight = tester.getTopLeft(rowAt(0)).dy;
@@ -270,11 +260,11 @@ void _buildTests() {
     ]) {
       // The first of them may bring the slim head or take it away.
       await stage.scrollTo(offsets.first);
-      final builds = await _headBuildsDuring(() async {
+      final builds = await widgetsBuiltDuring(() async {
         for (final offset in offsets.skip(1)) {
           await stage.scrollTo(offset);
         }
-      });
+      }, where: _isInHead);
       expect(builds, isEmpty, reason: where);
     }
   });

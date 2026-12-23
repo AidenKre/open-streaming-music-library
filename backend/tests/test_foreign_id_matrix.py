@@ -729,6 +729,28 @@ def _preview_upload_item(w: World) -> None:
     assert (r.status_code, r.content) == (200, b"alex audio")
 
 
+def _upload_item_cover(w: World) -> None:
+    # The picture inside sam's review-ready file is no picture for alex.
+    from app.services import metadata
+    from app.services.ffmpeg_runner import CaptureResult
+    from tests.tool_stand_ins import CaptureRunner
+    from tests.upload_commit_fixtures import ready_item
+
+    root = w.client.app.state.upload_receipt.uploads_root
+    theirs = ready_item(w.db, root, owner_id=w.sam_id)["item_uuid"]
+    mine = ready_item(w.db, root, owner_id=w.alex_id)["item_uuid"]
+    picture = png()
+    with pytest.MonkeyPatch.context() as patch:
+        runner = CaptureRunner({"ffmpeg": CaptureResult(0, picture, "")})
+        patch.setattr(metadata, "run_capture", runner)
+        foreign = w.request("GET", f"/tracks/uploads/items/{theirs}/cover")
+        unknown = w.request("GET", f"/tracks/uploads/items/{UNKNOWN_UPLOAD}/cover")
+        r = w.request("GET", f"/tracks/uploads/items/{mine}/cover")  # control
+    assert (foreign.status_code, unknown.status_code) == (404, 404), foreign.text
+    assert foreign.json() == unknown.json()
+    assert (r.status_code, r.content) == (200, picture)
+
+
 def _commit_body(**acks: list[str]) -> dict[str, object]:
     return {
         "operation_uuid": str(uuid.uuid4()),
@@ -1229,6 +1251,7 @@ PROBES = {
     ("PUT", "/tracks/uploads/items/{item_uuid:uuid}/content", "item_uuid"): _put_upload_content,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/retry", "item_uuid"): _retry_upload_item,
     ("GET", "/tracks/uploads/items/{item_uuid:uuid}/preview", "item_uuid"): _preview_upload_item,
+    ("GET", "/tracks/uploads/items/{item_uuid:uuid}/cover", "item_uuid"): _upload_item_cover,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "item_uuid"): _commit_upload_item,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "body"): _commit_upload_item_body,
     (

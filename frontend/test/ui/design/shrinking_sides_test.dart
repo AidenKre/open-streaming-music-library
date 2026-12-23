@@ -17,6 +17,7 @@ Rect _childIn(WidgetTester tester) =>
 void main() {
   _roomTests();
   _measuredTests();
+  _leastWidthTests();
 }
 
 void _roomTests() {
@@ -70,6 +71,32 @@ void _measuredTests() {
 
       await pumpPiece(tester, box, width: room);
       expect(tester.getSize(_sides), measured, reason: 'in $room');
+    }
+  });
+}
+
+void _leastWidthTests() {
+  testWidgets('a parent learns the least width at which the child keeps its '
+      'line whole', (tester) async {
+    for (final (widest, least) in [(15.0, 132.0), (4.0, 128.0), (0.0, 120.0)]) {
+      final part = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: ShrinkingSides(widest: widest, child: _child),
+      );
+      await pumpPiece(tester, part);
+      final offered = leastUnbrokenWidthOf(
+        tester.renderObject(find.byWidget(part)),
+      );
+      expect(offered, closeTo(least, 0.01), reason: 'sides of $widest');
+
+      for (final (width, height) in [(offered, 10.0), (offered - 1, 20.0)]) {
+        await pumpPiece(tester, part, width: width);
+        expect(
+          _childIn(tester).height,
+          height,
+          reason: 'sides of $widest in $width',
+        );
+      }
     }
   });
 }

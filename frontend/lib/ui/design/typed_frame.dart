@@ -17,8 +17,9 @@ enum FrameMarks {
   /// Nearly closed, for a frame that shows no state.
   plain(level: '------=--~-', upright: '||||:|!|'),
 
-  /// With every second mark left out, for the place of a cover that loads.
-  loading(level: '- ', upright: ':'),
+  /// With about every second mark left out, for the place of a cover that loads
+  /// or that there is none of.
+  sparse(level: '- ', upright: ':'),
 
   /// Typed twice, the second time a pixel further right and down, for a choice
   /// of a list.

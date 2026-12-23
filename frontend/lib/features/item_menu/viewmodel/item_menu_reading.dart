@@ -4,12 +4,9 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/list_query.dart';
-import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
-import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -117,7 +114,7 @@ ItemMenuReading _watchArtist(
   ItemMenuSubject subject,
   ArtistScope scope,
 ) {
-  final read = ref.watch(_artistProvider(scope.artistId));
+  final read = ref.watch(artistSummaryProvider(scope.artistId));
   final counts = ref.watch(artistDownloadCountsProvider(scope.artistId)).value;
   return (
     subject: subject,
@@ -145,24 +142,3 @@ ItemMenuFacts _collectionFacts(Ref ref, LibraryScope scope, int? downloaded) =>
       downloadedCount: downloaded,
       offersConvert: false,
     );
-
-/// An artist with the numbers of their albums, without the single groupings,
-/// and of their singles; null while the library does not have the artist.
-final _artistProvider = StreamProvider.autoDispose
-    .family<({ArtistUI artist, int albums, int singles})?, int>((ref, id) {
-      final library = ref.watch(browseRepositoryProvider);
-      // The albums are sent again after every write to the catalog, also one
-      // that changes only the artist or the singles.
-      return library.watchAlbums(artistId: id).asyncMap((albums) async {
-        final artist = (await library.getArtistsByIds([id])).firstOrNull;
-        if (artist == null) return null;
-        final singles = await library
-            .watchCount(ListQuery(kind: MediaKind.singles, artistId: id))
-            .first;
-        return (
-          artist: artist,
-          albums: albums.where((album) => !album.isSingleGrouping).length,
-          singles: singles,
-        );
-      });
-    });

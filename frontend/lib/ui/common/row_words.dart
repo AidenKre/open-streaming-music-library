@@ -61,6 +61,9 @@ class RowWords extends StatelessWidget {
   /// speaks it.
   final String? explanation;
 
+  /// Between two facts of a row.
+  static const betweenFacts = '  ·  ';
+
   /// How [words] are typed.
   static TextSpan spanOf(
     OsmlTokens osml,
@@ -71,7 +74,7 @@ class RowWords extends StatelessWidget {
     style: osml.type(step).copyWith(color: osml.color(ink)),
     children: [
       for (final (index, word) in words.indexed) ...[
-        if (index > 0) TextSpan(text: word.isState ? ' · ' : '  ·  '),
+        if (index > 0) TextSpan(text: word.isState ? ' · ' : betweenFacts),
         TextSpan(
           text: word.isInCapitals ? word.text.toUpperCase() : word.text,
           style: word._styleIn(osml),

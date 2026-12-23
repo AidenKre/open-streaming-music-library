@@ -436,7 +436,7 @@ ToastMessage? playbackOutcomeToast(
   return ToastMessage(
     message,
     action: outcome is Failed
-        ? ToastAction(label: 'Try again', onPressed: tryAgain)
+        ? ToastAction(.tryAgain, onPressed: tryAgain)
         : null,
   );
 }
@@ -453,7 +453,7 @@ ToastMessage _queueAdditionToast(
     PlaysNext(:final receipt, :final playingTitle) => ToastMessage(
       '$added ${count == 1 ? 'plays' : 'play'} next.',
       detail: playingTitle == null ? null : 'After “$playingTitle”.',
-      action: ToastAction(label: 'Undo', onPressed: () => undo(receipt)),
+      action: ToastAction(.undo, onPressed: () => undo(receipt)),
     ),
     AddedToQueue() => ToastMessage('$added added to the queue.'),
   };

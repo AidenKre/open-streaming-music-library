@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'line_look.dart';
+import 'percent_text.dart';
 import 'printed_line.dart';
 
 /// A line that shows how far something is: signs in the first ink up to
@@ -39,7 +40,7 @@ class ProgressBar extends StatelessWidget {
     return Semantics(
       container: true,
       label: label,
-      value: value == null ? null : '${(value * 100).round()}%',
+      value: value == null ? null : percentText(value),
       child: PrintedLine(value: value, look: look),
     );
   }

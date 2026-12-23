@@ -37,6 +37,10 @@ final everyButton = <String, MakeButton>{
   ),
 };
 
+/// The design's button with the label [label].
+Finder buttonNamed(String label) =>
+    find.byWidgetPredicate((part) => part is Button && part.label == label);
+
 /// The frame or the slab of a button.
 final buttonGround = find.byWidgetPredicate(
   (part) => part is Box || part is Slab,

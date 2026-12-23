@@ -199,7 +199,7 @@ class _LoadingFrame extends CustomPainter {
     paintFrame(
       canvas,
       const Rect.fromLTWH(2, 5, 36, 36),
-      marks: .loading,
+      marks: .sparse,
       ink: ink.withValues(alpha: ink.a * 0.8 * 0.475),
       seed: 80,
     );
