@@ -4,12 +4,9 @@ import 'cut_paper.dart';
 import 'osml_theme.dart';
 
 /// The content of a frame or slab: [words] with [mark] before their first line
-/// and [reason] below them.
+/// and [reason] below them. It is at least 38 pixels high.
 class MenuLine extends StatelessWidget {
   const MenuLine({super.key, this.mark, required this.words, this.reason});
-
-  /// The least height of a row, with 3 pixels above and below the line.
-  static const height = 44.0;
 
   final Widget? mark;
   final Widget words;
@@ -22,7 +19,7 @@ class MenuLine extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale;
 
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: height - 2 * 3),
+      constraints: const BoxConstraints(minHeight: 38),
       child: Align(
         heightFactor: 1,
         child: Padding(

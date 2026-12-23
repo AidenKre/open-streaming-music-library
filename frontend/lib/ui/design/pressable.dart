@@ -47,7 +47,7 @@ class Pressable extends StatefulWidget {
     this.onLongPress,
     this.onRightClick,
     this.ringOutside = 0,
-    this.minHeight = TouchTarget.defaultHeight,
+    this.minHeight,
     required this.builder,
   });
 
@@ -71,9 +71,9 @@ class Pressable extends StatefulWidget {
   /// letters at its very edge. The target stays as large as it is.
   final double ringOutside;
 
-  /// The least height of the target, for the rows of a list that are closer
-  /// together than other targets.
-  final double minHeight;
+  /// The least height of the target where that is not the one of a
+  /// [TouchTarget], for the rows of a list that are closer together.
+  final double? minHeight;
 
   final Widget Function(BuildContext context, Set<WidgetState> states) builder;
 

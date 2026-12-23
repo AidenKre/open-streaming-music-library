@@ -353,7 +353,8 @@ class _RowsState extends State<_Rows> {
   }
 
   void _focus(FocusNode stop) {
-    // The focus goes back to the one before when an item goes or is turned off.
+    // When the item goes or is turned off, the focus goes back to what had it
+    // last.
     _noItem.requestFocus();
     stop.requestFocus();
     for (final policy in const [
@@ -540,6 +541,10 @@ class _Header extends StatelessWidget {
 /// Takes what an item calls, or null for nothing.
 typedef _OnPress = void Function(VoidCallback? onTap);
 
+/// The least height of a row: that of a [MenuLine] and 3 pixels above and below
+/// it.
+const _rowHeight = 44.0;
+
 bool _isHot(Set<WidgetState> states) =>
     states.contains(WidgetState.hovered) ||
     states.contains(WidgetState.focused);
@@ -574,7 +579,7 @@ class _ActionTarget extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Pressable(
     enabled: action._isOn,
-    minHeight: MenuLine.height,
+    minHeight: _rowHeight,
     onTap: () => onPress(action.onTap),
     builder: (context, states) => Semantics(
       button: true,
@@ -635,7 +640,7 @@ class _ChoiceTarget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
-    minHeight: MenuLine.height,
+    minHeight: _rowHeight,
     onTap: () => onPress(choice.isChosen ? null : choice.onTap),
     builder: (context, states) => Semantics(
       button: true,
