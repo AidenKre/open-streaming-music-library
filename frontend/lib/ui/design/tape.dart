@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'ink_marks.dart';
 import 'noise.dart';
 import 'osml_theme.dart';
-import 'paper_cut.dart';
+import 'rough_cut.dart';
 import 'tokens.dart';
 
 enum _Held { cover, sheet, sheetTop, bottomSheet, bottomMenu }
@@ -165,7 +165,7 @@ class _TapePainter extends CustomPainter {
       height: 15,
     );
     canvas.drawPath(
-      cutPaper(strip, seed: seed, wander: 0.9),
+      cutRoughly(strip, seed: seed, amplitude: 0.9),
       Paint()..color = ink.withValues(alpha: 0.26),
     );
 

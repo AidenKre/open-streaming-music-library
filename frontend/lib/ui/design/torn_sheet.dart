@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 import 'osml_theme.dart';
-import 'paper_cut.dart';
+import 'rough_cut.dart';
 
 /// A sheet of paper under [child] that lies over the page: torn along the top
 /// and the bottom, cut along the sides, over a soft shadow that is weaker in
@@ -55,7 +55,13 @@ class _SheetPainter extends CustomPainter {
     );
     _paintHatch(canvas, sheet);
     canvas.drawPath(
-      cutPaper(sheet, seed: 17, wander: 1.2, tornTop: 3.2, tornBottom: 3.6),
+      cutRoughly(
+        sheet,
+        seed: 17,
+        amplitude: 1.2,
+        tornTop: 3.2,
+        tornBottom: 3.6,
+      ),
       Paint()..color = paper,
     );
     _paintTornEdges(canvas, sheet);

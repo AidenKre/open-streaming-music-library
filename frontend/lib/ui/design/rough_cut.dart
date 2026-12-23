@@ -1,26 +1,32 @@
 import 'dart:math' as math;
-
-import 'package:flutter/widgets.dart';
+import 'dart:ui';
 
 import 'noise.dart';
 
-/// The outline of a piece of [paper] cut by hand: its edges wander up to
-/// [wander] pixels off the line. The top and the bottom one are torn instead
-/// where [tornTop] and [tornBottom] say how far.
-Path cutPaper(
-  Rect paper, {
+/// The outline of [strip] as if cut by hand: its edges wander up to
+/// [amplitude] pixels off the line, for the same [seed] always alike. The top
+/// and the bottom one are torn instead where [tornTop] and [tornBottom] say how
+/// far.
+Path cutRoughly(
+  Rect strip, {
   required int seed,
-  required double wander,
+  required double amplitude,
   double? tornTop,
   double? tornBottom,
 }) {
+  if (strip.isEmpty) return Path();
   final corners = [
-    paper.topLeft,
-    paper.topRight,
-    paper.bottomRight,
-    paper.bottomLeft,
+    strip.topLeft,
+    strip.topRight,
+    strip.bottomRight,
+    strip.bottomLeft,
   ];
-  final reaches = [tornTop ?? wander, wander, tornBottom ?? wander, wander];
+  final reaches = [
+    tornTop ?? amplitude,
+    amplitude,
+    tornBottom ?? amplitude,
+    amplitude,
+  ];
   return Path()..addPolygon([
     for (final (side, from) in corners.indexed)
       ..._edge(from, corners[(side + 1) % 4], side, seed, reaches[side]),

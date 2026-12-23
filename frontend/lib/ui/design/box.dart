@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 import 'osml_theme.dart';
-import 'paper_cut.dart';
+import 'rough_cut.dart';
 import 'tokens.dart';
 
 /// A frame typed along the four edges of [child], with a '+' on each corner.
@@ -51,7 +51,7 @@ class _PaperPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) => canvas.drawPath(
-    cutPaper(Offset.zero & size, seed: seed, wander: 1.4),
+    cutRoughly(Offset.zero & size, seed: seed, amplitude: 1.4),
     Paint()..color = color,
   );
 
