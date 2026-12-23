@@ -1,62 +1,148 @@
 part of 'database.dart';
 
-mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex {
+/// Every track an entry of the outbox edits, one row per entry and track.
+const _editedTracks =
+    'SELECT e.id, e.status, e.write_mode, e.values_json, '
+    'b.edit_id IS NOT NULL AS in_batch, '
+    'COALESCE(b.uuid_id, e.uuid_id) AS uuid_id, '
+    'COALESCE(b.original_values_json, e.original_values_json) '
+    'AS original_values_json '
+    'FROM pending_edits e '
+    'LEFT JOIN pending_batch_tracks b ON b.edit_id = e.id';
+
+/// What one entry of the outbox did to one track.
+typedef _TrackEdit = ({
+  int entryId,
+  bool inBatch,
+  String uuidId,
+  Map<String, Object?> values,
+  Map<String, Object?> before,
+});
+
+mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// A tombstoned track can never accept its unsent edits: resolve the
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without
   /// sending anything. Rows already rejected keep their own reason;
-  /// `take_server` rows are untouched. Run inside the transaction that deletes
-  /// the tracks.
-  Future<void> rejectUnsentEditsOfDeletedTracks(List<String> uuids) =>
-      (update(pendingEdits)..where(
-            (t) =>
-                t.uuidId.isIn(uuids) &
-                t.status.isIn(const [
-                  PendingEditStatus.pending,
-                  PendingEditStatus.conflicted,
-                ]),
-          ))
-          .write(
-            const PendingEditsCompanion(
-              status: Value(PendingEditStatus.rejected),
-              rejectionReason: Value(trackGoneRejectionReason),
-              serverRevision: Value(null),
-            ),
-          );
+  /// `take_server` rows are untouched. The track leaves every unsettled batch
+  /// that is not being sent; a batch without a track left is rejected too. Run
+  /// inside the transaction that deletes the tracks.
+  Future<void> rejectUnsentEditsOfDeletedTracks(List<String> uuids) async {
+    const gone = PendingEditsCompanion(
+      status: Value(PendingEditStatus.rejected),
+      rejectionReason: Value(trackGoneRejectionReason),
+      serverRevision: Value(null),
+    );
+    const unsettled = [PendingEditStatus.pending, PendingEditStatus.conflicted];
+    await (update(pendingEdits)
+          ..where((t) => t.uuidId.isIn(uuids) & t.status.isIn(unsettled)))
+        .write(gone);
+
+    final open = selectOnly(pendingEdits)
+      ..addColumns([pendingEdits.id])
+      ..where(
+        pendingEdits.sent.equals(false) & pendingEdits.status.isIn(unsettled),
+      );
+    final left =
+        await (delete(pendingBatchTracks)
+              ..where((t) => t.uuidId.isIn(uuids) & t.editId.isInQuery(open)))
+            .goAndReturn();
+    for (final id in {for (final track in left) track.editId}) {
+      if ((await _tracksOfBatch(id)).isNotEmpty) continue;
+      final batch = await (select(
+        pendingEdits,
+      )..where((t) => t.id.equals(id))).getSingle();
+      await takeBackEdit(batch);
+      await (update(pendingEdits)..where((t) => t.id.equals(id))).write(gone);
+    }
+  }
 
   // ── Optimistic edit write (outbox) ────────────────────────────────────
 
   /// Applies the touched fields of a pending edit to the local denormalized
-  /// `trackmetadata` text + a targeted single-row FTS update, so the edit shows
-  /// immediately. Deliberately does NOT repoint `artist_id`/`album_id` (that is
-  /// the server helper's job) — so after an artist rename the tile shows the
-  /// new text but the track stays under the old artist node until flush+sync.
-  Future<void> applyOptimisticTrackEdit(
-    String uuidId,
+  /// `trackmetadata` text of [uuids] and to their search entries, so the edit
+  /// shows immediately. Deliberately does NOT repoint `artist_id`/`album_id`
+  /// (that is the server helper's job) — so after an artist rename the tile
+  /// shows the new text but the track stays under the old artist node until
+  /// flush+sync.
+  Future<void> applyOptimisticTrackEdits(
+    Set<String> uuids,
     Map<String, Object?> values,
   ) async {
     final cols = values.keys.where(editableMetadataColumns.contains).toList();
     if (cols.isEmpty) return;
 
     await transaction(() async {
-      final before = await readTrackFtsEntry(uuidId);
-      if (before == null) return;
+      final before = await readSearchBeforePage(
+        trackIds: uuids,
+        artistIds: const {},
+        albumIds: const {},
+      );
+      if (before.tracks.isEmpty) return;
 
       final setSql = cols.map((c) => '"$c" = ?').join(', ');
-      // customUpdate (not customStatement) so drift notifies `trackmetadata`
-      // stream watchers — the reactive browse lists must re-render on the edit.
-      await customUpdate(
-        'UPDATE trackmetadata SET $setSql WHERE uuid_id = ?',
-        variables: [
-          ...cols.map((c) => Variable(values[c])),
-          Variable.withString(uuidId),
-        ],
-        updates: {trackmetadata},
-        updateKind: UpdateKind.update,
-      );
-
-      await applyTrackFtsDelta(uuidId, before);
+      for (final chunk in _chunked(uuids)) {
+        // customUpdate (not customStatement) so drift notifies `trackmetadata`
+        // stream watchers — the reactive browse lists must re-render on the
+        // edit.
+        await customUpdate(
+          'UPDATE trackmetadata SET $setSql '
+          'WHERE uuid_id IN (${_placeholders(chunk.length)})',
+          variables: [
+            ...cols.map((c) => Variable(values[c])),
+            for (final uuid in chunk) Variable.withString(uuid),
+          ],
+          updates: {trackmetadata},
+          updateKind: UpdateKind.update,
+        );
+      }
+      await applySearchDeltaOfPage(before, parentsPruned: false);
     });
   }
+
+  /// [applyOptimisticTrackEdits] for one track.
+  Future<void> applyOptimisticTrackEdit(
+    String uuidId,
+    Map<String, Object?> values,
+  ) => applyOptimisticTrackEdits({uuidId}, values);
+
+  /// Queues [batch] after every edit made before it and shows its values on
+  /// its tracks and, for an album, on the album's own row. A track this device
+  /// no longer has is left out. Returns false, with nothing queued, when no
+  /// track is left.
+  Future<bool> queueBatchEdit(BatchEdit batch, {required int now}) =>
+      throw UnimplementedError();
+
+  /// The batches that wait to be sent, in the order they were made.
+  Future<List<BatchEdit>> queuedBatches() => throw UnimplementedError();
+
+  /// Undoes what [entry] wrote on this device: each touched field of its
+  /// tracks goes back to its value from before, and so does the album's own
+  /// row. The entry itself stays; the caller removes or rejects it.
+  ///
+  /// A field a later entry of the track also touches keeps the later value,
+  /// and the later entry's snapshot takes over the value from before, so
+  /// undoing that one too ends at the right value. A field that no longer
+  /// holds [entry]'s value keeps what it has: a `/changes` pull wrote server
+  /// truth there, which is at/below the watermark and would never be re-sent.
+  Future<void> takeBackEdit(PendingEdit entry) => throw UnimplementedError();
+
+  Future<List<PendingBatchTrack>> _tracksOfBatch(int id) =>
+      (select(pendingBatchTracks)..where((t) => t.editId.equals(id))).get();
+
+  /// Removes an entry and the tracks of a batch with it.
+  Future<void> deleteEdit(int id) async {
+    await (delete(pendingBatchTracks)..where((t) => t.editId.equals(id))).go();
+    await (delete(pendingEdits)..where((t) => t.id.equals(id))).go();
+  }
+
+  /// The entry a new edit of the track joins: its latest one, unless a batch
+  /// with the track was queued after it.
+  Future<PendingEdit?> trackEditToJoin(String uuidId) =>
+      throw UnimplementedError();
+
+  /// The pending track edits in the order they were made. One that follows an
+  /// unsettled edit of the same track waits behind it and is left out.
+  Future<List<PendingEdit>> trackEditsToSend() => throw UnimplementedError();
 
   /// Raises a track's stored `revision` to [revision]; never lowers it, so a
   /// concurrently-synced higher revision is not regressed. No app code calls
@@ -77,41 +163,45 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex {
     );
   }
 
-  /// Snapshot of a track's editable column values (the pre-edit state), used to
-  /// revert an optimistic edit locally on take-server/discard. Returns an empty
-  /// map if the track row is missing.
-  Future<Map<String, Object?>> readEditableColumns(String uuidId) async {
+  /// Snapshot of the editable column values (the pre-edit state) of each of
+  /// [uuids] this device has, used to revert an optimistic edit locally on
+  /// take-server/discard.
+  Future<Map<String, Map<String, Object?>>> readEditableColumnsOf(
+    Set<String> uuids,
+  ) async {
     final cols = editableMetadataColumns.toList();
     final select = cols.map((c) => '"$c"').join(', ');
-    final row = await customSelect(
-      'SELECT $select FROM trackmetadata WHERE uuid_id = ?',
-      variables: [Variable.withString(uuidId)],
-      readsFrom: {trackmetadata},
-    ).getSingleOrNull();
-    if (row == null) return {};
-    return {for (final c in cols) c: row.data[c]};
+    final read = <String, Map<String, Object?>>{};
+    for (final chunk in _chunked(uuids)) {
+      final rows = await customSelect(
+        'SELECT uuid_id, $select FROM trackmetadata '
+        'WHERE uuid_id IN (${_placeholders(chunk.length)})',
+        variables: [for (final uuid in chunk) Variable.withString(uuid)],
+        readsFrom: {trackmetadata},
+      ).get();
+      for (final row in rows) {
+        read[row.read<String>('uuid_id')] = {
+          for (final c in cols) c: row.data[c],
+        };
+      }
+    }
+    return read;
   }
 
-  /// The queued write mode (`db_only`/`db_and_master`) for a track's pending
-  /// edit, or null if none is queued. Lets Get Info reflect a queued master
-  /// write when it reopens. Only `pending`/`conflicted` rows are active edits
-  /// whose write mode should inform a new save's default — a `take_server`
-  /// marker's write mode is a leftover from the batch it's discarding, and a
-  /// `rejected` row's edit was already reverted, so neither should leak into
-  /// a fresh save.
-  Future<String?> pendingWriteMode(String uuidId) async {
-    final row =
-        await (select(pendingEdits)
-              ..where((t) => t.uuidId.equals(uuidId))
-              ..where(
-                (t) => t.status.isIn(const [
-                  PendingEditStatus.pending,
-                  PendingEditStatus.conflicted,
-                ]),
-              ))
-            .getSingleOrNull();
-    return row?.writeMode;
-  }
+  /// [readEditableColumnsOf] for one track; an empty map if its row is
+  /// missing.
+  Future<Map<String, Object?>> readEditableColumns(String uuidId) async =>
+      (await readEditableColumnsOf({uuidId}))[uuidId] ?? {};
+
+  /// The queued write mode (`db_only`/`db_and_master`) of the edits that wait
+  /// for a track, a batch with the track included, or null if none is queued;
+  /// `db_and_master` when any of them has it. Lets Get Info reflect a queued
+  /// master write when it reopens. Only `pending`/`conflicted` rows are active
+  /// edits whose write mode should inform a new save's default — a
+  /// `take_server` marker's write mode is a leftover from the batch it's
+  /// discarding, and a `rejected` row's edit was already reverted, so neither
+  /// should leak into a fresh save.
+  Future<String?> pendingWriteMode(String uuidId) => throw UnimplementedError();
 
   /// Records the revision the user's OWN successful edit produced (raising
   /// `revision` exactly like [updateTrackRevision]) and, when the downloaded

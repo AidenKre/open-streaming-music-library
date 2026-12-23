@@ -251,6 +251,7 @@ const _tables = {
   'queue_session_items',
   'queue_session_play_order',
   'pending_edits',
+  'pending_batch_tracks',
   'server_binding',
   'sync_cursors',
   'history_events',
@@ -1354,8 +1355,7 @@ void main() {
       );
     });
 
-    // The run table's CHECKs refuse a kind, a state or an auto_import that
-    // the contract does not list.
+    // The run table's CHECKs refuse what the contract does not list.
     test(
       'upload_runs refuses a kind, state or auto_import outside the lists',
       () async {

@@ -18,8 +18,17 @@ sealed class LibraryScope {
   const LibraryScope();
 }
 
+/// A whole album or a whole artist.
 @immutable
-final class AlbumScope extends LibraryScope {
+sealed class CollectionScope extends LibraryScope {
+  const CollectionScope();
+
+  int get artistId;
+}
+
+@immutable
+final class AlbumScope extends CollectionScope {
+  @override
   final int artistId;
   final int albumId;
   const AlbumScope({required this.artistId, required this.albumId});
@@ -38,7 +47,8 @@ final class AlbumScope extends LibraryScope {
 }
 
 @immutable
-final class ArtistScope extends LibraryScope {
+final class ArtistScope extends CollectionScope {
+  @override
   final int artistId;
   const ArtistScope({required this.artistId});
 

@@ -364,7 +364,7 @@ void main() {
       await outbox.flush();
       expect(_patchCalls, hasLength(1)); // rejected rows are not re-sent
 
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     },
   );
@@ -430,7 +430,7 @@ void main() {
     );
     await outbox.flush(); // -> conflicted
     conflict = false;
-    await outbox.resolveKeepMine('u1');
+    await outbox.resolveKeepMine(1);
 
     expect(_patchCalls.last.body['base_revision'], 9); // rebased
     expect(await db.select(db.pendingEdits).get(), isEmpty); // applied
@@ -458,10 +458,9 @@ void main() {
         onPatch: (_) async => _ok(),
       ).read(editOutboxProvider);
 
-      await outbox.resolveKeepMine(
-        'u1',
-      ); // rebase: baseRevision=9, status=pending
-      await outbox.resolveKeepMine('u1'); // stale duplicate call
+      // rebase: baseRevision=9, status=pending
+      await outbox.resolveKeepMine(1);
+      await outbox.resolveKeepMine(1); // stale duplicate call
 
       final row = await db.select(db.pendingEdits).getSingle();
       expect(row.baseRevision, 9);
@@ -609,7 +608,7 @@ void main() {
         hasLength(1),
       );
 
-      await outbox.resolveTakeServer('u1');
+      await outbox.resolveTakeServer(1);
       expect(_getCalls, ['u1', 'u1'], reason: 'the take-server refetch');
 
       // Converged to the server's current value (not 'Old', not 'New'); the
@@ -928,7 +927,7 @@ void main() {
       expect(row.status, 'rejected');
       expect(row.rejectionReason, contains('no title'));
 
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     },
   );
@@ -969,10 +968,10 @@ void main() {
         writeMode: EditWriteMode.dbOnly,
         baseRevision: 5,
       );
-      final dismiss = outbox.dismissRejected('u1');
+      final dismiss = outbox.dismissRejected(1);
       await Future.wait([save, dismiss]);
       // A Dismiss arriving once the save is in changes nothing either.
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
 
       final rows = await db.select(db.pendingEdits).get();
       expect(rows, hasLength(1), reason: 'the Dismiss deleted the new edit');
@@ -1890,7 +1889,7 @@ void main() {
         onPatch: (_) async => _ok(),
       ).read(editOutboxProvider);
 
-      await offlineOutbox.resolveTakeServer('u1');
+      await offlineOutbox.resolveTakeServer(1);
 
       // Offline, the authoritative refetch cannot run: the already-synced
       // server truth must not be reverted to the stale pre-edit snapshot, and
@@ -2066,7 +2065,7 @@ void main() {
       // mutex, so enqueue's mutex.run() call (issued second, in this
       // synchronous order) is queued behind resolveTakeServer's, and so must
       // observe the marker already written.
-      final resolve = outbox.resolveTakeServer('u1');
+      final resolve = outbox.resolveTakeServer(1);
       final enqueueFuture = outbox.enqueue(
         uuidId: 'u1',
         edit: const MetadataEdit.empty().set('album', 'NewAlbum'),
@@ -2500,9 +2499,9 @@ void main() {
       await ServerBindingRepository(db).fence();
       final before = (await db.select(db.pendingEdits).getSingle()).toJson();
       for (final resolve in <Future<void> Function()>[
-        () => outbox.resolveKeepMine('u1'),
-        () => outbox.resolveTakeServer('u1'),
-        () => outbox.dismissRejected('u1'),
+        () => outbox.resolveKeepMine(1),
+        () => outbox.resolveTakeServer(1),
+        () => outbox.dismissRejected(1),
       ]) {
         await expectLater(resolve(), throwsA(isA<BindingFencedException>()));
       }
@@ -2612,7 +2611,7 @@ void main() {
       "'Track no longer exists on the server', 1)",
     );
 
-    await outbox.resolveTakeServer('u1');
+    await outbox.resolveTakeServer(1);
 
     final row = await db.select(db.pendingEdits).getSingleOrNull();
     expect(

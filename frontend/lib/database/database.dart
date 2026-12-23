@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show protected;
+import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/history_event.dart';
@@ -12,7 +14,9 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
+part 'album_edit_rows.dart';
 part 'autocomplete_queries.dart';
 part 'browse_queries.dart';
 part 'database.g.dart';
@@ -138,6 +142,7 @@ abstract final class PendingEditStatus {
     QueueSessionItems,
     QueueSessionPlayOrder,
     PendingEdits,
+    PendingBatchTracks,
     ServerBinding,
     SyncCursors,
     HistoryEvents,
@@ -158,7 +163,8 @@ class AppDatabase extends _$AppDatabase
         _DownloadStateQueries,
         _SearchIndex,
         _BrowseQueries,
-        // Must follow _SearchIndex: its 'on' clause needs that mixin.
+        // Must follow _SearchIndex: their 'on' clauses need that mixin.
+        _AlbumEditRows,
         _EditOutboxQueries
     implements LocalResettable {
   AppDatabase(super.e);
