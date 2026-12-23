@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 /// A class of widths, by the width it begins at.
 @immutable
 class OsmlWidthClass {
-  const OsmlWidthClass({required double from});
+  const OsmlWidthClass({required double from}) : _from = from;
 
   static const compact = OsmlWidthClass(from: 0);
   static const medium = OsmlWidthClass(from: 600);
@@ -11,26 +11,36 @@ class OsmlWidthClass {
 
   /// Every class, the narrowest first.
   static const values = [compact, medium, wide];
+
+  final double _from;
 }
 
 /// How much room a page is laid out for: `layout.atLeast(.wide)`,
 /// `layout.responsive(compact: 2, wide: 6)`.
 @immutable
 class OsmlLayout {
+  const OsmlLayout._(this._widthClass);
+
   /// The layout for the widest class of [table] that begins at [width] or
   /// below. [table] is in order, the narrowest class first and beginning at 0.
   factory OsmlLayout.forWidth(
     double width, {
     List<OsmlWidthClass> table = OsmlWidthClass.values,
-  }) => throw UnimplementedError();
+  }) =>
+      OsmlLayout._(table.lastWhere((widthClass) => widthClass._from <= width));
+
+  final OsmlWidthClass _widthClass;
 
   /// Whether the class of this layout is [widthClass] or a wider one.
-  bool atLeast(OsmlWidthClass widthClass) => throw UnimplementedError();
+  bool atLeast(OsmlWidthClass widthClass) =>
+      _widthClass._from >= widthClass._from;
 
   /// The value given for the class of this layout, or else for the nearest
   /// narrower class that has one.
   T responsive<T extends Object>({required T compact, T? medium, T? wide}) =>
-      throw UnimplementedError();
+      (atLeast(.wide) ? wide : null) ??
+      (atLeast(.medium) ? medium : null) ??
+      compact;
 }
 
 /// Builds with the layout of the nearest [OsmlLayoutBuilder] above. The
@@ -42,5 +52,28 @@ class OsmlLayoutBuilder extends StatelessWidget {
   final Widget Function(BuildContext context, OsmlLayout layout) builder;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final inherited = context
+        .dependOnInheritedWidgetOfExactType<_InheritedLayout>();
+    if (inherited != null) return builder(context, inherited.layout);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = OsmlLayout.forWidth(constraints.maxWidth);
+        return _InheritedLayout(
+          layout: layout,
+          child: builder(context, layout),
+        );
+      },
+    );
+  }
+}
+
+class _InheritedLayout extends InheritedWidget {
+  const _InheritedLayout({required this.layout, required super.child});
+
+  final OsmlLayout layout;
+
+  @override
+  bool updateShouldNotify(_InheritedLayout oldWidget) =>
+      layout._widthClass != oldWidget.layout._widthClass;
 }
