@@ -14,17 +14,25 @@ class SamplePage {
   const SamplePage({
     this.frames = const [],
     this.fills = const [],
+    this.smudges = const [],
     this.plates = const [],
     this.covers = const [],
+    this.tapes = const [],
     required this.words,
   });
 
   final List<Rect> frames;
   final List<(Rect, OsmlColor)> fills;
 
+  /// Round stains of the two print inks, one beside the other.
+  final List<Rect> smudges;
+
   /// One-coloured prints behind the covers.
   final List<(Rect, OsmlColor)> plates;
   final List<Rect> covers;
+
+  /// Strips of see-through tape that hold the covers.
+  final List<Rect> tapes;
   final List<SampleWords> words;
 
   /// The page with its top left corner at that of the window, [top] of it out
@@ -58,6 +66,13 @@ class SamplePage {
             rect: rect.translate(0, -top),
             child: RawImage(image: cover, fit: BoxFit.fill),
           ),
+        for (final rect in tapes)
+          Positioned.fromRect(
+            rect: rect.translate(0, -top),
+            child: ColoredBox(
+              color: osml.color(.secondInkPlate).withValues(alpha: 0.3),
+            ),
+          ),
       ],
     ),
   );
@@ -74,6 +89,9 @@ class _SamplePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.translate(0, -top);
+    for (final rect in page.smudges) {
+      _paintSmudge(canvas, rect);
+    }
     for (final (rect, color) in page.fills) {
       canvas.drawRect(rect, Paint()..color = osml.color(color));
     }
@@ -102,16 +120,35 @@ class _SamplePainter extends CustomPainter {
     }
   }
 
+  void _paintSmudge(Canvas canvas, Rect rect) {
+    for (final (ink, shift) in const [
+      (OsmlColor.secondInkPlate, Offset(3, 6)),
+      (OsmlColor.firstInkPlate, Offset.zero),
+    ]) {
+      canvas.drawOval(
+        rect.shift(shift).deflate(8),
+        Paint()
+          ..color = osml.color(ink).withValues(alpha: 0.6)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(_SamplePainter oldDelegate) =>
       osml != oldDelegate.osml || textScaler != oldDelegate.textScaler;
 }
 
-/// The cover of the approved album: a pale moon before a yellow band.
+/// The cover of the approved album: a pale moon before a yellow band, with a
+/// lighter band of sky above it.
 ui.Image sampleCover() {
   final recorder = ui.PictureRecorder();
   Canvas(recorder)
     ..drawColor(const Color(0xFF28223C), BlendMode.src)
+    ..drawRect(
+      const Rect.fromLTWH(0, 26, 100, 19),
+      Paint()..color = const Color(0xFF40346A),
+    )
     ..drawRect(
       const Rect.fromLTWH(0, 45, 100, 12),
       Paint()..color = const Color(0xFFD6BA79),
@@ -138,7 +175,9 @@ const albumOnCompact = SamplePage(
     Rect.fromLTWH(334, 667, 42, 36),
   ],
   fills: [(Rect.fromLTWH(18, 506, 136, 44), .text)],
+  smudges: [Rect.fromLTWH(262, 4, 116, 30)],
   covers: [Rect.fromLTWH(11, 51, 368, 368)],
+  tapes: [Rect.fromLTWH(152, 50, 62, 12)],
   words: [
     ('<  BACK', Offset(25, 17), .label, .textMuted),
     ('2019 · 11 tracks · 41 min · FLAC …', Offset(20, 422), .body, .textMuted),
@@ -148,11 +187,14 @@ const albumOnCompact = SamplePage(
     ('|>  PLAY', Offset(54, 519), .detail, .textInverse),
     ('>x> SHUFFLE', Offset(189, 519), .detail, .text),
     ('...', Offset(335, 519), .detail, .text),
-    ('v_ DOWNLOAD ALBUM', Offset(30, 573), .label, .text),
+    ('v_', Offset(30, 573), .label, .firstInk),
+    ('DOWNLOAD ALBUM', Offset(54, 573), .label, .text),
     ('4 of 11 on this phone', Offset(185, 573), .detail, .textMuted),
     ('TRACKS  ·  11', Offset(18, 628), .detail, .firstInk),
-    ('^v SORT', Offset(197, 627), .label, .text),
-    ('[ ] SELECT', Offset(286, 627), .label, .text),
+    ('^v', Offset(197, 627), .label, .firstInk),
+    ('SORT', Offset(221, 627), .label, .text),
+    ('[ ]', Offset(286, 627), .label, .firstInk),
+    ('SELECT', Offset(318, 627), .label, .text),
     ('01', Offset(18, 670), .body, .textMuted),
     ('Salt Line', Offset(50, 670), .body, .text),
     ('3:21', Offset(50, 688), .detail, .textMuted),
@@ -174,6 +216,9 @@ const albumOnWide = SamplePage(
     Rect.fromLTWH(1045, 430, 67, 30),
   ],
   fills: [
+    (Rect.fromLTWH(40, 16, 24, 30), .text),
+    (Rect.fromLTWH(67, 18, 24, 30), .secondInk),
+    (Rect.fromLTWH(121, 18, 24, 30), .firstInk),
     (Rect.fromLTWH(240, 18, 84, 28), .text),
     (Rect.fromLTWH(753, 8, 84, 44), .text),
     (Rect.fromLTWH(470, 216, 132, 44), .text),
@@ -187,8 +232,12 @@ const albumOnWide = SamplePage(
     (Rect.fromLTWH(79, 147.8, 352, 352), .firstInkPlate),
   ],
   covers: [Rect.fromLTWH(53, 129, 350, 350)],
+  tapes: [Rect.fromLTWH(184, 128, 64, 14)],
   words: [
-    ('OSML', Offset(42, 14), .heading, .text),
+    ('O', Offset(46, 11.6), .displaySmall, .textInverse),
+    ('S', Offset(73, 13.6), .displaySmall, .textInverse),
+    ('M', Offset(100, 11.6), .displaySmall, .text),
+    ('L', Offset(127, 13.6), .displaySmall, .textInverse),
     ('Home', Offset(176, 21), .body, .textMuted),
     ('Library', Offset(248, 21), .body, .textInverse),
     ('Search', Offset(348, 21), .body, .textMuted),
@@ -200,7 +249,8 @@ const albumOnWide = SamplePage(
     ('2019 · 11 tracks · 41 min', Offset(62, 508), .body, .textMuted),
     ('FLAC · 16 bit · 44.1 kHz', Offset(62, 530), .body, .textMuted),
     ('(i)', Offset(397, 519), .title, .firstInk),
-    ('(@) GO TO ARTIST', Offset(74, 585), .label, .text),
+    ('(@)', Offset(74, 585), .label, .firstInk),
+    ('GO TO ARTIST', Offset(106, 585), .label, .text),
     ('LIBRARY  ·  ALBUM', Offset(472, 104), .detail, .secondInk),
     ('SALT AND SIGNAL', Offset(470, 118.2), .displayLarge, .text),
     ('Mira Velde', Offset(472, 186), .title, .text),
@@ -208,10 +258,13 @@ const albumOnWide = SamplePage(
     ('>x> SHUFFLE', Offset(641, 229), .detail, .text),
     ('PLAY NEXT', Offset(806, 229), .detail, .text),
     ('+ QUEUE', Offset(957, 229), .detail, .text),
-    ('v_ DOWNLOAD ALBUM', Offset(482, 287), .label, .text),
+    ('v_', Offset(482, 287), .label, .firstInk),
+    ('DOWNLOAD ALBUM', Offset(506, 287), .label, .text),
     ('4 of 11 on this device', Offset(649, 287), .detail, .textMuted),
-    ('^v SORT', Offset(1027, 287), .label, .text),
-    ('[ ] SELECT', Offset(1122, 287), .label, .text),
+    ('^v', Offset(1027, 287), .label, .firstInk),
+    ('SORT', Offset(1051, 287), .label, .text),
+    ('[ ]', Offset(1122, 287), .label, .firstInk),
+    ('SELECT', Offset(1154, 287), .label, .text),
     ('01', Offset(498, 350), .body, .textMuted),
     ('Salt Line', Offset(546, 350), .body, .text),
     ('v_ Download', Offset(710, 350), .body, .firstInk),
@@ -270,7 +323,8 @@ const albumsOnCompact = SamplePage(
     ('Recently added v', Offset(28, 179), .body, .text),
     ('[ ] Downloaded', Offset(202, 179), .body, .textMuted),
     ('23 albums', Offset(18, 231), .detail, .textMuted),
-    ('[ ] SELECT', Offset(286, 231), .label, .text),
+    ('[ ]', Offset(286, 231), .label, .firstInk),
+    ('SELECT', Offset(318, 231), .label, .text),
   ],
 );
 

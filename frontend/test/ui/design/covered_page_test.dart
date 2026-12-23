@@ -1,8 +1,8 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/panel_area.dart';
@@ -13,6 +13,7 @@ void main() {
   _pictureTests();
   _blurTests();
   _childTests();
+  _pressTests();
 }
 
 const _black = Color(0xFF000000);
@@ -110,19 +111,23 @@ class _Stage {
   /// How often each half of the page was drawn.
   (int, int) get drawn => (_page.drawn, _pageInLayer.drawn);
 
-  /// The colour in the middle of the logical pixel at each of [places].
-  Future<List<Color>> coloursAt(List<Offset> places) async {
+  /// The colour of the pixel at each of [places], in a picture of the window
+  /// with [pixelRatio] pixels to a logical one.
+  Future<List<Color>> coloursAt(
+    List<Offset> places, {
+    double pixelRatio = 1,
+  }) async {
     final boundary = _tester.renderObject<RenderRepaintBoundary>(
       find.byType(RepaintBoundary).first,
     );
     final (bytes, width) = (await _tester.runAsync(() async {
-      final image = await boundary.toImage();
+      final image = await boundary.toImage(pixelRatio: pixelRatio);
       final data = await image.toByteData();
       final width = image.width;
       image.dispose();
       return (data!.buffer.asUint8List(), width);
     }))!;
-    return [for (final at in places) _colourIn(bytes, width, at)];
+    return [for (final at in places) _colourIn(bytes, width, at * pixelRatio)];
   }
 }
 
@@ -232,6 +237,23 @@ void _blurTests() {
     expect(outside, _blue);
     expect(tester.layers.whereType<ImageFilterLayer>(), isEmpty);
     expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
+  });
+
+  testWidgets('a blurred page that ends inside a pixel lets nothing through '
+      'at its edge', (tester) async {
+    const ratio = 2.625;
+    tester.view.devicePixelRatio = ratio;
+    addTearDown(tester.view.reset);
+    final stage = _Stage(tester, left: _white);
+    const page = Size(100, 101);
+    await stage.show(page);
+
+    await stage.open(blursPage: true);
+
+    final lastFullRow = (page.height * ratio).floor() - 1;
+    // Not at 50, where the two halves of the page meet inside a pixel.
+    final onLastFullRow = Offset(20, (lastFullRow + 0.5) / ratio);
+    expect(await stage.coloursAt([onLastFullRow], pixelRatio: ratio), [_white]);
   });
 
   testWidgets('the picture is blurred once, however often it is painted, and '
@@ -345,7 +367,9 @@ void _childTests() {
     await tester.pump();
     expect(await ticksInThreeFrames(), 3);
   });
+}
 
+void _pressTests() {
   testWidgets('behind a panel the page takes no press and a screen reader '
       'finds only the bar', (tester) async {
     final semantics = tester.ensureSemantics();
@@ -380,5 +404,41 @@ void _childTests() {
     expect(pressed, ['Pause', 'Select', 'Pause']);
     expect(find.semantics.byLabel('Select'), findsOne);
     semantics.dispose();
+  });
+
+  testWidgets('a button of the page that had the focus takes no key while a '
+      'panel is open', (tester) async {
+    final area = PanelArea();
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    var presses = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoveredPage(
+          area: area,
+          child: TextButton(
+            focusNode: focus,
+            onPressed: () => presses++,
+            child: const Text('Select'),
+          ),
+        ),
+      ),
+    );
+    Future<void> focusButton() {
+      focus.requestFocus();
+      return tester.pump();
+    }
+
+    await focusButton();
+    expect(focus.hasFocus, isTrue);
+    final panel = await _openPanel(tester, area);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(presses, 0);
+
+    panel.leave();
+    await tester.pump();
+    await focusButton();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(presses, 1);
   });
 }

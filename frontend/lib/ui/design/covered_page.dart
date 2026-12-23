@@ -11,8 +11,8 @@ import 'panel_area.dart';
 /// a panel, but not around its bar.
 ///
 /// The picture is made when the first panel opens and again when the size
-/// changes. Behind it [child] keeps its state, takes no press, is hidden from
-/// a screen reader and has its tickers off.
+/// changes. Behind it [child] keeps its state, takes no press, has no focus, is
+/// hidden from a screen reader and has its tickers off.
 class CoveredPage extends StatefulWidget {
   const CoveredPage({super.key, required this.area, required this.child});
 
@@ -81,11 +81,14 @@ class _CoveredPageState extends State<CoveredPage> {
         excluding: isCovered,
         child: IgnorePointer(
           ignoring: isCovered,
-          child: SnapshotWidget(
-            controller: _snapshot,
-            painter: _painter,
-            autoresize: true,
-            child: widget.child,
+          child: ExcludeFocus(
+            excluding: isCovered,
+            child: SnapshotWidget(
+              controller: _snapshot,
+              painter: _painter,
+              autoresize: true,
+              child: widget.child,
+            ),
           ),
         ),
       ),
@@ -127,34 +130,49 @@ class _PicturePainter extends SnapshotPainter {
     ui.Image image,
     Size sourceSize,
     double pixelRatio,
-  ) => context.canvas.drawImageRect(
-    _isBlurred ? _blurredOf(image, pixelRatio) : image,
-    Offset.zero & sourceSize,
-    offset & size,
-    Paint()..filterQuality = FilterQuality.medium,
-  );
+  ) {
+    final picture = _isBlurred
+        ? _blurredOf(image, sourceSize, pixelRatio)
+        : image;
+    final pictureSize = _isBlurred
+        ? Size(picture.width.toDouble(), picture.height.toDouble())
+        : sourceSize;
+    context.canvas.drawImageRect(
+      picture,
+      Offset.zero & pictureSize,
+      offset & size,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
 
-  ui.Image _blurredOf(ui.Image image, double pixelRatio) {
+  ui.Image _blurredOf(ui.Image image, Size sourceSize, double pixelRatio) {
     if (_blurred case final blurred? when blurred.source == image) {
       return blurred.image;
     }
     _dropBlurred();
-    final made = _blur(image, _deviation * pixelRatio);
+    final made = _blur(image, sourceSize, _deviation * pixelRatio);
     _blurred = (source: image, image: made);
     return made;
   }
 
-  /// [image] with its edges kept: beyond them the blur reads the edge itself.
-  static ui.Image _blur(ui.Image image, double deviation) {
+  /// The pixels of [image] that [sourceSize] fills whole, with their edges
+  /// kept: beyond them the blur reads the edge itself. A last row or column
+  /// that is filled in part is see-through, and the blur would spread that.
+  static ui.Image _blur(ui.Image image, Size sourceSize, double deviation) {
+    final width = sourceSize.width.floor().clamp(1, image.width);
+    final height = sourceSize.height.floor().clamp(1, image.height);
+    final whole = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
     final recorder = ui.PictureRecorder();
     final blur = ui.ImageFilter.blur(
       sigmaX: deviation,
       sigmaY: deviation,
       tileMode: TileMode.clamp,
     );
-    Canvas(recorder).drawImage(image, Offset.zero, Paint()..imageFilter = blur);
+    Canvas(
+      recorder,
+    ).drawImageRect(image, whole, whole, Paint()..imageFilter = blur);
     final picture = recorder.endRecording();
-    final blurred = picture.toImageSync(image.width, image.height);
+    final blurred = picture.toImageSync(width, height);
     picture.dispose();
     return blurred;
   }
