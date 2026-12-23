@@ -34,7 +34,7 @@ const _content = ValueKey('content');
 /// as it may be.
 Widget _dialog(
   PanelStage stage, {
-  double height = 224,
+  double height = 206,
   bool isDestructive = false,
 }) => Dialog(
   name: 'Delete 3 tracks?',
@@ -83,7 +83,7 @@ void _placeTests() {
       compactBar,
       (
         paper: Rect.fromLTWH(16, 175, 358, 382),
-        content: Rect.fromLTWH(34, 263, 322, 224),
+        content: Rect.fromLTWH(34, 263, 322, 206),
         cancel: Rect.fromLTWH(34, 487, 155, 48),
         main: Rect.fromLTWH(201, 487, 155, 48),
         gap: 12.0,
@@ -95,7 +95,7 @@ void _placeTests() {
       wideBar,
       (
         paper: Rect.fromLTWH(420, 178, 440, 382),
-        content: Rect.fromLTWH(456, 266, 368, 224),
+        content: Rect.fromLTWH(456, 266, 368, 206),
         cancel: Rect.fromLTWH(456, 490, 177, 48),
         main: Rect.fromLTWH(647, 490, 177, 48),
         gap: 14.0,
@@ -147,11 +147,15 @@ void _heightTests() {
     final main = targetOf(tester, 'Main');
     expect(main.bottom, closeTo(686, 1));
     expect(named('end').hitTestable(), findsNothing);
+    expect(
+      tester.getRect(find.byType(SingleChildScrollView)).bottom,
+      lessThan(main.top - 17.9),
+    );
 
     await tester.drag(named('top'), const Offset(0, -4000));
     await tester.pumpAndSettle();
     expect(named('end').hitTestable(), findsOneWidget);
-    expect(targetOf(tester, 'end').bottom, lessThan(main.top + 0.1));
+    expect(targetOf(tester, 'end').bottom, lessThan(main.top - 17.9));
     expect(targetOf(tester, 'Main'), main);
 
     await stage.pressAt(targetOf(tester, 'player').center);
@@ -164,7 +168,7 @@ void _heightTests() {
       'content', (tester) async {
     final stage = PanelStage(tester);
     await stage.show();
-    await stage.open((_) => _dialog(stage, height: 494));
+    await stage.open((_) => _dialog(stage, height: 476));
     expect(_paper(tester).height, closeTo(652, 1));
 
     final end = targetOf(tester, 'end');

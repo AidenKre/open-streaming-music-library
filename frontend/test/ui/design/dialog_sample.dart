@@ -20,10 +20,51 @@ Widget deleteDialog(ui.Image cover, {int times = 1}) => Dialog(
     Button(label: 'Delete', kind: .destructive, onTap: _drop),
   ],
   child: Padding(
-    padding: const EdgeInsets.only(top: 8, bottom: 18),
-    child: DeletedTracks(cover, times: times),
+    padding: const EdgeInsets.only(top: 8),
+    child: _DeletedTracks(cover, times: times),
   ),
 );
+
+/// What the question before three tracks are deleted says. With [times] above 1
+/// it names them over and over.
+class _DeletedTracks extends StatelessWidget {
+  const _DeletedTracks(this.cover, {required this.times});
+
+  final ui.Image cover;
+  final int times;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (var time = 0; time < times; time++)
+        for (final (title, length) in const [
+          ('Salt Line', '3:21'),
+          ('Velvet Notes', '2:43'),
+          ('Hollow Road', '4:29'),
+        ])
+          SizedBox(
+            height: 46,
+            child: PanelTrack(
+              cover,
+              coverSize: 36,
+              gap: 14,
+              title: title,
+              detail: 'Salt and Signal · $length',
+            ),
+          ),
+      const SizedBox(height: 8),
+      const PanelRemark(
+        OsmlSign.close,
+        'Removed from the server and from every device for good.',
+        ink: .error,
+        indent: 22,
+        signAt: 6,
+        width: 250,
+      ),
+    ],
+  );
+}
 
 /// The question before the tags of a file on the server are written.
 Widget masterFileDialog() => const Dialog(
@@ -49,10 +90,13 @@ Widget masterFileDialog() => const Dialog(
         signAt: 6,
         width: 250,
       ),
-      SizedBox(height: 40),
+      SizedBox(height: 22),
     ],
   ),
 );
+
+/// The words line up with the cover, which is 2 pixels inside the margin.
+const _besideEdge = EdgeInsets.only(left: 2);
 
 /// The choice of what a track is converted to, the highest dialog of the
 /// approved pages.
@@ -69,10 +113,13 @@ Widget convertDialog(ui.Image cover) => Dialog(
       const SizedBox(height: 16),
       ..._choice('FORMAT', const ['AAC', 'MP3', 'ALAC'], chosen: 'MP3'),
       const SizedBox(height: 8),
-      const PanelWords(
-        'FLAC is not listed: it is FLAC now.',
-        step: .detail,
-        color: .textMuted,
+      const Padding(
+        padding: _besideEdge,
+        child: PanelWords(
+          'FLAC is not listed: it is FLAC now.',
+          step: .detail,
+          color: .textMuted,
+        ),
       ),
       const SizedBox(height: 18),
       ..._choice('BITRATE, KBPS', const [
@@ -82,7 +129,10 @@ Widget convertDialog(ui.Image cover) => Dialog(
         '128',
       ], chosen: '320'),
       const SizedBox(height: 16),
-      const PanelWords('New size: about 12 MB', isBold: true),
+      const Padding(
+        padding: _besideEdge,
+        child: PanelWords('New size: about 12 MB', isBold: true),
+      ),
       const SizedBox(height: 16),
       const PanelRemark(
         OsmlSign.close,
@@ -90,12 +140,12 @@ Widget convertDialog(ui.Image cover) => Dialog(
         'undone.',
         ink: .error,
         isBold: true,
-        indent: 22,
-        signAt: 6,
+        indent: 24,
+        signAt: 8,
         width: 330,
       ),
       const Padding(
-        padding: EdgeInsets.only(left: 22),
+        padding: EdgeInsets.only(left: 24),
         child: PanelWords(
           'Downloads update when each device syncs.',
           step: .detail,
@@ -115,7 +165,6 @@ Widget convertDialog(ui.Image cover) => Dialog(
           ),
         ),
       ),
-      const SizedBox(height: 18),
     ],
   ),
 );
@@ -126,24 +175,29 @@ Widget _convertedTrack(ui.Image cover) => Row(
     const SizedBox(width: 2),
     RawImage(image: cover, width: 64, height: 64),
     const SizedBox(width: 12),
-    const Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 3,
-        children: [
-          PanelWords('“Second Sky”', isBold: true),
-          PanelWords(
-            'Mira Velde  ·  Salt and Signal',
-            step: .detail,
-            color: .textMuted,
-            maxLines: 1,
-          ),
-          PanelWords(
-            'Now FLAC · 16 bit · 44.1 kHz · 35 MB',
-            step: .detail,
-            color: .textMuted,
-          ),
-        ],
+    // The words begin 14 pixels after the cover. The longest line needs 2
+    // pixels of the margin to fit on a wide window.
+    Expanded(
+      child: Transform.translate(
+        offset: const Offset(2, 0),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 3,
+          children: [
+            PanelWords('“Second Sky”', isBold: true),
+            PanelWords(
+              'Mira Velde  ·  Salt and Signal',
+              step: .detail,
+              color: .textMuted,
+              maxLines: 1,
+            ),
+            PanelWords(
+              'Now FLAC · 16 bit · 44.1 kHz · 35 MB',
+              step: .detail,
+              color: .textMuted,
+            ),
+          ],
+        ),
       ),
     ),
   ],
@@ -156,7 +210,16 @@ List<Widget> _choice(
   List<String> names, {
   required String chosen,
 }) => [
-  PanelWords(caption, step: .detail, color: .firstInk, isBold: true),
+  Padding(
+    padding: _besideEdge,
+    child: PanelWords(
+      caption,
+      step: .detail,
+      color: .firstInk,
+      isBold: true,
+      letterSpacing: 1.4,
+    ),
+  ),
   const SizedBox(height: 6),
   Row(
     spacing: 10,

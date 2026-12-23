@@ -5,47 +5,6 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-/// What the question before three tracks are deleted says. With [times] above 1
-/// it names them over and over.
-class DeletedTracks extends StatelessWidget {
-  const DeletedTracks(this.cover, {super.key, this.times = 1});
-
-  final ui.Image cover;
-  final int times;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (var time = 0; time < times; time++)
-        for (final (title, length) in const [
-          ('Salt Line', '3:21'),
-          ('Velvet Notes', '2:43'),
-          ('Hollow Road', '4:29'),
-        ])
-          SizedBox(
-            height: 46,
-            child: PanelTrack(
-              cover,
-              coverSize: 36,
-              gap: 14,
-              title: title,
-              detail: 'Salt and Signal · $length',
-            ),
-          ),
-      const SizedBox(height: 8),
-      const PanelRemark(
-        OsmlSign.close,
-        'Removed from the server and from every device for good.',
-        ink: .error,
-        indent: 22,
-        signAt: 6,
-        width: 250,
-      ),
-    ],
-  );
-}
-
 /// Words as the approved sheets and dialogs print them.
 class PanelWords extends StatelessWidget {
   const PanelWords(
@@ -54,6 +13,7 @@ class PanelWords extends StatelessWidget {
     this.step = OsmlType.body,
     this.color = OsmlColor.text,
     this.isBold = false,
+    this.letterSpacing,
     this.maxLines,
   });
 
@@ -61,6 +21,7 @@ class PanelWords extends StatelessWidget {
   final OsmlType step;
   final OsmlColor color;
   final bool isBold;
+  final double? letterSpacing;
 
   /// What is longer is cut and ends in '…'; null for no limit.
   final int? maxLines;
@@ -75,6 +36,7 @@ class PanelWords extends StatelessWidget {
       style: style.copyWith(
         color: context.osml.color(color),
         fontWeight: isBold ? FontWeight.w600 : null,
+        letterSpacing: letterSpacing,
       ),
     );
   }

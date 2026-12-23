@@ -59,7 +59,7 @@ final _scenes = [
     'narrow',
     window: wideWindow,
     page: albumOnWide,
-    sheet: deleteQuestion,
+    sheet: (_) => folderQuestion(width: .narrow),
   ),
   _Scene(
     'medium',

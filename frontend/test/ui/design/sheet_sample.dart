@@ -14,23 +14,10 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import 'panel_content.dart';
 
-/// The question before three tracks are deleted, as a narrow sheet.
-Widget deleteQuestion(ui.Image cover) => Sheet(
-  name: 'Delete 3 tracks?',
-  buttons: const [
-    _Button('Cancel', isPrinted: true, width: 177),
-    _Button('Delete', ink: .error, width: 177),
-  ],
-  child: Padding(
-    padding: const EdgeInsets.only(bottom: 32),
-    child: DeletedTracks(cover),
-  ),
-);
-
 /// The question about a folder to upload.
-Widget folderQuestion() => Sheet(
+Widget folderQuestion({SheetWidth width = .medium}) => Sheet(
   name: '7 audio files (164 MB) in New Music',
-  width: .medium,
+  width: width,
   buttons: const [_Button('Cancel'), _Button('Upload', isPrinted: true)],
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,15 +286,11 @@ class _Button extends StatelessWidget {
     this.label, {
     this.isPrinted = false,
     this.ink = OsmlColor.text,
-    this.width,
   });
 
   final String label;
   final bool isPrinted;
   final OsmlColor ink;
-
-  /// Null for as wide as [label] needs.
-  final double? width;
 
   @override
   Widget build(BuildContext context) {
@@ -317,7 +300,7 @@ class _Button extends StatelessWidget {
         .copyWith(fontWeight: FontWeight.w700, letterSpacing: 1.4);
     final words = label.toUpperCase();
     final ground = SizedBox(
-      width: width ?? math.max(120, label.length * 9.4 + 44),
+      width: math.max(120, label.length * 9.4 + 44),
       height: 48,
       child: Center(
         child: isPrinted

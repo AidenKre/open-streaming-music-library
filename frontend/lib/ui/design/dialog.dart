@@ -34,9 +34,10 @@ class Dialog extends StatelessWidget {
   final bool isDestructive;
 
   /// The content, as high as it likes, inside the margins of the paper. It
-  /// begins 24 pixels below the [name] on a phone and 16 otherwise, and the
-  /// [buttons], or the 14 pixels with the dotted line, follow without a gap.
-  /// Content that needs more room there brings it along.
+  /// begins 24 pixels below the [name] on a phone and 16 otherwise. Below it 18
+  /// pixels stay free, also while it scrolls, before the [buttons] or the 14
+  /// pixels with the dotted line. Content that needs more room there brings it
+  /// along.
   final Widget child;
 
   /// They stay in view at the foot of the dialog, each at least 48 pixels high.
@@ -73,6 +74,7 @@ class Dialog extends StatelessWidget {
   Widget _foot(OsmlLayout layout) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      const SizedBox(height: 18),
       if (isDestructive) const _DottedLine(),
       switch (buttons) {
         [final only] => Center(
