@@ -1,8 +1,9 @@
 """Batch edit DTOs: one metadata edit applied to every track of one album or one
-artist, saved all or nothing (``POST /tracks/batch-edit``)."""
+artist, saved all or nothing (``POST /tracks/batch-edit``), and where it stands
+(``GET /tracks/batch-edit/{batch_id}``)."""
 
 import unicodedata
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -10,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.models.edit_fields import EditableFields
 from app.models.write_mode import WriteMode
+
+BATCH_EDIT_MAX_TRACKS = 50_000
 
 
 class BatchEditTrack(BaseModel):
@@ -43,7 +46,7 @@ class TrackBatchEditRequest(EditableFields):
     album_id: int | None = Field(default=None, ge=1, le=SQLITE_INTEGER_MAX)
     artist_id: int | None = Field(default=None, ge=1, le=SQLITE_INTEGER_MAX)
     new_artist_name: str | None = None
-    tracks: list[BatchEditTrack] = Field(min_length=1)
+    tracks: list[BatchEditTrack] = Field(min_length=1, max_length=BATCH_EDIT_MAX_TRACKS)
     write_mode: WriteMode = WriteMode.db_only
 
     @field_validator("new_artist_name")
@@ -102,3 +105,22 @@ class BatchEditResponse(BaseModel):
     renamed_albums: list[RenamedAlbum]
     # Every changed track with its new revision, ordered by uuid.
     tracks: list[BatchEditedTrack]
+
+
+class BatchEditAccepted(BaseModel):
+    """The batch runs in the background: ask for it by its id."""
+
+    batch_id: str
+
+
+class BatchEditStatus(BaseModel):
+    """Where a batch stands that was not refused. ``saved`` comes with the result."""
+
+    batch_id: str
+    status: Literal["waiting", "running", "saved"]
+    track_count: int
+    # The tracks that need nothing more before the save.
+    tracks_prepared: int
+    # The saved tracks whose file is still to be written; null before the save.
+    files_pending: int | None
+    result: BatchEditResponse | None
