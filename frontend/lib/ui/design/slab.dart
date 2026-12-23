@@ -40,8 +40,8 @@ class Slab extends StatelessWidget {
   /// 36 pixels always are.
   final bool fine;
 
-  /// Whether the second print stands 3 pixels to the right and below, as at a
-  /// tab, and not 5, as at a button.
+  /// Whether the second print stands 3 pixels to the right and below, for a
+  /// small slab, and not 5, for one as large as a button.
   final bool nearSecondPrint;
 
   /// Wears the edges in another way, so that slabs side by side differ.
@@ -87,6 +87,23 @@ class Slab extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Turns a small [Slab] a little, so that it lies crooked.
+class SlabTurn extends StatelessWidget {
+  const SlabTurn({super.key, required this.child}) : _angle = _crooked;
+
+  /// Turns what stands on such a slab upright again.
+  const SlabTurn.back({super.key, required this.child}) : _angle = -_crooked;
+
+  static const _crooked = -1.5 * pi / 180;
+
+  final double _angle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Transform.rotate(angle: _angle, child: child);
 }
 
 /// Text on a [Slab], with a rim that grows with letters above the body size.

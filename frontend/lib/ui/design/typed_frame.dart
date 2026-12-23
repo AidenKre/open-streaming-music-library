@@ -18,15 +18,26 @@ enum FrameMarks {
   plain(level: '------=--~-', upright: '||||:|!|'),
 
   /// With every second mark left out, for the place of a cover that loads.
-  loading(level: '- ', upright: ':');
+  loading(level: '- ', upright: ':'),
 
-  const FrameMarks({required String level, required String upright})
-    : _level = level,
-      _upright = upright;
+  /// Typed twice, the second time a pixel further right and down, for a choice
+  /// of a list.
+  twice(level: '=-', upright: '|', again: (level: '-=', upright: ':'));
 
-  final String _level;
-  final String _upright;
+  const FrameMarks({
+    required String level,
+    required String upright,
+    _EdgeMarks? again,
+  }) : _first = (level: level, upright: upright),
+       _again = again;
+
+  final _EdgeMarks _first;
+
+  /// What is typed over the frame, null for nothing.
+  final _EdgeMarks? _again;
 }
+
+typedef _EdgeMarks = ({String level, String upright});
 
 /// Types [marks] along the four edges of [frame], half of each outside, and a
 /// '+' on each corner.
@@ -41,8 +52,22 @@ void paintFrame(
   required Color ink,
   required int seed,
 }) {
-  final level = MarkLine(marks._level, gap: 6, size: 10.5, missing: 0.04);
-  final upright = MarkLine(marks._upright, gap: 9, size: 10.5);
+  _typeEdges(canvas, frame, marks._first, ink: ink, seed: seed);
+  if (marks._again case final again?) {
+    final below = frame.shift(const Offset(1, 1));
+    _typeEdges(canvas, below, again, ink: ink, seed: seed + 4);
+  }
+}
+
+void _typeEdges(
+  Canvas canvas,
+  Rect frame,
+  _EdgeMarks marks, {
+  required Color ink,
+  required int seed,
+}) {
+  final level = MarkLine(marks.level, gap: 6, size: 10.5, missing: 0.04);
+  final upright = MarkLine(marks.upright, gap: 9, size: 10.5);
   const fromCorner = Offset(7, 0);
   const belowCorner = Offset(0, 9);
   final edges = InkMarks.kept(canvas, weight: FontWeight.w400);

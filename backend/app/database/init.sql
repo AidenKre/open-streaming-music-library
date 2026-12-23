@@ -226,6 +226,9 @@ CREATE TABLE IF NOT EXISTS edit_journal (
     "created_at" INTEGER NOT NULL,
     "owner_id"   INTEGER NOT NULL REFERENCES users("id")
 );
+-- "Has this track a row?" is asked once per track by the audio identity queue, and a large batch edit leaves a
+-- row for each of its tracks until their files are swapped in.
+CREATE INDEX IF NOT EXISTS idx_edit_journal_track ON edit_journal(uuid_id);
 
 -- Durable master-type conversion jobs. `status` is one of
 -- queued/running/done/failed/cancelled; the actual FS/DB commit for a
@@ -257,6 +260,28 @@ CREATE INDEX IF NOT EXISTS idx_conversion_jobs_owner_id ON conversion_jobs("owne
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conversion_jobs_one_active
     ON conversion_jobs("uuid_id") WHERE "status" IN ('queued','running');
 CREATE INDEX IF NOT EXISTS idx_conversion_jobs_queue ON conversion_jobs(owner_id, id) WHERE status = 'queued';
+
+-- batch_edit_jobs: the batch edits accepted to run in the background, in the order of their ids. A row goes when
+-- its batch is saved, in the save's own transaction; the operation receipt holds the result from then on. A
+-- refused batch has no receipt: its row keeps the HTTP error (status_code, detail, headers as JSON) until the
+-- batch id is sent again.
+CREATE TABLE IF NOT EXISTS batch_edit_jobs (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id         INTEGER NOT NULL REFERENCES users(id),
+  batch_id         TEXT NOT NULL,
+  request_hash     TEXT NOT NULL,
+  request          TEXT,
+  track_count      INTEGER NOT NULL,
+  tracks_prepared  INTEGER NOT NULL DEFAULT 0,
+  status           TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','running','refused')),
+  refusal          TEXT,
+  lease_boot_id    TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
+  UNIQUE (owner_id, batch_id),
+  CHECK ((status = 'refused') = (refusal IS NOT NULL)),
+  CHECK ((status = 'refused') = (request IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_batch_edit_jobs_waiting ON batch_edit_jobs(id) WHERE status = 'waiting';
 
 CREATE TABLE IF NOT EXISTS history_events (
     "event_uuid" TEXT NOT NULL PRIMARY KEY,
