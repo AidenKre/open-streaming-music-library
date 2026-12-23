@@ -19,7 +19,7 @@ enum SectionHeading {
 
 /// What 'See all >' is printed in.
 enum SeeAllInk {
-  /// The quiet ink of a detail, as on Home.
+  /// The quiet ink of a detail.
   muted(OsmlColor.textMuted, FontWeight.w400),
 
   /// The ink of a plain heading, slightly bolder than running text.

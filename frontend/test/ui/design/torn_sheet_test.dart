@@ -23,6 +23,8 @@ void main() {
   _hatchTests();
   _paperTests();
   _shadowTests();
+  _updateTests();
+  _pressTests();
 }
 
 void _hatchTests() {
@@ -112,5 +114,54 @@ void _shadowTests() {
       await shadeOn(OsmlTokens.light, const Color(0xFFFFFFFF)),
       closeTo(0.14, 0.03),
     );
+  });
+}
+
+void _updateTests() {
+  testWidgets('a sheet whose colours change is painted as a new one is', (
+    tester,
+  ) async {
+    for (final OsmlColor token in [
+      .panelAlt,
+      .borderStrong,
+      .firstInk,
+      .shadow,
+    ]) {
+      final after = OsmlTokens(
+        color: (t) => t == token ? const Color(0xFFFFFFFF) : plainInks.color(t),
+      );
+      final before = await _paint(tester, tokens: plainInks);
+      final changed = await _paint(tester, tokens: after);
+
+      await tester.pumpWidget(const SizedBox());
+      final fresh = await _paint(tester, tokens: after);
+      expect(changed.looksLike(fresh), isTrue, reason: token.name);
+      expect(changed.looksLike(before), isFalse, reason: token.name);
+    }
+  });
+}
+
+void _pressTests() {
+  testWidgets('a press on an empty part of a sheet does not reach what is '
+      'behind it', (tester) async {
+    var presses = 0;
+    await pumpPiece(
+      tester,
+      Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => presses++,
+            ),
+          ),
+          _sheet,
+        ],
+      ),
+    );
+
+    await tester.tapAt(tester.getCenter(find.byType(TornSheet)));
+
+    expect(presses, 0);
   });
 }

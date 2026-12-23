@@ -9,7 +9,8 @@ import 'paper_cut.dart';
 /// the light theme.
 ///
 /// A hatched print in the first ink shows 7 pixels past its right and its
-/// bottom edge. What reaches past [child] takes no room.
+/// bottom edge. What reaches past [child] takes no room. A press on an empty
+/// part of the paper does not reach what is behind it.
 class TornSheet extends StatelessWidget {
   const TornSheet({super.key, required this.child});
 
