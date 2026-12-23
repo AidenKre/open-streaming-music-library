@@ -167,7 +167,7 @@ class _TapePainter extends CustomPainter {
       Paint()..color = ink.withValues(alpha: 0.26),
     );
 
-    final marks = InkMarks(canvas, weight: FontWeight.w400);
+    final marks = InkMarks();
     final markInk = ink.withValues(alpha: 0.85);
     final room = length - 10;
     final gaps = (room / 6).round();
@@ -175,7 +175,14 @@ class _TapePainter extends CustomPainter {
       // One mark in six is a semicolon.
       final character = (noise(i, seed, 3) * 6).floor() == 4 ? ';' : ':';
       final x = room * (i / gaps - 0.5);
-      marks.strike(character, Offset(x, 0), 10, markInk);
+      marks.strike(
+        canvas,
+        character,
+        Offset(x, 0),
+        10,
+        markInk,
+        weight: FontWeight.w400,
+      );
     }
     marks.dispose();
     canvas.restore();

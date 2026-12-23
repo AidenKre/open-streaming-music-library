@@ -5,6 +5,9 @@ import 'package:flutter/widgets.dart' hide Image;
 
 import 'ink_marks.dart';
 
+/// The weight of the characters that wear a print and screen the second one.
+const _markWeight = FontWeight.w700;
+
 /// Letters as they came out of the press, and where [image] stands from the top
 /// left corner of their text. Whoever holds it disposes of the image.
 typedef PrintedLetters = ({Image image, Rect place});
@@ -91,7 +94,7 @@ enum LetterPrint {
       });
     }
     final print = _record((canvas) {
-      final marks = InkMarks(canvas, weight: FontWeight.w700);
+      final marks = InkMarks();
       if (_shift case final shift?) {
         canvas
           ..save()
@@ -133,10 +136,12 @@ enum LetterPrint {
       final start = row.isOdd ? 2.6 : 0.0;
       for (var i = 0; i * 5.2 < letters.width + 5.2; i++) {
         marks.strike(
+          canvas,
           (i + row).isEven ? '/' : '=',
           Offset(start + i * 5.2, row * 7 + 3),
           10,
           ink,
+          weight: _markWeight,
         );
       }
     }
@@ -153,20 +158,25 @@ enum LetterPrint {
     canvas.saveLayer(letters._reach, Paint()..blendMode = BlendMode.dstOut);
     final lines = letters.computeLineMetrics();
     for (final line in lines) {
-      _strikeGaps(line, letters._fontSize, marks);
+      _strikeGaps(canvas, line, letters._fontSize, marks);
     }
     canvas
       ..restore()
       ..restore();
     // An empty text has no line.
     if (_smear > 0 && lines.isNotEmpty) {
-      _strikeSmear(lines.last, letters, marks);
+      _strikeSmear(canvas, lines.last, letters, marks);
     }
   }
 
   /// Where toner is missing on [line]: specks, more of them towards the foot
   /// of the letters, and two streaks where the drum skipped.
-  void _strikeGaps(LineMetrics line, double fontSize, InkMarks marks) {
+  void _strikeGaps(
+    Canvas canvas,
+    LineMetrics line,
+    double fontSize,
+    InkMarks marks,
+  ) {
     const characters = "#%@:;.*+~'`/\\|-_=x";
     const opaque = Color(0xFF000000);
     final scale = (fontSize / 100).clamp(0.5, 1.2);
@@ -177,6 +187,7 @@ enum LetterPrint {
     for (var i = 0; i < specks; i++) {
       final down = math.pow(noise(i, seed, 12), 0.55);
       marks.strike(
+        canvas,
         _pick(characters, noise(i, seed, 14)),
         Offset(
           line.left + noise(i, seed, 11) * line.width,
@@ -184,6 +195,7 @@ enum LetterPrint {
         ),
         (7 + noise(i, seed, 13) * 9) * scale,
         opaque,
+        weight: _markWeight,
       );
     }
 
@@ -197,16 +209,23 @@ enum LetterPrint {
         if (noise(x.round(), seed, 18 + i) < 0.25) continue;
         final off = (noise(x.round(), i, seed) - 0.5) * 2;
         marks.strike(
+          canvas,
           character,
           Offset(line.left + x, y + off),
           11 * scale,
           opaque,
+          weight: _markWeight,
         );
       }
     }
   }
 
-  void _strikeSmear(LineMetrics line, TextPainter letters, InkMarks marks) {
+  void _strikeSmear(
+    Canvas canvas,
+    LineMetrics line,
+    TextPainter letters,
+    InkMarks marks,
+  ) {
     final ink = letters.text!.style!.color!;
     final fontSize = letters._fontSize;
     final top = line.baseline - 0.695 * fontSize + 4;
@@ -218,10 +237,12 @@ enum LetterPrint {
         final faded = x / length;
         if (noise(x.round(), row, 43) < 0.2 + 0.5 * faded) continue;
         marks.strike(
+          canvas,
           _pick('=-~-_=.-', noise(x.round(), row, 44)),
           Offset(line.left + line.width + 2 + x, top + row * 8),
           11,
           ink.withValues(alpha: 0.85 - 0.75 * faded),
+          weight: _markWeight,
         );
       }
     }

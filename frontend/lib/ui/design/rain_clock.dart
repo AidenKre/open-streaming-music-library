@@ -1,0 +1,56 @@
+import 'dart:async';
+
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+/// Counts how long the rain of a widget has fallen, ten times a second. It
+/// stands still while there is no rain, where [TickerMode] is off and while the
+/// app is in the background.
+mixin RainClock<W extends StatefulWidget> on State<W> {
+  static const _step = Duration(milliseconds: 100);
+
+  final rainTime = ValueNotifier(Duration.zero);
+
+  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+
+  bool get isFalling;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _runOrRest());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _runOrRest();
+  }
+
+  @override
+  void didUpdateWidget(W oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _runOrRest();
+  }
+
+  void _runOrRest() {
+    final isSeen =
+        TickerMode.valuesOf(context).enabled &&
+        SchedulerBinding.instance.framesEnabled;
+    if (isFalling && isSeen) {
+      _timer ??= Timer.periodic(_step, (_) => rainTime.value += _step);
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle.dispose();
+    rainTime.dispose();
+    super.dispose();
+  }
+}
