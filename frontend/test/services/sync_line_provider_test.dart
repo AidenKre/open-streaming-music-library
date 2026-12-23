@@ -1,12 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/sync_line.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
-import '../helpers/stub_track_sync.dart';
-import '../helpers/test_container.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/library_sync_container.dart';
 
 const _noFolder = "This account's music folder on the server is not usable.";
 const _noPermission = "The server doesn't have permission to read this music.";
@@ -43,29 +40,6 @@ void main() {
   _offlineTests();
 }
 
-typedef _Harness = ({
-  RecordingTrackSync sync,
-  TestOffline offline,
-  SyncLine Function() line,
-});
-
-Future<_Harness> _start(TrackSyncState initial, {bool offline = false}) async {
-  final sync = RecordingTrackSync(initial: initial);
-  final mode = TestOffline(offline);
-  final container = testContainer(
-    overrides: [
-      trackSyncProvider.overrideWith(() => sync),
-      offlineModeProvider.overrideWith(() => mode),
-    ],
-  );
-  await container.read(trackSyncProvider.future);
-  return (
-    sync: sync,
-    offline: mode,
-    line: () => container.read(syncLineProvider),
-  );
-}
-
 void _statusTests() {
   group('the line of a library sync', () {
     for (final (name, state, says) in [
@@ -76,24 +50,24 @@ void _statusTests() {
       ('with a restored server', _restored, _saysRestored),
     ]) {
       test(name, () async {
-        final h = await _start(state);
-        expect(h.line(), says);
+        final (c, _, _) = await librarySyncContainer(state);
+        expect(c.read(syncLineProvider), says);
       });
     }
 
     test('follows each new outcome and keeps no older sentence', () async {
-      final h = await _start(_refused(_noFolder));
-      expect(h.line(), _saysRefused(_noFolder));
-      h.sync.set(_refused(_noPermission));
-      expect(h.line(), _saysRefused(_noPermission));
-      h.sync.set(_syncing);
-      expect(h.line(), _saysSyncing);
-      h.sync.set(_failed);
-      expect(h.line(), _saysFailed);
-      h.sync.set(_restored);
-      expect(h.line(), _saysRestored);
-      h.sync.set(const TrackSyncState());
-      expect(h.line(), _saysNothing);
+      final (c, sync, _) = await librarySyncContainer(_refused(_noFolder));
+      expect(c.read(syncLineProvider), _saysRefused(_noFolder));
+      sync.set(_refused(_noPermission));
+      expect(c.read(syncLineProvider), _saysRefused(_noPermission));
+      sync.set(_syncing);
+      expect(c.read(syncLineProvider), _saysSyncing);
+      sync.set(_failed);
+      expect(c.read(syncLineProvider), _saysFailed);
+      sync.set(_restored);
+      expect(c.read(syncLineProvider), _saysRestored);
+      sync.set(const TrackSyncState());
+      expect(c.read(syncLineProvider), _saysNothing);
     });
   });
 }
@@ -106,22 +80,25 @@ void _offlineTests() {
       ('a restored server', _restored, _saysRestored),
     ]) {
       test('$name is said again', () async {
-        final h = await _start(state);
-        expect(h.line(), says);
-        h.offline.set(true);
-        expect(h.line(), _saysNothing);
-        h.offline.set(false);
-        expect(h.line(), says);
+        final (c, _, offline) = await librarySyncContainer(state);
+        expect(c.read(syncLineProvider), says);
+        offline.set(true);
+        expect(c.read(syncLineProvider), _saysNothing);
+        offline.set(false);
+        expect(c.read(syncLineProvider), says);
       });
     }
 
     test('a failure that came while offline is said', () async {
-      final h = await _start(_syncing, offline: true);
-      expect(h.line(), _saysNothing);
-      h.sync.set(_failed);
-      expect(h.line(), _saysNothing);
-      h.offline.set(false);
-      expect(h.line(), _saysFailed);
+      final (c, sync, offline) = await librarySyncContainer(
+        _syncing,
+        offline: true,
+      );
+      expect(c.read(syncLineProvider), _saysNothing);
+      sync.set(_failed);
+      expect(c.read(syncLineProvider), _saysNothing);
+      offline.set(false);
+      expect(c.read(syncLineProvider), _saysFailed);
     });
   });
 }

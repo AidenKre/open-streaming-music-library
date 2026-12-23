@@ -13,7 +13,8 @@ enum LibrarySyncStatus {
   /// A sync is running.
   syncing,
 
-  /// The last sync failed while online; the user can retry.
+  /// The last sync failed while online; [librarySyncRefusalProvider] has the
+  /// server's reason when it said a retry cannot help.
   failed,
 
   /// The last sync failed because the server's library looks restored from
@@ -21,7 +22,8 @@ enum LibrarySyncStatus {
   serverRestored,
 }
 
-/// One model status for every surface that shows sync feedback.
+/// The state of the library sync; [syncLineProvider] has what a page says
+/// about it.
 final librarySyncStatusProvider = Provider<LibrarySyncStatus>((ref) {
   if (ref.watch(offlineModeProvider)) return LibrarySyncStatus.idle;
   final state = ref.watch(trackSyncProvider).value;
