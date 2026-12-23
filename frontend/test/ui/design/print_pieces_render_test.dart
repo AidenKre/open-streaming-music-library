@@ -6,9 +6,9 @@ import 'package:frontend/ui/design/tape.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
-import '../../helpers/state_renders.dart';
 import 'print_piece.dart';
 
 const _phone = Size(390, 844);

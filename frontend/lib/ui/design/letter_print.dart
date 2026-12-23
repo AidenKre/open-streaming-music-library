@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/widgets.dart' hide Image;
 
 import 'ink_marks.dart';
+import 'noise.dart';
 
 /// Letters as they came out of the press, and where [image] stands from the top
 /// left corner of their text. Whoever holds it disposes of the image.
@@ -129,17 +130,7 @@ enum LetterPrint {
     Color ink,
   ) {
     canvas.saveLayer(letters._reach, Paint());
-    for (var row = 0; row * 7 < letters.height; row++) {
-      final start = row.isOdd ? 2.6 : 0.0;
-      for (var i = 0; i * 5.2 < letters.width + 5.2; i++) {
-        marks.strike(
-          (i + row).isEven ? '/' : '=',
-          Offset(start + i * 5.2, row * 7 + 3),
-          10,
-          ink,
-        );
-      }
-    }
+    marks.strikeScreen('/=', const Offset(0, 3) & letters.size, ink: ink);
     canvas.saveLayer(letters._reach, Paint()..blendMode = BlendMode.dstIn);
     letters.paint(canvas, Offset.zero);
     canvas
@@ -175,14 +166,14 @@ enum LetterPrint {
     final area = line.width * fontSize;
     final specks = (area / (170 * scale * scale) * _wear).round();
     for (var i = 0; i < specks; i++) {
-      final down = math.pow(noise(i, seed, 12), 0.55);
+      final down = math.pow(noiseAt(i, seed, 12), 0.55);
       marks.strike(
-        _pick(characters, noise(i, seed, 14)),
+        pickCharacter(characters, noiseAt(i, seed, 14)),
         Offset(
-          line.left + noise(i, seed, 11) * line.width,
+          line.left + noiseAt(i, seed, 11) * line.width,
           line.baseline + fontSize * (0.95 * down - 0.825),
         ),
-        (7 + noise(i, seed, 13) * 9) * scale,
+        (7 + noiseAt(i, seed, 13) * 9) * scale,
         opaque,
       );
     }
@@ -190,12 +181,12 @@ enum LetterPrint {
     for (final (i, character) in const ['-', '='].indexed) {
       final y =
           line.baseline +
-          fontSize * (0.36 * i + 0.2 * noise(i, seed, 15) - 0.605);
-      final start = noise(i, seed, 16) * line.width * 0.5;
-      final end = start + line.width * (0.25 + 0.4 * noise(i, seed, 17));
+          fontSize * (0.36 * i + 0.2 * noiseAt(i, seed, 15) - 0.605);
+      final start = noiseAt(i, seed, 16) * line.width * 0.5;
+      final end = start + line.width * (0.25 + 0.4 * noiseAt(i, seed, 17));
       for (var x = start; x < end; x += 5 * scale) {
-        if (noise(x.round(), seed, 18 + i) < 0.25) continue;
-        final off = (noise(x.round(), i, seed) - 0.5) * 2;
+        if (noiseAt(x.round(), seed, 18 + i) < 0.25) continue;
+        final off = (noiseAt(x.round(), i, seed) - 0.5) * 2;
         marks.strike(
           character,
           Offset(line.left + x, y + off),
@@ -211,14 +202,14 @@ enum LetterPrint {
     final fontSize = letters._fontSize;
     final top = line.baseline - 0.695 * fontSize + 4;
     for (var row = 0; row * 8 <= 0.7 * fontSize; row++) {
-      if (noise(row, line.lineNumber, 41) < 0.3) continue;
+      if (noiseAt(row, line.lineNumber, 41) < 0.3) continue;
       final length =
-          _smear * fontSize * (0.25 + 0.75 * noise(row, line.lineNumber, 42));
+          _smear * fontSize * (0.25 + 0.75 * noiseAt(row, line.lineNumber, 42));
       for (var x = 0.0; x < length; x += 6.5) {
         final faded = x / length;
-        if (noise(x.round(), row, 43) < 0.2 + 0.5 * faded) continue;
+        if (noiseAt(x.round(), row, 43) < 0.2 + 0.5 * faded) continue;
         marks.strike(
-          _pick('=-~-_=.-', noise(x.round(), row, 44)),
+          pickCharacter('=-~-_=.-', noiseAt(x.round(), row, 44)),
           Offset(line.left + line.width + 2 + x, top + row * 8),
           11,
           ink.withValues(alpha: 0.85 - 0.75 * faded),
@@ -227,9 +218,6 @@ enum LetterPrint {
     }
   }
 }
-
-String _pick(String characters, double part) =>
-    characters[(part * characters.length).floor()];
 
 Picture _record(void Function(Canvas canvas) paint) {
   final recorder = PictureRecorder();

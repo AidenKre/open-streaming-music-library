@@ -1,3 +1,4 @@
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/queue_player.dart';

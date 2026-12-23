@@ -10,6 +10,7 @@ import 'package:frontend/ui/design/slider.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/state_renders.dart';
@@ -251,7 +252,7 @@ void _approvedPageTests() {
           state: theme,
           widths: [page.screen.width],
           height: page.screen.height,
-          builder: (context) => appOnGround(
+          builder: (context) => osmlApp(
             tokens,
             Stack(children: [for (final line in page.lines) _placed(line)]),
           ),
@@ -283,7 +284,7 @@ void _valueTests() {
         state: theme,
         widths: [_phone.width],
         textScales: const [1, 1.3],
-        builder: (context) => appOnGround(tokens, _Sheet(_everyValue())),
+        builder: (context) => osmlApp(tokens, _Sheet(_everyValue())),
         beforeCapture: (tester) async {
           await tester.pump();
 
@@ -307,7 +308,7 @@ void _stateTests() {
           page: 'slider_$theme',
           state: state.name,
           enter: state.enter,
-          builder: (context) => appOnGround(tokens, _everyLook(state)),
+          builder: (context) => osmlApp(tokens, _everyLook(state)),
           expectInState: (_) {
             _expectSpoken(tester, {'typed': state.spoken});
             final flags = spokenAs('typed').flagsCollection;

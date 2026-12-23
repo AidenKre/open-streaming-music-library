@@ -16,6 +16,13 @@ String browseQueueSource(AlbumScope? album) =>
 @immutable
 sealed class LibraryScope {
   const LibraryScope();
+
+  /// The album this is a track of; null for anything else and while unknown.
+  AlbumScope? get album;
+
+  /// The artist this album or track is by; null for anything else and while
+  /// unknown.
+  ArtistScope? get artist;
 }
 
 @immutable
@@ -23,6 +30,12 @@ final class AlbumScope extends LibraryScope {
   final int artistId;
   final int albumId;
   const AlbumScope({required this.artistId, required this.albumId});
+
+  @override
+  AlbumScope? get album => null;
+
+  @override
+  ArtistScope get artist => ArtistScope(artistId: artistId);
 
   @override
   bool operator ==(Object other) =>
@@ -43,6 +56,12 @@ final class ArtistScope extends LibraryScope {
   const ArtistScope({required this.artistId});
 
   @override
+  AlbumScope? get album => null;
+
+  @override
+  ArtistScope? get artist => null;
+
+  @override
   bool operator ==(Object other) =>
       other is ArtistScope && other.artistId == artistId;
 
@@ -59,6 +78,21 @@ final class ArtistScope extends LibraryScope {
 final class TrackScope extends LibraryScope {
   final TrackUI track;
   const TrackScope(this.track);
+
+  @override
+  AlbumScope? get album => switch (track) {
+    TrackUI(:final artistId?, :final albumId?) => AlbumScope(
+      artistId: artistId,
+      albumId: albumId,
+    ),
+    _ => null,
+  };
+
+  @override
+  ArtistScope? get artist => switch (track.artistId) {
+    final artistId? => ArtistScope(artistId: artistId),
+    null => null,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -88,6 +122,12 @@ final class TrackScope extends LibraryScope {
 final class TracksScope extends LibraryScope {
   final List<TrackUI> tracks;
   const TracksScope(this.tracks);
+
+  @override
+  AlbumScope? get album => null;
+
+  @override
+  ArtistScope? get artist => null;
 
   @override
   bool operator ==(Object other) {

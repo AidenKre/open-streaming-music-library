@@ -19,6 +19,12 @@ bool _red(int red, int green, int blue) => red > 120 && green < 60 && blue < 60;
 bool _white(int red, int green, int blue) =>
     red > 60 && green > 60 && blue > 60;
 
+/// The dashes are white, which the handle and the second ink do not mix to.
+final _inks = OsmlTokens(
+  color: (token) =>
+      token == .borderStrong ? const Color(0xFFFFFFFF) : plainInks.color(token),
+);
+
 /// Both parts that draw the line, by name.
 final _parts = <String, Widget Function(double? value, LineLook look)>{
   'progress bar': (value, look) =>
@@ -28,7 +34,7 @@ final _parts = <String, Widget Function(double? value, LineLook look)>{
 
 /// Draws [part] on a line 200 pixels wide.
 Future<Painting> _paint(WidgetTester tester, Widget part) async {
-  await pumpPiece(tester, part, width: 200, tokens: plainInks);
+  await pumpPiece(tester, part, width: 200, tokens: _inks);
   return paintingOf(tester);
 }
 

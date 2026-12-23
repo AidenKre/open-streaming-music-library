@@ -2,27 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/tokens.dart';
 
 import 'render_capture.dart';
-
-/// [child] on the ground of [tokens].
-Widget onGround(OsmlTokens tokens, Widget child) => OsmlTheme(
-  tokens: tokens,
-  child: ColoredBox(color: tokens.color(.background), child: child),
-);
-
-/// [child] on the ground of [tokens], in an app that moves the focus by key.
-Widget appOnGround(OsmlTokens tokens, Widget child) => WidgetsApp(
-  color: tokens.color(.background),
-  debugShowCheckedModeBanner: false,
-  pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-    settings: settings,
-    pageBuilder: (context, _, _) => builder(context),
-  ),
-  home: onGround(tokens, child),
-);
 
 /// Brings what is on the screen into a state. What it returns ends the state,
 /// such as by lifting a finger.

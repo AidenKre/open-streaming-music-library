@@ -15,6 +15,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/preview_player.dart';
+import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -135,7 +136,7 @@ void main() {
           uploadsOverviewProvider.overrideWith(
             (ref) => fakeUploadsOverview(const []),
           ),
-          uploadedTrackProvider.overrideWith(
+          libraryTrackProvider.overrideWith(
             (ref, uuid) => const Stream<TrackUI?>.empty(),
           ),
           audioFocusProvider.overrideWithValue(focus),

@@ -2,47 +2,40 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'noise.dart';
 import 'tokens.dart';
 
-/// A number from 0 up to 1 that looks random and is the same every time for
-/// the same [a], [b] and [salt], so that a print never changes by itself.
-double noise(int a, int b, int salt) {
-  const bits = 0x7FFFFFFF;
-  var hash = (a * 374761393 + b * 668265263 + salt * 974634811) & bits;
-  hash = ((hash ^ (hash >> 13)) * 1274126177) & bits;
-  hash = ((hash ^ (hash >> 15)) * 2246822519) & bits;
-  return ((hash ^ (hash >> 16)) & 0xFFFFFF) / 0x1000000;
-}
+/// The one of [characters] that stands [part] of the way along them, with
+/// [part] from 0 up to 1.
+String pickCharacter(String characters, double part) =>
+    characters[(part * characters.length).floor()];
 
-/// [paper] as cut out by hand: its edges wander up to [wander] pixels off the
-/// line, for each [seed] in another way.
-Path roughlyCut(Rect paper, {required int seed, required double wander}) {
-  final corners = [
-    paper.topLeft,
-    paper.topRight,
-    paper.bottomRight,
-    paper.bottomLeft,
-  ];
-  return Path()..addPolygon([
-    for (final (side, from) in corners.indexed)
-      ..._edge(from, corners[(side + 1) % 4], side, seed, wander),
-  ], true);
-}
+/// How a line is typed: each mark is one of [characters], picked at random, or
+/// with [inTurn] one after the other from the first on.
+class MarkLine {
+  const MarkLine(
+    this.characters, {
+    required this.gap,
+    required this.size,
+    this.missing = 0,
+    this.offLine = 0,
+    this.inTurn = false,
+  });
 
-Iterable<Offset> _edge(
-  Offset from,
-  Offset to,
-  int side,
-  int seed,
-  double wander,
-) sync* {
-  final along = to - from;
-  final across = Offset(-along.dy, along.dx) / along.distance;
-  final points = math.max(1, (along.distance / 10).round());
-  for (var i = 0; i < points; i++) {
-    final off = (noise(i, side, seed) - 0.5) * 2 * wander;
-    yield from + along * (i / points) + across * off;
-  }
+  final String characters;
+
+  /// About how far one mark is from the next.
+  final double gap;
+
+  final double size;
+
+  /// The part of the marks that is left out, from 0 to 1.
+  final double missing;
+
+  /// How far above or below the line a mark may stand.
+  final double offLine;
+
+  final bool inTurn;
 }
 
 /// Prints characters on a canvas as marks of ink.
@@ -78,21 +71,46 @@ class InkMarks {
     _canvas.restore();
   }
 
-  /// Prints a level row of marks with the middle of the first at [from] and of
-  /// the last [length] further right, about [gap] apart. [character] says what
-  /// stands at each place, counted from 0; null leaves it empty.
-  void strikeRow(
+  /// Prints [line] from [from] to [to], its marks picked by [seed].
+  void strikeLine(
+    MarkLine line,
     Offset from,
-    double length, {
-    required double gap,
-    required double size,
+    Offset to, {
     required Color ink,
-    required String? Function(int place) character,
+    required int seed,
   }) {
-    final gaps = math.max(1, (length / gap).round());
-    for (var place = 0; place <= gaps; place++) {
-      if (character(place) case final character?) {
-        strike(character, from.translate(length * place / gaps, 0), size, ink);
+    final along = to - from;
+    final gaps = math.max(1, (along.distance / line.gap).round());
+    for (var i = 0; i <= gaps; i++) {
+      if (noiseAt(i, seed, 7) < line.missing) continue;
+      final off = (noiseAt(i, seed, 5) - 0.5) * 2 * line.offLine;
+      final characters = line.characters;
+      strike(
+        line.inTurn
+            ? characters[i % characters.length]
+            : pickCharacter(characters, noiseAt(i, seed, 3)),
+        from + along * (i / gaps) + Offset(0, off),
+        line.size,
+        ink,
+      );
+    }
+  }
+
+  /// Fills [area] with rows of [characters] in turn, the middle of the first
+  /// mark at its top left corner. Marks with their middle in [hidden] are left
+  /// out.
+  void strikeScreen(
+    String characters,
+    Rect area, {
+    required Color ink,
+    Rect hidden = Rect.zero,
+  }) {
+    for (var row = 0; row * 7 < area.height; row++) {
+      final start = row.isOdd ? 2.6 : 0.0;
+      for (var i = 0; i * 5.2 < area.width + 5.2; i++) {
+        final center = area.topLeft + Offset(start + i * 5.2, row * 7);
+        if (hidden.contains(center)) continue;
+        strike(characters[(i + row) % characters.length], center, 10, ink);
       }
     }
   }

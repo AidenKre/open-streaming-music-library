@@ -7,6 +7,8 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/mouse.dart';
+import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/state_renders.dart';
 
@@ -22,8 +24,7 @@ final _states = <_State>[
     name: 'hovered',
     states: {WidgetState.hovered},
     enter: (tester) async {
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: tester.getCenter(find.text(_label)));
+      final mouse = await mouseAt(tester, tester.getCenter(find.text(_label)));
       return mouse.removePointer;
     },
   ),
@@ -87,7 +88,7 @@ Widget _page({
   required OsmlTokens tokens,
   required bool enabled,
   required ValueChanged<Set<WidgetState>> onDrawn,
-}) => appOnGround(
+}) => osmlApp(
   tokens,
   OsmlTextScaleCap(
     child: Row(

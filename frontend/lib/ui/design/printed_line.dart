@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'ink_marks.dart';
 import 'line_look.dart';
 import 'osml_theme.dart';
+import 'rough_cut.dart';
 
 typedef _Inks = ({Color signs, Color secondPrint, Color dashes, Color? handle});
 
@@ -108,13 +109,12 @@ class _LinePainter extends CustomPainter {
         _paintHandle(canvas, start.translate(reached, 1), ink);
       }
     } else {
-      heavy.strikeRow(
+      heavy.strikeLine(
+        MarkLine('/', gap: _signGap, size: _setting.size),
         start,
-        size.width,
-        gap: _signGap,
-        size: _setting.size,
+        size.centerRight(Offset.zero),
         ink: inks.signs,
-        character: (_) => '/',
+        seed: 0,
       );
     }
     heavy.dispose();
@@ -122,40 +122,37 @@ class _LinePainter extends CustomPainter {
 
   void _paintDashes(Canvas canvas, Offset from, double end) {
     if (from.dx > end) return;
-    final light = InkMarks(canvas, weight: FontWeight.w400);
-    light.strikeRow(
-      from,
-      end - from.dx,
-      gap: 8,
-      size: 11,
-      ink: inks.dashes,
-      // One dash in twenty is missing.
-      character: (place) => noise(place, 3, 7) < 0.05 ? null : '-',
-    );
-    light.dispose();
+    InkMarks(canvas, weight: FontWeight.w400)
+      ..strikeLine(
+        const MarkLine('-', gap: 8, size: 11, missing: 0.05),
+        from,
+        Offset(end, from.dy),
+        ink: inks.dashes,
+        seed: 3,
+      )
+      ..dispose();
   }
 
   void _paintSigns(InkMarks marks, Offset start, double reached) {
-    final length = reached - 8;
-    if (length < 0) return;
+    if (reached < 8) return;
+    final end = start.translate(reached - 8, 0);
     final (:signs, :size, :isPrintedTwice, handle: _) = _setting;
     if (isPrintedTwice) {
-      marks.strikeRow(
-        start.translate(3, 3),
-        length,
-        gap: _signGap,
-        size: size,
+      const secondPrint = Offset(3, 3);
+      marks.strikeLine(
+        MarkLine('=', gap: _signGap, size: size),
+        start + secondPrint,
+        end + secondPrint,
         ink: inks.secondPrint.withValues(alpha: 0.75),
-        character: (_) => '=',
+        seed: 0,
       );
     }
-    marks.strikeRow(
+    marks.strikeLine(
+      MarkLine(signs, gap: _signGap, size: size, inTurn: true),
       start,
-      length,
-      gap: _signGap,
-      size: size,
+      end,
       ink: inks.signs,
-      character: (place) => signs[place % signs.length],
+      seed: 0,
     );
   }
 
@@ -166,7 +163,7 @@ class _LinePainter extends CustomPainter {
       ..translate(center.dx, center.dy)
       ..rotate(5 * math.pi / 180)
       ..drawPath(
-        roughlyCut(paper.shift(-paper.center), seed: 4, wander: 0.6),
+        cutRoughly(paper.shift(-paper.center), seed: 4, amplitude: 0.6),
         Paint()..color = ink,
       )
       ..restore();

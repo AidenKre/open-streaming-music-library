@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
+import 'noise.dart';
 import 'osml_theme.dart';
+import 'rough_cut.dart';
 import 'tokens.dart';
 
 enum _Held { cover, sheet, sheetTop, bottomSheet, bottomMenu }
@@ -90,12 +92,12 @@ class _TapePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     switch (held) {
       case .cover:
-        final aside = (noise(seed, 1, 71) - 0.5) * 0.3 * size.width;
+        final aside = (noiseAt(seed, 1, 71) - 0.5) * 0.3 * size.width;
         _paintStrip(
           canvas,
           center: Offset(size.width / 2 + aside, -1),
           length: math.min(64, 0.4 * size.width),
-          degrees: noise(seed, 1, 72) * 8 - 4,
+          degrees: noiseAt(seed, 1, 72) * 8 - 4,
           seed: seed + 1,
         );
       case .sheet:
@@ -163,22 +165,19 @@ class _TapePainter extends CustomPainter {
       height: 15,
     );
     canvas.drawPath(
-      roughlyCut(strip, seed: seed, wander: 0.9),
+      cutRoughly(strip, seed: seed, amplitude: 0.9),
       Paint()..color = ink.withValues(alpha: 0.26),
     );
 
-    final marks = InkMarks(canvas, weight: FontWeight.w400);
-    marks.strikeRow(
-      strip.centerLeft.translate(5, 0),
-      length - 10,
-      gap: 6,
-      size: 10,
-      ink: ink.withValues(alpha: 0.85),
-      // One mark in six is a semicolon.
-      character: (place) =>
-          (noise(place, seed, 3) * 6).floor() == 4 ? ';' : ':',
-    );
-    marks.dispose();
+    InkMarks(canvas, weight: FontWeight.w400)
+      ..strikeLine(
+        const MarkLine('::::;:', gap: 6, size: 10),
+        strip.centerLeft + const Offset(5, 0),
+        strip.centerRight - const Offset(5, 0),
+        ink: ink.withValues(alpha: 0.85),
+        seed: seed,
+      )
+      ..dispose();
     canvas.restore();
   }
 
