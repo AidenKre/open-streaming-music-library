@@ -909,6 +909,8 @@ def _configure_app_at(
     patch.setenv("ENABLE_UPLOAD_JANITOR", "false")
     # And no deletion worker thread; its app tests turn it on.
     patch.setenv("ENABLE_DELETION_WORKER", "false")
+    # And no batch edit worker thread; its app tests turn it on.
+    patch.setenv("ENABLE_BATCH_EDIT_WORKER", "false")
     # And no Last.fm sender thread; its app tests turn it on through ``env``.
     patch.setenv("ENABLE_LASTFM_SENDER", "false")
     # No fingerprinter unless a test asks for one (fpcalc may be

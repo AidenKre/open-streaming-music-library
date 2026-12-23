@@ -83,10 +83,11 @@ class JobRig(FileRig):
         return [t.metadata.genre for t in self.now(tracks)]
 
     def before_the_save(self, hook: Callable[[], object]) -> None:
-        """``hook`` runs when a batch holds its locks and is about to be saved."""
+        """``hook`` runs once, when a batch holds its locks and is about to be saved."""
         save = cast("Callable[..., SavedBatch]", self.db.apply_batch_metadata_edit)
 
         def hooked(*args: object, **kwargs: object) -> SavedBatch:
+            self.patch.setattr(self.db, "apply_batch_metadata_edit", save)
             hook()
             return save(*args, **kwargs)
 
@@ -113,14 +114,15 @@ def test_a_batch_at_the_limit_is_answered_and_one_track_more_is_accepted(jobs: J
     album = jobs.album()
     large = jobs.body(album, genre="Rock")
     woken: list[bool] = []
-    worker = type("Worker", (), {"wake": lambda _self: woken.append(jobs.rows() == 1)})()
-    jobs.patch.setattr(jobs.client.app.state, "batch_edit_worker", worker)
+    jobs.patch.setattr(jobs.worker, "wake", lambda: woken.append(jobs.rows() == 1))
 
-    answered = jobs.post(small | {"genre": "Pop"})
-    assert (answered.status_code, answered.json()["changed_count"]) == (200, 2)
-    assert woken == []
+    with jobs.patch.context() as running:
+        running.setattr(jobs.client.app.state, "batch_edit_worker", jobs.worker)
+        answered = jobs.post(small | {"genre": "Pop"})
+        assert (answered.status_code, answered.json()["changed_count"]) == (200, 2)
+        assert woken == []
 
-    jobs.accept(large)
+        jobs.accept(large)
 
     assert jobs.now(album) == album
     assert woken == [True]  # after the job is there to be found
@@ -381,14 +383,11 @@ def test_an_error_no_one_expected_ends_the_batch_and_the_next_one_runs(jobs: Job
     first, second = jobs.body(broken, genre="Rock"), jobs.body(fine, genre="Rock")
     jobs.accept(first)
     jobs.accept(second)
-    raised: list[bool] = []
 
-    def fail_once() -> None:
-        if not raised:
-            raised.append(True)
-            raise RuntimeError("no such luck")
+    def fail() -> NoReturn:
+        raise RuntimeError("no such luck")
 
-    jobs.before_the_save(fail_once)
+    jobs.before_the_save(fail)
 
     assert [jobs.worker.process_one() for _ in range(2)] == ["done", "done"]
 
@@ -619,17 +618,17 @@ def test_the_list_of_conversions_shows_no_batch_edit(jobs: JobRig) -> None:
     body = jobs.body(jobs.album(), genre="Rock")
     jobs.accept(body)
 
-    def listed() -> object:
-        return jobs.client.get("/jobs").json()
-
-    empty = listed()
-    jobs.before_the_save(lambda: seen.append(listed()))
     seen: list[object] = []
-    jobs.worker.process_one()
 
-    assert "batch" not in str(empty)
-    assert [*seen, listed()] == [empty, empty]
-    assert jobs.sql("SELECT * FROM conversion_jobs") == []
+    def look() -> None:
+        seen.append(jobs.client.get("/jobs").json())
+
+    look()
+    jobs.before_the_save(look)
+    jobs.worker.process_one()
+    look()
+
+    assert seen == [{"data": [], "nextCursor": None}] * 3
 
 
 # --- the queue, and what the server does meanwhile ----------------------------------------

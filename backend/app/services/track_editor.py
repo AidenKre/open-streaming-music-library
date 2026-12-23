@@ -4,7 +4,7 @@ import os
 import time
 import unicodedata
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,7 +18,7 @@ from app.core.permission_refusal import (
     report_permission_refusal,
 )
 from app.database import DatabaseError, DatabaseRefused
-from app.database.batch_edits import PreparedCopy, SavedBatch
+from app.database.batch_edits import PreparedCopy, SavedBatch, batch_answer
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
 from app.database.tracks import (
@@ -28,7 +28,7 @@ from app.database.tracks import (
     normalize_edit_fields,
 )
 from app.library import Library
-from app.models.batch_edit import BatchEditedTrack, BatchEditResponse, TrackBatchEditRequest
+from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.models.write_mode import WriteMode
@@ -185,14 +185,21 @@ class TrackEditor:
         return self._apply_with_master(library, copy, fields, base_revision, slot)
 
     def apply_batch_edit(
-        self, library: Library, request: TrackBatchEditRequest, *, slot: Slot | None = None
+        self,
+        library: Library,
+        request: TrackBatchEditRequest,
+        *,
+        slot: Slot | None = None,
+        on_prepared: Callable[[int], None] = lambda _tracks: None,
     ) -> BatchEditResponse:
         """One edit on every track of one album or artist, in one database save
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
         ``db_and_master`` prepares the copy of every file first, with the refusals
         of ``apply_edit`` for any one track; a failure up to the save changes
         nothing. The caller holds the lock of every listed track that is the
-        library's; ``slot`` is as in ``apply_edit``."""
+        library's; ``slot`` is as in ``apply_edit``. ``on_prepared`` gets the number of
+        tracks that need nothing more before the save, after each file; what it raises
+        ends the edit like a copy that failed."""
         if request.write_mode is WriteMode.db_only:
             saved = library.apply_batch_metadata_edit(request, now=int(time.time()))
         else:
@@ -200,33 +207,9 @@ class TrackEditor:
             saved = (
                 plan
                 if isinstance(plan, SavedBatch)
-                else self._apply_batch_with_masters(library, request, plan, slot)
+                else self._apply_batch_with_masters(library, request, plan, slot, on_prepared)
             )
-        return self._batch_answer(library, request, saved)
-
-    @staticmethod
-    def _batch_answer(
-        library: Library, request: TrackBatchEditRequest, saved: SavedBatch
-    ) -> BatchEditResponse:
-        # A track's file is written once its journal row is gone.
-        unfinished = (
-            {row["uuid_id"] for row in library.list_journal_entries()}
-            if any(track.copied for track in saved.tracks.values())
-            else set()
-        )
-        return BatchEditResponse(
-            batch_id=str(request.batch_id),
-            changed_count=len(saved.tracks),
-            renamed_albums=saved.renamed_albums,
-            tracks=[
-                BatchEditedTrack(
-                    uuid_id=uuid_id,
-                    revision=track.revision,
-                    master_written=track.copied and uuid_id not in unfinished,
-                )
-                for uuid_id, track in sorted(saved.tracks.items())
-            ],
-        )
+        return batch_answer(str(request.batch_id), saved, library.unfinished_batch_files(saved))
 
     def _apply_batch_with_masters(
         self,
@@ -234,6 +217,7 @@ class TrackEditor:
         request: TrackBatchEditRequest,
         edits: dict[str, dict],
         slot: Slot | None,
+        on_prepared: Callable[[int], None],
     ) -> SavedBatch:
         """``edits``: the fields of each track, by uuid."""
         copies: list[_PlannedCopy] = []
@@ -251,7 +235,8 @@ class TrackEditor:
         # Room for all of them, or none is made.
         reservation = self._reserve(library, str(request.batch_id), copies)
         try:
-            staged = self._stage_batch(copies, slot)
+            without_copy = len(edits) - len(copies)
+            staged = self._stage_batch(copies, slot, lambda made: on_prepared(without_copy + made))
             saved = self._save_batch(library, request, edits, copies, staged)
         finally:
             if reservation is not None:
@@ -259,12 +244,16 @@ class TrackEditor:
         self._notify_identity()
         return saved
 
-    def _stage_batch(self, copies: Sequence[_PlannedCopy], slot: Slot | None) -> dict[str, Path]:
+    def _stage_batch(
+        self, copies: Sequence[_PlannedCopy], slot: Slot | None, on_made: Callable[[int], None]
+    ) -> dict[str, Path]:
         """The staged copy of every track by uuid, or none when one fails."""
         staged: dict[str, Path] = {}
         try:
+            on_made(0)
             for copy in copies:
                 staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
+                on_made(len(staged))
         except BaseException:
             for temp in staged.values():
                 temp.unlink(missing_ok=True)

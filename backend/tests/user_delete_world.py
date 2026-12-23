@@ -36,6 +36,7 @@ USER_ROWS = {
     "track_tombstones": "owner_id = :uid",
     "history_events": "owner_id = :uid",
     "conversion_jobs": "owner_id = :uid",
+    "batch_edit_jobs": "owner_id = :uid",
     "edit_journal": "owner_id = :uid",
     "trackmetadata": "track_id IN (SELECT id FROM tracks WHERE owner_id = :uid)",
     "albums": "artist_id IN (SELECT id FROM artists WHERE owner_id = :uid)",
@@ -170,6 +171,17 @@ SHARED_ZIP = "00000000-0000-4000-8000-0000000000a1"
 SHARED_ITEM = "00000000-0000-4000-8000-0000000000a2"
 SHARED_OPERATION = "00000000-0000-4000-8000-0000000000c1"
 SHARED_DELETION = "00000000-0000-4000-8000-0000000000d1"
+SHARED_BATCH = "00000000-0000-4000-8000-0000000000b1"
+
+
+def _batch_edit_row(world: World, uid: int) -> None:
+    """A batch edit that waits, under the same batch id for both users."""
+    sql(
+        world.db,
+        "INSERT INTO batch_edit_jobs (owner_id, batch_id, request_hash, request, track_count) "
+        "VALUES (?, ?, ?, '{}', 300)",
+        (uid, SHARED_BATCH, "b" * 64),
+    )
 
 
 def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:
@@ -334,6 +346,7 @@ def build_world(settings: Settings) -> World:
     lib.apply_track_metadata_edit(
         zebra.uuid_id, {"title": "Renamedtitle"}, revision, file_size=SIZE_UNCHANGED
     )
+    _batch_edit_row(world, world.sam)
     _deletion_rows(world, world.sam, gone.uuid_id)
     assert delete_track(lib, gone.uuid_id)  # leaves a tombstone
     world.sam_uuids = [lucky.uuid_id, zebra.uuid_id]
@@ -354,6 +367,7 @@ def build_world(settings: Settings) -> World:
         cover_art_id=alex_only,
     )
     a_gone = add_track(db, settings, world.alex, title="Alexgone", album="Amnesiac", track_number=9)
+    _batch_edit_row(world, world.alex)
     _deletion_rows(world, world.alex, a_gone.uuid_id)
     assert delete_track(Library(db, world.alex), a_gone.uuid_id)
     a_gone.file_path.unlink()  # delete_track removes rows only

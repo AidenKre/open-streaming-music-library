@@ -89,6 +89,10 @@ def batch_target_not_found(entity: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"{entity.capitalize()} not found")
 
 
+def batch_edit_not_found() -> TrackEditError:
+    return TrackEditError(404, "batch_edit_not_found", "Batch edit not found.", retryable=False)
+
+
 def batch_target_mismatch() -> HTTPException:
     return HTTPException(
         status_code=422, detail="A listed track is not under the edited album or artist"
