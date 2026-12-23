@@ -286,7 +286,7 @@ def test_without_a_free_slot_in_time_the_answer_is_server_busy(env: Env) -> None
         "5",
     )
     assert env.tool.calls == []
-    assert env.pool.snapshot().waiting == {}
+    assert set(env.pool.snapshot().waiting.values()) == {0}
     assert env.cover(staged["item_uuid"]).status_code == 200  # the slot is free again
 
 

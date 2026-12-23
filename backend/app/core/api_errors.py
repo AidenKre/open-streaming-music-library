@@ -93,6 +93,11 @@ def database_busy_error() -> HTTPException:
     return exc
 
 
+def cover_art_not_found() -> HTTPException:
+    """The one answer for a picture that is not there."""
+    return HTTPException(status_code=404, detail="Cover art not found")
+
+
 async def database_busy_handler(request: Request, exc: Exception) -> Response:
     """Answer a busy database; any other database fault is raised again, so the
     server logs it and answers its plain 500."""

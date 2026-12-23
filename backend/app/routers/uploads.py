@@ -12,7 +12,7 @@ from starlette.datastructures import State
 from starlette.requests import ClientDisconnect
 
 from app.auth.principal import current_principal
-from app.core.api_errors import answer_errors, api_error
+from app.core.api_errors import answer_errors, api_error, cover_art_not_found
 from app.core.bounded_body import bounded_body, json_body
 from app.core.byte_range import ranged_file_response
 from app.library import Library, current_library
@@ -30,11 +30,22 @@ from app.models.uploads import (
     UploadUsageOut,
 )
 from app.services import uploads as upload_rules
+from app.services.track_edit_errors import server_busy
+from app.services.track_locks import TAG_EDIT_WAIT_S
+from app.services.upload_cover import read_upload_cover
 from app.services.upload_errors import UploadError, range_not_satisfiable
 from app.services.upload_limits import effective_upload_limits
 from app.services.upload_receipt import ClientGone, receive_content
+from app.services.work_pool import WorkSource, acquire_for
 
 router = APIRouter(prefix="/tracks/uploads")
+
+# A staged file, or a part of it, is only its owner's: kept nowhere, never opened as a page.
+_STAGED_FILE_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": "attachment",
+    "Cache-Control": "private, no-store",
+}
 
 
 def upload_clock() -> int:
@@ -182,11 +193,7 @@ def preview_upload_item(
                 handle,
                 media_type=mime,
                 range_header=request.headers.get("range"),
-                headers={
-                    "X-Content-Type-Options": "nosniff",
-                    "Content-Disposition": "attachment",
-                    "Cache-Control": "private, no-store",
-                },
+                headers=_STAGED_FILE_HEADERS,
                 chunk_size=1024 * 1024,
             )
         except HTTPException as exc:
@@ -200,7 +207,25 @@ def get_upload_item_cover(
     library: Library = Depends(current_library),
 ) -> Response:
     """The picture inside the owner's own review-ready staged file."""
-    raise NotImplementedError
+    state = request.app.state
+    uploads_root = state.upload_receipt.uploads_root
+    with _api_errors():
+        # An item that is not there is answered at once, not after a wait for a slot.
+        upload_rules.open_review_source(library, str(item_uuid), uploads_root)[0].close()
+        slot = acquire_for(
+            state.work_pool,
+            WorkSource.UPLOAD_COVER,
+            should_stop=state.import_stop.is_set,
+            timeout_s=TAG_EDIT_WAIT_S,
+        )
+        if slot is None:
+            raise server_busy().to_http()
+        with slot:
+            # It looks at the item again: the review may have ended during the wait.
+            cover = read_upload_cover(library, str(item_uuid), uploads_root, slot)
+    if cover is None:
+        raise cover_art_not_found()
+    return Response(cover.data, media_type=cover.mime, headers=_STAGED_FILE_HEADERS)
 
 
 @router.get("/items/{item_uuid:uuid}", response_model=UploadItemOut)
