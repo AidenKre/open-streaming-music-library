@@ -2,16 +2,19 @@
 stands after any order of sends, runs, crashes and refusals."""
 
 import random
+import sqlite3
 import uuid
 
 import pytest
 
+from app.database import ANY_OWNER
 from app.database.batch_edit_jobs import RefusedBatch, UnendedBatch
 from app.database.batch_edits import SavedBatch
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.track import Track
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must, track_of
+from tests.sqlite_helpers import sql_rows, trace_connections
 
 
 def test_the_tracks_of_the_largest_batch_are_looked_up_at_once(db: OwnedTestDatabase) -> None:
@@ -20,6 +23,25 @@ def test_the_tracks_of_the_largest_batch_are_looked_up_at_once(db: OwnedTestData
     others = [str(uuid.uuid4()) for _ in range(49_999)]
 
     assert db.filter_owned_track_uuids([*others, mine.uuid_id]) == [mine.uuid_id]
+
+
+def test_the_tracks_whose_files_wait_are_left_out_of_the_analysis_through_an_index(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting, free = (track_of(f"/music/owner/{name}.flac", name) for name in ("Airbag", "Lucky"))
+    for track in (waiting, free):
+        assert db.add_track(track)
+    db.insert_journal_entry("inplace", waiting.uuid_id)
+    statements: list[str] = []
+    monkeypatch.setattr(sqlite3, "connect", trace_connections(sqlite3.connect, statements))
+
+    assert db.next_identity_work(1, skip={}, owner_id=ANY_OWNER) == free.uuid_id
+
+    reads = [s for s in statements if "FROM edit_journal" in s]
+    assert reads
+    for read in reads:
+        plan = [str(row[3]) for row in sql_rows(db, f"EXPLAIN QUERY PLAN {read}")]
+        assert any("idx_edit_journal_track" in step for step in plan), plan
 
 
 class _Queue:

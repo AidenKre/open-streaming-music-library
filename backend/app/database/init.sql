@@ -226,6 +226,9 @@ CREATE TABLE IF NOT EXISTS edit_journal (
     "created_at" INTEGER NOT NULL,
     "owner_id"   INTEGER NOT NULL REFERENCES users("id")
 );
+-- "Has this track a row?" is asked once per track by the audio identity queue, and a large batch edit leaves a
+-- row for each of its tracks until their files are swapped in.
+CREATE INDEX IF NOT EXISTS idx_edit_journal_track ON edit_journal(uuid_id);
 
 -- Durable master-type conversion jobs. `status` is one of
 -- queued/running/done/failed/cancelled; the actual FS/DB commit for a

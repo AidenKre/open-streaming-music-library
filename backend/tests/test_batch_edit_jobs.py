@@ -179,12 +179,12 @@ def test_the_status_goes_from_waiting_through_its_progress_to_the_result(jobs: J
 
 
 def test_the_progress_of_a_large_batch_is_written_a_hundred_times(jobs: JobRig) -> None:
-    listed = [{"uuid_id": str(uuid.uuid4()), "base_revision": 1} for _ in range(1_000)]
+    listed = [{"uuid_id": str(uuid.uuid4()), "base_revision": 1} for _ in range(1_005)]
     jobs.accept({"batch_id": str(uuid.uuid4()), "album_id": 1, "genre": "Rock", "tracks": listed})
     written: list[int] = []
 
     def edit(*args: object, on_prepared: Callable[[int], None], **kwargs: object) -> None:
-        for prepared in range(5, 1_001):
+        for prepared in range(5, 1_006):
             on_prepared(prepared)
 
     def record(_job: BatchEditJob, tracks_prepared: int, **kwargs: object) -> None:
@@ -196,7 +196,22 @@ def test_the_progress_of_a_large_batch_is_written_a_hundred_times(jobs: JobRig) 
     jobs.worker.process_one()
 
     assert len(written) <= 101
-    assert written[-1] == 1_000
+    assert written[-1] == 1_005  # also when the last step is a short one
+
+
+def test_a_batch_without_files_is_prepared_before_its_save(jobs: JobRig) -> None:
+    body = jobs.body(jobs.album(), genre="Rock")
+    seen: list[tuple[str, int]] = []
+
+    def look() -> None:
+        status = jobs.status(body)
+        seen.append((status["status"], status["tracks_prepared"]))
+
+    jobs.accept(body)
+    jobs.before_the_save(look)
+    jobs.worker.process_one()
+
+    assert seen == [("running", 3)]
 
 
 def test_a_batch_is_saved_while_its_files_are_still_swapped_in(jobs: JobRig) -> None:

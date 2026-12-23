@@ -198,9 +198,10 @@ class TrackEditor:
         of ``apply_edit`` for any one track; a failure up to the save changes
         nothing. The caller holds the lock of every listed track that is the
         library's; ``slot`` is as in ``apply_edit``. ``on_prepared`` gets the number of
-        tracks that need nothing more before the save, after each file; what it raises
-        ends the edit like a copy that failed."""
+        tracks that need nothing more before the save: all at once for ``db_only``, else
+        after each file. What it raises ends the edit like a copy that failed."""
         if request.write_mode is WriteMode.db_only:
+            on_prepared(len(request.tracks))
             saved = library.apply_batch_metadata_edit(request, now=int(time.time()))
         else:
             plan = library.plan_batch_edit(request)
