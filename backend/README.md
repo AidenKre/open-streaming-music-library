@@ -5,6 +5,7 @@ How to install, run and look after the OSML server.
 - [Requirements](#requirements)
 - [Install and start](#install-and-start)
 - [Run with Docker](#run-with-docker)
+- [Behind Tailscale](#behind-tailscale)
 - [Stopping the server](#stopping-the-server)
 - [Where things live on disk](#where-things-live-on-disk)
 - [Import folders](#import-folders)
@@ -64,11 +65,11 @@ Run the server and the admin tool from this `backend/` folder: both read `.env` 
 
 5. Check it from another device: open `http://<this computer's address>:8000/` in a browser. It answers `{"message":"Healthy"}`. If it does not, a firewall may be blocking the port. Find the address with `ipconfig getifaddr en0` (macOS, Wi-Fi) or `hostname -I` (Linux).
 
-6. In the app, enter the same address, for example `http://192.168.1.20:8000` (see [`../frontend/README.md`](../frontend/README.md)).
+6. In the app, enter the server's address (see [`../frontend/README.md`](../frontend/README.md)). On iPhone, iPad and Mac a server on another computer needs an `https://` address ([Behind Tailscale](#behind-tailscale) is one way to get one). On the other platforms `http://192.168.1.20:8000` works, and on the server's own computer `http://localhost:8000`.
 
 About the start command:
 
-- `--host 0.0.0.0` lets other devices reach the server. Without it, only this computer can.
+- `--host 0.0.0.0` lets other devices connect to the server directly. Without it, only programs on this computer can (a proxy such as [Tailscale Serve](#behind-tailscale) is one).
 - `--workers 1` is required. The server takes `osml.lock` in the data folder at start; a second process or worker on the same data folder refuses to start and logs `Startup refused: another OSML process is using this data folder (it holds osml.lock) ...`.
 - `http://` is not encrypted on the network.
 
@@ -117,7 +118,7 @@ docker compose up -d
 
 - `setup.sh` writes `.env` (your user and group ID, the admin username) and `admin-password` (typed hidden), both `chmod 600`. It never overwrites either file.
 - The first `up` builds the image, which takes a few minutes. `osml-files/` appears next to the compose file with an empty `music/`, `import/` and `import-users/`.
-- Open `http://<this computer's address>:8000/`: it answers `{"message":"Healthy"}`. Enter that address in the app and sign in as the admin.
+- Open `http://<this computer's address>:8000/` in a browser: it answers `{"message":"Healthy"}`. Then sign in as the admin in the app; for the address to enter, see step 6 of [Install and start](#install-and-start).
 
 **Without bash:** copy `.env.example` to `.env`, set `PUID` and `PGID` to what `id -u` and `id -g` print, and set `OSML_ADMIN_USERNAME`. Write the password on one line in a file named `admin-password` next to it. On Windows the server then warns that the file is readable by others; that is harmless.
 
@@ -148,7 +149,9 @@ docker compose up -d
 
 ### Backup and restore
 
-Both with the server stopped, in `backend/docker/`:
+In `backend/docker/`. A backup is worth only what one tried restore has shown.
+
+Back up, with the server stopped. This replaces an `osml-data.tar.gz` already in this folder:
 
 ```sh
 docker compose stop
@@ -156,13 +159,100 @@ docker run --rm -v osml_data:/data -v "$PWD":/backup --entrypoint tar osml-serve
 docker compose start
 ```
 
-```sh
-docker compose stop
-docker run --rm -v osml_data:/data -v "$PWD":/backup --entrypoint sh osml-server -c 'find /data -mindepth 1 -delete && tar -xzpf /backup/osml-data.tar.gz -C /data'
-docker compose start
-```
+This covers the database, cover art and caches. Back up `osml-files/` like any folder. Keep backups [at most 30 days](#backups-and-the-request-log-at-most-30-days).
 
-This covers the database, cover art and caches. Back up `osml-files/` like any folder.
+**Restore** `osml-data.tar.gz` from this folder, one step at a time. Steps 1 to 5 delete nothing but what step 3 itself unpacked. The volume needs room for the old data and the unpacked backup at once.
+
+1. Stop the server:
+
+   ```sh
+   docker compose stop
+   ```
+
+2. Test the backup. Go on only if it prints `backup OK`:
+
+   ```sh
+   docker run --rm -v "$PWD":/backup:ro --entrypoint sh osml-server -c 'gzip -t /backup/osml-data.tar.gz && tar -tzf /backup/osml-data.tar.gz > /dev/null && echo "backup OK"'
+   ```
+
+3. Unpack it beside the live data, which stays as it is. Go on only if it prints `unpacked OK`:
+
+   ```sh
+   docker run --rm -v osml_data:/data -v "$PWD":/backup:ro --entrypoint sh osml-server -c '
+     set -e
+     if [ -e /data/restore-old.part ] || { [ -e /data/restore-old ] && [ -e /data/restore-new ]; }; then
+       echo "step 4 stopped half-way: run step 4 again"; exit 1
+     fi
+     if [ -e /data/restore-old ]; then echo "restore-old is already there"; exit 1; fi
+     if [ -e /data/restore-new ]; then echo "restore-new is already there"; exit 1; fi
+     rm -rf /data/restore-new.part
+     mkdir /data/restore-new.part
+     tar -xzpf /backup/osml-data.tar.gz -C /data/restore-new.part
+     cd /data/restore-new.part
+     rm -rf restore-new restore-new.part restore-old restore-old.part
+     if [ ! -f database/database.db ]; then echo "no database in this backup"; exit 1; fi
+     mv /data/restore-new.part /data/restore-new
+     echo "unpacked OK"'
+   ```
+
+4. Swap it in. The old data moves to `restore-old` in the volume:
+
+   ```sh
+   docker run --rm -v osml_data:/data --entrypoint sh osml-server -c '
+     set -e
+     cd /data
+     if [ ! -d restore-new ]; then
+       if [ -d restore-old ]; then echo "already swapped: go on with step 5"; else echo "nothing to swap in: run step 3"; fi
+       exit 1
+     fi
+     if [ ! -d restore-old ]; then
+       if [ ! -f restore-new/database/database.db ]; then echo "no database in restore-new"; exit 1; fi
+       mkdir -p restore-old.part
+       for f in * .[!.]* ..?*; do
+         case $f in restore-new|restore-new.part|restore-old.part) continue ;; esac
+         if [ -e "$f" ] || [ -L "$f" ]; then mv -- "$f" restore-old.part/; fi
+       done
+       mv restore-old.part restore-old
+     fi
+     cd restore-new
+     for f in * .[!.]* ..?*; do
+       if [ -e "$f" ] || [ -L "$f" ]; then mv -- "$f" ../; fi
+     done
+     cd ..
+     rmdir restore-new
+     echo "swapped OK"'
+   ```
+
+   **If step 4 stops half-way** (an error that is not one of its own messages, or a lost terminal), **do not start the server and delete nothing.** Fix the cause and run step 4 again, until it prints `swapped OK` or `already swapped`.
+
+5. Start the server, then check that `http://localhost:8000/` (or your `OSML_PORT`) answers and that you can sign in to the app:
+
+   ```sh
+   docker compose up -d
+   ```
+
+6. Only when you are sure, remove the old data:
+
+   ```sh
+   docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-old
+   ```
+
+- **Step 2 failed:** `docker compose up -d` runs the server on the live data again.
+- **Step 3 says `restore-new` is already there:** a copy waits to be swapped in: a backup unpacked by an earlier step 3, or **your old data** if you were going back. Step 4 swaps it in. Only if you are sure it holds nothing you need, remove it with `docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-new`.
+- **Step 3 says `restore-old` is already there:** an earlier restore left it. Start the server and check that it has your data. If it does, run step 6, then begin again. If it does not, go back to the old data (below) first.
+- **Step 3 says step 4 stopped half-way:** do not start the server; run step 4 until it prints `swapped OK`.
+- **Step 3 failed with any other message:** the live data is untouched. Fix the cause and run step 3 again (it removes its own unfinished copy), or `docker compose up -d` to go on with the live data.
+- **To go back to the old data** (only after `swapped OK`, before step 6): stop the server, run the command below, then step 4 (not step 3) and step 5. The data from the backup is then in `restore-old`.
+
+  ```sh
+  docker run --rm -v osml_data:/data --entrypoint sh osml-server -c '
+    set -e
+    if [ -e /data/restore-new ]; then echo "restore-new is already there: if you were going back, run step 4"; exit 1; fi
+    if [ ! -f /data/restore-old/database/database.db ]; then echo "there is no old data to go back to"; exit 1; fi
+    mv /data/restore-old /data/restore-new'
+  ```
+
+- An account deleted after the backup was made comes back with it: delete it again.
 
 **`docker compose down -v` and `docker volume prune` delete the database:** every account, playlist and play history. The music in `osml-files/` survives.
 
@@ -178,6 +268,35 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
 - **Files in `osml-files/` belong to root (Linux):** check `PUID` and `PGID` in `.env` against `id -u` and `id -g`.
 - **Docker Desktop's disk is full (Mac, Windows):** raise its disk limit in Docker Desktop settings.
 - **An import shows up late:** on Mac and Windows it can take up to a minute.
+
+## Behind Tailscale
+
+For a server at home that a few people reach from outside, with no port opened to the internet. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) gives it an `https://` address inside your private Tailscale network.
+
+The app on iPhone, iPad and Mac accepts only an `https://` address for a server on another computer. `http://` works only for `localhost`, `127.0.0.1` and `::1`.
+
+**Set up.** Install Tailscale on the server's computer and sign in. Serve needs [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled for your network. Then, with the server running on port 8000 (use your own port in the command if it differs; with Docker that is `OSML_PORT`):
+
+```sh
+tailscale serve --bg 8000
+tailscale serve status
+```
+
+`status` shows the address, such as `https://music.example.ts.net`. Enter the whole name in the app.
+
+**Let people in.** Either [share the server's computer](https://tailscale.com/docs/features/sharing) with them, which gives them that computer only, or [invite them to your network](https://tailscale.com/docs/features/sharing/how-to/invite-any-user). Send them the address and [`CONNECTING.md`](../CONNECTING.md).
+
+**Signup is still open** to everyone who can reach the server. Once your people have their accounts, set `OSML_SIGNUP_ENABLED=false` (see [Settings](#master-admin-and-signup)). While it is closed, nobody can create an account.
+
+**Sign-in limit** (see [Which address the server sees](#which-address-the-server-sees)). Serve is a proxy on this computer and puts the caller's Tailscale address in `X-Forwarded-For`:
+
+- Without Docker, or with `network_mode: host`: each device has its own limit.
+- With Docker's published port, as in `docker-compose.yml`: every device counts as one, so all of them share the 20 attempts.
+
+**The port stays open** beside Serve: plain `http://` still reaches the server on your network.
+
+- Without Docker, leave `--host 0.0.0.0` out of the start command: then only this computer, and so Serve, reaches it.
+- With Docker, the port is published on every network address of the computer. To publish it to this computer only, set the line under `ports` in `docker-compose.yml` to `"127.0.0.1:${OSML_PORT:-8000}:8000"` and run `docker compose up -d`. With a Docker Engine older than 28.0.0, computers on the same network can still reach it.
 
 ## Stopping the server
 
@@ -221,11 +340,33 @@ backend/
 
 The server wrote one random value into both `.server-mark` files and keeps the same value in its database. While a mark is missing or different (the disk is not mounted, or another disk is at that path), it deletes no account and stops a deletion under way: it says so in its log, naming the mark, at each start and when it first meets the problem while removing an account, and `users delete` refuses. Deleting an account would otherwise leave its music behind without an owner.
 
-After moving the music to another disk on purpose:
+The log line looks like this (it names each mark and what is wrong with it):
+
+```text
+ERROR:    Account deletion is stopped: the mark file .server-mark in the music folder (MUSIC_LIBRARY_DIR) is missing. Check that the music disk is mounted. If the music was moved on purpose, stop the server and run `library write-marks`.
+```
+
+**If you did not move the music, do not write new marks:** mount the right disk. The command marks whatever is at the path, also an empty folder, and the message stops while the music is still missing.
+
+After moving the music to another disk or folder on purpose, without Docker:
 
 1. If a folder's path changed, set it, then start the server once.
 2. Stop the server.
-3. Check that the music is really there (`music/` holds the users' folders), then run `uv run python -m app.cli library write-marks`. The command marks whatever disk is at that path.
+3. Check that the music is really there (`music/` holds the users' folders), then write the marks:
+
+   ```sh
+   uv run python -m app.cli library write-marks
+   ```
+
+4. Start the server.
+
+With Docker: for a new files folder, first set `OSML_FILES_DIR` in `.env` and run `docker compose up -d`. Check that the music is there, then, in `backend/docker/`:
+
+```sh
+docker compose stop
+docker compose run --rm osml osml-admin library write-marks
+docker compose start
+```
 
 ### Backups and the database files
 
@@ -314,7 +455,7 @@ Exit codes: `0` done, `1` refused or failed, `2` bad usage or refused settings.
 2. Run it. It prints `NAME: N tracks, B bytes in <folder>` and asks `Type the username (NAME) to delete it and all its data:`.
 3. It removes the user's music folder, import folder, database rows, sessions and cached encodings.
 
-An account deleted in the app is listed as `deleted:<id>` until the running server has removed it (see [After an account is deleted](#after-an-account-is-deleted)). `users delete deleted:<id>` finishes it too, with the server stopped.
+An account its owner has deleted is listed as `deleted:<id>` until the running server has removed it (see [After an account is deleted](#after-an-account-is-deleted)). `users delete deleted:<id>` finishes it too, with the server stopped.
 
 It refuses while a `.server-mark` file is missing or different (see [The music disk](#the-music-disk)), and when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
 
@@ -576,6 +717,19 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 - An empty user row stays for about 15 minutes, while the server looks again for anything written late. It counts toward `OSML_MAX_USERS`. A restart removes it at once.
 - While the music disk is not there, nothing is removed; removal goes on when it is back.
 - If a folder turns out to be a link, or to overlap another user's, the account stays closed and its files stay. The server's log says why.
+
+### Backups and the request log: at most 30 days
+
+If others use your server, keep backups and the request log no longer than 30 days: both still hold the data of a deleted account. The server deletes neither; that is your job.
+
+**Backups:** delete every copy older than 30 days, of the database (`osml-data.tar.gz`, or the data folder) and of the music folders. A `restore-old`, `restore-old.part`, `restore-new` or `restore-new.part` folder left by [a restore](#backup-and-restore) is a copy too.
+
+**Request log:** one line per request, with the caller's network address.
+
+| How the server runs | Where the log is | To keep at most 30 days |
+| --- | --- | --- |
+| `uv run uvicorn ...` | The command's output: the server writes no log file. It is wherever you send it (the terminal, a file, your service manager's log). The lines carry no time of their own. | Delete it there. |
+| Docker | `docker compose logs` (`-t` shows the times). Rotated by size (3 files of 10 MB), not by age. | At least every 30 days, run `docker compose up -d --force-recreate` in `backend/docker/`: the new container starts with an empty log. |
 
 ## Tests
 

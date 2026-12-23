@@ -120,8 +120,10 @@ void _nothingChangesTests() {
     await store.save(_alice);
     final content = _fallback().readAsStringSync();
     final reason = store.status.value.reason;
+    final status = store.status.value;
     _secure.writeError = _darwin(-25308);
     await expectLater(store.save(_bob), throwsA(isA<PlatformException>()));
+    expect(store.status.value, same(status));
     expect(_fallback().readAsStringSync(), content);
     expect(_dir.listSync(), hasLength(1));
     expect(await store.read(), _alice);
