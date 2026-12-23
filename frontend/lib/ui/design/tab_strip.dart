@@ -390,11 +390,14 @@ class _TabFace extends StatelessWidget {
   };
 
   Widget _plain(BuildContext context) {
-    final words = Center(child: _type(context));
+    final words = Padding(
+      padding: const EdgeInsets.only(bottom: 1),
+      child: Center(child: _type(context)),
+    );
     return PressedGround(
       isPressed: isPressed,
       child: Padding(
-        // The words stand a little below the middle.
+        // Slab and words stand a little below the middle.
         padding: const EdgeInsets.only(top: 4),
         child: isChosen
             ? Center(

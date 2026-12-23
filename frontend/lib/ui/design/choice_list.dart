@@ -173,10 +173,11 @@ class _ChoiceFace extends StatelessWidget {
         ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(54, 5, 16, 3),
+            padding: const EdgeInsets.fromLTRB(54, 4, 16, 3),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
+              spacing: 1,
               children: [
                 _titleAndMark(osml),
                 _type(
@@ -211,7 +212,8 @@ class _ChoiceFace extends StatelessWidget {
   }
 
   Widget _titleAndMark(OsmlTokens osml) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
     spacing: osml.space(.sm),
     children: [
       Expanded(
