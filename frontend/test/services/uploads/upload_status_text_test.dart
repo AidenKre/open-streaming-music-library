@@ -179,7 +179,7 @@ void main() {
       expect(uploadStatusText('rejected'), 'Not accepted');
     });
 
-    test('a busy slot is "Waiting for the server", not an error (O13)', () {
+    test('a busy slot is "Waiting for the server", not an error', () {
       expect(
         uploadStatusText('allocated', errorCode: 'upload_slots_busy'),
         'Waiting for the server',
@@ -472,7 +472,7 @@ void main() {
 
   // A transfer the server refused for space stays `allocated` and is sent
   // again on its own (paced); it says so, never a bare "Queued".
-  group('TR-UPLOAD-02 a transfer waiting for space', () {
+  group('a transfer waiting for space', () {
     test('status and detail per storage refusal', () {
       for (final code in ['insufficient_storage', 'free_space_unknown']) {
         expect(
@@ -644,7 +644,7 @@ void main() {
   // as `expired`. Its real end is unknown (an item left `committing` was
   // most likely imported), so the detail must not claim it was never
   // imported.
-  test('TR-UPLOAD-05 r4 a forgotten batch does not claim the file was never '
+  test('a forgotten batch does not claim the file was never '
       'imported', () {
     expect(
       uploadStatusText('expired', errorCode: 'upload_batch_not_found'),
@@ -659,7 +659,7 @@ void main() {
 
   // A transfer the server could not store stays `allocated` and is sent
   // again on its own; it says so, never a bare "Queued".
-  test('TR-UPLOAD-02 r4 a transfer the server could not store', () {
+  test('a transfer the server could not store', () {
     expect(
       uploadStatusText('allocated', errorCode: 'upload_write_failed'),
       'Waiting for the server',

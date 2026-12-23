@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// An immutable marker of "what history looked like" when a view
 /// captured it. Compared by value; a token is never mutated, a new one is
