@@ -458,6 +458,8 @@ def test_an_exact_replay_returns_the_current_item_and_changes_nothing(env: Env) 
     assert again.json()["state"] == "duplicate"
     assert again.json() == first.json()
     assert env.state() == after
+    [receipt] = sql(env.db, "SELECT kind, result FROM operation_receipts")
+    assert receipt == {"kind": "upload_resolve_duplicate", "result": staged["item_uuid"]}
 
 
 @pytest.mark.parametrize("change", ["other_track", "other_version"])

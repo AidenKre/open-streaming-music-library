@@ -3,9 +3,9 @@
 library;
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:path/path.dart' as p;
+import 'package:riverpod/riverpod.dart';
 
 /// What one pick produced: readable [sources] in the order picked, and the
 /// display names of picked files that could not be opened.

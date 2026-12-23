@@ -197,7 +197,7 @@ Future<void> _markPending(AppDatabase db, String uuid) async {
       .into(db.pendingEdits)
       .insert(
         PendingEditsCompanion.insert(
-          uuidId: uuid,
+          uuidId: Value(uuid),
           writeMode: 'db_only',
           status: const Value('pending'),
           valuesJson: '{}',
