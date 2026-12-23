@@ -28,6 +28,7 @@ void main() {
   _paperTests();
   _seedTests();
   _updateTests();
+  _pressTests();
 }
 
 void _frameTests() {
@@ -125,6 +126,33 @@ void _updateTests() {
         isTrue,
         reason: reason,
       );
+    }
+  });
+}
+
+void _pressTests() {
+  testWidgets('a press on an empty part of a box, filled or not, reaches what '
+      'is behind it', (tester) async {
+    for (final filled in [false, true]) {
+      var presses = 0;
+      await pumpPiece(
+        tester,
+        Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => presses++,
+              ),
+            ),
+            Box(filled: filled, child: _child),
+          ],
+        ),
+      );
+
+      await tester.tapAt(tester.getCenter(find.byType(Box)));
+
+      expect(presses, 1, reason: 'filled: $filled');
     }
   });
 }

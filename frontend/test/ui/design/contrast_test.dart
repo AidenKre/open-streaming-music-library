@@ -60,7 +60,7 @@ const _pairs =
     ];
 
 /// What carries no meaning, so that nobody has to see it.
-const _decoration = {OsmlColor.border};
+const _decoration = {OsmlColor.border, OsmlColor.shadow};
 
 /// The contrast ratio of WCAG 2, from 1 to 21.
 double _contrast(Color a, Color b) {

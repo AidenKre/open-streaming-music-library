@@ -7,6 +7,8 @@ import '../../helpers/app_fonts.dart';
 import 'print_piece.dart';
 
 bool _blue(int red, int green, int blue) => blue > 60 && red < 40;
+bool _yellow(int red, int green, int blue) =>
+    red > 120 && green > 120 && blue < 60;
 bool _paper(int red, int green, int blue) =>
     red == green && green == blue && red > 0x30;
 
@@ -69,6 +71,24 @@ void _paperTests() {
     expect(paper.bottom, inInclusiveRange(202, 204));
     expect(paper.left, inInclusiveRange(-1, 1));
     expect(paper.right, inInclusiveRange(299, 301));
+  });
+
+  testWidgets('marks are typed along the torn top and bottom edges of a sheet '
+      'only', (tester) async {
+    final painting = await _paint(tester, tokens: plainInks);
+
+    for (final edge in const [
+      Rect.fromLTRB(-5, -8, 305, 9),
+      Rect.fromLTRB(-5, 190, 305, 207),
+    ]) {
+      final marks = painting.boundsOf(_yellow, within: edge);
+      expect(marks, isNotNull, reason: '$edge');
+      expect(marks!.width, greaterThan(260), reason: '$edge');
+    }
+    expect(
+      painting.boundsOf(_yellow, within: const Rect.fromLTRB(8, 14, 292, 186)),
+      isNull,
+    );
   });
 }
 

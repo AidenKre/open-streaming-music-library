@@ -5,8 +5,8 @@ import 'osml_theme.dart';
 import 'paper_cut.dart';
 
 /// A sheet of paper under [child] that lies over the page: torn along the top
-/// and the bottom, cut along the sides, over a soft shadow that is weaker on a
-/// light background.
+/// and the bottom, cut along the sides, over a soft shadow that is weaker in
+/// the light theme.
 ///
 /// A hatched print in the first ink shows 7 pixels past its right and its
 /// bottom edge. What reaches past [child] takes no room.
@@ -18,13 +18,12 @@ class TornSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = context.osml.color;
-    final isLight = color(.background).computeLuminance() > 0.5;
     return CustomPaint(
       painter: _SheetPainter(
         paper: color(.panelAlt),
         edgeInk: color(.borderStrong),
         hatchInk: color(.firstInk).withValues(alpha: 0.55),
-        shadow: Color.fromRGBO(0, 0, 0, isLight ? 0.27 : 0.9),
+        shadow: color(.shadow),
       ),
       child: child,
     );

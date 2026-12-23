@@ -31,7 +31,10 @@ enum OsmlColor {
   tap(dark: Color(0xFFA9C4EE), light: Color(0xFF255FBB)),
   error(dark: Color(0xFFD08C9E), light: Color(0xFFA2425C)),
   success(dark: Color(0xFF8FB0B4), light: Color(0xFF48686C)),
-  warning(dark: Color(0xFFC3B6CE), light: Color(0xFF715985));
+  warning(dark: Color(0xFFC3B6CE), light: Color(0xFF715985)),
+
+  /// What a sheet that lies over the page casts on it, before it is blurred.
+  shadow(dark: Color(0xE6000000), light: Color(0x45000000));
 
   const OsmlColor({required Color dark, required Color light})
     : _dark = dark,

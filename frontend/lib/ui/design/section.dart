@@ -46,7 +46,8 @@ class Section extends StatelessWidget {
   /// Whether the [Rule] is there.
   final bool ruled;
 
-  /// How high the head is with a heading of one line.
+  /// The least height, which holds the press target of the action also when
+  /// there is none.
   static const _minHeight = 48.0;
 
   @override
