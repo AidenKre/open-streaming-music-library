@@ -1,10 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
 import 'cut_paper.dart';
 import 'edit_menu.dart';
 import 'field_selection.dart';
+import 'inside_window.dart';
 import 'osml_theme.dart';
 import 'text_scale_cap.dart';
 import 'window_margins.dart';
@@ -125,32 +124,8 @@ class _HandleState extends State<_Handle> {
   }
 }
 
-/// Puts a menu inside [margins] of the window.
-abstract class _InWindow extends SingleChildLayoutDelegate {
-  const _InWindow({required this.margins});
-
-  final EdgeInsets margins;
-
-  /// Where a menu of a [size] should stand in the [room] there is.
-  Offset wantedIn(Rect room, Size size);
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen().deflate(margins);
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final room = margins.deflateRect(Offset.zero & size);
-    final wanted = wantedIn(room, childSize);
-    return Offset(
-      math.max(room.left, math.min(wanted.dx, room.right - childSize.width)),
-      math.max(room.top, math.min(wanted.dy, room.bottom - childSize.height)),
-    );
-  }
-}
-
 /// Above the middle of [selected], or below it where there is no room above.
-class _AtSelection extends _InWindow {
+class _AtSelection extends InsideWindow {
   const _AtSelection(
     this.selected, {
     required super.margins,
@@ -181,7 +156,7 @@ class _AtSelection extends _InWindow {
 }
 
 /// Below and right of [pointer], or above it where there is no room below.
-class _AtPointer extends _InWindow {
+class _AtPointer extends InsideWindow {
   const _AtPointer(this.pointer, {required super.margins});
 
   final Offset pointer;

@@ -1,5 +1,6 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+import 'key_press.dart';
 
 /// Which suggestions of a field are open in its list, and which is marked.
 class FieldSuggestions extends ChangeNotifier {
@@ -45,17 +46,15 @@ class FieldSuggestions extends ChangeNotifier {
   /// Uses the keys of an open list and leaves all others.
   KeyEventResult pressKey(KeyEvent event) {
     if (open.isEmpty) return .ignored;
-    bool isPress(LogicalKeyboardKey key) =>
-        SingleActivator(key).accepts(event, HardwareKeyboard.instance);
-
     final marked = _marked;
-    if (isPress(.arrowDown)) {
+    if (event.isPressOf(.arrowDown)) {
       _markBy(1);
-    } else if (isPress(.arrowUp)) {
+    } else if (event.isPressOf(.arrowUp)) {
       _markBy(-1);
-    } else if (isPress(.escape)) {
+    } else if (event.isPressOf(.escape)) {
       close();
-    } else if (marked != null && (isPress(.enter) || isPress(.numpadEnter))) {
+    } else if (marked != null &&
+        (event.isPressOf(.enter) || event.isPressOf(.numpadEnter))) {
       choose(marked);
     } else {
       return .ignored;

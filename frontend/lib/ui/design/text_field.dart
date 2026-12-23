@@ -12,6 +12,7 @@ import 'field_overlay.dart';
 import 'field_press_area.dart';
 import 'field_selection.dart';
 import 'field_suggestions.dart';
+import 'key_press.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'selection_tools.dart';
@@ -331,10 +332,7 @@ class _TextFieldState extends State<TextField> {
   KeyEventResult _keyPressed(FocusNode _, KeyEvent event) {
     // The input method has the keys until it is done.
     if (!_controller.value.composing.isCollapsed) return .ignored;
-    if (_selection.isMenuOpen &&
-        const SingleActivator(
-          .escape,
-        ).accepts(event, HardwareKeyboard.instance)) {
+    if (_selection.isMenuOpen && event.isPressOf(.escape)) {
       _selection.closeMenu();
       return .handled;
     }
