@@ -1,6 +1,17 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'display.dart';
+import 'ink_marks.dart';
+import 'layout.dart';
+import 'osml_theme.dart';
 import 'panel_route.dart';
+import 'scrollbar.dart';
+import 'tape.dart';
+import 'tokens.dart';
+import 'torn_sheet.dart';
 
 /// How wide a centred [Sheet] is where the window is wider than a phone, from
 /// the narrowest. In a window with less room it is as wide as that allows.
@@ -50,7 +61,8 @@ class Sheet extends StatelessWidget {
 
   /// The content, as high as it likes. In a centred sheet it stands inside the
   /// margins of the paper; from the bottom it has the whole width of it and
-  /// begins below the grip, 30 pixels from the top edge.
+  /// begins below the grip, 30 pixels from the top edge. The [buttons] follow
+  /// without a gap.
   final Widget child;
 
   /// They stay in view at the foot of the sheet, the main one last. Those that
@@ -60,6 +72,317 @@ class Sheet extends StatelessWidget {
   final List<Widget> buttons;
 
   @override
-  Widget build(BuildContext context) =>
-      throw UnimplementedError('A sheet ${width._pixels} pixels wide');
+  Widget build(BuildContext context) => Semantics(
+    scopesRoute: true,
+    namesRoute: true,
+    explicitChildNodes: true,
+    label: name,
+    child: OsmlLayoutBuilder(
+      builder: (context, layout) => LayoutBuilder(
+        builder: (context, room) => ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: room.maxHeight * 0.85),
+          child: switch (ModalRoute.of(context)) {
+            PanelRoute(place: .bottom) => SizedBox(
+              width: room.maxWidth - 2 * 6,
+              child: _paperFromBottom(layout),
+            ),
+            _ => SizedBox(
+              width: _centredWidth(room.maxWidth - 2 * 10, layout),
+              child: _centredPaper(_Margins.of(layout, width), layout),
+            ),
+          },
+        ),
+      ),
+    ),
+  );
+
+  double _centredWidth(double most, OsmlLayout layout) =>
+      layout.atLeast(.medium) ? math.min(width._pixels, most) : most;
+
+  Widget _centredPaper(_Margins margins, OsmlLayout layout) => Tape.onSheet(
+    child: TornSheet(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: _tornEdge),
+          Flexible(
+            child: _ScrollingContent(
+              padding: EdgeInsets.fromLTRB(
+                margins.side,
+                margins.top - _tornEdge,
+                margins.side,
+                0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showsName) ...[
+                    Display(
+                      name,
+                      step: margins.nameStep,
+                      textAlign: margins.nameAlign,
+                    ),
+                    const SizedBox(height: 26),
+                  ],
+                  child,
+                ],
+              ),
+            ),
+          ),
+          if (buttons.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: margins.side),
+              child: _buttonLines(layout),
+            ),
+          SizedBox(height: margins.bottom),
+        ],
+      ),
+    ),
+  );
+
+  Widget _paperFromBottom(OsmlLayout layout) => Tape.onBottomMenu(
+    child: TornSheet.fromBottom(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _Grip(),
+          Flexible(child: _ScrollingContent(child: child)),
+          if (buttons.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+              child: _buttonLines(layout),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _buttonLines(OsmlLayout layout) => _ButtonLines(
+    shareWidth: !layout.atLeast(.medium),
+    spacing: layout.responsive(compact: 10, medium: 14),
+    children: buttons,
+  );
+}
+
+/// How far the torn upper edge and its marks reach into the paper. Content that
+/// scrolls stays out of there.
+const _tornEdge = 8.0;
+
+/// Where the content of a centred sheet stands on the paper, and how its name
+/// is printed.
+class _Margins {
+  const _Margins({
+    required this.side,
+    required this.top,
+    required this.bottom,
+    this.nameStep = OsmlType.displaySmall,
+    this.nameAlign = TextAlign.start,
+  });
+
+  factory _Margins.of(OsmlLayout layout, SheetWidth width) =>
+      layout.atLeast(.medium)
+      ? switch (width) {
+          .narrow => const _Margins(
+            side: 36,
+            top: 23,
+            bottom: 22,
+            nameStep: .display,
+            nameAlign: .center,
+          ),
+          .medium || .wide => const _Margins(side: 36, top: 40, bottom: 40),
+        }
+      : const _Margins(side: 18, top: 28, bottom: 20);
+
+  final double side;
+  final double top;
+  final double bottom;
+  final OsmlType nameStep;
+  final TextAlign nameAlign;
+}
+
+class _ScrollingContent extends StatefulWidget {
+  const _ScrollingContent({
+    this.padding = EdgeInsets.zero,
+    required this.child,
+  });
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  State<_ScrollingContent> createState() => _ScrollingContentState();
+}
+
+class _ScrollingContentState extends State<_ScrollingContent> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => OsmlScrollbar(
+    controller: _controller,
+    shownAtFirst: false,
+    child: SingleChildScrollView(
+      controller: _controller,
+      padding: widget.padding,
+      child: widget.child,
+    ),
+  );
+}
+
+/// The typed handle at the top of a sheet from the bottom.
+class _Grip extends StatelessWidget {
+  const _Grip();
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(double.infinity, 30),
+    painter: _GripPainter(context.osml.color(.borderStrong)),
+  );
+}
+
+class _GripPainter extends CustomPainter {
+  const _GripPainter(this.ink);
+
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final middle = Offset(size.width / 2, 14);
+    InkMarks(canvas, weight: FontWeight.w800)
+      ..strikeLine(
+        const MarkLine('=', gap: 7, size: 12),
+        middle - const Offset(22, 0),
+        middle + const Offset(22, 0),
+        ink: ink,
+        seed: 0,
+      )
+      ..dispose();
+  }
+
+  @override
+  bool shouldRepaint(_GripPainter old) => ink != old.ink;
+}
+
+/// [children] side by side, or each on a line of its own, the last one on top,
+/// when they do not fit at the width they need.
+class _ButtonLines extends MultiChildRenderObjectWidget {
+  const _ButtonLines({
+    required this.shareWidth,
+    required this.spacing,
+    required super.children,
+  });
+
+  /// Whether those side by side are equally wide and fill the line. Otherwise
+  /// they stand at the right.
+  final bool shareWidth;
+  final double spacing;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderButtonLines(shareWidth: shareWidth, spacing: spacing);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderButtonLines renderObject,
+  ) => renderObject
+    ..shareWidth = shareWidth
+    ..spacing = spacing;
+}
+
+class _ButtonPlace extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderButtonLines extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _ButtonPlace>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _ButtonPlace> {
+  _RenderButtonLines({required bool shareWidth, required double spacing})
+    : _shareWidth = shareWidth,
+      _spacing = spacing;
+
+  static const _lineSpacing = 8.0;
+
+  bool _shareWidth;
+  set shareWidth(bool value) {
+    if (value == _shareWidth) return;
+    _shareWidth = value;
+    markNeedsLayout();
+  }
+
+  double _spacing;
+  set spacing(double value) {
+    if (value == _spacing) return;
+    _spacing = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _ButtonPlace) child.parentData = _ButtonPlace();
+  }
+
+  @override
+  void performLayout() {
+    final width = constraints.maxWidth;
+    final buttons = getChildrenAsList();
+    final gaps = _spacing * (buttons.length - 1);
+    final share = (width - gaps) / buttons.length;
+
+    for (final button in buttons) {
+      button.layout(BoxConstraints(maxWidth: width), parentUsesSize: true);
+    }
+    final widths = [for (final button in buttons) button.size.width];
+    final fit = _shareWidth
+        ? widths.every((width) => width <= share)
+        : widths.fold(gaps, (sum, width) => sum + width) <= width;
+
+    if (_shareWidth || !fit) {
+      final each = BoxConstraints.tightFor(width: fit ? share : width);
+      for (final button in buttons) {
+        button.layout(each, parentUsesSize: true);
+      }
+    }
+    final height = fit ? _placeInLine(buttons, width) : _stack(buttons);
+    size = constraints.constrain(Size(width, height));
+  }
+
+  /// Puts [buttons] side by side up to [right], and answers how high they are.
+  double _placeInLine(List<RenderBox> buttons, double right) {
+    final height = buttons.map((button) => button.size.height).reduce(math.max);
+    var x = right;
+    for (final button in buttons.reversed) {
+      x -= button.size.width;
+      _placeOf(button).offset = Offset(x, (height - button.size.height) / 2);
+      x -= _spacing;
+    }
+    return height;
+  }
+
+  /// Puts [buttons] below each other, the last one on top, and answers how high
+  /// they are together.
+  double _stack(List<RenderBox> buttons) {
+    var y = 0.0;
+    for (final button in buttons.reversed) {
+      _placeOf(button).offset = Offset(0, y);
+      y += button.size.height + _lineSpacing;
+    }
+    return y - _lineSpacing;
+  }
+
+  _ButtonPlace _placeOf(RenderBox button) => button.parentData! as _ButtonPlace;
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }

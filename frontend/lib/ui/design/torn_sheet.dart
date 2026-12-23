@@ -26,13 +26,13 @@ class TornSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (_fromBottom) throw UnimplementedError();
     final color = context.osml.color;
     return CustomPaint(
       painter: _SheetPainter(
+        fromBottom: _fromBottom,
         paper: color(.panelAlt),
         edgeInk: color(.borderStrong),
-        hatchInk: color(.firstInk).withValues(alpha: 0.55),
+        hatchInk: color(.firstInk),
         shadow: color(.shadow),
       ),
       child: child,
@@ -42,12 +42,14 @@ class TornSheet extends StatelessWidget {
 
 class _SheetPainter extends CustomPainter {
   const _SheetPainter({
+    required this.fromBottom,
     required this.paper,
     required this.edgeInk,
     required this.hatchInk,
     required this.shadow,
   });
 
+  final bool fromBottom;
   final Color paper;
   final Color edgeInk;
   final Color hatchInk;
@@ -56,28 +58,33 @@ class _SheetPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final sheet = Offset.zero & size;
-    canvas.drawRect(
-      sheet.inflate(4).translate(0, 10),
-      Paint()
-        ..color = shadow
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28),
-    );
+    if (!fromBottom) _paintShadow(canvas, sheet);
     _paintHatch(canvas, sheet);
     canvas.drawPath(
       cutRoughly(
         sheet,
-        seed: 17,
+        seed: fromBottom ? 47 : 17,
         amplitude: 1.2,
         tornTop: 3.2,
-        tornBottom: 3.6,
+        tornBottom: fromBottom ? null : 3.6,
       ),
       Paint()..color = paper,
     );
     _paintTornEdges(canvas, sheet);
   }
 
+  void _paintShadow(Canvas canvas, Rect sheet) => canvas.drawRect(
+    sheet.inflate(4).translate(0, 10),
+    Paint()
+      ..color = shadow
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28),
+  );
+
   void _paintHatch(Canvas canvas, Rect sheet) {
-    final print = sheet.translate(7, 7);
+    final (shift, density) = fromBottom
+        ? (const Offset(5, -5), 0.5)
+        : (const Offset(7, 7), 0.55);
+    final print = sheet.shift(shift);
     canvas
       ..save()
       ..clipRect(print);
@@ -86,7 +93,7 @@ class _SheetPainter extends CustomPainter {
         '/',
         // Down to the row whose marks only reach into the print.
         Rect.fromLTRB(print.left, print.top + 2, print.right, print.bottom + 9),
-        ink: hatchInk,
+        ink: hatchInk.withValues(alpha: density),
         // A mark this far inside the sheet lies wholly under the paper.
         hidden: sheet.deflate(12),
       )
@@ -96,26 +103,27 @@ class _SheetPainter extends CustomPainter {
 
   void _paintTornEdges(Canvas canvas, Rect sheet) {
     final marks = InkMarks(canvas, weight: FontWeight.w400);
-    for (final (characters, from, to, seed) in [
-      (
-        "^.'`,~v-",
-        sheet.topLeft + const Offset(4, 1),
-        sheet.topRight + const Offset(-4, 1),
-        18,
-      ),
-      (
+    void strike(String characters, Offset from, Offset to, int seed) =>
+        marks.strikeLine(
+          MarkLine(characters, gap: 6, size: 9.5, missing: 0.2),
+          from,
+          to,
+          ink: edgeInk,
+          seed: seed,
+        );
+
+    strike(
+      "^.'`,~v-",
+      sheet.topLeft + const Offset(4, 1),
+      sheet.topRight + const Offset(-4, 1),
+      18,
+    );
+    if (!fromBottom) {
+      strike(
         "v.,_~'^-",
         sheet.bottomLeft + const Offset(4, -2),
         sheet.bottomRight + const Offset(-4, -2),
         19,
-      ),
-    ]) {
-      marks.strikeLine(
-        MarkLine(characters, gap: 6, size: 9.5, missing: 0.2),
-        from,
-        to,
-        ink: edgeInk,
-        seed: seed,
       );
     }
     marks.dispose();
@@ -123,6 +131,7 @@ class _SheetPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SheetPainter old) =>
+      fromBottom != old.fromBottom ||
       paper != old.paper ||
       edgeInk != old.edgeInk ||
       hatchInk != old.hatchInk ||

@@ -1,7 +1,15 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import 'layout.dart';
+import 'osml_theme.dart';
 import 'page_frame_scope.dart';
 import 'panel_area.dart';
+import 'text_scale_cap.dart';
+import 'tokens.dart';
 
 /// Where a panel stands, and with it what it leaves clear of the bar and how
 /// the page behind it shows.
@@ -48,24 +56,264 @@ class PanelRoute<T> extends PopupRoute<T> {
   /// it opens is in the same [area].
   final WidgetBuilder builder;
 
+  OpenPanel? _openPanel;
+
+  /// The focus scope of the part that opened the panel. It still knows which of
+  /// its parts had the focus, also after the page was covered.
+  FocusScopeNode? _openerScope;
+
+  /// The scrim has the colour, as it does not reach over the whole window.
   @override
-  Color? get barrierColor => throw UnimplementedError();
+  Color? get barrierColor => null;
+
+  /// Escape asks for this.
+  @override
+  bool get barrierDismissible => true;
 
   @override
-  bool get barrierDismissible => throw UnimplementedError();
+  String? get barrierLabel => null;
 
   @override
-  String? get barrierLabel => throw UnimplementedError();
+  Duration get transitionDuration => const Duration(milliseconds: 150);
+
+  /// Nothing: this one would cover the whole window, and let a press through
+  /// while the panel closes. The scrim is in [buildTransitions].
+  @override
+  Widget buildModalBarrier() => const SizedBox();
 
   @override
-  Duration get transitionDuration => throw UnimplementedError();
+  void install() {
+    super.install();
+    _openerScope ??= FocusManager.instance.primaryFocus?.nearestScope;
+    _openPanel = area.enter(
+      blursPage: place == PanelPlace.centred,
+      cancel: _cancelNow,
+      remove: () => navigator!.removeRoute(this),
+    );
+  }
+
+  @override
+  TickerFuture didPush() {
+    final opening = super.didPush();
+    // After the route's own request, which goes to the page as long as the
+    // panel is not built.
+    scheduleMicrotask(_takeFocusFromPage);
+    return opening;
+  }
+
+  /// A page that is covered while it has the focus hands it on to the page
+  /// around it, which would take it from the panel.
+  void _takeFocusFromPage() {
+    final scope = navigator?.focusNode.enclosingScope;
+    if (scope != null && scope.hasFocus) scope.requestScopeFocus();
+  }
+
+  @override
+  void didComplete(T? result) {
+    super.didComplete(result);
+    _openPanel?.leave();
+    unawaited(_returnFocus());
+  }
+
+  @override
+  void dispose() {
+    _openPanel?.leave();
+    super.dispose();
+  }
+
+  /// The page takes no focus until the frame in which it is uncovered. Until
+  /// then the navigator can give it only to something around the page.
+  Future<void> _returnFocus() async {
+    await SchedulerBinding.instance.endOfFrame;
+    final opener = _openerScope;
+    final focused = FocusManager.instance.primaryFocus;
+    if (opener != null && opener.ancestors.contains(focused)) {
+      opener.requestFocus();
+    }
+  }
+
+  /// Closes the panel as back does. One that is closing or has another above it
+  /// is left alone.
+  void _cancel() {
+    if (isCurrent) unawaited(navigator!.maybePop());
+  }
+
+  /// Closes the panel, also below another one, and answers whether it went.
+  bool _cancelNow() {
+    if (popDisposition == RoutePopDisposition.doNotPop) {
+      onPopInvokedWithResult(false, null);
+    } else if (isCurrent) {
+      navigator!.pop();
+    } else {
+      navigator!.removeRoute(this);
+    }
+    return !isActive;
+  }
 
   @override
   Widget buildPage(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
-  ) => throw UnimplementedError();
+  ) => Semantics(
+    scopesRoute: true,
+    explicitChildNodes: true,
+    onDismiss: _cancel,
+    child: OsmlTextScaleCap(
+      child: PageFrameScope(
+        panelArea: area,
+        child: OsmlLayoutBuilder(
+          builder: (_, _) => _PanelRoom(
+            area: area,
+            place: place,
+            child: Builder(builder: builder),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(
+    opacity: animation,
+    child: _OverScrim(
+      area: area,
+      place: place,
+      onCancel: _cancel,
+      child: child,
+    ),
+  );
+}
+
+/// Builds with the height that a panel in [place] leaves clear at the bottom of
+/// the window.
+class _ClearHeightBuilder extends StatelessWidget {
+  const _ClearHeightBuilder({
+    required this.area,
+    required this.place,
+    required this.builder,
+  });
+
+  final PanelArea area;
+  final PanelPlace place;
+  final Widget Function(BuildContext context, double clear) builder;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: area.clearHeights,
+    builder: (context, heights, _) => builder(context, switch (place) {
+      .centred => heights.bar,
+      .bottom => heights.tabs,
+    }),
+  );
+}
+
+/// [child] with the scrim behind it.
+class _OverScrim extends StatelessWidget {
+  const _OverScrim({
+    required this.area,
+    required this.place,
+    required this.onCancel,
+    required this.child,
+  });
+
+  final PanelArea area;
+  final PanelPlace place;
+  final VoidCallback onCancel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTop = ModalRoute.isCurrentOf(context) ?? true;
+    final OsmlColor color = switch (place) {
+      .centred => .scrim,
+      .bottom => .bottomSheetScrim,
+    };
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _ClearHeightBuilder(
+          area: area,
+          place: place,
+          builder: (context, clear) => Padding(
+            padding: EdgeInsets.only(bottom: clear),
+            // With a bar the covered page hides itself, and the bar is read.
+            child: BlockSemantics(
+              blocking: isTop && clear == 0,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: onCancel,
+                child: ColoredBox(color: context.osml.color(color)),
+              ),
+            ),
+          ),
+        ),
+        ExcludeSemantics(
+          excluding: !isTop,
+          // A sheet from the bottom reaches below the scrim of a centred panel
+          // that it opened.
+          child: IgnorePointer(ignoring: !isTop, child: child),
+        ),
+      ],
+    );
+  }
+}
+
+/// Gives [child] the room that is free, and puts it in its [place] there.
+class _PanelRoom extends StatelessWidget {
+  const _PanelRoom({
+    required this.area,
+    required this.place,
+    required this.child,
+  });
+
+  final PanelArea area;
+  final PanelPlace place;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final window = MediaQuery.of(context);
+    final safe = window.padding;
+
+    return _ClearHeightBuilder(
+      area: area,
+      place: place,
+      builder: (_, clear) => Padding(
+        padding: safe.copyWith(
+          bottom: [
+            clear,
+            safe.bottom,
+            window.viewInsets.bottom,
+          ].reduce(math.max),
+        ),
+        child: MediaQuery(
+          data: window
+              .removePadding(
+                removeLeft: true,
+                removeTop: true,
+                removeRight: true,
+                removeBottom: true,
+              )
+              .removeViewInsets(removeBottom: true),
+          child: Align(
+            alignment: switch (place) {
+              .centred => Alignment.center,
+              .bottom => Alignment.bottomCenter,
+            },
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Opens a [PanelRoute] on the root navigator, in the [PanelArea] of the page
@@ -80,5 +328,5 @@ Future<T?> showPanel<T>(
     area: PageFrameScope.panelAreaOf(context),
     place: place,
     builder: builder,
-  ),
+  ).._openerScope = FocusScope.of(context, createDependency: false),
 );
