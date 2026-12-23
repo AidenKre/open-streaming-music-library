@@ -1,11 +1,10 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../helpers/album_destination.dart';
 import '../../helpers/close_top_page.dart';
 
 late ProviderContainer _container;
@@ -13,14 +12,12 @@ late NavigationCommands _commands;
 
 NavigationState _state() => _container.read(navigationProvider);
 
-// Not const: a canonical instance would equal itself by identity.
-OpenAlbum _album(int id) => OpenAlbum(AlbumScope(artistId: 1, albumId: id));
-
 /// The counts that are not 0, of the albums 1 to 3 by their id and of the
 /// roots by their tab.
 Map<Object, int> _counts() => {
   for (var id = 1; id <= 3; id++)
-    if (_state().frontCountOf(_album(id)) case final count when count != 0)
+    if (_state().frontCountOf(albumDestination(id)) case final count
+        when count != 0)
       id: count,
   for (final tab in ShellTab.values)
     if (_state().rootFrontCountOf(tab) case final count when count != 0)
@@ -30,8 +27,8 @@ Map<Object, int> _counts() => {
 void _riseTests() {
   test('a close counts for the page it shows, or for the root', () {
     _commands
-      ..open(_album(1))
-      ..open(_album(2));
+      ..open(albumDestination(1))
+      ..open(albumDestination(2));
     expect(_counts(), isEmpty);
 
     closeTopPage(_container);
@@ -43,8 +40,8 @@ void _riseTests() {
 
   test('another tab counts for its top page, or for its root', () {
     _commands
-      ..open(_album(1), tab: ShellTab.library)
-      ..open(_album(2))
+      ..open(albumDestination(1), tab: ShellTab.library)
+      ..open(albumDestination(2))
       ..selectTab(ShellTab.search);
     expect(_counts(), {ShellTab.search: 1});
 
@@ -60,8 +57,8 @@ void _riseTests() {
   test('the shown tab sent to its root counts once, however many pages '
       'go', () {
     _commands
-      ..open(_album(1))
-      ..open(_album(2))
+      ..open(albumDestination(1))
+      ..open(albumDestination(2))
       ..popToRoot(ShellTab.home);
     expect(_counts(), {ShellTab.home: 1});
 
@@ -73,9 +70,9 @@ void _riseTests() {
 void _noRiseTests() {
   test('what does not bring a page to the front does not count', () {
     _commands
-      ..open(_album(1), tab: ShellTab.library)
-      ..open(_album(2), tab: ShellTab.home)
-      ..open(_album(3));
+      ..open(albumDestination(1), tab: ShellTab.library)
+      ..open(albumDestination(2), tab: ShellTab.home)
+      ..open(albumDestination(3));
     closeTopPage(_container);
     expect(_counts(), {2: 1});
 
@@ -83,7 +80,7 @@ void _noRiseTests() {
       (
         'a scroll',
         () => _commands.setScrollOffset(
-          OpenPage(ShellTab.home, 0, _album(2)),
+          OpenPage(ShellTab.home, 0, albumDestination(2)),
           120,
         ),
       ),
@@ -93,10 +90,10 @@ void _noRiseTests() {
       ),
       ('the shown tab again', () => _commands.selectTab(ShellTab.home)),
       ('a change on another tab', () => _commands.popToRoot(ShellTab.library)),
-      ('a new page', () => _commands.open(_album(3))),
+      ('a new page', () => _commands.open(albumDestination(3))),
       (
         'a new page on another tab',
-        () => _commands.open(_album(1), tab: ShellTab.search),
+        () => _commands.open(albumDestination(1), tab: ShellTab.search),
       ),
     ]) {
       change();
@@ -108,39 +105,39 @@ void _noRiseTests() {
 void _closeTests() {
   test('closing the top page of a hidden tab counts for nothing and leaves '
       'the shown tab', () {
-    final hidden = OpenPage(ShellTab.library, 1, _album(2));
+    final hidden = OpenPage(ShellTab.library, 1, albumDestination(2));
     _commands
-      ..open(_album(1), tab: ShellTab.library)
-      ..open(_album(2))
+      ..open(albumDestination(1), tab: ShellTab.library)
+      ..open(albumDestination(2))
       ..setScrollOffset(hidden, 120)
-      ..open(_album(3), tab: ShellTab.home)
+      ..open(albumDestination(3), tab: ShellTab.home)
       ..close(hidden);
     expect(_counts(), isEmpty);
     expect(_state().tab, ShellTab.home);
-    expect(_state().pages, [_album(3)]);
-    expect(_state().stackOf(ShellTab.library), [_album(1)]);
+    expect(_state().pages, [albumDestination(3)]);
+    expect(_state().stackOf(ShellTab.library), [albumDestination(1)]);
     expect(_state().offsetOf(hidden), 0);
 
-    _commands.close(OpenPage(ShellTab.library, 0, _album(1)));
+    _commands.close(OpenPage(ShellTab.library, 0, albumDestination(1)));
     expect(_counts(), isEmpty);
     expect(_state().stackOf(ShellTab.library), isEmpty);
   });
 
   test('closing the top page of the shown tab counts for the page below; '
       'closing one that is not on top does nothing', () {
-    final lower = OpenPage(ShellTab.home, 0, _album(1));
-    final upper = OpenPage(ShellTab.home, 1, _album(2));
+    final lower = OpenPage(ShellTab.home, 0, albumDestination(1));
+    final upper = OpenPage(ShellTab.home, 1, albumDestination(2));
     _commands
-      ..open(_album(1))
-      ..open(_album(2))
+      ..open(albumDestination(1))
+      ..open(albumDestination(2))
       ..close(lower);
-    expect(_state().pages, [_album(1), _album(2)]);
+    expect(_state().pages, [albumDestination(1), albumDestination(2)]);
     expect(_counts(), isEmpty);
 
     _commands
       ..close(upper)
       ..close(upper);
-    expect(_state().pages, [_album(1)]);
+    expect(_state().pages, [albumDestination(1)]);
     expect(_counts(), {1: 1});
   });
 }
@@ -149,14 +146,14 @@ void _sameDestinationTests() {
   test('a destination has one count over all its places and tabs, until the '
       'last of them closes', () {
     _commands
-      ..open(_album(1))
-      ..open(_album(1));
+      ..open(albumDestination(1))
+      ..open(albumDestination(1));
     closeTopPage(_container);
     expect(_counts(), {1: 1});
 
     _commands
-      ..open(_album(1), tab: ShellTab.library)
-      ..open(_album(2));
+      ..open(albumDestination(1), tab: ShellTab.library)
+      ..open(albumDestination(2));
     closeTopPage(_container);
     expect(_counts(), {1: 2});
 
@@ -167,8 +164,12 @@ void _sameDestinationTests() {
     closeTopPage(_container);
     expect(_counts(), {ShellTab.library: 1, ShellTab.home: 1});
 
-    _commands.open(_album(1));
-    expect(_state().frontCountOf(_album(1)), 0, reason: 'opened anew');
+    _commands.open(albumDestination(1));
+    expect(
+      _state().frontCountOf(albumDestination(1)),
+      0,
+      reason: 'opened anew',
+    );
   });
 }
 
@@ -176,7 +177,7 @@ void _sameDestinationTests() {
 bool _step(Random random) {
   final before = _state();
   final tab = ShellTab.values[random.nextInt(ShellTab.values.length)];
-  final album = _album(1 + random.nextInt(3));
+  final album = albumDestination(1 + random.nextInt(3));
   switch (random.nextInt(7)) {
     case 0 || 1:
       _commands.open(album);
@@ -211,11 +212,12 @@ void _manyStepsTests() {
       final after = _state();
 
       for (var id = 1; id <= 3; id++) {
-        final isInFront = after.pages.lastOrNull == _album(id);
+        final isInFront = after.pages.lastOrNull == albumDestination(id);
         expect(
-          after.frontCountOf(_album(id)),
-          after.isOpen(_album(id))
-              ? before.frontCountOf(_album(id)) + (reveals && isInFront ? 1 : 0)
+          after.frontCountOf(albumDestination(id)),
+          after.isOpen(albumDestination(id))
+              ? before.frontCountOf(albumDestination(id)) +
+                    (reveals && isInFront ? 1 : 0)
               : 0,
           reason: 'album $id at step $step',
         );

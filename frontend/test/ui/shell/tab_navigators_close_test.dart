@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/library_scope.dart';
 
+import '../../helpers/album_destination.dart';
 import 'tab_navigators_harness.dart';
-
-// Not const: a canonical instance would equal itself by identity.
-OpenAlbum _album(int id) => OpenAlbum(AlbumScope(artistId: 1, albumId: id));
 
 void main() {
   _hiddenPageTests();
@@ -20,17 +16,17 @@ void _hiddenPageTests() {
     final harness = TabsHarness(
       tester,
       mountedTabs: {ShellTab.library},
-      pages: {_album(2): const Text('saving')},
+      pages: {albumDestination(2): const Text('saving')},
     );
     harness.commands
-      ..open(_album(1), tab: ShellTab.library)
-      ..open(_album(2))
-      ..open(_album(3), tab: ShellTab.home);
+      ..open(albumDestination(1), tab: ShellTab.library)
+      ..open(albumDestination(2))
+      ..open(albumDestination(3), tab: ShellTab.home);
     await harness.show();
 
     List<int> counts() => [
-      harness.state.frontCountOf(_album(3)),
-      harness.state.frontCountOf(_album(1)),
+      harness.state.frontCountOf(albumDestination(3)),
+      harness.state.frontCountOf(albumDestination(1)),
     ];
     final before = counts();
     final saving = find.text('saving', skipOffstage: false);
@@ -38,14 +34,14 @@ void _hiddenPageTests() {
     await harness.show();
 
     expect(harness.state.tab, ShellTab.home);
-    expect(harness.state.pages, [_album(3)]);
-    expect(harness.isShown(_album(3)), isTrue);
-    expect(harness.state.stackOf(ShellTab.library), [_album(1)]);
+    expect(harness.state.pages, [albumDestination(3)]);
+    expect(harness.isShown(albumDestination(3)), isTrue);
+    expect(harness.state.stackOf(ShellTab.library), [albumDestination(1)]);
     expect(counts(), before);
 
     harness.commands.selectTab(ShellTab.library);
     await harness.show();
-    expect(harness.isShown(_album(1)), isTrue);
+    expect(harness.isShown(albumDestination(1)), isTrue);
     expect(saving, findsNothing);
   });
 }

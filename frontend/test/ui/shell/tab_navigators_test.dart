@@ -2,14 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/library_scope.dart';
 
+import '../../helpers/album_destination.dart';
 import '../../helpers/close_top_page.dart';
 import '../../helpers/ticking.dart';
 import 'tab_navigators_harness.dart';
-
-// Not const: a canonical instance would equal itself by identity.
-OpenAlbum _album(int id) => OpenAlbum(AlbumScope(artistId: 1, albumId: id));
 
 void main() {
   group('state survives a tab switch', _tabSwitchTests);
@@ -31,7 +28,7 @@ void _tabSwitchTests() {
     harness.commands.selectTab(ShellTab.library);
     await harness.show();
     await harness.scrollToRow(12);
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
     await harness.scrollToRow(30);
 
@@ -41,13 +38,13 @@ void _tabSwitchTests() {
     expect(harness.firstRow, 0);
     expect(harness.isBuilt(ShellTab.search), isTrue);
     expect(harness.isBuilt(ShellTab.library), isFalse);
-    expect(harness.isBuilt(_album(1)), isFalse);
-    expect(harness.state.stackOf(ShellTab.library), [_album(1)]);
+    expect(harness.isBuilt(albumDestination(1)), isFalse);
+    expect(harness.state.stackOf(ShellTab.library), [albumDestination(1)]);
 
     harness.commands.selectTab(ShellTab.library);
     await harness.show();
 
-    expect(harness.isShown(_album(1)), isTrue);
+    expect(harness.isShown(albumDestination(1)), isTrue);
     expect(harness.firstRow, 30);
     _expectAtTopOfScreen(tester, 30);
     expect(harness.isBuilt(ShellTab.search), isFalse);
@@ -74,10 +71,10 @@ void _restoreTests() {
 
   testWidgets('going back shows the page below at its row', (tester) async {
     final harness = TabsHarness(tester);
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
     await harness.scrollToRow(9);
-    harness.commands.open(_album(2));
+    harness.commands.open(albumDestination(2));
     await harness.show();
     expect(harness.firstRow, 0);
     await harness.scrollToRow(40);
@@ -96,10 +93,10 @@ void _restoreTests() {
   testWidgets('the same album twice in a tab is two pages, each at its own '
       'row', (tester) async {
     final harness = TabsHarness(tester);
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
     await harness.scrollToRow(9);
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
     expect(harness.firstRow, 0);
     await harness.scrollToRow(40);
@@ -113,23 +110,23 @@ void _restoreTests() {
 
     await tester.binding.handlePopRoute();
     await harness.show();
-    expect(harness.state.pages, [_album(1)]);
-    expect(harness.isShown(_album(1)), isTrue);
+    expect(harness.state.pages, [albumDestination(1)]);
+    expect(harness.isShown(albumDestination(1)), isTrue);
     expect(harness.firstRow, 9);
   });
 
   testWidgets('a page is not built again while it scrolls', (tester) async {
     final harness = TabsHarness(tester);
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
-    final builds = harness.builds[_album(1)];
+    final builds = harness.builds[albumDestination(1)];
 
     await harness.scrollToRow(3);
     await harness.scrollToRow(8);
 
-    final page = OpenPage(ShellTab.home, 0, _album(1));
+    final page = OpenPage(ShellTab.home, 0, albumDestination(1));
     expect(harness.state.offsetOf(page), 8 * RowsPage.rowHeight);
-    expect(harness.builds[_album(1)], builds);
+    expect(harness.builds[albumDestination(1)], builds);
   });
 }
 
@@ -174,17 +171,17 @@ void _mountedTabTests() {
   testWidgets('keeps its pages built while it is hidden, and the others do '
       'not', (tester) async {
     final harness = TabsHarness(tester, mountedTabs: {ShellTab.library});
-    harness.commands.open(_album(1));
-    harness.commands.open(_album(2), tab: ShellTab.library);
+    harness.commands.open(albumDestination(1));
+    harness.commands.open(albumDestination(2), tab: ShellTab.library);
     await harness.show();
     await harness.scrollToRow(5);
     final state = tester.state(find.byType(RowsPage));
 
     harness.commands.selectTab(ShellTab.search);
     await harness.show();
-    expect(harness.isBuilt(_album(2)), isTrue);
-    expect(harness.isShown(_album(2)), isFalse);
-    expect(harness.isBuilt(_album(1)), isFalse);
+    expect(harness.isBuilt(albumDestination(2)), isTrue);
+    expect(harness.isShown(albumDestination(2)), isFalse);
+    expect(harness.isBuilt(albumDestination(1)), isFalse);
     expect(harness.firstRow, 0, reason: 'the root of Search');
 
     harness.commands.selectTab(ShellTab.library);
@@ -221,27 +218,32 @@ void _pressTests() {
       'its root', (tester) async {
     final harness = TabsHarness(tester);
     harness.commands
-      ..open(_album(1), tab: ShellTab.library)
-      ..open(_album(2))
+      ..open(albumDestination(1), tab: ShellTab.library)
+      ..open(albumDestination(2))
       ..selectTab(ShellTab.home);
     await harness.show();
 
     await harness.pressTab(ShellTab.library);
     expect(harness.state.tab, ShellTab.library);
-    expect(harness.isShown(_album(2)), isTrue);
+    expect(harness.isShown(albumDestination(2)), isTrue);
 
     await harness.pressTab(ShellTab.library);
     expect(harness.state.pages, isEmpty);
     expect(harness.isShown(ShellTab.library), isTrue);
-    expect(harness.isBuilt(_album(1)), isFalse);
+    expect(harness.isBuilt(albumDestination(1)), isFalse);
   });
 
   testWidgets('does not ask the pages that it closes', (tester) async {
     final harness = TabsHarness(
       tester,
-      pages: {_album(1): const PopScope(canPop: false, child: Text('refuses'))},
+      pages: {
+        albumDestination(1): const PopScope(
+          canPop: false,
+          child: Text('refuses'),
+        ),
+      },
     );
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
     expect(find.text('refuses'), findsOneWidget);
 
@@ -254,7 +256,7 @@ void _pressTests() {
   testWidgets('tells only the root of the shown tab, when it is there '
       'already, to go to its top', (tester) async {
     final harness = TabsHarness(tester);
-    harness.commands.open(_album(1), tab: ShellTab.library);
+    harness.commands.open(albumDestination(1), tab: ShellTab.library);
     await harness.show();
     await harness.pressTab(ShellTab.library);
     final first = harness.toTopCount;
@@ -264,7 +266,7 @@ void _pressTests() {
     await harness.pressTab(ShellTab.library);
     expect(harness.toTopCount, first + 2);
 
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
     await harness.pressTab(ShellTab.library);
     expect(harness.isShown(ShellTab.library), isTrue);
@@ -279,20 +281,20 @@ void _pressTests() {
   testWidgets('on Queue does what opening the queue does, and leaves the '
       'shown tab as it is', (tester) async {
     final harness = TabsHarness(tester);
-    harness.commands.open(_album(1));
+    harness.commands.open(albumDestination(1));
     await harness.show();
 
     await harness.pressTab(ShellTab.queue);
     expect(harness.queueRuns, 1);
     expect(harness.state.tab, ShellTab.home);
-    expect(harness.isShown(_album(1)), isTrue);
+    expect(harness.isShown(albumDestination(1)), isTrue);
 
-    harness.commands.open(_album(2), tab: ShellTab.queue);
+    harness.commands.open(albumDestination(2), tab: ShellTab.queue);
     await harness.show();
     await harness.pressTab(ShellTab.queue);
     expect(harness.queueRuns, 2);
     expect(harness.state.tab, ShellTab.queue);
-    expect(harness.isShown(_album(2)), isTrue);
+    expect(harness.isShown(albumDestination(2)), isTrue);
   });
 }
 

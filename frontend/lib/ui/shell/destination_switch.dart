@@ -44,11 +44,6 @@ typedef DestinationSwitch = DestinationAnswer Function(Destination destination);
 
 /// The app's [DestinationSwitch]. It only answers: it opens nothing and looks
 /// nothing up.
-///
-/// [OpenSearch] is the Search tab at its root. [OpenLibrary] is a page of the
-/// Library tab, or that tab at its root for the list it starts with, without a
-/// filter and without picking. [OpenQueue] is an action that opens the player's
-/// sheet. The pages of the other destinations belong to no tab.
 DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenLibrary() => _answerToLibrary(destination),
   OpenAlbum(:final album) => OpensPage(AlbumDetailPage(album)),
@@ -134,6 +129,8 @@ RunsAction _above(
   takesPlaceOfScreen: takesPlaceOfScreen,
 );
 
+/// The list that the Library tab starts with is the tab's root, so it stacks no
+/// page.
 DestinationAnswer _answerToLibrary(OpenLibrary library) =>
     library == const OpenLibrary()
     ? const ShowsTabRoot(ShellTab.library)

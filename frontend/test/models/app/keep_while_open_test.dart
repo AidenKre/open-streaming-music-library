@@ -1,15 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/album_destination.dart';
 import '../../helpers/close_top_page.dart';
-
-// Not const: a canonical instance would equal itself by identity.
-Destination _album(int id) => OpenAlbum(AlbumScope(artistId: 4, albumId: id));
 
 /// What the page of album 9 watches.
 final _watched = testValue(0);
@@ -21,7 +17,7 @@ class _Page extends Notifier<int> {
   @override
   int build() {
     ref.watch(_watched);
-    keepWhileOpen(ref, _album(9));
+    keepWhileOpen(ref, albumDestination(9));
     return ++_builds;
   }
 }
@@ -59,9 +55,9 @@ void _openTests() {
   test('it is kept while its page is open and nobody listens, and ends with '
       'the last such page', () async {
     _navigation
-      ..open(_album(9))
-      ..open(_album(7))
-      ..open(_album(9));
+      ..open(albumDestination(9))
+      ..open(albumDestination(7))
+      ..open(albumDestination(9));
     _draw().close();
     expect(await _isKept(), isTrue);
 
@@ -77,8 +73,8 @@ void _openTests() {
 
   test('a page open on two tabs keeps it until it is closed on both', () async {
     _navigation
-      ..open(_album(9))
-      ..open(_album(9), tab: ShellTab.library);
+      ..open(albumDestination(9))
+      ..open(albumDestination(9), tab: ShellTab.library);
     _draw().close();
 
     closeTopPage(_container);
@@ -95,7 +91,7 @@ void _notOpenTests() {
   test(
     'while its page is open nowhere it ends with its last listener',
     () async {
-      _navigation.open(_album(7));
+      _navigation.open(albumDestination(7));
       final first = _draw();
       final second = _draw();
 
@@ -108,7 +104,7 @@ void _notOpenTests() {
 
   test('a page that closes while it is listened to ends it with its last '
       'listener', () async {
-    _navigation.open(_album(9));
+    _navigation.open(albumDestination(9));
     final view = _draw();
     closeTopPage(_container);
     expect(await _isKept(), isTrue);
@@ -120,10 +116,10 @@ void _notOpenTests() {
   test('a page that opens, also again, while it is listened to keeps it '
       'afterwards', () async {
     final view = _draw();
-    _navigation.open(_album(9));
+    _navigation.open(albumDestination(9));
     closeTopPage(_container);
     await _container.pump();
-    _navigation.open(_album(9));
+    _navigation.open(albumDestination(9));
     await _container.pump();
 
     view.close();
@@ -137,7 +133,7 @@ void _buildTests() {
   test(
     'it is kept after it was built again, and still ends with its page',
     () async {
-      _navigation.open(_album(9));
+      _navigation.open(albumDestination(9));
       final view = _draw();
       _container.read(_watched.notifier).set(1);
       await _container.pump();
@@ -153,7 +149,7 @@ void _buildTests() {
   test(
     'it is kept when what it watches changes while nobody listens',
     () async {
-      _navigation.open(_album(9));
+      _navigation.open(albumDestination(9));
       _draw().close();
       expect(await _isKept(), isTrue);
 
@@ -167,12 +163,12 @@ void _buildTests() {
   );
 
   test('pages that open, close and scroll do not build it again', () async {
-    _navigation.open(_album(9));
+    _navigation.open(albumDestination(9));
     final view = _draw();
 
     _navigation
-      ..setScrollOffset(OpenPage(ShellTab.home, 0, _album(9)), 120)
-      ..open(_album(7));
+      ..setScrollOffset(OpenPage(ShellTab.home, 0, albumDestination(9)), 120)
+      ..open(albumDestination(7));
     await _container.pump();
     closeTopPage(_container);
     _navigation.selectTab(ShellTab.search);

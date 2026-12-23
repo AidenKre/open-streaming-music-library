@@ -5,13 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/library_scope.dart';
 
+import '../../helpers/album_destination.dart';
 import '../../helpers/close_top_page.dart';
 import 'tab_navigators_harness.dart';
-
-// Not const: a canonical instance would equal itself by identity.
-OpenAlbum _album(int id) => OpenAlbum(AlbumScope(artistId: 1, albumId: id));
 
 void main() {
   _oneBackTests();
@@ -71,13 +68,15 @@ class _Page extends StatelessWidget {
 Future<TabsHarness> _threePages(WidgetTester tester) async {
   final harness = TabsHarness(
     tester,
-    pages: {for (var id = 1; id <= 3; id++) _album(id): _Page('album $id')},
+    pages: {
+      for (var id = 1; id <= 3; id++) albumDestination(id): _Page('album $id'),
+    },
   );
   harness.commands
-    ..open(_album(1), tab: ShellTab.library)
-    ..open(_album(1), tab: ShellTab.home)
-    ..open(_album(2))
-    ..open(_album(3));
+    ..open(albumDestination(1), tab: ShellTab.library)
+    ..open(albumDestination(1), tab: ShellTab.home)
+    ..open(albumDestination(2))
+    ..open(albumDestination(3));
   await harness.show();
   expect(find.text('album 3'), findsOneWidget);
   return harness;
@@ -91,7 +90,7 @@ void _oneBackTests() {
 
       await goBack(tester);
       await harness.show();
-      expect(harness.state.pages, [_album(1), _album(2)]);
+      expect(harness.state.pages, [albumDestination(1), albumDestination(2)]);
       expect(find.text('album 2'), findsOneWidget);
       expect(find.text('album 3', skipOffstage: false), findsNothing);
 
@@ -101,14 +100,14 @@ void _oneBackTests() {
       await harness.show();
       expect(harness.state.pages, isEmpty);
       expect(harness.isShown(ShellTab.home), isTrue);
-      expect(harness.state.stackOf(ShellTab.library), [_album(1)]);
+      expect(harness.state.stackOf(ShellTab.library), [albumDestination(1)]);
     });
   }
 
   testWidgets('back at a root leaves the tab and its root', (tester) async {
     final harness = TabsHarness(tester);
     harness.commands
-      ..open(_album(1))
+      ..open(albumDestination(1))
       ..selectTab(ShellTab.search);
     await harness.show();
 
@@ -117,7 +116,9 @@ void _oneBackTests() {
       await harness.show();
       expect(harness.state.tab, ShellTab.search, reason: way);
       expect(harness.isShown(ShellTab.search), isTrue, reason: way);
-      expect(harness.state.stackOf(ShellTab.home), [_album(1)], reason: way);
+      expect(harness.state.stackOf(ShellTab.home), [
+        albumDestination(1),
+      ], reason: way);
     }
   });
 
@@ -130,7 +131,7 @@ void _oneBackTests() {
       await tester.pump();
     }
     await harness.show();
-    expect(harness.state.pages, [_album(1)]);
+    expect(harness.state.pages, [albumDestination(1)]);
     expect(find.text('album 1'), findsOneWidget);
   });
 }
@@ -143,24 +144,24 @@ void _refusalTests() {
       addTearDown(mayLeave.dispose);
       final harness = TabsHarness(
         tester,
-        pages: {_album(2): _Page('album 2', mayLeave: mayLeave)},
+        pages: {albumDestination(2): _Page('album 2', mayLeave: mayLeave)},
       );
       harness.commands
-        ..open(_album(1))
-        ..open(_album(2));
+        ..open(albumDestination(1))
+        ..open(albumDestination(2));
       await harness.show();
 
       await goBack(tester);
       await harness.show();
       expect(find.text('album 2'), findsOneWidget);
-      expect(harness.state.pages, [_album(1), _album(2)]);
+      expect(harness.state.pages, [albumDestination(1), albumDestination(2)]);
 
       mayLeave.value = true;
       await harness.show();
       await goBack(tester);
       await harness.show();
       expect(find.text('album 2', skipOffstage: false), findsNothing);
-      expect(harness.state.pages, [_album(1)]);
+      expect(harness.state.pages, [albumDestination(1)]);
     });
   }
 
@@ -170,17 +171,17 @@ void _refusalTests() {
     addTearDown(mayLeave.dispose);
     final harness = TabsHarness(
       tester,
-      pages: {_album(2): _Page('album 2', mayLeave: mayLeave)},
+      pages: {albumDestination(2): _Page('album 2', mayLeave: mayLeave)},
     );
     harness.commands
-      ..open(_album(1))
-      ..open(_album(2));
+      ..open(albumDestination(1))
+      ..open(albumDestination(2));
     await harness.show();
 
     await tester.tap(find.text('Save and leave'));
     await harness.show();
-    expect(harness.isShown(_album(1)), isTrue);
-    expect(harness.state.pages, [_album(1)]);
+    expect(harness.isShown(albumDestination(1)), isTrue);
+    expect(harness.state.pages, [albumDestination(1)]);
   });
 }
 
@@ -197,11 +198,15 @@ void _aboveThePageTests() {
       await harness.show();
       expect(find.text('Sort'), findsNothing);
       expect(find.text('album 3'), findsOneWidget);
-      expect(harness.state.pages, [_album(1), _album(2), _album(3)]);
+      expect(harness.state.pages, [
+        albumDestination(1),
+        albumDestination(2),
+        albumDestination(3),
+      ]);
 
       await _waysBack[way]!(tester);
       await harness.show();
-      expect(harness.state.pages, [_album(1), _album(2)]);
+      expect(harness.state.pages, [albumDestination(1), albumDestination(2)]);
     });
   }
 }
@@ -214,7 +219,7 @@ void _fromTheStateTests() {
     closeTopPage(harness.container);
     await harness.show();
 
-    expect(harness.state.pages, [_album(1), _album(2)]);
+    expect(harness.state.pages, [albumDestination(1), albumDestination(2)]);
     expect(find.text('album 2'), findsOneWidget);
     expect(find.text('album 3', skipOffstage: false), findsNothing);
   });
@@ -228,7 +233,7 @@ void _fromTheStateTests() {
     Navigator.of(page).pop();
     await harness.show();
 
-    expect(harness.state.pages, [_album(1), _album(2)]);
+    expect(harness.state.pages, [albumDestination(1), albumDestination(2)]);
     expect(find.text('album 2'), findsOneWidget);
   });
 
