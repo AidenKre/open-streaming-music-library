@@ -146,8 +146,9 @@ def require_disk_marks(db: Database, paths: DeletePaths) -> None:
         )
 
 
-def mark(db: Database, user: dict, paths: DeletePaths) -> None:
+def mark(db: Database, user: dict, paths: DeletePaths) -> int:
     db.mark_user_deleting(user["id"], int(time.time()))
+    return 0
 
 
 def _name_has_key(name: str, keys: Collection[str], separator: str, whole_name: bool) -> bool:
@@ -164,34 +165,40 @@ def _name_has_key(name: str, keys: Collection[str], separator: str, whole_name: 
 
 def _remove_matching(
     directory: Path, keys: Collection[str], separator: str, whole_name: bool = False
-) -> None:
+) -> int:
     if not directory.is_dir():
-        return
+        return 0
+    removed = 0
     for entry in directory.iterdir():
         if _name_has_key(entry.name, keys, separator, whole_name) and (
             entry.is_symlink() or entry.is_file()
         ):
             entry.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
-def remove_files(db: Database, user: dict, paths: DeletePaths) -> None:
+def remove_files(db: Database, user: dict, paths: DeletePaths) -> int:
+    removed = 0
     for base, name in _user_roots(user, paths):
         root = base / name
         if os.path.islink(root):
             raise DeleteRefused(f"{root} is a symlink")
         if root.is_dir():
             shutil.rmtree(root)
+            removed += 1
     uuids = db.list_user_track_uuids_for_delete(user["id"])
     if not uuids:
-        return
-    _remove_matching(paths.staging_dir, set(uuids), ".", whole_name=True)
+        return removed
+    removed += _remove_matching(paths.staging_dir, set(uuids), ".", whole_name=True)
     cache_keys = {u.replace("/", "_") for u in uuids}
     for cache_dir in paths.cache_dirs:
-        _remove_matching(cache_dir, cache_keys, "__q")
+        removed += _remove_matching(cache_dir, cache_keys, "__q")
+    return removed
 
 
-def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
-    db.purge_user_rows(user["id"], delete_order())
+def delete_rows(db: Database, user: dict, paths: DeletePaths) -> int:
+    return db.purge_user_rows(user["id"], delete_order())
 
 
 _ART_NAME = re.compile(
@@ -199,19 +206,22 @@ _ART_NAME = re.compile(
 )
 
 
-def sweep_art_files(db: Database, user: dict, paths: DeletePaths) -> None:
+def sweep_art_files(db: Database, user: dict, paths: DeletePaths) -> int:
     if not paths.cover_art_dir.is_dir():
-        return
+        return 0
+    removed = 0
     referenced = {Path(p).name for p in db.get_cover_art_file_paths()}
     for entry in paths.cover_art_dir.iterdir():
         if entry.is_symlink() or not entry.is_file():
             continue
         if _ART_NAME.match(entry.name) and entry.name not in referenced:
             entry.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
-def delete_user_row(db: Database, user: dict, paths: DeletePaths) -> None:
-    db.delete_user_row(user["id"])
+def delete_user_row(db: Database, user: dict, paths: DeletePaths) -> int:
+    return db.delete_user_row(user["id"])
 
 
 STEPS = [mark, remove_files, delete_rows, sweep_art_files, delete_user_row]

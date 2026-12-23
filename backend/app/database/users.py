@@ -18,6 +18,16 @@ class UsernameTaken(Exception):
     """Another user already owns the requested username key."""
 
 
+def _purged_tables(table_order: list[str]) -> list[str]:
+    """The tables a purge empties: the user row and the art capture go last, and
+    the search tables are emptied by their own deletes."""
+    return [
+        table
+        for table in table_order
+        if table not in ("users", "user_delete_art_capture") and not REGISTRY[table].fts_rowid
+    ]
+
+
 class UsersPart(DatabaseCore):
     """The ``users``, ``auth_sessions`` and ``user_settings`` rows, and the row
     side of ``users delete`` (mark, purge, drop)."""
@@ -216,8 +226,9 @@ class UsersPart(DatabaseCore):
             self._mark_deleting_in(conn, user_id, now)
             return True
 
-    def purge_user_rows(self, user_id: int, table_order: list[str]) -> None:
-        """Step 3 of ``users delete``: one transaction; any error rolls back."""
+    def purge_user_rows(self, user_id: int, table_order: list[str]) -> int:
+        """Step 3 of ``users delete``: one transaction; any error rolls back.
+        Answers the number of rows deleted."""
         with self._connection(commit=True, immediate=True) as conn:
             # FTS first: the album derivation joins artists.
             for row in conn.execute(
@@ -237,24 +248,22 @@ class UsersPart(DatabaseCore):
                 "SELECT id FROM artists WHERE owner_id = ?", (user_id,)
             ).fetchall():
                 self._fts_delete_artist_in(conn, artist_id)
-            for table in table_order:
-                if table in ("users", "user_delete_art_capture"):
-                    continue
-                entry = REGISTRY[table]
-                if entry.fts_rowid:
-                    continue
+            removed = 0
+            for table in _purged_tables(table_order):
                 # Reason: Table names come from the registry's own order; the user id is bound.
-                conn.execute(f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,))  # noqa: S608
+                sql = f"DELETE FROM {table} WHERE {owner_predicate(table)}"  # noqa: S608
+                removed += conn.execute(sql, (user_id,)).rowcount
             for (art_id,) in conn.execute(
                 "SELECT cover_art_id FROM user_delete_art_capture WHERE user_id = ?",
                 (user_id,),
             ).fetchall():
-                self._delete_cover_art_if_unreferenced_in(conn, art_id)
+                removed += self._delete_cover_art_if_unreferenced_in(conn, art_id)
+            return removed
 
-    def delete_user_row(self, user_id: int) -> None:
+    def delete_user_row(self, user_id: int) -> int:
         with self._connection(commit=True) as conn:
             conn.execute("DELETE FROM user_delete_art_capture WHERE user_id = ?", (user_id,))
-            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            return conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount
 
     @staticmethod
     def _mark_deleting_in(conn: sqlite3.Connection, user_id: int, now: int) -> None:
