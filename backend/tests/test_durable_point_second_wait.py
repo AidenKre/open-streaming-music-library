@@ -21,9 +21,9 @@ from pathlib import Path
 import pytest
 
 import tests.conversion_fixtures as conv
+from app.models.write_mode import WriteMode
 from app.services import metadata
 from app.services import track_editor as track_editor_module
-from app.services.track_edit import WriteMode
 from app.services.track_editor import PendingOldMasters, TrackEditor
 from tests.identity_editor_fixtures import _settle
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools

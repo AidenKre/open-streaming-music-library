@@ -1,5 +1,12 @@
 from app.core.owner import ANY_OWNER
 
+from .batch_edits import (
+    AlbumNameInUse,
+    BatchPlanChanged,
+    BatchRevisionConflict,
+    BatchTargetMismatch,
+    BatchTargetNotFound,
+)
 from .browse import (
     AlbumOrderParameter,
     AlbumRowFilterParameter,
@@ -21,7 +28,7 @@ from .database import (
     DatabaseContext,
     server_database,
 )
-from .deletion import TrackPendingDeletion
+from .errors import TrackPendingDeletion
 from .tracks import (
     ConversionJobActive,
     EmptyTrackEdit,
@@ -31,10 +38,15 @@ from .users import UsernameTaken
 
 __all__ = [
     "ANY_OWNER",
+    "AlbumNameInUse",
     "AlbumOrderParameter",
     "AlbumRowFilterParameter",
     "ArtistOrderParameter",
     "ArtistRowFilterParameter",
+    "BatchPlanChanged",
+    "BatchRevisionConflict",
+    "BatchTargetMismatch",
+    "BatchTargetNotFound",
     "ConversionJobActive",
     "Database",
     "DatabaseConstraintError",

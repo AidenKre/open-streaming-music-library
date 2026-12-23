@@ -1,0 +1,143 @@
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import 'button_lines.dart';
+import 'ink_marks.dart';
+import 'layout.dart';
+import 'osml_theme.dart';
+import 'panel_paper.dart';
+import 'scrolling_content.dart';
+
+/// A question on a torn sheet of paper with tape at its upper corners, for a
+/// centred `PanelRoute`. On a phone it has 16 pixels of page at each side,
+/// otherwise it is 440 pixels wide.
+///
+/// It is as high as its content, and leaves at least 24 pixels free at the top
+/// and at the bottom of the room it is given. Where that is not enough, the
+/// [name] and [child] scroll.
+class Dialog extends StatelessWidget {
+  const Dialog({
+    super.key,
+    required this.name,
+    this.isDestructive = false,
+    required this.child,
+    this.remark,
+    required this.buttons,
+  });
+
+  /// Printed in the middle of the head, where it scrolls with [child], and
+  /// what a screen reader says when the dialog opens.
+  final String name;
+
+  /// Whether it asks before something is deleted for good. A dotted line then
+  /// stands 14 pixels above the [buttons], and stays there while the content
+  /// scrolls.
+  final bool isDestructive;
+
+  /// The content, as high as it likes, inside the margins of the paper. It
+  /// begins 24 pixels below the [name] on a phone and 16 otherwise. Below it 18
+  /// pixels stay free, also while it scrolls, before the [buttons] or the 14
+  /// pixels with the dotted line. Content that needs more room there brings it
+  /// along.
+  final Widget child;
+
+  /// What must not be missed: it stays in view 16 pixels below [child], with
+  /// the 18 free pixels below it instead; null for none. Where it needs more
+  /// than a third of the height the dialog may have, it scrolls on its own.
+  final Widget? remark;
+
+  /// They stay in view at the foot of the dialog, each at least 48 pixels high.
+  ///
+  /// One alone stands in the middle, 180 pixels wide, or wider if it needs
+  /// that. More of them stand side by side, equally wide; if one needs more
+  /// than its share of the width, each has a line of its own, the last one on
+  /// top.
+  final List<Widget> buttons;
+
+  @override
+  Widget build(BuildContext context) => PanelBox(
+    name: name,
+    sizeIn: (layout, room) => Size(
+      layout.atLeast(.medium) ? 440 : room.width - 2 * 16,
+      math.max(0, room.height - 2 * 24),
+    ),
+    builder: (layout) => LayoutBuilder(
+      builder: (_, room) => PanelPaper(
+        margins: layout.atLeast(.medium)
+            ? const PaperMargins.narrow(belowName: 16)
+            : const PaperMargins(
+                side: 18,
+                top: 20,
+                bottom: 22,
+                belowName: 24,
+                nameAlign: .center,
+              ),
+        name: name,
+        foot: _foot(layout, highestRemark: room.maxHeight / 3),
+        child: child,
+      ),
+    ),
+  );
+
+  Widget _foot(OsmlLayout layout, {required double highestRemark}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (remark case final remark?) ...[
+        const SizedBox(height: 16),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: highestRemark),
+          child: ScrollingContent(child: remark),
+        ),
+      ],
+      const SizedBox(height: 18),
+      if (isDestructive) const _DottedLine(),
+      switch (buttons) {
+        [final only] => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 180, minHeight: 48),
+            child: only,
+          ),
+        ),
+        _ => ButtonLines(
+          shareWidth: true,
+          spacing: layout.responsive(compact: 12, medium: 14),
+          minHeight: 48,
+          children: buttons,
+        ),
+      },
+    ],
+  );
+}
+
+/// Dots along the top of 14 pixels of room.
+class _DottedLine extends StatelessWidget {
+  const _DottedLine();
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(double.infinity, 14),
+    painter: _DotsPainter(context.osml.color(.borderStrong)),
+  );
+}
+
+class _DotsPainter extends CustomPainter {
+  const _DotsPainter(this.ink);
+
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      InkMarks(canvas, weight: FontWeight.w600)
+        ..strikeLine(
+          const MarkLine('.', gap: 6, size: 10),
+          Offset.zero,
+          size.topRight(Offset.zero),
+          ink: ink,
+          seed: 0,
+        )
+        ..dispose();
+
+  @override
+  bool shouldRepaint(_DotsPainter old) => ink != old.ink;
+}

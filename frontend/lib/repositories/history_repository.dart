@@ -8,9 +8,6 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 
-// Moved (B.13); re-exported so importers keep working.
-export 'package:frontend/models/history_event.dart' show HistoryUploadBatch;
-
 /// The server broke the history protocol (malformed/unexpected ACK, a page
 /// that is out of order, has duplicates, a wrong cursor or invalid fields).
 /// Nothing was changed.
