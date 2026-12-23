@@ -2213,7 +2213,7 @@ void main() {
   // write is fenced by the session binding, so an answer or edit that outlives
   // a reset (or a re-bind) changes nothing in the new store and is never sent
   // to another server.
-  group('fenced by the session binding (SC-01)', () {
+  group('fenced by the session binding', () {
     Future<
       ({AppDatabase db, Completer<http.Response> answer, Future<void> flush})
     >
@@ -2307,7 +2307,7 @@ void main() {
       );
     }
 
-    test('review: a flush holding a pre-fence token sends nothing', () async {
+    test('a flush holding a pre-fence token sends nothing', () async {
       final db = await _boundDb();
       await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
       final container = _container(db, onPatch: (_) async => _ok());
@@ -2515,7 +2515,7 @@ void main() {
   // "wait a moment", not a revision conflict: the edit stays pending and is
   // sent again at the next flush, no conflict prompt, no self-resolve read.
   // Once the tombstone syncs, the tombstone rule rejects it without a PATCH.
-  group('8B.2b: a 409 for a track being deleted', () {
+  group('a 409 for a track being deleted', () {
     http.Response pendingDeletion() => http.Response(
       jsonEncode({
         'detail': {
@@ -2597,7 +2597,7 @@ void main() {
   // A tombstone can turn a conflicted row into `rejected` while the conflict
   // sheet is open; a later "Take server" must not overwrite that rejection
   // (only a conflicted row can be resolved).
-  test('8B.2b review: Take server on a row a tombstone already rejected '
+  test('Take server on a row a tombstone already rejected '
       'keeps the rejection', () async {
     final db = await _boundDb();
     await seedTrackRow(db, 'u1', revision: 5);
