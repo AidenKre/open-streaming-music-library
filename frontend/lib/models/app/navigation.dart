@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The shell's tabs, in the order the bottom navigation lists them.
@@ -18,11 +19,32 @@ enum ShellTab {
   };
 }
 
-/// Where the user is, as plain data: the shown tab, the pages of every tab
-/// and how far each page is scrolled.
+/// One page of a tab: the same destination twice in a stack is two of these.
+final class OpenPage extends ValueEqual {
+  const OpenPage(this.tab, this.place, this.destination);
+
+  final ShellTab tab;
+
+  /// The place in the tab's stack; 0 is the page right above the root.
+  final int place;
+
+  final Destination destination;
+
+  @override
+  List<Object?> get fields => [tab, place, destination];
+}
+
+/// Where the user is, as plain data: the shown tab, the pages of every tab,
+/// how far each page is scrolled and how often each came to the front.
 ///
 /// A tab's root is no destination: an empty stack means the tab shows its
 /// root. Offsets are in logical pixels, and a page never scrolled is at 0.
+///
+/// What is in front is the top page of the shown tab, or its root. It comes to
+/// the front when the page above it is popped, when all pages above a root are,
+/// and when its tab is shown in place of another, also for the first time. A
+/// page that is opened does not count as coming to the front, and nor does what
+/// changes on a hidden tab.
 @immutable
 final class NavigationState {
   const NavigationState({
@@ -30,6 +52,8 @@ final class NavigationState {
     this.stacks = const {},
     this.offsets = const {},
     this.rootOffsets = const {},
+    this.frontCounts = const {},
+    this.rootFrontCounts = const {},
   });
 
   final ShellTab tab;
@@ -37,14 +61,22 @@ final class NavigationState {
   /// The pages above each tab's root, bottom first.
   final Map<ShellTab, List<Destination>> stacks;
 
-  final Map<Destination, double> offsets;
+  final Map<OpenPage, double> offsets;
 
   final Map<ShellTab, double> rootOffsets;
+
+  /// One count for each destination that is open, however often it is.
+  final Map<Destination, int> frontCounts;
+
+  final Map<ShellTab, int> rootFrontCounts;
 
   /// The pages above [tab]'s root, bottom first. The list cannot be changed,
   /// and is the same instance until that stack changes.
   List<Destination> stackOf(ShellTab tab) =>
       stacks[tab] ?? const <Destination>[];
+
+  /// The same pages as [stackOf], each with its place.
+  List<OpenPage> openPagesOf(ShellTab tab) => throw UnimplementedError();
 
   /// The pages to build above the shown tab's root. Other tabs' pages are
   /// not built.
@@ -54,9 +86,17 @@ final class NavigationState {
   bool isOpen(Destination destination) =>
       stacks.values.any((stack) => stack.contains(destination));
 
-  double offsetOf(Destination destination) => offsets[destination] ?? 0;
+  double offsetOf(OpenPage page) => offsets[page] ?? 0;
 
   double rootOffsetOf(ShellTab tab) => rootOffsets[tab] ?? 0;
+
+  /// How often [destination] came to the front since it was opened, on any tab
+  /// and at any place. It is 0 again once it is open on none, so a listener
+  /// acts only when this rises.
+  int frontCountOf(Destination destination) => throw UnimplementedError();
+
+  /// How often the root of [tab] came to the front.
+  int rootFrontCountOf(ShellTab tab) => throw UnimplementedError();
 }
 
 abstract interface class NavigationCommands {
@@ -69,13 +109,16 @@ abstract interface class NavigationCommands {
 
   /// Removes the shown tab's top page. False at its root.
   ///
-  /// The page's scroll offset goes with it, unless an equal destination is
-  /// still open on some tab.
+  /// The page's scroll offset goes with it.
   bool pop();
 
-  /// Ignored unless [destination] is open on some tab, so a page that reports
-  /// while it closes leaves nothing behind.
-  void setScrollOffset(Destination destination, double offset);
+  /// Removes every page of [tab], with their scroll offsets. That of the root
+  /// stays, and so does the shown tab.
+  void popToRoot(ShellTab tab);
+
+  /// Ignored unless [page] is open, so one that reports while it closes leaves
+  /// nothing behind.
+  void setScrollOffset(OpenPage page, double offset);
 
   void setRootScrollOffset(ShellTab tab, double offset);
 }
@@ -103,24 +146,26 @@ class Navigation extends Notifier<NavigationState>
     final stack = state.pages;
     if (stack.isEmpty) return false;
     final stacks = _withStack(state.tab, stack.sublist(0, stack.length - 1));
-    final offsets = Map.of(state.offsets);
-    if (!NavigationState(stacks: stacks).isOpen(stack.last)) {
-      offsets.remove(stack.last);
-    }
+    final closed = OpenPage(state.tab, stack.length - 1, stack.last);
     _replace(
       stacks: stacks,
-      offsets: Map<Destination, double>.unmodifiable(offsets),
+      offsets: Map<OpenPage, double>.unmodifiable(
+        Map.of(state.offsets)..remove(closed),
+      ),
     );
     return true;
   }
 
   @override
-  void setScrollOffset(Destination destination, double offset) {
-    if (!state.isOpen(destination)) return;
+  void popToRoot(ShellTab tab) => throw UnimplementedError();
+
+  @override
+  void setScrollOffset(OpenPage page, double offset) {
+    if (!state.openPagesOf(page.tab).contains(page)) return;
     _replace(
-      offsets: Map<Destination, double>.unmodifiable({
+      offsets: Map<OpenPage, double>.unmodifiable({
         ...state.offsets,
-        destination: offset,
+        page: offset,
       }),
     );
   }
@@ -146,7 +191,7 @@ class Navigation extends Notifier<NavigationState>
   void _replace({
     ShellTab? tab,
     Map<ShellTab, List<Destination>>? stacks,
-    Map<Destination, double>? offsets,
+    Map<OpenPage, double>? offsets,
     Map<ShellTab, double>? rootOffsets,
   }) {
     state = NavigationState(
@@ -154,6 +199,8 @@ class Navigation extends Notifier<NavigationState>
       stacks: stacks ?? state.stacks,
       offsets: offsets ?? state.offsets,
       rootOffsets: rootOffsets ?? state.rootOffsets,
+      frontCounts: state.frontCounts,
+      rootFrontCounts: state.rootFrontCounts,
     );
   }
 }
