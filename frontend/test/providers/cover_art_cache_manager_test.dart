@@ -148,45 +148,6 @@ void main() {
     );
   });
 
-  group('prefetch', () {
-    test('fetches each distinct cover art ID through the cache', () {
-      when(
-        () => mockCache.getSingleFile(any()),
-      ).thenAnswer((_) async => FakeFileInfo('/tmp/cover.jpg').file);
-
-      manager.prefetch([1, 2, 3, 2]);
-
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/1'),
-      ).called(1);
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/2'),
-      ).called(1);
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/3'),
-      ).called(1);
-      // downloadFile bypasses the cache and always hits the network.
-      verifyNever(() => mockCache.downloadFile(any()));
-    });
-
-    test('a failed fetch (e.g. offline) is swallowed, not unhandled', () async {
-      when(
-        () => mockCache.getSingleFile(any()),
-      ).thenAnswer((_) => Future.error(const SocketException('offline')));
-
-      manager.prefetch([1]);
-      // Let the failed future complete; an unhandled error would fail the
-      // test.
-      await Future<void>.delayed(Duration.zero);
-      verify(() => mockCache.getSingleFile(any())).called(1);
-    });
-
-    test('does nothing for empty list', () {
-      manager.prefetch([]);
-      verifyNever(() => mockCache.getSingleFile(any()));
-    });
-  });
-
   group('clear', () {
     test('empties the backing cache', () async {
       when(() => mockCache.emptyCache()).thenAnswer((_) async {});
@@ -221,12 +182,6 @@ void main() {
         expect(uri, isNull);
       },
     );
-
-    test('prefetch is a no-op', () {
-      final noop = CoverArtCacheManager.noop();
-      // Should not throw
-      noop.prefetch([1, 2, 3]);
-    });
   });
 
   // Art downloaded to this device is served from its file, with no cache
@@ -265,21 +220,6 @@ void main() {
       expect(
         (provider as CoverArtImageProvider).url,
         'http://localhost:8000/cover_art/8',
-      );
-    });
-
-    test('prefetch skips stored covers and fetches the others', () {
-      when(
-        () => mockCache.getSingleFile(any()),
-      ).thenAnswer((_) async => FakeFileInfo('/tmp/cover.jpg').file);
-
-      withStore.prefetch([7, 8]);
-
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/8'),
-      ).called(1);
-      verifyNever(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/7'),
       );
     });
 

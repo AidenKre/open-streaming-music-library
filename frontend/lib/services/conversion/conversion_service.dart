@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -10,6 +8,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// A conversion target the user picked (or a still-valid preset): the
 /// target codec, plus a bitrate when the codec is lossy (null for a lossless
