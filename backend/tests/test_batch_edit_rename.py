@@ -156,22 +156,27 @@ def test_which_names_merge(rig: Rig, there: str, new_name: str, after: list[str]
 
 def test_a_merge_moves_the_albums_in_place_and_removes_the_old_artist(rig: Rig) -> None:
     moved = rig.add("Creep", artist="Old", album="Pablo Honey", year=1993)
+    # On the same album, spelled otherwise.
+    spelled = rig.add("You", artist="Old", album="pablo honey", year=1993)
     single = rig.add("Pop", artist="Old", album=None, year=1994)
     same_year = rig.add("Drill", artist="Old", album=None, year=1992)
     compilation = rig.add("Lucky", artist="Old", album_artist="Various Artists", album="Help")
     theirs = rig.add("Airbag", artist="Guest", album_artist="New", album="OK Computer")
     their_single = rig.add("Cuttooth", artist="New", album=None, year=1992)
     old_id, new_id = moved.metadata.artist_id, theirs.metadata.artist_id
-    listed = [moved, single, same_year, compilation]
+    listed = [moved, spelled, single, same_year, compilation]
 
     answer = _saved(rig.post(rig.rename(listed, "new")))
 
-    assert (answer["changed_count"], answer["renamed_albums"]) == (4, [])
+    assert (answer["changed_count"], answer["renamed_albums"]) == (5, [])
     assert old_id not in _artists(rig)
     kept = [moved.metadata.album_id, single.metadata.album_id, their_single.metadata.album_id]
     assert [_row_ids(rig.track(t.uuid_id)) for t in (moved, single, same_year)] == [
         (new_id, album_id) for album_id in kept
     ]
+    album_id = _row_ids(moved)[1]
+    assert rig.track(spelled.uuid_id).metadata.album_id == album_id
+    assert _albums(rig)[album_id] == ("Pablo Honey", new_id)
     assert same_year.metadata.album_id not in _albums(rig)
     assert _row_ids(rig.track(compilation.uuid_id)) == _row_ids(compilation)
     assert [_tags(rig, t)[:2] for t in (moved, compilation)] == [
