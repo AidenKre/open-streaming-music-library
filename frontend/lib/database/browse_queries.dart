@@ -444,6 +444,13 @@ mixin _BrowseQueries on _$AppDatabase {
     ).watch();
   }
 
+  /// Reactive row of one album with the facts of its tracks, for
+  /// `AlbumSummary.fromQueryRow`; no row for an album without a track.
+  Stream<List<QueryRow>> watchAlbumSummary({
+    required int artistId,
+    required int albumId,
+  }) => throw UnimplementedError();
+
   /// The best [limitPerType] matches per requested kind, in FTS rank order.
   /// Each ranked query reads ONE row beyond the limit: the extra row is never
   /// returned, it only sets that kind's `more…` flag (more matches exist than
