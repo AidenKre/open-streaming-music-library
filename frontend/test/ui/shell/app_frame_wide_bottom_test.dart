@@ -7,6 +7,7 @@ import 'package:frontend/ui/shell/shell_banner_region.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
+import '../design/buttons.dart';
 import 'app_frame_stage.dart';
 
 const _desktop = Size(1280, 800);

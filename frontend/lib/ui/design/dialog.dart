@@ -7,20 +7,22 @@ import 'ink_marks.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'panel_paper.dart';
+import 'scrolling_content.dart';
 
 /// A question on a torn sheet of paper with tape at its upper corners, for a
 /// centred `PanelRoute`. On a phone it has 16 pixels of page at each side,
 /// otherwise it is 440 pixels wide.
 ///
 /// It is as high as its content, and leaves at least 24 pixels free at the top
-/// and at the bottom of the room it is given. Where that is not enough, what is
-/// above [buttons] scrolls.
+/// and at the bottom of the room it is given. Where that is not enough, the
+/// [name] and [child] scroll.
 class Dialog extends StatelessWidget {
   const Dialog({
     super.key,
     required this.name,
     this.isDestructive = false,
     required this.child,
+    this.remark,
     required this.buttons,
   });
 
@@ -40,6 +42,11 @@ class Dialog extends StatelessWidget {
   /// along.
   final Widget child;
 
+  /// What must not be missed: it stays in view 16 pixels below [child], with
+  /// the 18 free pixels below it instead; null for none. Where it needs more
+  /// than a third of the height the dialog may have, it scrolls on its own.
+  final Widget? remark;
+
   /// They stay in view at the foot of the dialog, each at least 48 pixels high.
   ///
   /// One alone stands in the middle, 180 pixels wide, or wider if it needs
@@ -55,25 +62,34 @@ class Dialog extends StatelessWidget {
       layout.atLeast(.medium) ? 440 : room.width - 2 * 16,
       math.max(0, room.height - 2 * 24),
     ),
-    builder: (layout) => PanelPaper(
-      margins: layout.atLeast(.medium)
-          ? const PaperMargins.narrow(belowName: 16)
-          : const PaperMargins(
-              side: 18,
-              top: 20,
-              bottom: 22,
-              belowName: 24,
-              nameAlign: .center,
-            ),
-      name: name,
-      foot: _foot(layout),
-      child: child,
+    builder: (layout) => LayoutBuilder(
+      builder: (_, room) => PanelPaper(
+        margins: layout.atLeast(.medium)
+            ? const PaperMargins.narrow(belowName: 16)
+            : const PaperMargins(
+                side: 18,
+                top: 20,
+                bottom: 22,
+                belowName: 24,
+                nameAlign: .center,
+              ),
+        name: name,
+        foot: _foot(layout, highestRemark: room.maxHeight / 3),
+        child: child,
+      ),
     ),
   );
 
-  Widget _foot(OsmlLayout layout) => Column(
+  Widget _foot(OsmlLayout layout, {required double highestRemark}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (remark case final remark?) ...[
+        const SizedBox(height: 16),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: highestRemark),
+          child: ScrollingContent(child: remark),
+        ),
+      ],
       const SizedBox(height: 18),
       if (isDestructive) const _DottedLine(),
       switch (buttons) {

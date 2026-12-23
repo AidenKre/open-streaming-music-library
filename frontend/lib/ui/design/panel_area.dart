@@ -41,8 +41,8 @@ class PanelArea {
   ValueListenable<PageCover> get pageCover => _pageCover;
 
   /// Whether an open panel lies over the part of the bar above its tabs, where
-  /// the mini player is. Whoever draws the bar hides that part from a screen
-  /// reader for as long.
+  /// the mini player is. For as long, whoever draws the bar hides that part
+  /// from a screen reader and keeps the keyboard focus out of it.
   ValueListenable<bool> get isPlayerCovered => _isPlayerCovered;
 
   /// Takes the heights of the frame's bar, also while that is covered.

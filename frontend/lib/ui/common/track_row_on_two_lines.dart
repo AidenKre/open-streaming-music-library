@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/typed_width.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';

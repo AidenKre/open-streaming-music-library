@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'area_route.dart';
+import 'window_margins.dart';
 
 /// Something small beside [anchor], a rectangle of the window, over a page that
 /// shows as it is: a menu.
@@ -67,21 +68,13 @@ class AnchoredRoute extends AreaRoute<void> {
   }
 
   @override
-  Widget buildPanel(BuildContext context) {
-    final window = MediaQuery.of(context);
-    final safe = window.padding;
-    return CustomSingleChildLayout(
-      delegate: _AtAnchor(
-        anchor,
-        margins:
-            safe.copyWith(
-              bottom: math.max(safe.bottom, window.viewInsets.bottom),
-            ) +
-            const EdgeInsets.all(8),
-      ),
-      child: Builder(builder: builder),
-    );
-  }
+  Widget buildPanel(BuildContext context) => CustomSingleChildLayout(
+    delegate: _AtAnchor(
+      anchor,
+      margins: windowMargins(MediaQuery.of(context)) + const EdgeInsets.all(8),
+    ),
+    child: Builder(builder: builder),
+  );
 
   @override
   Widget buildTransitions(

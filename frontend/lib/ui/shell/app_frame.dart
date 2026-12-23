@@ -10,6 +10,7 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/shell/bottom_bar_ground.dart';
+import 'package:frontend/ui/shell/coverable_bar.dart';
 import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/frame_bottom_bar.dart';
 import 'package:frontend/ui/shell/frame_insets.dart';
@@ -72,7 +73,9 @@ typedef PlayerPartBuilder =
 ///
 /// While a panel is open, all but the bars at the bottom is covered. A press on
 /// a tab, on 'Now playing' or on 'Queue' and a tap that opens the player first
-/// close the open panels, and do nothing more when one of them stays.
+/// close the open panels, and do nothing more when one of them stays. While a
+/// panel lies over the bar above the tabs, a screen reader and the keyboard
+/// focus find only the tabs of the bars at the bottom.
 class AppFrame extends ConsumerStatefulWidget {
   const AppFrame({
     super.key,
@@ -305,7 +308,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
                 color: context.osml.color(_isWide ? .panel : .background),
                 child: FrameInsets(
                   insets: _isWide ? sidesAndBottom : sides,
-                  child: _buildBar(),
+                  child: CoverableBar(area: _area, child: _buildBar()),
                 ),
               ),
             ),

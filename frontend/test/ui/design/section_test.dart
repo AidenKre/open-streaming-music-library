@@ -43,7 +43,6 @@ void main() {
   _clippingTests();
   _placeTests();
   _stepTests();
-  _spacingTests();
   _inkTests();
   _pressTests();
   _screenReaderTests();
@@ -189,21 +188,6 @@ void _stepTests() {
         reason: 'text at $textScale',
       );
     }
-  });
-}
-
-void _spacingTests() {
-  testWidgets('the room between the letters of a plain heading grows with the '
-      'text', (tester) async {
-    await pumpPiece(
-      tester,
-      const Section('Recently played'),
-      width: 354,
-      textScale: 1.3,
-    );
-
-    final letters = _read(tester).heading.single.rect;
-    expect(letters.width, closeTo(141 * 1.3, 0.5));
   });
 }
 

@@ -96,6 +96,27 @@ List<({String text, Rect rect})> linesOf(WidgetTester tester, Finder piece) => [
     _lineOf(line as Map<String, Object>),
 ];
 
+/// Checks that all that [piece] types is on it, and that no line runs into
+/// another. A failure calls the piece [name].
+void expectLinesFit(WidgetTester tester, Finder piece, {required String name}) {
+  final room = (Offset.zero & tester.getSize(piece)).inflate(1);
+  final lines = linesOf(tester, piece);
+  for (final (at, line) in lines.indexed) {
+    expect(
+      room.expandToInclude(line.rect),
+      room,
+      reason: '"${line.text}" leaves $name',
+    );
+    for (final other in lines.skip(at + 1)) {
+      expect(
+        line.rect.deflate(3).overlaps(other.rect.deflate(3)),
+        isFalse,
+        reason: '"${line.text}" and "${other.text}" of $name',
+      );
+    }
+  }
+}
+
 ({String text, Rect rect}) _lineOf(Map<String, Object> line) {
   final [left, top, width, height] = line['rect']! as List<double>;
   return (

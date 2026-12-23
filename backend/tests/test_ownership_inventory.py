@@ -46,6 +46,11 @@ OWNED = {
     "apply_batch_metadata_edit",
     # The batch edit's receipt and checks, read before any file is copied.
     "plan_batch_edit",
+    # Its background job and its status.
+    "has_unended_batch_edit",
+    "accept_batch_edit",
+    "get_batch_edit",
+    "unfinished_batch_files",
     "get_track_file_path",
     "get_track_file",
     # Journal recovery: is a path some track's master (ANY_OWNER from recovery).
@@ -391,6 +396,15 @@ DELETION_WORKER = {
     "deletion_job_has_pending_items",
 }
 
+# The batch edit worker, server-wide too: it claims any owner's batch and names the owner
+# of the claimed row in every later write. Its start-up step reclaims every owner's.
+BATCH_EDIT_WORKER = {
+    "claim_next_batch_edit",
+    "record_batch_edit_progress",
+    "refuse_batch_edit",
+    "reclaim_batch_edits",
+}
+
 # Deletion startup recovery, job reclaim and the quarantine janitor:
 # server-wide maintenance over every owner's deletion rows; every
 # write names the owner read from the row.
@@ -481,6 +495,7 @@ def test_every_public_database_method_is_classified() -> None:
         LASTFM_SENDER,
         DELETION_WORKER,
         DELETION_RECOVERY,
+        BATCH_EDIT_WORKER,
     ]
     assert sum(len(g) for g in groups) == len(set().union(*groups)), "overlapping groups"
     assert _public_methods() == set().union(*groups)
