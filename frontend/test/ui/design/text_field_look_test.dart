@@ -209,7 +209,11 @@ void _noteTests() {
             reason: reason,
           );
         }
-        if (wordsIn(_field, note).evaluate().isEmpty) continue;
+        final shown = find.descendant(
+          of: _field,
+          matching: find.text(note, findRichText: true),
+        );
+        if (shown.evaluate().isEmpty) continue;
 
         shownAt.add(letters);
         final place = tester.getRect(wordsIn(_field, note));

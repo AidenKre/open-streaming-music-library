@@ -156,17 +156,23 @@ Future<void> _drawPage(
 /// How far a part may be from its approved place, in pixels.
 const _tolerance = 2.0;
 
+Rect _rectOf(Map<String, Object> place) {
+  final [left, top, width, height] = place['rect']! as List<double>;
+  return Rect.fromLTWH(left, top, width, height);
+}
+
 void _expectApprovedPlaces(WidgetTester tester, FieldPage page) {
   final places = placesOn(tester.element(find.byType(WidgetsApp)));
-  Rect placeOf(String kind, String key, String name) {
+  Rect placeOf(String kind, String key, String name, {Rect? within}) {
     final place = (places[kind]! as List<Object>)
         .cast<Map<String, Object>>()
         .firstWhere(
-          (place) => place[key] == name,
+          (place) =>
+              place[key] == name &&
+              (within?.contains(_rectOf(place).topLeft) ?? true),
           orElse: () => fail('$name is not among the $kind: $places'),
         );
-    final [left, top, width, height] = place['rect']! as List<double>;
-    return Rect.fromLTWH(left, top, width, height);
+    return _rectOf(place);
   }
 
   for (final field in page.fields) {
@@ -178,7 +184,13 @@ void _expectApprovedPlaces(WidgetTester tester, FieldPage page) {
     );
 
     final shown = field.isObscured ? '*' * field.text.length : field.text;
-    final letters = placeOf('texts', 'text', shown.isEmpty ? name : shown);
+    final letters = placeOf(
+      'texts',
+      'text',
+      shown.isEmpty ? name : shown,
+      // Two fields can hold the same words.
+      within: field.frame,
+    );
     expect(
       letters.centerLeft,
       offsetMoreOrLessEquals(

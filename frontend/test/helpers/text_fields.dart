@@ -84,8 +84,11 @@ Future<void> showFields(
 }
 
 /// What [showFields] has painted.
-Future<PaintedPixels> fieldPixels(WidgetTester tester) =>
-    PaintedPixels.of(tester, find.byKey(_page));
+Future<PaintedPixels> fieldPixels(WidgetTester tester) async {
+  // The focus arrives after the frame that asked for it.
+  await tester.pump();
+  return PaintedPixels.of(tester, find.byKey(_page));
+}
 
 /// A focus node that goes with the test.
 FocusNode testFocusNode() {

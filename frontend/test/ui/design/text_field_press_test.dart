@@ -341,7 +341,13 @@ void _disabledTests() {
     final (disabled, next) = (testFocusNode(), testFocusNode());
     await showFields(tester, [
       _field(focus: disabled, enabled: false, hasClearButton: true),
-      _field(name: 'next', focus: next),
+      TextField(
+        key: const ValueKey('next'),
+        label: 'Next',
+        text: '',
+        onChanged: (_) {},
+        focusNode: next,
+      ),
     ]);
     expect(shownIn(tester, _search), 'mira velde');
     expect(clearIn(_search), findsNothing);
