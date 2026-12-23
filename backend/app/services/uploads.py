@@ -757,7 +757,7 @@ def open_review_source(
         path = Path(stored["source_path"])
         assert_within(path, owner_dir(uploads_root, library.owner_id))
         return open(path, "rb"), detected
-    # Reason: Any failure to open the preview is answered as not found, with no detail.
+    # Reason: Any failure to open the source is answered as not found, with no detail.
     except Exception as exc:  # noqa: BLE001
         logger.warning("upload source unavailable: %s", type(exc).__name__)
         raise upload_item_not_found() from None
