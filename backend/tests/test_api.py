@@ -17,6 +17,7 @@ from app.models import (
     TrackMetaData,
 )
 from app.models.client_track import ClientTrack
+from app.services.track_edit import TrackPatchRequest
 from tests.conftest import AppClient
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.track_removal import delete_track
@@ -1200,7 +1201,9 @@ class TestAppInfo:
 
         track = body["entities"]["track"]
         keys = [f["key"] for f in track["fields"]]
-        assert keys == EDITABLE_METADATA_COLUMNS  # advertised == accepted
+        assert keys == EDITABLE_METADATA_COLUMNS
+        accepted = set(TrackPatchRequest.model_fields) - {"base_revision", "write_mode"}
+        assert accepted == set(keys)
         assert track["actions"] == ["convert"]  # master-type conversion
         assert all(f["editable"] for f in track["fields"])
 

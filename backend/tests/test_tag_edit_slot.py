@@ -2,7 +2,7 @@
 
 ``PATCH /tracks/{uuid}`` with ``write_mode`` ``db_and_master`` asks for an
 interactive slot before it takes the track lock, and waits at most
-``TAG_EDIT_SLOT_WAIT_S``; then it answers 503 ``server_busy`` with
+``TAG_EDIT_WAIT_S``; then it answers 503 ``server_busy`` with
 ``Retry-After: 5`` and nothing was changed. One interactive job runs even at
 budget zero. A ``db_only`` edit takes no slot, an edit that turns out to be
 database-only gives its slot back at once, and every path releases it.
@@ -164,7 +164,7 @@ def test_an_edit_at_budget_zero_runs(
 def test_behind_a_running_interactive_job_the_edit_answers_server_busy_after_the_bound(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
 ) -> None:
-    monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 0.2)
+    monkeypatch.setattr(tracks_router, "TAG_EDIT_WAIT_S", 0.2)
     with open_app_client() as client, ThreadPoolExecutor(max_workers=2) as requests:
         track = _add_audio_track(client, tmp_path)
         master_bytes = track.file_path.read_bytes()
@@ -220,7 +220,7 @@ def test_behind_a_running_interactive_job_the_edit_answers_server_busy_after_the
 def test_at_a_hard_maximum_of_one_an_edit_behind_a_running_conversion_answers_server_busy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
 ) -> None:
-    monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 0.2)
+    monkeypatch.setattr(tracks_router, "TAG_EDIT_WAIT_S", 0.2)
     with (
         open_app_client(env={"WORK_POOL_MAX_SLOTS": "1"}) as client,
         ThreadPoolExecutor(max_workers=1) as requests,
@@ -269,7 +269,7 @@ def test_at_a_hard_maximum_of_one_an_edit_behind_a_running_conversion_answers_se
 def test_with_the_watcher_off_the_import_stop_flag_exists_and_ends_a_waiting_edit(
     monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
 ) -> None:
-    monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 60.0)
+    monkeypatch.setattr(tracks_router, "TAG_EDIT_WAIT_S", 60.0)
     with open_app_client(env={"ENABLE_FILE_WATCHER": "false"}) as client:
         stop = client.app.state.import_stop
         assert isinstance(stop, threading.Event)
@@ -424,7 +424,7 @@ def test_every_error_path_releases_the_slot(
 def test_the_busy_body_has_the_keys_of_its_answer_keys_entry(
     monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
 ) -> None:
-    monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 0.05)
+    monkeypatch.setattr(tracks_router, "TAG_EDIT_WAIT_S", 0.05)
     with open_app_client() as client, ThreadPoolExecutor(max_workers=1) as requests:
         pool = client.app.state.work_pool
         pool.set_budget(0)
