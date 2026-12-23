@@ -1,8 +1,8 @@
 // What the architecture tests know of a tree of Dart files: how long each one
 // is, which files it imports and exports, which types it declares, which values
-// and providers it offers and which names and numbers its code holds. Dart's own
-// parser reads them; nothing is resolved, so a type is known by its name and,
-// through [SourceTree.fileDeclaring], by the file that declares it.
+// and providers it offers and which names and numbers its code holds. Dart's
+// own parser reads them; nothing is resolved, so a type is known by its name
+// and, through [SourceTree.fileDeclaring], by the file that declares it.
 import 'dart:convert';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
