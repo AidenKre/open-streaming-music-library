@@ -137,8 +137,6 @@ class _PressableState extends State<Pressable> {
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),
       child: RawGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
         gestures: _gestures,
         child: Focus(
           canRequestFocus: widget.enabled,

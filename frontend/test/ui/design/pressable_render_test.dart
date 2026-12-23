@@ -151,7 +151,6 @@ Future<Set<WidgetState>?> _draw(
     page: 'pressable_$theme',
     state: state.name,
     widths: const [390],
-    height: 120,
     textScales: [textScale],
     builder: (context) => _page(
       tokens: osmlThemes[theme]!,
