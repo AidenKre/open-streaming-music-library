@@ -7,10 +7,11 @@ import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart'
+    show redownloadResultMessage;
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/downloads_controller.dart';
-import 'package:frontend/ui/library_actions.dart' show redownloadResultMessage;
 
 /// Always-evaluated surface for downloads whose track changed on the server
 /// (audio, tags or artwork) since the download completed -- structural mirror
@@ -21,8 +22,9 @@ class StaleDownloadsBanner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final notify =
-        ref.watch(settingsProvider).value?.notifyStaleDownloads ?? true;
+    final notify = ref
+        .watch(settingsProvider)
+        .get(Setting.notifyStaleDownloads);
     if (!notify) return const SizedBox.shrink();
 
     final stale = ref.watch(staleDownloadsProvider).value ?? const [];

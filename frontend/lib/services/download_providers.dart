@@ -12,6 +12,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
@@ -39,7 +40,7 @@ final coverArtDirectoryProvider = Provider<Directory>((ref) {
 });
 
 final downloadDirectoryProvider = Provider<Future<Directory> Function()>((ref) {
-  return appFilesDirectory;
+  return appFilesDirectoryFor(ref.read(capabilitiesProvider));
 });
 
 final downloadManagerProvider = Provider<DownloadManager>((ref) {
