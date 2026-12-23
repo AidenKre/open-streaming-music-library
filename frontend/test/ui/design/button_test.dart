@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/sign.dart';
@@ -50,6 +53,9 @@ void main() {
   _inkTests();
   _widthTests();
   _sizeTests();
+  _busyMarkTests();
+  _sizeLookTests();
+  _focusTests();
   _roomTests();
 }
 
@@ -184,14 +190,18 @@ void _lookTests() {
         'busy': await painted(make(isBusy: true)),
         'disabled': await painted(make(enabled: false)),
       };
-      for (final MapEntry(key: one, value: look) in looks.entries) {
-        final same = [
-          for (final MapEntry(key: other, value: otherLook) in looks.entries)
-            if (look.looksLike(otherLook)) other,
-        ];
-        expect(same, [one]);
-      }
+      _expectAllDifferent(looks);
     });
+  }
+}
+
+void _expectAllDifferent(Map<String, Painting> looks) {
+  for (final MapEntry(key: one, value: look) in looks.entries) {
+    final same = [
+      for (final MapEntry(key: other, value: otherLook) in looks.entries)
+        if (look.looksLike(otherLook)) other,
+    ];
+    expect(same, [one]);
   }
 }
 
@@ -209,7 +219,7 @@ void _inkTests() {
         disabledInk: OsmlColor.textMuted,
       ),
       .outlined => (ink: OsmlColor.text, disabledInk: OsmlColor.textMuted),
-      .quiet => (ink: OsmlColor.textMuted, disabledInk: OsmlColor.borderStrong),
+      .quiet => (ink: OsmlColor.textMuted, disabledInk: OsmlColor.textDisabled),
       .destructive => (ink: OsmlColor.error, disabledInk: OsmlColor.textMuted),
       .textOnly => (ink: OsmlColor.firstInk, disabledInk: OsmlColor.textMuted),
     };
@@ -365,6 +375,9 @@ void _sizeTests() {
         (null, false, '~DELETE'),
         (OsmlSign.close, false, '~DELETE'),
         (OsmlSign.shuffle, false, '~DELETE'),
+        (OsmlSign.back, false, '~DELETE'),
+        (OsmlSign.closeDown, false, '~DELETE'),
+        (OsmlSign.forward, false, 'DELETE~'),
         (null, true, '~DELETEV'),
       ]) {
         Button make({required bool isBusy}) => Button(
@@ -405,6 +418,128 @@ void _sizeTests() {
       }
       expect(sizes[2.0], sizes[1.3], reason: name);
     }
+  });
+}
+
+void _busyMarkTests() {
+  testWidgets('the busy mark of a framed button stays inside it and clear of '
+      'the label where the sides are narrow', (tester) async {
+    final ground = find.byWidgetPredicate(
+      (widget) => widget is Box || widget is Slab,
+    );
+    for (final (room, textScale) in [
+      (100.0, 1.0),
+      (100.0, 1.3),
+      (112.7, 1.0),
+      (112.7, 1.3),
+    ]) {
+      for (final kind in ButtonKind.values) {
+        Button make({required bool isBusy}) => Button(
+          label: 'Play next',
+          kind: kind,
+          isBusy: isBusy,
+          onTap: () {},
+        );
+        final reason = '${kind.name} in $room at $textScale';
+        final atRest = make(isBusy: false);
+        await _lay(tester, atRest, room: room, textScale: textScale);
+        if (ground.evaluate().isEmpty) continue;
+        final size = tester.getSize(_shown);
+        final busy = make(isBusy: true);
+        await _lay(tester, busy, room: room, textScale: textScale);
+        expect(tester.getSize(_shown), size, reason: reason);
+
+        final lines = linesOf(tester, _shown);
+        final mark = lines.singleWhere((line) => line.text == '~').rect;
+        final inside = Offset.zero & size;
+        expect(inside.expandToInclude(mark), inside, reason: reason);
+        final label = lines.where((line) => line.text != '~');
+        final left = label.map((line) => line.rect.left).reduce(math.min);
+        expect(mark.right, lessThanOrEqualTo(left + 0.1), reason: reason);
+      }
+    }
+  });
+}
+
+/// What [button] types, in which styles, and how large it is.
+Future<({String typed, List<TextStyle> styles, Size size})> _settingOf(
+  WidgetTester tester,
+  Widget button, {
+  required double page,
+}) async {
+  await _lay(tester, button, page: page);
+  return (
+    typed: typedIn(tester, _shown),
+    styles: textStylesIn(tester, _shown),
+    size: tester.getSize(_shown),
+  );
+}
+
+void _sizeLookTests() {
+  testWidgets('a framed button looks different in every size', (tester) async {
+    for (final page in [390.0, 1280.0]) {
+      final looks = <String, Painting>{};
+      for (final size in ButtonSize.values) {
+        final button = Button(
+          label: 'Select',
+          size: size,
+          sign: .unticked,
+          onTap: () {},
+        );
+        await _lay(tester, button, page: page);
+        looks['${size.name} at $page'] = await paintingOf(tester);
+      }
+      _expectAllDifferent(looks);
+    }
+  });
+
+  testWidgets('a button without a frame, or with a menu, is set the same in '
+      'every size', (tester) async {
+    for (final page in [390.0, 1280.0]) {
+      for (final (kind, menu) in [
+        (ButtonKind.textOnly, false),
+        for (final kind in ButtonKind.values) (kind, true),
+      ]) {
+        final looks = [
+          for (final size in ButtonSize.values)
+            await _settingOf(
+              tester,
+              Button(
+                label: 'Year',
+                kind: kind,
+                size: size,
+                sign: .sort,
+                opensMenu: menu,
+                onTap: () {},
+              ),
+              page: page,
+            ),
+        ];
+
+        final reason = '${kind.name}, menu $menu, at $page';
+        for (final look in looks.skip(1)) {
+          expect(look.typed, looks.first.typed, reason: reason);
+          expect(look.styles, looks.first.styles, reason: reason);
+          expect(look.size, looks.first.size, reason: reason);
+        }
+      }
+    }
+  });
+}
+
+void _focusTests() {
+  testWidgets('the focus ring of a button without a frame runs outside its '
+      'letters and takes no room', (tester) async {
+    final button = Button(label: 'Play next', kind: .textOnly, onTap: () {});
+    await showPressables(tester, [button]);
+    final atRest = tester.getRect(find.byWidget(button));
+    await pressKey(tester, LogicalKeyboardKey.tab);
+
+    expect(tester.getRect(find.byWidget(button)), atRest);
+    final ring = await boundsOf(tester, OsmlTokens.dark.color(.firstInk));
+    // The line is 2 pixels wide.
+    expect(ring!.deflate(2).left, lessThan(atRest.left - 1));
+    expect(ring.deflate(2).right, greaterThan(atRest.right + 1));
   });
 }
 

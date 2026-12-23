@@ -5,16 +5,19 @@ import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-const compact = Size(390, 844);
-const wide = Size(1280, 800);
+import 'approved_screens.dart';
 
 /// A part where an approved page has it. [letters] is where all it types begins
-/// and how wide that is, null where the page does not tell it.
+/// and how wide that is, null where the page does not tell it. They stand
+/// [rise] above a line in the middle of the part, by the pixels of the picture.
+/// [frame] is its frame or slab, null where it has none.
 typedef DrawnPart = ({
   Rect at,
   Widget part,
   String typed,
   ({double left, double width})? letters,
+  double rise,
+  Rect? frame,
 });
 
 /// The parts an approved page has of buttons and chips.
@@ -25,6 +28,7 @@ class DrawnButtons {
     this.parts, {
     this.isApprovedInLight = true,
     this.ground = OsmlColor.background,
+    this.bar,
   });
 
   final String name;
@@ -32,8 +36,14 @@ class DrawnButtons {
   final List<DrawnPart> parts;
   final bool isApprovedInLight;
 
-  /// What the parts stand on.
+  /// What [parts] stand on.
   final OsmlColor ground;
+
+  /// The bar along the bottom of the page, on [OsmlColor.panel], with its upper
+  /// edge and the parts on it.
+  final ({double top, List<DrawnPart> parts})? bar;
+
+  List<DrawnPart> get allParts => [...parts, ...?bar?.parts];
 }
 
 void _ignore() {}
@@ -50,6 +60,8 @@ DrawnPart _button(
   bool opensMenu = false,
   bool enabled = true,
   double height = 44,
+  double frameInset = 0,
+  double? rise,
 }) => (
   at: Rect.fromLTWH(at.$1, at.$2, at.$3, height),
   part: Button(
@@ -63,6 +75,32 @@ DrawnPart _button(
   ),
   typed: typed,
   letters: letters == null ? null : (left: letters.$1, width: letters.$2),
+  rise: rise ?? (size == .small || kind == .textOnly ? 1.5 : 0),
+  frame: kind == .textOnly
+      ? null
+      : Rect.fromLTRB(
+          at.$1,
+          at.$2 + frameInset,
+          at.$1 + at.$3,
+          at.$2 + height - frameInset,
+        ),
+);
+
+/// A button at the end of a row of a list.
+DrawnPart _rowButton(
+  String label,
+  (double left, double top, double width) at,
+  (double left, double width) letters, {
+  required String typed,
+  ButtonKind kind = .outlined,
+}) => _button(
+  label,
+  at,
+  letters,
+  typed: typed,
+  kind: kind,
+  size: .low,
+  frameInset: 4,
 );
 
 DrawnPart _back(double left, double top, double width, double letters) =>
@@ -94,6 +132,8 @@ List<DrawnPart> _controls(
       ),
       typed: sign.characters,
       letters: (left: letters, width: width),
+      rise: 0,
+      frame: null,
     ),
 ];
 
@@ -102,6 +142,8 @@ DrawnPart _downloaded({required bool isChosen}) => (
   part: Chip(label: 'Downloaded', isChosen: isChosen, onTap: _ignore),
   typed: isChosen ? '[√]Downloaded' : '[]Downloaded',
   letters: (left: 202, width: 126),
+  rise: 0,
+  frame: null,
 );
 
 final approvedButtons = [
@@ -162,106 +204,133 @@ final _albumCompact = DrawnButtons('album', compact, [
   ]),
 ]);
 
-final _albumWide = DrawnButtons('album', wide, [
-  _button(
-    'Shuffle library',
-    (848.8, 8, 201.2),
-    (861.8, 175.2),
-    typed: '>x>SHUFFLELIBRARY',
-    sign: .shuffle,
+final _albumWide = DrawnButtons(
+  'album',
+  wide,
+  [
+    _button(
+      'Shuffle library',
+      (848.8, 8, 201.2),
+      (861.8, 175.2),
+      typed: '>x>SHUFFLELIBRARY',
+      sign: .shuffle,
+    ),
+    _back(40, 72, 103.6, 58.9),
+    _button(
+      'Go to artist',
+      (62, 572, 155.2),
+      (74, 131.2),
+      typed: '(@)GOTOARTIST',
+      size: .small,
+      rise: 0.5,
+      sign: .artist,
+    ),
+    _button(
+      'Play',
+      (470, 216, 132),
+      (504.3, 63.4),
+      typed: '|>PLAY',
+      kind: .primary,
+      sign: .play,
+    ),
+    _button(
+      'Shuffle',
+      (616, 216, 150),
+      (641, 100),
+      typed: '>x>SHUFFLE',
+      sign: .shuffle,
+    ),
+    _button('Play next', (780, 216, 136), (805.7, 84.6), typed: 'PLAYNEXT'),
+    _button(
+      'Download album',
+      (470, 274, 163.4),
+      (482, 139.4),
+      typed: 'v_DOWNLOADALBUM',
+      size: .small,
+      rise: 0.5,
+      sign: .download,
+    ),
+    _button(
+      'Select',
+      (1110, 274, 106),
+      (1122, 82),
+      typed: '[]SELECT',
+      size: .small,
+      rise: 0.5,
+      sign: .unticked,
+    ),
+  ],
+  bar: (
+    top: 726,
+    parts: [
+      ..._controls(747, .small, const [
+        (.shuffle, 'Shuffle', 668, 679.7, 19.6),
+        (.previous, 'Previous', 714, 725.7, 19.6),
+        (.pause, 'Pause', 760, 772.5, 18.1),
+        (.next, 'Next', 806, 817.7, 19.6),
+        (.repeat, 'Repeat', 852, 863.7, 19.6),
+      ]),
+      _button(
+        'Now playing',
+        (912, 747, 164),
+        (933.6, 120.8),
+        typed: '^NOWPLAYING',
+        sign: .up,
+      ),
+      _button(
+        'Queue 7',
+        (1090, 747, 126),
+        (1107.2, 91.6),
+        typed: ':=QUEUE7',
+        sign: .queue,
+      ),
+    ],
   ),
-  _back(40, 72, 103.6, 58.9),
-  _button(
-    'Go to artist',
-    (62, 572, 155.2),
-    (74, 131.2),
-    typed: '(@)GOTOARTIST',
-    size: .small,
-    sign: .artist,
-  ),
-  _button(
-    'Play',
-    (470, 216, 132),
-    (504.3, 63.4),
-    typed: '|>PLAY',
-    kind: .primary,
-    sign: .play,
-  ),
-  _button(
-    'Shuffle',
-    (616, 216, 150),
-    (641, 100),
-    typed: '>x>SHUFFLE',
-    sign: .shuffle,
-  ),
-  _button('Play next', (780, 216, 136), (805.7, 84.6), typed: 'PLAYNEXT'),
-  _button(
-    'Download album',
-    (470, 274, 163.4),
-    (482, 139.4),
-    typed: 'v_DOWNLOADALBUM',
-    size: .small,
-    sign: .download,
-  ),
-  _button(
-    'Select',
-    (1110, 274, 106),
-    (1122, 82),
-    typed: '[]SELECT',
-    size: .small,
-    sign: .unticked,
-  ),
-  ..._controls(747, .small, const [
-    (.shuffle, 'Shuffle', 668, 679.7, 19.6),
-    (.previous, 'Previous', 714, 725.7, 19.6),
-    (.pause, 'Pause', 760, 772.5, 18.1),
-    (.next, 'Next', 806, 817.7, 19.6),
-    (.repeat, 'Repeat', 852, 863.7, 19.6),
-  ]),
-  _button(
-    'Now playing',
-    (912, 747, 164),
-    (933.6, 120.8),
-    typed: '^NOWPLAYING',
-    sign: .up,
-  ),
-  _button(
-    'Queue 7',
-    (1090, 747, 126),
-    (1107.2, 91.6),
-    typed: ':=QUEUE7',
-    sign: .queue,
-  ),
-]);
+);
 
-final _albumSelect = DrawnButtons('album_select', compact, [
-  _button(
-    'Cancel',
-    (274, 56, 100),
-    (293.6, 60.8),
-    typed: 'xCANCEL',
-    kind: .quiet,
-    size: .small,
-    sign: .close,
+final _albumSelect = DrawnButtons(
+  'album_select',
+  compact,
+  [
+    _button(
+      'Cancel',
+      (274, 56, 100),
+      (293.6, 60.8),
+      typed: 'xCANCEL',
+      kind: .quiet,
+      size: .small,
+      sign: .close,
+    ),
+  ],
+  bar: (
+    top: 671,
+    parts: [
+      _button(
+        'Cancel',
+        (258, 678, 116),
+        (279.1, 73.8),
+        typed: 'xCANCEL',
+        kind: .quiet,
+        sign: .close,
+      ),
+      _button(
+        'Play',
+        (16, 730, 112.7),
+        (40.6, 63.4),
+        typed: '|>PLAY',
+        kind: .primary,
+        sign: .play,
+      ),
+      _button(
+        'Play next',
+        (138.7, 730, 112.7),
+        (152.7, 84.6),
+        typed: 'PLAYNEXT',
+      ),
+    ],
   ),
-  _button(
-    'Cancel',
-    (258, 678, 116),
-    (279.1, 73.8),
-    typed: 'xCANCEL',
-    kind: .quiet,
-    sign: .close,
-  ),
-  _button(
-    'Play',
-    (16, 730, 112.7),
-    (40.6, 63.4),
-    typed: '|>PLAY',
-    kind: .primary,
-    sign: .play,
-  ),
-  _button('Play next', (138.7, 730, 112.7), (152.7, 84.6), typed: 'PLAYNEXT'),
-], isApprovedInLight: false);
+  isApprovedInLight: false,
+);
 
 final _uploadsCompact = DrawnButtons('uploads', compact, [
   _back(10, 4, 95.8, 25),
@@ -273,8 +342,8 @@ final _uploadsCompact = DrawnButtons('uploads', compact, [
     kind: .primary,
   ),
   _button('Add folder', (200, 136, 176), (241, 94), typed: 'ADDFOLDER'),
-  _button('Cancel', (291.6, 521, 84.4), (305.6, 56.4), typed: 'CANCEL'),
-  _button('Cancel', (291.6, 599, 84.4), (305.6, 56.4), typed: 'CANCEL'),
+  _rowButton('Cancel', (291.6, 521, 84.4), (305.6, 56.4), typed: 'CANCEL'),
+  _rowButton('Cancel', (291.6, 599, 84.4), (305.6, 56.4), typed: 'CANCEL'),
 ]);
 
 final _uploadsWide = DrawnButtons('uploads', wide, [
@@ -286,16 +355,21 @@ final _uploadsWide = DrawnButtons('uploads', wide, [
     kind: .primary,
   ),
   _button('Add folder', (1066, 72, 150), (1094, 94), typed: 'ADDFOLDER'),
-  _button(
+  _rowButton(
     'Review tags',
     (646.6, 460, 133.4),
     (661.6, 103.4),
     typed: 'REVIEWTAGS',
     kind: .primary,
   ),
-  _button('Show file', (665.4, 522, 114.6), (680.4, 84.6), typed: 'SHOWFILE'),
-  _button('Dismiss', (684.2, 584, 95.8), (699.2, 65.8), typed: 'DISMISS'),
-  _button(
+  _rowButton(
+    'Show file',
+    (665.4, 522, 114.6),
+    (680.4, 84.6),
+    typed: 'SHOWFILE',
+  ),
+  _rowButton('Dismiss', (684.2, 584, 95.8), (699.2, 65.8), typed: 'DISMISS'),
+  _rowButton(
     'Upload anyway',
     (627.8, 646, 152.2),
     (642.8, 122.2),
@@ -421,6 +495,7 @@ final _tracksOffline = DrawnButtons('banners', compact, [
 ], isApprovedInLight: false);
 
 final _settings = DrawnButtons('settings', compact, [
+  _back(10, 4, 95.8, 25),
   for (final top in [204.0, 298.0])
     _button(
       'Change',
@@ -432,17 +507,23 @@ final _settings = DrawnButtons('settings', compact, [
     ),
 ]);
 
-final _playerCompact = DrawnButtons(
-  'player',
-  compact,
-  _controls(498, .regular, const [
+final _playerCompact = DrawnButtons('player', compact, [
+  _button(
+    'Close',
+    (10, 4, 105.2),
+    (25, 75.2),
+    typed: 'VCLOSE',
+    kind: .quiet,
+    sign: .closeDown,
+  ),
+  ..._controls(498, .regular, const [
     (.shuffle, 'Shuffle', 29, 38, 25),
     (.previous, 'Previous', 87, 96, 25),
     (.pause, 'Pause', 145, 155.2, 22.7),
     (.next, 'Next', 203, 212, 25),
     (.repeat, 'Repeat', 261, 270, 25),
   ]),
-);
+]);
 
 final _playerWide = DrawnButtons(
   'player',
