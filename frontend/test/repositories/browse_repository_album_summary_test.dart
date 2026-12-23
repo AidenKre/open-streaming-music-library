@@ -7,6 +7,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
+import '../helpers/sync_tombstone.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
@@ -282,15 +283,6 @@ Future<void> _writeTrack(String uuid, TracksCompanion values) => (_db.update(
   _db.tracks,
 )..where((track) => track.uuidId.equals(uuid))).write(values);
 
-Future<void> _removeTrack(String uuid) => _db.transaction(() async {
-  await (_db.delete(
-    _db.trackmetadata,
-  )..where((track) => track.uuidId.equals(uuid))).go();
-  await (_db.delete(
-    _db.tracks,
-  )..where((track) => track.uuidId.equals(uuid))).go();
-});
-
 void _liveTests() {
   group('live album summary', () {
     test('follows a download that finishes, breaks and is deleted', () async {
@@ -365,13 +357,17 @@ void _liveTests() {
       final next = _summaries();
       expect((await next())!.trackCount, 2);
 
-      await _removeTrack('a');
+      await applySyncTombstone(_db, ['a']);
       expect((await next())!.trackCount, 1);
 
-      await _removeTrack('b');
+      await applySyncTombstone(_db, ['b']);
       expect(await next(), isNull);
 
-      await _db.transaction(() => _track('c'));
+      await _db.transaction(() async {
+        await _seed.artist(3, 'Ann');
+        await _seed.album(8, artistId: 3, name: 'Air', year: 1999);
+        await _track('c');
+      });
       expect((await next())!.trackCount, 1);
     });
   });
