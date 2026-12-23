@@ -77,3 +77,7 @@ double? _progress(UploadRunSummary run) {
   if (found == null || found == 0 || left == null) return null;
   return (found - left) / found;
 }
+
+final possibleDuplicatesActivityProvider = Provider<List<ActivityItem>>(
+  (ref) => throw UnimplementedError(),
+);

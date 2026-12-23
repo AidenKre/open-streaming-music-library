@@ -1,6 +1,11 @@
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/services/activity/conversion_activity.dart';
 import 'package:frontend/services/activity/download_activity.dart';
+import 'package:frontend/services/activity/library_sync_activity.dart';
+import 'package:frontend/services/activity/offline_activity.dart';
+import 'package:frontend/services/activity/pending_edits_activity.dart';
+import 'package:frontend/services/activity/server_blocked_activity.dart';
+import 'package:frontend/services/activity/stale_downloads_activity.dart';
 import 'package:frontend/services/activity/upload_activity.dart';
 import 'package:frontend/services/deletion/deletion_activity.dart';
 import 'package:riverpod/riverpod.dart';
@@ -11,9 +16,22 @@ Provider<List<ActivityItem>> _sourceOf(ActivityKind kind) => switch (kind) {
   ActivityKind.deletion => deletionActivityProvider,
   ActivityKind.conversion => conversionActivityProvider,
   ActivityKind.download => downloadActivityProvider,
+  ActivityKind.offline => offlineActivityProvider,
+  ActivityKind.serverBlocked => serverBlockedActivityProvider,
+  ActivityKind.librarySync => librarySyncActivityProvider,
+  ActivityKind.staleDownloads => staleDownloadsActivityProvider,
+  ActivityKind.editsToAnswer => editsToAnswerActivityProvider,
+  ActivityKind.waitingEdits => waitingEditsActivityProvider,
+  ActivityKind.possibleDuplicates => possibleDuplicatesActivityProvider,
 };
 
 /// The adapter of every kind, in the order of [ActivityKind].
 final activitySourcesProvider = Provider<List<Provider<List<ActivityItem>>>>(
   (ref) => [for (final kind in ActivityKind.values) _sourceOf(kind)],
+);
+
+/// The ids of the items that may not be shown now, not even as over, of the
+/// adapters in [activitySourcesProvider].
+final activityWithdrawnIdsProvider = Provider<Set<String>>(
+  (ref) => throw UnimplementedError(),
 );
