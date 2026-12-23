@@ -33,8 +33,9 @@ class CatalogSeed {
       );
 
   /// A synced track. [art] sets `has_album_art` + `cover_art_id`;
-  /// [downloaded] records a local file, [damaged] marks it damaged too.
-  /// [unknown] names the metadata keys left without a value.
+  /// [downloaded] records a local file of [fileSize] bytes in [quality],
+  /// [damaged] marks it damaged too. [unknown] names the metadata keys left
+  /// without a value.
   Future<void> track(
     String uuid, {
     int? artistId,
@@ -46,8 +47,13 @@ class CatalogSeed {
     int? year,
     int createdAt = 1700000000,
     int? art,
+    double? duration = 180.0,
+    String? codec,
+    int? sampleRate = 44100,
     bool downloaded = false,
     bool damaged = false,
+    int? fileSize,
+    String? quality,
     Set<String> unknown = const {},
   }) async {
     final dto = ClientTrackDto.fromJson({
@@ -64,9 +70,10 @@ class CatalogSeed {
         'album_id': albumId,
         'track_number': trackNumber,
         'disc_number': 1,
-        'duration': 180.0,
+        'codec': codec,
+        'duration': duration,
         'bitrate_kbps': 320.0,
-        'sample_rate_hz': 44100,
+        'sample_rate_hz': sampleRate,
         'channels': 2,
         'has_album_art': art != null,
         'cover_art_id': art,
@@ -80,6 +87,8 @@ class CatalogSeed {
         TracksCompanion(
           filePath: Value('/local/$uuid.flac'),
           damagedFilePath: Value(damaged ? '/local/$uuid.flac' : null),
+          fileSizeBytes: Value(fileSize),
+          downloadedQuality: Value(quality),
         ),
       );
     }
