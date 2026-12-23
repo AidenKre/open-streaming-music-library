@@ -178,7 +178,7 @@ def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:
     sql(
         world.db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
-        "created_at, result_ref) VALUES (?, ?, 'track_deletion', ?, 0, ?)",
+        "created_at, result) VALUES (?, ?, 'track_deletion', ?, 0, ?)",
         (uid, SHARED_DELETION, "d" * 64, SHARED_DELETION),
     )
     sql(
@@ -267,7 +267,7 @@ def _upload_rows(world: World, uid: int, track_uuid: str) -> None:
     sql(
         world.db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
-        "created_at, result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        "created_at, result) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
         (uid, SHARED_OPERATION, "f" * 64, SHARED_ITEM),
     )
     sql(
