@@ -1,0 +1,241 @@
+import 'dart:math';
+import 'dart:ui' as ui;
+
+import 'package:flutter/widgets.dart';
+
+import 'noise.dart';
+import 'tokens.dart';
+
+/// The characters that stand for the tones of a print, from light to heavy.
+enum ToneCharacters {
+  toner('.:;+x%#@'),
+  heavy(r':;*?&$@M'),
+  level('-~=+xX%#'),
+  upright('|!1lI]H#'),
+  slanted(r'/(){}&$@'),
+  starry('^*+=%&@M');
+
+  const ToneCharacters(this._lightToHeavy);
+
+  /// Those of a halftone: strokes also where it is light, so that a thin print
+  /// does not look like dust.
+  static const halftone = [level, upright, slanted, starry];
+
+  /// The weight each character is typed in.
+  static const _weights = [
+    300.0,
+    340.0,
+    380.0,
+    430.0,
+    500.0,
+    580.0,
+    680.0,
+    800.0,
+  ];
+
+  final String _lightToHeavy;
+
+  /// The character for [tone], from 0 to 1, with its weight.
+  (String, double) at(double tone) {
+    final step = (tone.clamp(0.0, 0.999) * _weights.length).floor();
+    return (_lightToHeavy[step], _weights[step]);
+  }
+}
+
+/// How a second ink is laid over what is printed on [paper]: it adds light to
+/// dark paper and takes light from light paper.
+BlendMode overprintOn(Color paper) =>
+    paper.computeLuminance() > 0.5 ? .multiply : .screen;
+
+/// Prints what [draw] types in [area] into an image with [pixelRatio] pixels
+/// per logical pixel.
+ui.Image printImage(
+  Rect area,
+  double pixelRatio,
+  void Function(Press press) draw,
+) {
+  final recorder = ui.PictureRecorder();
+  final press = Press(Canvas(recorder));
+  press.canvas
+    ..scale(pixelRatio)
+    ..translate(-area.left, -area.top);
+  draw(press);
+  final picture = recorder.endRecording();
+  final image = picture.toImageSync(
+    (area.width * pixelRatio).ceil(),
+    (area.height * pixelRatio).ceil(),
+  );
+  picture.dispose();
+  press._dispose();
+  return image;
+}
+
+/// Types characters of the text typeface on a [canvas].
+class Press {
+  Press(this.canvas);
+
+  final Canvas canvas;
+
+  final _laidOut = <(String, double, double, Color), TextPainter>{};
+
+  /// Types [character] with the middle of its cell [at] a place.
+  void type(
+    String character,
+    Offset at, {
+    required double size,
+    required double weight,
+    required Color color,
+  }) {
+    final painter = _laidOut[(character, size, weight, color)] ??= TextPainter(
+      text: TextSpan(
+        text: character,
+        style: TextStyle(
+          fontFamily: OsmlTypeface.text.family,
+          fontSize: size,
+          fontVariations: [FontVariation.weight(weight)],
+          height: 1.305,
+          color: color,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    painter.paint(canvas, at - painter.size.center(Offset.zero));
+  }
+
+  /// Fills [area] with [characters] in upright rows. [tone] gives how heavy the
+  /// print is at a place, from 0 to 1, and [grain] how far apart chance may
+  /// bring two equal tones, so that stray characters stand also where the tone
+  /// is 0.
+  void field(
+    Rect area, {
+    required double Function(Offset at) tone,
+    required ToneCharacters characters,
+    required Color color,
+    required int seed,
+    required double grain,
+  }) {
+    const cell = Size(6, 9);
+    final columns = area.width ~/ cell.width;
+    final rows = area.height ~/ cell.height;
+    for (var row = 0; row < rows; row++) {
+      for (var column = 0; column < columns; column++) {
+        final at =
+            area.topLeft +
+            Offset((column + 0.5) * cell.width, (row + 0.5) * cell.height);
+        final heaviness = tone(at) + (noiseAt(column, row, seed) - 0.5) * grain;
+        if (heaviness <= 0.02) continue;
+        final (character, weight) = characters.at(heaviness);
+        type(character, at, size: 10.5, weight: weight, color: color);
+      }
+    }
+  }
+
+  /// Lays what [draw] types on the canvas as one sheet at [strength], from 0 to
+  /// 1, so that characters that touch do not add up.
+  void layer({
+    required double strength,
+    BlendMode blend = .srcOver,
+    double blur = 0,
+    required void Function() draw,
+  }) {
+    canvas.saveLayer(
+      null,
+      Paint()
+        ..blendMode = blend
+        ..color = const Color(0xFF000000).withValues(alpha: strength)
+        ..imageFilter = blur == 0
+            ? null
+            : ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+    );
+    draw();
+    canvas.restore();
+  }
+
+  /// Lays a [layer] over a faint blurred copy of it, as ink that ran into the
+  /// paper.
+  void bledLayer({
+    required double strength,
+    required BlendMode blend,
+    required void Function() draw,
+  }) {
+    layer(strength: strength * 0.4, blend: blend, blur: 2.2, draw: draw);
+    layer(strength: strength, blend: blend, draw: draw);
+  }
+
+  void _dispose() {
+    for (final painter in _laidOut.values) {
+      painter.dispose();
+    }
+  }
+}
+
+/// A print in one ink whose characters stand on a turned grid and grow with
+/// the tone.
+class Halftone {
+  const Halftone({
+    required this.color,
+    required this.degrees,
+    required this.cell,
+    required this.size,
+    required this.seed,
+  });
+
+  final Color color;
+
+  /// How far the grid is turned.
+  final double degrees;
+
+  /// The distance of two characters in a row, and that of two rows.
+  final Size cell;
+
+  /// The type size at the middle of the tones.
+  final double size;
+
+  final int seed;
+
+  /// Prints over [area]. [tone] gives how heavy the print is, from 0 for none
+  /// to 1, at a place given as parts of the width and the height. Nothing is
+  /// typed in [hidden].
+  void print(
+    Press press,
+    Rect area, {
+    required double Function(double u, double v) tone,
+    Rect hidden = Rect.zero,
+  }) {
+    final along = Offset.fromDirection(degrees * pi / 180);
+    final down = Offset(-along.dy, along.dx);
+    final reach = area.size.bottomRight(Offset.zero).distance / 2;
+    final columns = (reach / cell.width).ceil() + 1;
+    final rows = (reach / cell.height).ceil() + 1;
+    for (var row = -rows; row <= rows; row++) {
+      for (var column = -columns; column <= columns; column++) {
+        final at =
+            area.center +
+            along * ((column + (row.isOdd ? 0.5 : 0)) * cell.width) +
+            down * (row * cell.height);
+        if (!area.contains(at) || hidden.contains(at)) continue;
+        final plain = tone(
+          (at.dx - area.left) / area.width,
+          (at.dy - area.top) / area.height,
+        );
+        if (plain > 0.02) _type(press, at, column, row, plain);
+      }
+    }
+  }
+
+  void _type(Press press, Offset at, int column, int row, double plain) {
+    final tone = plain + (noiseAt(column, row, seed) - 0.5) * 0.1;
+    if (tone < 0.07) return;
+    final region = smoothNoiseAt(column / 9 + seed * 3.7, row / 6, seed + 90);
+    const kinds = ToneCharacters.halftone;
+    final characters = kinds[(region * kinds.length).floor()];
+    final (character, weight) = characters.at(tone);
+    press.type(
+      character,
+      at,
+      size: (size * (0.6 + 0.55 * tone) * 2).round() / 2,
+      weight: weight,
+      color: color,
+    );
+  }
+}

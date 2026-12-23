@@ -234,7 +234,7 @@ def accept(
     sql(
         db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-        " result_ref) VALUES (?, ?, 'upload_commit', ?, ?, ?)",
+        " result) VALUES (?, ?, 'upload_commit', ?, ?, ?)",
         (owner, op, hashlib.sha256(op.encode()).hexdigest(), created_at, item),
     )
     sql(

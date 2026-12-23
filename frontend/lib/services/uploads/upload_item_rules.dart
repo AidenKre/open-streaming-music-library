@@ -105,6 +105,21 @@ const awaitingOrReceivingBytesStates = {
   UploadIntentState.transferring,
 };
 
+/// The states of a file the server has taken past its bytes. A file the
+/// server refused (`rejected`) or never had (`on_other_device`) is not one.
+const statesPastTheirBytes = {
+  ServerItemState.validating,
+  ServerItemState.committing,
+  ServerItemState.reviewReady,
+  ServerItemState.duplicateConflict,
+  ServerItemState.imported,
+  ServerItemState.duplicate,
+  ServerItemState.failed,
+  ServerItemState.expired,
+  ServerItemState.expanded,
+  UploadIntentState.reviewSubmitted,
+};
+
 /// States the server changes on its own (polled). `expanded` is ended:
 /// never polled, so a pruned batch cannot stall the poll.
 const serverDrivenStates = {
