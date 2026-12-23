@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'import_rules.dart';
 import 'layering_rules.dart';
 import 'source_tree.dart';
 
@@ -531,8 +532,31 @@ void _viewNumberTests() {
     }
   });
 
+  test('a feature file without widgets holds no look for a view either', () {
+    const looks = 'features/album/looks.dart';
+
+    expect(
+      _offences({
+        looks: '''
+import 'package:flutter/painting.dart';
+const a = EdgeInsets.all(8);
+const b = Color(0xFF112233);
+const c = TextStyle(fontSize: 14);
+''',
+      }),
+      [
+        '$looks uses TextStyle',
+        '$looks passes 8 to EdgeInsets.all',
+        '$looks passes 0xFF112233 to Color',
+        '$looks passes 14 as fontSize',
+      ],
+    );
+  });
+
   test('a view writes no number in a shorthand for a colour or an inset', () {
     for (final (call, number) in [
+      ('const .new(0xFF112233)', '0xFF112233 to .new'),
+      ('.from(alpha: 0.5, red: 0, green: 0, blue: 0)', '0.5 to .from'),
       ('.all(8)', '8 to .all'),
       ('const .only(left: 8)', '8 to .only'),
       ('.symmetric(vertical: 8)', '8 to .symmetric'),
@@ -751,6 +775,27 @@ void _lowerLayerTests() {
     ]);
     expect(_offences({'services/a.dart': imports}), isEmpty);
   });
+
+  test('playback names no library query, others do', () {
+    const code = '''
+BrowseRepository? a;
+final b = ref.read(browseRepositoryProvider);
+final c = [b.getTracksForScope(d), b.getTracksByUuids(d), b.getTracks()];
+final e = [b.watchTracks(), b.watchAlbums(), b.watchArtists()];
+''';
+
+    expect(_offences({'playback/a.dart': code}), [
+      'playback/a.dart uses BrowseRepository',
+      'playback/a.dart uses browseRepositoryProvider',
+      'playback/a.dart uses b.getTracksForScope',
+      'playback/a.dart uses b.getTracksByUuids',
+      'playback/a.dart uses b.getTracks',
+      'playback/a.dart uses b.watchTracks',
+      'playback/a.dart uses b.watchAlbums',
+      'playback/a.dart uses b.watchArtists',
+    ]);
+    expect(_offences({'services/a.dart': code}), isEmpty);
+  });
 }
 
 void _scenarioTests() {
@@ -826,6 +871,7 @@ final f = DateTime.timestamp;
 const g = SystemClock();
 final h = Stopwatch()..start();
 final i = DateTime.utc(2026);
+final j = Listen(at: .now());
 ''';
 
     for (final file in ['scenario_main.dart', 'scenarios/fakes/albums.dart']) {
@@ -837,6 +883,7 @@ final i = DateTime.utc(2026);
         '$file uses DateTime.timestamp',
         '$file uses SystemClock',
         '$file uses Stopwatch',
+        '$file uses .now',
       ]);
     }
     expect(_offences({'services/a.dart': code}), isEmpty);
@@ -1009,6 +1056,32 @@ void _libTests() {
         ...uploadsPlainValues,
       }),
     );
+  });
+
+  test('every name of the app that the table bars is still in its code', () {
+    final barred = {
+      for (final rule in layeringRules(appSources).whereType<NamesRule>())
+        ...rule.barred,
+    };
+    final inCode = {for (final file in appSources.files.values) ...file.names};
+    const ofTheApp = {
+      'filePath',
+      'damagedFilePath',
+      'ApiClient',
+      'AppDatabase',
+      'SystemClock',
+      'BrowseRepository',
+      'browseRepositoryProvider',
+      'getTracksForScope',
+      'getTracksByUuids',
+      'getTracks',
+      'watchTracks',
+      'watchAlbums',
+      'watchArtists',
+    };
+
+    expect(barred, containsAll(ofTheApp));
+    expect(inCode, containsAll(ofTheApp));
   });
 
   test('main.dart is in no layer because it starts the ui', () {

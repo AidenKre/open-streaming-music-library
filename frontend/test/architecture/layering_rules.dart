@@ -127,6 +127,20 @@ List<Rule> layeringRules(SourceTree lib) {
       ],
       because: 'playback is handed its tracks and looks up no collection',
     ),
+    NamesRule(
+      Layer.folder('playback/'),
+      barred: const {
+        'BrowseRepository',
+        'browseRepositoryProvider',
+        'getTracksForScope',
+        'getTracksByUuids',
+        'getTracks',
+        'watchTracks',
+        'watchAlbums',
+        'watchArtists',
+      },
+      because: 'playback is handed its tracks and looks up no collection',
+    ),
     for (final (:importer, :target, :because) in soleImporters)
       LayerRule(
         Layer.anythingBut(Layer.files(importer, [importer])),
@@ -164,7 +178,7 @@ List<Rule> _featureRules(SourceTree lib) {
           'the design layer',
     ),
     NamesRule(
-      views,
+      _features,
       barred: const {
         'GestureDetector',
         'Navigator',
@@ -172,14 +186,14 @@ List<Rule> _featureRules(SourceTree lib) {
         'TextStyle',
       },
       because:
-          'a view takes its controls, dialogs and text styles from the design '
-          'layer and asks its ViewModel to navigate',
+          'a feature takes its controls, dialogs and text styles from the '
+          'design layer and its ViewModel navigates',
     ),
     NumbersRule(
-      views,
+      _features,
       calls: _colorsAndInsets,
       arguments: const {'fontSize'},
-      because: 'a view takes its colours and sizes from the theme',
+      because: 'a feature takes its colours and sizes from the theme',
     ),
     NamesRule(
       _features,
@@ -211,6 +225,7 @@ List<Rule> _featureRules(SourceTree lib) {
 /// the `.all(2)` of a border is held to be that of an inset.
 const _colorsAndInsets = {
   'Color',
+  '.new',
   '.from',
   '.fromARGB',
   '.fromRGBO',
@@ -265,8 +280,8 @@ final List<Rule> _scenarioRules = [
       'ApiClient',
       'HttpClient',
       'AppDatabase',
-      'DateTime.now',
-      'DateTime.timestamp',
+      '.now',
+      '.timestamp',
       'SystemClock',
       'Stopwatch',
     },

@@ -204,6 +204,7 @@ void _nameTests() {
       ('final a = m.Clock.now();', ['a', 'm', 'm.Clock', 'Clock.now']),
       ('final a = const Clock.now();', ['a', 'Clock', 'Clock.now']),
       ('final a = Clock.now;', ['a', 'Clock', 'Clock.now']),
+      ('final a = b..tray;', ['a', 'b', '.tray']),
       ('Till a(Till b) => b.tray;', ['Till', 'a', 'Till', 'b', 'b', 'b.tray']),
     ]) {
       expect(_file(code).names, names, reason: code);
@@ -245,6 +246,8 @@ void _numberTests() {
     for (final (code, call, argument) in [
       ('Till(8)', 'Till', null),
       ('const Till(tray: 8)', 'Till', 'tray'),
+      ('Till<int>(8)', 'Till', null),
+      ('const Till<int>(tray: 8)', 'Till', 'tray'),
       ('Till.open(8)', 'Till.open', null),
       ('const Till.open(tray: 8)', 'Till.open', 'tray'),
       ('m.Till.open(8)', 'Till.open', null),
@@ -269,6 +272,7 @@ void _numberTests() {
       expect(numbers('Till($made)'), hasLength(1), reason: made);
     }
     expect(numbers('Till(b ? 8 : 9)'), hasLength(2));
+    expect(numbers('Till(switch (b) { 1 => 8, _ => 9 })'), hasLength(2));
     for (final other in ['b > 8 ? c : d', 'b[8]', "'8'", 'b /* 8 */']) {
       expect(numbers('Till($other)'), isEmpty, reason: other);
     }
