@@ -122,9 +122,18 @@ class Tracks extends Table {
 @TableIndex(name: 'idx_sample_rate_hz', columns: {#sampleRateHz})
 @TableIndex(name: 'idx_channels', columns: {#channels})
 @TableIndex(name: 'idx_has_album_art', columns: {#hasAlbumArt})
+// Serves only an ORDER BY of these same expressions, as [trackOrderClause]
+// writes them for the whole library: a change of either is one of both.
 @TableIndex.sql(
-  'CREATE INDEX idx_tm_library_queue_order '
-  'ON trackmetadata (artist, album, disc_number, track_number, uuid_id)',
+  'CREATE INDEX idx_tm_library_queue_order ON trackmetadata ('
+  'artist IS NULL, '
+  "CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END "
+  'COLLATE NOCASE, '
+  'artist_id, '
+  'album IS NULL, '
+  "CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END "
+  'COLLATE NOCASE, '
+  'disc_number, track_number, uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_artist_queue_order '

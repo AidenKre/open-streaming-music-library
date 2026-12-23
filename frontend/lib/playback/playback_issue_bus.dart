@@ -1,10 +1,9 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/playback/playback_engine.dart'
     show EngineCommandFailure;
+import 'package:riverpod/riverpod.dart';
 
 /// Something the playback model found while deciding or playing.
 /// Resolvers return issues; only appliers (the playback core and

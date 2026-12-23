@@ -40,7 +40,7 @@ void main() {
 
   tearDown(() => c.dispose());
 
-  test('every input is forwarded to the preview model (SC-26)', () async {
+  test('every input is forwarded to the preview model', () async {
     final controls = c.read(previewControlsProvider);
     await controls.playStaged('i1');
     await controls.playLibraryTrack('t1');
@@ -65,7 +65,7 @@ void main() {
     expect(o.read(previewControlsProvider), same(fake));
   });
 
-  test('what the user is told for each refusal (O11, OPEN-M-11)', () {
+  test('what the user is told for each refusal', () {
     expect(
       previewStatusMessage(PreviewStatus.needsConnection),
       'Preview needs a connection',
