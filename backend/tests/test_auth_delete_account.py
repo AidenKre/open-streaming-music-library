@@ -157,6 +157,7 @@ def test_a_folder_that_cannot_be_examined_refuses(
     assert _error(response) == (409, "account_deletion_refused")
     assert "the folder cannot be read" not in response.text
     assert "the folder cannot be read" in caplog.text
+    assert "Traceback" in caplog.text
     assert _accounts(app_client) == before
 
 

@@ -167,9 +167,11 @@ def login(database: Database, settings: Settings, username: str, password: str) 
     return AuthResult(tokens=tokens, user=account_user(user), folder_choice=None)
 
 
-def _refuse_deletion(user: dict, reason: object) -> DeletionRefused:
+def _refuse_deletion(user: dict, reason: object, *, exc_info: bool = False) -> DeletionRefused:
     # Not the operator logger: a reason may hold a folder's absolute path.
-    logger.error("The account of user %s was not deleted: %s", user["username"], reason)
+    logger.error(
+        "The account of user %s was not deleted: %s", user["username"], reason, exc_info=exc_info
+    )
     return DeletionRefused("account deletion refused")
 
 
@@ -189,8 +191,10 @@ def request_deletion(
         require_disk_marks(database, paths)
         others = [u for u in database.list_user_folders() if u["id"] != user["id"]]
         check_delete_guards(user, paths, others=others)
-    # A folder that cannot be examined (RuntimeError: a link loop) is not proven safe.
-    except (DeleteRefused, OSError, RuntimeError) as exc:
+    except DeleteRefused as exc:
         raise _refuse_deletion(user, exc) from None
+    # A folder that cannot be examined (RuntimeError: a link loop) is not proven safe.
+    except (OSError, RuntimeError) as exc:
+        raise _refuse_deletion(user, exc, exc_info=True) from None
     if not database.close_account(user["id"], int(time.time()), session_hash=session_hash):
         raise SignInEnded("the sign-in ended during the checks")
