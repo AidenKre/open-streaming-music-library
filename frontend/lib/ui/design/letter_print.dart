@@ -177,7 +177,7 @@ enum LetterPrint {
     for (var i = 0; i < specks; i++) {
       final down = math.pow(noise(i, seed, 12), 0.55);
       marks.strike(
-        _pick(characters, noise(i, seed, 14)),
+        pickCharacter(characters, noise(i, seed, 14)),
         Offset(
           line.left + noise(i, seed, 11) * line.width,
           line.baseline + fontSize * (0.95 * down - 0.825),
@@ -218,7 +218,7 @@ enum LetterPrint {
         final faded = x / length;
         if (noise(x.round(), row, 43) < 0.2 + 0.5 * faded) continue;
         marks.strike(
-          _pick('=-~-_=.-', noise(x.round(), row, 44)),
+          pickCharacter('=-~-_=.-', noise(x.round(), row, 44)),
           Offset(line.left + line.width + 2 + x, top + row * 8),
           11,
           ink.withValues(alpha: 0.85 - 0.75 * faded),
@@ -227,9 +227,6 @@ enum LetterPrint {
     }
   }
 }
-
-String _pick(String characters, double part) =>
-    characters[(part * characters.length).floor()];
 
 Picture _record(void Function(Canvas canvas) paint) {
   final recorder = PictureRecorder();

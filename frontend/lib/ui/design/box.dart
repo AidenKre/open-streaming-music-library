@@ -1,5 +1,8 @@
 import 'package:flutter/widgets.dart';
 
+import 'ink_marks.dart';
+import 'osml_theme.dart';
+import 'paper_cut.dart';
 import 'tokens.dart';
 
 /// A frame typed along the four edges of [child], with a '+' on each corner.
@@ -28,5 +31,90 @@ class Box extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => CustomPaint(
+    painter: filled
+        ? _PaperPainter(color: context.osml.color(.panel), seed: seed)
+        : null,
+    foregroundPainter: _FramePainter(
+      ink: context.osml.color(color),
+      seed: seed,
+    ),
+    child: child,
+  );
+}
+
+class _PaperPainter extends CustomPainter {
+  const _PaperPainter({required this.color, required this.seed});
+
+  final Color color;
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+    cutPaper(Offset.zero & size, seed: seed, wander: 1.4),
+    Paint()..color = color,
+  );
+
+  @override
+  bool shouldRepaint(_PaperPainter old) =>
+      color != old.color || seed != old.seed;
+
+  @override
+  bool hitTest(Offset position) => false;
+}
+
+class _FramePainter extends CustomPainter {
+  const _FramePainter({required this.ink, required this.seed});
+
+  final Color ink;
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frame = Offset.zero & size;
+    final marks = InkMarks(canvas, weight: FontWeight.w400);
+
+    const fromCorner = Offset(7, 0);
+    for (final (i, (left, right)) in [
+      (frame.topLeft, frame.topRight),
+      (frame.bottomLeft, frame.bottomRight),
+    ].indexed) {
+      marks.strikeLine(
+        const MarkLine('------=--~-', gap: 6, size: 10.5, missing: 0.04),
+        left + fromCorner,
+        right - fromCorner,
+        ink: ink,
+        seed: seed + i,
+      );
+    }
+
+    const belowCorner = Offset(0, 9);
+    for (final (i, (top, bottom)) in [
+      (frame.topLeft, frame.bottomLeft),
+      (frame.topRight, frame.bottomRight),
+    ].indexed) {
+      marks.strikeLine(
+        const MarkLine('||||:|!|', gap: 9, size: 10.5),
+        top + belowCorner,
+        bottom - belowCorner,
+        ink: ink,
+        seed: seed + 2 + i,
+      );
+    }
+    marks.dispose();
+
+    final corners = InkMarks(canvas, weight: FontWeight.w500);
+    for (final corner in [
+      frame.topLeft,
+      frame.topRight,
+      frame.bottomLeft,
+      frame.bottomRight,
+    ]) {
+      corners.strike('+', corner, 11, ink);
+    }
+    corners.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_FramePainter old) => ink != old.ink || seed != old.seed;
 }

@@ -1,7 +1,11 @@
 import 'package:flutter/widgets.dart';
 
 import 'display.dart';
+import 'layout.dart';
+import 'osml_theme.dart';
+import 'pressable.dart';
 import 'rule.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 enum SectionHeading {
@@ -42,6 +46,104 @@ class Section extends StatelessWidget {
   /// Whether the [Rule] is there.
   final bool ruled;
 
+  /// How high the head is with a heading of one line.
+  static const _minHeight = 48.0;
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: Stack(
+      children: [
+        // Under the action, which takes presses as far down as the rule.
+        if (ruled)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 2,
+            child: Rule(color: .borderStrong, seed: title.length + 3),
+          ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: _minHeight),
+          child: Row(
+            spacing: context.osml.space(.sm),
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    vertical: context.osml.space(.sm),
+                  ),
+                  child: switch (heading) {
+                    .plain => _PlainHeading(title),
+                    .display => OsmlLayoutBuilder(
+                      builder: (_, layout) => Display(
+                        title,
+                        step: layout.responsive(
+                          compact: .headingCompact,
+                          wide: .heading,
+                        ),
+                      ),
+                    ),
+                  },
+                ),
+              ),
+              if (seeAll case final seeAll?) _SeeAllAction(seeAll),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _PlainHeading extends StatelessWidget {
+  const _PlainHeading(this.title);
+
+  final String title;
+
+  static const _letterSpacing = 1.4;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    header: true,
+    label: title,
+    excludeSemantics: true,
+    child: Padding(
+      // Half of the spacing stands before the first letter.
+      padding: EdgeInsets.only(
+        left: context.osml.space(.xxs) - _letterSpacing / 2,
+      ),
+      child: Text(
+        title.toUpperCase(),
+        style: context.osml
+            .type(.detail)
+            .copyWith(
+              color: context.osml.color(.firstInk),
+              fontWeight: FontWeight.w600,
+              letterSpacing: _letterSpacing,
+            ),
+      ),
+    ),
+  );
+}
+
+class _SeeAllAction extends StatelessWidget {
+  const _SeeAllAction(this.seeAll);
+
+  final SeeAll seeAll;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    onTap: seeAll.onTap,
+    builder: (context, _) => Semantics(
+      button: true,
+      label: seeAll.spokenLabel,
+      excludeSemantics: true,
+      child: Text(
+        'See all >',
+        style: context.osml
+            .type(.body)
+            .copyWith(color: context.osml.color(.textMuted)),
+      ),
+    ),
+  );
 }
