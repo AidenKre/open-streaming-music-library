@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';
@@ -47,19 +48,20 @@ class TrackRowOnTwoLines extends StatelessWidget {
     ] else if (row.artist ?? row.album case final name?)
       RowWord(name),
     if (_hasNumberAndCover)
-      ...row.states()
+      ...row.states(isBrief: !isWide)
     else if (!isWide) ...[
       if (row.detail case final detail?) RowWord(detail),
       if (row.lengthText case final length?) RowWord(length),
       if (row.isPlaying && row.cover == null) const RowWord('Playing'),
-      ...row.states(),
+      ...row.states(isBrief: true),
     ],
   ];
 
   List<RowWord> get _besideLines => [
     if (isWide || _hasNumberAndCover) ...[
       if (row.detail case final detail?) RowWord(detail),
-      if (!_hasNumberAndCover) ...row.states(),
+      if (!_hasNumberAndCover)
+        ...row.states(isBrief: true, savedWord: 'Downloaded'),
       if (row.isPlaying && !_hasNumberAndCover)
         const RowWord('Playing', ink: .firstInk, weight: FontWeight(650))
       else if (row.lengthText case final length?)
@@ -101,7 +103,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
   /// Where that is too little for all of it, Download is left out.
   Widget _words(BuildContext context, double width) {
     final downloadWidth = isWide && row.offersDownload
-        ? _gap + TrackRowDownload.widthAt(context, row) + _afterDownload
+        ? _gap + TrackRowDownload(row).widthAt(context) + _afterDownload
         : 0.0;
     final hasDownload =
         downloadWidth > 0 &&
@@ -147,7 +149,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
   static const _leastBeside = 60.0;
 
   double _titleWidth(BuildContext context, double room) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     return math.min(1, _titleShare * scale) *
         (_beginsWithNumber ? room - _numberWidth : room);
   }
@@ -177,12 +179,16 @@ class TrackRowOnTwoLines extends StatelessWidget {
     );
   }
 
+  /// Whether the moving bars stand beside the lines. A compact row without a
+  /// cover is marked as playing by its ground and its words alone.
+  bool get _hasBars => row.isPlaying && (isWide || row.cover != null);
+
   double get _afterBars => _besideLines.isEmpty ? 3 : 11;
 
   /// How wide all that stands beside the lines is, without Download.
   double _besideWidth(BuildContext context) {
     final words = _besideLines;
-    return (row.isPlaying ? PlayingBars.widthAt(context) + _afterBars : 0) +
+    return (_hasBars ? PlayingBars.widthAt(context) + _afterBars : 0) +
         (words.isEmpty
             ? 0
             : _gap + typedWidth(context, RowWords.spanOf(context.osml, words)));
@@ -194,10 +200,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (words.isNotEmpty) const SizedBox(width: _gap),
-        if (row.isPlaying) ...[
-          const PlayingBars(),
-          SizedBox(width: _afterBars),
-        ],
+        if (_hasBars) ...[const PlayingBars(), SizedBox(width: _afterBars)],
         if (words.isNotEmpty)
           Flexible(
             child: RowWords(

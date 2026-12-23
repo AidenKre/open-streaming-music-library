@@ -65,6 +65,7 @@ void main() {
 
   _shownTests();
   _pressTests();
+  _dimmedTests();
   _absentTests();
   _downloadTests();
   _coverDownloadTests();
@@ -158,6 +159,36 @@ void _pressTests() {
     expect(reports.all, isEmpty);
     await tapWords(tester, 'PLAY NEXT');
     expect(reports.all, ['Play next']);
+  });
+}
+
+void _dimmedTests() {
+  testWidgets('a track that cannot play now shows its action and "..." under a '
+      'mouse where "..." is its only way to the menu', (tester) async {
+    final reports = RowReports();
+    await showRow(
+      tester,
+      TrackRow(
+        id: 't7',
+        title: 'Salt Line',
+        canPlay: false,
+        actions: [reports.action('Play next')],
+        alwaysShowsMore: false,
+        onTap: reports.tap,
+        onMore: reports.more,
+      ),
+    );
+    expect(_typedOf(tester, _buttons), isEmpty);
+
+    final mouse = await _hover(tester);
+    expect(_typedOf(tester, _buttons), ['PLAY NEXT', '...']);
+
+    final more = placeOf(tester, '...').center;
+    await mouse.moveTo(more);
+    await mouse.down(more);
+    await mouse.up();
+    await tester.pump();
+    expect(reports.all, ['more t7']);
   });
 }
 

@@ -29,6 +29,11 @@ final _answers =
         app: _desktop,
         web: _desktop,
       ),
+      'showsRowMenuButtonAlways': (
+        (c) => c.showsRowMenuButtonAlways,
+        app: {_iOS, _android, _fuchsia},
+        web: {_iOS, _android, _fuchsia},
+      ),
       'showsScrollbarAtFirst': (
         (c) => c.showsScrollbarAtFirst,
         app: _desktop,

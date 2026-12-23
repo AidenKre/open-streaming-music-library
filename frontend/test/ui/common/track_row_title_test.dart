@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/common/track_row.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -25,10 +26,11 @@ Future<void> _show(
   String title = _long,
   bool isPlaying = false,
   bool motion = true,
+  RowScreen screen = .compact,
 }) => showRow(
   tester,
   TrackRow(id: 't3', title: title, isPlaying: isPlaying, onTap: (_) {}),
-  screen: .compact,
+  screen: screen,
   motion: motion,
 );
 
@@ -137,13 +139,22 @@ void _barTests() {
     Future<Uint8List> painted() async =>
         (await paintedScreen(tester)).bytesIn(rowPlace(tester));
 
-    await _show(tester, title: _start, isPlaying: true, motion: false);
+    Future<void> showBars({required bool motion}) => _show(
+      tester,
+      title: _start,
+      isPlaying: true,
+      motion: motion,
+      screen: .wide,
+    );
+
+    await showBars(motion: false);
+    expect(find.byType(PlayingBars), findsOneWidget);
     await expectNoMoreFrames(tester);
     final still = await painted();
     await tester.pump(const Duration(seconds: 1));
     expect(listEquals(await painted(), still), isTrue);
 
-    await _show(tester, title: _start, isPlaying: true);
+    await showBars(motion: true);
     var hasMoved = false;
     for (var step = 0; step < 8; step++) {
       await tester.pump(const Duration(milliseconds: 125));
@@ -151,7 +162,7 @@ void _barTests() {
     }
     expect(hasMoved, isTrue);
 
-    await _show(tester, title: _start, isPlaying: true, motion: false);
+    await showBars(motion: false);
     expect(listEquals(await painted(), still), isTrue);
   });
 }

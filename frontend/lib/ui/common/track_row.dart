@@ -79,7 +79,8 @@ class TrackRow extends StatelessWidget {
   final String? detail;
 
   /// Whether it is the current track. It then has moving bars, which stand
-  /// still where `OsmlMotion` does not allow motion.
+  /// still where `OsmlMotion` does not allow motion. A row without a [cover] on
+  /// a compact layout has none.
   final bool isPlaying;
 
   /// Whether it plays after the current track: marked 'NEXT', unless it
@@ -87,7 +88,10 @@ class TrackRow extends StatelessWidget {
   final bool isNext;
 
   /// Shown as 'Waiting', 'Downloading 45%', 'Saved · 192 kbps' or 'Damaged'.
-  /// Progress and quality are left out while they are unknown.
+  /// Progress and quality are left out while they are unknown. A compact layout
+  /// has no room for the quality, and in a wide row with a [cover] and no
+  /// [number] a saved track is 'Downloaded'. While it [isPlaying], that it is
+  /// saved is only spoken.
   final RowDownload download;
 
   /// Shown as 'Converting'.
@@ -113,9 +117,9 @@ class TrackRow extends StatelessWidget {
 
   final List<RowAction> actions;
 
-  /// Whether '...' always stands there. When false it comes only while the row
-  /// is hovered or focused, so this has to be true wherever people use touch.
-  /// `Capabilities.needsMenuButton` does not answer that: it is false on touch.
+  /// Whether '...' always stands there, as
+  /// `Capabilities.showsRowMenuButtonAlways` answers it. When false it comes
+  /// only while the row is hovered or focused.
   final bool alwaysShowsMore;
 
   final ValueChanged<String> onTap;
@@ -147,7 +151,12 @@ class TrackRow extends StatelessWidget {
     return OsmlTextScaleCap(
       child: OsmlLayoutBuilder(
         builder: (_, layout) => Pressable(
-          enabled: _takesTap || onLongPress != null || onRightClick != null,
+          enabled:
+              _takesTap ||
+              onLongPress != null ||
+              onRightClick != null ||
+              onMore != null ||
+              actions.isNotEmpty,
           onTap: () {
             if (_takesTap) onTap(id);
           },

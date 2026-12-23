@@ -32,7 +32,7 @@ final _fields = <String, ({TrackRow row, String typed})>{
   ),
   'download': (
     row: _row(download: const DownloadSaved(quality: '192 kbps')),
-    typed: 'Saved · 192 kbps',
+    typed: 'Saved',
   ),
   'damaged download': (
     row: _row(download: const DownloadDamaged()),
@@ -80,6 +80,7 @@ void main() {
   for (final screen in RowScreen.values) {
     _fieldTests(screen);
     _unknownTests(screen);
+    _savedTests(screen);
     _coverTests(screen);
     _codecTests(screen);
   }
@@ -125,6 +126,41 @@ void _unknownTests(RowScreen screen) {
         expect(text, contains(word));
         expect(text, isNot(matches(RegExp('[0-9%·]|null'))));
       }
+    }
+  });
+}
+
+void _savedTests(RowScreen screen) {
+  testWidgets('a saved track is typed as its row has room for, not at all '
+      'while it plays, and spoken with its quality, ${screen.name}', (
+    tester,
+  ) async {
+    const download = DownloadSaved(quality: '192 kbps');
+    for (final (cover, typed) in [
+      (null, screen == .wide ? '[√] Saved · 192 kbps' : 'Saved'),
+      (const SizedBox.expand(), screen == .wide ? 'Downloaded' : 'Saved'),
+    ]) {
+      await showRow(
+        tester,
+        _row(cover: cover, download: download),
+        screen: screen,
+      );
+      expect(typedOnRow(tester), 'Salt Line $typed');
+      expect(
+        spokenRow(tester, 'Salt Line').label,
+        contains('Saved · 192 kbps'),
+      );
+
+      await showRow(
+        tester,
+        _row(cover: cover, isPlaying: true, download: download),
+        screen: screen,
+      );
+      expect(typedOnRow(tester), isNot(matches('Saved|Downloaded|192')));
+      expect(
+        spokenRow(tester, 'Salt Line').label,
+        contains('Saved · 192 kbps'),
+      );
     }
   });
 }

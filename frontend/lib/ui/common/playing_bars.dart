@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// Three typed bars that mark what is playing and rise and fall, 16 pixels wide
 /// and 24 high. They stand still where [OsmlMotion] does not allow motion, and
@@ -12,14 +13,11 @@ import 'package:frontend/ui/design/osml_theme.dart';
 class PlayingBars extends StatelessWidget {
   const PlayingBars({super.key});
 
-  static double widthAt(BuildContext context) => 16 * _scaleOf(context);
-
-  static double _scaleOf(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(1);
+  static double widthAt(BuildContext context) => 16 * textScaleOf(context);
 
   @override
   Widget build(BuildContext context) {
-    final scale = _scaleOf(context);
+    final scale = textScaleOf(context);
     return RepaintBoundary(
       child: MotionClock(
         builder: (context, time) => CustomPaint(

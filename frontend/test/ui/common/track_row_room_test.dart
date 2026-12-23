@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/row_download.dart';
+import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/tick_box.dart';
@@ -80,8 +81,10 @@ void main() {
 
   _fullRowTests();
   _damagedTests();
+  _damagedMarksTests();
   _coverDownloadTests();
   _playingDamagedTests();
+  _playingSavedTests();
   _titleTests();
 }
 
@@ -118,12 +121,13 @@ void _fullRowTests() {
   }
 }
 
-TrackRow _damagedRow() => TrackRow(
+TrackRow _damagedRow({String? unsupportedCodec}) => TrackRow(
   id: 't7',
   number: 7,
   title: 'Salt Line',
   length: const Duration(minutes: 3, seconds: 21),
   download: const DownloadDamaged(),
+  unsupportedCodec: unsupportedCodec,
   onTap: (_) {},
   onMore: (_, _) {},
   onDownload: (_) {},
@@ -145,6 +149,39 @@ void _damagedTests() {
     setTextScale(tester, 1.3);
     await _showIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
     expect(typedOnRow(tester), contains('Damaged v_ Download again'));
+  });
+}
+
+void _damagedMarksTests() {
+  testWidgets('a damaged download without room for all its words leaves out '
+      '"Damaged" alone', (tester) async {
+    await _showIn(
+      tester,
+      _damagedRow(unsupportedCodec: 'Opus'),
+      width: 758,
+      screenWidth: 1280,
+    );
+    expect(
+      typedOnRow(tester),
+      '07 Salt Line Unsupported codec Download again 3:21 [...]',
+    );
+  });
+
+  testWidgets('a damaged track that is playing keeps its bars and "PLAYING" '
+      'in a narrow row', (tester) async {
+    final row = TrackRow(
+      id: 't7',
+      title: 'Salt Line',
+      length: const Duration(minutes: 3, seconds: 21),
+      isPlaying: true,
+      download: const DownloadDamaged(),
+      onTap: (_) {},
+      onMore: (_, _) {},
+      onDownload: (_) {},
+    );
+    await _showIn(tester, row, width: 494, screenWidth: 840);
+    expect(find.byType(PlayingBars), findsOneWidget);
+    expect(typedOnRow(tester), contains('PLAYING'));
   });
 }
 
@@ -219,6 +256,28 @@ void _playingDamagedTests() {
       expect(typedOnRow(tester), typed);
       await tapWords(tester, 'Download again');
       expect(reports.all, ['download t7']);
+    });
+  }
+}
+
+void _playingSavedTests() {
+  for (final (width, screenWidth) in [(494.0, 840.0), (390.0, 390.0)]) {
+    testWidgets('a saved track that is playing is typed as playing alone, on '
+        '${width.round()} pixels', (tester) async {
+      final row = TrackRow(
+        id: 't7',
+        number: 7,
+        title: 'Salt Line',
+        length: const Duration(minutes: 3, seconds: 21),
+        isPlaying: true,
+        download: const DownloadSaved(quality: '192 kbps'),
+        onTap: (_) {},
+        onMore: (_, _) {},
+      );
+      await _showIn(tester, row, width: width, screenWidth: screenWidth);
+      expect(typedOnRow(tester).toUpperCase(), contains('PLAYING'));
+      expect(typedOnRow(tester), isNot(contains('Saved')));
+      expect(typedOnRow(tester), isNot(contains('[√')));
     });
   }
 }

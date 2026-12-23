@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';
@@ -79,7 +80,7 @@ class TrackRowOnOneLine extends StatelessWidget {
   /// The columns in [width] pixels, of which [open] are not under the actions.
   Widget _columns(BuildContext context, double width, double open) {
     final names = [?row.artist, ?row.album];
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     final column = names.isEmpty
         ? math.min(164 * scale, 0.6 * width)
         : math.min(250.0, width / (1 + names.length + (_hasStates ? 1 : 0)));
@@ -128,9 +129,9 @@ class TrackRowOnOneLine extends StatelessWidget {
   );
 }
 
-/// How the track stands, and Download. Where there is no room for both, a
-/// damaged download is told by 'Download again' alone, and any other state
-/// stands without Download.
+/// How the track stands, and Download. Where there is no room for both,
+/// 'Download again' also tells that the download is damaged; where that is
+/// still too much, Download is left out.
 class _States extends StatelessWidget {
   const _States(this.row);
 
@@ -155,7 +156,7 @@ class _States extends StatelessWidget {
         : _words(isBrief: true);
     if (!row.offersDownload) return _row(words);
 
-    final downloadWidth = TrackRowDownload.widthAt(context, row);
+    final downloadWidth = TrackRowDownload(row).widthAt(context);
     if (words.isEmpty) {
       return _row(
         words,
@@ -165,22 +166,22 @@ class _States extends StatelessWidget {
     if (before + wordsWidth(words) + _gap + downloadWidth <= room) {
       return _row(words, download: TrackRowDownload(row));
     }
-    return switch (row.download) {
-      DownloadDamaged() => _row(
-        const [],
-        download: TrackRowDownload(row, hasSign: false),
-      ),
-      NotDownloaded() ||
-      DownloadWaiting() ||
-      DownloadRunning() ||
-      DownloadSaved() => _row(words),
-    };
+    if (row.download is DownloadDamaged) {
+      final others = _words(isBrief: true, hasDownload: false);
+      final again = TrackRowDownload(row, hasSign: false);
+      if (others.isEmpty ||
+          before + wordsWidth(others) + _gap + again.widthAt(context) <= room) {
+        return _row(others, download: again);
+      }
+    }
+    return _row(words);
   }
 
-  List<RowWord> _words({required bool isBrief}) => [
+  /// [hasDownload] is whether they tell how the download stands.
+  List<RowWord> _words({required bool isBrief, bool hasDownload = true}) => [
     if (row.isPlaying)
       const RowWord.state('Playing', ink: .firstInk, isInCapitals: true),
-    ...row.states(isBrief: isBrief, hasTick: true),
+    ...row.states(isBrief: isBrief, hasTick: true, hasDownload: hasDownload),
   ];
 
   /// The bars stand before the number where there is one.
@@ -196,20 +197,13 @@ class _States extends StatelessWidget {
   /// room for both.
   Widget _row(List<RowWord> words, {Widget? download}) => Row(
     children: [
+      if (_hasBars) TrackRowPart(row, child: const PlayingBars()),
+      if (row.isPlaying) SizedBox(width: _playingGap),
       if (words.isNotEmpty)
         Flexible(
           child: TrackRowPart(
             row,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_hasBars) const PlayingBars(),
-                if (row.isPlaying) SizedBox(width: _playingGap),
-                Flexible(
-                  child: RowWords(words, explanation: row.codecExplanation),
-                ),
-              ],
-            ),
+            child: RowWords(words, explanation: row.codecExplanation),
           ),
         ),
       if (download != null)

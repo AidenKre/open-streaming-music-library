@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/motion.dart';
@@ -157,6 +158,13 @@ void _expectInPlace(WidgetTester tester, int index, DrawnRow row) {
       reason: '"$words" of row $index',
     );
   }
+  for (final words in row.leftOut) {
+    expect(
+      typedOnRow(tester, row: shown),
+      isNot(contains(words)),
+      reason: 'row $index',
+    );
+  }
   final picture = find.descendant(of: shown, matching: find.byType(RawImage));
   if (row.cover case final cover?) {
     expect(
@@ -180,6 +188,7 @@ Future<void> _expectGrounds(
   final pixels = await PaintedPixels.of(tester, find.byKey(_pageKey));
   final paper = tokens.color(page.paper);
   final firstInk = tokens.color(.firstInk);
+  if (page.bars == null) expect(find.byType(PlayingBars), findsNothing);
   for (final (index, row) in rows.indexed) {
     expect(
       pixels.inkOn(paper, page.blank.shift(row.at.topLeft)),

@@ -10,15 +10,17 @@ const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
 
 /// What a row of an approved page lies on.
-enum RowGround { page, hovered, selected }
+enum ApprovedGround { page, hovered, selected }
 
 /// A row where an approved page has it. [words] are the texts it types, each
-/// with the top left corner of its letters, and [cover] is its picture.
+/// with the top left corner of its letters, and [cover] is its picture. What
+/// the row is told and the approved page does not type is [leftOut].
 typedef DrawnRow = ({
   Rect at,
   TrackRow row,
   Map<String, Offset> words,
-  RowGround ground,
+  ApprovedGround ground,
+  Set<String> leftOut,
   Rect? cover,
 });
 
@@ -26,7 +28,7 @@ typedef DrawnRow = ({
 typedef CoverOf = Widget Function(SampleAlbum album);
 
 /// The track rows of an approved page. A mouse is over the one that lies on
-/// [RowGround.hovered].
+/// [ApprovedGround.hovered].
 class DrawnRows {
   const DrawnRows(
     this.name,
@@ -54,7 +56,7 @@ class DrawnRows {
   final Rect blank;
 
   /// Where the bars of the playing row stand, from its top left corner. Null
-  /// where the page has none.
+  /// where no row of the page has bars.
   final Rect? bars;
 
   /// The width the page is laid out for. Beside the docked queue it is less
@@ -295,6 +297,7 @@ DrawnRow _wideAlbumRow(
         : isHovered
         ? .hovered
         : .page,
+    leftOut: const {},
     cover: null,
   );
 }
@@ -329,6 +332,7 @@ DrawnRow _compactAlbumRow(_Track track, {required double top, String? title}) {
       '...': Offset(342.5, top + 14),
     },
     ground: isPlaying ? .selected : .page,
+    leftOut: const {'192 kbps'},
     cover: null,
   );
 }
@@ -364,6 +368,7 @@ List<DrawnRow> _tracksOnWide(CoverOf coverOf) => [
             'Playing': Offset(1081, top + 17)
           else
             _lengths[index]: Offset(track.number == 3 ? 882 : 1108, top + 17),
+          if (track.isSaved) 'Downloaded': Offset(973, top + 17),
           if (track.number == 3) ...{
             'PLAY NEXT': Offset(940.6, top + 17),
             'QUEUE': Offset(1082, top + 17),
@@ -371,10 +376,13 @@ List<DrawnRow> _tracksOnWide(CoverOf coverOf) => [
           '...': Offset(1170, top + 17),
         },
         ground: track.number == 3 ? .hovered : .page,
+        leftOut: const {'Saved', '192 kbps'},
         cover: Rect.fromLTWH(50, top + 6, 40, 40),
       ),
 ];
 
+/// The approved page does not say which tracks are saved, so the rows are not
+/// told.
 List<DrawnRow> _tracksOnCompact(CoverOf coverOf) => [
   for (final (index, track) in _salt.take(8).indexed)
     if (276.0 + 52 * index case final top)
@@ -401,10 +409,13 @@ List<DrawnRow> _tracksOnCompact(CoverOf coverOf) => [
           '...': Offset(338.5, top + 17),
         },
         ground: .page,
+        leftOut: const {},
         cover: Rect.fromLTWH(16, top + 6, 40, 40),
       ),
 ];
 
+/// All tracks of this page are saved. The approved page does not repeat it on
+/// each row, so the rows are not told.
 final List<DrawnRow> _downloadedOnCompact = [
   for (final (index, track) in [_salt[3], _salt[5], _salt[6]].indexed)
     if (531.0 + 46 * index case final top)
@@ -428,6 +439,7 @@ final List<DrawnRow> _downloadedOnCompact = [
           '...': Offset(338.5, top + 15),
         },
         ground: .page,
+        leftOut: const {},
         cover: null,
       ),
 ];
@@ -508,6 +520,7 @@ List<DrawnRow> _queue(
           track.length: Offset(at.dx + width - insets.right - 36, middle - 9),
         },
         ground: .page,
+        leftOut: const {},
         cover: Rect.fromLTWH(at.dx + insets.left + 22, middle - 18, 36, 36),
       ),
 ];

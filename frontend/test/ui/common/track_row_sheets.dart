@@ -43,6 +43,11 @@ List<TrackRow> _marks(ui.Image image) {
     _row('Downloads', download: const DownloadRunning(progress: 0.45)),
     _row('Has just begun', download: const DownloadRunning(progress: null)),
     _row('Saved', download: const DownloadSaved(quality: '192 kbps')),
+    _row(
+      'Plays, saved',
+      isPlaying: true,
+      download: const DownloadSaved(quality: '192 kbps'),
+    ),
     _row('Of no known quality', download: const DownloadSaved(quality: null)),
     _row('Damaged', download: const DownloadDamaged(), offersDownload: true),
     _row(

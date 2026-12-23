@@ -5,6 +5,7 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import 'playing_bars.dart';
@@ -119,16 +120,13 @@ class TrackRowLead extends StatelessWidget {
     if (row.cover != null) return 22;
     const besideBars = 48.0;
     if (row.tickBox == null) return besideBars;
-    return besideBars - (_tickWidth - _barsWidth) * _scaleOf(context);
+    return besideBars - (_tickWidth - _barsWidth) * textScaleOf(context);
   }
-
-  static double _scaleOf(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(1);
 
   /// How wide it is at [context].
   double widthAt(BuildContext context) =>
-      (row.tickBox == null ? 0 : _tickWidth * _scaleOf(context)) +
-      (_hasBars ? _barsWidth * _scaleOf(context) : 0) +
+      (row.tickBox == null ? 0 : _tickWidth * textScaleOf(context)) +
+      (_hasBars ? _barsWidth * textScaleOf(context) : 0) +
       (_hasNumber ? _numberWidthAt(context) : 0) +
       (row.cover == null ? 0 : _coverSize + _coverGap);
 
@@ -140,7 +138,7 @@ class TrackRowLead extends StatelessWidget {
       children: [
         if (row.tickBox case final look?)
           SizedBox(
-            width: _tickWidth * _scaleOf(context),
+            width: _tickWidth * textScaleOf(context),
             child: Align(
               alignment: Alignment.centerLeft,
               heightFactor: 1,
@@ -154,7 +152,7 @@ class TrackRowLead extends StatelessWidget {
           ),
         if (_hasBars)
           SizedBox(
-            width: _barsWidth * _scaleOf(context),
+            width: _barsWidth * textScaleOf(context),
             child: row.isPlaying
                 ? const Align(
                     alignment: Alignment.centerLeft,
@@ -184,9 +182,9 @@ class TrackRowDownload extends StatelessWidget {
   /// Whether its sign is typed before the words.
   final bool hasSign;
 
-  /// How wide that of [row] is at [context], with its sign.
-  static double widthAt(BuildContext context, TrackRow row) =>
-      typedWidth(context, TrackRowDownload(row)._spanIn(context.osml));
+  /// How wide it is at [context].
+  double widthAt(BuildContext context) =>
+      typedWidth(context, _spanIn(context.osml));
 
   TextSpan _spanIn(OsmlTokens osml) => TextSpan(
     text: [

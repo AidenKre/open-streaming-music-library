@@ -16,18 +16,35 @@ extension TrackRowWords on TrackRow {
     ),
   };
 
-  /// How the track stands. [isBrief] leaves out the quality of a saved one, and
-  /// [hasTick] sets a tick before 'Saved'.
-  List<RowWord> states({bool isBrief = false, bool hasTick = false}) => [
+  /// How the track stands, as it is typed. A saved one is called [savedWord],
+  /// with a tick before it where it [hasTick], and with its quality unless
+  /// [isBrief]. Without [hasDownload] nothing is said of the download.
+  List<RowWord> states({
+    bool isBrief = false,
+    bool hasTick = false,
+    String savedWord = 'Saved',
+    bool hasDownload = true,
+  }) => _states(
+    // 'Playing' stands in place of the mark of a saved track.
+    hasDownload: hasDownload && !(isPlaying && download is DownloadSaved),
+    isBrief: isBrief,
+    savedWord: hasTick ? '${OsmlSign.ticked.characters} $savedWord' : savedWord,
+  );
+
+  List<RowWord> _states({
+    bool hasDownload = true,
+    bool isBrief = false,
+    String savedWord = 'Saved',
+  }) => [
     if (isNext && !isPlaying)
       const RowWord.state('Next', ink: .firstInk, isInCapitals: true),
-    ?_downloadState(isBrief: isBrief, hasTick: hasTick),
+    if (hasDownload) ?_downloadState(isBrief: isBrief, savedWord: savedWord),
     if (isConverting) const RowWord.state('Converting'),
     if (unsupportedCodec != null)
       const RowWord.state(unsupportedCodecLabel, ink: .error),
   ];
 
-  RowWord? _downloadState({required bool isBrief, required bool hasTick}) =>
+  RowWord? _downloadState({required bool isBrief, required String savedWord}) =>
       switch (download) {
         NotDownloaded() => null,
         DownloadWaiting() => const RowWord.state('Waiting'),
@@ -37,10 +54,7 @@ extension TrackRowWords on TrackRow {
               : 'Downloading ${(progress * 100).round()}%',
         ),
         DownloadSaved(:final quality) => RowWord.state(
-          joinKnownFacts([
-            hasTick ? '${OsmlSign.ticked.characters} Saved' : 'Saved',
-            if (!isBrief) quality,
-          ])!,
+          joinKnownFacts([savedWord, if (!isBrief) quality])!,
         ),
         DownloadDamaged() => const RowWord.state('Damaged', ink: .error),
       };
@@ -78,7 +92,7 @@ extension TrackRowWords on TrackRow {
     ?detail,
     ?lengthText,
     if (isPlaying) 'Playing',
-    for (final state in states()) state.text,
+    for (final state in _states()) state.text,
     ?codecExplanation,
     if (!canPlay) 'Can’t play now',
   ].join(', ');

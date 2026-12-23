@@ -5,6 +5,7 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import 'row_action.dart';
 
@@ -68,7 +69,7 @@ class RowMoreButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     final Size(:width, :height) = look._target;
     final sign = Sign(
       look._sign,
