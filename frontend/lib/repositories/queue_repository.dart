@@ -1,5 +1,5 @@
 import 'dart:developer' as developer;
-import 'dart:math' show Random, min;
+import 'dart:math' show Random;
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 
@@ -156,6 +156,10 @@ class QueueTrackRemovalResult {
 /// (row deleted) or a re-bind (new row), this instance's writes throw
 /// [BindingFencedException] and change nothing.
 class QueueRepository {
+  /// SQLite limits the variables of one statement, so a longer list of ids is
+  /// spread over several.
+  static const _idsPerStatement = 500;
+
   final AppDatabase _db;
   final ServerBindingRepository _binding;
 
@@ -583,9 +587,7 @@ class QueueRepository {
   getLocalSourcesForUuids(Iterable<String> uuids) async {
     final unique = uuids.toSet().toList(growable: false);
     final result = <String, ({String? filePath, String? downloadedCodec})>{};
-    const chunkSize = 500;
-    for (var i = 0; i < unique.length; i += chunkSize) {
-      final chunk = unique.sublist(i, min(i + chunkSize, unique.length));
+    for (final chunk in unique.slices(_idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final rows = await _db
           .customSelect(
@@ -936,8 +938,7 @@ class QueueRepository {
   Future<void> removeItems(int sessionId, List<int> itemIds) =>
       _fenced(() async {
         var removed = 0;
-        // Several statements: one has a limit on its variables.
-        for (final ids in itemIds.slices(500)) {
+        for (final ids in itemIds.slices(_idsPerStatement)) {
           await (_db.delete(_db.queueSessionPlayOrder)..where(
                 (row) => row.sessionId.equals(sessionId) & row.itemId.isIn(ids),
               ))
