@@ -23,6 +23,25 @@ bool isSliderFocused() {
   return focused?.findAncestorWidgetOfExactType<Slider>() != null;
 }
 
+/// A slider that reports nothing.
+Slider silentSlider(
+  String label,
+  double? value, {
+  String Function(double value) valueInWords = positionInWords,
+  LineLook look = LineLook.typed,
+  bool enabled = true,
+}) => Slider(
+  label: label,
+  value: value,
+  valueInWords: valueInWords,
+  step: 0.05,
+  look: look,
+  enabled: enabled,
+  onChanging: (_) {},
+  onChanged: (_) {},
+  onCancelled: (_) {},
+);
+
 /// A slider 200 pixels wide named 'Position', and all it reported, in order.
 class SliderRig {
   SliderRig(this._tester);

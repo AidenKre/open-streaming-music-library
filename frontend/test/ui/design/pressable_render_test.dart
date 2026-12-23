@@ -1,6 +1,4 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -10,20 +8,16 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
-import '../../helpers/render_capture.dart';
+import '../../helpers/state_renders.dart';
 
 const _label = 'Play next';
 
 /// What a state is called and is made of, and what brings the first of the two
-/// on the page into it. What that returns ends it.
-typedef _State = ({
-  String name,
-  Set<WidgetState> states,
-  Future<AsyncCallback> Function(WidgetTester tester) enter,
-});
+/// on the page into it.
+typedef _State = ({String name, Set<WidgetState> states, EnterState enter});
 
 final _states = <_State>[
-  (name: 'resting', states: {}, enter: (_) async => _nothing),
+  (name: 'resting', states: {}, enter: enterWithoutInput),
   (
     name: 'hovered',
     states: {WidgetState.hovered},
@@ -33,14 +27,7 @@ final _states = <_State>[
       return mouse.removePointer;
     },
   ),
-  (
-    name: 'focused',
-    states: {WidgetState.focused},
-    enter: (tester) async {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      return _nothing;
-    },
-  ),
+  (name: 'focused', states: {WidgetState.focused}, enter: enterByTab),
   (
     name: 'pressed',
     states: {WidgetState.pressed},
@@ -52,14 +39,8 @@ final _states = <_State>[
       return finger.cancel;
     },
   ),
-  (
-    name: 'disabled',
-    states: {WidgetState.disabled},
-    enter: (_) async => _nothing,
-  ),
+  (name: 'disabled', states: {WidgetState.disabled}, enter: enterWithoutInput),
 ];
-
-Future<void> _nothing() async {}
 
 /// A framed word, drawn differently in each state but the focused one, which
 /// has the ring of the [Pressable] only.
@@ -106,66 +87,25 @@ Widget _page({
   required OsmlTokens tokens,
   required bool enabled,
   required ValueChanged<Set<WidgetState>> onDrawn,
-}) => WidgetsApp(
-  color: tokens.color(.background),
-  debugShowCheckedModeBanner: false,
-  pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-    settings: settings,
-    pageBuilder: (context, _, _) => builder(context),
-  ),
-  home: OsmlTheme(
-    tokens: tokens,
-    child: OsmlTextScaleCap(
-      child: ColoredBox(
-        color: tokens.color(.background),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Pressable(
-              enabled: enabled,
-              onTap: () {},
-              builder: (_, states) {
-                onDrawn({...states});
-                return _Word(_label, states);
-              },
-            ),
-            Pressable(onTap: () {}, builder: (_, states) => _Word('x', states)),
-          ],
+}) => appOnGround(
+  tokens,
+  OsmlTextScaleCap(
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Pressable(
+          enabled: enabled,
+          onTap: () {},
+          builder: (_, states) {
+            onDrawn({...states});
+            return _Word(_label, states);
+          },
         ),
-      ),
+        Pressable(onTap: () {}, builder: (_, states) => _Word('x', states)),
+      ],
     ),
   ),
 );
-
-/// Draws the page in [state] and returns what its first part was drawn in.
-Future<Set<WidgetState>?> _draw(
-  WidgetTester tester, {
-  required String theme,
-  required _State state,
-  required double textScale,
-}) async {
-  Set<WidgetState>? drawn;
-  AsyncCallback leave = _nothing;
-  await captureRenders(
-    tester,
-    page: 'pressable_$theme',
-    state: state.name,
-    widths: const [390],
-    textScales: [textScale],
-    builder: (context) => _page(
-      tokens: osmlThemes[theme]!,
-      enabled: !state.states.contains(WidgetState.disabled),
-      onDrawn: (states) => drawn = states,
-    ),
-    beforeCapture: (tester) async {
-      await tester.pump();
-      leave = await state.enter(tester);
-      await tester.pump();
-    },
-  );
-  await leave();
-  return drawn;
-}
 
 void main() {
   setUpAll(loadAppFonts);
@@ -178,17 +118,22 @@ void _stateTests() {
     for (final state in _states) {
       testWidgets('a ${state.name} one is drawn as such in the $theme theme at '
           'both text sizes', (tester) async {
-        for (final textScale in [1.0, 1.3]) {
-          final drawn = await _draw(
-            tester,
-            theme: theme,
-            state: state,
-            textScale: textScale,
-          );
-
-          expect(drawn, state.states, reason: 'at $textScale');
-          expect(tester.takeException(), isNull);
-        }
+        Set<WidgetState>? drawn;
+        await captureState(
+          tester,
+          page: 'pressable_$theme',
+          state: state.name,
+          enter: state.enter,
+          builder: (context) => _page(
+            tokens: osmlThemes[theme]!,
+            enabled: !state.states.contains(WidgetState.disabled),
+            onDrawn: (states) => drawn = states,
+          ),
+          expectInState: (textScale) {
+            expect(drawn, state.states, reason: 'at $textScale');
+            expect(tester.takeException(), isNull);
+          },
+        );
       });
     }
   }

@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/line_look.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
-import 'package:frontend/ui/design/slider.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -24,16 +23,7 @@ bool _white(int red, int green, int blue) =>
 final _parts = <String, Widget Function(double? value, LineLook look)>{
   'progress bar': (value, look) =>
       ProgressBar(label: 'Downloading', value: value, look: look),
-  'slider': (value, look) => Slider(
-    label: 'Position',
-    value: value,
-    valueInWords: positionInWords,
-    step: 0.05,
-    look: look,
-    onChanging: (_) {},
-    onChanged: (_) {},
-    onCancelled: (_) {},
-  ),
+  'slider': (value, look) => silentSlider('Position', value, look: look),
 };
 
 /// Draws [part] on a line 200 pixels wide.

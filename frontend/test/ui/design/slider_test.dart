@@ -17,6 +17,10 @@ import 'slider_rig.dart';
 /// A place on the line, to a pixel and a half of its 200.
 Matcher _around(double part) => closeTo(part, 0.0075);
 
+/// Whether anything on the screen has the colour [ink].
+Future<bool> _shows(WidgetTester tester, OsmlColor ink) async =>
+    await boundsOf(tester, OsmlTokens.dark.color(ink)) != null;
+
 void main() {
   setUpAll(loadAppFonts);
 
@@ -333,8 +337,7 @@ void _lookTests() {
   testWidgets('the handle has the colour of a press while it is dragged, and '
       'a disabled slider is all muted', (tester) async {
     final rig = SliderRig(tester);
-    Future<bool> shows(OsmlColor ink) async =>
-        await boundsOf(tester, OsmlTokens.dark.color(ink)) != null;
+    Future<bool> shows(OsmlColor ink) => _shows(tester, ink);
     await rig.show();
     expect(await shows(.text), isTrue);
     expect(await shows(.tap), isFalse);
@@ -352,6 +355,22 @@ void _lookTests() {
     expect(await shows(.text), isFalse);
     expect(await shows(.firstInk), isFalse);
     expect(await shows(.textMuted), isTrue);
+  });
+
+  testWidgets('the handle loses the colour of a press also when it is let go '
+      'at the value the caller already shows', (tester) async {
+    final rig = SliderRig(tester);
+    await rig.show();
+    final finger = await rig.dragTo(0.25);
+    await rig.show(value: 0.25);
+    expect(await _shows(tester, .tap), isTrue);
+
+    await finger.up();
+    await tester.pump();
+
+    expect(await _shows(tester, .tap), isFalse);
+    expect(await _shows(tester, .text), isTrue);
+    expect(await rig.handle(), _around(0.25));
   });
 }
 

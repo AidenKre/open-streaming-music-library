@@ -1,7 +1,6 @@
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/line_look.dart';
@@ -13,6 +12,7 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import '../../helpers/state_renders.dart';
 import 'slider_rig.dart';
 
 const _phone = Size(390, 844);
@@ -22,24 +22,6 @@ const _desktop = Size(1280, 800);
 const _playing = 108 / 252;
 
 String _percent(double value) => '${(value * 100).round()}%';
-
-Slider _slider(
-  String label,
-  double? value, {
-  String Function(double value) valueInWords = positionInWords,
-  LineLook look = LineLook.typed,
-  bool enabled = true,
-}) => Slider(
-  label: label,
-  value: value,
-  valueInWords: valueInWords,
-  step: 0.05,
-  look: look,
-  enabled: enabled,
-  onChanging: (_) {},
-  onChanged: (_) {},
-  onCancelled: (_) {},
-);
 
 /// A line of an approved page: where its left end stands and how long it is.
 typedef _DrawnLine = ({Offset start, double width, Widget part});
@@ -62,7 +44,7 @@ final _approvedPages = <_DrawnPage>[
       screen: screen,
       isApprovedInLight: true,
       lines: [
-        (start: start, width: width, part: _slider('Position', _playing)),
+        (start: start, width: width, part: silentSlider('Position', _playing)),
       ],
       spoken: {'Position': '1:48 of 4:12'},
     ),
@@ -78,7 +60,7 @@ final _approvedPages = <_DrawnPage>[
         (
           start: start,
           width: width,
-          part: _slider('Volume', 0.7, valueInWords: _percent),
+          part: silentSlider('Volume', 0.7, valueInWords: _percent),
         ),
       ],
       spoken: {'Volume': '70%'},
@@ -99,7 +81,7 @@ final _approvedPages = <_DrawnPage>[
       (
         start: const Offset(340, 766),
         width: 262,
-        part: _slider('Position', _playing, look: .thin),
+        part: silentSlider('Position', _playing, look: .thin),
       ),
     ],
     spoken: {..._downloaded, 'Position': '1:48 of 4:12'},
@@ -128,20 +110,6 @@ List<_DrawnLine> _downloads({
       part: ProgressBar(label: title, value: value),
     ),
 ];
-
-/// [child] on the ground of [tokens], in an app that moves the focus by key.
-Widget _onGround(OsmlTokens tokens, Widget child) => WidgetsApp(
-  color: tokens.color(.background),
-  debugShowCheckedModeBanner: false,
-  pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-    settings: settings,
-    pageBuilder: (context, _, _) => builder(context),
-  ),
-  home: OsmlTheme(
-    tokens: tokens,
-    child: ColoredBox(color: tokens.color(.background), child: child),
-  ),
-);
 
 Widget _placed(_DrawnLine line) => Positioned(
   left: line.start.dx,
@@ -197,7 +165,7 @@ Map<String, Widget> _everyValue() => {
         look: look,
       ),
     for (final MapEntry(key: words, :value) in _values.entries)
-      '${look.name} slider, $words': _slider(
+      '${look.name} slider, $words': silentSlider(
         '${look.name} slider, $words',
         value,
         look: look,
@@ -207,13 +175,13 @@ Map<String, Widget> _everyValue() => {
 
 /// What a state is called, whether the sliders are enabled and the typed one is
 /// focused in it, what a screen reader then hears of the typed one, and what
-/// brings the page into it. What that returns ends it.
+/// brings the page into it.
 typedef _State = ({
   String name,
   bool isEnabled,
   bool isFocused,
   String spoken,
-  Future<AsyncCallback> Function(WidgetTester tester) enter,
+  EnterState enter,
 });
 
 final _states = <_State>[
@@ -222,7 +190,7 @@ final _states = <_State>[
     isEnabled: true,
     isFocused: false,
     spoken: '1:48 of 4:12',
-    enter: (_) async => _nothing,
+    enter: enterWithoutInput,
   ),
   (
     name: 'dragged',
@@ -236,21 +204,16 @@ final _states = <_State>[
     isEnabled: true,
     isFocused: true,
     spoken: '1:48 of 4:12',
-    enter: (tester) async {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      return _nothing;
-    },
+    enter: enterByTab,
   ),
   (
     name: 'disabled',
     isEnabled: false,
     isFocused: false,
     spoken: '1:48 of 4:12',
-    enter: (_) async => _nothing,
+    enter: enterWithoutInput,
   ),
 ];
-
-Future<void> _nothing() async {}
 
 /// Takes each of the two sliders to 70% with a finger of its own.
 Future<AsyncCallback> _dragBoth(WidgetTester tester) async {
@@ -288,7 +251,7 @@ void _approvedPageTests() {
           state: theme,
           widths: [page.screen.width],
           height: page.screen.height,
-          builder: (context) => _onGround(
+          builder: (context) => appOnGround(
             tokens,
             Stack(children: [for (final line in page.lines) _placed(line)]),
           ),
@@ -320,7 +283,7 @@ void _valueTests() {
         state: theme,
         widths: [_phone.width],
         textScales: const [1, 1.3],
-        builder: (context) => _onGround(tokens, _Sheet(_everyValue())),
+        builder: (context) => appOnGround(tokens, _Sheet(_everyValue())),
         beforeCapture: (tester) async {
           await tester.pump();
 
@@ -339,51 +302,31 @@ void _stateTests() {
     for (final state in _states) {
       testWidgets('a ${state.name} slider at both text sizes in the $theme '
           'theme', (tester) async {
-        for (final textScale in [1.0, 1.3]) {
-          await _drawState(tester, state, 'slider_$theme', tokens, textScale);
-        }
+        await captureState(
+          tester,
+          page: 'slider_$theme',
+          state: state.name,
+          enter: state.enter,
+          builder: (context) => appOnGround(tokens, _bothLooks(state)),
+          expectInState: (_) {
+            _expectSpoken(tester, {'typed': state.spoken});
+            final flags = spokenAs('typed').flagsCollection;
+            expect(flags.isEnabled == Tristate.isTrue, state.isEnabled);
+            expect(isSliderFocused(), state.isFocused);
+          },
+        );
       });
     }
   }
 }
 
-/// Draws a typed and a thin slider in [state].
-Future<void> _drawState(
-  WidgetTester tester,
-  _State state,
-  String page,
-  OsmlTokens tokens,
-  double textScale,
-) async {
-  AsyncCallback leave = _nothing;
-  await captureRenders(
-    tester,
-    page: page,
-    state: state.name,
-    widths: [_phone.width],
-    textScales: [textScale],
-    builder: (context) => _onGround(
-      tokens,
-      _Sheet({
-        for (final look in [LineLook.typed, LineLook.thin])
-          look.name: _slider(
-            look.name,
-            _playing,
-            look: look,
-            enabled: state.isEnabled,
-          ),
-      }),
+/// A typed and a thin slider, enabled as they are in [state].
+Widget _bothLooks(_State state) => _Sheet({
+  for (final look in [LineLook.typed, LineLook.thin])
+    look.name: silentSlider(
+      look.name,
+      _playing,
+      look: look,
+      enabled: state.isEnabled,
     ),
-    beforeCapture: (tester) async {
-      await tester.pump();
-      leave = await state.enter(tester);
-      await tester.pump();
-
-      _expectSpoken(tester, {'typed': state.spoken});
-      final flags = spokenAs('typed').flagsCollection;
-      expect(flags.isEnabled == Tristate.isTrue, state.isEnabled);
-      expect(isSliderFocused(), state.isFocused);
-    },
-  );
-  await leave();
-}
+});
