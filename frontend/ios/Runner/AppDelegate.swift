@@ -22,6 +22,21 @@ import UIKit
       }
       result(AppDelegate.excludeFromBackup(path))
     }
+    FlutterMethodChannel(
+      name: "osml/screen",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      guard call.method == "keepScreenOn" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let on = call.arguments as? Bool else {
+        result(FlutterError(code: "bad_argument", message: nil, details: nil))
+        return
+      }
+      UIApplication.shared.isIdleTimerDisabled = on
+      result(nil)
+    }
   }
 
   private static func excludeFromBackup(_ path: String) -> Bool {
