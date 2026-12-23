@@ -40,11 +40,11 @@ class TonerPatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mauve = context.osml.color(.secondInkPlate);
-    final blue = context.osml.color(.firstInkPlate);
+    final secondPlateInk = context.osml.color(.secondInkPlate);
+    final firstPlateInk = context.osml.color(.firstInkPlate);
     final blend = overprintOn(context.osml.color(.background));
     return PrintedBox(
-      look: (TonerPatch, corner, seed, mauve, blue, blend),
+      look: (TonerPatch, corner, seed, secondPlateInk, firstPlateInk, blend),
       phase: phase,
       plates: (size) => [
         _plate(
@@ -53,27 +53,26 @@ class TonerPatch extends StatelessWidget {
           shift:
               (corner == null ? const Offset(2, 8) : const Offset(7, 12)) +
               _slide(size, 2.4),
-          ink: (color: mauve, degrees: 75, seed: 10 * seed + 2),
+          ink: (color: secondPlateInk, degrees: 75, seed: 10 * seed + 2),
         ),
         _plate(
           size,
           blend: blend,
           shift: const Offset(4, 3) + _slide(size, 0),
-          ink: (color: blue, degrees: 15, seed: 10 * seed + 1),
+          ink: (color: firstPlateInk, degrees: 15, seed: 10 * seed + 1),
         ),
       ],
     );
   }
 
-  /// Where a print stands on its way round an ellipse, [ahead] of the phase by
-  /// an angle.
-  Offset _slide(Size size, double ahead) {
-    final angle = 2 * pi * ((phase ?? 0) % 1) + ahead;
-    return Offset(
-      (size.width * 0.045).clamp(4, 14) * cos(angle),
-      (size.height * 0.045).clamp(2, 7) * sin(angle),
-    );
-  }
+  Offset _slide(Size size, double ahead) => slideAt(
+    phase ?? 0,
+    ahead: ahead,
+    radii: Size(
+      (size.width * 0.045).clamp(4, 14),
+      (size.height * 0.045).clamp(2, 7),
+    ),
+  );
 
   Plate _plate(
     Size size, {
@@ -97,11 +96,10 @@ class TonerPatch extends StatelessWidget {
       area: box.inflate(12),
       shift: shift,
       blend: blend,
-      draw: (press) => printBled(
-        press,
+      draw: (press) => press.bledLayer(
         strength: corner == null ? 0.75 : 0.8,
         blend: blend,
-        draw: (press) => halftone.print(press, box, tone: tone),
+        draw: () => halftone.print(press, box, tone: tone),
       ),
     );
   }

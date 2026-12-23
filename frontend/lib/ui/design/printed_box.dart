@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -21,14 +23,29 @@ class Plate {
   /// How far the finished image is moved.
   final Offset shift;
 
-  /// Which of the images of a plate that changes this is.
-  final int frame;
+  /// Which of the images of a plate that changes this is: the part of a turn,
+  /// from 0 to 1, that it shows.
+  final double frame;
 
   /// How the image is laid over what is under it.
   final BlendMode blend;
 
   final void Function(Press press) draw;
 }
+
+/// The [Plate.frame] at [phase] of a loop that holds [turns]: the nearest of
+/// eight steps, and 0 for a plate without a phase.
+double frameAt(double? phase, {required int turns}) {
+  const steps = 8;
+  return phase == null ? 0 : (phase * turns * steps).round() % steps / steps;
+}
+
+/// How far a plate stands from its middle at [phase] of a loop in which it goes
+/// once round an ellipse. It is [ahead] of the phase by an angle.
+Offset slideAt(double phase, {required double ahead, required Size radii}) =>
+    Offset.fromDirection(
+      2 * pi * (phase % 1) + ahead,
+    ).scale(radii.width, radii.height);
 
 /// Lays [plates] under [child] and has its size. What reaches past that is not
 /// clipped, and only [child] takes presses.

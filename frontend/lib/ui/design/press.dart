@@ -7,7 +7,7 @@ import 'noise.dart';
 import 'tokens.dart';
 
 /// The characters that stand for the tones of a print, from light to heavy.
-enum Screen {
+enum ToneCharacters {
   toner('.:;+x%#@'),
   heavy(r':;*?&$@M'),
   level('-~=+xX%#'),
@@ -15,7 +15,7 @@ enum Screen {
   slanted(r'/(){}&$@'),
   starry('^*+=%&@M');
 
-  const Screen(this._characters);
+  const ToneCharacters(this._lightToHeavy);
 
   /// Those of a halftone: strokes also where it is light, so that a thin print
   /// does not look like dust.
@@ -33,12 +33,12 @@ enum Screen {
     800.0,
   ];
 
-  final String _characters;
+  final String _lightToHeavy;
 
   /// The character for [tone], from 0 to 1, with its weight.
   (String, double) at(double tone) {
     final step = (tone.clamp(0.0, 0.999) * _weights.length).floor();
-    return (_characters[step], _weights[step]);
+    return (_lightToHeavy[step], _weights[step]);
   }
 }
 
@@ -102,14 +102,14 @@ class Press {
     painter.paint(canvas, at - painter.size.center(Offset.zero));
   }
 
-  /// Fills [area] with characters of [screen] in upright rows. [tone] gives how
-  /// heavy the print is at a place, from 0 to 1, and [grain] how far apart
-  /// chance may bring two equal tones: stray characters stand where the tone is
-  /// 0, and none where it is -1.
+  /// Fills [area] with [characters] in upright rows. [tone] gives how heavy the
+  /// print is at a place, from 0 to 1, and [grain] how far apart chance may
+  /// bring two equal tones: stray characters stand where the tone is 0, and
+  /// none where it is -1.
   void field(
     Rect area, {
     required double Function(Offset at) tone,
-    required Screen screen,
+    required ToneCharacters characters,
     required Color color,
     required int seed,
     required double grain,
@@ -124,7 +124,7 @@ class Press {
             Offset((column + 0.5) * cell.width, (row + 0.5) * cell.height);
         final heaviness = tone(at) + (noiseAt(column, row, seed) - 0.5) * grain;
         if (heaviness <= 0.02) continue;
-        final (character, weight) = screen.at(heaviness);
+        final (character, weight) = characters.at(heaviness);
         type(character, at, size: 10.5, weight: weight, color: color);
       }
     }
@@ -149,6 +149,17 @@ class Press {
     );
     draw();
     canvas.restore();
+  }
+
+  /// Lays a [layer] over a faint blurred copy of it, as ink that ran into the
+  /// paper.
+  void bledLayer({
+    required double strength,
+    required BlendMode blend,
+    required void Function() draw,
+  }) {
+    layer(strength: strength * 0.4, blend: blend, blur: 2.2, draw: draw);
+    layer(strength: strength, blend: blend, draw: draw);
   }
 
   void _dispose() {
@@ -216,8 +227,9 @@ class Halftone {
     final tone = plain + (noiseAt(column, row, seed) - 0.5) * 0.1;
     if (tone < 0.07) return;
     final region = smoothNoiseAt(column / 9 + seed * 3.7, row / 6, seed + 90);
-    final screen = Screen.halftone[(region * Screen.halftone.length).floor()];
-    final (character, weight) = screen.at(tone);
+    const kinds = ToneCharacters.halftone;
+    final characters = kinds[(region * kinds.length).floor()];
+    final (character, weight) = characters.at(tone);
     press.type(
       character,
       at,
@@ -226,18 +238,4 @@ class Halftone {
       color: color,
     );
   }
-}
-
-/// Prints what [draw] types at [strength], from 0 to 1, over a faint blurred
-/// copy of it, as ink that ran into the paper.
-void printBled(
-  Press press, {
-  required double strength,
-  required BlendMode blend,
-  required void Function(Press press) draw,
-}) {
-  void type() => draw(press);
-  press
-    ..layer(strength: strength * 0.4, blend: blend, blur: 2.2, draw: type)
-    ..layer(strength: strength, blend: blend, draw: type);
 }

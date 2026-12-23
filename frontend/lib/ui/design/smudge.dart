@@ -49,13 +49,15 @@ class Smudge extends StatelessWidget {
     final radius = size.shortestSide / 2;
     final patch = Rect.fromCircle(center: middle, radius: radius);
     final phase = this.phase;
-    final frame = phase == null
-        ? 0
-        : (phase * _waves * _framesOfWave).round() % _framesOfWave;
+    final frame = frameAt(phase, turns: _waves);
     // Which part of which noise gives the drawn shape.
-    final (place, pattern, screen) = switch (strokes) {
-      .level => (const Offset(300, 640), 53 + 10 * seed, Screen.level),
-      .slanted => (const Offset(1000, 250), 52 + 10 * seed, Screen.slanted),
+    final (place, pattern, characters) = switch (strokes) {
+      .level => (const Offset(300, 640), 53 + 10 * seed, ToneCharacters.level),
+      .slanted => (
+        const Offset(1000, 250),
+        52 + 10 * seed,
+        ToneCharacters.slanted,
+      ),
     };
 
     double tone(Offset at) {
@@ -68,7 +70,7 @@ class Smudge extends StatelessWidget {
           0.45 * from.distance / radius;
       if (worn <= 0) return 0;
       if (phase == null) return 2.2 * worn;
-      final wave = 2 * pi * frame / _framesOfWave + from.dx / 11 + from.dy / 8;
+      final wave = 2 * pi * frame + from.dx / 11 + from.dy / 8;
       return 2.2 * worn * (0.62 + 0.38 * sin(wave));
     }
 
@@ -80,7 +82,7 @@ class Smudge extends StatelessWidget {
         draw: () => press.field(
           patch,
           tone: tone,
-          screen: screen,
+          characters: characters,
           color: ink,
           seed: pattern + 10,
           grain: 0.1,
@@ -90,6 +92,5 @@ class Smudge extends StatelessWidget {
   }
 }
 
-/// How many waves run over a smudge in one loop, and in how many steps each.
+/// How many waves run over a smudge in one loop.
 const _waves = 2;
-const _framesOfWave = 8;

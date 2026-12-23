@@ -13,16 +13,16 @@ import 'tokens.dart';
 typedef GroundInks = ({
   Color paper,
   Color ink,
-  Color blue,
-  Color mauve,
+  Color firstPlateInk,
+  Color secondPlateInk,
   double grain,
 });
 
 GroundInks groundInksOf(OsmlTokens osml) => (
   paper: osml.color(.background),
   ink: osml.color(.text),
-  blue: osml.color(.firstInkPlate),
-  mauve: osml.color(.secondInkPlate),
+  firstPlateInk: osml.color(.firstInkPlate),
+  secondPlateInk: osml.color(.secondInkPlate),
   grain: _strongestGrain(osml),
 );
 
@@ -54,7 +54,7 @@ void printGround(
   GroundInks inks, {
   required bool wide,
 }) {
-  final (:paper, :ink, :blue, :mauve, :grain) = inks;
+  final (:paper, :ink, :firstPlateInk, :secondPlateInk, :grain) = inks;
   press.canvas.drawColor(paper, .src);
   // Every shade is opaque, so that no two of them add up under a text.
   void dirt(Color Function(double share) shade) {
@@ -66,7 +66,7 @@ void printGround(
   press.canvas
     ..save()
     ..translate(-6, 8);
-  dirt((share) => Color.lerp(paper, mauve, 0.7 * share)!);
+  dirt((share) => Color.lerp(paper, secondPlateInk, 0.7 * share)!);
   press.canvas.restore();
   dirt((share) => Color.lerp(paper, ink, share)!);
   _edge(press, size, inks, wide: wide);
@@ -134,7 +134,7 @@ void _crookedSheet(Press press, Size size, Color Function(double share) shade) {
             across *
             (0.35 + 0.65 * smoothNoiseAt(at.dy / 70, 1.3, 35));
       },
-      screen: .heavy,
+      characters: .heavy,
       color: shade(0.26),
       seed: 36,
       grain: 0.3,
@@ -147,7 +147,7 @@ void _crookedSheet(Press press, Size size, Color Function(double share) shade) {
         return (0.85 - 0.5 * at.dx / width) *
             (0.5 + 0.5 * smoothNoiseAt(at.dy / 50, 2.2, 37));
       },
-      screen: .toner,
+      characters: .toner,
       color: shade(0.24),
       seed: 38,
       grain: 0.3,
@@ -163,8 +163,8 @@ void _edge(Press press, Size size, GroundInks inks, {required bool wide}) {
       : u * (0.4 + 0.6 * smoothNoiseAt(v * 8, 2.1, 39));
 
   for (final (color, degrees, shift, seed) in [
-    (inks.mauve, 75.0, Offset(-1, wide ? 19.8 : 20.8), 2),
-    (inks.blue, 15.0, const Offset(4, 3), 1),
+    (inks.secondPlateInk, 75.0, Offset(-1, wide ? 19.8 : 20.8), 2),
+    (inks.firstPlateInk, 15.0, const Offset(4, 3), 1),
   ]) {
     final halftone = Halftone(
       color: color,

@@ -38,17 +38,24 @@ class CoverPlates extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mauve = context.osml.color(.secondInkPlate);
-    final blue = context.osml.color(.firstInkPlate);
+    final secondPlateInk = context.osml.color(.secondInkPlate);
+    final firstPlateInk = context.osml.color(.firstInkPlate);
     final blend = overprintOn(context.osml.color(.background));
     return PrintedBox(
-      look: (CoverPlates, seed, mauve, blue, blend, phase == null),
+      look: (
+        CoverPlates,
+        seed,
+        secondPlateInk,
+        firstPlateInk,
+        blend,
+        phase == null,
+      ),
       phase: phase,
       plates: (size) => [
         _plate(
           size,
           blend: blend,
-          ink: (color: mauve, degrees: 75, seed: 10 * seed + 4),
+          ink: (color: secondPlateInk, degrees: 75, seed: 10 * seed + 4),
           reach: Offset(-0.076 * size.width - 3, 0.0876 * size.width + 4),
           tone: (u, v) => 0.25 + 0.7 * (1 - u) * (0.4 + 0.6 * v),
           angleAhead: 2.4,
@@ -57,7 +64,7 @@ class CoverPlates extends StatelessWidget {
         _plate(
           size,
           blend: blend,
-          ink: (color: blue, degrees: 15, seed: 10 * seed + 3),
+          ink: (color: firstPlateInk, degrees: 15, seed: 10 * seed + 3),
           reach: Offset(0.0876 * size.width + 4, 0.0643 * size.width + 3),
           tone: (u, v) => 0.25 + 0.7 * u * (0.35 + 0.65 * (1 - v)),
           angleAhead: 0,
@@ -91,16 +98,14 @@ class CoverPlates extends StatelessWidget {
     // Clear of the sides, as a cover may lie a little crooked.
     final hidden = cover.deflate(10 + 0.03 * size.width).shift(-reach);
     final phase = this.phase;
-    final frame = phase == null
-        ? 0
-        : (phase * _bands * _framesOfBand).round() % _framesOfBand;
+    final frame = frameAt(phase, turns: _bands);
 
     double banded(double u, double v) {
       final fromMiddle =
           reach + Offset((u - 0.5) * size.width, (v - 0.5) * size.height);
       final outward =
           max(fromMiddle.dx.abs(), fromMiddle.dy.abs()) / (size.width / 2);
-      final turns = 3.2 * outward - frame / _framesOfBand - bandsAhead;
+      final turns = 3.2 * outward - frame - bandsAhead;
       return (tone(u, v) * (0.74 + 0.4 * sin(2 * pi * turns))).clamp(0, 1);
     }
 
@@ -108,14 +113,19 @@ class CoverPlates extends StatelessWidget {
       area: cover.inflate(12),
       shift:
           reach +
-          (phase == null ? Offset.zero : _slide(size, phase, angleAhead)),
+          (phase == null
+              ? Offset.zero
+              : slideAt(
+                  phase,
+                  ahead: angleAhead,
+                  radii: const Size(0.0123, 0.0093) * size.width,
+                )),
       frame: frame,
       blend: blend,
-      draw: (press) => printBled(
-        press,
+      draw: (press) => press.bledLayer(
         strength: 0.85,
         blend: blend,
-        draw: (press) => halftone.print(
+        draw: () => halftone.print(
           press,
           cover,
           tone: phase == null ? tone : banded,
@@ -126,13 +136,5 @@ class CoverPlates extends StatelessWidget {
   }
 }
 
-/// How many bands run outward in one loop, and in how many steps each.
+/// How many bands run outward in one loop.
 const _bands = 5;
-const _framesOfBand = 8;
-
-/// Where a plate stands on its way round an ellipse, [ahead] of the phase by an
-/// angle.
-Offset _slide(Size size, double phase, double ahead) {
-  final angle = 2 * pi * (phase % 1) + ahead;
-  return Offset(0.0123 * cos(angle), 0.0093 * sin(angle)) * size.width;
-}
