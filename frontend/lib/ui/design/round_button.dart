@@ -151,7 +151,7 @@ class _RingPainter extends CustomPainter {
     final middle = size.center(Offset.zero);
     if (secondInk case final secondInk?) {
       _strikeRing(
-        InkMarks(canvas, weight: FontWeight.w700),
+        InkMarks.kept(canvas, weight: FontWeight.w700),
         '-~=:-',
         middle + const Offset(1.4, 1.05) * scale,
         ink: secondInk,
@@ -159,7 +159,7 @@ class _RingPainter extends CustomPainter {
       );
     }
     _strikeRing(
-      InkMarks(canvas, weight: FontWeight.w600),
+      InkMarks.kept(canvas, weight: FontWeight.w600),
       "-=:+~-=*'",
       middle,
       ink: ink,

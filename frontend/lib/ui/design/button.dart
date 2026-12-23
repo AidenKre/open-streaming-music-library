@@ -105,10 +105,9 @@ class Button extends StatelessWidget {
         button: true,
         label: label,
         excludeSemantics: true,
-        child: _ButtonGround(
-          button: this,
+        child: _onGround(
           isPressed: states.contains(WidgetState.pressed),
-          child: _isSmall
+          _isSmall
               ? OsmlLayoutBuilder(
                   builder: (_, layout) => _faceIn(
                     layout.responsive(compact: .small, wide: .smallOnWide),
@@ -148,25 +147,12 @@ class Button extends StatelessWidget {
     ink: _inks.label,
     lettering: lettering,
   );
-}
 
-/// What the label of [button] stands on.
-class _ButtonGround extends StatelessWidget {
-  const _ButtonGround({
-    required this.button,
-    required this.isPressed,
-    required this.child,
-  });
-
-  final Button button;
-  final bool isPressed;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final ground = PressedGround(isPressed: isPressed, child: child);
-    final seed = button.label.length;
-    if (button._isOnSlab) {
+  /// What the label stands on.
+  Widget _onGround(Widget face, {required bool isPressed}) {
+    final ground = PressedGround(isPressed: isPressed, child: face);
+    final seed = label.length;
+    if (_isOnSlab) {
       // The second print is nearer by as much as the slab sinks, so it stays
       // where it is.
       return Transform.translate(
@@ -174,11 +160,11 @@ class _ButtonGround extends StatelessWidget {
         child: Slab(nearSecondPrint: isPressed, seed: seed, child: ground),
       );
     }
-    final frame = button._inks.frame;
+    final frame = _inks.frame;
     if (frame == null) return ground;
     return Box(
       color: frame,
-      marks: button.opensMenu ? .broken : .plain,
+      marks: opensMenu ? .broken : .plain,
       seed: seed,
       child: ground,
     );
