@@ -27,6 +27,8 @@ instead of renting it from a big streaming service.
    first screen, enter the server's address (for example
    `http://192.168.1.20:8000`) and log in as the master admin.
 
+Invited to someone else's server? Read [Connecting](CONNECTING.md).
+
 ## Checks
 
 Run `make hooks` once per clone: the pre-commit hook then formats and checks the

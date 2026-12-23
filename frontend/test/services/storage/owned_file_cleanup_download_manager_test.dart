@@ -151,7 +151,7 @@ void main() {
         expect(f.existsSync(), isTrue);
         expect(await _cleanupRows(db), [
           {
-            'path': f.path,
+            'path': 'u1.m4a',
             'root_kind': 'downloads',
             'size': 3,
             'local_binding_id': null,
@@ -227,7 +227,7 @@ void main() {
         await insertTrack('u1', filePath: f.path, damagedFilePath: f.path);
         unlinkError = const FileSystemException('Cannot delete file');
         await delete(buildManager(), 'u1');
-        expect([for (final r in await _cleanupRows(db)) r['path']], [f.path]);
+        expect([for (final r in await _cleanupRows(db)) r['path']], ['u1.m4a']);
       });
 
       // The clean-up refuses a path a track still
@@ -262,7 +262,7 @@ void main() {
         await delete(manager, 'u1');
         expect(
           [for (final r in await _cleanupRows(db)) r['path']],
-          [f.path, d.path],
+          ['u1.m4a', 'u1.damaged.m4a'],
         );
       });
     });
