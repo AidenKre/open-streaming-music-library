@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 import 'osml_theme.dart';
+import 'paper_grain.dart';
 import 'rough_cut.dart';
 
 /// A sheet of paper under [child] that lies over the page, cut along the sides,
@@ -16,8 +17,8 @@ class TornSheet extends StatelessWidget {
   const TornSheet({super.key, required this.child}) : _fromBottom = false;
 
   /// Torn along the top only, for a sheet that stands on the bottom of the
-  /// page. It has no soft shadow, and the print shows 5 pixels past its right
-  /// and its top edge.
+  /// page. It has no soft shadow, the print shows 5 pixels past its right and
+  /// its top edge, and the paper has a [PaperGrain].
   const TornSheet.fromBottom({super.key, required this.child})
     : _fromBottom = true;
 
@@ -46,7 +47,7 @@ class TornSheet extends StatelessWidget {
         hatchInk: color(.firstInk),
         shadow: color(.shadow),
       ),
-      child: child,
+      child: _fromBottom ? PaperGrain(child: child) : child,
     );
   }
 }

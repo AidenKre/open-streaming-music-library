@@ -1,8 +1,13 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/tokens.dart';
+
+import 'panel_stage.dart';
 
 /// One line, with the top left corner of its letters.
 typedef SampleWords = (String words, Offset at, OsmlType step, OsmlColor color);
@@ -76,6 +81,52 @@ class SamplePage {
       ],
     ),
   );
+}
+
+const _pageKey = ValueKey('page');
+
+/// The frame of the app in a [window] of [compactWindow] or [wideWindow], with
+/// [page] and the bar of that size.
+class SampleFrame extends StatelessWidget {
+  const SampleFrame({
+    super.key,
+    required this.window,
+    required this.page,
+    required this.cover,
+  });
+
+  final Size window;
+  final SamplePage page;
+  final ui.Image cover;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final (heights, bar) = window == compactWindow
+        ? (compactBar, barOnCompact)
+        : (wideBar, barOnWide);
+    return PanelFrame(
+      heights: heights,
+      page: KeyedSubtree(key: _pageKey, child: page.build(osml, cover)),
+      bar: bar.build(osml, cover, top: window.height - heights.bar),
+    );
+  }
+}
+
+/// Opens a panel from the page of the [SampleFrame].
+Future<void> openOverSample(
+  WidgetTester tester, {
+  required PanelPlace place,
+  required WidgetBuilder builder,
+}) {
+  unawaited(
+    showPanel<void>(
+      tester.element(find.byKey(_pageKey)),
+      place: place,
+      builder: builder,
+    ),
+  );
+  return tester.pumpAndSettle();
 }
 
 class _SamplePainter extends CustomPainter {

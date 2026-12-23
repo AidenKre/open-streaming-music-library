@@ -68,7 +68,7 @@ class PanelArea {
   /// [coversPlayer] is what the panel means for [isPlayerCovered].
   OpenPanel enter({
     required bool blursPage,
-    bool coversPlayer = false,
+    required bool coversPlayer,
     required bool Function() cancel,
     required VoidCallback remove,
   }) {

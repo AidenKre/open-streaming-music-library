@@ -4,6 +4,7 @@ import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/torn_sheet.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/image_ledger.dart';
 import 'print_piece.dart';
 
 const _size = Size(300, 200);
@@ -29,6 +30,7 @@ void main() {
   _updateTests();
   _pressTests();
   _fromBottomTests();
+  _grainTests();
 }
 
 void _hatchTests() {
@@ -222,5 +224,56 @@ void _fromBottomTests() {
     for (final beside in const [Offset(150, 212), Offset(-12, 150)]) {
       expect(onGrey.colorAt(beside), ground, reason: '$beside');
     }
+  });
+}
+
+/// Whether the pixel is paper of [plainInks] with some of the text colour on
+/// it.
+bool _grain(int red, int green, int blue) => green > red + 6 && red == blue;
+
+void _grainTests() {
+  testWidgets('the whole paper of a sheet from the bottom has a faint print in '
+      'the colour of the text, that of a centred sheet has none', (
+    tester,
+  ) async {
+    const paper = Rect.fromLTRB(6, 9, 294, 197);
+    await pumpPiece(tester, _fromBottom, tokens: plainInks);
+    final fromBottom = await paintingOf(tester);
+
+    final grain = fromBottom.boundsOf(_grain, within: paper)!;
+    expect(grain.width, greaterThan(270));
+    expect(grain.height, greaterThan(170));
+    expect(
+      fromBottom.boundsOf(
+        (red, green, blue) => green > red + 110,
+        within: paper,
+      ),
+      isNull,
+      reason: 'a strong mark',
+    );
+
+    final centred = await _paint(tester, tokens: plainInks);
+    expect(centred.boundsOf(_grain, within: paper), isNull);
+  });
+
+  testWidgets('the print on a sheet from the bottom is made once, also when '
+      'the sheet is painted again, and anew for another theme', (tester) async {
+    final images = ImageLedger();
+    await pumpPiece(tester, _fromBottom);
+    expect(images.made, 1);
+
+    tester.renderObject(find.byType(TornSheet)).markNeedsPaint();
+    await tester.pump();
+    expect(images.made, 1);
+
+    await pumpPiece(tester, _fromBottom, tokens: OsmlTokens.light);
+    expect(images.made, 2);
+    expect(images.live, hasLength(1));
+    final changed = await paintingOf(tester);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(images.live, isEmpty);
+    await pumpPiece(tester, _fromBottom, tokens: OsmlTokens.light);
+    expect(changed.looksLike(await paintingOf(tester)), isTrue);
   });
 }

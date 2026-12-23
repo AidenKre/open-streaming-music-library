@@ -262,6 +262,7 @@ void _scopeTests() {
 
       final panel = area.enter(
         blursPage: true,
+        coversPlayer: false,
         cancel: () => true,
         remove: () {},
       );
@@ -372,6 +373,7 @@ class _PanelState extends State<_Panel> {
     super.initState();
     _entry = widget.area.enter(
       blursPage: true,
+      coversPlayer: false,
       cancel: () {
         if (widget.mayBeLeft) _remove();
         return widget.mayBeLeft;

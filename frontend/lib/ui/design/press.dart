@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import 'contrast.dart';
+import 'ink_marks.dart';
 import 'noise.dart';
 import 'tokens.dart';
 
@@ -168,6 +169,52 @@ class Press {
   void _dispose() {
     for (final painter in _laidOut.values) {
       painter.dispose();
+    }
+  }
+}
+
+/// Broken lines down a page, one mark every 9 pixels.
+class Streaks {
+  const Streaks({
+    required this.color,
+    required this.stretch,
+    required this.bare,
+    required this.missing,
+    required this.seed,
+  });
+
+  final Color color;
+
+  /// About how long a printed or a bare stretch is, in logical pixels.
+  final double stretch;
+
+  /// How much of a line is bare stretches, from 0 to 1.
+  final double bare;
+
+  /// The part of the other marks that is left out, from 0 to 1.
+  final double missing;
+
+  final int seed;
+
+  /// Prints line number [index] at [x], from [top] down to above [bottom].
+  void print(
+    Press press,
+    int index, {
+    required double x,
+    required int top,
+    required double bottom,
+  }) {
+    for (var y = top; y < bottom; y += 9) {
+      if (smoothNoiseAt(y / stretch, index * 7.3, seed) < bare) continue;
+      if (noiseAt(y, index, seed + 1) < missing) continue;
+      final aside = (noiseAt(y, index, seed + 3) - 0.5) * 1.6;
+      press.type(
+        pickCharacter("|:!'.|;", noiseAt(y, index, seed + 2)),
+        Offset(x + aside, y.toDouble()),
+        size: 10,
+        weight: 400,
+        color: color,
+      );
     }
   }
 }
