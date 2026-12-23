@@ -5,8 +5,7 @@ import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
-
-import 'row_words.dart';
+import 'package:frontend/ui/design/typed_width.dart';
 
 /// A [label] and its [value] at the two ends of a line, with a line of dots
 /// between: 'Room left ........ 12 MB'.

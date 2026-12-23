@@ -4,6 +4,7 @@ import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/typed_width.dart';
 
 import 'buttons_beside_texts.dart';
 import 'job_row.dart';
