@@ -1,0 +1,95 @@
+import 'package:flutter/widgets.dart';
+
+import 'ink_marks.dart';
+
+/// The marks the edges of a typed frame are picked from.
+enum FrameMarks {
+  /// Closed, for a field that has the focus, and for a toast.
+  closed(level: '=', upright: '|'),
+
+  /// With wide gaps, for a field that waits to be typed in, and for the row
+  /// that stands for more notices.
+  broken(level: '- - - - -=- -', upright: ':'),
+
+  /// [broken] without its heavier marks, for one of many fields in a form.
+  brokenLightly(level: '- - - -', upright: ':'),
+
+  /// Nearly closed, for a frame that shows no state.
+  plain(level: '------=--~-', upright: '||||:|!|'),
+
+  /// With every second mark left out, for the place of a cover that loads.
+  loading(level: '- ', upright: ':');
+
+  const FrameMarks({required String level, required String upright})
+    : _level = level,
+      _upright = upright;
+
+  final String _level;
+  final String _upright;
+}
+
+/// Types [marks] along the four edges of [frame], half of each outside, and a
+/// '+' on each corner.
+///
+/// [seed] picks the marks, so that frames below each other are not typed alike.
+/// An [ink] that changes from frame to frame may only take a few values, for
+/// the marks are laid out once in each and kept.
+void paintFrame(
+  Canvas canvas,
+  Rect frame, {
+  required FrameMarks marks,
+  required Color ink,
+  required int seed,
+}) {
+  final level = MarkLine(marks._level, gap: 6, size: 10.5, missing: 0.04);
+  final upright = MarkLine(marks._upright, gap: 9, size: 10.5);
+  const fromCorner = Offset(7, 0);
+  const belowCorner = Offset(0, 9);
+  final edges = InkMarks.kept(canvas, weight: FontWeight.w400);
+  for (final (side, (line, from, to)) in [
+    (level, frame.topLeft + fromCorner, frame.topRight - fromCorner),
+    (level, frame.bottomLeft + fromCorner, frame.bottomRight - fromCorner),
+    (upright, frame.topLeft + belowCorner, frame.bottomLeft - belowCorner),
+    (upright, frame.topRight + belowCorner, frame.bottomRight - belowCorner),
+  ].indexed) {
+    edges.strikeLine(line, from, to, ink: ink, seed: seed + side);
+  }
+  edges.dispose();
+
+  final corners = InkMarks.kept(canvas, weight: FontWeight.w500);
+  for (final corner in [
+    frame.topLeft,
+    frame.topRight,
+    frame.bottomLeft,
+    frame.bottomRight,
+  ]) {
+    corners.strike('+', corner, 11, ink);
+  }
+  corners.dispose();
+}
+
+/// Types a frame along the edges of its box, as [paintFrame] does.
+class FramePainter extends CustomPainter {
+  const FramePainter({
+    required this.marks,
+    required this.ink,
+    required this.seed,
+  });
+
+  final FrameMarks marks;
+  final Color ink;
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) => paintFrame(
+    canvas,
+    Offset.zero & size,
+    marks: marks,
+    ink: ink,
+    seed: seed,
+  );
+
+  @override
+  bool shouldRepaint(FramePainter old) =>
+      marks != old.marks || ink != old.ink || seed != old.seed;
+}

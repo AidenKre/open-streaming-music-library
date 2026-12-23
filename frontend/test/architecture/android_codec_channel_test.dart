@@ -4,9 +4,10 @@
 // it to what CodecSupport.probe sends and understands.
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/codec_support.dart';
+
+import '../helpers/devices.dart';
 
 const _mainActivity =
     'android/app/src/main/kotlin/com/example/frontend/MainActivity.kt';
@@ -33,7 +34,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(CodecSupport.channel, null),
     );
-    await CodecSupport.probe(isWeb: false, platform: TargetPlatform.android);
+    await CodecSupport.probe(androidDevice);
     final handled = RegExp(
       r'call\.method == "([^"]+)"',
     ).allMatches(kotlin).map((m) => m.group(1)).toList();
