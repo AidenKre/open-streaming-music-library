@@ -50,7 +50,7 @@ class PlayerHarness {
     container.listen(queuePlayerProvider, (_, _) {});
     container.listen(libraryCatalogSyncedProvider, (_, _) {});
     container.listen(playerStateProvider, (_, next) => newStates.add(next));
-    container.listen(
+    positionView = container.listen(
       playerPositionProvider,
       (_, next) => newPositions.add(next),
     );
@@ -61,6 +61,9 @@ class PlayerHarness {
   final conditions = ConditionFakes();
   final _synced = testValue<bool?>(null);
   late final ProviderContainer container;
+
+  /// The view that shows the position, until a test closes it.
+  late final ProviderSubscription<Duration> positionView;
 
   /// What the views were told since the start, oldest first.
   final newStates = <PlayerState>[];

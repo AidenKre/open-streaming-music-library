@@ -1,4 +1,3 @@
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -23,8 +22,6 @@ void main() {
   test('every transport/queue input forwards to the playback model', () async {
     final p = player();
     await p.togglePlayPause();
-    await p.play();
-    await p.pause();
     await p.seek(const Duration(seconds: 12));
     await p.skipNext();
     await p.skipPrevious();
@@ -33,11 +30,8 @@ void main() {
     await p.cycleRepeat();
     await p.removeFromQueue(9);
     await p.setVolume(0.5);
-    await p.stop();
     expect(audio.calls, [
       'toggle',
-      'resume',
-      'pause',
       'seek 12000',
       'next',
       'previous',
@@ -46,18 +40,6 @@ void main() {
       'repeat',
       'remove 9',
       'volume 0.5',
-      'stop',
     ]);
-  });
-
-  test('the OS media button toggles through the model, not OS state', () async {
-    await player().click(MediaButton.media);
-    expect(audio.calls, ['toggle']);
-  });
-
-  test('OS next/previous buttons skip through the controller', () async {
-    await player().click(MediaButton.next);
-    await player().click(MediaButton.previous);
-    expect(audio.calls, ['next', 'previous']);
   });
 }

@@ -51,7 +51,6 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/sync_service.dart' show SyncResult;
-import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -3833,13 +3832,12 @@ void main() {
 
     test('an OS media input after quiesce changes nothing', () async {
       final c = createContainer();
+      c.listen(playbackWiringProvider, (_, _) {});
       final notifier = await playing(c);
       await notifier.quiesce();
       final plays = fakePlayer.playCalls;
-      final controls = c.read(playerControlsProvider);
-      await controls.click(MediaButton.media);
-      await controls.togglePlayPause();
-      await controls.skipNext();
+      await bridge.click(MediaButton.media);
+      await bridge.skipToNext();
       expect(fakePlayer.playCalls, plays);
       expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
     });
@@ -8826,8 +8824,9 @@ void main() {
     test('an OS play during preview stops preview first, then the library '
         'plays', () async {
       final c = await libraryPlaying();
+      c.listen(playbackWiringProvider, (_, _) {});
       await previewPlaying(c);
-      await c.read(playerControlsProvider).click(MediaButton.media);
+      await bridge.click(MediaButton.media);
       await pumpEventQueue();
       expect(output.sublist(output.length - 2), ['preview off', 'library on']);
       expect(c.read(previewPlayerProvider).status, PreviewStatus.idle);

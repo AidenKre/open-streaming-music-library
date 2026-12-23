@@ -152,6 +152,21 @@ void _heldTargetTests() {
       },
     );
   }
+
+  test('a target reached while no view listens is given up', () async {
+    final harness = _playingAtTenSeconds();
+    final answer = Completer<void>();
+    harness.player.seekAnswer = answer.future;
+    _drag(harness, _fortySeconds);
+
+    harness.positionView.close();
+    await harness.report(playingAt(_fortySeconds));
+    answer.complete();
+    await pumpEventQueue();
+    await harness.report(playingAt(const Duration(seconds: 60)));
+
+    expect(harness.position, const Duration(minutes: 1));
+  });
 }
 
 void _droppedTargetTests() {

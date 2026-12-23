@@ -253,6 +253,14 @@ void _nothingPlayingTests() {
       isNull,
       reason: 'offline, and whether anything is downloaded is not known',
     );
+
+    harness.conditions.offline = false;
+    harness.synced = true;
+    expect(
+      harness.state.nothingPlayingHint,
+      isNull,
+      reason: 'whether the library has tracks is not read yet',
+    );
   });
 
   test('the library loads, then is empty, then has music', () async {

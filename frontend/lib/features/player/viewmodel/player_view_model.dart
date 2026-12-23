@@ -67,19 +67,33 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
 
   /// Whatever is not known yet gives no hint.
   NothingPlayingHint? _nothingPlayingHint() {
-    if (ref.watch(offlineModeProvider)) {
-      final downloaded = ref.watch(downloadedStatsProvider).value?.count;
-      if (downloaded == null) return null;
-      if (downloaded > 0) return NothingPlayingHint.downloadsPlayOffline;
+    for (final hint in NothingPlayingHint.values) {
+      final holds = _holds(hint);
+      if (holds == null) return null;
+      if (holds) return hint;
     }
-    return switch (ref.watch(libraryCatalogSyncedProvider).value) {
-      null => null,
-      false => NothingPlayingHint.libraryLoading,
-      true when ref.watch(_libraryIsEmptyProvider).value ?? false =>
-        NothingPlayingHint.libraryEmpty,
-      true => null,
-    };
+    return null;
   }
+
+  /// Null while it is not known.
+  bool? _holds(NothingPlayingHint hint) => switch (hint) {
+    NothingPlayingHint.downloadsPlayOffline =>
+      ref.watch(offlineModeProvider) ? _hasDownloads : false,
+    NothingPlayingHint.libraryLoading => switch (ref
+        .watch(libraryCatalogSyncedProvider)
+        .value) {
+      null => null,
+      final synced => !synced,
+    },
+    NothingPlayingHint.libraryEmpty => ref.watch(_libraryIsEmptyProvider).value,
+  };
+
+  /// Null while it is not known.
+  bool? get _hasDownloads =>
+      switch (ref.watch(downloadedStatsProvider).value?.count) {
+        null => null,
+        final count => count > 0,
+      };
 
   QueuePlayer get _player => ref.read(queuePlayerProvider.notifier);
 
