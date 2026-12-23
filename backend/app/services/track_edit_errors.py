@@ -69,17 +69,6 @@ def album_name_in_use(album_name: str) -> TrackEditError:
     )
 
 
-def server_busy() -> TrackEditError:
-    return TrackEditError(
-        503,
-        "server_busy",
-        "The server is busy. Nothing was changed.",
-        retryable=True,
-        headers={"Retry-After": "5"},
-        retry_after_s=5,
-    )
-
-
 def track_not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Track not found")
 

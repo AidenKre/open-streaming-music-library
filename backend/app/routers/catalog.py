@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
+from app.core.api_errors import cover_art_not_found
 from app.core.byte_range import ranged_file_response
 from app.core.media_types import CODEC_MIME, COVER_ART_MIME, MIME_EXTENSION
 from app.core.operator_log import operator_logger
@@ -227,14 +228,14 @@ def get_cover_art(
     art = library.get_owned_cover_art(cover_art_id)
     path = None if art is None else art.file_path
     if path is None or not path.exists():
-        raise HTTPException(status_code=404, detail="Cover art not found")
+        raise cover_art_not_found()
     if size is not None:
         try:
             thumbnail = request.app.state.cover_art_manager.get_thumbnail(cover_art_id, size)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="Unsupported thumbnail size") from exc
         if thumbnail is None:
-            raise HTTPException(status_code=404, detail="Cover art not found")
+            raise cover_art_not_found()
         if thumbnail != path:
             return FileResponse(
                 thumbnail,

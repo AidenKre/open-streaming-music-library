@@ -77,6 +77,7 @@ class WorkSource(StrEnum):
     BATCH_EDIT = "batch_edit"
     SETTLE_CHECK = "settle_check"
     COVER_ART = "cover_art"
+    UPLOAD_COVER = "upload_cover"
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,7 @@ WORK_KINDS: dict[WorkSource, WorkKind] = {
     WorkSource.BATCH_EDIT: WorkKind(WorkLevel.BULK),
     WorkSource.SETTLE_CHECK: WorkKind(WorkLevel.BULK),
     WorkSource.COVER_ART: WorkKind(WorkLevel.MAINTENANCE),
+    WorkSource.UPLOAD_COVER: WorkKind(WorkLevel.INTERACTIVE),
 }
 
 SOURCES = tuple(kind.value for kind in WORK_KINDS)
@@ -453,18 +455,15 @@ class WorkPool:
         level = WorkLevel(level)
         future: Future[T] = Future()
         with self._cond:
-            if not self._closed:
-                self._seq += 1
-                request = _Request(level, None, source, 1, self._seq)
-                request.job = (fn, args, future)
-                self._queues[level][source].append(request)
-                self._evaluate_locked()
-            else:
-                request = None
-        if request is not None:
-            self._start_granted()
-            return future
-        future.cancel()
+            if self._closed:
+                future.cancel()
+                return future
+            self._seq += 1
+            request = _Request(level, None, source, 1, self._seq)
+            request.job = (fn, args, future)
+            self._queues[level][source].append(request)
+            self._evaluate_locked()
+        self._start_granted()
         return future
 
     def _start_granted(self) -> None:
