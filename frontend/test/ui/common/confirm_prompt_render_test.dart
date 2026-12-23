@@ -11,6 +11,7 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../design/covered_page_sample.dart';
+import '../design/panel_content.dart' show deletedTracks;
 import '../design/panel_stage.dart';
 
 void main() {
@@ -24,10 +25,10 @@ void _drop() {}
 /// A prompt, and the page of a phone that it is opened from.
 typedef _Scene = ({SamplePage onCompact, ConfirmPrompt prompt});
 
-const _tracks =
-    'Salt Line\nSalt and Signal · 3:21\n'
-    'Velvet Notes\nSalt and Signal · 2:43\n'
-    'Hollow Road\nSalt and Signal · 4:29';
+final _tracks = [
+  for (final track in deletedTracks)
+    '${track.title}\n${track.album} · ${track.formattedDuration}',
+].join('\n');
 
 final _scenes = <String, _Scene>{
   'plain': (

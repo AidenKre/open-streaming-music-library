@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -63,15 +64,9 @@ Widget _leftOut({required double indent, required double width}) => Column(
 
 void _drop(bool _) {}
 
-const _album = [
-  'Salt Line',
-  'Night Drive',
-  'Velvet Notes',
-  'Soft Moon',
-  'Hollow Road',
-  'Second Sky',
-  'Amber Garden',
-  'Distant Tide',
+final _album = [
+  for (final track in sampleLibrary.tracksOf(sampleLibrary.albums.first))
+    track.title!,
 ];
 
 /// The list of [count] downloads that changed on the server, as a wide sheet.
@@ -95,40 +90,38 @@ Widget changedDownloads(ui.Image cover, {required int count}) => Sheet(
 );
 
 /// The review before a deletion, with a field to type into.
-Widget deletionReview() => const Sheet(
+Widget deletionReview() => Sheet(
   name: 'Review deletion',
   width: .medium,
-  buttons: [
+  buttons: const [
     _Button('Cancel'),
     _Button('Delete permanently', ink: .error),
   ],
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      PanelWords(
+      const PanelWords(
         'Delete 3 tracks from the server permanently',
         color: .error,
         isBold: true,
       ),
-      SizedBox(height: 12),
-      PanelWords('·  Salt Line'),
-      PanelWords('·  Velvet Notes'),
-      PanelWords('·  Hollow Road'),
-      SizedBox(height: 12),
-      PanelWords(
+      const SizedBox(height: 12),
+      for (final track in deletedTracks) PanelWords('·  ${track.title}'),
+      const SizedBox(height: 12),
+      const PanelWords(
         'This removes these tracks from the server. Each device removes its '
         'downloads of these tracks when it next syncs.',
         step: .detail,
       ),
-      SizedBox(height: 12),
-      Box(
+      const SizedBox(height: 12),
+      const Box(
         seed: 5,
         child: Padding(
           padding: EdgeInsets.all(12),
           child: PanelWords('Type 3 to confirm', color: .textMuted),
         ),
       ),
-      SizedBox(height: 12),
+      const SizedBox(height: 12),
     ],
   ),
 );

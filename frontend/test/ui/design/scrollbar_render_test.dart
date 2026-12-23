@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/scrollbar.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -22,17 +24,8 @@ const _queueLength = 416.67;
 const _onThumb = Offset(1229, 640);
 const _onTrack = Offset(1229, 760);
 
-const _addedByYou = [
-  ('Glass Harbour', 'Halcyon Pier', '3:47'),
-  ('Static Bloom', 'The Quiet Engines', '5:03'),
-  ('Tidewater', 'Lantern Coast', '3:29'),
-  ('Quiet Machines', 'The Quiet Engines', '4:38'),
-  ('Amber Lines', 'Oda Brink', '2:58'),
-];
-const _fromAlbum = [
-  ('Second Sky', 'Mira Velde', '4:51'),
-  ('Soft Moon', 'Mira Velde', '3:36'),
-];
+final _addedByYou = sampleLibrary.queue.take(5).toList();
+final _fromAlbum = sampleLibrary.queue.skip(5).toList();
 
 const _heading = SamplePage(
   words: [
@@ -64,14 +57,13 @@ final _tracks = SamplePage(
 double _topOfRow(int row) =>
     row < _addedByYou.length ? 48 + row * 44 : 312 + (row - 5) * 44;
 
-List<SampleWords> _wordsOf((String, String, String) track, int row) {
-  final (title, artist, duration) = track;
+List<SampleWords> _wordsOf(TrackUI track, int row) {
   final top = _topOfRow(row);
   return [
     ('${row + 1}', Offset(0, top + 9), .body, .textMuted),
-    (title, Offset(70, top), .body, .text),
-    (artist, Offset(70, top + 19), .detail, .textMuted),
-    (duration, Offset(606, top + 9), .body, .textMuted),
+    (track.title!, Offset(70, top), .body, .text),
+    (track.artist!, Offset(70, top + 19), .detail, .textMuted),
+    (track.formattedDuration, Offset(606, top + 9), .body, .textMuted),
     ('x', Offset(666, top + 8), .body, .textMuted),
   ];
 }
