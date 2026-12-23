@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/scrollbar.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/mouse.dart';
 import '../../helpers/osml_themes.dart';
 import 'print_piece.dart';
 
@@ -17,9 +18,10 @@ const _besideThumb = Offset(388, 40);
 /// Outside the bar, by less than the width of a finger.
 const _besideBar = Offset(377, 40);
 
-/// The bar of a list at its top: 200 of its 500 pixels are in sight.
+/// The bar of a list at its top: 200 of its 500 pixels are in sight. The rough
+/// cut of the track leaves its last row of pixels in a paler colour.
 const _thumbAtTop = Rect.fromLTRB(391, 0, 396, 80);
-const _trackUnderIt = Rect.fromLTRB(392, 80, 395, 200);
+const _trackUnderIt = Rect.fromLTRB(392, 80, 395, 199);
 
 /// A list 400 wide and 200 high of rows of 50, under a scrollbar. Shown a
 /// second time it is the same list with other rows.
@@ -63,6 +65,11 @@ _List _newList() {
 Offset _at(WidgetTester tester, Offset place) =>
     tester.getTopLeft(find.byType(OsmlScrollbar)) + place;
 
+InkTest _exactly(Color color) {
+  final wanted = color.toARGB32() & 0xFFFFFF;
+  return (red, green, blue) => (red << 16 | green << 8 | blue) == wanted;
+}
+
 /// The colours a bar can have that are on the screen, each with the rectangle
 /// around it.
 Future<Map<OsmlColor, Rect>> _look(
@@ -77,25 +84,20 @@ Future<Map<OsmlColor, Rect>> _look(
     OsmlColor.border,
     OsmlColor.borderStrong,
   ]) {
-    final wanted = tokens.color(color).toARGB32() & 0xFFFFFF;
-    final bounds = painting.boundsOf(
-      (red, green, blue) => (red << 16 | green << 8 | blue) == wanted,
-    );
+    final bounds = painting.boundsOf(_exactly(tokens.color(color)));
     if (bounds != null) look[color] = bounds;
   }
   return look;
 }
 
-Future<TestGesture> _mouseAt(WidgetTester tester, Offset place) async {
-  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-  await mouse.addPointer(location: _at(tester, place));
-  await mouse.moveTo(_at(tester, place));
+Future<TestGesture> _mouseOver(WidgetTester tester, Offset place) async {
+  final mouse = await mouseAt(tester, _at(tester, place));
   await tester.pumpAndSettle();
   return mouse;
 }
 
 Future<void> _click(WidgetTester tester, Offset place) async {
-  final mouse = await _mouseAt(tester, place);
+  final mouse = await _mouseOver(tester, place);
   await mouse.down(_at(tester, place));
   await mouse.up();
   await mouse.removePointer();
@@ -106,6 +108,7 @@ void main() {
   _lookTests();
   _mouseTests();
   _pointerKindTests();
+  _hiddenBarTests();
   _platformTests();
   _contentTests();
 }
@@ -127,7 +130,7 @@ void _lookTests() {
       };
       expect(await look(), resting);
 
-      final mouse = await _mouseAt(tester, _onTrack);
+      final mouse = await _mouseOver(tester, _onTrack);
       expect(await look(), hovered);
 
       await mouse.moveTo(_at(tester, _besideBar));
@@ -143,18 +146,55 @@ void _lookTests() {
       await tester.pumpAndSettle();
       expect(await look(), {
         OsmlColor.tap: const Rect.fromLTRB(391, 40, 396, 120),
-        OsmlColor.borderStrong: const Rect.fromLTRB(392, 0, 395, 200),
+        OsmlColor.borderStrong: const Rect.fromLTRB(392, 0, 395, 199),
       });
 
       await mouse.up();
       await tester.pumpAndSettle();
       expect(await look(), {
         OsmlColor.firstInk: const Rect.fromLTRB(391, 40, 396, 120),
-        OsmlColor.border: const Rect.fromLTRB(392, 0, 395, 200),
+        OsmlColor.border: const Rect.fromLTRB(392, 0, 395, 199),
       });
       await mouse.removePointer();
     });
   }
+
+  testWidgets('the edges of the thumb and of the track wander, as if cut by '
+      'hand', (tester) async {
+    await _newList().show(tester);
+    final painting = await paintingOf(tester);
+    for (final (color, edge) in const [
+      (OsmlColor.firstInk, Rect.fromLTWH(391, 10, 1, 60)),
+      (OsmlColor.border, Rect.fromLTWH(392, 90, 1, 100)),
+    ]) {
+      final ink = _exactly(OsmlTokens.dark.color(color));
+      final filled = {
+        for (var y = edge.top; y < edge.bottom; y++)
+          painting.boundsOf(ink, within: Rect.fromLTWH(edge.left, y, 1, 1)) !=
+              null,
+      };
+      expect(filled, {true, false}, reason: color.name);
+    }
+  });
+
+  testWidgets('a mouse that leaves the list straight from the bar takes the '
+      'hovered look with it', (tester) async {
+    final list = _newList();
+    await list.show(tester);
+    final mouse = await _mouseOver(tester, _onTrack);
+    expect(await _look(tester), {
+      OsmlColor.firstInk: _thumbAtTop,
+      OsmlColor.borderStrong: _trackUnderIt,
+    });
+
+    await mouse.moveTo(_at(tester, const Offset(430, 180)));
+    await tester.pumpAndSettle();
+    expect(await _look(tester), {
+      OsmlColor.firstInk: _thumbAtTop,
+      OsmlColor.border: _trackUnderIt,
+    });
+    await mouse.removePointer();
+  });
 }
 
 void _mouseTests() {
@@ -163,7 +203,7 @@ void _mouseTests() {
     final list = _newList();
     await list.show(tester);
 
-    final mouse = await _mouseAt(tester, _besideThumb);
+    final mouse = await _mouseOver(tester, _besideThumb);
     await mouse.down(_at(tester, _besideThumb));
     await mouse.moveBy(const Offset(0, 40));
     await tester.pumpAndSettle();
@@ -187,6 +227,41 @@ void _mouseTests() {
     await _click(tester, const Offset(388, 10));
     expect(list.controller.offset, closeTo(0, 0.1));
   });
+
+  for (final (:name, :place) in const [
+    (name: 'track', place: _onTrack),
+    (name: 'thumb', place: _onThumb),
+  ]) {
+    testWidgets('a trackpad pan over the $name of the shown bar scrolls the '
+        'list as one over the list does', (tester) async {
+      final list = _newList();
+      await list.show(tester);
+
+      for (final start in [_onList, place]) {
+        list.controller.jumpTo(0);
+        await _pan(tester, start);
+        expect(
+          list.controller.offset,
+          closeTo(100, 0.1),
+          reason: 'from $start',
+        );
+      }
+    });
+  }
+}
+
+/// Two fingers on a trackpad go up by 100 pixels, the pointer at [place].
+Future<void> _pan(WidgetTester tester, Offset place) async {
+  final fingers = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+  await fingers.panZoomStart(_at(tester, place));
+  for (var step = 1; step <= 5; step++) {
+    await fingers.panZoomUpdate(
+      _at(tester, place),
+      pan: Offset(0, -20.0 * step),
+    );
+  }
+  await fingers.panZoomEnd();
+  await tester.pumpAndSettle();
 }
 
 void _pointerKindTests() {
@@ -197,7 +272,7 @@ void _pointerKindTests() {
     final place = _at(tester, _onList);
     Future<void> finger() => tester.tapAt(place);
     Future<void> mouse() async {
-      final mouse = await _mouseAt(tester, _onList);
+      final mouse = await _mouseOver(tester, _onList);
       await mouse.moveBy(const Offset(5, 0));
       await mouse.removePointer();
     }
@@ -265,7 +340,7 @@ void _pointerKindTests() {
       );
 
       list.controller.jumpTo(0);
-      final mouse = await _mouseAt(tester, _onThumb);
+      final mouse = await _mouseOver(tester, _onThumb);
       await mouse.down(_at(tester, _onThumb));
       await mouse.moveBy(const Offset(0, 40));
       await tester.pumpAndSettle();
@@ -274,6 +349,28 @@ void _pointerKindTests() {
       await mouse.removePointer();
     });
   }
+}
+
+void _hiddenBarTests() {
+  testWidgets('a hidden bar leaves a finger at the edge to the list', (
+    tester,
+  ) async {
+    final list = _newList();
+    await list.show(tester, shownAtFirst: false);
+
+    for (final swipe in ['first', 'second']) {
+      list.controller.jumpTo(0);
+      await tester.pumpAndSettle();
+      final finger = await tester.startGesture(_at(tester, _onTrack));
+      for (var step = 0; step < 5; step++) {
+        await finger.moveBy(const Offset(0, -20));
+        await tester.pump();
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(list.controller.offset, greaterThan(50), reason: '$swipe swipe');
+    }
+  });
 }
 
 void _platformTests() {

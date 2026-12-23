@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'osml_theme.dart';
+import 'rough_cut.dart';
 import 'tokens.dart';
 
 const _barWidth = 13.0;
@@ -97,9 +98,9 @@ class _OsmlScrollbarState extends State<OsmlScrollbar> {
                 bottom: 0,
                 right: (_barWidth - _trackWidth) / 2,
                 width: _trackWidth,
-                child: ColoredBox(
-                  color: context.osml.color(
-                    strongTrack ? .borderStrong : .border,
+                child: CustomPaint(
+                  painter: _TrackPainter(
+                    context.osml.color(strongTrack ? .borderStrong : .border),
                   ),
                 ),
               ),
@@ -133,6 +134,8 @@ class _InteractiveBar extends RawScrollbar {
 }
 
 class _InteractiveBarState extends RawScrollbarState<_InteractiveBar> {
+  Drag? _trackpadDrag;
+
   void _pointerUsed(PointerEvent event) {
     final bool hidden;
     switch (event.kind) {
@@ -187,6 +190,19 @@ class _InteractiveBarState extends RawScrollbarState<_InteractiveBar> {
     widget.states.update(.dragged, true);
   }
 
+  void _setUpTrackpadPan(_TrackpadPanRecognizer recognizer) => recognizer
+    ..velocityTrackerBuilder = ScrollConfiguration.of(
+      context,
+    ).velocityTrackerBuilder(context)
+    ..onStart = (details) {
+      _trackpadDrag = widget.controller!.position.drag(
+        details,
+        () => _trackpadDrag = null,
+      );
+    }
+    ..onUpdate = ((details) => _trackpadDrag?.update(details))
+    ..onEnd = ((details) => _trackpadDrag?.end(details));
+
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.passthrough,
@@ -202,10 +218,54 @@ class _InteractiveBarState extends RawScrollbarState<_InteractiveBar> {
           onPointerPanZoomStart: _pointerUsed,
           onPointerUp: _pointerReleased,
           onPointerCancel: _pointerReleased,
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            excludeFromSemantics: true,
+            gestures: {
+              _TrackpadPanRecognizer:
+                  GestureRecognizerFactoryWithHandlers<_TrackpadPanRecognizer>(
+                    () => _TrackpadPanRecognizer(
+                      // As a mouse: for a trackpad the raw scrollbar adds a
+                      // margin around the thumb, where the list gets the pan.
+                      isOverBar: (place) =>
+                          isPointerOverScrollbar(place, .mouse),
+                    ),
+                    _setUpTrackpadPan,
+                  ),
+            },
+          ),
         ),
       ),
     ],
   );
+}
+
+/// Takes the pans of a trackpad that start over the shown bar. The raw
+/// scrollbar keeps those from the list and does nothing with them.
+class _TrackpadPanRecognizer extends VerticalDragGestureRecognizer {
+  _TrackpadPanRecognizer({required this.isOverBar})
+    : super(supportedDevices: const {.trackpad});
+
+  final bool Function(Offset globalPosition) isOverBar;
+
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
+      isOverBar(event.position) && super.isPointerPanZoomAllowed(event);
+}
+
+class _TrackPainter extends CustomPainter {
+  const _TrackPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+    cutRoughly(Offset.zero & size, seed: 6, amplitude: 0.3),
+    Paint()..color = color,
+  );
+
+  @override
+  bool shouldRepaint(_TrackPainter old) => color != old.color;
 }
 
 /// Paints the thumb in the middle of the area that takes a press for it.
@@ -218,14 +278,16 @@ class _ThumbShape extends RoundedRectangleBorder {
     Rect rect,
     Paint paint, {
     TextDirection? textDirection,
-  }) => super.paintInterior(
-    canvas,
-    Rect.fromCenter(
-      center: rect.center,
-      width: _thumbWidth,
-      height: rect.height,
+  }) => canvas.drawPath(
+    cutRoughly(
+      Rect.fromCenter(
+        center: rect.center,
+        width: _thumbWidth,
+        height: rect.height,
+      ),
+      seed: 7,
+      amplitude: 0.4,
     ),
     paint,
-    textDirection: textDirection,
   );
 }

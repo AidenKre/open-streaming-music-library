@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/ui/design/scrollbar.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/mouse.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'covered_page_sample.dart';
@@ -132,12 +132,12 @@ final _states = <_State>[
   (name: 'resting', enter: (_) async => () async {}),
   (
     name: 'hovered',
-    enter: (tester) async => (await _mouseAt(tester, _onTrack)).removePointer,
+    enter: (tester) async => (await mouseAt(tester, _onTrack)).removePointer,
   ),
   (
     name: 'dragged',
     enter: (tester) async {
-      final mouse = await _mouseAt(tester, _onThumb);
+      final mouse = await mouseAt(tester, _onThumb);
       await mouse.down(_onThumb);
       await mouse.moveBy(const Offset(0, 40));
       return () async {
@@ -147,13 +147,6 @@ final _states = <_State>[
     },
   ),
 ];
-
-Future<TestGesture> _mouseAt(WidgetTester tester, Offset place) async {
-  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-  await mouse.addPointer(location: place);
-  await mouse.moveTo(place);
-  return mouse;
-}
 
 void main() {
   setUpAll(loadAppFonts);
