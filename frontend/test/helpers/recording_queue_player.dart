@@ -17,8 +17,8 @@ class RecordingQueuePlayer extends QueuePlayer {
   /// The transport commands, oldest first; a seek with its milliseconds.
   final calls = <String>[];
 
-  /// What the next seeks fail with, if anything.
-  Object? seekError;
+  /// What the next seeks answer with, for one that fails or takes its time.
+  Future<void>? seekAnswer;
 
   @override
   AudioState build() => _initial;
@@ -55,11 +55,9 @@ class RecordingQueuePlayer extends QueuePlayer {
   Future<void> stop() async => calls.add('stop');
 
   @override
-  Future<void> seek(Duration requested) async {
+  Future<void> seek(Duration requested) {
     calls.add('seek ${requested.inMilliseconds}');
-    if (seekError case final error?) {
-      Error.throwWithStackTrace(error, StackTrace.current);
-    }
+    return seekAnswer ?? Future.value();
   }
 
   @override

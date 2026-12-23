@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/now_playing_publisher.dart';
@@ -15,15 +16,14 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/lastfm/lastfm_now_playing.dart';
 import 'package:frontend/services/session_readiness.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../ui/fake_player_controls.dart';
+import '../helpers/recording_queue_player.dart';
 
 /// OS media-session input: the audio_service bridge's callbacks are
-/// bound by playbackWiringProvider to PlayerControls, not by the playback
-/// model; before binding they are no-ops.
+/// bound by playbackWiringProvider to the player; before binding they are
+/// no-ops.
 void main() {
   late AudioServiceBridge bridge;
   late Override apiOverride;
@@ -39,13 +39,13 @@ void main() {
     bridge = AudioServiceBridge();
   });
 
-  ProviderContainer scope(FakePlayerControls controls) {
+  ProviderContainer scope(RecordingQueuePlayer player) {
     final c = ProviderContainer(
       overrides: [
         apiOverride,
         audioServiceProvider.overrideWithValue(bridge),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        playerControlsProvider.overrideWithValue(controls),
+        queuePlayerProvider.overrideWith(() => player),
       ],
     );
     addTearDown(c.dispose);
@@ -61,30 +61,35 @@ void main() {
     await bridge.stop();
     await bridge.click(MediaButton.media);
     await bridge.click(MediaButton.next);
+    await bridge.click(MediaButton.previous);
   }
 
   test('callbacks before the wiring binds are no-ops', () async {
-    final controls = FakePlayerControls();
-    scope(controls);
+    final player = RecordingQueuePlayer();
+    scope(player);
     await pressEverything();
-    expect(controls.calls, isEmpty);
+    expect(player.calls, isEmpty);
   });
 
-  test('bound callbacks reach PlayerControls, clicks included', () async {
-    final controls = FakePlayerControls();
-    scope(controls).listen(playbackWiringProvider, (_, _) {});
-    await pressEverything();
-    expect(controls.calls, [
-      'play',
-      'pause',
-      'next',
-      'previous',
-      'seek 5000',
-      'stop',
-      'click media',
-      'click next',
-    ]);
-  });
+  test(
+    'the media session reaches the player, each kind of click included',
+    () async {
+      final player = RecordingQueuePlayer();
+      scope(player).listen(playbackWiringProvider, (_, _) {});
+      await pressEverything();
+      expect(player.calls, [
+        'resume',
+        'pause',
+        'next',
+        'previous',
+        'seek 5000',
+        'stop',
+        'toggle',
+        'next',
+        'previous',
+      ]);
+    },
+  );
 
   test('observers are kept alive from the session-ready signal on', () async {
     var publishers = 0;
@@ -95,7 +100,7 @@ void main() {
         apiOverride,
         audioServiceProvider.overrideWithValue(bridge),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        playerControlsProvider.overrideWithValue(FakePlayerControls()),
+        queuePlayerProvider.overrideWith(RecordingQueuePlayer.new),
         sessionReadinessProvider.overrideWithValue(readiness),
         nowPlayingPublisherProvider.overrideWith((ref) {
           publishers++;
@@ -133,7 +138,7 @@ void main() {
           apiOverride,
           audioServiceProvider.overrideWithValue(bridge),
           coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          playerControlsProvider.overrideWithValue(FakePlayerControls()),
+          queuePlayerProvider.overrideWith(RecordingQueuePlayer.new),
           sessionReadinessProvider.overrideWithValue(readiness),
           nowPlayingPublisherProvider.overrideWith(
             (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop()),
@@ -173,7 +178,7 @@ void main() {
           apiOverride,
           audioServiceProvider.overrideWithValue(bridge),
           coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          playerControlsProvider.overrideWithValue(FakePlayerControls()),
+          queuePlayerProvider.overrideWith(RecordingQueuePlayer.new),
           sessionReadinessProvider.overrideWithValue(readiness),
           nowPlayingPublisherProvider.overrideWith(
             (ref) => NowPlayingPublisher(bridge, CoverArtCacheManager.noop()),
@@ -197,21 +202,21 @@ void main() {
   );
 
   test('a disposed scope unbinds; a newer scope keeps its binding', () async {
-    final old = FakePlayerControls();
-    final fresh = FakePlayerControls();
+    final old = RecordingQueuePlayer();
+    final fresh = RecordingQueuePlayer();
     final oldScope = ProviderContainer(
       overrides: [
         apiOverride,
         audioServiceProvider.overrideWithValue(bridge),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        playerControlsProvider.overrideWithValue(old),
+        queuePlayerProvider.overrideWith(() => old),
       ],
     )..listen(playbackWiringProvider, (_, _) {});
     scope(fresh).listen(playbackWiringProvider, (_, _) {});
     oldScope.dispose(); // a reset rebuilt the scope; the old one goes away
     await bridge.play();
     expect(old.calls, isEmpty);
-    expect(fresh.calls, ['play']);
+    expect(fresh.calls, ['resume']);
   });
 }
 

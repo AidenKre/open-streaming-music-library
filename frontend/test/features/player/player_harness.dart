@@ -1,0 +1,137 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:frontend/features/player/player_viewmodel.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/services/allowed_motion.dart';
+import 'package:frontend/services/library_sync_status.dart';
+
+import '../../helpers/activity_fakes.dart';
+import '../../helpers/recording_queue_player.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
+
+/// The player's view models over a player that plays what the test reports and
+/// an empty library. Whether the library was ever synced, and how many tracks
+/// are downloaded, is not known until the test says so.
+class PlayerHarness {
+  PlayerHarness({
+    AudioState playing = const AudioState(),
+    AllowedMotion motion = const AllowedMotion(
+      rain: true,
+      animations: true,
+      visualizer: true,
+      reduceMotion: ReduceMotion.off,
+    ),
+    CodecSupport codecs = const CodecSupport.unknown(),
+  }) : player = RecordingQueuePlayer(playing) {
+    container = testContainer(
+      db: db,
+      overrides: [
+        ...conditions.overrides,
+        queuePlayerProvider.overrideWith(() => player),
+        allowedMotionProvider.overrideWithValue(motion),
+        codecSupportProvider.overrideWithValue(codecs),
+        libraryCatalogSyncedProvider.overrideWith(
+          (ref) => switch (ref.watch(_synced)) {
+            final known? => known,
+            null => Completer<bool>().future,
+          },
+        ),
+      ],
+    );
+    conditions.attach(container);
+    container.listen(libraryCatalogSyncedProvider, (_, _) {});
+    container.listen(playerStateProvider, (_, next) => newStates.add(next));
+    container.listen(
+      playerPositionProvider,
+      (_, next) => newPositions.add(next),
+    );
+  }
+
+  final RecordingQueuePlayer player;
+  final db = testDatabase();
+  final conditions = ConditionFakes();
+  final _synced = testValue<bool?>(null);
+  late final ProviderContainer container;
+
+  /// What the views were told since the start, oldest first.
+  final newStates = <PlayerState>[];
+  final newPositions = <Duration>[];
+
+  PlayerState get state => container.read(playerStateProvider);
+
+  Duration get position => container.read(playerPositionProvider);
+
+  PlayerCommands get commands => container.read(playerCommandsProvider);
+
+  /// Whether a complete library sync was ever done.
+  set synced(bool value) => container.read(_synced.notifier).set(value);
+
+  /// Has the player play [playing], and waits until every provider knows.
+  Future<void> report(AudioState playing) {
+    player.report(playing);
+    return container.pump();
+  }
+
+  /// Completes once [provider] has [expected].
+  Future<void> until<T>(ProviderListenable<T> provider, T expected) async {
+    final reached = Completer<void>();
+    final subscription = container.listen(provider, (_, next) {
+      if (next == expected && !reached.isCompleted) reached.complete();
+    }, fireImmediately: true);
+    await reached.future;
+    subscription.close();
+  }
+}
+
+/// A track of which only what is given is known.
+TrackUI playerTrack(
+  String uuid, {
+  String? title,
+  String? artist,
+  String? album,
+  bool hasAlbumArt = false,
+  int? coverArtId,
+  String? codec,
+}) => TrackUI(
+  uuidId: uuid,
+  createdAt: 0,
+  lastUpdated: 0,
+  title: title,
+  artist: artist,
+  album: album,
+  codec: codec,
+  duration: null,
+  bitrateKbps: null,
+  sampleRateHz: null,
+  channels: null,
+  hasAlbumArt: hasAlbumArt,
+  coverArtId: coverArtId,
+);
+
+/// The player with [track] as the queue entry [itemId], [length] long as the
+/// library says.
+AudioState playingAt(
+  Duration position, {
+  TrackUI? track,
+  int itemId = 1,
+  Duration? length = const Duration(minutes: 3),
+  bool playWhenReady = true,
+  EngineProcessingState processing = EngineProcessingState.ready,
+}) => AudioState(
+  playback: PlaybackSlice(
+    currentTrack: track ?? playerTrack('first'),
+    status: PlayerStatus.of(EngineTransportState(playWhenReady, processing)),
+    playWhenReady: playWhenReady,
+    processing: processing,
+    position: position,
+    catalogDuration: length,
+  ),
+  queue: QueueSlice(sessionId: 1, currentItemId: itemId, totalCount: 2),
+);
