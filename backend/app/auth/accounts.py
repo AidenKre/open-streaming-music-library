@@ -2,7 +2,9 @@
 
 import contextlib
 import logging
+import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TypedDict
 
@@ -31,6 +33,24 @@ logger = logging.getLogger(__name__)
 
 # The limit a deletion request states for the removal of the account's data.
 ERASE_WITHIN_SECONDS = 3600
+
+# Accounts whose deletion is being checked. The disk check blocks on a hung
+# disk, so one account may not hold a second request thread with it.
+_checking: set[int] = set()
+_checking_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _one_check_at_a_time(user_id: int) -> Iterator[None]:
+    with _checking_lock:
+        if user_id in _checking:
+            raise AuthBusy("a deletion of this account is already being checked")
+        _checking.add(user_id)
+    try:
+        yield
+    finally:
+        with _checking_lock:
+            _checking.discard(user_id)
 
 
 class InvalidUsername(Exception):
@@ -179,11 +199,19 @@ def request_deletion(
     database: Database, settings: Settings, user: dict, password: str, *, session_hash: str
 ) -> None:
     """Mark the signed-in ``user``'s account for deletion. Nothing is changed
-    unless every check passes. The files and rows go at the next server start."""
+    unless every check passes. ``AuthBusy`` while another request for the same
+    account is still being checked."""
     if user["is_master_admin"]:
         raise _refuse_deletion(user, "the master admin is managed through .env")
     if user["deleting_at"] is not None:  # its password hash is cleared
         raise SignInEnded("the account is already closed")
+    with _one_check_at_a_time(user["id"]):
+        _check_and_close(database, settings, user, password, session_hash=session_hash)
+
+
+def _check_and_close(
+    database: Database, settings: Settings, user: dict, password: str, *, session_hash: str
+) -> None:
     if not verify_password(settings, user["password_hash"], password):
         raise WrongPassword("wrong password")
     paths = DeletePaths.from_settings(settings)
