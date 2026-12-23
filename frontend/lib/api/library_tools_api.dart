@@ -33,10 +33,7 @@ typedef LibraryToolsNotConnected = BindingNotVerified;
 /// The part of [LibraryToolsApi] that reads the duplicate summary: who holds
 /// only this cannot delete.
 abstract interface class DuplicateSummaryApi {
-  Future<DuplicateSummaryDto> duplicateSummary({
-    Future<void>? abortTrigger,
-    bool waitForBinding,
-  });
+  Future<DuplicateSummaryDto> duplicateSummary({Future<void>? abortTrigger});
 }
 
 /// The /tracks/deletions and /tracks/duplicates transport.

@@ -1,23 +1,10 @@
 import 'dart:async';
 
-import 'package:collection/collection.dart';
 import 'package:frontend/api/library_tools_api.dart';
-import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:riverpod/riverpod.dart';
-
-/// The open pairs of [summary]'s three bands together; null when one of the
-/// counts is not known.
-int? openPairCount(DuplicateSummaryDto summary) {
-  final counts = [
-    summary.exact.open,
-    summary.strong.open,
-    summary.possible.open,
-  ];
-  return counts.contains(null) ? null : counts.nonNulls.sum;
-}
 
 /// How many possible duplicates are open on the server; null while that is
 /// not known: before the first answer, offline and after a failed read.
@@ -45,7 +32,8 @@ final possibleDuplicatesCountProvider = FutureProvider.autoDispose<int?>((ref) {
 
 Future<int?> _read(DuplicateSummaryApi api, Future<void> abandoned) async {
   try {
-    return openPairCount(await api.duplicateSummary(abortTrigger: abandoned));
+    final summary = await api.duplicateSummary(abortTrigger: abandoned);
+    return summary.openPairs;
   } catch (_) {
     return null;
   }
