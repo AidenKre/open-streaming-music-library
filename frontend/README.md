@@ -42,25 +42,29 @@ native SQLite.
 ### iOS and macOS signing
 
 - **iOS:** the project names its owner's development team and the bundle
-  identifier `com.aidenkre.omsl`. Open `ios/Runner.xcworkspace` in Xcode,
-  select the Runner target, and under Signing & Capabilities choose your own
-  team and change the bundle identifier to one of yours.
+  identifier `com.aidenkre.aidenmusic`. Debug and Profile builds are a separate
+  app, "Aiden Music Dev" (`com.aidenkre.aidenmusic.dev`). Open
+  `ios/Runner.xcworkspace` in Xcode, select the Runner target, and under Signing
+  & Capabilities choose your own team and change both bundle identifiers to
+  yours, keeping them different.
 - **macOS:** the project signs ad-hoc and names no team. To use the macOS
   Keychain, see "Platform notes" below.
 
 ## Connecting to a server
 
-The first screen asks for the **Server URL**. Enter it with the scheme and
-port, for example `http://192.168.1.20:8000` (the server's address on your
-network and the port it was started with), and press **Connect**. The app
+The first screen asks for the **Server URL**. Enter the server's address, for
+example `https://music.example.com` (an address without a scheme gets
+`https://`), and press **Connect**. The app
 checks that a compatible OSML server answers there, then shows **Log in**, for
 example with the master admin set up on the server. **Create account** works
 only while the server allows signup (`OSML_SIGNUP_ENABLED`) and has room for
 another user (`OSML_MAX_USERS`).
 
-The app accepts `http://` and `https://` addresses. Android
-(`usesCleartextTraffic`), iOS and macOS (`NSAllowsArbitraryLoads`) are set to
-allow plain `http://`, which is not encrypted on the network.
+On iPhone, iPad and Mac, another computer must be reached over `https://`.
+On a Mac, plain `http://` also works for a server on the same Mac
+(`localhost`, `127.0.0.1` or `::1`), for example `http://localhost:8000`.
+Android also accepts `http://` to another computer, for example
+`http://192.168.1.20:8000`; it is not encrypted on the network.
 
 ## Local database
 
@@ -74,11 +78,12 @@ nothing upgrades it.
 - **Linux** (if you try a Linux build): the app stores your sign-in in the
   system keyring through `flutter_secure_storage`, so building it needs the
   libsecret development package (`libsecret-1-dev` on Debian/Ubuntu), and
-  signing in uses a running Secret Service (for example GNOME Keyring). When
-  no Secret Service is installed at all, the app uses an owner-only file in
-  its app-support folder instead (also when saving to the keyring fails) and
-  says so under Settings → Sync & storage. Any other keyring problem when
-  reading (for example a locked keyring or a timeout) is treated as
+  signing in uses a running Secret Service (for example GNOME Keyring). The
+  app uses an owner-only file in its app-support folder only when no Secret
+  Service is installed at all, and says so under Settings → Sync & storage.
+  Any other keyring problem while signing in fails the sign-in with "Your
+  sign-in could not be saved on this device." When reading, any other keyring
+  problem (for example a locked keyring or a timeout) is treated as
   temporary: the app shows "Your sign-in could not be read." with **Try
   again** and **Log in again** instead of signing you out. The app recognises
   a missing Secret Service by the D-Bus error

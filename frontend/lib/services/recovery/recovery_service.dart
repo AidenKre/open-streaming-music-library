@@ -15,6 +15,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/uploads/upload_import_sync.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/upload_screen_awake.dart';
 
 /// Drives best-effort "catch up after a gap" work across the app.
 ///
@@ -436,5 +437,6 @@ class _UploadsRecoverable implements RecoverableService {
       trigger.name,
       bypassBackoff: trigger != RecoveryTrigger.coldStart,
     );
+    _ref.read(uploadScreenAwakeProvider);
   }
 }

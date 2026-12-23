@@ -259,7 +259,7 @@ def test_remove_matching_uses_a_set_and_keeps_names_that_only_start_like_a_uuid(
 
     def recording(
         directory: Path, keys: set[str] | frozenset[str], *args: *tuple[str], **kwargs: bool
-    ) -> None:
+    ) -> int:
         given.append(keys)
         return real(directory, keys, *args, **kwargs)
 
