@@ -1,6 +1,7 @@
 // The local-calendar ranges. Every expected instant is written out as a UTC
 // date and hour, independently of the model's arithmetic.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/first_weekday.dart';
 import 'package:frontend/models/listening_stats.dart';
 

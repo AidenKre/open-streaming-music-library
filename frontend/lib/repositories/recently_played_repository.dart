@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/collection_ref.dart';
 import 'package:frontend/models/history_event.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -52,10 +53,14 @@ final class RecentRef {
 /// read model (`TrackUI` / `AlbumUI` / `ArtistUI`).
 @immutable
 final class ResolvedRecent {
-  const ResolvedRecent({required this.ref, required this.entity});
+  const ResolvedRecent({required this.ref, required this.entity, this.plays});
 
   final RecentRef ref;
   final Object entity;
+
+  /// How often this artist's tracks were played, counted as the statistics
+  /// count plays; null for a track or an album.
+  final int? plays;
 }
 
 class RecentlyPlayedRepository {
@@ -111,6 +116,7 @@ class RecentlyPlayedRepository {
     RecentRef? after,
     required int limit,
     bool downloadedOnly = false,
+    MediaKind? kind,
   }) => _read(
     boundaryLocalId: boundaryLocalId,
     after: after,
@@ -243,6 +249,8 @@ class RecentlyPlayedRepository {
   Stream<List<ResolvedRecent>> watchResolved(
     List<RecentRef> refs, {
     bool downloadedOnly = false,
+    MediaKind? kind,
+    int? boundaryLocalId,
   }) {
     var live = refs.toList();
     return watchTables(_db, _readsFrom, () async {
@@ -313,6 +321,7 @@ class RecentlyPlayedRepository {
   Stream<List<ResolvedRecent>> watchRecent({
     int limit = 20,
     bool downloadedOnly = false,
+    MediaKind? kind,
   }) {
     return watchTables(
       _db,

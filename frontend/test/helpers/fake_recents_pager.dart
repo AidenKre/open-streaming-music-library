@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart'
     show addTearDown, pumpEventQueue;
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
@@ -134,7 +135,10 @@ class FakePager implements RecentsSnapshotPager {
   }
 
   @override
-  Future<HistorySnapshotToken> capture({required bool downloadedOnly}) {
+  Future<HistorySnapshotToken> capture({
+    required bool downloadedOnly,
+    MediaKind? kind,
+  }) {
     final c = CaptureCall(downloadedOnly);
     captures.add(c);
     return c.done.future;

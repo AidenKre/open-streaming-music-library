@@ -1,10 +1,11 @@
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The See all snapshot's filter key (value-equal record).
-typedef RecentsFilterKey = ({bool downloadedOnly});
+typedef RecentsFilterKey = ({bool downloadedOnly, MediaKind? kind});
 
 /// The first concrete snapshot pager: See all's deduped recents.
 class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
@@ -19,9 +20,12 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
   Stream<SnapshotStaleness> watchFreshness(HistorySnapshotToken token) =>
       _freshness.watch(token, kinds: {recentsEventKind});
 
-  /// Captures a token whose filter key is the Downloaded selection.
-  Future<HistorySnapshotToken> capture({required bool downloadedOnly}) =>
-      _snapshots.capture((downloadedOnly: downloadedOnly));
+  /// Captures a token whose filter key is the Downloaded selection and the
+  /// kind to list, null for all of them.
+  Future<HistorySnapshotToken> capture({
+    required bool downloadedOnly,
+    MediaKind? kind,
+  }) => _snapshots.capture((downloadedOnly: downloadedOnly, kind: null));
 
   /// Live hydration of the already loaded [refs] under the token's chip.
   Stream<List<ResolvedRecent>> watchLoaded(

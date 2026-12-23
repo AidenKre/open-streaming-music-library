@@ -96,6 +96,27 @@ class CatalogSeed {
 
   var _seq = 0;
 
+  /// One finished listen of track [uuid].
+  Future<void> play(
+    String uuid, {
+    required double seconds,
+    double length = 180,
+    int at = 1,
+  }) => db
+      .into(db.historyEvents)
+      .insert(
+        HistoryEventsCompanion.insert(
+          eventUuid: 'ev-${(_seq++).toString().padLeft(6, '0')}',
+          kind: 'play',
+          entityType: 'track',
+          entityRef: uuid,
+          occurredAt: at,
+          secondsPlayed: Value(seconds),
+          trackLength: Value(length),
+          pendingUpload: false,
+        ),
+      );
+
   /// One `clicked` history row. [eventUuid] defaults to a fresh unique
   /// value; pass it to pin tie order.
   Future<void> click(

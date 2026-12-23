@@ -1,5 +1,5 @@
-// The one formatter for server times shown to the listener: 12-hour, in the
-// device's current timezone.
+// The words for server times shown to the listener: 12-hour, in the device's
+// current timezone.
 
 import 'package:intl/intl.dart';
 
@@ -17,6 +17,20 @@ DateTime wallClockAt(int utcMs, ZoneOffsetAt offsetAt) =>
       utcMs + offsetAt(utcMs).inMilliseconds,
       isUtc: true,
     );
+
+/// The date [utcMs] falls on in [offsetAt]'s zone, as a UTC midnight.
+DateTime localDateOf(int utcMs, {ZoneOffsetAt offsetAt = deviceZoneOffset}) {
+  final wall = wallClockAt(utcMs, offsetAt);
+  return DateTime.utc(wall.year, wall.month, wall.day);
+}
+
+/// How long ago the day of [utcMs] was at [nowUtcMs], counted in calendar days
+/// of [offsetAt]'s zone. A time ahead of now reads as today.
+String howLongAgo(
+  int utcMs, {
+  required int nowUtcMs,
+  ZoneOffsetAt offsetAt = deviceZoneOffset,
+}) => throw UnimplementedError();
 
 final class DeviceTimeFormatter {
   const DeviceTimeFormatter({this.offsetAt = deviceZoneOffset});

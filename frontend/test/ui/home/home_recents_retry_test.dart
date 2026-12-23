@@ -4,6 +4,7 @@
 // controller, and the rail appears.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
@@ -25,6 +26,7 @@ class _FailFirstRecents extends RecentlyPlayedRepository {
   Stream<List<ResolvedRecent>> watchRecent({
     int limit = 20,
     bool downloadedOnly = false,
+    MediaKind? kind,
   }) {
     if (queries++ == 0) {
       return Stream.error(StateError('recents query failed'));

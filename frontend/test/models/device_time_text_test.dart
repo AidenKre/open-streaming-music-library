@@ -144,9 +144,104 @@ void _deviceOffsetTests() {
   });
 }
 
+void _howLongAgoTests() {
+  // Eight hours behind UTC, so the evening is on the next UTC day.
+  String ago(int then, int now) => howLongAgo(
+    then + const Duration(hours: 8).inMilliseconds,
+    nowUtcMs: now + const Duration(hours: 8).inMilliseconds,
+    offsetAt: (_) => const Duration(hours: -8),
+  );
+  final noon = _utc(2026, 10, 22, 12);
+
+  group('howLongAgo', () {
+    for (final (name, then, now, expected) in [
+      (
+        'a minute before midnight',
+        _utc(2026, 10, 21, 23, 59),
+        _utc(2026, 10, 22, 0, 1),
+        'yesterday',
+      ),
+      (
+        'a minute after midnight',
+        _utc(2026, 10, 22, 0, 1),
+        _utc(2026, 10, 22, 23, 59),
+        'today',
+      ),
+      (
+        'two midnights in little more than a day',
+        _utc(2026, 10, 20, 23, 59),
+        _utc(2026, 10, 22, 0, 1),
+        'Tuesday',
+      ),
+      ('later today', _utc(2026, 10, 22, 13), noon, 'today'),
+      ('tomorrow', _utc(2026, 10, 23, 13), noon, 'today'),
+      ('next year', _utc(2027, 11, 22), noon, 'today'),
+      ('1 day', _utc(2026, 10, 21), noon, 'yesterday'),
+      ('2 days', _utc(2026, 10, 20), noon, 'Tuesday'),
+      ('6 days', _utc(2026, 10, 16), noon, 'Friday'),
+      ('7 days', _utc(2026, 10, 15, 23), noon, 'last week'),
+      ('13 days', _utc(2026, 10, 9), noon, 'last week'),
+      ('14 days', _utc(2026, 10, 8, 23), noon, '2 weeks ago'),
+      ('20 days', _utc(2026, 10, 2), noon, '2 weeks ago'),
+      ('21 days', _utc(2026, 10, 1, 23), noon, '3 weeks ago'),
+      ('27 days', _utc(2026, 9, 25), noon, '3 weeks ago'),
+      ('28 days', _utc(2026, 9, 24, 23), noon, 'last month'),
+      ('the first of last month', _utc(2026, 9, 1), noon, 'last month'),
+      (
+        'last month in the year before',
+        _utc(2026, 12, 10),
+        _utc(2027, 1, 15),
+        'last month',
+      ),
+      (
+        '28 days within one month',
+        _utc(2026, 10, 3),
+        _utc(2026, 10, 31),
+        'October',
+      ),
+      ('2 months', _utc(2026, 8, 31, 23), noon, 'August'),
+      ('11 months', _utc(2025, 11, 1), noon, 'November'),
+      ('12 months', _utc(2025, 10, 31, 23), noon, 'October 2025'),
+    ]) {
+      test('$name: $expected', () => expect(ago(then, now), expected));
+    }
+  });
+}
+
+void _howLongAgoClockChangeTests() {
+  group('howLongAgo when the clock changes', () {
+    for (final (name, then, now, expected) in [
+      (
+        'the day of 23 hours is yesterday',
+        _utc(2026, 3, 8, 8, 30),
+        _utc(2026, 3, 9, 7, 15),
+        'yesterday',
+      ),
+      (
+        'the day of 25 hours is one day',
+        _utc(2026, 11, 1, 7, 15),
+        _utc(2026, 11, 2, 7, 45),
+        'today',
+      ),
+      (
+        'a day before the change keeps its own offset',
+        _utc(2026, 10, 31, 7, 30),
+        _utc(2026, 11, 2, 20),
+        'Saturday',
+      ),
+    ]) {
+      test(name, () {
+        expect(howLongAgo(then, nowUtcMs: now, offsetAt: _pacific), expected);
+      });
+    }
+  });
+}
+
 void main() {
   _zoneTests();
   _clockTests();
   _daylightSavingTests();
   _deviceOffsetTests();
+  _howLongAgoTests();
+  _howLongAgoClockChangeTests();
 }
