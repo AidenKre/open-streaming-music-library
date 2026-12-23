@@ -42,8 +42,8 @@ import '../helpers/test_database.dart';
 final _events = <String>[];
 
 /// The real store, spied: records saves (with the user) and deletes.
-class _SpyStore extends CredentialStore {
-  _SpyStore(Directory dir) : super(secure: FakeSecureBackend(), directory: dir);
+class _SpyStore extends FakeKeychainStore {
+  _SpyStore(Directory dir) : super(FakeSecureBackend(), dir);
   Object? saveError;
   @override
   Future<void> save(Credentials credentials) async {

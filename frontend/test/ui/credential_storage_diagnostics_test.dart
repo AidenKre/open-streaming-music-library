@@ -29,9 +29,9 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('cred_diag_test_');
     secure = FakeSecureBackend();
-    store = CredentialStore(
-      secure: secure,
-      directory: dir,
+    store = FakeKeychainStore(
+      secure,
+      dir,
       runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
     );
   });

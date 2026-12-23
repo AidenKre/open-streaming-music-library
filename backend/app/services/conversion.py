@@ -69,6 +69,7 @@ from app.services.metadata import (
     write_metadata_tags,
 )
 from app.services.path_sanitize import PathEscapesRoot, assert_within
+from app.services.staged_files import StagedKind, read_staged_name, staged_name
 from app.services.storage_ledger import CONVERSION, InsufficientStorage, StorageLedger
 from app.services.track_locks import TrackLocks
 from app.services.transcoder import (
@@ -1003,8 +1004,9 @@ class ConversionOrchestrator:
             target_codec=target_codec,
             target_bitrate=target_bitrate,
             slot=slot,
-            transcoded_temp=self.staging_dir / f"{uuid_id}.{job_id}.convert{ext}",
-            tagged_temp=self.staging_dir / f"{uuid_id}.{job_id}.tagged{ext}",
+            transcoded_temp=self.staging_dir
+            / staged_name(uuid_id, job_id, StagedKind.CONVERTED, ext),
+            tagged_temp=self.staging_dir / staged_name(uuid_id, job_id, StagedKind.TAGGED, ext),
         )
         try:
             # The transcode and the tag write run without the track lock: they
@@ -1783,9 +1785,7 @@ def reconcile_conversion_jobs(database: Database, staging_dir: Path) -> None:
     if not staging_dir.is_dir():
         return
     for path in staging_dir.iterdir():
-        if (".convert." in path.name or ".tagged." in path.name or ".edit." in path.name) and str(
-            path
-        ) not in owned:
+        if read_staged_name(path.name) is not None and str(path) not in owned:
             _remove_staged_entry(path)
 
 
