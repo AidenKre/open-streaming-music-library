@@ -178,7 +178,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Could not save the sign-in on this device.'),
+        find.text('Your sign-in could not be saved on this device.'),
         findsOneWidget,
       );
       expect(find.text('Reset incomplete'), findsNothing);

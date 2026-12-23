@@ -211,7 +211,7 @@ class CredentialStore implements LocalResettable {
 
   static Future<void> _defaultDeleteFile(File file) => file.delete();
 
-  static const secureKey = 'osml.credentials';
+  static const secureKey = 'aidenmusic.credentials';
   static const fallbackFileName = 'credentials.json';
   static const _signedOutMarker = '{"signed_out":true}';
 
@@ -287,11 +287,15 @@ class CredentialStore implements LocalResettable {
     return credentials;
   }
 
+  /// The file is used only where [secureStorageIsUnusable]. Any other error is
+  /// thrown and the store changes nothing: the token is not written in plain
+  /// text for a problem that passes.
   Future<void> save(Credentials credentials) async {
     final json = jsonEncode(credentials.toJson());
     try {
       await _secure.write(secureKey, json);
     } catch (e) {
+      if (!secureStorageIsUnusable(e)) rethrow;
       _secureFailure = _reasonOf(e);
       await _writeFallback(json);
       // The file wins anyway; clearing the older secure value is best effort.

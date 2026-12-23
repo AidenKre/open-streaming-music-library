@@ -10,7 +10,10 @@ import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/download/download_guards.dart';
+import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:frontend/services/download/partial_write.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
@@ -46,6 +49,7 @@ class DownloadOutcome {
     DownloadOutcomeKind.authRequired,
   );
   static const notVerified = DownloadOutcome._(DownloadOutcomeKind.notVerified);
+  static const noSpace = DownloadOutcome._(DownloadOutcomeKind.noSpace);
   static DownloadOutcome success(int sizeBytes) =>
       DownloadOutcome._(DownloadOutcomeKind.success, sizeBytes: sizeBytes);
   static DownloadOutcome otherFailure(
@@ -70,6 +74,9 @@ enum DownloadOutcomeKind {
   /// The token client withheld the request because the server is not
   /// verified; nothing was sent. A wait, not a failure.
   notVerified,
+
+  /// A write found no room left on the device.
+  noSpace,
 }
 
 class _DownloadCancelled implements Exception {}
@@ -96,6 +103,7 @@ class TrackDownloader {
     void Function()? onNetworkFailure,
     Future<void> Function(FileSystemEntity entity)? removeEntity,
     Future<IOSink> Function(File partial)? openPartial,
+    this.guards = const DownloadGuards(),
   }) : _db = db,
        _ownedCleanup =
            ownedFileCleanup ??
@@ -115,6 +123,7 @@ class TrackDownloader {
   final void Function()? _onNetworkFailure;
   final OwnedFileCleanup _ownedCleanup;
   final void Function()? _onOwnedCleanupPending;
+  final DownloadGuards guards;
 
   /// Test seam (null in the app): removes the downloads folder or the link
   /// in its place, instead of the recursive directory delete or the link
@@ -178,7 +187,7 @@ class TrackDownloader {
     try {
       dir = await _ensureDownloadDir();
     } catch (e) {
-      return DownloadOutcome.otherFailure(e.toString());
+      return guards.fileFailure(e);
     }
     if (!live()) {
       return DownloadOutcome.cancelled;
@@ -279,7 +288,8 @@ class TrackDownloader {
         }
       });
       try {
-        subscription = response.stream.listen(
+        final body = guards.watch(response.stream);
+        subscription = body.listen(
           (chunk) {
             if (!live()) {
               return;
@@ -308,11 +318,10 @@ class TrackDownloader {
             streamDone.completeError(_DownloadCancelled());
           }
         }
-        await streamDone.future;
-        await sink.flush();
+        await writeThrough(sink, streamDone.future);
       } finally {
         unregisterCanceller();
-        await sink.close();
+        await subscription?.cancel();
       }
 
       if (!live()) {
@@ -375,18 +384,9 @@ class TrackDownloader {
       try {
         if (await partial.exists()) await partial.delete();
       } catch (_) {}
-      // A drop after headers arrived doesn't surface through ApiClient (the
-      // response stream was already handed to us), so classify it here: a
-      // transport error re-queues for retry, anything else (e.g. a disk
-      // write failure) is a genuine, permanent failure.
-      if (e is SocketException ||
-          e is OSError ||
-          e is http.ClientException ||
-          e is TimeoutException) {
-        _onNetworkFailure?.call();
-        return DownloadOutcome.networkFailure;
-      }
-      return DownloadOutcome.otherFailure(e.toString());
+      final failed = guards.transferFailure(e);
+      if (failed == DownloadOutcome.networkFailure) _onNetworkFailure?.call();
+      return failed;
     }
   }
 
@@ -485,7 +485,7 @@ class TrackDownloader {
               )..where((t) => t.uuidId.equals(uuidId))).write(
                 TracksCompanion(
                   damagedFilePath: const Value(null),
-                  filePath: Value(destination.path),
+                  filePath: Value(storedDownload(destination.path)),
                   downloadedBitrateKbps: Value(downloadedBitrate),
                   fileSizeBytes: Value(received),
                   downloadedQuality: Value(downloadedQuality),
@@ -496,7 +496,7 @@ class TrackDownloader {
               );
           if (rows == 0) return (rows: 0, ids: const <int>[]);
           final superseded = {?replacesFilePath, ?damaged}
-            ..remove(destination.path);
+            ..removeWhere((s) => sameDownload(s, destination.path));
           return (
             rows: rows,
             ids: await _ownedCleanup.enqueueInTransaction(
@@ -632,7 +632,7 @@ class TrackDownloader {
     // Asked after any removal of this cover under way (a delete of another
     // download): a cover about to go is fetched again.
     if (await _coverArtStore.holds(coverArtId)) return;
-    await _coverArtStore.download(coverArtId);
+    await _coverArtStore.downloadIfUsed(coverArtId, _db.coverArtUsedByDownload);
   }
 
   Future<Directory>? _dirPreparation;
@@ -664,7 +664,7 @@ class TrackDownloader {
   Future<Directory> _prepareDownloadDir() async {
     final base = await _directoryProvider();
     final dir = Directory(p.join(base.path, 'tracks'));
-    await dir.create(recursive: true);
+    await makeDownloadsFolder(dir);
     await _sweepLeftovers(dir);
     return dir;
   }
@@ -686,9 +686,9 @@ class TrackDownloader {
   /// it, size and modification time unchanged). A file is a candidate only
   /// when ALL hold: [dir] is a real directory (not a link); the entry is a
   /// regular file (not a link) listed non-recursively; its basename matches
-  /// the patterns above; and no track row names it, by full path or by
-  /// basename (the app's files folder can move). Rows are read once, first; if
-  /// that fails nothing is done. Never fails the download.
+  /// the patterns above; and no track row names it by its basename. Rows are
+  /// read once, first; if that fails nothing is done. Never fails the
+  /// download.
   Future<void> _sweepLeftovers(Directory dir) async {
     try {
       // Fenced on the binding the sweep started under: a session that ends
@@ -700,12 +700,9 @@ class TrackDownloader {
           FileSystemEntityType.directory) {
         return;
       }
-      final namedPaths = <String>{};
-      final namedBasenames = <String>{};
-      for (final path in await _db.ownedTrackFilePaths()) {
-        namedPaths.add(path);
-        namedBasenames.add(p.basename(path));
-      }
+      final named = {
+        for (final s in await _db.ownedTrackFilePaths()) p.basename(s),
+      };
       final entries = await dir.list(followLinks: false).toList();
       final candidates = <String>[];
       for (final entity in entries) {
@@ -720,10 +717,7 @@ class TrackDownloader {
               !_unrecordedReplacementName.hasMatch(name)) {
             continue;
           }
-          if (namedPaths.contains(entity.path) ||
-              namedBasenames.contains(name)) {
-            continue;
-          }
+          if (named.contains(name)) continue;
           candidates.add(entity.path);
         } catch (_) {}
       }
@@ -904,7 +898,9 @@ class TrackDownloader {
     String folder,
     List<String> paths,
   ) async {
-    final recorded = [for (final path in paths) await _realLocation(path)];
+    final recorded = [
+      for (final s in paths) await _realLocation(downloadFileIn(folder, s)),
+    ];
     final root = await _realLocation(folder);
     await deleteDownloadDirectory();
     var left = 0;

@@ -82,6 +82,7 @@ NO_BODY_IDS = {
     ("POST", "/auth/register"): "a username and a password",
     ("POST", "/auth/login"): "a username and a password",
     ("POST", "/auth/logout"): "no body: ends the caller's own session",
+    ("POST", "/auth/delete-account"): "a password: closes the caller's own account",
     ("PUT", "/settings/quality"): "a quality name",
     (
         "PATCH",
