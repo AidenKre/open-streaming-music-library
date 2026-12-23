@@ -39,6 +39,10 @@ from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 # A batch lists every track of its target (about 75 bytes each).
 BATCH_EDIT_BODY_LIMIT = 256 * 1024
 
+# The most tracks a batch may have to be answered with its result at once; a larger one
+# is accepted and runs in the background.
+BATCH_EDIT_INLINE_LIMIT = 200
+
 router = APIRouter()
 
 
