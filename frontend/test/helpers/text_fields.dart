@@ -1,0 +1,146 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/pressable.dart';
+import 'package:frontend/ui/design/text_field.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+import 'osml_app.dart';
+import 'painted_pixels.dart';
+
+/// A [TextField] with a caller that keeps what it is told and gives it back.
+class KeptField extends StatefulWidget {
+  const KeptField({
+    super.key,
+    this.text = '',
+    this.reports,
+    this.keep = _asTold,
+    required this.field,
+  });
+
+  /// What it starts with.
+  final String text;
+
+  /// Gets every text the field reports.
+  final List<String>? reports;
+
+  /// What the caller makes of a text before it keeps it.
+  final String Function(String text) keep;
+
+  final TextField Function(String text, ValueChanged<String> onChanged) field;
+
+  static String _asTold(String text) => text;
+
+  @override
+  State<KeptField> createState() => _KeptFieldState();
+}
+
+class _KeptFieldState extends State<KeptField> {
+  late String _text = widget.text;
+
+  @override
+  Widget build(BuildContext context) => widget.field(_text, (text) {
+    widget.reports?.add(text);
+    setState(() => _text = widget.keep(text));
+  });
+}
+
+const _page = ValueKey('page of fields');
+
+/// Room round the fields of [showFields], where a press is outside of all.
+const outsideFields = Offset(5, 5);
+
+/// Shows [fields] below each other, each [width] wide, or puts them in the
+/// place of the ones shown before.
+Future<void> showFields(
+  WidgetTester tester,
+  List<Widget> fields, {
+  OsmlTokens tokens = OsmlTokens.dark,
+  double width = 358,
+}) async {
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: _page,
+      child: osmlApp(
+        tokens,
+        OsmlLayoutBuilder(
+          builder: (_, _) => Padding(
+            padding: const EdgeInsets.all(40),
+            child: Column(
+              crossAxisAlignment: .start,
+              spacing: 40,
+              children: [
+                for (final field in fields)
+                  SizedBox(width: width, child: field),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+/// What [showFields] has painted.
+Future<PaintedPixels> fieldPixels(WidgetTester tester) =>
+    PaintedPixels.of(tester, find.byKey(_page));
+
+/// A focus node that goes with the test.
+FocusNode testFocusNode() {
+  final node = FocusNode();
+  addTearDown(node.dispose);
+  return node;
+}
+
+EditableTextState _editingIn(WidgetTester tester, Finder field) => tester.state(
+  find.descendant(of: field, matching: find.byType(EditableText)),
+);
+
+/// Lays out and paints what is typed in [field].
+RenderEditable editableIn(WidgetTester tester, Finder field) =>
+    _editingIn(tester, field).renderEditable;
+
+/// What stands in [field] for the eye, also when that is not what was typed.
+String shownIn(WidgetTester tester, Finder field) =>
+    editableIn(tester, field).plainText;
+
+TextSelection selectionIn(WidgetTester tester, Finder field) =>
+    _editingIn(tester, field).textEditingValue.selection;
+
+/// How many letters stand before the caret of [field], which selects nothing.
+int caretIn(WidgetTester tester, Finder field) {
+  final selection = selectionIn(tester, field);
+  expect(selection.isCollapsed, isTrue, reason: '$selection');
+  return selection.extentOffset;
+}
+
+/// Where the letter at [index] of what is typed in [field] is on the screen.
+Rect letterIn(WidgetTester tester, Finder field, int index) {
+  final editable = editableIn(tester, field);
+  final box = editable
+      .getBoxesForSelection(
+        TextSelection(baseOffset: index, extentOffset: index + 1),
+      )
+      .single;
+  return box.toRect().shift(editable.localToGlobal(Offset.zero));
+}
+
+/// The first text in [field] that is not typed and reads [words].
+Finder wordsIn(Finder field, String words) => find
+    .descendant(of: field, matching: find.text(words, findRichText: true))
+    .first;
+
+/// The clear button of [field].
+Finder clearIn(Finder field) =>
+    find.descendant(of: field, matching: find.byType(Pressable));
+
+/// Types [letters] on the keyboard at the caret of the focused [field].
+Future<void> typeIn(WidgetTester tester, Finder field, String letters) async {
+  final value = _editingIn(tester, field).textEditingValue;
+  tester.testTextInput.updateEditingValue(
+    value.replaced(value.selection, letters),
+  );
+  await tester.pump();
+}
