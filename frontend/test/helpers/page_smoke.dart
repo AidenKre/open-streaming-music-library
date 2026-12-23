@@ -1,9 +1,19 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+
+import 'app_fonts.dart';
+import 'osml_app.dart';
+import 'pump_app.dart';
 
 /// Shows [page] in each of [states], in the fonts of the app and with nothing
 /// moving, and fails where one of these does not hold:
@@ -41,4 +51,256 @@ Future<void> smokePage<S>(
   required LoadStatus Function(S state)? statusOf,
   required List<Override> Function(S state) overridesFor,
   List<double> moreWidths = const [],
-}) => throw UnimplementedError();
+}) async {
+  if (statusOf != null) _expectEachKind(states.values.map(statusOf));
+  if (states.isEmpty) fail('There is no state to look at the page in.');
+  await tester.runAsync(loadAppFonts);
+
+  final TestFlutterView(:physicalSize, :devicePixelRatio) = tester.view;
+  final textScale = tester.platformDispatcher.textScaleFactor;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  try {
+    for (final MapEntry(key: name, value: state) in states.entries) {
+      for (final room in _roomsOf(moreWidths)) {
+        await _smokeIn(
+          tester,
+          room,
+          state: name,
+          page: () => ProviderScope(
+            key: UniqueKey(),
+            overrides: overridesFor(state),
+            child: osmlApp(.dark, _Frame(pageWidth: room.page, child: page)),
+          ),
+        );
+      }
+    }
+  } finally {
+    await teardownTree(tester);
+    tester.view
+      ..physicalSize = physicalSize
+      ..devicePixelRatio = devicePixelRatio;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  }
+}
+
+/// The kinds of [LoadStatus].
+enum _StatusKind {
+  loading(LoadingStatus),
+  empty(EmptyStatus),
+  error(ErrorStatus),
+  ready(ReadyStatus);
+
+  const _StatusKind(this.type);
+
+  factory _StatusKind.of(LoadStatus status) => switch (status) {
+    LoadingStatus() => loading,
+    EmptyStatus() => empty,
+    ErrorStatus() => error,
+    ReadyStatus() => ready,
+  };
+
+  final Type type;
+}
+
+void _expectEachKind(Iterable<LoadStatus> statuses) {
+  final missing = _StatusKind.values.toSet().difference({
+    for (final status in statuses) _StatusKind.of(status),
+  });
+  if (missing.isEmpty) return;
+  fail('No state has: ${missing.map((kind) => kind.type).join(', ')}.');
+}
+
+/// The width of a page and that of the window it is in.
+typedef _Room = ({double page, double window});
+
+Set<_Room> _roomsOf(List<double> moreWidths) => {
+  for (final width in [390.0, 430.0, 1280.0, ...moreWidths])
+    (page: width, window: width),
+  for (final width in [840.0, 760.0]) (page: width, window: 1280),
+};
+
+/// The size of the text at which texts stop growing.
+const _largestText = 1.3;
+
+Future<void> _smokeIn(
+  WidgetTester tester,
+  _Room room, {
+  required String state,
+  required Widget Function() page,
+}) async {
+  final sizes = <double, _TextSizes>{};
+  for (final textScale in [1.0, _largestText, 2.0]) {
+    // The page before must not see the new window.
+    await teardownTree(tester);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = Size(room.window, room.window < 1000 ? 844 : 800);
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    final errors = await _show(tester, page());
+
+    sizes[textScale] = _textSizesOn(tester);
+    final faults = [
+      if (textScale > _largestText)
+        ..._wrongTexts(
+          sizes[textScale]!,
+          plain: sizes[1.0]!,
+          largest: sizes[_largestText]!,
+        ),
+      ...errors.map((error) => '$error'),
+      if (errors.isEmpty && textScale <= _largestText) ..._silentSigns(tester),
+    ];
+    if (faults.isEmpty) continue;
+    fail(
+      "In the state '$state', ${room.page.round()} wide, with the text at "
+      '${(textScale * 100).round()}%:\n${faults.join('\n')}',
+    );
+  }
+}
+
+/// Draws [page] and returns what went wrong meanwhile.
+Future<List<FlutterErrorDetails>> _show(
+  WidgetTester tester,
+  Widget page,
+) async {
+  final errors = <FlutterErrorDetails>[];
+  final report = FlutterError.onError;
+  FlutterError.onError = errors.add;
+  try {
+    await tester.pumpWidget(page);
+    // For what a page does once its first frame is drawn.
+    await tester.pump();
+  } finally {
+    FlutterError.onError = report;
+  }
+  return errors;
+}
+
+/// The signs that a screen reader has no words for.
+Iterable<String> _silentSigns(WidgetTester tester) sync* {
+  for (final element in find.byType(Sign).evaluate()) {
+    final sign = element.widget as Sign;
+    if (sign.label.trim().isNotEmpty) continue;
+    final spoken = tester.semantics.find(
+      find.byElementPredicate((other) => other == element),
+    );
+    if (spoken.getSemanticsData().label.trim().isNotEmpty) continue;
+    yield "A screen reader has no words for the sign '${sign.sign.name}'.";
+  }
+}
+
+/// The sizes each text is drawn at, by its characters.
+typedef _TextSizes = Map<String, Set<double>>;
+
+_TextSizes _textSizesOn(WidgetTester tester) {
+  final sizes = <String, Set<double>>{};
+
+  void add(InlineSpan span, TextStyle inherited, TextScaler scaler) {
+    if (span is! TextSpan) return;
+    final style = inherited.merge(span.style);
+    if (span.text case final text? when text.trim().isNotEmpty) {
+      (sizes[text] ??= {}).add(scaler.scale(style.fontSize!));
+    }
+    for (final part in span.children ?? const <InlineSpan>[]) {
+      add(part, style, scaler);
+    }
+  }
+
+  const unstyled = TextStyle(fontSize: kDefaultFontSize);
+  for (final object in tester.allRenderObjects) {
+    switch (object) {
+      case RenderParagraph(:final text, :final textScaler):
+      case RenderEditable(:final text?, :final textScaler):
+        add(text, unstyled, textScaler);
+    }
+  }
+  return sizes;
+}
+
+/// The texts of [sizes] that are not [_largestText] times as large as in
+/// [plain]. One that is cut or put another way there is held to its size in
+/// [largest].
+Iterable<String> _wrongTexts(
+  _TextSizes sizes, {
+  required _TextSizes plain,
+  required _TextSizes largest,
+}) sync* {
+  for (final MapEntry(key: text, value: drawn) in sizes.entries) {
+    final right =
+        plain[text]?.map((size) => size * _largestText) ??
+        largest[text] ??
+        const <double>[];
+    for (final size in drawn) {
+      if (right.any((other) => (other - size).abs() < 0.01)) continue;
+      yield "The text '$text' is drawn at $size, not at "
+          '${right.isEmpty ? 'the size it has at 130%' : right.join(' or ')}.';
+    }
+  }
+}
+
+/// Stands in for the frame of the app: the page is [pageWidth] wide, at the
+/// left, and its bottom slot goes along the whole window below it.
+class _Frame extends StatefulWidget {
+  const _Frame({required this.pageWidth, required this.child});
+
+  final double pageWidth;
+  final Widget child;
+
+  @override
+  State<_Frame> createState() => _FrameState();
+}
+
+class _FrameState extends State<_Frame> {
+  final _place = BottomSlotPlace();
+  final _area = PanelArea();
+
+  @override
+  void dispose() {
+    _area.dispose();
+    super.dispose();
+  }
+
+  // The layout builder is around the page and the place of its slot, see
+  // [PageBottomSlot].
+  @override
+  Widget build(BuildContext context) => OsmlMotion(
+    allowed: false,
+    child: OsmlLayoutBuilder(
+      builder: (_, layout) => PageFrameScope(
+        place: _place,
+        panelArea: _area,
+        bell: layout.atLeast(.wide) ? null : const _Bell(),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: .topLeft,
+                child: SizedBox(
+                  width: widget.pageWidth,
+                  height: double.infinity,
+                  child: widget.child,
+                ),
+              ),
+            ),
+            BottomSlotView(place: _place),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// As large as the bell of the frame with a number, whose letters are 44 pixels
+/// wide.
+class _Bell extends StatelessWidget {
+  const _Bell();
+
+  @override
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: Builder(
+      builder: (context) =>
+          SizedBox(width: 20 + 44 * textScaleOf(context), height: 44),
+    ),
+  );
+}

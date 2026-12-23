@@ -10,11 +10,14 @@ void pressButton(Key key) {
     WidgetsBinding.instance.rootElement,
     (w) => w.key == key,
   );
-  final button = _first(keyed, (w) => w is ButtonStyleButton)?.widget;
-  if (button is! ButtonStyleButton || button.onPressed == null) {
-    throw StateError('No enabled button at $key');
-  }
-  button.onPressed!();
+  final button = _first(keyed, (w) => w is Pressable || w is ButtonStyleButton);
+  final press = switch (button?.widget) {
+    Pressable(enabled: true, :final onTap) => onTap,
+    ButtonStyleButton(:final onPressed) => onPressed,
+    _ => null,
+  };
+  if (press == null) throw StateError('No enabled button at $key');
+  press();
 }
 
 Element? _first(Element? root, bool Function(Widget widget) matches) {

@@ -4,9 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/app_theme.dart';
+import 'package:frontend/ui/design/motion.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 
 /// How long the screen stays still after each `SCENARIO_SHOT` line.
@@ -45,12 +51,65 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
     theme: appTheme(),
     // On a phone the initial route is the scenario name, not a page, and
     // Flutter refuses `home` beside onGenerateInitialRoutes.
-    routes: {Navigator.defaultRouteName: (_) => screen.home},
+    routes: {Navigator.defaultRouteName: (_) => _rootOf(screen)},
     onGenerateInitialRoutes: (_) => [
-      MaterialPageRoute<void>(builder: (_) => screen.home),
+      MaterialPageRoute<void>(builder: (_) => _rootOf(screen)),
     ],
+    builder: (_, navigator) => OsmlTheme(
+      tokens: OsmlTokens.dark,
+      child: OsmlMotion(allowed: false, child: navigator!),
+    ),
   ),
 );
+
+Widget _rootOf(ScenarioScreen screen) => AppRoot(child: _Frame(screen));
+
+/// Stands in for the frame of the app, without any bars.
+class _Frame extends ConsumerStatefulWidget {
+  const _Frame(this.screen);
+
+  final ScenarioScreen screen;
+
+  @override
+  ConsumerState<_Frame> createState() => _FrameState();
+}
+
+class _FrameState extends ConsumerState<_Frame> {
+  final _area = PanelArea();
+  late final DestinationOpener _opener =
+      widget.screen.opener?.call(context, ref) ?? const _NoOpener();
+
+  @override
+  void dispose() {
+    _area.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FrameRegistration(
+    opener: _opener,
+    area: _area,
+    child: PageFrameScope(panelArea: _area, child: widget.screen.home),
+  );
+}
+
+/// Reports each destination as an error, which fails the run.
+class _NoOpener implements DestinationOpener {
+  const _NoOpener();
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) => false;
+
+  @override
+  void open(Destination destination) => FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: _Failure(
+        'The scenario has no opener for ${destination.runtimeType}',
+      ),
+      library: 'the scenario runner',
+    ),
+  );
+}
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
 /// steps in order. For each step: await `run`, wait until the result is drawn
