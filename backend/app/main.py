@@ -39,18 +39,8 @@ from app.database import (
 )
 from app.library import Library, library_root
 from app.library_folders import FolderChoice
-from app.routers.app_info import router as app_info_router
-from app.routers.auth import router as auth_router
-from app.routers.catalog import router as catalog_router
-from app.routers.deletions import router as deletions_router
-from app.routers.duplicates import router as duplicates_router
-from app.routers.history import router as history_router
-from app.routers.jobs import router as jobs_router
-from app.routers.lastfm import router as lastfm_router
-from app.routers.streaming import router as streaming_router
+from app.routers.all_routers import ALL_ROUTERS
 from app.routers.tracks import TagEditCounts
-from app.routers.tracks import router as tracks_router
-from app.routers.uploads import router as uploads_router
 from app.services import (
     CoverArtContext,
     CoverArtManager,
@@ -176,17 +166,8 @@ class _BackgroundWorker(Protocol):
 # The POSIX instance lock (taken in startup_event) lets
 # one process own the data folder; run with --workers 1.
 app = FastAPI(lifespan=lifespan)
-app.include_router(uploads_router)
-app.include_router(deletions_router)
-app.include_router(duplicates_router)
-app.include_router(history_router)
-app.include_router(auth_router)
-app.include_router(lastfm_router)
-app.include_router(catalog_router)
-app.include_router(streaming_router)
-app.include_router(app_info_router)
-app.include_router(tracks_router)
-app.include_router(jobs_router)
+for router in ALL_ROUTERS:
+    app.include_router(router)
 # The auth boundary is the outermost user middleware. Starlette
 # wraps the last-added middleware outermost, so add any future middleware
 # before this line.
