@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import 'line_look.dart';
-import 'osml_theme.dart';
 import 'printed_line.dart';
 
 /// A line that shows how far something is: signs in the first ink up to
@@ -37,7 +36,6 @@ class ProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = this.value?.clamp(0.0, 1.0);
-    final color = context.osml.color;
 
     return Semantics(
       container: true,
@@ -46,12 +44,6 @@ class ProgressBar extends StatelessWidget {
       child: PrintedLine(
         value: value,
         look: look,
-        inks: (
-          signs: color(.firstInk),
-          secondPrint: color(.secondInk),
-          dashes: color(.borderStrong),
-          handle: null,
-        ),
         height: switch (look) {
           .thin => 12,
           .typed => 24,

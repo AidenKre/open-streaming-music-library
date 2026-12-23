@@ -4,15 +4,9 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 import 'line_look.dart';
+import 'osml_theme.dart';
 
-/// The colours of a line. The second print is only on a typed line, and a line
-/// without a [handle] has none.
-typedef LineInks = ({
-  Color signs,
-  Color secondPrint,
-  Color dashes,
-  Color? handle,
-});
+typedef _Inks = ({Color signs, Color secondPrint, Color dashes, Color? handle});
 
 typedef _Setting = ({
   String signs,
@@ -29,28 +23,47 @@ class PrintedLine extends StatelessWidget {
     super.key,
     required this.value,
     required this.look,
-    required this.inks,
     required this.height,
+    this.handleInk,
+    this.isMuted = false,
   });
 
   /// From 0 to 1; null while it is unknown.
   final double? value;
 
   final LineLook look;
-  final LineInks inks;
   final double height;
 
+  /// The colour of the handle at [value]; null for a line without one.
+  final Color? handleInk;
+
+  /// Whether the line is in the muted text colour instead of the inks.
+  final bool isMuted;
+
   @override
-  Widget build(BuildContext context) => LimitedBox(
-    maxWidth: 200,
-    child: SizedBox(
-      width: double.infinity,
-      height: height,
-      child: CustomPaint(
-        painter: _LinePainter(value: value, look: look, inks: inks),
+  Widget build(BuildContext context) {
+    final color = context.osml.color;
+
+    return LimitedBox(
+      maxWidth: 200,
+      child: SizedBox(
+        width: double.infinity,
+        height: height,
+        child: CustomPaint(
+          painter: _LinePainter(
+            value: value,
+            look: look,
+            inks: (
+              signs: color(isMuted ? .textMuted : .firstInk),
+              secondPrint: color(isMuted ? .textMuted : .secondInk),
+              dashes: color(isMuted ? .textMuted : .borderStrong),
+              handle: handleInk,
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _LinePainter extends CustomPainter {
@@ -62,7 +75,7 @@ class _LinePainter extends CustomPainter {
 
   final double? value;
   final LineLook look;
-  final LineInks inks;
+  final _Inks inks;
 
   static const _signGap = 9.0;
 

@@ -5,6 +5,7 @@ import 'focus_ring.dart';
 import 'line_look.dart';
 import 'osml_theme.dart';
 import 'printed_line.dart';
+import 'tokens.dart';
 
 const _stepKeys = {
   SingleActivator(LogicalKeyboardKey.arrowRight): _StepIntent(1),
@@ -223,23 +224,21 @@ class _SliderState extends State<Slider> {
   }
 
   Widget _buildTarget(BuildContext context, double? shown) {
-    final color = context.osml.color;
-    final muted = color(.textMuted);
+    final OsmlColor handle;
+    if (!widget.enabled) {
+      handle = .textMuted;
+    } else {
+      handle = _drag == null ? .text : .tap;
+    }
 
     return FocusRing(
       isShown: _showsFocus,
       child: PrintedLine(
         value: shown,
         look: widget.look,
-        inks: widget.enabled
-            ? (
-                signs: color(.firstInk),
-                secondPrint: color(.secondInk),
-                dashes: color(.borderStrong),
-                handle: color(_drag == null ? .text : .tap),
-              )
-            : (signs: muted, secondPrint: muted, dashes: muted, handle: muted),
         height: 48,
+        handleInk: context.osml.color(handle),
+        isMuted: !widget.enabled,
       ),
     );
   }
