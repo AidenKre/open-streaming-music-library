@@ -210,13 +210,10 @@ void _storedDataTests() {
         final schema = await db
             .customSelect("SELECT sql FROM sqlite_master ORDER BY name")
             .get();
-        final changes = await db
-            .customSelect('SELECT total_changes() AS n')
-            .getSingle();
         return [
           [for (final r in rows) r.data],
           [for (final r in schema) r.data],
-          changes.data,
+          await db.rowsWritten(),
         ];
       }
 

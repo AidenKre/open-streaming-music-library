@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -8,6 +6,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
+import '../helpers/follow_stream.dart';
 import '../helpers/library_seed.dart' show markDownloaded;
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
@@ -68,18 +67,6 @@ Future<void> _expectList(ListQuery query, List<Object> expected) async {
     expected.length,
     reason: '$reason: count',
   );
-}
-
-/// The next value of a live list.
-Future<T> _next<T>(StreamIterator<T> values) async {
-  expect(await values.moveNext(), isTrue);
-  return values.current;
-}
-
-StreamIterator<T> _listen<T>(Stream<T> stream) {
-  final values = StreamIterator(stream);
-  addTearDown(values.cancel);
-  return values;
 }
 
 void _kindTests() {
@@ -653,11 +640,11 @@ void _liveCountTests() {
     ]) {
       test('of ${kind.name} follows added and deleted tracks', () async {
         await addArtist(1);
-        final counts = _listen(_repo.watchCount(ListQuery(kind: kind)));
-        expect(await _next(counts), one);
+        final nextCount = followStream(_repo.watchCount(ListQuery(kind: kind)));
+        expect(await nextCount(), one);
 
         await addArtist(2);
-        expect(await _next(counts), two);
+        expect(await nextCount(), two);
 
         await _db.transaction(() async {
           await (_db.delete(
@@ -667,7 +654,7 @@ void _liveCountTests() {
             _db.tracks,
           )..where((t) => t.uuidId.isIn(['lp1', 'one1']))).go();
         });
-        expect(await _next(counts), one);
+        expect(await nextCount(), one);
       });
     }
   });
@@ -699,16 +686,16 @@ void _livePlayTests() {
       test('moves ${kind.name} up on a listen, not on a tap', () async {
         await _seedThree();
         await _seed.click('track', 'b', at: 10, kind: 'play');
-        final lists = _listen(
+        final nextList = followStream(
           _watch(ListQuery(kind: kind, sort: LibrarySort.recentlyPlayed)),
         );
-        expect(await _next(lists), before);
+        expect(await nextList(), before);
 
         await _seed.click('album', '30', at: 20);
-        expect(await _next(lists), before);
+        expect(await nextList(), before);
 
         await _seed.click('track', 'c', at: 30, kind: 'play');
-        expect(await _next(lists), after);
+        expect(await nextList(), after);
       });
     }
   });
@@ -736,18 +723,18 @@ void _liveDownloadTests() {
           sort: LibrarySort.dateAdded,
           filter: LibraryFilter.downloaded,
         );
-        final lists = _listen(
+        final nextList = followStream(
           _repo
               .watchRecentlyAdded(query)
               .map((rows) => rows.map(recentlyAddedKey).toList()),
         );
-        final counts = _listen(_repo.watchCount(query));
-        expect(await _next(lists), before);
-        expect(await _next(counts), before.length);
+        final nextCount = followStream(_repo.watchCount(query));
+        expect(await nextList(), before);
+        expect(await nextCount(), before.length);
 
         await markDownloaded(_db, 'b');
-        expect(await _next(lists), after);
-        expect(await _next(counts), after.length);
+        expect(await nextList(), after);
+        expect(await nextCount(), after.length);
       });
     }
   });

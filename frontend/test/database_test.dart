@@ -1616,9 +1616,10 @@ void main() {
       "INSERT INTO queue_session_play_order (session_id, "
           "play_position, item_id) "
           "VALUES (1, 0, 1)",
-      "INSERT INTO pending_edits (uuid_id, values_json, "
-          "write_mode, updated_at) "
-          "VALUES ('t1', '{}', 'db_only', 1)",
+      "INSERT INTO pending_edits (uuid_id, values_json, write_mode, "
+          "updated_at) VALUES ('t1', '{}', 'db_only', 1)",
+      "INSERT INTO pending_batch_tracks (edit_id, uuid_id, "
+          "original_values_json) VALUES (1, 't1', '{}')",
       "INSERT INTO server_binding (local_binding_id, last_base_url, bound_at) "
           "VALUES ('b1', 'http://test:8080', 1)",
       "INSERT INTO sync_cursors (stream, value) VALUES ('catalog', 5)",
@@ -1635,8 +1636,7 @@ void main() {
           "last_checkpoint_at, state) "
           "VALUES ('l1', 1, 1, 't1', 1, 0, 1, 'accumulating')",
       "INSERT INTO durable_submissions (operation_uuid, kind, "
-          "local_binding_id, "
-          "state, created_at, updated_at) "
+          "local_binding_id, state, created_at, updated_at) "
           "VALUES ('o1', 'k', 'b1', 'prepared', 1, 1)",
       "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
           "display_name, last_state, local_binding_id, created_at, updated_at) "
@@ -1671,7 +1671,7 @@ void main() {
             .length;
 
     final tables = [for (final t in db.allTables) t.actualTableName];
-    expect(tables, hasLength(20));
+    expect(tables, hasLength(21));
     // The search tables are not Drift tables; a new one must be added here.
     final searchTables = await db
         .customSelect(
@@ -1709,8 +1709,8 @@ void main() {
   });
 
   // A column that marks a track as downloaded must be in
-  // clearedDownloadColumns, or a delete leaves the row half-cleared. Every
-  // tracks column is either server-owned or one of these.
+  // clearedDownloadColumns, or a delete leaves the row half-cleared. The sync
+  // writes every other column.
   test('clearedDownloadColumns nulls every download column of tracks', () {
     const downloadColumns = {
       'file_path',
@@ -1722,17 +1722,17 @@ void main() {
       'downloaded_codec',
       'stale_dismissed_at_revision',
     };
-    const serverOwned = {'uuid_id', 'created_at', 'last_updated', 'revision'};
+    final dto = ClientTrackDto.fromJson(_trackJson());
+    final synced = tracksCompanionFromDto(dto).toColumns(false).keys.toSet();
     final cleared = clearedDownloadColumns.toColumns(false);
     expect(cleared.keys.toSet(), downloadColumns);
     for (final entry in cleared.entries) {
       expect((entry.value as Variable).value, isNull, reason: entry.key);
     }
-    final columns = {for (final c in db.tracks.$columns) c.name};
     expect(
-      columns.difference(serverOwned),
+      {for (final c in db.tracks.$columns) c.name}.difference(synced),
       downloadColumns,
-      reason: 'a new tracks column is server-owned or a download column',
+      reason: 'a new tracks column is synced or a download column',
     );
   });
 

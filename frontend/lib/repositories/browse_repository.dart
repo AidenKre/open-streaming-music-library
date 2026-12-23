@@ -4,6 +4,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
@@ -121,6 +122,29 @@ class BrowseRepository {
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
   }
 
+  /// The live facts of each of [artistIds], by artist id, read in one
+  /// statement however many there are. The numbers are those of [watchCount]
+  /// for the artist with the same filter. An id the library does not have is
+  /// absent; an artist of whom the filter keeps nothing has zeros.
+  Stream<Map<int, ArtistFacts>> watchArtistFacts(
+    Iterable<int> artistIds, {
+    bool downloadedOnly = false,
+  }) {
+    return _db
+        .watchArtistFacts(
+          artistIds,
+          albumOrder: CollectionOrdering.artistAlbums,
+          maxCovers: ArtistFacts.maxCovers,
+          downloadedOnly: downloadedOnly,
+        )
+        .map(
+          (rows) => {
+            for (final row in rows)
+              row.read<int>('id'): ArtistFacts.fromQueryRow(row),
+          },
+        );
+  }
+
   // ── Library lists ───────────────────────────────────────────────────────
 
   // Each list is live and holds the rows of its [ListQuery] in its order:
@@ -136,12 +160,13 @@ class BrowseRepository {
   }) {
     _checkKind(query, const {MediaKind.artists});
     return _db
-        .watchArtistList(
+        .selectArtistList(
           query,
           orderBy: CollectionOrdering.artistsSortedBy(query.sort),
           limit: limit,
           offset: offset,
         )
+        .watch()
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
   }
 
@@ -152,12 +177,13 @@ class BrowseRepository {
   }) {
     _checkKind(query, const {MediaKind.albums});
     return _db
-        .watchAlbumList(
+        .selectAlbumList(
           query,
           orderBy: CollectionOrdering.albumsSortedBy(query.sort),
           limit: limit,
           offset: offset,
         )
+        .watch()
         .map((rows) => rows.map(AlbumUI.fromQueryRow).toList(growable: false));
   }
 
@@ -198,13 +224,14 @@ class BrowseRepository {
   }) => switch (query.kind) {
     MediaKind.artists =>
       _db
-          .watchArtistList(
+          .selectArtistList(
             query,
             orderBy: CollectionOrdering.artistsSortedBy(query.sort),
             withAddedAt: true,
             limit: limit,
             offset: offset,
           )
+          .watch()
           .map(
             (rows) => [
               for (final row in rows)
@@ -216,13 +243,14 @@ class BrowseRepository {
           ),
     MediaKind.albums =>
       _db
-          .watchAlbumList(
+          .selectAlbumList(
             query,
             orderBy: CollectionOrdering.albumsSortedBy(query.sort),
             withAddedAt: true,
             limit: limit,
             offset: offset,
           )
+          .watch()
           .map(
             (rows) => [
               for (final row in rows)
@@ -238,6 +266,76 @@ class BrowseRepository {
       offset: offset,
     ).map((rows) => [for (final track in rows) RecentlyAddedTrack(track)]),
   };
+
+  /// What the list of [query] has to play, live.
+  Stream<TracksInList> watchTracksInList(ListQuery query) =>
+      _db.watchTracksInList(query);
+
+  /// The uuids of the whole list of [query], of tracks or singles.
+  Future<List<String>> getListTrackUuids(ListQuery query) {
+    _checkKind(query, const {MediaKind.singles, MediaKind.tracks});
+    final order = CollectionOrdering.tracksListedBy(query);
+    return _db.getListTrackUuids(
+      query,
+      albumOrder: order.albums,
+      orderBy: order.tracks,
+    );
+  }
+
+  /// The ids of the whole list of [query], of artists.
+  Future<List<int>> getListArtistIds(ListQuery query) async {
+    _checkKind(query, const {MediaKind.artists});
+    final rows = await _db
+        .selectArtistList(
+          query,
+          orderBy: CollectionOrdering.artistsSortedBy(query.sort),
+          idsOnly: true,
+        )
+        .get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
+  /// The ids of the whole list of [query], of albums.
+  Future<List<int>> getListAlbumIds(ListQuery query) async {
+    _checkKind(query, const {MediaKind.albums});
+    final rows = await _db
+        .selectAlbumList(
+          query,
+          orderBy: CollectionOrdering.albumsSortedBy(query.sort),
+          idsOnly: true,
+        )
+        .get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
+  /// For each of [artistIds] the uuids of the tracks [getTracksForScope] gives
+  /// for that artist, in its order; an artist without one is left out.
+  Future<Map<int, List<String>>> getTrackUuidsByArtist(
+    List<int> artistIds, {
+    required bool downloadedOnly,
+  }) {
+    final order = CollectionOrdering.artistTracks;
+    return _db.getTrackUuidsByArtist(
+      artistIds,
+      albumOrder: order.albums,
+      orderBy: order.tracks,
+      downloadedOnly: downloadedOnly,
+    );
+  }
+
+  /// [getTrackUuidsByArtist] for albums, each with its own artist.
+  Future<Map<int, List<String>>> getTrackUuidsByAlbum(
+    List<int> albumIds, {
+    required bool downloadedOnly,
+  }) => _db.getTrackUuidsByAlbum(
+    albumIds,
+    orderBy: CollectionOrdering.albumTracks,
+    downloadedOnly: downloadedOnly,
+  );
+
+  /// Those of [uuids] whose tracks have a usable file on this device.
+  Future<Set<String>> getDownloadedUuids(List<String> uuids) =>
+      _db.getDownloadedUuids(uuids);
 
   // ── Tracks ──────────────────────────────────────────────────────────────
 
