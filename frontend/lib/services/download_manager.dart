@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:math';
 
 import 'package:drift/drift.dart' show TableUpdate, UpdateKind, Variable;
 import 'package:flutter/foundation.dart';
@@ -490,19 +491,28 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       _db,
     ).current())?.localBindingId;
     var pending = false;
-    final chunkSize = _deleteChunkSize;
     try {
-      for (var i = 0; i < uuidList.length; i += chunkSize) {
-        final chunk = uuidList.sublist(
-          i,
-          i + chunkSize > uuidList.length ? uuidList.length : i + chunkSize,
-        );
+      for (final chunk in _deleteChunks(uuidList)) {
         if (await _dropDownloads(chunk, token)) pending = true;
       }
     } finally {
       // Chunks committed before a failing one are published all the same.
       if (pending) _onOwnedCleanupPending?.call();
       _status.bumpVersion();
+    }
+  }
+
+  /// [uuids] in chunks of [_deleteChunkSize], the overdue ones in chunks of
+  /// their own at the end: only theirs leave their files to the runner.
+  Iterable<List<String>> _deleteChunks(List<String> uuids) sync* {
+    final overdue = uuids.where(_pool.isOverdue).toSet();
+    for (final part in [
+      [...uuids.where((uuid) => !overdue.contains(uuid))],
+      [...overdue],
+    ]) {
+      for (var i = 0; i < part.length; i += _deleteChunkSize) {
+        yield part.sublist(i, min(i + _deleteChunkSize, part.length));
+      }
     }
   }
 

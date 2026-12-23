@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/download/bounded_wait.dart';
@@ -8,6 +9,7 @@ import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 import '../../helpers/download_freeze_world.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
 
 // A second request during the wait starts a worker that takes the first
@@ -65,6 +67,48 @@ void _secondDeleteTest() {
   });
 }
 
+void _bulkDeleteTest() {
+  test('a bulk delete removes the other files at once and leaves only the '
+      "overdue one's", () async {
+    final world = await DownloadFreezeWorld.create();
+    final manager = await world.manager();
+    final stuck = _stick(manager);
+    final tracks = [
+      for (final uuid in ['a', 'b', 'c'])
+        await world.track(uuid, filePath: '$uuid.m4a'),
+    ];
+    Directory('${world.folder.path}/tracks').createSync();
+    for (final uuid in ['a', 'b', 'c']) {
+      disk(world.folder, '$uuid.m4a').writeAsBytesSync([9]);
+    }
+    // A re-download of 'a': it writes another name than the one recorded.
+    await manager.enqueueTracksAtQuality([
+      tracks.first,
+    ], quality: originalQuality);
+    await stuck.held;
+
+    final delete = manager.deleteDownloadsForUuids(['a', 'b', 'c']);
+    world.timers.fire(WorkerPool.deleteWorkerWaitBound);
+    await delete;
+
+    expect(world.files(), contains('a.m4a'));
+    expect(world.files(), isNot(contains('b.m4a')));
+    expect(world.files(), isNot(contains('c.m4a')));
+    final left = await world.db.select(world.db.ownedFileCleanupEntries).get();
+    expect(left.map((row) => row.path), ['a.m4a']);
+
+    stuck.release();
+    await manager.enqueueTracks([
+      await world.track('d'),
+    ], quality: originalQuality);
+    await manager.enqueueTracksAtQuality([
+      tracks.first,
+    ], quality: originalQuality);
+    await downloadsAre(manager, (s) => s.jobs.every((j) => j.isCompleted));
+    await pumpEventQueue();
+  });
+}
+
 /// Holds the first download just before its rename, as a stuck disk would:
 /// inside the commit step, holding its file's path lock.
 ({Future<void> held, void Function() release}) _stick(DownloadManager m) {
@@ -117,6 +161,7 @@ void _waitTests() {
 void main() {
   group('waitAtMost', _waitTests);
   _secondDeleteTest();
+  _bulkDeleteTest();
 
   late DownloadFreezeWorld world;
   late DownloadManager manager;
