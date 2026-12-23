@@ -160,19 +160,27 @@ void _drawingTests() {
 void _sizeTests() {
   testWidgets('a sign grows with the text up to 130%, also one of placed '
       'characters', (tester) async {
-    for (final sign in [OsmlSign.settings, OsmlSign.search, OsmlSign.speaker]) {
+    for (final (sign, size) in [
+      (OsmlSign.settings, SignSize.large),
+      (OsmlSign.search, SignSize.large),
+      (OsmlSign.speaker, SignSize.large),
+      (OsmlSign.more, SignSize.word),
+    ]) {
       final widths = <double, double>{};
       final boxes = <double, Size>{};
       for (final scale in [1.0, 1.3, 2.0]) {
         setTextScale(tester, scale);
-        await showPressables(tester, [
-          Sign(sign, label: 'A sign', size: .large),
-        ]);
+        await showPressables(tester, [Sign(sign, label: 'A sign', size: size)]);
         widths[scale] = (await paintedBounds(tester))!.width;
         boxes[scale] = tester.getSize(_sign);
       }
 
       expect(widths[1.3], closeTo(widths[1.0]! * 1.3, 1.5), reason: sign.name);
+      expect(
+        boxes[1.3]!.width,
+        closeTo(boxes[1.0]!.width * 1.3, 0.5),
+        reason: sign.name,
+      );
       expect(boxes[1.3]!.height, greaterThan(boxes[1.0]!.height));
       expect(widths[2.0], widths[1.3], reason: sign.name);
       expect(boxes[2.0], boxes[1.3], reason: sign.name);

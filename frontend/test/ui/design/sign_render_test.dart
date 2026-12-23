@@ -11,6 +11,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import '../../helpers/typed_parts.dart';
 import 'approved_signs.dart';
 
 /// [child] with its middle at [middle] of a [Stack].
@@ -250,14 +251,24 @@ const _letterWidth = 0.632;
 /// further apart than this.
 const _letterTolerance = 0.64;
 
+/// The same for the width of a whole sign, of up to five letters.
+const _signTolerance = 3.0;
+
 void _expectApprovedSizes(WidgetTester tester, DrawnPage page) {
   for (final drawn in page.signs) {
     final size = drawn.letters.size;
     if (size == null) continue;
-    final width = tester.getSize(find.byKey(ValueKey(drawn))).width;
+    final sign = find.byKey(ValueKey(drawn));
+    final width = tester.getSize(sign).width;
+    final spacing = textStylesIn(tester, sign).first.letterSpacing!;
     expect(
-      width / drawn.sign.characters.length,
+      width / drawn.sign.characters.length - spacing,
       closeTo(size * _letterWidth, _letterTolerance),
+      reason: drawn.label,
+    );
+    expect(
+      width,
+      closeTo(drawn.letters.width ?? width, _signTolerance),
       reason: drawn.label,
     );
   }

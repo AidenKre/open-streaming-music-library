@@ -6,9 +6,10 @@ import 'package:frontend/ui/design/tokens.dart';
 const compact = Size(390, 844);
 const wide = Size(1280, 800);
 
-/// Where an approved page has the characters of a sign, and the text size they
-/// are set in. The size is null for a sign of placed characters.
-typedef DrawnLetters = ({Offset middle, double? size});
+/// Where an approved page has the characters of a sign, how wide they are
+/// together, and the text size they are set in. The size is null for a sign of
+/// placed characters, and the width where the page does not tell it.
+typedef DrawnLetters = ({Offset middle, double? width, double? size});
 
 /// A sign where an approved page has it. [target] is what is pressed, when the
 /// sign is the name of it, and [isOnSlab] says that this is filled with the
@@ -68,11 +69,14 @@ Rect _at(double left, double top, double width, double height) =>
 
 /// The size comes from the height: a line of 14.24 is 18 high on every approved
 /// page, but its characters are set closer or wider.
-DrawnLetters _letters(double left, double top, double width, double height) =>
-    (middle: _at(left, top, width, height).center, size: height * 14.24 / 18);
+DrawnLetters _letters(double left, double top, double width, double height) => (
+  middle: _at(left, top, width, height).center,
+  width: width,
+  size: height * 14.24 / 18,
+);
 
 DrawnLetters _around(double x, double y, {double? size}) =>
-    (middle: Offset(x, y), size: size);
+    (middle: Offset(x, y), width: null, size: size);
 
 final approvedPages = [
   _playerCompact,
@@ -111,6 +115,26 @@ DrawnSign _control(
   ink: isOn ? .firstInk : .text,
   isPrintedTwice: true,
 );
+
+/// The buttons that play, in a row with its middle at [y], each with the middle
+/// of its button across. Pause is set in [pauseSize], the others in [size], and
+/// shuffle and repeat are on.
+List<DrawnSign> _controls(
+  double y,
+  List<(OsmlSign, String, double, DrawnLetters)> controls, {
+  required SignSize size,
+  required SignSize pauseSize,
+}) => [
+  for (final (sign, label, x, letters) in controls)
+    _control(
+      sign,
+      label,
+      Offset(x, y),
+      letters,
+      size: sign == .pause ? pauseSize : size,
+      isOn: sign == .shuffle || sign == .repeat,
+    ),
+];
 
 /// The signs of the bottom bar. That of the [open] page stands on a slab.
 List<DrawnSign> _bottomBar({OsmlSign? open}) => [
@@ -159,38 +183,17 @@ final _playerCompact = DrawnPage(
       size: .word,
       weight: .regular,
     ),
-    _control(
-      .shuffle,
-      'shuffle',
-      const Offset(51, 520),
-      _letters(39, 511.1, 24, 16.8),
-      isOn: true,
-    ),
-    _control(
-      .previous,
-      'prev',
-      const Offset(109, 520),
-      _letters(97, 511.1, 24, 16.8),
-    ),
-    _control(
-      .pause,
-      'pause',
-      const Offset(167, 520),
-      _letters(156.2, 508.1, 21.7, 22.8),
-      size: .large,
-    ),
-    _control(
-      .next,
-      'next',
-      const Offset(225, 520),
-      _letters(213, 511.1, 24, 16.8),
-    ),
-    _control(
-      .repeat,
-      'repeat',
-      const Offset(283, 520),
-      _letters(271, 511.1, 24, 16.8),
-      isOn: true,
+    ..._controls(
+      520,
+      [
+        (.shuffle, 'shuffle', 51, _letters(39, 511.1, 24, 16.8)),
+        (.previous, 'prev', 109, _letters(97, 511.1, 24, 16.8)),
+        (.pause, 'pause', 167, _letters(156.2, 508.1, 21.7, 22.8)),
+        (.next, 'next', 225, _letters(213, 511.1, 24, 16.8)),
+        (.repeat, 'repeat', 283, _letters(271, 511.1, 24, 16.8)),
+      ],
+      size: .small,
+      pauseSize: .large,
     ),
     _control(.speaker, 'volume', const Offset(341, 520), _around(341, 520)),
     DrawnSign(
@@ -239,42 +242,17 @@ final _playerWide = DrawnPage(
       size: .word,
       weight: .regular,
     ),
-    _control(
-      .shuffle,
-      'shuffle',
-      const Offset(738, 334),
-      _letters(724.7, 324.1, 26.6, 18.7),
+    ..._controls(
+      334,
+      [
+        (.shuffle, 'shuffle', 738, _letters(724.7, 324.1, 26.6, 18.7)),
+        (.previous, 'prev', 808, _letters(794.7, 324.1, 26.6, 18.7)),
+        (.pause, 'pause', 878, _letters(866, 320.9, 23.9, 25.2)),
+        (.next, 'next', 948, _letters(934.7, 324.1, 26.6, 18.7)),
+        (.repeat, 'repeat', 1018, _letters(1004.7, 324.1, 26.6, 18.7)),
+      ],
       size: .regular,
-      isOn: true,
-    ),
-    _control(
-      .previous,
-      'prev',
-      const Offset(808, 334),
-      _letters(794.7, 324.1, 26.6, 18.7),
-      size: .regular,
-    ),
-    _control(
-      .pause,
-      'pause',
-      const Offset(878, 334),
-      _letters(866, 320.9, 23.9, 25.2),
-      size: .extraLarge,
-    ),
-    _control(
-      .next,
-      'next',
-      const Offset(948, 334),
-      _letters(934.7, 324.1, 26.6, 18.7),
-      size: .regular,
-    ),
-    _control(
-      .repeat,
-      'repeat',
-      const Offset(1018, 334),
-      _letters(1004.7, 324.1, 26.6, 18.7),
-      size: .regular,
-      isOn: true,
+      pauseSize: .extraLarge,
     ),
     _control(.speaker, 'volume', const Offset(1194, 334), _around(1194, 334)),
   ],
@@ -387,6 +365,16 @@ final _homeCompact = DrawnPage(
       _letters(215.6, 362, 8.4, 17.7),
       target: _at(182, 350, 188, 44),
     ),
+    ..._controls(
+      761.5,
+      [
+        (.previous, 'prev', 264, _letters(255.3, 754.9, 17.3, 12.2)),
+        (.pause, 'pause', 308, _letters(300, 752.6, 16, 16.8)),
+        (.next, 'next', 352, _letters(343.3, 754.9, 17.3, 12.2)),
+      ],
+      size: .mini,
+      pauseSize: .small,
+    ),
     ..._bottomBar(open: .home),
   ],
   words: {
@@ -428,6 +416,18 @@ final _homeWide = DrawnPage(
       target: _at(513, 346, 155.2, 44),
       size: .chip,
       ink: .firstInk,
+    ),
+    ..._controls(
+      769,
+      [
+        (.shuffle, 'shuffle', 690, _letters(680.7, 762, 18.6, 13.1)),
+        (.previous, 'prev', 736, _letters(726.7, 762, 18.6, 13.1)),
+        (.pause, 'pause', 782, _letters(773.5, 759.5, 17.1, 18)),
+        (.next, 'next', 828, _letters(818.7, 762, 18.6, 13.1)),
+        (.repeat, 'repeat', 874, _letters(864.7, 762, 18.6, 13.1)),
+      ],
+      size: .mini,
+      pauseSize: .small,
     ),
   ],
   words: {
@@ -545,14 +545,14 @@ List<DrawnSign> _bannerSigns({
   DrawnSign(
     .close,
     'Offline',
-    (middle: mark, size: 20),
+    _around(mark.dx, mark.dy, size: 20),
     size: .extraLarge,
     ink: .warning,
   ),
   DrawnSign(
     .add,
     'More',
-    (middle: more, size: 16),
+    _around(more.dx, more.dy, size: 16),
     size: .regular,
     ink: .secondInk,
   ),
@@ -561,7 +561,7 @@ List<DrawnSign> _bannerSigns({
     DrawnSign(
       .close,
       'dismiss',
-      (middle: corner + const Offset(22, 22.6), size: 12),
+      _around(corner.dx + 22, corner.dy + 22.6, size: 12),
       target: corner & const Size(44, 44),
       size: .chip,
       ink: .textMuted,

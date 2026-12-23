@@ -122,11 +122,14 @@ class _Mark {
 
 /// The sizes a sign is drawn at, smallest first.
 enum SignSize {
+  /// In the small round buttons of a player bar.
+  mini(10),
+
   /// In a low chip beside its word, and in a small box of its own.
   chip(11.6),
 
   /// As large as the word of a button: the way back, and what closes a page.
-  word(12.66),
+  word(12.66, letterSpacing: 1.4),
 
   /// Beside the words of a button or a menu, and in a round button.
   small(13.7),
@@ -140,9 +143,13 @@ enum SignSize {
   /// The mark of a banner, and the main one of several on a wide page.
   extraLarge(20);
 
-  const SignSize(this._pixels);
+  const SignSize(this._pixels, {double letterSpacing = 0})
+    : _spacing = letterSpacing;
 
   final double _pixels;
+
+  /// The room after each character, at the text scale 1.
+  final double _spacing;
 }
 
 /// How thick the characters of a sign are.
@@ -213,6 +220,7 @@ class Sign extends StatelessWidget {
               textScaler: TextScaler.noScaling,
               style: style.copyWith(
                 fontSize: scaledSize * mark.size,
+                letterSpacing: size._spacing * scaledSize / size._pixels,
                 color: inkOf(mark),
               ),
             ),

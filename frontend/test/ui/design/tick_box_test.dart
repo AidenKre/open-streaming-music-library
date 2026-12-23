@@ -16,29 +16,27 @@ void main() {
 }
 
 void _lookTests() {
-  for (final (:look, :characters, :ink, :isTicked, :canBePicked) in [
-    (
-      look: TickBoxLook.ticked,
-      characters: '[√]',
-      ink: OsmlColor.firstInk,
-      isTicked: true,
-      canBePicked: true,
-    ),
-    (
-      look: TickBoxLook.empty,
-      characters: '[]',
-      ink: OsmlColor.textMuted,
-      isTicked: false,
-      canBePicked: true,
-    ),
-    (
-      look: TickBoxLook.unpickable,
-      characters: '[-]',
-      ink: OsmlColor.textMuted,
-      isTicked: false,
-      canBePicked: false,
-    ),
-  ]) {
+  for (final look in TickBoxLook.values) {
+    final (:characters, :ink, :isTicked, :canBePicked) = switch (look) {
+      .ticked => (
+        characters: '[√]',
+        ink: OsmlColor.firstInk,
+        isTicked: true,
+        canBePicked: true,
+      ),
+      .empty => (
+        characters: '[]',
+        ink: OsmlColor.textMuted,
+        isTicked: false,
+        canBePicked: true,
+      ),
+      .unpickable => (
+        characters: '[-]',
+        ink: OsmlColor.textMuted,
+        isTicked: false,
+        canBePicked: false,
+      ),
+    };
     testWidgets('a box that is ${look.name} is drawn and spoken as such', (
       tester,
     ) async {
