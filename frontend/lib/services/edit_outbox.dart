@@ -24,10 +24,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 import 'package:uuid/uuid.dart';
 
-EditWriteMode _parseMode(String wire) =>
-    wire == 'db_and_master' ? EditWriteMode.dbAndMaster : EditWriteMode.dbOnly;
-
-/// Escalates monotonically: once an edit batch opts into writing the master
+/// Escalates monotonically: once an edit opts into writing the master
 /// file, a later DB-only edit must not downgrade it back to db_only.
 EditWriteMode _escalate(EditWriteMode a, EditWriteMode b) =>
     (a == EditWriteMode.dbAndMaster || b == EditWriteMode.dbAndMaster)
@@ -106,7 +103,7 @@ class EditOutbox implements LossReporter {
     }
     final joined = await db.trackEditToJoin(uuidId);
     final effective = joined != null && joined.isUnsettled
-        ? _escalate(_parseMode(joined.writeMode), requested)
+        ? _escalate(EditWriteMode.fromWire(joined.writeMode), requested)
         : requested;
     return effective == EditWriteMode.dbAndMaster
         ? EditSavePlan.confirmMasterWrite
@@ -181,11 +178,11 @@ class EditOutbox implements LossReporter {
           return;
         }
 
-        // Snapshot the pre-edit state on the first edit of a batch — before the
+        // Snapshot the pre-edit state on the first edit of a row — before the
         // optimistic write mutates the columns — and preserve it across
         // coalescing. This is what lets take-server/discard revert locally.
         // Preserving it across a take_server marker matters too: the columns
-        // still hold the discarded batch's optimistic values, so re-reading
+        // still hold the discarded edit's optimistic values, so re-reading
         // them here would poison a later revert. A rejected row is the
         // opposite: it was already reverted locally (and a `/changes` pull may
         // have landed since), so the current columns are the true "before".
@@ -200,21 +197,24 @@ class EditOutbox implements LossReporter {
         var values = edit.toPayload();
         var mode = writeMode;
         var base = baseRevision;
-        // A take_server marker is a batch the user explicitly discarded (its
+        // A take_server marker is an edit the user explicitly discarded (its
         // refetch just hasn't run yet) — a fresh edit replaces it outright.
-        // A rejected row is a batch the server permanently refused (already
+        // A rejected row is an edit the server permanently refused (already
         // reverted locally) — same treatment: coalescing onto either would
-        // resurrect discarded/refused values, inherit the dead batch's
+        // resurrect discarded/refused values, inherit the dead edit's
         // write-mode escalation, and build on its stale base. Losing the row
-        // is fine: this batch's own flush bumps the revision, so the next
+        // is fine: this edit's own flush bumps the revision, so the next
         // `/changes` pull re-sends the full row anyway.
         if (existing != null && existing.isUnsettled) {
           final prev = existing.values;
           values = {...prev, ...values}; // latest value per touched key wins
-          mode = _escalate(_parseMode(existing.writeMode), writeMode);
+          mode = _escalate(
+            EditWriteMode.fromWire(existing.writeMode),
+            writeMode,
+          );
           // Re-editing a conflicted row rebases onto the server's revision so
           // the next flush builds on server truth instead of 409-ing again on
-          // the stale base; otherwise keep the batch's first base.
+          // the stale base; otherwise keep the row's first base.
           base =
               (existing.status == PendingEditStatus.conflicted &&
                   existing.serverRevision != null)
@@ -411,7 +411,7 @@ class EditOutbox implements LossReporter {
           // A 409 can be manufactured by our own transport retry: attempt 1
           // committed server-side but its response was lost, so the retried
           // base_revision was stale. Fetch server truth and value-compare —
-          // if every field this batch touched already holds our value, the
+          // if every field this edit touched already holds our value, the
           // edit IS applied: reconcile and drop the row instead of prompting
           // the user to resolve a conflict against their own values.
           if (await _resolveIfAlreadyApplied(row, bindingToken)) return;
@@ -478,7 +478,7 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// True when the server already holds exactly the values this batch wrote —
+  /// True when the server already holds exactly the values this edit wrote —
   /// the "conflict" is against our own committed edit (lost response +
   /// transport retry) or a value-identical concurrent edit. The local base
   /// revision is raised to the server's and the row dropped. Best-effort: any
@@ -496,13 +496,13 @@ class EditOutbox implements LossReporter {
       return false;
     }
     final edited = row.values;
-    // An empty batch (the "re-tag master from current DB values" flow with no
+    // An empty edit (the "re-tag master from current DB values" flow with no
     // field edits) has no field to verify equality against, so it can never
     // be soundly self-resolved — always fall through to the conflict path.
     if (edited.isEmpty) return false;
     // A master-file edit the server refused while it waited: equal database
     // values do not show the file was written, so the person resolves it.
-    if (_parseMode(row.writeMode) == EditWriteMode.dbAndMaster &&
+    if (EditWriteMode.fromWire(row.writeMode) == EditWriteMode.dbAndMaster &&
         row.rejectionReason != null) {
       return false;
     }
@@ -612,7 +612,7 @@ class EditOutbox implements LossReporter {
   Future<void> resolveTakeServer(int entryId) async {
     // Held under the shared mutex so this marker write can't race a
     // concurrent enqueue() reading the pre-marker row state — otherwise a
-    // fresh edit could coalesce onto the just-discarded batch before this
+    // fresh edit could coalesce onto the just-discarded edit before this
     // write lands, silently undoing the "take server" choice.
     final token = await _captureToken();
     // Only an unresolved conflict (or an earlier take-server marker) is
@@ -659,7 +659,7 @@ class EditOutbox implements LossReporter {
     if (!refreshed) return;
     // Reap under the shared mutex, and only while the row is still a marker:
     // a re-edit queued behind the refetch replaces the row with a fresh
-    // pending batch that must survive (deleting it would silently discard a
+    // pending edit that must survive (deleting it would silently discard a
     // save the user was already told succeeded).
     try {
       await mutex.run(
@@ -690,7 +690,7 @@ class EditOutbox implements LossReporter {
             .get();
     if (rows.isEmpty) return;
     // Defer the (small, cheap, but still redundant N times) parent-FTS
-    // rebuild to once after the whole batch instead of once per row.
+    // rebuild to once after all of them instead of once per row.
     for (final row in rows) {
       await _refetchTakeServer(row.uuidId!, rebuildParentFts: false);
     }
@@ -738,7 +738,7 @@ class EditOutbox implements LossReporter {
   Future<void> dismissRejected(int entryId) async {
     final token = await _captureToken();
     // Under the outbox lock and only while the row is still `rejected`: a
-    // save made since the sheet opened turned it into a fresh pending batch,
+    // save made since the sheet opened turned it into a fresh pending edit,
     // which a stale Dismiss must not delete.
     await mutex.run(
       () => binding.runFenced(token, () async {

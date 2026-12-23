@@ -241,6 +241,7 @@ class QueueSessionPlayOrder extends Table {
 /// Outbox of unflushed metadata edits, in the order they were made: an edit of
 /// one track ([uuidId]), or one edit of every track of an album or an artist
 /// ([batchId], its tracks in [PendingBatchTracks]).
+@TableIndex(name: 'idx_pending_edits_uuid', columns: {#uuidId})
 class PendingEdits extends Table {
   /// The entry's place in the order. An edit that joins a waiting entry takes
   /// that entry's place.
@@ -311,6 +312,7 @@ class PendingEdits extends Table {
 
 /// The tracks of a batch in [PendingEdits]. Deleted with it by the code that
 /// deletes it (see [AppDatabase]).
+@TableIndex(name: 'idx_pending_batch_tracks_uuid', columns: {#uuidId})
 class PendingBatchTracks extends Table {
   IntColumn get editId =>
       integer().references(PendingEdits, #id, onDelete: KeyAction.cascade)();

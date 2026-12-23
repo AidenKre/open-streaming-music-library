@@ -3022,6 +3022,44 @@
     {
       "id": 52,
       "references": [
+        7
+      ],
+      "type": "index",
+      "data": {
+        "on": 7,
+        "name": "idx_pending_edits_uuid",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "uuid_id",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "references": [
+        8
+      ],
+      "type": "index",
+      "data": {
+        "on": 8,
+        "name": "idx_pending_batch_tracks_uuid",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "uuid_id",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "references": [
         11
       ],
       "type": "index",
@@ -3043,7 +3081,7 @@
       }
     },
     {
-      "id": 53,
+      "id": 55,
       "references": [
         11
       ],
@@ -3057,7 +3095,7 @@
       }
     },
     {
-      "id": 54,
+      "id": 56,
       "references": [
         15
       ],
@@ -3071,7 +3109,7 @@
       }
     },
     {
-      "id": 55,
+      "id": 57,
       "references": [
         16
       ],
@@ -3098,7 +3136,7 @@
       }
     },
     {
-      "id": 56,
+      "id": 58,
       "references": [
         17
       ],
@@ -3125,7 +3163,7 @@
       }
     },
     {
-      "id": 57,
+      "id": 59,
       "references": [
         17
       ],
@@ -3164,7 +3202,7 @@
       }
     },
     {
-      "id": 58,
+      "id": 60,
       "references": [
         17
       ],
@@ -3187,7 +3225,7 @@
       }
     },
     {
-      "id": 59,
+      "id": 61,
       "references": [
         17
       ],
@@ -3210,7 +3248,7 @@
       }
     },
     {
-      "id": 60,
+      "id": 62,
       "references": [
         17
       ],
@@ -3237,7 +3275,7 @@
       }
     },
     {
-      "id": 61,
+      "id": 63,
       "references": [
         17
       ],
@@ -3276,7 +3314,7 @@
       }
     },
     {
-      "id": 62,
+      "id": 64,
       "references": [
         17
       ],
@@ -3781,6 +3819,24 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_queue_session_play_order_session_item ON queue_session_play_order (session_id, item_id)"
+        }
+      ]
+    },
+    {
+      "name": "idx_pending_edits_uuid",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_pending_edits_uuid ON pending_edits (uuid_id)"
+        }
+      ]
+    },
+    {
+      "name": "idx_pending_batch_tracks_uuid",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_pending_batch_tracks_uuid ON pending_batch_tracks (uuid_id)"
         }
       ]
     },

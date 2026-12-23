@@ -1,14 +1,25 @@
 part of 'database.dart';
 
-/// Every track an entry of the outbox edits, one row per entry and track.
+/// What a stored edit says.
+extension StoredEdit on PendingEdit {
+  /// The touched fields and their values (a null value is an explicit clear).
+  Map<String, Object?> get values => _decodeFields(valuesJson);
+
+  bool get isUnsettled => PendingEditStatus.unsettled.contains(status);
+}
+
+Map<String, Object?> _decodeFields(String json) =>
+    (jsonDecode(json) as Map).cast<String, Object?>();
+
+/// Every track an entry of the outbox edits, one row per entry and track. Two
+/// selects, so that a lookup of one track uses the index of each table.
 const _editedTracks =
-    'SELECT e.id, e.status, e.write_mode, e.values_json, '
-    'b.edit_id IS NOT NULL AS in_batch, '
-    'COALESCE(b.uuid_id, e.uuid_id) AS uuid_id, '
-    'COALESCE(b.original_values_json, e.original_values_json) '
-    'AS original_values_json '
-    'FROM pending_edits e '
-    'LEFT JOIN pending_batch_tracks b ON b.edit_id = e.id';
+    'SELECT id, status, write_mode, values_json, 0 AS in_batch, uuid_id, '
+    'original_values_json FROM pending_edits WHERE uuid_id IS NOT NULL '
+    'UNION ALL '
+    'SELECT e.id, e.status, e.write_mode, e.values_json, 1, b.uuid_id, '
+    'b.original_values_json FROM pending_batch_tracks b '
+    'JOIN pending_edits e ON e.id = b.edit_id';
 
 /// What one entry of the outbox did to one track.
 typedef _TrackEdit = ({
@@ -32,7 +43,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
       rejectionReason: Value(trackGoneRejectionReason),
       serverRevision: Value(null),
     );
-    const unsettled = [PendingEditStatus.pending, PendingEditStatus.conflicted];
+    const unsettled = PendingEditStatus.unsettled;
     await (update(pendingEdits)
           ..where((t) => t.uuidId.isIn(uuids) & t.status.isIn(unsettled)))
         .write(gone);
@@ -184,9 +195,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
               ),
           ],
           values: entry.values,
-          writeMode: entry.writeMode == EditWriteMode.dbAndMaster.wire
-              ? EditWriteMode.dbAndMaster
-              : EditWriteMode.dbOnly,
+          writeMode: EditWriteMode.fromWire(entry.writeMode),
         ),
     ];
   });
@@ -238,8 +247,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   Future<(Map<String, _TrackEdit>, Map<String, List<_TrackEdit>>)>
   _trackEditsFrom(int id) async {
     final rows = await customSelect(
-      'SELECT * FROM ($_editedTracks) WHERE uuid_id IS NOT NULL '
-      'AND original_values_json IS NOT NULL '
+      'SELECT * FROM ($_editedTracks) WHERE original_values_json IS NOT NULL '
       "AND (id = ?1 OR (id > ?1 AND status <> '${PendingEditStatus.rejected}'))"
       ' ORDER BY id',
       variables: [Variable.withInt(id)],
@@ -377,14 +385,13 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// `db_and_master` when any of them has it. Lets Get Info reflect a queued
   /// master write when it reopens. Only `pending`/`conflicted` rows are active
   /// edits whose write mode should inform a new save's default — a
-  /// `take_server` marker's write mode is a leftover from the batch it's
-  /// discarding, and a `rejected` row's edit was already reverted, so neither
+  /// `take_server` marker's write mode is a leftover from the edit it
+  /// discards, and a `rejected` row's edit was already reverted, so neither
   /// should leak into a fresh save.
   Future<String?> pendingWriteMode(String uuidId) async {
     final rows = await customSelect(
       'SELECT DISTINCT write_mode FROM ($_editedTracks) WHERE uuid_id = ? '
-      "AND status IN ('${PendingEditStatus.pending}', "
-      "'${PendingEditStatus.conflicted}')",
+      "AND status IN ('${PendingEditStatus.unsettled.join("', '")}')",
       variables: [Variable.withString(uuidId)],
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).get();

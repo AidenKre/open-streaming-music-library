@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -12,6 +13,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 
 import '../helpers/edit_outbox_harness.dart';
+import '../helpers/query_probes.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
 import '../helpers/test_container.dart';
@@ -22,6 +24,7 @@ void main() {
   _orderTests();
   _takeBackTests();
   _flushTests();
+  _indexTests();
 }
 
 void _storedTests() {
@@ -181,6 +184,16 @@ void _orderTests() {
       );
     });
 
+    test('an edit joins the waiting edit of its track when the batch in '
+        'between was refused', () async {
+      await h.editTrack('a', {'title': 'One'});
+      final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
+      await h.refuse(id);
+      await h.editTrack('a', {'title': 'Two'});
+      final own = (await h.entries()).singleWhere((e) => e.uuidId == 'a');
+      expect(jsonDecode(own.valuesJson), {'title': 'Two'});
+    });
+
     test('a save asks about the files only when the edit it joins writes '
         'them', () async {
       final edit = const MetadataEdit.empty().set('title', 'New');
@@ -238,6 +251,14 @@ void _takeBackTests() {
       expect(await h.shown('b', 'genre'), isNull);
     });
 
+    test('restores a field that a later, refused edit also touched', () async {
+      final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
+      await h.refuse(await h.editAll(firstAlbum, ['a'], {'genre': 'Folk'}));
+      expect(await h.shown('a', 'genre'), 'Jazz');
+      await h.outbox.takeBackBatch(id);
+      expect(await h.shown('a', 'genre'), isNull);
+    });
+
     // Whatever is taken back, in any order, what is shown is always the
     // starting library with the edits that are left applied in their order.
     for (final order in const [
@@ -281,7 +302,8 @@ void _takeBackTests() {
 }
 
 void _flushTests() {
-  test('a flush sends no batch, and no track edit that follows one', () async {
+  test('a flush sends no batch, and no track edit that follows one unless the '
+      'batch was refused', () async {
     final db = testDatabase();
     final server = StampedServer()..stamp = null;
     final h = await EditOutboxHarness.seeded(
@@ -294,6 +316,8 @@ void _flushTests() {
       ),
     );
     await h.editTrack('b', {'title': 'Sent'});
+    final refused = await h.editAll(otherAlbum, ['c'], {'genre': 'Folk'});
+    await h.refuse(refused);
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
     await h.editTrack('b', {'genre': 'Behind'});
     await h.editTrack('c', {'title': 'Sent too'});
@@ -303,7 +327,38 @@ void _flushTests() {
     expect(server.requests, ['PATCH /tracks/b', 'PATCH /tracks/c']);
     expect(
       [for (final e in await h.entries()) e.uuidId ?? e.batchId],
-      [id, 'b'],
+      [refused, id, 'b'],
     );
+  });
+}
+
+void _indexTests() {
+  test('the edits of a track are looked up by its id, alone and in '
+      'batches', () async {
+    final recorder = SelectRecorder(capture: true);
+    final db = testDatabase(interceptor: recorder);
+    await db.customSelect('SELECT 1').get();
+    recorder.reset();
+    await db.trackEditToJoin('a');
+    await db.pendingWriteMode('a');
+    await db.trackEditsToSend();
+
+    final lookups = [...recorder.statements];
+    expect(lookups, hasLength(3));
+    for (final lookup in lookups) {
+      final plan = await db
+          .customSelect(
+            'EXPLAIN QUERY PLAN ${lookup.sql}',
+            variables: [for (final a in lookup.args) Variable(a)],
+          )
+          .get();
+      final steps = [for (final r in plan) r.read<String>('detail')];
+      for (final index in [
+        'idx_pending_edits_uuid',
+        'idx_pending_batch_tracks_uuid',
+      ]) {
+        expect(steps, contains(contains(index)), reason: lookup.sql);
+      }
+    }
   });
 }

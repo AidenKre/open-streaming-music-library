@@ -1,18 +1,5 @@
 part of 'database.dart';
 
-/// What the stored JSON of an edit holds.
-extension StoredEdit on PendingEdit {
-  /// The touched fields and their values (a null value is an explicit clear).
-  Map<String, Object?> get values => _decodeFields(valuesJson);
-
-  bool get isUnsettled =>
-      status == PendingEditStatus.pending ||
-      status == PendingEditStatus.conflicted;
-}
-
-Map<String, Object?> _decodeFields(String json) =>
-    (jsonDecode(json) as Map).cast<String, Object?>();
-
 /// The album rows a queued album edit shows its new name and year on.
 mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
   /// Runs [body] with every album row as it is without the queued edits, then
