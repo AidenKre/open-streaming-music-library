@@ -68,20 +68,46 @@ class SamplePages {
   /// its first line.
   final bool isWide;
 
-  /// The Albums tab of the library. [isSelecting] is its select mode, with a
-  /// bar.
-  PageSpec library({bool isSelecting = false}) => PageSpec(
-    title: PageTitle(
-      'Library',
-      lineBelow: isWide
-          ? '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks'
-          : '23 albums',
-    ),
+  /// The Albums tab of the library, with [listHead] above its albums where that
+  /// is given. [isSelecting] is its select mode, with a bar. When it [isEmpty]
+  /// it has no music.
+  PageSpec library({
+    bool isSelecting = false,
+    bool isEmpty = false,
+    Widget? listHead,
+  }) => PageSpec(
+    title: PageTitle('Library', lineBelow: _libraryCounts(isEmpty: isEmpty)),
     headerButtons: isWide ? const [] : const [_Shuffle(), _SettingsSign()],
     tools: _libraryTools,
     select: SelectButton(isSelecting: isSelecting, onTap: _ignore),
     bottomSlot: isSelecting ? const _SelectBar() : null,
-    body: _albumTiles,
+    body: [
+      if (listHead != null)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            isWide ? 40 : 18,
+            8,
+            isWide ? 40 : 16,
+            8,
+          ),
+          sliver: SliverToBoxAdapter(child: listHead),
+        ),
+      if (isEmpty) _noAlbums else ..._albumTiles,
+    ],
+  );
+
+  String _libraryCounts({required bool isEmpty}) => switch ((isWide, isEmpty)) {
+    (true, false) => '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks',
+    (true, true) => '0 artists  ·  0 albums  ·  0 singles  ·  0 tracks',
+    (false, false) => '23 albums',
+    (false, true) => '0 albums',
+  };
+
+  Widget get _noAlbums => SliverPadding(
+    padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 18, vertical: 8),
+    sliver: const SliverToBoxAdapter(
+      child: _Words('No albums', color: .textMuted),
+    ),
   );
 
   PageTools get _libraryTools =>
@@ -180,7 +206,7 @@ class SamplePages {
 
   List<Widget> get _albumTiles => [
     SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 18, vertical: 8),
       sliver: SliverGrid.builder(
         itemCount: 40,
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
