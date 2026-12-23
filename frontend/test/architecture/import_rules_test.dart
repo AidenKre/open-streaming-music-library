@@ -178,6 +178,7 @@ final b = Box.wide(left: 9.5, right: 9.5);
 final c = m.Box(7);
 final Box d = .of(6);
 final e = Cup(size: 5);
+final f = cups[0].of(4);
 ''',
         'stock/b.dart': 'final a = Box(8, size: 5);',
       }),
@@ -187,6 +188,7 @@ final e = Cup(size: 5);
         'shop/a.dart passes 7 to m.Box (why)',
         'shop/a.dart passes 6 to .of (why)',
         'shop/a.dart passes 5 as size (why)',
+        'shop/a.dart passes 4 to .of (why)',
       ],
     );
   });

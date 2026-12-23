@@ -50,6 +50,7 @@ void main() {
   _viewNumberTests();
   _featureCodeTests();
   _platformTests();
+  _apiClientTests();
   _sharedWidgetTests();
   _lowerLayerTests();
   _playbackTests();
@@ -636,6 +637,21 @@ void _platformTests() {
   });
 }
 
+void _apiClientTests() {
+  test('no file uses an API client of the whole process', () {
+    expect(
+      _offences({
+        'services/a.dart': 'final a = [ApiClient.instance, ApiClient.init(b)];',
+        'services/b.dart': '// ApiClient.instance\nfinal a = ApiClient(b);',
+      }),
+      [
+        'services/a.dart uses ApiClient.instance',
+        'services/a.dart uses ApiClient.init',
+      ],
+    );
+  });
+}
+
 void _sharedWidgetTests() {
   test('a shared widget imports no feature, shell or old page, but the model '
       'and the design layer', () {
@@ -1108,7 +1124,7 @@ void _libTests() {
         ...rule.barred,
     };
     final inCode = {for (final file in appSources.files.values) ...file.names};
-    const ofDartOrFlutter = {
+    const notDeclaredInLib = {
       'GestureDetector',
       'Navigator',
       'showGeneralDialog',
@@ -1124,10 +1140,12 @@ void _libTests() {
       '.now',
       '.timestamp',
       'Stopwatch',
+      'ApiClient.instance',
+      'ApiClient.init',
     };
 
-    expect(barred, containsAll(ofDartOrFlutter));
-    expect(barred.difference(ofDartOrFlutter).difference(inCode), isEmpty);
+    expect(barred, containsAll(notDeclaredInLib));
+    expect(barred.difference(notDeclaredInLib).difference(inCode), isEmpty);
   });
 
   test('main.dart is in no layer because it starts the ui', () {

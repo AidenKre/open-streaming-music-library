@@ -202,8 +202,9 @@ class NamesRule extends Rule {
 
 /// No file in [layer] writes a number other than 0 (see [SourceNumber]) in one
 /// of [calls], or for an argument named in [arguments], whatever is called.
-/// `Color` in [calls] stands for all constructors of the class, `.all` only for
-/// the shorthand.
+/// `Color` in [calls] stands for everything called on the class, `.all` for the
+/// shorthand and for a call on what has no plain name (`rows[0].all(8)`), but
+/// not for `Border.all`.
 class NumbersRule extends Rule {
   const NumbersRule(
     this.layer, {

@@ -102,6 +102,13 @@ List<Rule> layeringRules(SourceTree lib) {
       because: 'the app asks Capabilities what it can do here',
     ),
     NamesRule(
+      Layer.anything(),
+      barred: const {'ApiClient.instance', 'ApiClient.init'},
+      because:
+          'an API client belongs to one signed-in scope, never to the '
+          'process',
+    ),
+    NamesRule(
       Layer(
         'features/ and models/app/',
         (target) => _features.holds(target) || _appModels.holds(target),
