@@ -1,8 +1,6 @@
-// What the Uploads page shows, computed from the local
-// upload intents, the running transfers' progress and whether network work
-// is possible. Pure model code: the row actions (cancel, reselect, retry,
-// archive files) and when network actions are off live here; the review and
-// attention predicates and the shared state sets live in
+// What the Uploads page shows, computed from the local upload intents, the
+// running transfers' progress and whether network work is possible. The
+// review and attention predicates and the shared state sets live in
 // upload_item_rules.dart.
 import 'dart:math' as math;
 
@@ -12,6 +10,7 @@ import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadTally, UploadUsage;
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -1015,7 +1014,7 @@ class UploadsOverview {
   /// null when they are on.
   String? get unavailableText => switch (availability) {
     UploadsAvailability.available => null,
-    UploadsAvailability.offline => 'Unavailable while offline',
+    UploadsAvailability.offline => unavailableOfflineMessage,
     UploadsAvailability.serverBlocked =>
       'Unavailable while network features are paused',
     UploadsAvailability.cachedOnly => 'Waiting for the server to answer',
