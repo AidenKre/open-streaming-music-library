@@ -15,9 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 export 'package:frontend/services/app_settings.dart';
 
-/// Shown when the settings could not be loaded, which reads only this device's
-/// saved preferences. The same sentence as the session's
-/// unreadable-preferences notice.
+/// Shown when this device's saved preferences could not be read.
 const settingsUnreadableMessage =
     "This device's saved settings could not be read.";
 
