@@ -8,6 +8,7 @@ import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/mouse.dart';
 import '../../helpers/typed_parts.dart';
 import 'collection_row_samples.dart';
 import 'track_row_stage.dart';
@@ -23,6 +24,8 @@ void main() {
   _spokenTests();
   _detailTests();
   _unknownTests();
+  _hoveredDownloadTests();
+  _lastLineTests();
   for (final kind in RowKind.values) {
     _downloadTests(kind);
     _playingTests(kind);
@@ -129,6 +132,66 @@ void _unknownTests() {
       }
     }
     expect(spokenLabels(tester), ['Artist, Mira Velde']);
+  });
+}
+
+void _hoveredDownloadTests() {
+  testWidgets('a hovered album row never cuts the count of its download beside '
+      'the moving bars and the actions, however narrow it is on a wide '
+      'layout', (tester) async {
+    final mouse = await mouseAt(tester, const Offset(0, 399));
+    addTearDown(mouse.removePointer);
+    for (final textScale in [1.0, 1.3]) {
+      setTextScale(tester, textScale);
+      for (var width = 320.0; width <= 500; width += 10) {
+        await showRowIn(
+          tester,
+          sampleRow(
+            .album,
+            RowReports(),
+            isPlaying: true,
+            download: _threeOfTwelve,
+          ),
+          width: width,
+          screenWidth: 1280,
+        );
+        await mouse.moveTo(rowPlace(tester).center);
+        await tester.pump();
+
+        expect(
+          typedOnRow(tester),
+          allOf(contains('3/12'), contains('PLAY NEXT')),
+          reason: '$width pixels wide at $textScale',
+        );
+        await mouse.moveTo(const Offset(0, 399));
+        await tester.pump();
+      }
+    }
+  });
+}
+
+void _lastLineTests() {
+  testWidgets('the state of the download of an artist stands after the last '
+      'line of facts', (tester) async {
+    for (final screen in RowScreen.values) {
+      await showRow(
+        tester,
+        ArtistRow(
+          id: 'c9',
+          cover: const SizedBox.expand(),
+          name: 'Mira Velde',
+          factLines: const ['5 albums', '56 tracks'],
+          download: _threeOfTwelve,
+          onTap: (_) {},
+        ),
+        screen: screen,
+      );
+      expect(
+        typedOnRow(tester),
+        endsWith('5 albums 56 tracks · 3/12'),
+        reason: screen.name,
+      );
+    }
   });
 }
 

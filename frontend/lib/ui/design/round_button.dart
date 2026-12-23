@@ -12,7 +12,7 @@ enum RoundButtonSize {
   /// In a player bar.
   small(ringRadius: 14, sign: SignSize.mini, mainSign: SignSize.small),
 
-  /// On the compact player.
+  /// On the compact player, and for the play buttons of an artist in a list.
   regular(ringRadius: 18, sign: SignSize.small, mainSign: SignSize.large),
 
   /// On the wide player, and beside a name.
@@ -34,12 +34,12 @@ enum RoundButtonSize {
 }
 
 /// A sign in a thin typed ring, for what is known by its sign: the controls of
-/// the player.
+/// the player, and Play and Shuffle of an artist in a list.
 ///
 /// The ring and the sign are printed twice. [OsmlSign.play] and
-/// [OsmlSign.pause], the main ones of the controls, have a larger sign and a
-/// ring in [OsmlColor.text] that is a pixel larger. The ring grows with the
-/// text, as the sign does.
+/// [OsmlSign.pause], the main ones, have a larger sign and a ring in
+/// [OsmlColor.text] that is a pixel larger. The ring grows with the text, as
+/// the sign does.
 ///
 /// Pressed, disabled and busy it looks and is spoken as a framed `Button`, and
 /// [OsmlSign.pending] stands in the place of the sign while it is busy. A

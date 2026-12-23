@@ -210,7 +210,13 @@ enum SamplePicture {
   lanternCoast(_paintSun),
   signalDrift(_paintSplit),
   quietHours(_paintStripes),
-  paperHearts(_paintWideRings);
+  paperHearts(_paintWideRings),
+  signalFires(_paintMountains),
+  twoLamps(_paintSquares),
+  nightGlass(_paintCross),
+
+  /// Of the artist.
+  halcyonPier(_paintBlocks);
 
   const SamplePicture(this._paint);
 
@@ -441,6 +447,89 @@ void _paintSplit(Canvas canvas) {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 8,
     );
+}
+
+/// A dark and a violet mountain under a pale moon in an orange sky.
+void _paintMountains(Canvas canvas) => canvas
+  ..drawColor(const Color(0xFF5C2C74), BlendMode.src)
+  ..drawRect(
+    const Rect.fromLTWH(0, 0, 100, 40),
+    Paint()..color = const Color(0xFFB07C4C),
+  )
+  ..drawCircle(
+    const Offset(51, 25),
+    12,
+    Paint()..color = const Color(0xFFBFE6DC),
+  )
+  ..drawPath(
+    Path()..addPolygon(const [
+      Offset(71, 27),
+      Offset(80, 42),
+      Offset(62, 42),
+    ], true),
+    Paint()..color = const Color(0xFF6A3688),
+  )
+  ..drawPath(
+    Path()..addPolygon(const [
+      Offset(31, 28),
+      Offset(51, 50),
+      Offset(30, 86),
+      Offset(2, 82),
+      Offset(2, 58),
+    ], true),
+    Paint()..color = const Color(0xFF30203E),
+  );
+
+/// A red hook, a red and a pale square on dark violet.
+void _paintSquares(Canvas canvas) {
+  const dark = Color(0xFF15101F);
+  const violet = Color(0xFF2C1C48);
+  const red = Color(0xFFA8505C);
+  _paintGrid(canvas, const [
+    [dark, dark, dark, violet],
+    [red, red, dark, violet],
+    [violet, red, violet, red],
+    [red, violet, violet, Color(0xFFCDEBCB)],
+  ]);
+}
+
+/// A pale cross between purple blocks.
+void _paintCross(Canvas canvas) {
+  const purple = Color(0xFF8A40A0);
+  const dark = Color(0xFF1C2430);
+  const pale = Color(0xFFE3C8C4);
+  _paintGrid(canvas, const [
+    [purple, dark, pale, dark],
+    [purple, pale, pale, pale],
+    [Color(0xFF2F5F55), purple, purple, dark],
+    [purple, dark, pale, dark],
+  ]);
+}
+
+/// Violet, pink and green blocks.
+void _paintBlocks(Canvas canvas) {
+  const violet = Color(0xFF4E4690);
+  const dark = Color(0xFF101C12);
+  const pink = Color(0xFFE3B9CB);
+  const green = Color(0xFF347034);
+  _paintGrid(canvas, const [
+    [violet, dark, pink, dark],
+    [green, dark, pink, violet],
+    [pink, violet, green, violet],
+    [dark, violet, violet, dark],
+  ]);
+}
+
+/// Four rows of four squares in the colours of [inks].
+void _paintGrid(Canvas canvas, List<List<Color>> inks) {
+  for (final (row, line) in inks.indexed) {
+    for (final (column, ink) in line.indexed) {
+      canvas.drawRect(
+        Rect.fromLTWH(25.0 * column, 25.0 * row, 25, 25),
+        Paint()..color = ink,
+      );
+    }
+  }
 }
 
 const albumOnCompact = SamplePage(

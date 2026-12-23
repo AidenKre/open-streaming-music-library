@@ -4,6 +4,9 @@ import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/tooltip.dart';
 import 'package:frontend/ui/design/typed_width.dart';
 
+/// What a screen reader says of a row in which nothing can play.
+const spokenCannotPlay = 'Can’t play now';
+
 /// One thing a row says, in a line with others.
 @immutable
 class RowWord {
@@ -58,7 +61,7 @@ class RowWords extends StatelessWidget {
     super.key,
     this.step = .body,
     this.ink = .textMuted,
-    this.goesOn = false,
+    this.startsWithDot = false,
     this.explanation,
   });
 
@@ -66,8 +69,8 @@ class RowWords extends StatelessWidget {
   final OsmlType step;
   final OsmlColor ink;
 
-  /// Whether other words stand before these, so that they begin with a dot.
-  final bool goesOn;
+  /// Whether they begin with a dot, for other words stand before them.
+  final bool startsWithDot;
 
   /// Shown beside the words while a mouse is over them; null for none. The row
   /// speaks it.
@@ -82,12 +85,12 @@ class RowWords extends StatelessWidget {
     List<RowWord> words, {
     OsmlType step = .body,
     OsmlColor ink = .textMuted,
-    bool goesOn = false,
+    bool startsWithDot = false,
   }) => TextSpan(
     style: osml.type(step).copyWith(color: osml.color(ink)),
     children: [
       for (final (index, word) in words.indexed) ...[
-        if (index > 0 || goesOn)
+        if (index > 0 || startsWithDot)
           TextSpan(text: word.isState ? ' · ' : betweenFacts),
         TextSpan(
           text: word.isInCapitals ? word.text.toUpperCase() : word.text,
@@ -100,7 +103,13 @@ class RowWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final line = Text.rich(
-      spanOf(context.osml, words, step: step, ink: ink, goesOn: goesOn),
+      spanOf(
+        context.osml,
+        words,
+        step: step,
+        ink: ink,
+        startsWithDot: startsWithDot,
+      ),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
@@ -145,7 +154,7 @@ class FactsAndState extends StatelessWidget {
           [state],
           step: step,
           ink: ink,
-          goesOn: true,
+          startsWithDot: true,
         );
         final left = room.maxWidth - typedWidth(context, after);
         if (left < _leastFacts) return alone;
@@ -155,7 +164,7 @@ class FactsAndState extends StatelessWidget {
             Flexible(
               child: RowWords(facts, step: step, ink: ink),
             ),
-            RowWords([state], step: step, ink: ink, goesOn: true),
+            RowWords([state], step: step, ink: ink, startsWithDot: true),
           ],
         );
       },

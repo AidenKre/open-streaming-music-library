@@ -1,5 +1,6 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/playing_bars.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/mouse.dart';
@@ -39,7 +40,9 @@ void main() {
 
   _nameTests();
   _factTests();
+  _barsTests();
   _hoveredTests();
+  _hoveredNameTests();
 }
 
 void _nameTests() {
@@ -128,6 +131,106 @@ void _factTests() {
       expectLinesFit(tester, shownRow, name: 'the row at $textScale');
       _expectApart(tester, count: 3, reason: 'at $textScale');
     }
+  });
+}
+
+void _barsTests() {
+  for (final facts in [
+    const <String>[],
+    ['5 albums'],
+  ]) {
+    for (final screen in RowScreen.values) {
+      testWidgets('the moving bars of an artist with the facts $facts stay on '
+          'the row and leave the facts where they are under the name, at both '
+          'text sizes, ${screen.name}', (tester) async {
+        for (final textScale in [1.0, 1.3]) {
+          setTextScale(tester, textScale);
+          final resting = await _factsUnderName(tester, facts, screen);
+          final playing = await _factsUnderName(
+            tester,
+            facts,
+            screen,
+            isPlaying: true,
+          );
+          // Places are given in tenths of a pixel.
+          expect(playing, moreOrLessEquals(resting, epsilon: 0.3));
+
+          final row = rowPlace(tester);
+          final bars = tester.getRect(find.byType(PlayingBars));
+          expect(row.expandToInclude(bars), row, reason: 'at $textScale');
+          expect(bars.height, moreOrLessEquals(24 * textScale));
+        }
+      });
+    }
+  }
+}
+
+/// Shows an artist with [facts] and without play buttons, and checks that the
+/// facts are on the row. Gives how far below the name they begin, 0 where there
+/// are none.
+Future<double> _factsUnderName(
+  WidgetTester tester,
+  List<String> facts,
+  RowScreen screen, {
+  bool isPlaying = false,
+}) async {
+  await showRow(
+    tester,
+    sampleRow(
+      .artist,
+      RowReports(),
+      facts: facts,
+      isPlaying: isPlaying,
+      hasPlay: false,
+      hasShuffle: false,
+    ),
+    screen: screen,
+  );
+  if (facts.isEmpty) return 0;
+  final row = rowPlace(tester);
+  final place = placeOf(tester, facts.single);
+  expect(row.expandToInclude(place), row, reason: 'playing: $isPlaying');
+  return place.top - placeOf(tester, RowKind.artist.sampleName).top;
+}
+
+void _hoveredNameTests() {
+  testWidgets('a name of an artist on one line stays on it when the actions '
+      'come beside it, and the facts stay where they are', (tester) async {
+    const name = 'The Quiet Engines';
+    final mouse = await mouseAt(tester, const Offset(0, 399));
+    addTearDown(mouse.removePointer);
+    await showRowIn(
+      tester,
+      sampleRow(
+        .artist,
+        RowReports(),
+        name: name,
+        facts: ['4 albums'],
+        hasPlay: false,
+        hasShuffle: false,
+      ),
+      width: 384,
+      screenWidth: 1280,
+    );
+    final height = rowPlace(tester).height;
+    final facts = placeOf(tester, '4 albums');
+    expect(placeOf(tester, name).bottom, lessThan(facts.top + 3));
+
+    await mouse.moveTo(rowPlace(tester).center);
+    await tester.pump();
+
+    expect(typedOnRow(tester), contains('PLAY NEXT'));
+    expect(rowPlace(tester).height, height);
+    expect(placeOf(tester, '4 albums'), facts);
+    final named = [
+      for (final line in linesOf(tester, shownRow))
+        if (name.contains(line.text)) line.text,
+    ];
+    expect(named, [allOf(startsWith('The'), isNot(name))]);
+    final letters = tester.renderObject<RenderParagraph>(
+      find.text(name, findRichText: true),
+    );
+    expect(letters.didExceedMaxLines, isTrue, reason: 'it ends in "…"');
   });
 }
 

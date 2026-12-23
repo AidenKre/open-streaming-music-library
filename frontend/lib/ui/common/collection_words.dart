@@ -35,7 +35,7 @@ String spokenCollection({
   kind,
   name,
   ...facts,
-  if (isPlaying) 'Playing',
+  if (isPlaying) RowWord.playing.text,
   ?download._spoken,
-  if (!canPlay) 'Can’t play now',
+  if (!canPlay) spokenCannotPlay,
 ].join(', ');

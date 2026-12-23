@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/round_button.dart';
@@ -95,7 +97,7 @@ class ArtistRowFace extends StatelessWidget {
     final facts = _factLines(context);
     final places = ArtistRowPlaces(
       nameHeight: name.height,
-      factsHeight: facts.length * (_lineGap + _factHeight(context)),
+      factsHeight: _factsHeight(context, facts.length),
       isWide: input.isWide,
       isRuled: row.ruled,
       hasMore: _hasMore,
@@ -116,6 +118,7 @@ class ArtistRowFace extends StatelessWidget {
           Positioned(
             left: textsLeft,
             top: places.name + name.height + _lineGap,
+            height: math.max(0, places.factsHeight - _lineGap),
             width: buttons.isEmpty
                 ? nameWidth
                 : width -
@@ -212,12 +215,20 @@ class ArtistRowFace extends StatelessWidget {
     ],
   );
 
-  double _factHeight(BuildContext context) => typedLines(
-    context,
-    RowWords.spanOf(context.osml, const [RowWord('0')], step: .detail),
-    maxWidth: double.infinity,
-    maxLines: 1,
-  ).height;
+  /// How high so many [lines] and the moving bars beside them are, with the gap
+  /// under the name.
+  double _factsHeight(BuildContext context, int lines) {
+    final line = typedLines(
+      context,
+      RowWords.spanOf(context.osml, const [RowWord('0')], step: .detail),
+      maxWidth: double.infinity,
+      maxLines: 1,
+    ).height;
+    return math.max(
+      lines * (_lineGap + line),
+      row.isPlaying ? _lineGap + PlayingBars.heightAt(context) : 0,
+    );
+  }
 
   /// The lines under the name, the last one with the state of the download.
   List<Widget> _factLines(BuildContext context) {
@@ -238,7 +249,7 @@ class ArtistRowFace extends StatelessWidget {
   }
 
   /// [lines] with the moving bars at their right end while the artist plays.
-  /// The bars may be higher than the lines.
+  /// The bars may be higher than the lines, which stay at the top.
   Widget _facts(List<Widget> lines) => Row(
     children: [
       Expanded(

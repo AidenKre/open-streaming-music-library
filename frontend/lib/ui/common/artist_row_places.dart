@@ -36,7 +36,8 @@ class ArtistRowPlaces {
 
   final double nameHeight;
 
-  /// With the gap between them and the name.
+  /// Of all that stands under the name, the moving bars too, with the gap
+  /// between it and the name.
   final double factsHeight;
   final bool isRuled;
   final bool hasMore;

@@ -92,9 +92,9 @@ extension TrackRowWords on TrackRow {
     ?album,
     ?detail,
     ?lengthText,
-    if (isPlaying) 'Playing',
+    if (isPlaying) RowWord.playing.text,
     for (final state in _states()) state.text,
     ?codecExplanation,
-    if (!canPlay) 'Can’t play now',
+    if (!canPlay) spokenCannotPlay,
   ].join(', ');
 }

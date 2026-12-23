@@ -18,7 +18,7 @@ import 'cover.dart' show CoverShape;
 /// no press. A screen reader skips all of it.
 ///
 /// A [CoverShape.square] one is turned by less than two degrees and held by a
-/// strip of tape. From a width of 90 pixels on it has crop marks outside its
+/// strip of tape. From a width of 60 pixels on it has crop marks outside its
 /// corners. A [CoverShape.round] one stands upright in a ring of typed dots.
 class ItemCover extends StatelessWidget {
   const ItemCover({
@@ -64,21 +64,20 @@ class ItemCover extends StatelessWidget {
   );
 
   Widget _taped(BuildContext context, double width) {
-    final isLarge = width >= _largeFrom;
     final taped = Transform.rotate(
       angle: (noiseAt(seed, 1, 73) - 0.5) * _widestTurn * math.pi / 180,
       child: Tape.onCover(
         ink: isPlaying ? .firstInk : .borderStrong,
         seed: seed,
         child: CustomPaint(
-          foregroundPainter: isLarge
+          foregroundPainter: width >= _cropMarksFrom
               ? _CropMarksPainter(context.osml.color(.borderStrong))
               : null,
           child: SizedBox.expand(child: child),
         ),
       ),
     );
-    if (!isPlaying || !isLarge) return taped;
+    if (!isPlaying || width < _labelFrom) return taped;
 
     final isAtTop = width < _labelAtFootFrom;
     return Stack(
@@ -96,8 +95,12 @@ class ItemCover extends StatelessWidget {
     );
   }
 
-  /// From this width on a cover has crop marks and the label.
-  static const _largeFrom = 90.0;
+  /// From this width on a cover has crop marks: that of a card has them, that
+  /// of a row has not.
+  static const _cropMarksFrom = 60.0;
+
+  /// From this width on a cover has the label.
+  static const _labelFrom = 90.0;
 
   /// From this width on the label leaves the top of the cover free.
   static const _labelAtFootFrom = 130.0;

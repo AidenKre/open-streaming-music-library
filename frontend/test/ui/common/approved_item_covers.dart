@@ -31,11 +31,11 @@ final approvedItemCovers = <DrawnItemCovers>[
     covers: [
       ..._line(const Offset(22, 280), 166, 180, const [
         .whiteRoom,
-        .lanternCoast,
+        .signalFires,
       ]),
       ..._line(const Offset(22, 513), 166, 180, const [
         .paperOrchard,
-        .signalDrift,
+        .twoLamps,
       ]),
     ],
   ),
@@ -46,17 +46,17 @@ final approvedItemCovers = <DrawnItemCovers>[
     covers: [
       ..._line(const Offset(46, 190), 140, 163, const [
         .whiteRoom,
-        .lanternCoast,
+        .signalFires,
         .paperOrchard,
-        .signalDrift,
+        .twoLamps,
         .quietHours,
       ]),
       ..._line(const Offset(46, 392), 140, 163, const [
         .cinderRoad,
         .saltAndSignal,
-        .paperHearts,
+        .signalDrift,
         .lowTideHymns,
-        .lanternCoast,
+        .signalFires,
       ]),
     ],
   ),
@@ -71,7 +71,7 @@ final approvedItemCovers = <DrawnItemCovers>[
       ], label: const Offset(54, 362)),
       ..._line(const Offset(22, 439), 166, 180, const [
         .quietHours,
-        .glassHarbour,
+        .nightGlass,
       ]),
     ],
   ),
@@ -83,7 +83,7 @@ final approvedItemCovers = <DrawnItemCovers>[
       .saltAndSignal,
       .paperHearts,
       .quietHours,
-      .glassHarbour,
+      .nightGlass,
       .whiteRoom,
     ], label: const Offset(88, 478)),
   ),
@@ -96,7 +96,7 @@ final approvedItemCovers = <DrawnItemCovers>[
       ..._line(const Offset(16, 402), 108, 124, const [
         .saltAndSignal,
         .whiteRoom,
-        .lanternCoast,
+        .signalFires,
       ], label: const Offset(48, 419)),
     ],
   ),
@@ -114,9 +114,9 @@ final approvedItemCovers = <DrawnItemCovers>[
         const [
           .saltAndSignal,
           .whiteRoom,
-          .lanternCoast,
+          .signalFires,
           .paperOrchard,
-          .signalDrift,
+          .twoLamps,
         ],
       ).indexed)
         (
@@ -151,11 +151,11 @@ List<DrawnItemCover> _line(
 
 List<DrawnItemCover> _artists(Offset first, double pitch, int count) => [
   for (final (index, picture) in const <SamplePicture>[
-    .quietHours,
+    .signalDrift,
     .lanternCoast,
     .cinderRoad,
-    .lowTideHymns,
-    .signalDrift,
+    .quietHours,
+    .halcyonPier,
   ].take(count).indexed)
     (
       at: first.translate(pitch * index, 0) & const Size.square(56),

@@ -72,10 +72,10 @@ List<RowAction> _actions() => [
 ];
 
 const _artists = <(String, String, String, SamplePicture)>[
-  ('Halcyon Pier', '6 albums', '54 tracks · 194 min', .signalDrift),
+  ('Halcyon Pier', '6 albums', '54 tracks · 194 min', .halcyonPier),
   ('Lantern Coast', '3 albums', '28 tracks · 105 min', .lanternCoast),
-  ('Mira Velde', '5 albums · 7 singles', '56 tracks · 202 min', .quietHours),
-  ('Oda Brink', '2 albums', '20 tracks · 68 min', .lowTideHymns),
+  ('Mira Velde', '5 albums · 7 singles', '56 tracks · 202 min', .signalDrift),
+  ('Oda Brink', '2 albums', '20 tracks · 68 min', .quietHours),
   ('The Quiet Engines', '4 albums', '37 tracks · 136 min', .cinderRoad),
   ('Tessel Grey', '3 albums', '24 tracks · 83 min', .paperOrchard),
 ];
@@ -111,7 +111,7 @@ List<DrawnCollectionRow> _artistsOnCompact(PictureOf pictureOf) => [
 
 ArtistRow _found(PictureOf pictureOf, String facts) => ArtistRow(
   id: 'artist-2',
-  cover: ClipOval(child: pictureOf(.quietHours)),
+  cover: ClipOval(child: pictureOf(.signalDrift)),
   name: 'Mira Velde',
   factLines: [facts],
   actions: _actions(),
@@ -137,7 +137,8 @@ List<DrawnCollectionRow> _foundOnCompact(PictureOf pictureOf) => [
 ];
 
 /// The approved page has '>' in the place of '...', which needs more room, so
-/// the actions stand further to the left.
+/// the actions stand further to the left. It draws them 26 pixels high, and
+/// every other approved row 30, which they are here.
 List<DrawnCollectionRow> _foundOnWide(PictureOf pictureOf) => [
   (
     at: const Rect.fromLTWH(56, 234, 384, 60),
@@ -155,7 +156,7 @@ List<DrawnCollectionRow> _foundOnWide(PictureOf pictureOf) => [
 /// on the wide page, and the picture.
 const _albums = <(String, String, int, int, String, double, SamplePicture)>[
   ('White Room', 'Mira Velde', 2025, 11, 'today', 1045, .whiteRoom),
-  ('Signal Fires', 'Halcyon Pier', 2025, 10, 'yesterday', 1009, .lanternCoast),
+  ('Signal Fires', 'Halcyon Pier', 2025, 10, 'yesterday', 1009, .signalFires),
   (
     'Long Division',
     'The Quiet Engines',
@@ -165,7 +166,7 @@ const _albums = <(String, String, int, int, String, double, SamplePicture)>[
     810,
     .paperOrchard,
   ),
-  ('Two Lamps', 'Lantern Coast', 2020, 11, 'last week', 1009, .signalDrift),
+  ('Two Lamps', 'Lantern Coast', 2020, 11, 'last week', 1009, .twoLamps),
   ('Weather Report', 'Tessel Grey', 2023, 10, '2 weeks ago', 991, .quietHours),
   ('Ferry Songs', 'Oda Brink', 2022, 11, '3 weeks ago', 991, .cinderRoad),
   ('Grey Weather', 'Tessel Grey', 2025, 6, '3 weeks ago', 991, .saltAndSignal),
@@ -176,7 +177,7 @@ const _albums = <(String, String, int, int, String, double, SamplePicture)>[
     8,
     'last month',
     1000,
-    .paperHearts,
+    .signalDrift,
   ),
 ];
 

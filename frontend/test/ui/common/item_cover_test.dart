@@ -145,9 +145,9 @@ void _inkTests() {
 }
 
 void _cropMarkTests() {
-  testWidgets('an album cover has crop marks outside all its corners from 90 '
+  testWidgets('an album cover has crop marks outside all its corners from 60 '
       'pixels on', (tester) async {
-    for (final (size, hasMarks) in [(89.0, false), (90.0, true)]) {
+    for (final (size, hasMarks) in [(59.0, false), (60.0, true)]) {
       await _show(tester, size: size);
       final pixels = await _painted(tester);
       final Rect(:left, :top, :right, :bottom) = tester.getRect(_cover);

@@ -140,8 +140,8 @@ class RowMoreSlot extends StatelessWidget {
 /// The [actions] of a row side by side, each in a frame and with a gap before
 /// it. Hidden ones take no room, and where there is too little they shrink.
 class RowActionButtons extends StatelessWidget {
-  /// [isSmall] is for a row of one line. Its actions lie on paper of their own,
-  /// for they may cover what the row says.
+  /// [isSmall] is for a row in which they may cover what it says: each then
+  /// lies on paper of its own.
   const RowActionButtons(
     this.actions, {
     super.key,
