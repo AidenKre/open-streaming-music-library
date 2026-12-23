@@ -194,11 +194,14 @@ def test_the_list_holds_every_test_file_backend_macos_runs() -> None:
 # --- the server jobs on documentation-only pull requests ----------------------------
 
 # Every server, tool, workflow and app source file that names a .md file, and the file it reads
-# from the repository; None: it names one only in a scratch tree or as a changed path.
+# from the repository; None: it names one only in a scratch tree, as a changed path or in a web
+# address.
 MD_READERS: dict[str, str | None] = {
     "backend/pyproject.toml": "backend/README.md",
     "backend/tests/test_readme_lastfm_guide.py": "backend/README.md",
     "backend/tests/test_readme_settings_table.py": "backend/README.md",
+    "frontend/lib/services/external_links.dart": None,
+    "frontend/test/services/external_links_test.dart": None,
     "tools/ci_scope.py": "CONSTRAINTS.md",
     "tools/floor_guard.py": "CONSTRAINTS.md",
     "tools/tests/conftest.py": None,
