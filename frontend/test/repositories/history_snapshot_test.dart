@@ -255,11 +255,9 @@ void main() {
       final seenPlain = <SnapshotStaleness>[];
       final seenAttributed = <SnapshotStaleness>[];
       final plainSub = freshness.watch(plain).listen(seenPlain.add);
-      final attributedSub = freshness
-          .watch(attributed)
-          .listen(seenAttributed.add);
+      final counted = freshness.watch(attributed).listen(seenAttributed.add);
       addTearDown(plainSub.cancel);
-      addTearDown(attributedSub.cancel);
+      addTearDown(counted.cancel);
       await pumpEventQueue();
       await catalogWrite('u1');
       await pumpEventQueue();
