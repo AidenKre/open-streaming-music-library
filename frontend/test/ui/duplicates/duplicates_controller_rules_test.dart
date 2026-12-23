@@ -70,7 +70,7 @@ void main() {
       return review;
     }
 
-    test('#1 Refresh to the server revision makes the review unconfirmable '
+    test('Refresh to the server revision makes the review unconfirmable '
         'and says the pair changed', () async {
       await h.open(extra: manager());
       // The server's copy moved on: the preview says conflict.
@@ -98,7 +98,7 @@ void main() {
 
     // A sync that changed nothing (every resume, every macOS
     // window refocus) leaves an open review exactly as it was.
-    test('#4 a sync that changed nothing keeps the open review', () async {
+    test('a sync that changed nothing keeps the open review', () async {
       await h.open(extra: manager());
       final review = await started('b1');
       h.sync.runOnce();
@@ -112,7 +112,7 @@ void main() {
     });
 
     test(
-      '#4 a sync that deleted a copy of the pair drops the open review',
+      'a sync that deleted a copy of the pair drops the open review',
       () async {
         await h.open(extra: manager());
         final review = await started('b1');
@@ -127,40 +127,34 @@ void main() {
       },
     );
 
-    test(
-      '#2 the outcome of the copy\'s deletion is shown on its pair',
-      () async {
-        await h.open(extra: manager());
-        final row = h.row('a1|b1');
-        expect(h.dup.deleteStatus(row), isNull);
-        final review = await started('b1');
-        expect(
-          await review.confirm(review.preview!, confirmedCount: 1),
-          isTrue,
-        );
-        h.dup.endDeleteCopy(review);
-        await jobs.pump();
-        expect(h.dup.deleteStatus(row), isNotNull);
-        final op = jobs.manager.jobs.value.keys.single;
-        jobs.api.serverJobs[op] = deletionJobJson(op, [
-          deletionItemJson(
-            'b1',
-            baseRevision: 7,
-            status: 'conflict',
-            error: 'conflict',
-          ),
-        ], status: 'failed');
-        jobs.timers.fire();
-        await jobs.pump();
-        await pumpEventQueue();
-        expect(
-          h.dup.deleteStatus(row),
-          'Not deleted: the track changed after you selected it',
-        );
-      },
-    );
+    test('the outcome of the copy\'s deletion is shown on its pair', () async {
+      await h.open(extra: manager());
+      final row = h.row('a1|b1');
+      expect(h.dup.deleteStatus(row), isNull);
+      final review = await started('b1');
+      expect(await review.confirm(review.preview!, confirmedCount: 1), isTrue);
+      h.dup.endDeleteCopy(review);
+      await jobs.pump();
+      expect(h.dup.deleteStatus(row), isNotNull);
+      final op = jobs.manager.jobs.value.keys.single;
+      jobs.api.serverJobs[op] = deletionJobJson(op, [
+        deletionItemJson(
+          'b1',
+          baseRevision: 7,
+          status: 'conflict',
+          error: 'conflict',
+        ),
+      ], status: 'failed');
+      jobs.timers.fire();
+      await jobs.pump();
+      await pumpEventQueue();
+      expect(
+        h.dup.deleteStatus(row),
+        'Not deleted: the track changed after you selected it',
+      );
+    });
 
-    test('#3 while one copy is being deleted, neither copy of the pair can '
+    test('while one copy is being deleted, neither copy of the pair can '
         'be deleted again; another pair still can', () async {
       await h.open(extra: manager());
       final review = await started('b1');
@@ -187,61 +181,44 @@ void main() {
       expect(h.dup.deleteStatus(h.row('a1|b1')), 'Deleted');
     });
 
-    test(
-      '#3 a copy being deleted also blocks the other pairs it is in',
-      () async {
-        h.pages['open']![null] = dupPage([
-          dupPair('a1', 'b1', trackB: dupTrack('b1', revision: 7)),
-          dupPair(
-            'b1',
-            'c1',
-            band: 'strong',
-            trackA: dupTrack('b1', revision: 7),
-          ),
-          dupPair('d1', 'e1', band: 'possible', score: 0.6),
-        ]);
-        await h.open(extra: manager());
-        final review = h.dup.startDeleteCopy(h.row('a1|b1'), 'b1')!;
-        await jobs.pump();
-        expect(
-          await review.confirm(review.preview!, confirmedCount: 1),
-          isTrue,
-        );
-        h.dup.endDeleteCopy(review);
-        await jobs.pump();
-        expect(h.dup.deleteBlocked(h.row('b1|c1')), isTrue);
-        expect(h.dup.startDeleteCopy(h.row('b1|c1'), 'c1'), isNull);
-        expect(h.dup.deleteStatus(h.row('b1|c1')), isNotNull);
-        expect(h.dup.deleteBlocked(h.row('d1|e1')), isFalse);
-      },
-    );
+    test('a copy being deleted also blocks the other pairs it is in', () async {
+      h.pages['open']![null] = dupPage([
+        dupPair('a1', 'b1', trackB: dupTrack('b1', revision: 7)),
+        dupPair(
+          'b1',
+          'c1',
+          band: 'strong',
+          trackA: dupTrack('b1', revision: 7),
+        ),
+        dupPair('d1', 'e1', band: 'possible', score: 0.6),
+      ]);
+      await h.open(extra: manager());
+      final review = h.dup.startDeleteCopy(h.row('a1|b1'), 'b1')!;
+      await jobs.pump();
+      expect(await review.confirm(review.preview!, confirmedCount: 1), isTrue);
+      h.dup.endDeleteCopy(review);
+      await jobs.pump();
+      expect(h.dup.deleteBlocked(h.row('b1|c1')), isTrue);
+      expect(h.dup.startDeleteCopy(h.row('b1|c1'), 'c1'), isNull);
+      expect(h.dup.deleteStatus(h.row('b1|c1')), isNotNull);
+      expect(h.dup.deleteBlocked(h.row('d1|e1')), isFalse);
+    });
 
-    test(
-      '#3 a deletion that ended without deleting unblocks the pair',
-      () async {
-        await h.open(extra: manager());
-        final review = await started('b1');
-        expect(
-          await review.confirm(review.preview!, confirmedCount: 1),
-          isTrue,
-        );
-        h.dup.endDeleteCopy(review);
-        await jobs.pump();
-        final op = jobs.manager.jobs.value.keys.single;
-        jobs.api.serverJobs[op] = deletionJobJson(op, [
-          deletionItemJson(
-            'b1',
-            baseRevision: 7,
-            status: 'busy',
-            error: 'busy',
-          ),
-        ], status: 'failed');
-        jobs.timers.fire();
-        await jobs.pump();
-        await pumpEventQueue();
-        expect(h.dup.deleteBlocked(h.row('a1|b1')), isFalse);
-      },
-    );
+    test('a deletion that ended without deleting unblocks the pair', () async {
+      await h.open(extra: manager());
+      final review = await started('b1');
+      expect(await review.confirm(review.preview!, confirmedCount: 1), isTrue);
+      h.dup.endDeleteCopy(review);
+      await jobs.pump();
+      final op = jobs.manager.jobs.value.keys.single;
+      jobs.api.serverJobs[op] = deletionJobJson(op, [
+        deletionItemJson('b1', baseRevision: 7, status: 'busy', error: 'busy'),
+      ], status: 'failed');
+      jobs.timers.fire();
+      await jobs.pump();
+      await pumpEventQueue();
+      expect(h.dup.deleteBlocked(h.row('a1|b1')), isFalse);
+    });
 
     test('#10 a second Delete while a review is open starts nothing and '
         'leaves the open review intact', () async {
@@ -255,7 +232,7 @@ void main() {
       expect(h.dup.startDeleteCopy(h.row('a2|b2'), 'a2'), isNotNull);
     });
 
-    test('re-check R1: a deletion started elsewhere (Manage library, an '
+    test('a deletion started elsewhere (Manage library, an '
         'earlier visit) blocks the pairs of that copy too', () async {
       await h.open(extra: manager());
       await jobs.submitAll([('b1', 7)]);
@@ -267,7 +244,7 @@ void main() {
       expect(h.dup.deleteBlocked(h.row('a2|b2')), isFalse);
     });
 
-    test('re-check R2: an outcome the app does not recognise keeps the pair '
+    test('an outcome the app does not recognise keeps the pair '
         'blocked (unknown is not "not deleted")', () async {
       // 'someday' is deliberately a status this app does not know (a later
       // server's). The job is finished ('failed': what the server derives
@@ -285,7 +262,7 @@ void main() {
     });
 
     // The "Delete this copy" review names a copy by its known fields only.
-    test('#9 no copy is named by an ID', () async {
+    test('no copy is named by an ID', () async {
       h.pages['open']![null] = dupPage([
         dupPair('0123456789ab', 'fedcba987654'),
       ]);
@@ -303,7 +280,7 @@ void main() {
   });
 
   group('Not duplicates', () {
-    test('#5 setAside says whether it acted', () async {
+    test('setAside says whether it acted', () async {
       await h.open();
       final stale = h.row('a2|b2');
       expect(h.dup.setAside(h.row('a1|b1')), isTrue);
@@ -314,7 +291,7 @@ void main() {
     });
 
     test(
-      '#7 a failed Undo after a chip change leaves the other list alone',
+      'a failed Undo after a chip change leaves the other list alone',
       () async {
         await h.open();
         final row = h.row('a2|b2');
@@ -335,7 +312,7 @@ void main() {
       },
     );
 
-    test('#8 a page asked for before the dismissal landed does not bring the '
+    test('a page asked for before the dismissal landed does not bring the '
         'pair back', () async {
       await h.open();
       final held = Completer<DuplicatePairStatusDto>();

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/capabilities.dart';
 
 /// The audio codecs the server can serve (`media_types.py`: mp3, aac, alac,
 /// flac and wav/pcm). Downloads and "original" streams pass the source codec
@@ -56,8 +57,7 @@ class CodecSupport {
     : _decodable = decodable,
       hasEngine = true;
 
-  /// Every family (Apple: AVFoundation decodes all five on iOS 13+ and
-  /// macOS 10.13+).
+  /// Every family.
   static const all = CodecSupport({...AudioCodecFamily.values});
 
   final Set<AudioCodecFamily>? _decodable;
@@ -96,17 +96,16 @@ class CodecSupport {
   static const channel = MethodChannel('osml/codecs');
 
   /// Asks the platform once. Never throws: a failed question is unknown.
-  static Future<CodecSupport> probe({
-    bool isWeb = kIsWeb,
-    TargetPlatform? platform,
+  static Future<CodecSupport> probe(
+    Capabilities capabilities, {
     MethodChannel methodChannel = channel,
   }) async {
-    if (isWeb) return const CodecSupport.unknown();
-    switch (platform ?? defaultTargetPlatform) {
-      case TargetPlatform.iOS:
-      case TargetPlatform.macOS:
+    switch (capabilities.codecDiscovery) {
+      case CodecDiscovery.unknown:
+        return const CodecSupport.unknown();
+      case CodecDiscovery.decodesAll:
         return all;
-      case TargetPlatform.android:
+      case CodecDiscovery.askDevice:
         try {
           final names = await methodChannel.invokeListMethod<String>(
             'decodableAudioCodecs',
@@ -123,11 +122,7 @@ class CodecSupport {
           );
           return const CodecSupport.unknown();
         }
-      case TargetPlatform.windows:
-      case TargetPlatform.linux:
-      case TargetPlatform.fuchsia:
-        // No just_audio implementation is bundled for these (desktop
-        // playback is a later task).
+      case CodecDiscovery.noEngine:
         return const CodecSupport.noEngine();
     }
   }

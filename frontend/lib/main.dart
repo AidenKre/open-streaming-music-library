@@ -17,7 +17,10 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
@@ -26,6 +29,7 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/ui/app_theme.dart';
 import 'package:frontend/ui/playback_wiring.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
@@ -37,15 +41,15 @@ export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = AppDatabase(openAppDatabase());
-  final coverArtDirectory = await LocalCoverArtStore.ensureDirectory();
+  final capabilities = Capabilities.ofThisDevice();
+  final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
+    directoryProvider: appFilesDirectoryFor(capabilities),
+  );
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();
-  final coverArtDiskCache = CacheManager(
-    Config(
-      DefaultCacheManager.key,
-      fileService: HttpFileService(httpClient: scopeTokenRoute.client),
-    ),
+  final coverArtDiskCache = CoverDiskCache(
+    fileService: HttpFileService(httpClient: scopeTokenRoute.client),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
     builder: AudioServiceBridge.new,
@@ -56,18 +60,17 @@ Future<void> main() async {
     ),
   );
   // Which codecs this device can decode, asked once.
-  final codecSupport = await CodecSupport.probe();
+  final codecSupport = await CodecSupport.probe(capabilities);
   // The app's support folder holds the credential fallback file and the
   // session log file.
   final supportDirectory = await getApplicationSupportDirectory();
-  // One credential store for the process. iOS keychain items survive an
-  // uninstall, so a first launch with no prefs clears stale items.
+  // One credential store for the process.
   final credentialStore = CredentialStore(
     secure: FlutterSecureCredentialBackend(),
     directory: supportDirectory,
+    capabilities: capabilities,
   );
   await credentialStore.clearStaleAfterReinstall(
-    isIOS: Platform.isIOS,
     hasPrefs: (await SharedPreferences.getInstance()).getKeys().isNotEmpty,
   );
   runApp(
@@ -80,6 +83,7 @@ Future<void> main() async {
       coverArtDiskCache: coverArtDiskCache,
       scopeTokenRoute: scopeTokenRoute,
       codecSupport: codecSupport,
+      capabilities: capabilities,
     ),
   );
 }
@@ -88,9 +92,10 @@ class FrontendApp extends StatefulWidget {
   final AppDatabase db;
   final AudioServiceBridge audioHandler;
   final Directory coverArtDirectory;
-  final BaseCacheManager? coverArtDiskCache;
+  final CoverDiskCache? coverArtDiskCache;
   final ScopeTokenRoute? scopeTokenRoute;
   final CodecSupport codecSupport;
+  final Capabilities capabilities;
   final Future<String?> Function()? loadSessionUrl;
   final CredentialStore credentialStore;
 
@@ -110,6 +115,7 @@ class FrontendApp extends StatefulWidget {
     this.coverArtDiskCache,
     this.scopeTokenRoute,
     this.codecSupport = const CodecSupport.unknown(),
+    required this.capabilities,
     this.loadSessionUrl,
     required this.credentialStore,
     this.sessionEventLog,
@@ -199,6 +205,7 @@ class _FrontendAppState extends State<FrontendApp> {
     return ProviderScope(
       key: ValueKey(_providerGeneration),
       overrides: [
+        capabilitiesProvider.overrideWithValue(widget.capabilities),
         databaseProvider.overrideWithValue(widget.db),
         audioServiceProvider.overrideWithValue(widget.audioHandler),
         coverArtDirectoryProvider.overrideWithValue(widget.coverArtDirectory),
@@ -303,7 +310,7 @@ class _FrontendState extends ConsumerState<Frontend>
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'OSML',
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
+      theme: appTheme(),
       home: StartupGate(),
     );
   }

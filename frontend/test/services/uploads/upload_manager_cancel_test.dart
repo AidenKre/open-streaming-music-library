@@ -668,10 +668,10 @@ void main() {
 
   group('a folder upload resumed after a restart, cancelled while it is '
       'prepared', () {
-    /// A new manager finds a two-file folder upload left `preparing` and
-    /// resumes it; the first file is stored, the second one's lookup is
-    /// held. With [failCancel] the write that sets the upload `cancelled`
-    /// fails once.
+    /// A new manager (on Linux, the harness's device) finds a two-file folder
+    /// upload left `preparing` and resumes it; the first file is stored, the
+    /// second one's lookup is held. With [failCancel] the write that sets the
+    /// upload `cancelled` fails once.
     Future<({UploadHarness k, String runId, _HoldAt held})> resumed({
       required bool failCancel,
     }) async {
@@ -680,7 +680,6 @@ void main() {
       );
       addTearDown(k.dispose);
       k.offline = true; // no pass writes while Cancel is written
-      k.isMacOS = () => false;
       k.feature = const AdvertisedFeature(
         UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 1)),
         fromCache: false,

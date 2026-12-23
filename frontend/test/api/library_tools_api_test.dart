@@ -229,7 +229,7 @@ void main() {
     };
   }
 
-  group('the gate (D33, OPEN-M-11)', () {
+  group('the gate', () {
     for (final name in calls().keys) {
       test(
         '$name sends nothing while the gate is unverified, then goes once',
@@ -503,7 +503,7 @@ void main() {
     });
   });
 
-  group('another server answers (SC-01 rule 6)', () {
+  group('another server answers', () {
     setUp(verify);
 
     for (final name in ['preview', 'createJob', 'getJob', 'dismissPair']) {

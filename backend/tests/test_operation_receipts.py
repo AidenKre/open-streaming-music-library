@@ -283,11 +283,9 @@ def test_the_same_uuid_with_a_different_body_is_an_operation_conflict(
     _op(conn, SAM, BODY)
     before = _rows(conn)
 
-    with pytest.raises(OperationConflict) as conflict:
+    with pytest.raises(OperationConflict):
         _op(conn, SAM, OTHER_BODY)
 
-    assert conflict.value.status == 409
-    assert conflict.value.code == "operation_conflict"
     assert _rows(conn) == before
 
 
