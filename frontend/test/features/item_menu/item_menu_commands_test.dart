@@ -9,6 +9,7 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
+import '../../helpers/library_harness.dart' show conversionOf;
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import 'item_menu_harness.dart';

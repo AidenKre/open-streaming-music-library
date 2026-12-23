@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 
+import '../../helpers/library_harness.dart' show conversionOf;
 import 'item_menu_harness.dart';
 
 const _air = LibraryItemSubject(air);
