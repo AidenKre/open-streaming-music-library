@@ -104,7 +104,7 @@ void main() {
       .into(db.pendingEdits)
       .insert(
         PendingEditsCompanion.insert(
-          uuidId: uuid,
+          uuidId: Value(uuid),
           valuesJson: jsonEncode({'title': 'Mine $uuid'}),
           writeMode: 'db_only',
           baseRevision: const Value(1),
@@ -117,7 +117,7 @@ void main() {
 
   Future<Map<String, (String, String?, int?)>> edits() async => {
     for (final r in await db.select(db.pendingEdits).get())
-      r.uuidId: (r.status, r.rejectionReason, r.serverRevision),
+      r.uuidId!: (r.status, r.rejectionReason, r.serverRevision),
   };
 
   group('outbox entries of a tombstoned track', () {
