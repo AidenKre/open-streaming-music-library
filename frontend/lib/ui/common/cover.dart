@@ -77,7 +77,7 @@ class CoverPlaceholder extends StatelessWidget {
             final hasWords = room.maxWidth >= 100;
             return CustomPaint(
               size: Size.infinite,
-              painter: _PlacePainter(
+              painter: _PlaceholderPainter(
                 ink: ink.withValues(alpha: ink.a * 0.7),
                 seed: seed,
                 bareMiddle: hasWords
@@ -108,8 +108,8 @@ class _Words extends StatelessWidget {
 }
 
 /// Types the frame and the cross of a [CoverPlaceholder].
-class _PlacePainter extends CustomPainter {
-  const _PlacePainter({
+class _PlaceholderPainter extends CustomPainter {
+  const _PlaceholderPainter({
     required this.ink,
     required this.seed,
     required this.bareMiddle,
@@ -151,7 +151,7 @@ class _PlacePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PlacePainter old) =>
+  bool shouldRepaint(_PlaceholderPainter old) =>
       ink != old.ink || seed != old.seed || bareMiddle != old.bareMiddle;
 }
 
@@ -173,7 +173,9 @@ class _RenderRoundCut extends RenderClipOval {
   }
 
   static bool _holdsPlaceholder(RenderObject object) {
-    if (object case RenderCustomPaint(painter: _PlacePainter())) return true;
+    if (object case RenderCustomPaint(painter: _PlaceholderPainter())) {
+      return true;
+    }
     var isBelow = false;
     object.visitChildren(
       (child) => isBelow = isBelow || _holdsPlaceholder(child),
