@@ -1,4 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
+
+import 'button_lines.dart';
+import 'ink_marks.dart';
+import 'layout.dart';
+import 'osml_theme.dart';
+import 'panel_paper.dart';
 
 /// A question on a torn sheet of paper with tape at its upper corners, for a
 /// centred `PanelRoute`. On a phone it has 16 pixels of page at each side,
@@ -35,6 +43,70 @@ class Dialog extends StatelessWidget {
   final List<Widget> buttons;
 
   @override
-  Widget build(BuildContext context) =>
-      throw UnimplementedError('The dialog is not drawn yet.');
+  Widget build(BuildContext context) => PanelBox(
+    name: name,
+    sizeIn: (layout, room) => Size(
+      layout.atLeast(.medium) ? 440 : room.width - 2 * 16,
+      math.max(0, room.height - 2 * 24),
+    ),
+    builder: (layout) => PanelPaper(
+      margins: layout.atLeast(.medium)
+          ? PaperMargins.narrow
+          : const PaperMargins(
+              side: 18,
+              top: 20,
+              bottom: 22,
+              belowName: 32,
+              nameAlign: .center,
+            ),
+      name: name,
+      foot: _foot(layout),
+      child: child,
+    ),
+  );
+
+  Widget _foot(OsmlLayout layout) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (isDestructive) const _DottedLine(),
+      ButtonLines(
+        shareWidth: true,
+        spacing: layout.responsive(compact: 12, medium: 14),
+        minHeight: 48,
+        children: buttons,
+      ),
+    ],
+  );
+}
+
+/// Dots along the top of 14 pixels of room.
+class _DottedLine extends StatelessWidget {
+  const _DottedLine();
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(double.infinity, 14),
+    painter: _DotsPainter(context.osml.color(.borderStrong)),
+  );
+}
+
+class _DotsPainter extends CustomPainter {
+  const _DotsPainter(this.ink);
+
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      InkMarks(canvas, weight: FontWeight.w600)
+        ..strikeLine(
+          const MarkLine('.', gap: 6, size: 10),
+          Offset.zero,
+          size.topRight(Offset.zero),
+          ink: ink,
+          seed: 0,
+        )
+        ..dispose();
+
+  @override
+  bool shouldRepaint(_DotsPainter old) => ink != old.ink;
 }
