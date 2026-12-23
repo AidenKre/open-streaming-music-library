@@ -201,7 +201,8 @@ def _file_operation_unfinished(jobs: TurnRig, album: list[Track]) -> None:
 
 
 def _busy(jobs: TurnRig, album: list[Track]) -> None:
-    jobs.locks.lock_for(album[0].uuid_id).acquire(blocking=False)
+    # Another job's, so taken on a thread of its own; never given back.
+    on_own_thread(lambda: jobs.locks.lock_for(album[0].uuid_id).acquire(blocking=False))
 
 
 UNFINISHED = (

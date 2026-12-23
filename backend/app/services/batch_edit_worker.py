@@ -4,6 +4,7 @@ background, one at a time."""
 import contextlib
 import logging
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +16,6 @@ from app.database.batch_edit_jobs import BatchEditJob, RefusedBatch
 from app.database.database import Database
 from app.library import Library, library_root
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
-from app.models.write_mode import WriteMode
 from app.services.tag_edit_answers import batch_edit_errors
 from app.services.track_editor import TrackEditor
 from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
@@ -39,19 +39,69 @@ def run_batch_edit(
     track_locks: TrackLocks,
     lock_wait_s: float,
     slot: Slot | None,
-    on_prepared: Callable[[int], None] = lambda _tracks: None,
 ) -> BatchEditResponse:
-    """The edit under the lock of every listed track that is the library's, taken
-    within ``lock_wait_s``. ``slot`` and ``on_prepared`` are as in
-    ``TrackEditor.apply_batch_edit``."""
+    """The edit of a batch that is answered at once: under the lock of every listed
+    track that is the library's, taken within ``lock_wait_s``, from its first step to
+    its last. ``slot`` is the pool slot the caller took when the batch writes files."""
+    with _lock_listed(library, request, track_locks, lock_wait_s):
+        return track_editor.apply_batch_edit(library, request, turns=_AllHeld(slot))
+
+
+def _lock_listed(
+    library: Library, request: TrackBatchEditRequest, track_locks: TrackLocks, wait_s: float
+) -> AbstractContextManager[None]:
     # A foreign or unknown uuid must neither wait on nor create a track lock.
     owned = library.filter_owned_track_uuids([str(t.uuid_id) for t in request.tracks])
-    with track_locks.lock_all(owned, lock_wait_s):
-        return track_editor.apply_batch_edit(library, request, slot=slot, on_prepared=on_prepared)
+    return track_locks.lock_all(owned, wait_s)
+
+
+class _AllHeld:
+    """The ``BatchTurns`` of an edit whose caller holds the slot and every lock throughout."""
+
+    def __init__(self, slot: Slot | None) -> None:
+        self._slot = slot
+
+    def planning(self, uuid_id: str) -> AbstractContextManager[None]:
+        return contextlib.nullcontext()
+
+    def copying(self, uuid_id: str) -> AbstractContextManager[Slot | None]:
+        return contextlib.nullcontext(self._slot)
+
+    def saving(self) -> AbstractContextManager[None]:
+        return contextlib.nullcontext()
 
 
 class _Stopped(Exception):
     """The server stops: the batch is left to the next start."""
+
+
+@dataclass(frozen=True)
+class _FileByFile:
+    """The ``BatchTurns`` of a background edit: between two of its files it holds
+    nothing, so that other work gets the slot and the other tracks stay free."""
+
+    library: Library
+    request: TrackBatchEditRequest
+    track_locks: TrackLocks
+    lock_wait_s: float
+    pool: WorkPool
+    should_stop: Callable[[], bool]
+
+    def planning(self, uuid_id: str) -> AbstractContextManager[None]:
+        return self.track_locks.lock_all((uuid_id,), self.lock_wait_s)
+
+    @contextlib.contextmanager
+    def copying(self, uuid_id: str) -> Iterator[Slot]:
+        # The slot, waited for as long as it takes, comes before the lock: no thread
+        # waits for a slot while it holds a track lock.
+        slot = acquire_for(self.pool, WorkSource.BATCH_EDIT, should_stop=self.should_stop)
+        if slot is None:
+            raise _Stopped
+        with slot, self.planning(uuid_id):
+            yield slot
+
+    def saving(self) -> AbstractContextManager[None]:
+        return _lock_listed(self.library, self.request, self.track_locks, self.lock_wait_s)
 
 
 @dataclass
@@ -116,15 +166,19 @@ class BatchEditWorker(PollingWorkerThread):
         try:
             request = TrackBatchEditRequest.model_validate_json(job.request_json)
             root = library_root(self._music_library_dir, self._database.get_user(job.owner_id))
-            with self._slot(request.write_mode) as slot, batch_edit_errors():
-                run_batch_edit(
-                    Library(self._database, job.owner_id, root=root),
-                    request,
-                    track_editor=self._track_editor,
-                    track_locks=self._track_locks,
-                    lock_wait_s=self._lock_wait_s,
-                    slot=slot,
-                    on_prepared=self._progress(job, len(request.tracks)),
+            library = Library(self._database, job.owner_id, root=root)
+            turns = _FileByFile(
+                library,
+                request,
+                track_locks=self._track_locks,
+                lock_wait_s=self._lock_wait_s,
+                pool=self._pool,
+                should_stop=self._stop.is_set,
+            )
+            on_prepared = self._progress(job, len(request.tracks))
+            with batch_edit_errors():
+                self._track_editor.apply_batch_edit(
+                    library, request, turns=turns, on_prepared=on_prepared
                 )
         except HTTPException as refused:
             headers = dict(refused.headers) if refused.headers else None
@@ -138,19 +192,6 @@ class BatchEditWorker(PollingWorkerThread):
             logger.warning("batch edit failed: %s", type(exc).__name__)
             return RefusedBatch(500, "Internal Server Error")
         return None
-
-    @contextlib.contextmanager
-    def _slot(self, write_mode: WriteMode) -> Iterator[Slot | None]:
-        """The pool slot of a batch that writes files, waited for as long as it takes
-        and, as in the route, before any track lock."""
-        if write_mode is not WriteMode.db_and_master:
-            yield None
-            return
-        slot = acquire_for(self._pool, WorkSource.TAG_EDIT, should_stop=self._stop.is_set)
-        if slot is None:
-            raise _Stopped
-        with slot:
-            yield slot
 
     def _progress(self, job: BatchEditJob, track_count: int) -> Callable[[int], None]:
         step = max(1, track_count // PROGRESS_WRITES)
