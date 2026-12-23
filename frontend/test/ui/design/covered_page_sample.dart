@@ -89,7 +89,8 @@ class SamplePage {
   );
 }
 
-const _pageKey = ValueKey('page');
+/// The page in a [SampleFrame].
+const samplePageKey = ValueKey('page');
 
 /// The frame of the app in a [window] of [compactWindow] or [wideWindow], with
 /// [page] and the bar of that size.
@@ -113,7 +114,7 @@ class SampleFrame extends StatelessWidget {
         : (wideBar, barOnWide);
     return PanelFrame(
       heights: heights,
-      page: KeyedSubtree(key: _pageKey, child: page.build(osml, cover)),
+      page: KeyedSubtree(key: samplePageKey, child: page.build(osml, cover)),
       bar: bar.build(osml, cover, top: window.height - heights.bar),
     );
   }
@@ -127,7 +128,7 @@ Future<void> openOverSample(
 }) {
   unawaited(
     showPanel<void>(
-      tester.element(find.byKey(_pageKey)),
+      tester.element(find.byKey(samplePageKey)),
       place: place,
       builder: builder,
     ),
