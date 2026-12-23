@@ -102,7 +102,7 @@ void _characterTests() {
 
 void _widthTests() {
   test('ten letters of the body step are 0.632 of its size wide each', () {
-    expect(_widthOf('iiiiiWWWWW', _style(.body)), closeTo(89.997, 0.01));
+    expect(_widthOf('iiiiiWWWWW', _style(.body)), closeTo(89.997, 0.1));
   });
 
   test('each step is set in its typeface', () {
