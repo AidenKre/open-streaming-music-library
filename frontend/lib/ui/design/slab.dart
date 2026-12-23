@@ -175,8 +175,9 @@ class _SlabType {
   void closed(Color color) {
     const step = Size(2.3, 2.6);
     final slab = Offset.zero & _size;
-    // So far in they would cover everything.
-    final middle = slab.deflate(min(6, _size.shortestSide / 2));
+    // Filled as far out as a label can stand: how much ground the characters
+    // leave differs between systems.
+    final middle = slab.deflate(min(5, _size.shortestSide / 2));
     _press.canvas.drawRect(middle, Paint()..color = color);
     for (var row = 0; row * step.height < _size.height; row++) {
       for (var column = 0; column * step.width < _size.width; column++) {
