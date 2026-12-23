@@ -254,10 +254,17 @@ class EditOutbox implements LossReporter {
     _batches.releaseAll();
   }
 
+  /// The tracks that an edit with [newArtistNameField] of [artist] lists: all
+  /// with the artist's name as Artist or Album artist, also those listed under
+  /// another artist.
+  Future<List<BatchEditTrack>> tracksToRename(ArtistScope artist) =>
+      throw UnimplementedError();
+
   /// Applies [edit] at once to every one of [tracks], which are those of
-  /// [target], and queues it as one batch. Returns the new batch's id, or null
-  /// when nothing was queued: the edit changes nothing, or this device has
-  /// none of the tracks any more.
+  /// [target], and queues it as one batch; an artist gets a new name with
+  /// [newArtistNameField] and [tracksToRename]. Returns the new batch's id, or
+  /// null when nothing was queued: the edit changes nothing, the new name is
+  /// blank, or this device has none of the tracks any more.
   Future<String?> enqueueBatch({
     required CollectionScope target,
     required List<BatchEditTrack> tracks,
