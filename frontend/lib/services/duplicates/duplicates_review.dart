@@ -4,6 +4,7 @@
 // nothing from ui/.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -46,10 +47,17 @@ String duplicateFieldLabel(DuplicateField field) => switch (field) {
 };
 
 /// How [field] of [track] reads; `Unknown` when the server doesn't know it.
-String duplicateFieldText(DuplicatePairTrackDto track, DuplicateField field) =>
-    _knownFieldText(track, field) ?? 'Unknown';
+String duplicateFieldText(
+  DuplicatePairTrackDto track,
+  DuplicateField field, {
+  DeviceTimeFormatter times = const DeviceTimeFormatter(),
+}) => _knownFieldText(track, field, times) ?? 'Unknown';
 
-String? _knownFieldText(DuplicatePairTrackDto t, DuplicateField field) {
+String? _knownFieldText(
+  DuplicatePairTrackDto t,
+  DuplicateField field,
+  DeviceTimeFormatter times,
+) {
   switch (field) {
     case DuplicateField.format:
       return t.codec?.toUpperCase();
@@ -68,10 +76,7 @@ String? _knownFieldText(DuplicatePairTrackDto t, DuplicateField field) {
     case DuplicateField.album:
       return t.album;
     case DuplicateField.addedDate:
-      final d = DateTime.fromMillisecondsSinceEpoch(t.addedAt * 1000);
-      final mm = d.month.toString().padLeft(2, '0');
-      final dd = d.day.toString().padLeft(2, '0');
-      return '${d.year.toString().padLeft(4, '0')}-$mm-$dd';
+      return times.date(t.addedAt * 1000);
   }
 }
 
@@ -79,27 +84,32 @@ String? _knownFieldText(DuplicatePairTrackDto t, DuplicateField field) {
 /// never a difference.
 Set<DuplicateField> differingFields(
   DuplicatePairTrackDto a,
-  DuplicatePairTrackDto b,
-) => {
+  DuplicatePairTrackDto b, {
+  DeviceTimeFormatter times = const DeviceTimeFormatter(),
+}) => {
   for (final f in DuplicateField.values)
-    if (_differs(a, b, f)) f,
+    if (_differs(a, b, f, times)) f,
 };
 
 bool _differs(
   DuplicatePairTrackDto a,
   DuplicatePairTrackDto b,
   DuplicateField f,
+  DeviceTimeFormatter times,
 ) {
-  final x = _knownFieldText(a, f);
-  final y = _knownFieldText(b, f);
+  final x = _knownFieldText(a, f, times);
+  final y = _knownFieldText(b, f, times);
   return x != null && y != null && x != y;
 }
 
 /// "Label: value" for every field of [track] whose value is known, in
 /// [DuplicateField] order: what names one copy in a confirmation.
-List<String> copyIdentityLines(DuplicatePairTrackDto track) => [
+List<String> copyIdentityLines(
+  DuplicatePairTrackDto track, {
+  DeviceTimeFormatter times = const DeviceTimeFormatter(),
+}) => [
   for (final f in DuplicateField.values)
-    if (_knownFieldText(track, f) case final words?)
+    if (_knownFieldText(track, f, times) case final words?)
       '${duplicateFieldLabel(f)}: $words',
 ];
 

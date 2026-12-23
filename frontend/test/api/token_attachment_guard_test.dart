@@ -294,7 +294,7 @@ void main() {
         isEmpty,
         reason:
             'A request that carries the session or media token must '
-            'go through AuthenticatedClient (sign-off OPEN-M-11). If this '
+            'go through AuthenticatedClient. If this '
             'place is reviewed and safe, add it to _allowed with a reason.',
       );
     });

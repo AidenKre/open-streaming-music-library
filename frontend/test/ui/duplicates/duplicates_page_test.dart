@@ -95,7 +95,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('no fingerprint tool: the spec sentence, exact-only wording', (
+    testWidgets('no fingerprint tool: one sentence, exact-only wording', (
       tester,
     ) async {
       fake.header = duplicatesHeader(dupSummary(fingerprinter: null));
@@ -279,7 +279,7 @@ void main() {
     });
 
     testWidgets('a copy whose file the server could not check says the status '
-        'is unknown, never missing (sign-off OPEN-A-11)', (tester) async {
+        'is unknown, never missing', (tester) async {
       fake.pairs = [
         pairView(dupPair('a', 'b', trackB: dupTrack('b', masterPresent: null))),
       ];

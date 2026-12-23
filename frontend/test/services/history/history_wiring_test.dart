@@ -167,11 +167,7 @@ void main() {
     );
     final history = participants.singleWhere((p) => p.quiesceName == 'history');
     await history.quiesce();
-    expect(
-      runner.quiesced,
-      0,
-      reason: 'nothing built: nothing to stop (branch audit 5A N1)',
-    );
+    expect(runner.quiesced, 0, reason: 'nothing built: nothing to stop');
     c.read(historyRunnerProvider); // the app builds it at startup
     await participants.singleWhere((p) => p.quiesceName == 'history').quiesce();
     expect(runner.quiesced, 1);

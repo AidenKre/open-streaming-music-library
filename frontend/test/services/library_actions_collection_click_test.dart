@@ -23,8 +23,8 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:frontend/ui/library_actions.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
@@ -34,8 +34,8 @@ import '../helpers/test_database.dart';
 
 /// The audio player, faked: an optional current session that accepts
 /// enqueues, and an activation that always succeeds.
-class _Player extends QueuePlayer {
-  _Player(this.sessionId);
+class ClickPlayer extends QueuePlayer {
+  ClickPlayer(this.sessionId);
   final int? sessionId;
   final enqueued = <List<String>>[];
   final activated = <int>[];
@@ -109,131 +109,141 @@ class _FailingBinding extends ServerBindingRepository {
       Future.error(StateError('binding read failed'));
 }
 
-void main() {
-  late AppDatabase db;
-  late ProviderContainer container;
-  late _Player player;
+late AppDatabase db;
+late ProviderContainer container;
+late ClickPlayer player;
 
-  // Artist 1 owns album 2 (tracks n1, n2) and album 1 (a1).
-  const seed = [
-    SeedTrack(
-      uuid: 'a1',
-      title: 'a1',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 1,
-      album: 'Old',
-      albumYear: 2001,
-    ),
-    SeedTrack(
-      uuid: 'n2',
-      title: 'n2',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'New',
-      albumYear: 2010,
-      trackNumber: 2,
-    ),
-    SeedTrack(
-      uuid: 'n1',
-      title: 'n1',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'New',
-      albumYear: 2010,
-      trackNumber: 1,
-    ),
-  ];
+// Artist 1 owns album 2 (tracks n1, n2) and album 1 (a1).
+const seed = [
+  SeedTrack(
+    uuid: 'a1',
+    title: 'a1',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 1,
+    album: 'Old',
+    albumYear: 2001,
+  ),
+  SeedTrack(
+    uuid: 'n2',
+    title: 'n2',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 2,
+    album: 'New',
+    albumYear: 2010,
+    trackNumber: 2,
+  ),
+  SeedTrack(
+    uuid: 'n1',
+    title: 'n1',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 2,
+    album: 'New',
+    albumYear: 2010,
+    trackNumber: 1,
+  ),
+];
 
-  /// Files that exist on disk, as the resolver's stat sees them.
-  late Set<String> existingFiles;
+/// Files that exist on disk, as the resolver's stat sees them.
+late Set<String> existingFiles;
 
-  /// When set, every file stat waits for it.
-  Completer<void>? statGate;
+/// When set, every file stat waits for it.
+Completer<void>? statGate;
 
-  Future<void> start({
-    required bool reconciled,
-    String? instanceId = 'srv-1',
-    int? sessionId = 7,
-    bool offline = false,
-    CodecSupport codecs = const CodecSupport.unknown(),
-    bool failingMembership = false,
-    bool failingBinding = false,
-    bool failedServerCheck = false,
-  }) async {
-    db = testDatabase();
-    await seedLibrary(db, seed);
-    await seedTestBinding(db, instanceId: instanceId, reconciled: reconciled);
-    player = _Player(sessionId);
-    existingFiles = {};
-    statGate = null;
-    container = testContainer(
-      db: db,
-      offline: offline,
-      clock: FakeClock(),
-      // A binding gate whose server check failed (playback then treats
-      // streams like offline).
-      gate: failedServerCheck
-          ? FixedGate(BindingUnverified(StateError('unreachable')))
-          : null,
-      overrides: [
-        queuePlayerProvider.overrideWith(() => player),
-        codecSupportProvider.overrideWithValue(codecs),
-        playbackTargetResolverProvider.overrideWith(
-          (ref) => PlaybackTargetResolver(
-            ref.read(queueRepositoryProvider),
-            fileExists: (path) async {
-              await statGate?.future;
-              return existingFiles.contains(path);
-            },
-            localSources: ref.read(localSourcePolicyProvider),
-          ),
+Future<void> start({
+  required bool reconciled,
+  String? instanceId = 'srv-1',
+  int? sessionId = 7,
+  bool offline = false,
+  CodecSupport codecs = const CodecSupport.unknown(),
+  bool failingMembership = false,
+  bool failingBinding = false,
+  bool failedServerCheck = false,
+}) async {
+  db = testDatabase();
+  await seedLibrary(db, seed);
+  await seedTestBinding(db, instanceId: instanceId, reconciled: reconciled);
+  player = ClickPlayer(sessionId);
+  existingFiles = {};
+  statGate = null;
+  container = testContainer(
+    db: db,
+    offline: offline,
+    clock: FakeClock(),
+    // A binding gate whose server check failed (playback then treats
+    // streams like offline).
+    gate: failedServerCheck
+        ? FixedGate(BindingUnverified(StateError('unreachable')))
+        : null,
+    overrides: [
+      queuePlayerProvider.overrideWith(() => player),
+      codecSupportProvider.overrideWithValue(codecs),
+      playbackTargetResolverProvider.overrideWith(
+        (ref) => PlaybackTargetResolver(
+          ref.read(queueRepositoryProvider),
+          fileExists: (path) async {
+            await statGate?.future;
+            return existingFiles.contains(path);
+          },
+          localSources: ref.read(localSourcePolicyProvider),
         ),
-        if (failingMembership)
-          browseRepositoryProvider.overrideWith((ref) => _FailingBrowse(db)),
-        if (failingBinding)
-          serverBindingRepositoryProvider.overrideWith(
-            (ref) => _FailingBinding(db),
-          ),
-      ],
-    );
-  }
-
-  /// Records a usable download of [uuid] in [codec], present on disk unless
-  /// [onDisk] is false.
-  Future<void> download(
-    String uuid, {
-    String codec = 'flac',
-    bool onDisk = true,
-  }) async {
-    final path = '/downloads/$uuid.$codec';
-    await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
-      TracksCompanion(
-        filePath: Value(path),
-        downloadedAtRevision: const Value(1),
-        downloadedCodec: Value(codec),
       ),
-    );
-    if (onDisk) existingFiles.add(path);
-  }
+      if (failingMembership)
+        browseRepositoryProvider.overrideWith((ref) => _FailingBrowse(db)),
+      if (failingBinding)
+        serverBindingRepositoryProvider.overrideWith(
+          (ref) => _FailingBinding(db),
+        ),
+    ],
+  );
+}
 
-  Future<List<(String, String)>> clicks() async {
-    await pumpEventQueue();
-    final rows =
-        await (db.select(db.historyEvents)
-              ..where((e) => e.kind.equals('clicked'))
-              ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
-            .get();
-    return [for (final r in rows) (r.entityType, r.entityRef)];
-  }
+/// Records a usable download of [uuid] in [codec], present on disk unless
+/// [onDisk] is false.
+Future<void> download(
+  String uuid, {
+  String codec = 'flac',
+  bool onDisk = true,
+}) async {
+  final path = '/downloads/$uuid.$codec';
+  await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+    TracksCompanion(
+      filePath: Value(path),
+      downloadedAtRevision: const Value(1),
+      downloadedCodec: Value(codec),
+    ),
+  );
+  if (onDisk) existingFiles.add(path);
+}
 
-  LibraryActionControls actions() => container.read(libraryActionsProvider);
+Future<List<(String, String)>> clicks() async {
+  await pumpEventQueue();
+  final rows =
+      await (db.select(db.historyEvents)
+            ..where((e) => e.kind.equals('clicked'))
+            ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
+          .get();
+  return [for (final r in rows) (r.entityType, r.entityRef)];
+}
 
-  const album = AlbumScope(artistId: 1, albumId: 2);
-  const artist = ArtistScope(artistId: 1);
+LibraryActionControls actions() => container.read(libraryActionsProvider);
 
+const album = AlbumScope(artistId: 1, albumId: 2);
+const artist = ArtistScope(artistId: 1);
+
+void main() {
+  _readinessTests();
+  _noClickTests();
+  _playAndShuffleTests();
+  _offlineQueueTests();
+  _offlineNoQueueTests();
+  _offlineSingleTrackTests();
+  _supersessionTests();
+}
+
+void _readinessTests() {
   for (final hasSession in [true, false]) {
     final label = hasSession ? 'into the current queue' : 'with no queue';
 
@@ -297,7 +307,9 @@ void main() {
       });
     });
   }
+}
 
+void _noClickTests() {
   group('a reconciled binding without an instance id', () {
     setUp(() => start(reconciled: true, instanceId: null));
 
@@ -318,7 +330,7 @@ void main() {
   });
   // A failure before the submit (membership or binding read) is the Failed
   // outcome, for the menus and the detail page alike.
-  group('6-R2-07: a failing read before the submit', () {
+  group('a failing read before the submit', () {
     for (final (label, membership, binding) in [
       ('membership', true, false),
       ('server binding', false, true),
@@ -344,8 +356,10 @@ void main() {
       });
     }
   });
+}
 
-  group('6A.2: detail Play and Shuffle', () {
+void _playAndShuffleTests() {
+  group('detail Play and Shuffle', () {
     for (final hasSession in [true, false]) {
       final label = hasSession
           ? 'replacing the current queue'
@@ -396,7 +410,7 @@ void main() {
     });
 
     test('offline, a collection whose downloads are all undecodable is '
-        'rejected: no queue, no click (O2)', () async {
+        'rejected: no queue, no click', () async {
       await start(
         reconciled: true,
         offline: true,
@@ -439,11 +453,14 @@ void main() {
       });
     }
   });
+}
+
+void _offlineQueueTests() {
   // Offline, with a queue already active, Play next / Add to queue on a
   // collection queue only the members this device can play (the resolver's
   // local-playability rule); none playable ends RejectedUnplayableOffline
   // with nothing queued and no click.
-  group('6A.2: offline enqueue into an active queue', () {
+  group('offline enqueue into an active queue', () {
     const mp3Only = CodecSupport({AudioCodecFamily.mp3});
 
     test('a partly undecodable album queues only the playable members, '
@@ -546,20 +563,23 @@ void main() {
       expect((await clicks()).where((c) => c.$1 == 'album'), isEmpty);
     });
   });
+}
+
+const mp3Only = CodecSupport({AudioCodecFamily.mp3});
+
+Future<List<String>> queued(int sessionId) async {
+  final rows =
+      await (db.select(db.queueSessionItems)
+            ..where((i) => i.sessionId.equals(sessionId))
+            ..orderBy([(i) => OrderingTerm(expression: i.position)]))
+          .get();
+  return [for (final r in rows) r.uuidId];
+}
+
+void _offlineNoQueueTests() {
   // The offline filter covers the no-session fallback too, so every Play
   // next / Add to queue offline queues only what this device can play.
-  group('6-R1-03: offline enqueue with no queue', () {
-    const mp3Only = CodecSupport({AudioCodecFamily.mp3});
-
-    Future<List<String>> queued(int sessionId) async {
-      final rows =
-          await (db.select(db.queueSessionItems)
-                ..where((i) => i.sessionId.equals(sessionId))
-                ..orderBy([(i) => OrderingTerm(expression: i.position)]))
-              .get();
-      return [for (final r in rows) r.uuidId];
-    }
-
+  group('offline enqueue with no queue', () {
     test('a partly undecodable album starts a queue of only the playable '
         'members, with one album click', () async {
       await start(
@@ -613,7 +633,11 @@ void main() {
         );
       },
     );
+  });
+}
 
+void _offlineSingleTrackTests() {
+  group('offline enqueue with no queue', () {
     // A single track follows the same offline rule with no queue.
     Future<TrackScope> trackScope(String uuid) async => TrackScope(
       (await container
@@ -685,9 +709,12 @@ void main() {
       },
     );
   });
+}
+
+void _supersessionTests() {
   // The missing-download reconcile is awaited after the file checks; a Stop
   // or a replacement admitted then must still win.
-  group('6A.2 review r1: supersession after the issues are reported', () {
+  group('supersession after the issues are reported', () {
     Future<Future<PlaybackOutcome>> enqueueHeldAtIssues() async {
       await start(reconciled: true, offline: true);
       await download('n1', onDisk: false); // a missing file: one issue
