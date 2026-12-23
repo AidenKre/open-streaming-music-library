@@ -1,5 +1,6 @@
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
 
 /// The one model-owned order for every library list: a detail page's
 /// rows, the queue a row tap builds, and the tracks a menu's Play next / Add
@@ -54,11 +55,29 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// An artist's album grid: year newest first (unknown last), Singles
-  /// grouping last, name (case-insensitive), album id.
+  /// Tracks by their newest listen (never played last), then
+  /// [tracksByTitle].
+  static final List<OrderParameter> tracksByPlayed = [
+    OrderParameter(
+      column: 'last_played_at',
+      isAscending: false,
+      nullsLast: true,
+    ),
+    ...tracksByTitle,
+  ];
+
+  /// Tracks a search finds, the best match first, as in
+  /// `BrowseRepository.search`.
+  static final List<OrderParameter> tracksByMatch = [
+    OrderParameter(column: 'match_rank'),
+    OrderParameter(column: 'match_id'),
+  ];
+
+  /// An artist's albums: the named ones, then the single groupings; each from
+  /// the oldest year (unknown last), then name (case-insensitive), album id.
   static final List<AlbumOrderParameter> artistAlbums = [
-    AlbumOrderParameter(column: 'year', isAscending: false, nullsLast: true),
     AlbumOrderParameter(column: 'is_single_grouping'),
+    AlbumOrderParameter(column: 'year', nullsLast: true),
     AlbumOrderParameter(column: 'name', nullsLast: true),
     AlbumOrderParameter(column: 'id'),
   ];
@@ -81,6 +100,30 @@ abstract final class CollectionOrdering {
     ...albumsByTitle,
   ];
 
+  /// Albums by the time their newest track was added, newest first, then
+  /// album id.
+  static final List<AlbumOrderParameter> albumsByAdded = [
+    AlbumOrderParameter(column: 'added_at', isAscending: false),
+    AlbumOrderParameter(column: 'id'),
+  ];
+
+  /// Albums by the newest listen of their tracks (never played last), then
+  /// [albumsByTitle].
+  static final List<AlbumOrderParameter> albumsByPlayed = [
+    AlbumOrderParameter(
+      column: 'last_played_at',
+      isAscending: false,
+      nullsLast: true,
+    ),
+    ...albumsByTitle,
+  ];
+
+  /// Albums in the order of [tracksByMatch].
+  static final List<AlbumOrderParameter> albumsByMatch = [
+    AlbumOrderParameter(column: 'match_rank'),
+    AlbumOrderParameter(column: 'match_id'),
+  ];
+
   /// Every album: by artist name, then each artist's grid order. The artist id
   /// keeps "The Band" and "Band", which are ordered as one name, apart.
   static final List<AlbumOrderParameter> allAlbums = [
@@ -94,6 +137,67 @@ abstract final class CollectionOrdering {
     ArtistOrderParameter(column: 'name'),
     ArtistOrderParameter(column: 'id'),
   ];
+
+  /// Artists in the order of [albumsByAdded].
+  static final List<ArtistOrderParameter> artistsByAdded = [
+    ArtistOrderParameter(column: 'added_at', isAscending: false),
+    ArtistOrderParameter(column: 'id'),
+  ];
+
+  /// Artists by the newest listen of their tracks (never played last), then
+  /// [artistsByName].
+  static final List<ArtistOrderParameter> artistsByPlayed = [
+    ArtistOrderParameter(
+      column: 'last_played_at',
+      isAscending: false,
+      nullsLast: true,
+    ),
+    ...artistsByName,
+  ];
+
+  /// Artists in the order of [tracksByMatch].
+  static final List<ArtistOrderParameter> artistsByMatch = [
+    ArtistOrderParameter(column: 'match_rank'),
+    ArtistOrderParameter(column: 'match_id'),
+  ];
+
+  static List<ArtistOrderParameter> artistsSortedBy(LibrarySort sort) =>
+      switch (sort) {
+        LibrarySort.title ||
+        LibrarySort.artist ||
+        LibrarySort.year => artistsByName,
+        LibrarySort.dateAdded => artistsByAdded,
+        LibrarySort.recentlyPlayed => artistsByPlayed,
+        LibrarySort.bestMatch => artistsByMatch,
+        LibrarySort.album => throw _ordersTracksOnly(sort),
+      };
+
+  static List<AlbumOrderParameter> albumsSortedBy(LibrarySort sort) =>
+      switch (sort) {
+        LibrarySort.title => albumsByTitle,
+        LibrarySort.artist => albumsByArtist,
+        LibrarySort.year => albumsByYear,
+        LibrarySort.dateAdded => albumsByAdded,
+        LibrarySort.recentlyPlayed => albumsByPlayed,
+        LibrarySort.bestMatch => albumsByMatch,
+        LibrarySort.album => throw _ordersTracksOnly(sort),
+      };
+
+  /// [LibrarySort.album] is the order of the whole library; one artist's
+  /// tracks by album are [albumTracks] within [artistAlbums].
+  static List<OrderParameter> tracksSortedBy(LibrarySort sort) =>
+      switch (sort) {
+        LibrarySort.title => tracksByTitle,
+        LibrarySort.artist => tracksByArtist,
+        LibrarySort.year => tracksByYear,
+        LibrarySort.dateAdded => tracksByAdded,
+        LibrarySort.recentlyPlayed => tracksByPlayed,
+        LibrarySort.album => libraryTracks,
+        LibrarySort.bestMatch => tracksByMatch,
+      };
+
+  static ArgumentError _ordersTracksOnly(LibrarySort sort) =>
+      ArgumentError.value(sort, 'sort', 'orders tracks only');
 
   /// Album order for an album grid: one artist's, or (null) every album.
   static List<AlbumOrderParameter> albumsFor(int? artistId) =>

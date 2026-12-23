@@ -17,13 +17,20 @@ final class ListQuery extends ValueEqual {
   /// Throws an [ArgumentError] for an order the list does not have:
   /// [LibrarySort.album] of another kind than tracks, or
   /// [LibrarySort.bestMatch] without a search text.
-  const ListQuery({
+  ListQuery({
     required this.kind,
     this.artistId,
     this.sort = LibrarySort.title,
     this.searchText = '',
     this.filter = LibraryFilter.all,
-  });
+  }) {
+    if (sort == LibrarySort.album && kind != MediaKind.tracks) {
+      throw ArgumentError.value(sort, 'sort', 'orders tracks only');
+    }
+    if (sort == LibrarySort.bestMatch && searchText.trim().isEmpty) {
+      throw ArgumentError.value(sort, 'sort', 'needs a search text');
+    }
+  }
 
   final MediaKind kind;
 
@@ -36,5 +43,5 @@ final class ListQuery extends ValueEqual {
   final LibraryFilter filter;
 
   @override
-  List<Object?> get fields => throw UnimplementedError();
+  List<Object?> get fields => [kind, artistId, sort, searchText, filter];
 }

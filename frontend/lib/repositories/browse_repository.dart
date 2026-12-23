@@ -1,6 +1,8 @@
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -121,23 +123,66 @@ class BrowseRepository {
     ListQuery query, {
     int? limit,
     int offset = 0,
-  }) => throw UnimplementedError();
+  }) {
+    _checkKind(query, const {MediaKind.artists});
+    return _db
+        .watchArtistList(
+          query,
+          orderBy: CollectionOrdering.artistsSortedBy(query.sort),
+          limit: limit,
+          offset: offset,
+        )
+        .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
+  }
 
   Stream<List<AlbumUI>> watchAlbumRows(
     ListQuery query, {
     int? limit,
     int offset = 0,
-  }) => throw UnimplementedError();
+  }) {
+    _checkKind(query, const {MediaKind.albums});
+    return _db
+        .watchAlbumList(
+          query,
+          orderBy: CollectionOrdering.albumsSortedBy(query.sort),
+          limit: limit,
+          offset: offset,
+        )
+        .map((rows) => rows.map(AlbumUI.fromQueryRow).toList(growable: false));
+  }
 
   /// Tracks or singles; a single is a track of a single grouping.
   Stream<List<TrackUI>> watchTrackRows(
     ListQuery query, {
     int? limit,
     int offset = 0,
-  }) => throw UnimplementedError();
+  }) {
+    _checkKind(query, const {MediaKind.singles, MediaKind.tracks});
+    final byArtistAlbum =
+        query.sort == LibrarySort.album && query.artistId != null;
+    return _db
+        .watchTrackList(
+          query,
+          albumOrder: byArtistAlbum
+              ? CollectionOrdering.artistAlbums
+              : const [],
+          orderBy: byArtistAlbum
+              ? CollectionOrdering.albumTracks
+              : CollectionOrdering.tracksSortedBy(query.sort),
+          limit: limit,
+          offset: offset,
+        )
+        .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
+  }
+
+  static void _checkKind(ListQuery query, Set<MediaKind> held) {
+    if (!held.contains(query.kind)) {
+      throw ArgumentError.value(query.kind, 'query.kind', 'not in this list');
+    }
+  }
 
   /// Live number of rows of the whole list of [query], of any kind.
-  Stream<int> watchCount(ListQuery query) => throw UnimplementedError();
+  Stream<int> watchCount(ListQuery query) => _db.watchListCount(query);
 
   /// The rows of the list of [query], of any kind, each with the time it was
   /// added.
@@ -145,7 +190,49 @@ class BrowseRepository {
     ListQuery query, {
     int? limit,
     int offset = 0,
-  }) => throw UnimplementedError();
+  }) => switch (query.kind) {
+    MediaKind.artists =>
+      _db
+          .watchArtistList(
+            query,
+            orderBy: CollectionOrdering.artistsSortedBy(query.sort),
+            withAddedAt: true,
+            limit: limit,
+            offset: offset,
+          )
+          .map(
+            (rows) => [
+              for (final row in rows)
+                RecentlyAddedArtist(
+                  ArtistUI.fromQueryRow(row),
+                  addedAt: row.read<int>('added_at'),
+                ),
+            ],
+          ),
+    MediaKind.albums =>
+      _db
+          .watchAlbumList(
+            query,
+            orderBy: CollectionOrdering.albumsSortedBy(query.sort),
+            withAddedAt: true,
+            limit: limit,
+            offset: offset,
+          )
+          .map(
+            (rows) => [
+              for (final row in rows)
+                RecentlyAddedAlbum(
+                  AlbumUI.fromQueryRow(row),
+                  addedAt: row.read<int>('added_at'),
+                ),
+            ],
+          ),
+    MediaKind.singles || MediaKind.tracks => watchTrackRows(
+      query,
+      limit: limit,
+      offset: offset,
+    ).map((rows) => [for (final track in rows) RecentlyAddedTrack(track)]),
+  };
 
   // ── Tracks ──────────────────────────────────────────────────────────────
 
@@ -242,37 +329,19 @@ class BrowseRepository {
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
-  /// An artist's tracks: the albums in the artist grid's order
-  /// ([CollectionOrdering.artistAlbums]), each album's tracks in
-  /// [CollectionOrdering.albumTracks]. Both orders are SQL; this only groups
-  /// the ordered track rows by album, so neither is re-implemented in Dart.
+  /// An artist's tracks: the albums in [CollectionOrdering.artistAlbums], each
+  /// album's tracks in [CollectionOrdering.albumTracks].
   Future<List<TrackUI>> _tracksForArtist(
     int artistId, {
     required bool downloadedOnly,
-  }) {
-    return _db.transaction(() async {
-      final albumRows = await _db.getAlbums(
-        artistId: artistId,
-        orderBy: CollectionOrdering.artistAlbums,
-      );
-      final trackRows = await _db.getTracks(
-        orderBy: CollectionOrdering.albumTracks,
-        artistId: artistId,
-        downloadedOnly: downloadedOnly,
-      );
-      final byAlbum = <int?, List<TrackUI>>{};
-      for (final row in trackRows) {
-        final track = TrackUI.fromQueryRow(row);
-        (byAlbum[track.albumId] ??= []).add(track);
-      }
-      return [
-        for (final album in albumRows)
-          ...?byAlbum.remove(album.read<int>('id')),
-        // A track whose album is not among the artist's own albums (should
-        // not happen with server-assigned ids) still plays, after them.
-        for (final rest in byAlbum.values) ...rest,
-      ];
-    });
+  }) async {
+    final rows = await _db.getTracks(
+      albumOrder: CollectionOrdering.artistAlbums,
+      orderBy: CollectionOrdering.albumTracks,
+      artistId: artistId,
+      downloadedOnly: downloadedOnly,
+    );
+    return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
   /// [tracks] read again whole from the DB (one query, bounded by the list's

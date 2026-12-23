@@ -288,9 +288,9 @@ void _collectionQueueTests() {
     await actions().download(const AlbumScope(artistId: 1, albumId: 2));
     await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
     expect(downloads.calls, [
-      'delete:n1,n2,a1',
+      'delete:a1,n1,n2',
       'enqueue:n1,n2:320',
-      'atQuality:n1,n2,a1:128',
+      'atQuality:a1,n1,n2:128',
     ]);
   });
 
@@ -358,7 +358,7 @@ void _rowTapTests() {
     () async {
       await actions().download(const AlbumScope(artistId: 1, albumId: 2));
       await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
-      expect(downloads.calls, ['enqueue:n1,n2:320', 'atQuality:n1,n2,a1:128']);
+      expect(downloads.calls, ['enqueue:n1,n2:320', 'atQuality:a1,n1,n2:128']);
     },
   );
 
