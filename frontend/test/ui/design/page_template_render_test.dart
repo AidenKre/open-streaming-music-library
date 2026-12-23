@@ -12,6 +12,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import 'approved_places.dart' show approvedFrameTimes;
 import 'covered_page_sample.dart';
 import 'page_samples.dart';
 import 'page_stage.dart';
@@ -113,11 +114,9 @@ final _scenes = [
     (pages) => pages.home,
     windows: const [compactWindow],
     bell: const SampleBell(count: 3),
-    times: const {
-      '_t00': Duration.zero,
-      '_t13': Duration(milliseconds: 1300),
-      '_t26': Duration(milliseconds: 2600),
-      '_t39': Duration(milliseconds: 3900),
+    times: {
+      for (final MapEntry(key: name, value: time) in approvedFrameTimes.entries)
+        '_$name': time,
     },
   ),
   _Scene(

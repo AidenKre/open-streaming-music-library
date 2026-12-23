@@ -12,14 +12,11 @@ import 'package:frontend/ui/design/toner_patch.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import 'approved_places.dart' show approvedFrameTimes;
 import 'print_stage.dart';
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
-
-/// The seconds at which the approved pages that move were drawn, by the name
-/// of the picture.
-const _frames = {'t00': 0.0, 't13': 1.3, 't26': 2.6, 't39': 3.9};
 
 /// One of the parts at its place on an approved page. Its [build] gets the
 /// phase of a loop of 10 seconds, null on a page that stands still.
@@ -418,10 +415,10 @@ void _pageRenders() {
     for (final (:name, :size, :moves, :parts) in _pages) {
       testWidgets('the printed parts stand on the $name page at ${size.width} '
           'as drawn, $theme', (tester) async {
-        final frames = moves ? _frames : const {'still': null};
+        final frames = moves ? approvedFrameTimes : const {'still': null};
         final first = frames.keys.first;
 
-        for (final MapEntry(key: frame, value: seconds) in frames.entries) {
+        for (final MapEntry(key: frame, value: time) in frames.entries) {
           await _capture(
             tester,
             state: '${name}_${theme}_$frame',
@@ -432,7 +429,9 @@ void _pageRenders() {
               for (final (:at, :build) in parts)
                 Positioned.fromRect(
                   rect: at,
-                  child: build(seconds == null ? null : seconds / 10),
+                  child: build(
+                    time == null ? null : time.inMilliseconds / 10000,
+                  ),
                 ),
             ],
           );

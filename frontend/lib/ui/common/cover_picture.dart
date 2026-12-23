@@ -10,9 +10,9 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 /// wide and high.
 ///
 /// Until the picture is there it shows [loading], also after a change of
-/// [coverArtId]. Without an id, and after a load that failed, it shows
-/// [missing]. A load that failed is tried again when the connection returns;
-/// others are not.
+/// [coverArtId] or of the size. Without an id, and after a load that failed, it
+/// shows [missing]. A load that failed is tried again when the connection
+/// returns; others are not.
 class CoverPicture extends ConsumerStatefulWidget {
   const CoverPicture(
     this.coverArtId, {
@@ -43,27 +43,31 @@ class CoverPicture extends ConsumerStatefulWidget {
   ConsumerState<CoverPicture> createState() => _CoverPictureState();
 }
 
+/// A cover and the size it is decoded at.
+typedef _WantedPicture = ({int coverArtId, int? width, int? height});
+
 class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// Tells the loads of one cover apart in the image cache, which keeps a load
   /// that failed.
   int _retry = 0;
 
-  bool _failed = false;
+  /// What failed to load, null when what is shown now did not.
+  _WantedPicture? _failed;
 
   /// Names the [Image]. One that failed shows its failure until it gets a
   /// picture, whichever it is to load, so another has to take its place.
   Key _imageKey = UniqueKey();
 
-  void _leaveFailure() {
-    if (!_failed) return;
-    _failed = false;
+  /// Leaves a failure behind when [wanted] is another picture, or when the
+  /// connection has returned since.
+  void _prepareLoad(_WantedPicture wanted, {required int reconnects}) {
+    if (_failed == null) return;
+    if (_failed == wanted) {
+      if (reconnects == _retry) return;
+      _retry = reconnects;
+    }
+    _failed = null;
     _imageKey = UniqueKey();
-  }
-
-  @override
-  void didUpdateWidget(CoverPicture oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.coverArtId != widget.coverArtId) _leaveFailure();
   }
 
   @override
@@ -72,10 +76,6 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     if (coverArtId == null) return widget.missing;
 
     final reconnects = ref.watch(coverArtReconnectsProvider);
-    if (_failed && reconnects != _retry) {
-      _retry = reconnects;
-      _leaveFailure();
-    }
     final covers = ref.watch(coverArtCacheProvider);
     final pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
 
@@ -84,25 +84,33 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
         final width = widget.width ?? _finite(room.maxWidth);
         final height = widget.height ?? _finite(room.maxHeight);
         final decodedWidth = _decodedPixels(width, pixelRatio);
+        final decodedHeight = _decodedPixels(height, pixelRatio);
+        final wanted = (
+          coverArtId: coverArtId,
+          width: decodedWidth,
+          height: decodedHeight,
+        );
+        _prepareLoad(wanted, reconnects: reconnects);
         return Image(
           key: _imageKey,
           image: covers.imageProvider(
             coverArtId,
             cacheWidth: decodedWidth,
-            cacheHeight: _decodedPixels(height, pixelRatio),
+            cacheHeight: decodedHeight,
             retry: _retry,
             size: CoverSize.forWidth(decodedWidth),
           ),
           width: width,
           height: height,
           fit: BoxFit.cover,
-          frameBuilder: (_, picture, frame, wasThereAtOnce) =>
-              wasThereAtOnce || frame != null
-              ? widget.frame?.call(picture) ?? picture
-              : widget.loading,
+          // Neither builder calls setState: they run during a build.
+          frameBuilder: (_, picture, frame, wasThereAtOnce) {
+            if (!wasThereAtOnce && frame == null) return widget.loading;
+            _failed = null;
+            return widget.frame?.call(picture) ?? picture;
+          },
           errorBuilder: (_, _, _) {
-            // No setState: this runs during a build.
-            _failed = true;
+            _failed = wanted;
             return widget.missing;
           },
         );

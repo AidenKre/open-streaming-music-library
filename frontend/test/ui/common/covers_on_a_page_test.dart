@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
+import 'package:frontend/ui/shell/app_frame.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/fake_covers.dart';
@@ -20,16 +21,19 @@ void main() {
   _clockTests();
 }
 
-/// Shows a page on a compact window with a cover of each of [ids], one below
-/// the other in rows of 100 pixels.
+/// Shows a page with a cover of each of [ids], one below the other in rows of
+/// 100 pixels. It fills a compact window, unless there are covers [around] it:
+/// then it stands in the app frame of a wide one.
 Future<void> _showPage(
   WidgetTester tester,
   FakeCovers covers,
   List<int?> ids, {
   bool motion = false,
+  _CoversInFrame? around,
 }) {
   final offline = TestOffline(false);
-  return PageStage(tester).show(
+  final size = around == null ? compactWindow : wideWindow;
+  return PageStage(tester, size: size).show(
     PageSpec(
       body: [
         SliverFixedExtentList.builder(
@@ -49,8 +53,35 @@ Future<void> _showPage(
       covers: covers,
       offline: offline,
       motion: motion,
-      child: page,
+      child: around == null ? page : _framed(page, around),
     ),
+  );
+}
+
+/// The ids of the covers in the parts of the app frame that stand beside the
+/// page.
+typedef _CoversInFrame = ({int bar, int queue});
+
+/// [page] in the app frame, with the queue docked beside it.
+Widget _framed(Widget page, _CoversInFrame around) {
+  Widget cover(int id) =>
+      Center(child: SizedBox.square(dimension: 48, child: Cover(id)));
+  return AppFrame(
+    tab: .home,
+    onSelectTab: (_) {},
+    markLettering: 'north radio',
+    markLabel: 'The North Radio',
+    miniPlayer: (_, _) => const SizedBox.shrink(),
+    playerControls: (_, _) => cover(around.bar),
+    onOpenPlayer: () {},
+    onPressNowPlaying: () {},
+    onPressQueue: () {},
+    isQueueOpen: true,
+    dockedQueue: cover(around.queue),
+    onAskForQueue: () {},
+    onQueuePlaceChanged: (_) {},
+    onBottomHeightChanged: (_) {},
+    child: page,
   );
 }
 
@@ -92,10 +123,12 @@ Future<List<int?>> _coversPaintedDuring(
   ];
 }
 
-/// Whether [element] is the page or on it.
-bool _isOnPage(Element element) =>
+/// Whether [element] is the page or the app frame, or in one of them.
+bool _isInApp(Element element) =>
     element.widget is PageTemplate ||
-    element.findAncestorWidgetOfExactType<PageTemplate>() != null;
+    element.widget is AppFrame ||
+    element.findAncestorWidgetOfExactType<PageTemplate>() != null ||
+    element.findAncestorWidgetOfExactType<AppFrame>() != null;
 
 /// How many clocks run. A provider scope waits for each frame too, but asks for
 /// none.
@@ -103,48 +136,68 @@ int _runningClocks(WidgetTester tester) =>
     tester.binding.transientCallbackCount -
     find.byType(UncontrolledProviderScope).evaluate().length;
 
-void _clockTests() {
-  testWidgets('the covers that load on a page share one clock; its frames '
-      'paint only their places and build nothing, and it ends with the last '
-      'of them', (tester) async {
-    final covers = FakeCovers();
-    final picture = stripes();
-    await _showPage(tester, covers, [1, 2, 3, 4, null], motion: true);
-    Future<void> threeFrames() async {
+/// Checks that one clock runs, and that each of its frames paints the covers of
+/// [ids] and nothing else, and builds nothing.
+Future<void> _expectMoving(WidgetTester tester, List<int> ids) async {
+  // The new picture is drawn first.
+  await tester.pump();
+  await tester.pump();
+  expect(_runningClocks(tester), 1, reason: 'while $ids load');
+  late List<int?> painted;
+  final built = await widgetsBuiltDuring(() async {
+    painted = await _coversPaintedDuring(tester, () async {
       for (var frame = 0; frame < 3; frame++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-    }
+    });
+  }, where: _isInApp);
+  expect(built, isEmpty, reason: 'while $ids load');
+  expect(painted, unorderedEquals([...ids, ...ids, ...ids]));
+}
 
-    Future<void> expectMoving(List<int> ids) async {
-      // The new picture is drawn first.
+void _clockTests() {
+  const inFrame = (bar: 5, queue: 6);
+  for (final (where, around) in [
+    ('on a page', null),
+    ('on a page, in the bar and in the docked queue', inFrame),
+  ]) {
+    testWidgets('the covers that load $where share one clock; its frames paint '
+        'only their places and build nothing, and it ends with the last of '
+        'them', (tester) async {
+      final covers = FakeCovers();
+      final picture = stripes();
+      await _showPage(
+        tester,
+        covers,
+        [1, 2, 3, 4, null],
+        motion: true,
+        around: around,
+      );
+
+      covers.arrive(4, picture);
+      // The scrollbar of the page fades out after a while, and then rests.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+      final loading = [
+        1,
+        2,
+        3,
+        if (around != null) ...[around.bar, around.queue],
+      ];
+      await _expectMoving(tester, loading);
+
+      covers.fail(2);
+      loading.remove(2);
+      await _expectMoving(tester, loading);
+
+      while (loading.isNotEmpty) {
+        covers.arrive(loading.removeAt(0), picture);
+        if (loading.isNotEmpty) await _expectMoving(tester, loading);
+      }
       await tester.pump();
-      await tester.pump();
-      expect(_runningClocks(tester), 1, reason: 'while $ids load');
-      late List<int?> painted;
-      final built = await widgetsBuiltDuring(() async {
-        painted = await _coversPaintedDuring(tester, threeFrames);
-      }, where: _isOnPage);
-      expect(built, isEmpty, reason: 'while $ids load');
-      expect(painted, unorderedEquals([...ids, ...ids, ...ids]));
-    }
-
-    covers.arrive(4, picture);
-    // The scrollbar of the page fades out after a while, and then rests.
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pump(const Duration(seconds: 1));
-    await expectMoving([1, 2, 3]);
-
-    covers.arrive(1, picture);
-    await expectMoving([2, 3]);
-
-    covers.fail(2);
-    await expectMoving([3]);
-
-    covers.arrive(3, picture);
-    await tester.pump();
-    await expectNoMoreFrames(tester);
-  });
+      await expectNoMoreFrames(tester);
+    });
+  }
 
   testWidgets('a cover that loads stands still, without a frame, where motion '
       'is not allowed', (tester) async {

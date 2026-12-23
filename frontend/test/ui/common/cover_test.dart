@@ -262,6 +262,24 @@ void _changeTests() {
     await stage.show(const [Cover(4)]);
     expect(lookOf(tester), {CoverLook.shimmer}, reason: 'after none');
   });
+
+  testWidgets('a cover that failed shimmers when its size changes, and once '
+      'its picture is there a returning connection leaves it', (tester) async {
+    final stage = CoverStage(tester);
+    final picture = stripes();
+    await stage.show(const [Cover(1)], size: 120);
+    await stage.fail(1);
+    expect(lookOf(tester), {CoverLook.placeholder});
+
+    await stage.show(const [Cover(1)], size: 130);
+    expect(lookOf(tester), {CoverLook.shimmer});
+    await stage.arrive(1, picture);
+    expect(lookOf(tester), {CoverLook.picture});
+
+    await stage.reconnect();
+    expect([for (final load in stage.covers.loads) load.width], [120, 130]);
+    expect(pictureIn(tester)!.isCloneOf(picture), isTrue);
+  });
 }
 
 void _reconnectTests() {

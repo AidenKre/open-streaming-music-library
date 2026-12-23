@@ -16,10 +16,10 @@ enum CoverShape { square, round }
 /// The cover of a track or an album, or the picture of an artist. It fills the
 /// box it is given; what of the picture does not fit in there is cut off.
 ///
-/// While the picture loads, a shimmer in the same shape stands in its place, on
-/// the clock of the page. Without a picture, and after a load that failed, a
-/// [CoverPlaceholder] does, whatever the [shape]. A load that failed is tried
-/// again when the connection returns.
+/// While the picture loads, a shimmer in the same shape stands in its place, in
+/// one wave with the others of its [ShimmerGroup]. Without a picture, and after
+/// a load that failed, a [CoverPlaceholder] does, whatever the [shape]. A load
+/// that failed is tried again when the connection returns.
 ///
 /// A screen reader skips it.
 class Cover extends StatelessWidget {
