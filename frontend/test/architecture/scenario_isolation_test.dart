@@ -31,7 +31,8 @@ void main() {
       for (final file in _scenarioFiles)
         for (final type in file.classes)
           for (final base in [...type.supertypes, ...type.interfaces])
-            if (name.hasMatch(base)) '${file.path}: ${type.name} is a $base',
+            if (name.hasMatch(base.name))
+              '${file.path}: ${type.name} is a ${base.name}',
     ], isEmpty);
   });
 

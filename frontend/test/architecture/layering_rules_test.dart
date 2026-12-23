@@ -11,16 +11,26 @@ const _page = 'features/album/view/album_page.dart';
 const _routes = 'features/album/album.dart';
 const _viewModel = 'features/album/viewmodel/album_view_model.dart';
 const _publicViewModel = 'features/album/album_viewmodel.dart';
+const _sharedRow = 'ui/common/track_row.dart';
+
+/// A view model called [name]ViewModel with its commands interface and its two
+/// providers.
+String _viewModelOf(String name, {String state = 'int'}) =>
+    '''
+abstract interface class ${name}Commands {}
+class ${name}ViewModel extends ViewModel<$state> implements ${name}Commands {}
+final state = NotifierProvider<${name}ViewModel, $state>(${name}ViewModel.new);
+final commands = Provider<${name}Commands>((ref) => ref.watch(state.notifier));
+''';
 
 /// A second feature, for the first to import.
-const _search = {
+final _search = {
   'features/search/search.dart': "export 'view/search_page.dart';",
   'features/search/search_viewmodel.dart':
       "export 'viewmodel/search_view_model.dart';",
   'features/search/view/search_page.dart':
       "import 'package:flutter/widgets.dart';",
-  'features/search/viewmodel/search_view_model.dart':
-      'class SearchViewModel extends ViewModel<int> {}',
+  'features/search/viewmodel/search_view_model.dart': _viewModelOf('Search'),
 };
 
 String _importing(Iterable<String> targets) =>
@@ -40,9 +50,14 @@ void main() {
   _viewTests();
   _viewModelTests();
   _viewModelFilesTests();
+  _viewModelShapeTests();
+  _stateTypesTests();
+  _fileLengthTests();
   _baseClassTests();
   _featureBoundaryTests();
   _designLayerTests();
+  _readyMadeLookTests();
+  _sharedWidgetTests();
   _lowerLayerTests();
   _scenarioTests();
   _soleImporterTests();
@@ -117,7 +132,7 @@ void _viewTests() {
         _viewModel:
             "import 'package:frontend/models/app/navigation.dart';"
             "export 'package:frontend/models/app/navigation.dart';"
-            'class AlbumViewModel extends ViewModel<int> {}',
+            '${_viewModelOf('Album')}',
       }),
       ['$_viewModel exports models/app/navigation.dart'],
     );
@@ -128,7 +143,7 @@ void _viewTests() {
     expect(
       _offences({
         ..._search,
-        _viewModel: 'class AlbumViewModel extends ViewModel<int> {}',
+        _viewModel: _viewModelOf('Album'),
         _page: '''
 import 'dart:async';
 import 'package:flutter/widgets.dart';
@@ -148,7 +163,7 @@ import 'parts/row.dart';
 }
 
 void _viewModelTests() {
-  const declaration = 'class AlbumViewModel extends ViewModel<int> {}';
+  final declaration = _viewModelOf('Album');
 
   test('a view model imports no widgets, no ui/ and no view', () {
     expect(
@@ -316,6 +331,102 @@ void _viewModelFilesTests() {
   });
 }
 
+void _viewModelShapeTests() {
+  test('a view model needs its three parts, wherever the file is', () {
+    for (final file in [_viewModel, _page, 'ui/shell/a.dart', 'new/b.dart']) {
+      expect(
+        _offences({file: 'class AlbumViewModel extends ViewModel<int> {}'}),
+        [
+          '$file declares AlbumViewModel without a commands interface',
+          '$file declares AlbumViewModel without a state provider',
+        ],
+      );
+      expect(_offences({file: _viewModelOf('Album')}), isEmpty);
+    }
+  });
+}
+
+void _stateTypesTests() {
+  /// What the rules say of a state with a field of a type of [file].
+  List<String> holding(String file, {String imports = ''}) => _offences({
+    _viewModel:
+        "import 'album_state.dart';"
+        "${_viewModelOf('Album', state: 'AlbumState')}",
+    'features/album/viewmodel/album_state.dart':
+        "import 'package:frontend/$file';"
+        'class AlbumState { final List<AlbumRow> rows; }'
+        'class AlbumRow { final Held held; }',
+    file: '$imports class Held {}',
+  });
+
+  test('a state holds no type of the model or of another feature', () {
+    for (final (file, imports) in [
+      ('repositories/a.dart', ''),
+      ('services/b.dart', ''),
+      ('providers/c.dart', ''),
+      ('database/d.dart', ''),
+      ('playback/e.dart', ''),
+      ('features/search/search_viewmodel.dart', ''),
+      (
+        'models/app/navigation.dart',
+        "import 'package:riverpod/riverpod.dart';",
+      ),
+    ]) {
+      expect(holding(file, imports: imports), [
+        'features/album/viewmodel/album_state.dart keeps Held of $file in '
+            'AlbumRow',
+      ]);
+    }
+  });
+
+  test('a state holds types of its feature and of plain models', () {
+    expect(holding('models/ui/track_ui.dart'), isEmpty);
+    expect(holding('features/album/held.dart'), isEmpty);
+    expect(holding('services/b.dart'), hasLength(1));
+  });
+}
+
+void _fileLengthTests() {
+  String ofLength(int lines, String source) =>
+      source + '\n' * (lines - '\n'.allMatches(source).length);
+
+  test('a view model and its helper have 400 lines, whatever their folder', () {
+    const viewModel = 'features/album/view/album.dart';
+    const helper = 'features/album/paging.dart';
+    List<String> offences(int lines) => _offences({
+      viewModel: ofLength(
+        lines,
+        "import '../paging.dart';${_viewModelOf('Album')}",
+      ),
+      helper: ofLength(lines, "import 'package:frontend/services/c.dart';"),
+    });
+
+    expect(offences(400), isEmpty);
+    expect(offences(401), [
+      '$viewModel has 401 lines, over 400',
+      '$helper has 401 lines, over 400',
+    ]);
+  });
+
+  test('every other file of features/ has 300 lines, whatever its folder', () {
+    const inViewModelFolder = 'features/album/viewmodel/header.dart';
+    List<String> offences(int lines) {
+      final view = ofLength(lines, "import 'package:flutter/widgets.dart';");
+      return _offences({
+        _page: view,
+        inViewModelFolder: view,
+        'ui/shell/app.dart': view,
+      });
+    }
+
+    expect(offences(300), isEmpty);
+    expect(offences(301), [
+      '$_page has 301 lines, over 300',
+      '$inViewModelFolder has 301 lines, over 300',
+    ]);
+  });
+}
+
 void _baseClassTests() {
   test('a feature class on another state holder is caught', () {
     for (final (declaration, base) in [
@@ -425,6 +536,94 @@ void _designLayerTests() {
   });
 }
 
+void _readyMadeLookTests() {
+  test('no view or shared widget uses material or cupertino', () {
+    for (final file in [
+      _page,
+      _routes,
+      'features/album/view/parts/row.dart',
+      _sharedRow,
+    ]) {
+      for (final look in ['material', 'cupertino']) {
+        final uri = 'package:flutter/$look.dart';
+
+        expect(_offences({file: "import '$uri';"}), ['$file imports $uri']);
+        expect(_offences({file: "export '$uri';"}), ['$file exports $uri']);
+      }
+    }
+  });
+
+  test('the model hands no screen material or cupertino', () {
+    for (final file in [
+      'models/track.dart',
+      'services/a.dart',
+      'providers/a.dart',
+    ]) {
+      for (final look in ['material', 'cupertino']) {
+        final uri = 'package:flutter/$look.dart';
+
+        expect(_offences({file: "export '$uri';"}), ['$file exports $uri']);
+      }
+    }
+  });
+}
+
+void _sharedWidgetTests() {
+  test('a shared widget imports no feature, shell or old page, but the model '
+      'and the design layer', () {
+    const forbidden = [
+      _routes,
+      _publicViewModel,
+      'ui/shell/app_shell.dart',
+      'ui/widgets/track_tile.dart',
+      'ui/session_controller.dart',
+      'main.dart',
+    ];
+
+    expect(_offences({_sharedRow: _importing(forbidden)}), [
+      for (final target in forbidden) '$_sharedRow imports $target',
+    ]);
+    expect(
+      _offences({
+        _sharedRow: '''
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/providers/a.dart';
+import 'package:frontend/services/b.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'parts/cover.dart';
+''',
+        'models/app/navigation.dart':
+            "import 'package:riverpod/riverpod.dart';",
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a shared widget hands no view the model', () {
+    expect(
+      _offences({
+        _sharedRow: '''
+export 'package:frontend/services/a.dart';
+export 'package:frontend/models/app/navigation.dart';
+export 'package:frontend/models/track.dart';
+export 'package:frontend/ui/design/tokens.dart';
+export 'parts/cover.dart';
+''',
+        'models/app/navigation.dart':
+            "import 'package:riverpod/riverpod.dart';",
+      }),
+      [
+        '$_sharedRow exports services/a.dart',
+        '$_sharedRow exports models/app/navigation.dart',
+      ],
+    );
+  });
+}
+
 void _lowerLayerTests() {
   test('the model imports neither ui/ nor features/', () {
     const forbidden = [
@@ -439,6 +638,22 @@ void _lowerLayerTests() {
       ]);
     }
     expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
+
+    const widgets = [
+      'package:flutter/cupertino.dart',
+      'package:flutter/material.dart',
+      'package:flutter/rendering.dart',
+      'package:flutter/widgets.dart',
+    ];
+    expect(
+      _offences({
+        'services/a.dart': [
+          "import 'package:flutter/services.dart';",
+          for (final uri in widgets) "import '$uri';",
+        ].join(),
+      }),
+      [for (final uri in widgets) 'services/a.dart imports $uri'],
+    );
   });
 
   test('models/app/ imports only models/ and packages without widgets', () {
@@ -561,9 +776,9 @@ void _scenarioTests() {
 
     expect(
       _offences({
-        _viewModel: 'class AlbumViewModel extends ViewModel<int> {}',
+        _viewModel: _viewModelOf('Album'),
         fake:
-            'class A extends AlbumViewModel {}'
+            'abstract class A extends AlbumViewModel {}'
             'class B extends Object with ChangeNotifier {}'
             'class C implements AlbumApi {}',
       }),

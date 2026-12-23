@@ -7,7 +7,7 @@ const _service = 'services/capabilities.dart';
 final _read = RegExp(
   r'\bdefaultTargetPlatform\b|\bTargetPlatform\b|\bkIsWeb\b|\bkIsWasm\b|'
   r'\bPlatform\.(is\w+|operatingSystem\w*)|'
-  r'(?<!\bSystemChannels)\.platform\b',
+  r'(?<!\bSystemChannels)\.platform\b|\baccessibilityFeatures\b',
 );
 
 List<String> _offenders(Map<String, String> sources) => [
@@ -35,6 +35,7 @@ void main() {
         'ui/f.dart': 'final p = Theme.of(context).platform;',
         'ui/g.dart': 'final p = theme.platform;',
         'ui/h.dart': 'SystemChannels.platform.invokeMethod(m);',
+        'ui/i.dart': 'final a = binding.accessibilityFeatures;',
       }),
       [
         'main.dart',
@@ -43,6 +44,7 @@ void main() {
         'services/e.dart',
         'ui/f.dart',
         'ui/g.dart',
+        'ui/i.dart',
       ],
     );
     expect(_offenders(libSources()), isEmpty);

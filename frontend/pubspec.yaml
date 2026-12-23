@@ -36,6 +36,18 @@ dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/AtkinsonHyperlegibleMono-OFL.txt
+    - assets/fonts/IBMPlexMono-OFL.txt
+  fonts:
+    - family: Atkinson Hyperlegible Mono
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegibleMono-Variable.ttf
+    - family: IBM Plex Mono
+      fonts:
+        - asset: assets/fonts/IBMPlexMono-Regular.ttf
+        - asset: assets/fonts/IBMPlexMono-Bold.ttf
+          weight: 700
 
 dev_dependencies:
   flutter_test:

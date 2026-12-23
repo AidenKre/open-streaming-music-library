@@ -1,6 +1,7 @@
-// The app's layers and what each may import. To add or change a rule, edit
-// the table in [layeringRules]; import_rules.dart says what each kind of rule
-// checks, and layering_rules_test.dart holds lib/ to them.
+// The app's layers, what each may import and what shape a view model has. To
+// add or change a rule, edit the table in [layeringRules]; import_rules.dart
+// says what each kind of rule checks, and layering_rules_test.dart holds lib/
+// to them.
 import '../helpers/lib_sources.dart';
 import 'import_rules.dart';
 import 'source_tree.dart';
@@ -42,13 +43,6 @@ final _unstyledPackages = Layer(
         'package:flutter/material.dart',
       }.contains(target),
 );
-final _modelPackages = Layer(
-  'packages but the Riverpod of widgets',
-  (target) =>
-      _packages.holds(target) &&
-      (target == 'package:flutter_riverpod/legacy.dart' ||
-          !target.startsWith('package:flutter_riverpod/')),
-);
 final _headlessPackages = Layer(
   'packages without widgets',
   (target) =>
@@ -60,6 +54,12 @@ final _headlessPackages = Layer(
         'package:flutter/widgets.dart',
       }.contains(target) &&
       !target.startsWith('package:flutter_riverpod/'),
+);
+final _modelPackages = Layer(
+  'packages without widgets, or the legacy Riverpod',
+  (target) =>
+      _headlessPackages.holds(target) ||
+      target == 'package:flutter_riverpod/legacy.dart',
 );
 
 /// The files of `models/` that use no Riverpod package. The others declare
@@ -74,9 +74,48 @@ Layer _plainModels(SourceTree lib) => Layer(
 bool _isRiverpod(String target) =>
     _packages.holds(target) && target.split('/').first.contains('riverpod');
 
-/// The rules for [lib]. It is needed first to find the view models, which are
-/// known by their class and not by where they are.
+/// The rules for [lib].
 List<Rule> layeringRules(SourceTree lib) {
+  return [
+    ..._featureRules(lib),
+    ..._sharedUiRules(lib),
+    LayerRule(
+      _model,
+      mayImport: [_model, _modelPackages],
+      because: 'the model knows no screens and no widgets, nor their Riverpod',
+    ),
+    ..._scenarioRules,
+    LayerRule(
+      _appModels,
+      mayImport: [_models, _headlessPackages],
+      because: 'the types views and view models share hold no logic of either',
+    ),
+    LayerRule(
+      _models,
+      mayImport: [Layer.anything()],
+      mayExport: [_plainModels(lib), _packages],
+      because: 'what a view may import of models/ hands it nothing else',
+    ),
+    LayerRule(
+      Layer.folder('playback/'),
+      mayImport: [
+        Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
+      ],
+      because: 'playback is handed its tracks and looks up no collection',
+    ),
+    for (final (:importer, :target, :because) in soleImporters)
+      LayerRule(
+        Layer.anythingBut(Layer.files(importer, [importer])),
+        mayImport: [Layer.anythingBut(Layer.folder(target))],
+        because: because,
+      ),
+    ..._oldPageRules(lib),
+  ];
+}
+
+/// The views and view models of `features/`. [lib] is needed first to find the
+/// view models, which are known by their class and not by where they are.
+List<Rule> _featureRules(SourceTree lib) {
   final viewModels = Layer.files('view models', viewModelFiles(lib));
   final views = Layer(
     'views',
@@ -87,10 +126,18 @@ List<Rule> layeringRules(SourceTree lib) {
   return [
     LayerRule(
       views,
-      mayImport: [views, viewModels, plainModels, _design, _common, _packages],
+      mayImport: [
+        views,
+        viewModels,
+        plainModels,
+        _design,
+        _common,
+        _unstyledPackages,
+      ],
       because:
           'a view draws the state of a ViewModel, which reaches the model and '
-          'the shared navigation, prompts and messages for it',
+          'the shared navigation, prompts and messages for it, in the look of '
+          'the design layer',
     ),
     LayerRule(
       viewModels,
@@ -110,50 +157,54 @@ List<Rule> layeringRules(SourceTree lib) {
       barred: _stateHolders,
       because: 'state in a feature is held by a ViewModel',
     ),
-    LayerRule(
-      _design,
-      mayImport: [_design, _unstyledPackages],
-      because:
-          'the design layer knows nothing of the app and draws its own look',
-    ),
-    OfferedValuesRule(
-      _design,
-      barred: const {'num', 'int', 'double'},
-      because: 'the app takes its sizes from the theme, as named steps',
-    ),
-    LayerRule(
-      _model,
-      mayImport: [_model, _modelPackages],
-      because: 'the model does not know the screens, nor their Riverpod',
-    ),
-    ..._scenarioRules,
-    LayerRule(
-      _appModels,
-      mayImport: [_models, _headlessPackages],
-      because: 'the types views and view models share hold no logic of either',
-    ),
-    LayerRule(
-      _models,
-      mayImport: [Layer.anything()],
-      mayExport: [plainModels, _packages],
-      because: 'what a view may import of models/ hands it nothing else',
-    ),
-    LayerRule(
-      Layer.folder('playback/'),
-      mayImport: [
-        Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
-      ],
-      because: 'playback is handed its tracks and looks up no collection',
-    ),
-    for (final (:importer, :target, :because) in soleImporters)
-      LayerRule(
-        Layer.anythingBut(Layer.files(importer, [importer])),
-        mayImport: [Layer.anythingBut(Layer.folder(target))],
-        because: because,
-      ),
-    ..._oldPageRules(lib),
+    ..._shapeRules(viewModels, views, plainModels),
   ];
 }
+
+/// What a view model is made of, and how long it and a view may be.
+List<Rule> _shapeRules(Layer viewModels, Layer views, Layer plainModels) => [
+  const StateHolderShapeRule(
+    'ViewModel',
+    because: 'a view reads a state provider and calls a commands provider',
+  ),
+  StateTypesRule(
+    'ViewModel',
+    mayHold: [plainModels],
+    because: 'a state hands a view plain data, never a type of the model',
+  ),
+  FileLengthRule(
+    viewModels,
+    atMost: 400,
+    because: 'a longer view model does the work of several',
+  ),
+  FileLengthRule(
+    views,
+    atMost: 300,
+    because: 'a longer view is split into sections',
+  ),
+];
+
+/// The design layer and the widgets that features share.
+List<Rule> _sharedUiRules(SourceTree lib) => [
+  LayerRule(
+    _design,
+    mayImport: [_design, _unstyledPackages],
+    because: 'the design layer knows nothing of the app and draws its own look',
+  ),
+  OfferedValuesRule(
+    _design,
+    barred: const {'num', 'int', 'double'},
+    because: 'the app takes its sizes from the theme, as named steps',
+  ),
+  LayerRule(
+    _common,
+    mayImport: [_common, _design, _model, _unstyledPackages],
+    mayExport: [_common, _design, _plainModels(lib), _unstyledPackages],
+    because:
+        'a shared widget knows no page, has the look of the design layer '
+        'and hands no view the model',
+  ),
+];
 
 /// The debug-only scripted runs.
 final List<Rule> _scenarioRules = [
@@ -265,10 +316,9 @@ Set<String> viewModelFiles(SourceTree lib) {
   final found = <String>{};
   void addWithImports(SourceFile file) {
     if (!found.add(file.path)) return;
-    final feature = file.path.split('/').take(2).join('/');
     for (final target in file.targets) {
       final imported = lib.files[target];
-      if (imported != null && target.startsWith('$feature/')) {
+      if (imported != null && imported.feature == file.feature) {
         addWithImports(imported);
       }
     }
@@ -303,15 +353,18 @@ Set<String> viewModelFiles(SourceTree lib) {
   return found;
 }
 
-/// The files of `ui/` that declare no controller. A controller is a class that
-/// is a `ChangeNotifier` or implements a `...Controls` interface.
+/// The files of `ui/`, outside the design layer and the shared widgets, that
+/// declare no controller. A controller is a class that is a `ChangeNotifier` or
+/// implements a `...Controls` interface.
 Set<String> oldViewFiles(SourceTree lib) => {
   for (final file in lib.files.values)
     if (file.path.startsWith('ui/') &&
+        !_design.holds(file.path) &&
+        !_common.holds(file.path) &&
         !file.classes.any(
           (type) =>
               lib.ancestorsOf(type).contains('ChangeNotifier') ||
-              type.interfaces.any((name) => name.endsWith('Controls')),
+              type.interfaces.any((base) => base.name.endsWith('Controls')),
         ))
       file.path,
 };
