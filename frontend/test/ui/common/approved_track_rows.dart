@@ -4,7 +4,7 @@ import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-import '../design/covered_page_sample.dart' show SampleAlbum;
+import '../design/sample_pictures.dart';
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
@@ -24,8 +24,8 @@ typedef DrawnRow = ({
   Rect? cover,
 });
 
-/// Gives the cover of an album.
-typedef CoverOf = Widget Function(SampleAlbum album);
+/// Gives the widget that shows a picture.
+typedef CoverOf = Widget Function(SamplePicture picture);
 
 /// The track rows of an approved page. A mouse is over the one that lies on
 /// [ApprovedGround.hovered].
@@ -448,35 +448,35 @@ const _queued = [
   (
     title: 'Glass Harbour',
     artist: 'Halcyon Pier',
-    album: SampleAlbum.glassHarbour,
+    album: SamplePicture.glassHarbour,
     seconds: 227,
     length: '3:47',
   ),
   (
     title: 'Static Bloom',
     artist: 'The Quiet Engines',
-    album: SampleAlbum.lowTideHymns,
+    album: SamplePicture.lowTideHymns,
     seconds: 303,
     length: '5:03',
   ),
   (
     title: 'Tidewater',
     artist: 'Lantern Coast',
-    album: SampleAlbum.paperOrchard,
+    album: SamplePicture.paperOrchard,
     seconds: 209,
     length: '3:29',
   ),
   (
     title: 'Quiet Machines',
     artist: 'The Quiet Engines',
-    album: SampleAlbum.lowTideHymns,
+    album: SamplePicture.lowTideHymns,
     seconds: 278,
     length: '4:38',
   ),
   (
     title: 'Amber Lines',
     artist: 'Oda Brink',
-    album: SampleAlbum.cinderRoad,
+    album: SamplePicture.cinderRoad,
     seconds: 178,
     length: '2:58',
   ),

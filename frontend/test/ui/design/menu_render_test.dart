@@ -14,6 +14,7 @@ import 'approved_places.dart';
 import 'covered_page_sample.dart';
 import 'menu_sample.dart';
 import 'panel_stage.dart';
+import 'sample_pictures.dart';
 
 void main() {
   setUpAll(loadAppFonts);

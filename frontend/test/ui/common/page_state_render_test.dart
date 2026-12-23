@@ -12,10 +12,10 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
-import '../design/covered_page_sample.dart';
 import '../design/page_samples.dart';
 import '../design/page_stage.dart';
 import '../design/print_piece.dart';
+import '../design/sample_pictures.dart';
 import 'approved_page_states.dart';
 import 'page_state_stage.dart';
 

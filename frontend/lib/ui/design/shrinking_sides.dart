@@ -4,9 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// How narrow a side gets, unless it is narrower from the start.
-double _narrowestOf(double widest) => math.min(6, widest);
-
 /// Room of [widest] at the left and at the right of [child]. Where the child
 /// would have to break its lines for that, both sides shrink, down to 6 pixels.
 /// In a wider place the child stands in the middle.
@@ -31,10 +28,6 @@ class ShrinkingSides extends StatelessWidget {
 
   final Widget child;
 
-  /// How much of each side can go where the sides are [widest] at most.
-  static EdgeInsets giveOf(double widest) =>
-      EdgeInsets.symmetric(horizontal: widest - _narrowestOf(widest));
-
   @override
   Widget build(BuildContext context) => _Sides(
     widest: widest,
@@ -42,6 +35,20 @@ class ShrinkingSides extends StatelessWidget {
     mark: mark == null ? null : FittedBox(fit: .scaleDown, child: mark),
     child: child,
   );
+}
+
+/// The least width at which [part], a button or another part around
+/// [ShrinkingSides], keeps each of its lines whole: that at which the sides
+/// have shrunk all the way.
+double leastUnbrokenWidthOf(RenderBox part) {
+  _RenderShrinkingSides? sides;
+  void look(RenderObject inside) {
+    if (inside is _RenderShrinkingSides) sides = inside;
+    if (sides == null) inside.visitChildren(look);
+  }
+
+  look(part);
+  return part.getMaxIntrinsicWidth(double.infinity) - (sides?._canShrink ?? 0);
 }
 
 enum _Slot { child, mark }
@@ -104,7 +111,11 @@ class _RenderShrinkingSides extends RenderBox
 
   RenderBox get _child => childForSlot(.child)!;
 
-  double get _narrowest => _narrowestOf(_widest);
+  double get _narrowest => math.min(6, _widest);
+
+  /// How much narrower both sides together can become, but for the hair that
+  /// [_sidesIn] leaves the child.
+  double get _canShrink => 2 * (_widest - _narrowest - precisionErrorTolerance);
 
   EdgeInsets _sidesIn(double width) {
     final needed = _child.getMaxIntrinsicWidth(double.infinity);

@@ -3,10 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
-import 'package:frontend/ui/albums_page.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
-import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/pump_app.dart';
@@ -31,7 +28,7 @@ void _sheets() {
     testWidgets('the edit conflict opens the old review list', (tester) async {
       final h = await SwitchHarness.pump(tester);
       await h.open(const OpenEditConflict());
-      expect(h.top(h.session), isA<ModalBottomSheetRoute<dynamic>>());
+      expect(h.top, isA<ModalBottomSheetRoute<dynamic>>());
       await tester.pumpAndSettle();
       expect(find.text('Nothing to review'), findsOneWidget);
       await teardownTree(tester);
@@ -65,22 +62,21 @@ Future<SwitchHarness> _menu(
 ) async {
   final h = await SwitchHarness.pump(tester);
   await h.open(OpenItemMenu(subject, Rect.zero));
-  expect(h.top(h.session), isA<ModalBottomSheetRoute<dynamic>>());
+  expect(h.top, isA<ModalBottomSheetRoute<dynamic>>());
   await tester.pumpAndSettle();
   return h;
 }
 
-/// Taps [label] and returns what the tab navigator was then given.
-Future<Widget> _tapToPage(
+/// Taps [label] and returns the pages that are then open on the shown tab.
+Future<List<Destination>> _tapToPages(
   WidgetTester tester,
   SwitchHarness h,
   String label,
 ) async {
   await tester.tap(find.text(label));
-  await tester.idle();
-  final route = h.top(h.tab);
-  expect(route.isFirst, isFalse, reason: '$label opens a page');
-  return SwitchHarness.pageOf(route);
+  await tester.pumpAndSettle();
+  expect(h.top.isFirst, isTrue, reason: 'the menu has closed');
+  return h.state.pages;
 }
 
 void _itemMenu() {
@@ -104,22 +100,25 @@ void _itemMenu() {
 
     testWidgets('Get Info on a track opens its old inspector', (tester) async {
       final h = await _menu(tester, LibraryItemSubject(songScope));
-      final page = await _tapToPage(tester, h, 'Get Info') as GetInfoPage;
-      expect(page.track, same(song));
+      expect(await _tapToPages(tester, h, 'Get Info'), [
+        OpenGetInfo(songScope),
+      ]);
       await teardownTree(tester);
     });
 
     testWidgets('an album row goes to the album', (tester) async {
       final h = await _menu(tester, const LibraryItemSubject(albumScope));
-      final page = await _tapToPage(tester, h, 'Go to album') as Scaffold;
-      expect((page.body! as TracksPage).album, albumScope);
+      expect(await _tapToPages(tester, h, 'Go to album'), [
+        const OpenAlbum(albumScope),
+      ]);
       await teardownTree(tester);
     });
 
     testWidgets('an artist row goes to the artist', (tester) async {
       final h = await _menu(tester, const LibraryItemSubject(artistScope));
-      final page = await _tapToPage(tester, h, 'Go to artist') as Scaffold;
-      expect((page.body! as AlbumsPage).artistId, 4);
+      expect(await _tapToPages(tester, h, 'Go to artist'), [
+        const OpenArtist(artistScope),
+      ]);
       await teardownTree(tester);
     });
   });
@@ -133,7 +132,7 @@ void _flows() {
       final h = await SwitchHarness.pump(tester);
       await h.open(OpenConvert(songScope));
       expect(h.conversions.calls, ['begin u1 null null', 'end u1']);
-      expect(h.top(h.tab).isFirst, isTrue);
+      expect(h.state.pages, isEmpty);
       await teardownTree(tester);
     });
 
@@ -142,8 +141,8 @@ void _flows() {
       final h = await SwitchHarness.pump(tester);
       await h.open(const OpenExternalLink(LastfmTermsLink()));
       expect(h.browser.opened, [lastfmTermsUri]);
-      expect(h.top(h.tab).isFirst, isTrue);
-      expect(h.top(h.session).isFirst, isTrue);
+      expect(h.state.pages, isEmpty);
+      expect(h.top.isFirst, isTrue);
       await teardownTree(tester);
     });
   });

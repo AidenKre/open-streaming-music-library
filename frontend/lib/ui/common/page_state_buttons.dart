@@ -70,7 +70,7 @@ class StateButtons extends StatelessWidget {
     shareWidth: true,
     spacing: besideStateButtons,
     minHeight: minHeight,
-    give: ButtonSize.regular.give,
+    narrows: true,
     firstOnTop: true,
     children: buttons,
   );

@@ -12,6 +12,7 @@ import '../../helpers/mouse.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'covered_page_sample.dart';
+import 'sample_pictures.dart';
 
 /// Where the approved player has its queue, with the scrollbar on the right.
 const _queue = Rect.fromLTRB(540, 594, 1236, 794);

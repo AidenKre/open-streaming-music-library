@@ -96,12 +96,44 @@ List<({String text, Rect rect})> linesOf(WidgetTester tester, Finder piece) => [
     _lineOf(line as Map<String, Object>),
 ];
 
-({String text, Rect rect}) _lineOf(Map<String, Object> line) {
-  final [left, top, width, height] = line['rect']! as List<double>;
-  return (
-    text: line['text']! as String,
-    rect: Rect.fromLTWH(left, top, width, height),
-  );
+/// Checks that all that [piece] types is on it, and that no line runs into
+/// another. A failure calls the piece [name].
+void expectLinesFit(WidgetTester tester, Finder piece, {required String name}) {
+  final room = (Offset.zero & tester.getSize(piece)).inflate(1);
+  final lines = linesOf(tester, piece);
+  for (final (at, line) in lines.indexed) {
+    expect(
+      room.expandToInclude(line.rect),
+      room,
+      reason: '"${line.text}" leaves $name',
+    );
+    for (final other in lines.skip(at + 1)) {
+      expect(
+        line.rect.deflate(3).overlaps(other.rect.deflate(3)),
+        isFalse,
+        reason: '"${line.text}" and "${other.text}" of $name',
+      );
+    }
+  }
+}
+
+({String text, Rect rect}) _lineOf(Map<String, Object> line) =>
+    (text: line['text']! as String, rect: _rectOf(line));
+
+/// All in sight in [piece] that can be pressed, or could if it were not off,
+/// each by its kind and its spoken label, 'button Play', and where it is from
+/// the top left corner of the piece.
+List<({String name, Rect rect})> targetsOf(WidgetTester tester, Finder piece) =>
+    [
+      for (final target
+          in (placesOn(tester.element(piece))['targets']! as List<Object>)
+              .cast<Map<String, Object>>())
+        (name: target['name']! as String, rect: _rectOf(target)),
+    ];
+
+Rect _rectOf(Map<String, Object> place) {
+  final [left, top, width, height] = place['rect']! as List<double>;
+  return Rect.fromLTWH(left, top, width, height);
 }
 
 /// The pixels of a sheet, one for each logical pixel.

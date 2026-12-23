@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+
+import 'shrinking_sides.dart';
 
 /// [children] side by side, or each on a line of its own when they do not fit
 /// at the width they need.
@@ -11,14 +14,33 @@ class ButtonLines extends MultiChildRenderObjectWidget {
     required this.shareWidth,
     required this.spacing,
     this.minHeight = 0,
-    this.give = EdgeInsets.zero,
+    this.narrows = false,
     this.firstOnTop = false,
     required super.children,
-  });
+  }) : widths = null;
+
+  /// [children] that begin at the left, each as wide as its entry in [widths],
+  /// or as its longest word needs where that is more. In less room each loses
+  /// the same part of what it can spare, and they have a line each, the first
+  /// one on top, before a word is broken.
+  const ButtonLines.fromLeft({
+    super.key,
+    required List<double> this.widths,
+    required this.spacing,
+    required super.children,
+  }) : assert(widths.length == children.length, 'Each has a width.'),
+       shareWidth = false,
+       minHeight = 0,
+       narrows = false,
+       firstOnTop = true;
 
   /// Whether those side by side are equally wide and fill the line. Otherwise
-  /// they stand at the right.
+  /// they stand at the right, or with [widths] at the left.
   final bool shareWidth;
+
+  /// How wide each is where there is room, null where each is as wide as it
+  /// asks to be.
+  final List<double>? widths;
 
   /// The room between two that stand side by side.
   final double spacing;
@@ -26,9 +48,10 @@ class ButtonLines extends MultiChildRenderObjectWidget {
   /// How high each of them is at least.
   final double minHeight;
 
-  /// How much of its sides a button may lose before each has a line of its own,
-  /// as `ButtonSize.give`. Only where they [shareWidth].
-  final EdgeInsets give;
+  /// Whether those that [shareWidth] stay side by side for as long as no label
+  /// breaks, with less room beside it. Otherwise each has a line of its own as
+  /// soon as one is narrower than it asks to be.
+  final bool narrows;
 
   /// Whether the first is on top when each has a line of its own. Otherwise the
   /// last one is.
@@ -37,9 +60,10 @@ class ButtonLines extends MultiChildRenderObjectWidget {
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderButtonLines(
     shareWidth: shareWidth,
+    widths: widths,
     spacing: spacing,
     minHeight: minHeight,
-    give: give,
+    narrows: narrows,
     firstOnTop: firstOnTop,
   );
 
@@ -47,9 +71,10 @@ class ButtonLines extends MultiChildRenderObjectWidget {
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
       (renderObject as _RenderButtonLines)
         ..shareWidth = shareWidth
+        ..widths = widths
         ..spacing = spacing
         ..minHeight = minHeight
-        ..give = give
+        ..narrows = narrows
         ..firstOnTop = firstOnTop;
 }
 
@@ -61,14 +86,16 @@ class _RenderButtonLines extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, _ButtonPlace> {
   _RenderButtonLines({
     required bool shareWidth,
+    required List<double>? widths,
     required double spacing,
     required double minHeight,
-    required EdgeInsets give,
+    required bool narrows,
     required bool firstOnTop,
   }) : _shareWidth = shareWidth,
+       _widths = widths,
        _spacing = spacing,
        _minHeight = minHeight,
-       _give = give,
+       _narrows = narrows,
        _firstOnTop = firstOnTop;
 
   static const _lineSpacing = 8.0;
@@ -77,6 +104,13 @@ class _RenderButtonLines extends RenderBox
   set shareWidth(bool value) {
     if (value == _shareWidth) return;
     _shareWidth = value;
+    markNeedsLayout();
+  }
+
+  List<double>? _widths;
+  set widths(List<double>? value) {
+    if (listEquals(value, _widths)) return;
+    _widths = value;
     markNeedsLayout();
   }
 
@@ -94,10 +128,10 @@ class _RenderButtonLines extends RenderBox
     markNeedsLayout();
   }
 
-  EdgeInsets _give;
-  set give(EdgeInsets value) {
-    if (value == _give) return;
-    _give = value;
+  bool _narrows;
+  set narrows(bool value) {
+    if (value == _narrows) return;
+    _narrows = value;
     markNeedsLayout();
   }
 
@@ -115,8 +149,15 @@ class _RenderButtonLines extends RenderBox
 
   @override
   void performLayout() {
-    final width = constraints.maxWidth;
     final buttons = getChildrenAsList();
+    size = constraints.constrain(switch (_widths) {
+      null => _layOutAsAsked(buttons),
+      final widths => _layOutFromLeft(buttons, widths),
+    });
+  }
+
+  Size _layOutAsAsked(List<RenderBox> buttons) {
+    final width = constraints.maxWidth;
     final gaps = _spacing * (buttons.length - 1);
     final share = (width - gaps) / buttons.length;
 
@@ -124,10 +165,10 @@ class _RenderButtonLines extends RenderBox
     for (final button in buttons) {
       button.layout(loose, parentUsesSize: true);
     }
-    final widths = [for (final button in buttons) button.size.width];
+    final needed = buttons.fold(gaps, (sum, button) => sum + button.size.width);
     final fit = _shareWidth
-        ? widths.every((width) => width - _give.horizontal <= share)
-        : widths.fold(gaps, (sum, width) => sum + width) <= width;
+        ? buttons.every((button) => _leastWidthOf(button) <= share)
+        : needed <= width;
 
     if (_shareWidth || !fit) {
       final each = loose.tighten(width: fit ? share : width);
@@ -135,26 +176,63 @@ class _RenderButtonLines extends RenderBox
         button.layout(each, parentUsesSize: true);
       }
     }
-    final height = fit ? _placeInLine(buttons, width) : _stack(buttons);
-    size = constraints.constrain(Size(width, height));
+    final height = fit
+        ? _placeInLine(buttons, left: _shareWidth ? 0 : width - needed)
+        : _stack(_firstOnTop ? buttons : buttons.reversed);
+    return Size(width, height);
   }
 
-  /// Puts [buttons] side by side up to [right], and answers how high they are.
-  double _placeInLine(List<RenderBox> buttons, double right) {
+  /// How narrow [button] may be beside the others.
+  double _leastWidthOf(RenderBox button) =>
+      _narrows ? leastUnbrokenWidthOf(button) : button.size.width;
+
+  Size _layOutFromLeft(List<RenderBox> buttons, List<double> widths) {
+    final room = constraints.maxWidth;
+    final gaps = _spacing * (buttons.length - 1);
+    final least = [
+      for (final button in buttons)
+        button.getMinIntrinsicWidth(double.infinity),
+    ];
+    final spares = [
+      for (final (index, width) in widths.indexed)
+        math.max(0.0, width - least[index]),
+    ];
+    final spare = spares.fold(0.0, (sum, spare) => sum + spare);
+    final missing =
+        least.fold(gaps + spare, (sum, width) => sum + width) - room;
+    final fit = missing <= spare;
+    final lost = fit && missing > 0 ? missing / spare : 0.0;
+
+    for (final (index, button) in buttons.indexed) {
+      final width = least[index] + (1 - lost) * spares[index];
+      button.layout(
+        BoxConstraints.tightFor(width: math.min(width, room)),
+        parentUsesSize: true,
+      );
+    }
+    final height = fit ? _placeInLine(buttons, left: 0) : _stack(buttons);
+    final ends = buttons.map(
+      (button) => _placeOf(button).offset.dx + button.size.width,
+    );
+    return Size(ends.reduce(math.max), height);
+  }
+
+  /// Puts [buttons] side by side from [left] on, and answers how high they are.
+  double _placeInLine(List<RenderBox> buttons, {required double left}) {
     final height = buttons.map((button) => button.size.height).reduce(math.max);
-    var x = right;
-    for (final button in buttons.reversed) {
-      x -= button.size.width;
+    var x = left;
+    for (final button in buttons) {
       _placeOf(button).offset = Offset(x, (height - button.size.height) / 2);
-      x -= _spacing;
+      x += button.size.width + _spacing;
     }
     return height;
   }
 
-  /// Puts [buttons] below each other and answers how high they are together.
-  double _stack(List<RenderBox> buttons) {
+  /// Puts [buttons] below each other, the first one on top, and answers how
+  /// high they are together.
+  double _stack(Iterable<RenderBox> buttons) {
     var y = 0.0;
-    for (final button in _firstOnTop ? buttons : buttons.reversed) {
+    for (final button in buttons) {
       _placeOf(button).offset = Offset(0, y);
       y += button.size.height + _lineSpacing;
     }
