@@ -3,12 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/settings_controller.dart';
 
-/// Shown when the settings model could not load (it reads only this
-/// device's saved preferences). The same sentence as the session's
-/// unreadable-preferences notice.
-const settingsUnreadableMessage =
-    "This device's saved settings could not be read.";
-
 /// Builds a row from the settings, once they are loaded.
 class SettingsValue extends ConsumerWidget {
   const SettingsValue({super.key, required this.builder});
@@ -74,7 +68,7 @@ Future<void> saveSetting<T extends Object>(
     await ref.read(settingsControlsProvider).set(setting, value);
   } on Object {
     messenger?.showSnackBar(
-      const SnackBar(content: Text("Couldn't save this setting.")),
+      const SnackBar(content: Text(settingNotSavedMessage)),
     );
   }
 }

@@ -246,6 +246,21 @@ String _artistOrderTerm(ArtistOrderParameter o) => _orderTerm(
   nullsLast: o.nullsLast,
 );
 
+/// The ORDER BY terms of a track query, over a track `tm` and `t` and its album
+/// `a`: with [albumOrder] album by album in that order, a track on another
+/// artist's album after those, then one on no album.
+List<String> _trackOrderTerms(
+  List<AlbumOrderParameter> albumOrder,
+  List<OrderParameter> orderBy,
+) => [
+  if (albumOrder.isNotEmpty) ...[
+    'a.id IS NULL',
+    'a.artist_id IS NOT tm.artist_id',
+    for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
+  ],
+  if (orderBy.isNotEmpty) trackOrderClause(orderBy),
+];
+
 /// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as
 /// "no limit".
 List<Variable> _pageVariables(int? limit, int offset) => [

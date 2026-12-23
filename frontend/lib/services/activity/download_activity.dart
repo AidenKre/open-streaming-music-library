@@ -14,7 +14,7 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final paused = ref.watch(streamsUnavailableNowProvider);
   final pending = [
     for (final job in jobs)
-      if (job.isQueued || job.isActive) job,
+      if (job.isPending) job,
   ];
   final failed = jobs.where((job) => job.isFailed).length;
   final count = countText(pending.length, '1 track', 'tracks');
@@ -39,11 +39,9 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   ];
 });
 
-/// Known only for a single active job. A job starts at 0 before anything is
-/// known, so 0 is unknown too.
+/// Known only for a single active job.
 double? _pendingProgress(List<DownloadJob> pending) {
   if (pending.length != 1) return null;
   final status = pending.single.status;
-  if (status is! Active || status.progress <= 0) return null;
-  return status.progress;
+  return status is Active ? status.knownProgress : null;
 }

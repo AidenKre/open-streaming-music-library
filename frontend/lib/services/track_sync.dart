@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -143,7 +145,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     // or skipped it, or it is in conflict or rejected) stays in the outbox;
     // if the pull carries a newer server version of that track, the upsert
     // replaces the edit's optimistic local values, and the outbox still holds
-    // them to send or resolve later.
+    // them to send or resolve later. Only the values of a queued batch, and of
+    // the other edits of its tracks, stay on top of what the pull writes.
     final ran = await _runGuarded((service) async {
       final flushed = await ref
           .read(editOutboxProvider)
@@ -158,6 +161,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     if (ran) {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
     }
+    // Not awaited: a batch can take minutes.
+    if (ref.mounted) unawaited(ref.read(editOutboxProvider).sendBatches());
     return ran;
   }
 
@@ -314,9 +319,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
           // The server's own sentence when it said a retry cannot help; a
           // refusal without a message gives null, never the error code.
           libraryRefusal: library
-              ? (e is ApiException && e.retryable == false
-                    ? _refusalMessage(e)
-                    : null)
+              ? (e is ApiException ? e.finalRefusalMessage : null)
               : latest?.libraryRefusal,
           // A restored server is told apart from every other failure; a Retry
           // cannot help there.
@@ -327,17 +330,6 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       );
       return false;
     }
-  }
-
-  /// The sentence the server put in a refusal's body (`message`, else `msg`);
-  /// null when it sent none. Unlike [ApiException.detailMessage] it never
-  /// falls back to the error code, which a person must not read.
-  static String? _refusalMessage(ApiException e) {
-    for (final key in const ['message', 'msg']) {
-      final value = e.details?[key];
-      if (value is String && value.trim().isNotEmpty) return value;
-    }
-    return null;
   }
 
   /// The one publication of what a run changed (success or failure): bumps
