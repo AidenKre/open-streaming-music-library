@@ -108,13 +108,13 @@ void _callTests() {
       final first = await h.entry(71, 'a4');
       final second = await h.entry(72, 'a4');
       h.container
-        ..listen(itemMenuProvider(first), (_, _) {})
-        ..listen(itemMenuProvider(second), (_, _) {});
+        ..listen(itemMenuStateProvider(first), (_, _) {})
+        ..listen(itemMenuStateProvider(second), (_, _) {});
 
       await h.press(second, ItemActionKind.play);
       await turnsUntil(() => h.calls.isNotEmpty, reason: 'the jump');
-      expect(h.container.read(itemMenuProvider(first)).isOpen, isTrue);
-      expect(h.container.read(itemMenuProvider(second)).isOpen, isFalse);
+      expect(h.container.read(itemMenuStateProvider(first)).isOpen, isTrue);
+      expect(h.container.read(itemMenuStateProvider(second)).isOpen, isFalse);
       await h.press(first, ItemActionKind.removeFromQueue);
       await turnsUntil(() => h.calls.length > 1, reason: 'the removal');
       expect(h.calls, ['skipTo 72', 'remove 71']);
@@ -155,7 +155,7 @@ void _refusedPressTests() {
       'open; one pressed twice runs once', () async {
     final h = await ItemMenuHarness.create(offline: true);
     final song = await h.song('a4');
-    final menu = h.container.listen(itemMenuProvider(song), (_, _) {});
+    final menu = h.container.listen(itemMenuStateProvider(song), (_, _) {});
     final commands = h.commands(song)
       ..pressAction(ItemActionKind.play)
       ..pressAction(ItemActionKind.download)
@@ -212,7 +212,7 @@ void _toastTests() {
     final queued = Completer<void>();
     h.actions.downloadGate = queued.future;
     await h.press(_air, ItemActionKind.download);
-    expect(h.container.exists(itemMenuProvider(_air)), isFalse);
+    expect(h.container.exists(itemMenuStateProvider(_air)), isFalse);
     expect(queuedToasts(h.container), isEmpty);
 
     expect(await _toasts(h, queued.complete), const [
@@ -339,7 +339,7 @@ void _questionTests() {
   test('the question outlives a change of the facts and then the view of the '
       'menu', () async {
     final h = await ItemMenuHarness.create();
-    final menu = h.container.listen(itemMenuProvider(_air), (_, _) {});
+    final menu = h.container.listen(itemMenuStateProvider(_air), (_, _) {});
     await h.question(_air);
 
     h.goOffline();
@@ -349,7 +349,7 @@ void _questionTests() {
     );
     menu.close();
     await h.container.pump();
-    expect(h.container.exists(itemMenuProvider(_air)), isTrue);
+    expect(h.container.exists(itemMenuStateProvider(_air)), isTrue);
 
     h.commands(_air).confirmDeleteDownload();
     await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
@@ -383,14 +383,14 @@ void _questionTests() {
       final h = await ItemMenuHarness.create();
       final question = await h.question(_air);
       final commands = h.commands(_air);
-      expect(h.container.exists(itemMenuProvider(_air)), isTrue);
+      expect(h.container.exists(itemMenuStateProvider(_air)), isTrue);
 
       answer(h);
       commands.confirmDeleteDownload();
       await h.container.pump();
       expect(h.calls, isEmpty);
       expect(h.container.read(activePromptProvider), isNot(same(question)));
-      expect(h.container.exists(itemMenuProvider(_air)), isFalse);
+      expect(h.container.exists(itemMenuStateProvider(_air)), isFalse);
     });
   }
 }

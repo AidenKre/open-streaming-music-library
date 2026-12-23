@@ -147,7 +147,7 @@ class ItemMenuHarness {
     final shown = waitForEmission<ItemMenuState>(
       subscribe: (onValue) => container
           .listen(
-            itemMenuProvider(subject),
+            itemMenuStateProvider(subject),
             (_, state) => onValue(last = state),
             fireImmediately: true,
             onError: (error, stack) {
@@ -166,7 +166,7 @@ class ItemMenuHarness {
   /// Opens the menu of [subject] and presses its action [kind] once that is on.
   /// The menu is taken away at once, as a view does when it closes.
   Future<void> press(ItemMenuSubject subject, ItemActionKind kind) async {
-    final menu = container.listen(itemMenuProvider(subject), (_, _) {});
+    final menu = container.listen(itemMenuStateProvider(subject), (_, _) {});
     await shows(
       subject,
       (state) => state.actions.any((a) => a.kind == kind && !a.isOff),
