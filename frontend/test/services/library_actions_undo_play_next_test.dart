@@ -1,33 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
-import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../helpers/queued_toasts.dart';
 import '../helpers/running_queue.dart';
 
-class _PageViewModel extends ViewModel<bool> {
-  late final runner = LibraryActionRunner(
-    () => ref,
-    onBusy: (busy) => state = busy,
-  );
-
-  @override
-  bool build() => runner.busy;
-}
-
-final _pageProvider = NotifierProvider.autoDispose<_PageViewModel, bool>(
-  _PageViewModel.new,
+final _runnerProvider = Provider.autoDispose(
+  (ref) => LibraryActionRunner(() => ref, onBusy: (_) {}),
 );
-
-List<ToastMessage> _toasts(RunningQueue queue) => [
-  for (final queued in queue.container.read(effectsQueueProvider))
-    (queued.effect as ToastEffect).toast,
-];
 
 Future<LibraryScope> _tracks(RunningQueue queue, List<String> uuids) async =>
     TracksScope([for (final uuid in uuids) await queue.fixture.track(uuid)]);
@@ -44,16 +28,13 @@ void _toastTests() {
     final queue = await RunningQueue.create(['a', 'b', 'x', 'y']);
     await queue.start(['a', 'b'], at: 'a');
     final scope = await _tracks(queue, ['x', 'y']);
-    final page = queue.container.listen(_pageProvider, (_, _) {});
-    await queue.container
-        .read(_pageProvider.notifier)
-        .runner
-        .run((actions) => actions.playNext(scope));
+    final page = queue.container.listen(_runnerProvider, (_, _) {});
+    await page.read().run((actions) => actions.playNext(scope));
     page.close();
     await queue.container.pump();
-    expect(queue.container.exists(_pageProvider), isFalse);
+    expect(queue.container.exists(_runnerProvider), isFalse);
     expect(await queue.uuids(), ['a', 'x', 'y', 'b']);
-    final toast = _toasts(queue).single;
+    final toast = queuedToasts(queue.container).single;
     expect(
       (toast.message, toast.detail),
       ('2 tracks play next.', 'After “Track a”.'),
@@ -64,7 +45,9 @@ void _toastTests() {
       (state) => state.queue.totalCount == 2,
     );
     expect(await queue.uuids(), ['a', 'b']);
-    expect(_toasts(queue), [toast], reason: 'an Undo that worked is silent');
+    expect(queuedToasts(queue.container), [
+      toast,
+    ], reason: 'an Undo that worked is silent');
   });
 }
 
@@ -86,12 +69,12 @@ void _failureTests() {
     expect(queue.sound(), sound);
     expect(queue.state.queue.totalCount, 5);
     const failed = ToastMessage("Couldn't undo. The tracks stay in the queue.");
-    expect(_toasts(queue), [failed]);
+    expect(queuedToasts(queue.container), [failed]);
 
     await queue.allowRemovals();
     await actions.undoPlayNext(receipt);
     expect(await queue.uuids(), ['a', 'b']);
-    expect(_toasts(queue), [failed]);
+    expect(queuedToasts(queue.container), [failed]);
   });
 
   test('a failed Undo of one track speaks of one track', () async {
@@ -101,7 +84,7 @@ void _failureTests() {
     await queue.refuseRemovalOf(receipt.itemIds.single);
 
     await queue.container.read(libraryActionsProvider).undoPlayNext(receipt);
-    expect(_toasts(queue), const [
+    expect(queuedToasts(queue.container), const [
       ToastMessage("Couldn't undo. The track stays in the queue."),
     ]);
   });
@@ -120,7 +103,7 @@ void _failureTests() {
     expect(await queue.uuids(), ['a', 'b']);
     expect(queue.engine.loadedItemIds, await queue.itemIds());
     expect(queue.sound(), sound);
-    expect(_toasts(queue), isEmpty);
+    expect(queuedToasts(queue.container), isEmpty);
   });
 }
 

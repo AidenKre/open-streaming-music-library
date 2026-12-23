@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../helpers/running_queue.dart';
@@ -12,6 +13,7 @@ final _sixty = [for (var i = 0; i < 60; i++) 'f$i'];
 void main() {
   _additionTests();
   _unreadTitleTests();
+  _storedEditTests();
   _startedTests();
   _restoreTests();
   _keptTests();
@@ -112,6 +114,83 @@ void _unreadTitleTests() {
       await queue.expectLoadedAsStored();
     });
   }
+}
+
+void _storedEditTests() {
+  for (final position in EnqueuePosition.values) {
+    test('${position.name}: an add that was stored is accepted when a read '
+        'after it fails, and reports the failure', () async {
+      final queue = await RunningQueue.create(['a', 'x']);
+      await queue.start(['a'], at: 'a');
+      final version = queue.state.queue.queueVersion;
+      final issues = _issuesOf(queue);
+      queue.failMetadataReadAfterAdd();
+
+      final accepted = await queue.submit(Enqueue(const ['x'], position));
+      expect(accepted.addition, isNotNull);
+      expect(issues, [isA<PlaybackTaskFailed>()]);
+      expect(await queue.uuids(), ['a', 'x']);
+      final now = queue.state.queue.queueVersion;
+      expect(now, greaterThan(version), reason: 'lists reload');
+    });
+
+    for (final (label, fail) in <(String, void Function(RunningQueue))>[
+      ('a read', (queue) => queue.failMetadataReadAfterAdd()),
+      (
+        'the move to the added track',
+        (queue) => queue.engine.seekToItemError = StateError('no seek'),
+      ),
+    ]) {
+      test('${position.name} after the queue has ended is accepted when $label '
+          'fails, and the next add moves on', () async {
+        final queue = await RunningQueue.create(['a', 'x', 'y']);
+        await queue.start(['a'], at: 'a');
+        await queue.playToTheEnd();
+        final issues = _issuesOf(queue);
+        fail(queue);
+
+        final accepted = await queue.submit(Enqueue(const ['x'], position));
+        expect(accepted.addition, isNull);
+        expect(issues, [isA<PlaybackTaskFailed>()]);
+        expect(await queue.uuids(), ['a', 'x']);
+        expect(queue.engine.currentUuid, 'a');
+
+        await queue.moved(() => queue.submit(Enqueue(const ['y'], position)));
+        expect(queue.engine.currentUuid, (await queue.uuids())[1]);
+        expect(issues, hasLength(1));
+      });
+    }
+  }
+
+  test(
+    'a removal that was stored reports a read that fails after it',
+    () async {
+      final queue = await RunningQueue.create(['a', 'b', 'c']);
+      await queue.start(['a', 'b', 'c'], at: 'a');
+      final version = queue.state.queue.queueVersion;
+      final issues = _issuesOf(queue);
+      queue.failMetadataReadAfterRemoval();
+
+      await queue.player.removeFromQueue((await queue.itemIds())[1]);
+      await pumpEventQueue();
+      expect(issues, [isA<PlaybackTaskFailed>()]);
+      expect(await queue.uuids(), ['a', 'c']);
+      expect(queue.engine.loadedItemIds, await queue.itemIds());
+      final now = queue.state.queue.queueVersion;
+      expect(now, greaterThan(version), reason: 'lists reload');
+    },
+  );
+}
+
+/// The playback issues that [queue] publishes from now on.
+List<PlaybackIssue> _issuesOf(RunningQueue queue) {
+  final issues = <PlaybackIssue>[];
+  final heard = queue.container
+      .read(playbackIssueBusProvider)
+      .issues
+      .listen(issues.add);
+  addTearDown(heard.cancel);
+  return issues;
 }
 
 void _startedTests() {

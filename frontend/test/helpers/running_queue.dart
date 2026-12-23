@@ -37,6 +37,7 @@ class _QueueStore extends QueueRepository {
   _QueueStore(super.db);
 
   bool failMetadataReadAfterRemoval = false;
+  bool failMetadataReadAfterAdd = false;
   bool _failMetadataRead = false;
   int? failTrackReadExceptOf;
 
@@ -45,6 +46,13 @@ class _QueueStore extends QueueRepository {
     await super.removeItems(sessionId, itemIds);
     _failMetadataRead = failMetadataReadAfterRemoval;
     failMetadataReadAfterRemoval = false;
+  }
+
+  @override
+  Future<void> replacePlayOrder(int sessionId, List<int> itemIds) async {
+    await super.replacePlayOrder(sessionId, itemIds);
+    _failMetadataRead = failMetadataReadAfterAdd;
+    failMetadataReadAfterAdd = false;
   }
 
   @override
@@ -271,6 +279,10 @@ class RunningQueue {
   /// loaded entries fails.
   void failMetadataReadAfterRemoval() =>
       _store.failMetadataReadAfterRemoval = true;
+
+  /// After the next add, the first read of what the store holds of the loaded
+  /// entries fails.
+  void failMetadataReadAfterAdd() => _store.failMetadataReadAfterAdd = true;
 
   /// The next read of a track other than the playing one fails.
   void failNextTitleRead() =>

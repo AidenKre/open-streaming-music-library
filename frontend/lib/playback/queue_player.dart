@@ -12,7 +12,6 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
-import 'package:frontend/playback/queue_addition.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/playback/source_failure_classifier.dart';
@@ -670,28 +669,26 @@ class QueuePlayer extends Notifier<AudioState>
           playingTitle: playingTitle,
         ),
       );
-      if (end == null) {
-        result = EnqueueApplied(addition: addition);
-      } else {
-        result = const EnqueueApplied();
-        // After the end, the first added track becomes current at
-        // 0:00; it plays only when added (tapped) at most the grace after
-        // the end, else it rests paused.
-        final withinGrace =
-            end.since.elapsed - submitted.elapsed <= queueEndResumeGrace;
-        await _advanceFromCurrent(sessionId, play: withinGrace);
-        _queueEnd = null;
-      }
+      result = EnqueueApplied(addition: end == null ? addition : null);
+      if (end == null) return;
+      // After the end, the first added track becomes current at
+      // 0:00; it plays only when added (tapped) at most the grace after
+      // the end, else it rests paused.
+      final withinGrace =
+          end.since.elapsed - submitted.elapsed <= queueEndResumeGrace;
+      await _followStoredEdit(() async {
+        if (await _advanceFromCurrent(sessionId, play: withinGrace)) {
+          _queueEnd = null;
+        }
+      });
     });
     return result;
   }
 
-  /// Adds entries with [mutate] and returns what it gives. The items
-  /// and the new play order are written in one transaction: a crash or a
-  /// failed order write leaves the queue as it was, never with the added
-  /// tracks at its end, and no outside reader sees them unordered. The order
-  /// rebuild reads inside it, so it sees the added items. The engine and state
-  /// follow only after the commit.
+  /// Adds entries with [mutate] and returns what it gives. The items and the
+  /// new play order are written in one transaction: a crash or a failed order
+  /// write leaves the queue as it was, and no outside reader sees the items
+  /// unordered. The engine and state follow only after the commit.
   Future<T> _applyQueueEdit<T>(
     int sessionId,
     int currentItemId,
@@ -708,13 +705,24 @@ class QueuePlayer extends Notifier<AudioState>
       );
       return added;
     });
-    await _refreshLoadedEntriesMetadata(sessionId);
-    await _replaceLoadedFutureSuffixForCurrent(
-      sessionId,
-      currentItemId: currentItemId,
-    );
-    await _publishQueueEdit(sessionId);
+    await _followStoredEdit(() async {
+      await _refreshLoadedEntriesMetadata(sessionId);
+      await _replaceLoadedFutureSuffixForCurrent(sessionId, currentItemId);
+      await _publishQueueEdit(sessionId);
+    });
     return added;
+  }
+
+  /// Runs [follow], the steps after a queue edit was stored. Their failure is
+  /// a [PlaybackTaskFailed] and not the edit's, which a second try would store
+  /// twice; the lists then read the stored queue again.
+  Future<void> _followStoredEdit(Future<void> Function() follow) async {
+    try {
+      await follow();
+    } catch (error, stack) {
+      _reportTaskFailure('queue edit', error, stack);
+      _invalidateQueueTracks();
+    }
   }
 
   /// Publishes a queue edit that the store and the engine hold already.
@@ -731,8 +739,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// play order and those already removed are left alone, and the remaining
   /// entries keep their order. Does nothing when another queue has replaced
   /// the receipt's. Throws, with the queue as it was, when the change cannot
-  /// be stored; a failure after that is a [PlaybackTaskFailed], since the
-  /// entries are gone.
+  /// be stored.
   Future<void> undoPlayNext(PlayNextReceipt receipt) {
     return _serialize(() async {
       // The engine's own first: it can be one entry further than the state.
@@ -748,11 +755,7 @@ class QueuePlayer extends Notifier<AudioState>
       await _queueRepo.removeItems(sessionId, [
         for (final entry in removed) entry.itemId,
       ]);
-      try {
-        await _followRemoval(sessionId, removed);
-      } catch (error, stack) {
-        _reportTaskFailure('undo of play next', error, stack);
-      }
+      await _followStoredEdit(() => _followRemoval(sessionId, removed));
     });
   }
 
@@ -768,7 +771,7 @@ class QueuePlayer extends Notifier<AudioState>
       final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
       if (entry == null) return;
       await _queueRepo.removeItem(sessionId, itemId);
-      await _followRemoval(sessionId, [entry]);
+      await _followStoredEdit(() => _followRemoval(sessionId, [entry]));
     });
   }
 
@@ -1670,9 +1673,9 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   Future<void> _replaceLoadedFutureSuffixForCurrent(
-    int sessionId, {
-    required int currentItemId,
-  }) async {
+    int sessionId,
+    int currentItemId,
+  ) async {
     final currentEntry = await _queueRepo.getPlaybackEntryForItem(
       sessionId,
       currentItemId,

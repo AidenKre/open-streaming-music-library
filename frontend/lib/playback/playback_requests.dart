@@ -199,6 +199,29 @@ final class AddedToQueue extends QueueAddition {
   List<Object?> get fields => [count, title];
 }
 
+/// What an enqueue at [position] added to the running queue [sessionId]: the
+/// entries [itemIds], while [playingTitle] was playing.
+Future<QueueAddition> describeQueueAddition(
+  QueueRepository queue,
+  int sessionId,
+  List<int> itemIds,
+  EnqueuePosition position, {
+  required String? playingTitle,
+}) async {
+  final only = itemIds.length == 1
+      ? await queue.getTrackForItem(sessionId, itemIds.single)
+      : null;
+  final title = only?.track.title;
+  return switch (position) {
+    EnqueuePosition.next => PlaysNext(
+      PlayNextReceipt(sessionId: sessionId, itemIds: itemIds),
+      title: title,
+      playingTitle: playingTitle,
+    ),
+    EnqueuePosition.end => AddedToQueue(count: itemIds.length, title: title),
+  };
+}
+
 /// How the playback core handled a conditional enqueue.
 sealed class EnqueueResult {
   const EnqueueResult();

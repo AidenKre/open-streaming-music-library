@@ -705,10 +705,9 @@ void main() {
       final before = window.nextForwardHydrationPlayPosition;
       await fixture.insertSingles(['z']);
       fakePlayer.replaceFutureEntriesError = StateError('engine refused');
-      await expectLater(
-        playNext(c, [await fixture.track('z')]),
-        throwsStateError,
-      );
+      final issue = c.read(playbackIssueBusProvider).issues.first;
+      await playNext(c, [await fixture.track('z')]);
+      expect((await issue as PlaybackTaskFailed).error, isStateError);
       expect(window.nextForwardHydrationPlayPosition, before);
     });
   });
