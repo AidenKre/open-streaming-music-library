@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -134,9 +135,7 @@ class ConversionService {
 
     final current = await browse.getTrack(uuidId);
     if (current == null) {
-      return const ConversionRefused(
-        'This track is no longer in your library.',
-      );
+      return const ConversionRefused(trackGoneMessage);
     }
 
     final appInfo = await (_ref.mounted

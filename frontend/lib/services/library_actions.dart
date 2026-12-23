@@ -357,6 +357,9 @@ String downloadFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't queue the download."
     : "Couldn't queue the downloads.";
 
+/// Shown when every re-download of out-of-date downloads was queued.
+const redownloadQueuedMessage = 'Re-download queued';
+
 /// Shown when no re-download could be queued: a damaged or out-of-date
 /// download's re-download, or the library menu's damaged re-download.
 const redownloadFailedMessage = "Couldn't queue re-download.";

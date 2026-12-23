@@ -418,6 +418,18 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// Cancels a queued job; a download in progress is [cancelActive]'s.
   void cancelQueued(String uuidId) => _queue.cancelQueued(uuidId);
 
+  /// Cancels those of [uuidIds] that are queued, in one change of the list.
+  void cancelQueuedJobs(Iterable<String> uuidIds) => throw UnimplementedError();
+
+  /// Queues the failed job of [uuidId] again: the track is read anew and asked
+  /// for in the job's [DownloadJob.requestedQuality], and the new job takes the
+  /// place of the failed one. A file the track still has stays until the new
+  /// one is committed.
+  ///
+  /// False when the library no longer has the track; the failed job then
+  /// stays. Without a failed job of [uuidId] it changes nothing and is true.
+  Future<bool> retryFailed(String uuidId) => throw UnimplementedError();
+
   /// Cancels a download in progress; see
   /// [WorkerPool.cancelActive] for the end state.
   Future<void> cancelActive(String uuidId) => _pool.cancelActive(uuidId);

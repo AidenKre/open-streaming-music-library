@@ -23,6 +23,10 @@ class Completed extends DownloadStatus {
   const Completed({required this.sizeBytes});
 }
 
+/// Shown for a failed download when the server gave no sentence of its own.
+/// The failure's own text stays on [Failed.message].
+const downloadJobFailedMessage = "Couldn't download this track.";
+
 class Failed extends DownloadStatus {
   final String message;
 
@@ -30,6 +34,10 @@ class Failed extends DownloadStatus {
   /// for every other failure. In memory only, like [message].
   final String? serverSentence;
   const Failed({required this.message, this.serverSentence});
+
+  /// Whether another try could go better: false once the server refused for
+  /// good.
+  bool get canRetry => throw UnimplementedError();
 }
 
 /// Snapshot of one download as exposed to the UI. The job IS the track —
@@ -41,6 +49,17 @@ class DownloadJob {
   final String? artist;
   final int? albumId;
   final int? artistId;
+
+  /// Null without an album; the singles of an artist and year have an
+  /// [albumId] and no title.
+  final String? albumTitle;
+  final int? coverArtId;
+
+  /// The track's length in seconds.
+  final double? duration;
+
+  /// The size of the track's file on the server.
+  final int? masterSizeBytes;
   final String quality;
   final DownloadStatus status;
   // When non-null, this job is a "replace" of an existing download at the
@@ -61,6 +80,10 @@ class DownloadJob {
     required this.status,
     this.albumId,
     this.artistId,
+    this.albumTitle,
+    this.coverArtId,
+    this.duration,
+    this.masterSizeBytes,
     this.replacesFilePath,
     this.unsupportedCodec,
   });
@@ -70,12 +93,24 @@ class DownloadJob {
   bool get isCompleted => status is Completed;
   bool get isFailed => status is Failed;
 
+  /// The quality that was asked for: Original when the job fell back from it
+  /// because of [unsupportedCodec], else [quality].
+  String get requestedQuality => throw UnimplementedError();
+
+  /// About how much the download takes; null while a value it needs is not
+  /// known.
+  int? get expectedBytes => throw UnimplementedError();
+
   DownloadJob withStatus(DownloadStatus status) => DownloadJob(
     uuidId: uuidId,
     title: title,
     artist: artist,
     albumId: albumId,
     artistId: artistId,
+    albumTitle: albumTitle,
+    coverArtId: coverArtId,
+    duration: duration,
+    masterSizeBytes: masterSizeBytes,
     quality: quality,
     status: status,
     replacesFilePath: replacesFilePath,
@@ -180,6 +215,10 @@ class DownloadQueue extends ChangeNotifier {
     _state = DownloadQueueState(jobs: updated);
     notifyListeners();
   }
+
+  /// Cancels those of [uuidIds] that are queued, in one change of the list.
+  /// The other jobs stay as they are.
+  void cancelQueuedJobs(Iterable<String> uuidIds) => throw UnimplementedError();
 
   /// Removes the job with [uuidId] regardless of its state. Used by the
   /// worker pool's fence path so a deleted track stops occupying a UI row
