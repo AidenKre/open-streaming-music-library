@@ -26,6 +26,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.library import Library
+from app.models.batch_edit import TrackBatchEditRequest
 from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.auth_helpers import create_session
@@ -1183,8 +1184,24 @@ def _batch_edit(w: World) -> None:
     assert r.status_code == 200, r.text
 
 
+def _get_batch_edit(w: World) -> None:
+    ids = {}
+    for library, track, album in (
+        (w.alex, w.mine, w.my_album_id),
+        (w.sam, w.theirs, w.album_id),
+    ):
+        ids[library] = str(uuid.uuid4())
+        listed = [{"uuid_id": track.uuid_id, "base_revision": track.revision}]
+        body = {"batch_id": ids[library], "tracks": listed, "album_id": album, "genre": "Rock"}
+        assert library.accept_batch_edit(TrackBatchEditRequest.model_validate(body)) is None
+    path = "/tracks/batch-edit/{}"
+    _same_as_unknown(w, "GET", path, ids[w.sam], "batch_edit_not_found")
+    assert w.request("GET", path.format(ids[w.alex])).status_code == 200  # control
+
+
 PROBES = {
     ("POST", "/tracks/batch-edit", "body"): _batch_edit,
+    ("GET", "/tracks/batch-edit/{batch_id:uuid}", "batch_id"): _get_batch_edit,
     ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"): _get_track,
     ("PATCH", "/tracks/{uuid_id:uuid}", "uuid_id"): _patch_track,
     ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"): _stream,
