@@ -1709,8 +1709,8 @@ void main() {
   });
 
   // A column that marks a track as downloaded must be in
-  // clearedDownloadColumns, or a delete leaves the row half-cleared. Every
-  // tracks column is either server-owned or one of these.
+  // clearedDownloadColumns, or a delete leaves the row half-cleared. The sync
+  // writes every other column.
   test('clearedDownloadColumns nulls every download column of tracks', () {
     const downloadColumns = {
       'file_path',
@@ -1722,17 +1722,17 @@ void main() {
       'downloaded_codec',
       'stale_dismissed_at_revision',
     };
-    const serverOwned = {'uuid_id', 'created_at', 'last_updated', 'revision'};
+    final dto = ClientTrackDto.fromJson(_trackJson());
+    final synced = tracksCompanionFromDto(dto).toColumns(false).keys.toSet();
     final cleared = clearedDownloadColumns.toColumns(false);
     expect(cleared.keys.toSet(), downloadColumns);
     for (final entry in cleared.entries) {
       expect((entry.value as Variable).value, isNull, reason: entry.key);
     }
-    final columns = {for (final c in db.tracks.$columns) c.name};
     expect(
-      columns.difference(serverOwned),
+      {for (final c in db.tracks.$columns) c.name}.difference(synced),
       downloadColumns,
-      reason: 'a new tracks column is server-owned or a download column',
+      reason: 'a new tracks column is synced or a download column',
     );
   });
 

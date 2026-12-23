@@ -27,6 +27,12 @@ class TrackUI {
   final double? bitrateKbps;
   final int? sampleRateHz;
   final int? channels;
+  // Bit depth of the file on the server. Null for a lossy file, or while
+  // unknown.
+  final int? bitDepth;
+  // Size in bytes of the file on the server, null while unknown; the size of
+  // this device's download is [fileSizeBytes].
+  final int? masterSizeBytes;
   final bool hasAlbumArt;
   final int? coverArtId;
   // Bitrate of the file actually on disk. Null until a download completes.
@@ -121,6 +127,8 @@ class TrackUI {
     required this.bitrateKbps,
     required this.sampleRateHz,
     required this.channels,
+    this.bitDepth,
+    this.masterSizeBytes,
     required this.hasAlbumArt,
     this.coverArtId,
     this.downloadedBitrateKbps,
@@ -187,3 +195,8 @@ class TrackUI {
     return row.readNullable<String>('damaged_file_path');
   }
 }
+
+/// The size in bytes of the files of [tracks] on the server; null when any of
+/// them is unknown, because the sum of the others would be too small.
+int? totalMasterSizeBytes(Iterable<TrackUI> tracks) =>
+    throw UnimplementedError();

@@ -13,12 +13,19 @@ class ClientTrackDto {
   /// edits (Option A).
   final int revision;
 
+  /// Size in bytes and bit depth of the track's file on the server; null =
+  /// unknown, never 0. A lossy file has no bit depth.
+  final int? masterSizeBytes;
+  final int? bitDepth;
+
   const ClientTrackDto({
     required this.uuidId,
     required this.metadata,
     required this.createdAt,
     required this.lastUpdated,
     required this.revision,
+    this.masterSizeBytes,
+    this.bitDepth,
   });
 
   /// Typed reads: a missing or malformed field is a [FormatException].
