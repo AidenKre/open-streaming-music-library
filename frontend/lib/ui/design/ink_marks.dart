@@ -2,17 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'noise.dart';
 import 'tokens.dart';
-
-/// A number from 0 up to 1 that looks random and is the same every time for
-/// the same [a], [b] and [salt], so that a print never changes by itself.
-double noise(int a, int b, int salt) {
-  const bits = 0x7FFFFFFF;
-  var hash = (a * 374761393 + b * 668265263 + salt * 974634811) & bits;
-  hash = ((hash ^ (hash >> 13)) * 1274126177) & bits;
-  hash = ((hash ^ (hash >> 15)) * 2246822519) & bits;
-  return ((hash ^ (hash >> 16)) & 0xFFFFFF) / 0x1000000;
-}
 
 /// The one of [characters] that stands [part] of the way along them, with
 /// [part] from 0 up to 1.
@@ -87,10 +78,10 @@ class InkMarks {
     final along = to - from;
     final gaps = math.max(1, (along.distance / line.gap).round());
     for (var i = 0; i <= gaps; i++) {
-      if (noise(i, seed, 7) < line.missing) continue;
-      final off = (noise(i, seed, 5) - 0.5) * 2 * line.offLine;
+      if (noiseAt(i, seed, 7) < line.missing) continue;
+      final off = (noiseAt(i, seed, 5) - 0.5) * 2 * line.offLine;
       strike(
-        pickCharacter(line.characters, noise(i, seed, 3)),
+        pickCharacter(line.characters, noiseAt(i, seed, 3)),
         from + along * (i / gaps) + Offset(0, off),
         line.size,
         ink,

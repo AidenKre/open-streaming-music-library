@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import 'ink_marks.dart';
+import 'noise.dart';
 
 /// The outline of a piece of [paper] cut by hand: its edges wander up to
 /// [wander] pixels off the line. The top and the bottom one are torn instead
@@ -39,7 +39,7 @@ Iterable<Offset> _edge(
   // An edge that is torn far off the line has more teeth.
   final points = math.max(1, (along.distance / (reach > 2 ? 6 : 10)).round());
   for (var i = 0; i < points; i++) {
-    final off = (noise(i, side, seed) - 0.5) * 2 * reach;
+    final off = (noiseAt(i, side, seed) - 0.5) * 2 * reach;
     yield from + along * (i / points) + across * off;
   }
 }

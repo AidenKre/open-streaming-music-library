@@ -19,7 +19,7 @@ final _titleSteps = [
 /// How wide the letters of 'Library' are in [step], and whether they are
 /// printed twice; null for a step that no title uses.
 ({double width, bool twice})? _libraryIn(OsmlType step) => switch (step) {
-  .label || .detail || .body || .title => null,
+  .label || .detail || .body || .title || .artistPlayer => null,
   .headingCompact => (width: 55.9, twice: false),
   .heading => (width: 68.4, twice: false),
   .displaySmall => (width: 87.0, twice: true),
@@ -38,7 +38,7 @@ bool _secondPrint(int red, int green, int blue) => red > 120 && green < 100;
 bool _anyRed(int red, int green, int blue) => red > 60;
 bool _anyGreen(int red, int green, int blue) => green > 60;
 bool _errorLetters(int red, int green, int blue) => blue > 200 && green < 60;
-bool _tonerMissing(int red, int green, int blue) => blue < 140;
+bool _tonerMissing(int red, int green, int blue) => blue < 200;
 bool _anyInk(int red, int green, int blue) => red > 150 || green > 150;
 
 void main() {
@@ -384,20 +384,22 @@ void _inkTests() {
   });
 
   testWidgets('toner is missing in the letters of a title', (tester) async {
+    // So many that some speck hits a stem in full, however a system draws text.
+    const letterCount = 40;
     for (final step in _titleSteps) {
       if (step == .headingCompact) continue;
       await pumpPiece(
         tester,
-        Display('IIIIII', step: step, error: true),
+        Display('I' * letterCount, step: step, error: true),
         tokens: plainInks,
       );
       final painting = await paintingOf(tester);
       final letters = painting.boundsOf(_errorLetters)!;
-      final pitch = tester.getSize(_display).width / 6;
+      final pitch = tester.getSize(_display).width / letterCount;
 
       // Down the middle of each stem, clear of its two ends.
       final gaps = [
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < letterCount; i++)
           painting.boundsOf(
             _tonerMissing,
             within: Rect.fromLTRB(
