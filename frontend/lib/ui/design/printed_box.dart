@@ -45,8 +45,8 @@ class PrintedBox extends SingleChildRenderObjectWidget {
   /// equal look share their images, so it names the part too.
   final Record look;
 
-  /// The place in a loop. It may choose the frame, the shift and the blend of a
-  /// plate, not what a frame shows.
+  /// The place in a loop. It may choose the frame and the shift of a plate, not
+  /// what a frame shows.
   final double? phase;
 
   /// The plates of a box of a size, the lowest first.

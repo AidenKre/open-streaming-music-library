@@ -96,10 +96,10 @@ class CoverPlates extends StatelessWidget {
         : (phase * _bands * _framesOfBand).round() % _framesOfBand;
 
     double banded(double u, double v) {
-      final fromMiddle = size.bottomRight(reach) - size.center(Offset.zero);
-      final at =
-          fromMiddle - Offset(size.width * (1 - u), size.height * (1 - v));
-      final outward = max(at.dx.abs(), at.dy.abs()) / (size.width / 2);
+      final fromMiddle =
+          reach + Offset((u - 0.5) * size.width, (v - 0.5) * size.height);
+      final outward =
+          max(fromMiddle.dx.abs(), fromMiddle.dy.abs()) / (size.width / 2);
       final turns = 3.2 * outward - frame / _framesOfBand - bandsAhead;
       return (tone(u, v) * (0.74 + 0.4 * sin(2 * pi * turns))).clamp(0, 1);
     }
