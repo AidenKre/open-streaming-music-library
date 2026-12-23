@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +9,7 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/toast.dart';
+import 'package:frontend/ui/design/window_margins.dart';
 
 /// Shows [child] and, above it, what a view model asks for from anywhere: it
 /// opens the destinations and shows the toasts of the effects queue, and asks
@@ -28,8 +28,8 @@ import 'package:frontend/ui/design/toast.dart';
 /// One toast is shown at a time: a new one takes the place of the one before,
 /// also when both say the same. Its lower edge is 12 pixels above the
 /// [FrameRegistration.bottomHeight], or above the safe area or the on-screen
-/// keyboard where that is higher. It leaves 10 pixels at each side, and is at
-/// most 754 pixels wide.
+/// keyboard where that is higher. It leaves 10 pixels between each side and the
+/// safe area there, and is at most 754 pixels wide.
 ///
 /// The active prompt is a route of the root navigator, in the
 /// [FrameRegistration.area]. It closes when the prompt is no longer the active
@@ -114,8 +114,13 @@ class _AppRootState extends ConsumerState<AppRoot> {
 
   QueuedEffect? _nextEffect() => ref
       .read(effectsQueueProvider)
-      .where((queued) => _frame != null || queued.effect is ToastEffect)
+      .where((queued) => _frame != null || !_needsFrame(queued.effect))
       .firstOrNull;
+
+  bool _needsFrame(Effect effect) => switch (effect) {
+    ToastEffect() => false,
+    DestinationEffect() => true,
+  };
 
   void _open(Destination destination, FrameRegistration frame) {
     final opener = frame.opener;
@@ -200,15 +205,14 @@ class _ToastPlace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final taken = [
-      frameHeight,
-      MediaQuery.paddingOf(context).bottom,
-      MediaQuery.viewInsetsOf(context).bottom,
-    ].reduce(math.max);
+    final margins = windowMargins(
+      MediaQuery.of(context),
+      barHeight: frameHeight,
+    );
     return Positioned(
-      left: 10,
-      right: 10,
-      bottom: taken + 12,
+      left: margins.left + 10,
+      right: margins.right + 10,
+      bottom: margins.bottom + 12,
       child: Align(
         heightFactor: 1,
         child: ConstrainedBox(

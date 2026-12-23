@@ -41,12 +41,18 @@ class RootStage {
   final _bottomHeight = ValueNotifier<double>(0);
 
   late final container = testContainer(
-    overrides: [effectsQueueProvider.overrideWith(() => _HeardQueue(heard))],
+    overrides: [effectsQueueProvider.overrideWith(() => _HeardQueue(this))],
   );
 
   /// What was pressed, opened, answered and acknowledged, in order:
   /// 'pause: tap', 'north opens album 1', 'confirmed Delete?', 'done: album 1'.
   List<String> get heard => _parts.reports;
+
+  /// What was opened, with the name of the frame that opened it, in order.
+  final opened = <({String frame, Destination destination})>[];
+
+  /// The ids that were acknowledged, in order.
+  final acknowledged = <int>[];
 
   /// Runs while a destination is being opened.
   void Function(Destination destination)? whileOpening;
@@ -192,6 +198,7 @@ class _Opener implements DestinationOpener {
 
   @override
   void open(Destination destination) {
+    _stage.opened.add((frame: _frame, destination: destination));
     _stage.heard.add('$_frame opens ${_nameOfPlace(destination)}');
     _stage.whileOpening?.call(destination);
   }
@@ -199,14 +206,15 @@ class _Opener implements DestinationOpener {
 
 /// The queue of the app, which also notes each acknowledgement.
 class _HeardQueue extends EffectsQueue {
-  _HeardQueue(this._heard);
+  _HeardQueue(this._stage);
 
-  final List<String> _heard;
+  final RootStage _stage;
 
   @override
   bool acknowledge(int id) {
     final effect = state.where((queued) => queued.id == id).firstOrNull?.effect;
-    _heard.add('done: ${effect == null ? 'nothing' : _nameOf(effect)}');
+    _stage.acknowledged.add(id);
+    _stage.heard.add('done: ${effect == null ? 'nothing' : _nameOf(effect)}');
     return super.acknowledge(id);
   }
 }

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/toast_message.dart';
 
 import 'app_root_stage.dart';
@@ -64,6 +66,35 @@ void _orderTests() {
       'done: toast Saved.',
     ]);
     expect(stage.toast, 'Saved.');
+  });
+
+  testWidgets('a destination that fails to open is not tried again, and what '
+      'is behind it is still done', (tester) async {
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+    stage.whileOpening = (destination) {
+      if (destination == albumNo(9)) throw StateError('no page');
+    };
+    final errors = <Object>[];
+
+    runZonedGuarded(
+      () => stage.effects
+        ..open(albumNo(9))
+        ..open(albumNo(4))
+        ..showToast(const ToastMessage('Saved.')),
+      (error, _) => errors.add(error),
+    );
+    await stage.settle();
+
+    expect(errors, [isStateError]);
+    expect(stage.heard, [
+      'north opens album 9',
+      'done: album 9',
+      'north opens album 4',
+      'done: album 4',
+      'done: toast Saved.',
+    ]);
+    expect(stage.waiting, isEmpty);
   });
 }
 
@@ -187,10 +218,11 @@ void _manyStepsTest() {
     final stage = RootStage(tester);
     await stage.show();
     final random = Random(11);
-    final opened = <String>[];
+    final opened = <({String frame, Destination destination})>[];
     final waiting = <int>[];
     String? frame;
     var albums = 0;
+    var toasts = 0;
 
     for (var step = 0; step < 100; step++) {
       switch (random.nextInt(4)) {
@@ -201,29 +233,36 @@ void _manyStepsTest() {
           }
         case 2:
           stage.effects.showToast(ToastMessage('Step $step.'));
+          toasts++;
           await stage.settle();
           expect(stage.toast, 'Step $step.');
         case 3:
           stage.frame = frame = [null, 'north', 'south'][random.nextInt(3)];
       }
       if (frame != null) {
-        opened.addAll([for (final id in waiting) '$frame opens album $id']);
+        opened.addAll([
+          for (final id in waiting) (frame: frame, destination: albumNo(id)),
+        ]);
         waiting.clear();
       }
       await stage.settle();
 
       final reason = 'step $step';
+      expect(stage.opened, opened, reason: reason);
       expect(
-        stage.heard.where((entry) => entry.contains(' opens ')),
-        opened,
+        stage.acknowledged,
+        hasLength(opened.length + toasts),
         reason: reason,
       );
       expect(stage.waiting, [
         for (final id in waiting) 'album $id',
       ], reason: reason);
     }
-    final done = stage.heard.where((entry) => entry.startsWith('done: '));
-    expect(done.toSet(), hasLength(done.length));
+    expect(
+      stage.acknowledged.toSet(),
+      hasLength(stage.acknowledged.length),
+      reason: 'each once',
+    );
     expect(opened, hasLength(greaterThan(50)));
   });
 }

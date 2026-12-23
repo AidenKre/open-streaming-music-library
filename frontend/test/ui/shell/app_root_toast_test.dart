@@ -102,7 +102,8 @@ void _placeTests() {
   });
 
   testWidgets('a toast stands above the safe area and the on-screen keyboard, '
-      'which are not added to what the frame takes', (tester) async {
+      'which are not added to what the frame takes, and in landscape between '
+      'the safe areas at the sides', (tester) async {
     const safeArea = EdgeInsets.only(bottom: 34);
     final stage = RootStage(tester)..frame = 'north';
     await stage.show();
@@ -122,6 +123,18 @@ void _placeTests() {
         reason: 'frame $frame, keyboard $keyboard',
       );
     }
+
+    stage.bottomHeight = 0;
+    setWindow(
+      tester,
+      const Size(812, 375),
+      safeArea: const EdgeInsets.only(left: 50, right: 30, bottom: 21),
+    );
+    await stage.settle();
+    final toast = tester.getRect(_toast);
+    expect(toast.left, closeTo(50 + 10, 0.1));
+    expect(toast.right, closeTo(812 - 30 - 10, 0.1));
+    expect(toast.bottom, closeTo(375 - 21 - 12, 0.1));
   });
 }
 

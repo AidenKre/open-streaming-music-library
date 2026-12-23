@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
 import 'area_route.dart';
@@ -7,6 +5,7 @@ import 'osml_theme.dart';
 import 'page_frame_scope.dart';
 import 'panel_area.dart';
 import 'tokens.dart';
+import 'window_margins.dart';
 
 /// Where a panel stands, and with it what it leaves clear of the bar and how
 /// the page behind it shows.
@@ -167,19 +166,12 @@ class _PanelRoom extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final window = MediaQuery.of(context);
-    final safe = window.padding;
 
     return _ClearHeightBuilder(
       area: area,
       place: place,
       builder: (_, clear) => Padding(
-        padding: safe.copyWith(
-          bottom: [
-            clear,
-            safe.bottom,
-            window.viewInsets.bottom,
-          ].reduce(math.max),
-        ),
+        padding: windowMargins(window, barHeight: clear),
         child: MediaQuery(
           data: window
               .removePadding(
