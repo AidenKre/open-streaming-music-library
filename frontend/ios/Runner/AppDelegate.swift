@@ -37,6 +37,25 @@ import UIKit
       UIApplication.shared.isIdleTimerDisabled = on
       result(nil)
     }
+    FlutterMethodChannel(
+      name: "osml/app_version",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    ).setMethodCallHandler { call, result in
+      guard call.method == "read" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      result(AppDelegate.appVersion())
+    }
+  }
+
+  /// A key the bundle lacks, or that is not text, is left out.
+  private static func appVersion() -> [String: String] {
+    var answer: [String: String] = [:]
+    answer["version"] =
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    answer["build"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    return answer
   }
 
   private static func excludeFromBackup(_ path: String) -> Bool {
