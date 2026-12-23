@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
@@ -222,5 +223,65 @@ void _groupTests() {
 
     await pump(rows: 0);
     await expectNoMoreFrames(tester);
+  });
+
+  const row = Rect.fromLTWH(0, 0, 300, 46);
+  Future<Uint8List> printed(WidgetTester tester) async {
+    final pixels = await stagePixels(tester);
+    expect(pixels.coloursIn(onStage(row)).any(isInk), isTrue);
+    return pixels.bytesIn(onStage(row));
+  }
+
+  testWidgets('a place in a group holds its picture while its own ticker mode '
+      'is off, and goes on from there', (tester) async {
+    useStageScreen(tester);
+    Future<void> pump({required bool ticking, Key? key}) => tester.pumpWidget(
+      MotionStage(
+        key: key,
+        room: const BoxConstraints(maxWidth: 300),
+        child: ShimmerGroup(
+          child: TickerMode(enabled: ticking, child: const RowShimmer()),
+        ),
+      ),
+    );
+
+    await pump(ticking: true);
+    await runFor(tester, const Duration(milliseconds: 700));
+    await pump(ticking: false);
+    await expectNoMoreFrames(tester);
+    final held = await printed(tester);
+    await tester.pump(const Duration(seconds: 10));
+    expect(listEquals(await printed(tester), held), isTrue);
+
+    await pump(ticking: true);
+    await runFor(tester, const Duration(milliseconds: 600));
+    final resumed = await printed(tester);
+    expect(listEquals(resumed, held), isFalse);
+
+    await pump(ticking: true, key: UniqueKey());
+    await runFor(tester, const Duration(milliseconds: 1300));
+    expect(listEquals(await printed(tester), resumed), isTrue);
+  });
+
+  testWidgets('a place in a group stands as at time zero where a nearer value '
+      'does not allow motion', (tester) async {
+    useStageScreen(tester);
+    Future<void> pump({required bool allowed}) => tester.pumpWidget(
+      MotionStage(
+        room: const BoxConstraints(maxWidth: 300),
+        child: ShimmerGroup(
+          child: OsmlMotion(allowed: allowed, child: const RowShimmer()),
+        ),
+      ),
+    );
+
+    await pump(allowed: true);
+    final atZero = await printed(tester);
+    await runFor(tester, const Duration(milliseconds: 700));
+    expect(listEquals(await printed(tester), atZero), isFalse);
+
+    await pump(allowed: false);
+    await expectNoMoreFrames(tester);
+    expect(listEquals(await printed(tester), atZero), isTrue);
   });
 }

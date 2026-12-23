@@ -51,8 +51,8 @@ double _wave(Duration time, double ahead) {
 /// appears. A place without a group above it has a wave of its own, which
 /// starts when the place appears.
 ///
-/// It reads [OsmlMotion] and the ticker mode for its places, so both have to be
-/// set above it. While none of them is there it asks for no frame.
+/// A place also stands still where its own [OsmlMotion] or ticker mode says so.
+/// While no place moves, the group asks for no frame.
 class ShimmerGroup extends StatelessWidget {
   const ShimmerGroup({super.key, required this.child});
 
@@ -142,21 +142,44 @@ class RowShimmer extends StatelessWidget {
 
 /// Fills its room with a print that changes with the time of its group, or its
 /// own.
-class _Shimmer extends StatelessWidget {
+class _Shimmer extends StatefulWidget {
   const _Shimmer({required this.painter});
 
   final _ShimmerPainter Function(ValueListenable<Duration> time) painter;
+
+  @override
+  State<_Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<_Shimmer> {
+  /// The time of the group when the ticker mode here was turned off, null while
+  /// it is on.
+  Duration? _held;
 
   @override
   Widget build(BuildContext context) {
     final group = context.dependOnInheritedWidgetOfExactType<_GroupTime>();
     return group == null
         ? MotionClock(builder: (context, time) => _printAt(time))
-        : _printAt(group.time);
+        : _printAt(_timeIn(group));
+  }
+
+  /// The time of [group], or a fixed one where this place stands still: the
+  /// clock of a group stops only when nothing listens to it.
+  ValueListenable<Duration> _timeIn(_GroupTime group) {
+    if (!OsmlMotion.allowedOf(context)) {
+      _held = null;
+      return const AlwaysStoppedAnimation(Duration.zero);
+    }
+    if (!TickerMode.valuesOf(context).enabled) {
+      return AlwaysStoppedAnimation(_held ??= group.time.value);
+    }
+    _held = null;
+    return group.time;
   }
 
   Widget _printAt(ValueListenable<Duration> time) => RepaintBoundary(
-    child: CustomPaint(size: Size.infinite, painter: painter(time)),
+    child: CustomPaint(size: Size.infinite, painter: widget.painter(time)),
   );
 }
 

@@ -28,6 +28,9 @@ const _hovered = 'Velvet Notes (Extended Session Take, Remastered 2024)';
 
 const _semibold = TextStyle(fontWeight: FontWeight.w600);
 
+/// The title of the playing row.
+const _playing = TextStyle(fontWeight: FontWeight(650));
+
 /// The parts of an approved page at one size, each where it is drawn there.
 typedef _Page = ({
   String name,
@@ -124,7 +127,7 @@ TextStyle _muted(OsmlTokens osml) => TextStyle(color: osml.color(.textMuted));
 List<Widget> _rowsCompact(OsmlTokens osml) => [
   _selected(osml, const Rect.fromLTWH(8, 168, 374, 44)),
   _marquee(const Offset(50, 173.5), 144, const [
-    MarqueeLine(_title, style: _semibold),
+    MarqueeLine(_title, style: _playing),
   ]),
   ..._miniPlayer(osml),
 ];
@@ -132,7 +135,7 @@ List<Widget> _rowsCompact(OsmlTokens osml) => [
 List<Widget> _rowsWide(OsmlTokens osml) => [
   _selected(osml, const Rect.fromLTWH(464, 382, 758, 41)),
   _marquee(const Offset(546, 393.5), 164, const [
-    MarqueeLine(_title, style: _semibold),
+    MarqueeLine(_title, style: _playing),
   ]),
   _marquee(const Offset(546, 437.5), 154, const [MarqueeLine(_hovered)]),
   ..._playerBar(osml),
@@ -156,7 +159,7 @@ List<Widget> _playerBar(OsmlTokens osml) => [
 
 List<Widget> _playerCompact(OsmlTokens osml) => [
   _headlineOverArtist(
-    const Rect.fromLTRB(18, 277.6, 372, 325.5),
+    const Rect.fromLTRB(18, 275.5, 372, 325.5),
     step: .display,
     artist: MarqueeLine('$_artist  ·  Salt and Signal', style: _muted(osml)),
   ),
@@ -164,7 +167,7 @@ List<Widget> _playerCompact(OsmlTokens osml) => [
 
 List<Widget> _playerWide(OsmlTokens osml) => [
   _headlineOverArtist(
-    const Rect.fromLTRB(540, 122.4, 1216, 196),
+    const Rect.fromLTRB(540, 119.5, 1216, 196),
     step: .displayPlayer,
     artist: const MarqueeLine(_artist, step: .artistPlayer),
     artistIndent: 2,
