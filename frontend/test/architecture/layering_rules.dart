@@ -74,9 +74,48 @@ Layer _plainModels(SourceTree lib) => Layer(
 bool _isRiverpod(String target) =>
     _packages.holds(target) && target.split('/').first.contains('riverpod');
 
-/// The rules for [lib]. It is needed first to find the view models, which are
-/// known by their class and not by where they are.
+/// The rules for [lib].
 List<Rule> layeringRules(SourceTree lib) {
+  return [
+    ..._featureRules(lib),
+    ..._sharedUiRules(lib),
+    LayerRule(
+      _model,
+      mayImport: [_model, _modelPackages],
+      because: 'the model does not know the screens, nor their Riverpod',
+    ),
+    ..._scenarioRules,
+    LayerRule(
+      _appModels,
+      mayImport: [_models, _headlessPackages],
+      because: 'the types views and view models share hold no logic of either',
+    ),
+    LayerRule(
+      _models,
+      mayImport: [Layer.anything()],
+      mayExport: [_plainModels(lib), _packages],
+      because: 'what a view may import of models/ hands it nothing else',
+    ),
+    LayerRule(
+      Layer.folder('playback/'),
+      mayImport: [
+        Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
+      ],
+      because: 'playback is handed its tracks and looks up no collection',
+    ),
+    for (final (:importer, :target, :because) in soleImporters)
+      LayerRule(
+        Layer.anythingBut(Layer.files(importer, [importer])),
+        mayImport: [Layer.anythingBut(Layer.folder(target))],
+        because: because,
+      ),
+    ..._oldPageRules(lib),
+  ];
+}
+
+/// The views and view models of `features/`. [lib] is needed first to find the
+/// view models, which are known by their class and not by where they are.
+List<Rule> _featureRules(SourceTree lib) {
   final viewModels = Layer.files('view models', viewModelFiles(lib));
   final views = Layer(
     'views',
@@ -87,10 +126,18 @@ List<Rule> layeringRules(SourceTree lib) {
   return [
     LayerRule(
       views,
-      mayImport: [views, viewModels, plainModels, _design, _common, _packages],
+      mayImport: [
+        views,
+        viewModels,
+        plainModels,
+        _design,
+        _common,
+        _unstyledPackages,
+      ],
       because:
           'a view draws the state of a ViewModel, which reaches the model and '
-          'the shared navigation, prompts and messages for it',
+          'the shared navigation, prompts and messages for it, in the look of '
+          'the design layer',
     ),
     LayerRule(
       viewModels,
@@ -110,50 +157,30 @@ List<Rule> layeringRules(SourceTree lib) {
       barred: _stateHolders,
       because: 'state in a feature is held by a ViewModel',
     ),
-    LayerRule(
-      _design,
-      mayImport: [_design, _unstyledPackages],
-      because:
-          'the design layer knows nothing of the app and draws its own look',
-    ),
-    OfferedValuesRule(
-      _design,
-      barred: const {'num', 'int', 'double'},
-      because: 'the app takes its sizes from the theme, as named steps',
-    ),
-    LayerRule(
-      _model,
-      mayImport: [_model, _modelPackages],
-      because: 'the model does not know the screens, nor their Riverpod',
-    ),
-    ..._scenarioRules,
-    LayerRule(
-      _appModels,
-      mayImport: [_models, _headlessPackages],
-      because: 'the types views and view models share hold no logic of either',
-    ),
-    LayerRule(
-      _models,
-      mayImport: [Layer.anything()],
-      mayExport: [plainModels, _packages],
-      because: 'what a view may import of models/ hands it nothing else',
-    ),
-    LayerRule(
-      Layer.folder('playback/'),
-      mayImport: [
-        Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
-      ],
-      because: 'playback is handed its tracks and looks up no collection',
-    ),
-    for (final (:importer, :target, :because) in soleImporters)
-      LayerRule(
-        Layer.anythingBut(Layer.files(importer, [importer])),
-        mayImport: [Layer.anythingBut(Layer.folder(target))],
-        because: because,
-      ),
-    ..._oldPageRules(lib),
   ];
 }
+
+/// The design layer and the widgets that features share.
+List<Rule> _sharedUiRules(SourceTree lib) => [
+  LayerRule(
+    _design,
+    mayImport: [_design, _unstyledPackages],
+    because: 'the design layer knows nothing of the app and draws its own look',
+  ),
+  OfferedValuesRule(
+    _design,
+    barred: const {'num', 'int', 'double'},
+    because: 'the app takes its sizes from the theme, as named steps',
+  ),
+  LayerRule(
+    _common,
+    mayImport: [_common, _design, _model, _unstyledPackages],
+    mayExport: [_common, _design, _plainModels(lib), _unstyledPackages],
+    because:
+        'a shared widget knows no page, has the look of the design layer '
+        'and hands no view the model',
+  ),
+];
 
 /// The debug-only scripted runs.
 final List<Rule> _scenarioRules = [
