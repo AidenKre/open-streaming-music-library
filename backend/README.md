@@ -161,7 +161,7 @@ docker compose start
 
 This covers the database, cover art and caches. Back up `osml-files/` like any folder. Keep backups [at most 30 days](#backups-and-the-request-log-at-most-30-days).
 
-**Restore** `osml-data.tar.gz` from this folder, one step at a time. Nothing is deleted before step 6. The volume needs room for the old data and the unpacked backup at once.
+**Restore** `osml-data.tar.gz` from this folder, one step at a time. Before step 6 nothing is deleted, except that step 3 removes its own unfinished copy (`restore-new.part`). The volume needs room for the old data and the unpacked backup at once.
 
 1. Stop the server:
 
@@ -185,10 +185,13 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
      fi
      if [ -e /data/restore-old ]; then echo "restore-old is already there"; exit 1; fi
      if [ -e /data/restore-new ]; then echo "restore-new is already there"; exit 1; fi
-     mkdir /data/restore-new
-     tar -xzpf /backup/osml-data.tar.gz -C /data/restore-new
-     rm -rf /data/restore-new/restore-new /data/restore-new/restore-old /data/restore-new/restore-old.part
-     if [ ! -f /data/restore-new/database/database.db ]; then echo "no database in this backup"; exit 1; fi
+     rm -rf /data/restore-new.part
+     mkdir /data/restore-new.part
+     tar -xzpf /backup/osml-data.tar.gz -C /data/restore-new.part
+     cd /data/restore-new.part
+     rm -rf restore-new restore-new.part restore-old restore-old.part
+     if [ ! -f database/database.db ]; then echo "no database in this backup"; exit 1; fi
+     mv /data/restore-new.part /data/restore-new
      echo "unpacked OK"'
    ```
 
@@ -198,19 +201,22 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
    docker run --rm -v osml_data:/data --entrypoint sh osml-server -c '
      set -e
      cd /data
-     if [ ! -d restore-new ]; then echo "nothing to swap in"; exit 1; fi
+     if [ ! -d restore-new ]; then
+       if [ -d restore-old ]; then echo "already swapped: go on with step 5"; else echo "nothing to swap in: run step 3"; fi
+       exit 1
+     fi
      if [ ! -d restore-old ]; then
        if [ ! -f restore-new/database/database.db ]; then echo "no database in restore-new"; exit 1; fi
        mkdir -p restore-old.part
        for f in * .[!.]* ..?*; do
-         case $f in restore-new|restore-old.part) continue ;; esac
-         if [ -e "$f" ] || [ -L "$f" ]; then mv "$f" restore-old.part/; fi
+         case $f in restore-new|restore-new.part|restore-old.part) continue ;; esac
+         if [ -e "$f" ] || [ -L "$f" ]; then mv -- "$f" restore-old.part/; fi
        done
        mv restore-old.part restore-old
      fi
      cd restore-new
      for f in * .[!.]* ..?*; do
-       if [ -e "$f" ] || [ -L "$f" ]; then mv "$f" ../; fi
+       if [ -e "$f" ] || [ -L "$f" ]; then mv -- "$f" ../; fi
      done
      cd ..
      rmdir restore-new
@@ -232,7 +238,8 @@ This covers the database, cover art and caches. Back up `osml-files/` like any f
    ```
 
 - **Step 2 failed:** `docker compose up -d` runs the server on the live data again.
-- **Step 3 failed, or says `restore-new` is already there:** the live data is untouched. Remove the unpacked copy with `docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-new`, then begin again.
+- **Step 3 failed:** the live data is untouched. Fix the cause and run step 3 again (it removes its own unfinished copy), or `docker compose up -d` to go on with the live data.
+- **Step 3 says `restore-new` is already there:** a copy waits to be swapped in: a backup unpacked by an earlier step 3, or **your old data** if you were going back. Step 4 swaps it in. Only if you are sure it holds nothing you need, remove it with `docker run --rm -v osml_data:/data --entrypoint rm osml-server -rf /data/restore-new`.
 - **Step 3 says `restore-old` is already there:** an earlier restore left it. Start the server, check that it has your data, run step 6, then begin again.
 - **Step 3 says step 4 stopped half-way:** do not start the server; run step 4 until it prints `swapped OK`.
 - **To go back to the old data** (only after `swapped OK`, before step 6): stop the server, run the command below, then step 4 (not step 3) and step 5. The data from the backup is then in `restore-old`.
@@ -449,7 +456,7 @@ Exit codes: `0` done, `1` refused or failed, `2` bad usage or refused settings.
 2. Run it. It prints `NAME: N tracks, B bytes in <folder>` and asks `Type the username (NAME) to delete it and all its data:`.
 3. It removes the user's music folder, import folder, database rows, sessions and cached encodings.
 
-An account deleted in the app is listed as `deleted:<id>` until the running server has removed it (see [After an account is deleted](#after-an-account-is-deleted)). `users delete deleted:<id>` finishes it too, with the server stopped.
+An account its owner has deleted is listed as `deleted:<id>` until the running server has removed it (see [After an account is deleted](#after-an-account-is-deleted)). `users delete deleted:<id>` finishes it too, with the server stopped.
 
 It refuses while a `.server-mark` file is missing or different (see [The music disk](#the-music-disk)), and when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
 
