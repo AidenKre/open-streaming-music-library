@@ -24,15 +24,21 @@ enum CodecDiscovery {
 /// the platform asks here; nothing else reads it.
 @immutable
 class Capabilities {
-  const Capabilities({required TargetPlatform platform, bool isWeb = false})
-    : _platform = platform,
-      _isWeb = isWeb;
+  /// [localeName] stands in for the device's own.
+  const Capabilities({
+    required TargetPlatform platform,
+    bool isWeb = false,
+    String? localeName,
+  }) : _platform = platform,
+       _isWeb = isWeb,
+       _localeName = localeName;
 
   Capabilities.ofThisDevice()
     : this(platform: defaultTargetPlatform, isWeb: kIsWeb);
 
   final TargetPlatform _platform;
   final bool _isWeb;
+  final String? _localeName;
 
   bool get _isDesktop => switch (_platform) {
     TargetPlatform.macOS ||
@@ -107,6 +113,10 @@ class Capabilities {
       !_isWeb &&
       _platform != TargetPlatform.linux &&
       _platform != TargetPlatform.fuchsia;
+
+  /// The person's first language and region (`en_US`). Asked every time: they
+  /// can change it while the app runs.
+  String get localeName => _localeName ?? (throw UnimplementedError());
 
   /// Flutter's accessibility features leave out the system's reduce-motion
   /// setting, so the app's own runner has to tell it.

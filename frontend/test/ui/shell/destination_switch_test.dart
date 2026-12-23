@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
@@ -153,7 +154,8 @@ void _listPages() {
       final h = await SwitchHarness.pump(tester);
       expect(await h.onTab(const OpenStats()), isA<ListeningStatsPage>());
       for (final kind in RankingKind.values) {
-        expect(await h.onTab(OpenRanking(kind)), isA<ListeningStatsPage>());
+        final ranking = OpenRanking(kind, const LocalAllTimeRange());
+        expect(await h.onTab(ranking), isA<ListeningStatsPage>());
       }
       await teardownTree(tester);
     });

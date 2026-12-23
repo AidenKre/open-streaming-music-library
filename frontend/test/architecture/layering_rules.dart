@@ -98,6 +98,8 @@ List<Rule> layeringRules(SourceTree lib) {
         'Platform',
         '.platform',
         'accessibilityFeatures',
+        '.locale',
+        '.locales',
       },
       allowed: const {'SystemChannels.platform'},
       because: 'the app asks Capabilities what it can do here',

@@ -3,6 +3,7 @@ import 'dart:ui' show Rect;
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 
 /// A place to go, as plain data. View models emit these through the effects
@@ -190,9 +191,12 @@ final class OpenStats extends Destination {
 }
 
 final class OpenRanking extends Destination {
-  const OpenRanking(this.kind);
+  const OpenRanking(this.kind, this.range);
 
   final RankingKind kind;
+
+  /// The period the ranking starts on.
+  final StatsRange range;
 
   @override
   List<Object?> get fields => [kind];

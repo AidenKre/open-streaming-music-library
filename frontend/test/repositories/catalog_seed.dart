@@ -1,4 +1,4 @@
-// Explicit-ID catalog and click seeding for the recents and resolver
+// Explicit-ID catalog, click and listen seeding for the recents and resolver
 // tests. Every ID, name and timestamp is chosen by the test, so expected
 // results come from the test's own manifest, never from production SQL.
 import 'package:drift/drift.dart';
@@ -113,6 +113,22 @@ class CatalogSeed {
           entityType: type,
           entityRef: ref,
           occurredAt: at,
+          pendingUpload: false,
+        ),
+      );
+
+  /// One listen of [seconds] that started at [at].
+  Future<void> listen(int at, double seconds, {String track = 't-1'}) => db
+      .into(db.historyEvents)
+      .insert(
+        HistoryEventsCompanion.insert(
+          eventUuid: 'listen-${_seq++}',
+          kind: 'play',
+          entityType: 'track',
+          entityRef: track,
+          occurredAt: at,
+          secondsPlayed: Value(seconds),
+          trackLength: const Value(200.0),
           pendingUpload: false,
         ),
       );

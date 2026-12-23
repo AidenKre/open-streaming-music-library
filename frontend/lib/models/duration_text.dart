@@ -14,3 +14,7 @@ String formatTrackDuration(double seconds) {
   if (hours > 0) return '$hours:$mm:$ss';
   return '$minutes:$ss';
 }
+
+/// A total listening time: "5 h 12 m" under 100 hours, "4 d 6 h" under 100
+/// days, then "0.27 years" of 365 days. Hours and minutes are rounded down.
+String formatListeningTotal(double seconds) => throw UnimplementedError();

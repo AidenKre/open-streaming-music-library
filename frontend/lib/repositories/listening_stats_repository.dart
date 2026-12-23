@@ -111,6 +111,18 @@ class ListeningStatsRepository {
     return [for (final r in rows) r.read<int>('y')];
   }
 
+  /// The first dates of the buckets of [range]'s chart that hold a counted
+  /// listen: days of a week or month, months of a year, years of all time. The
+  /// hours of a day have no date of their own, so theirs is the day's.
+  ///
+  /// The bounds are those of [load], and it is one read: made in the same
+  /// transaction as a [load], it tells of the same listens.
+  Future<Set<DateTime>> datesWithListens(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) => throw UnimplementedError();
+
   Future<ListeningStats> _load(
     StatsRange range,
     int boundaryLocalId,
@@ -150,6 +162,7 @@ class ListeningStatsRepository {
         qualifiedPlays: totals.read<int>('q'),
         uniqueTracks: totals.read<int>('uniq'),
         activeDays: activeDays,
+        firstListenUtcMs: null,
       ),
       unavailable: ListeningSubtotal(
         listeningSeconds: totals.read<double>('u_secs'),

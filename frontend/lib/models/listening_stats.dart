@@ -440,11 +440,15 @@ final class ListeningTotals {
     required this.qualifiedPlays,
     required this.uniqueTracks,
     required this.activeDays,
+    required this.firstListenUtcMs,
   });
   final double listeningSeconds;
   final int qualifiedPlays;
   final int uniqueTracks;
   final int activeDays;
+
+  /// When the earliest listen in these totals started; null without one.
+  final int? firstListenUtcMs;
 }
 
 /// Time and qualified plays of deleted or unresolved tracks: part of the

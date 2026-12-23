@@ -736,6 +736,7 @@ void _platformTests() {
         'ui/h.dart': 'final a = SystemChannels.platform.invokeMethod(b);',
         'scenarios/i.dart': 'const a = kIsWasm;',
         'ui/j.dart': 'final a = binding.accessibilityFeatures;',
+        'ui/k.dart': 'final a = [view.locale, view.locales, c.localeName];',
       }),
       [
         'main.dart uses defaultTargetPlatform',
@@ -746,6 +747,8 @@ void _platformTests() {
         'ui/g.dart uses theme.platform',
         'scenarios/i.dart uses kIsWasm',
         'ui/j.dart uses binding.accessibilityFeatures',
+        'ui/k.dart uses view.locale',
+        'ui/k.dart uses view.locales',
       ],
     );
   });
@@ -1266,6 +1269,8 @@ void _libTests() {
       'Platform',
       '.platform',
       'accessibilityFeatures',
+      '.locale',
+      '.locales',
       'operator ==',
       'HttpClient',
       '.now',
