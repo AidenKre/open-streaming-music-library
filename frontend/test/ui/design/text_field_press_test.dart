@@ -13,12 +13,7 @@ import '../../helpers/typed_parts.dart';
 
 final _search = named('search');
 
-/// Systems whose own text fields differ in what a press does.
-const _systems = TargetPlatformVariant({
-  TargetPlatform.android,
-  TargetPlatform.iOS,
-  TargetPlatform.macOS,
-});
+final _systems = TargetPlatformVariant(systemsOfFields);
 
 const _fingerAndMouse = [PointerDeviceKind.touch, PointerDeviceKind.mouse];
 
@@ -144,6 +139,16 @@ void _pressTests() {
     expect(focus.hasFocus, isFalse);
   });
 
+  testWidgets('a screen reader that activates a field gives it the focus and '
+      'opens the keyboard', (tester) async {
+    final focus = testFocusNode();
+    await showFields(tester, [_field(focus: focus)]);
+    tester.semantics.tap(find.semantics.byLabel('Search music'));
+    await tester.pump();
+    expect(focus.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
   testWidgets('a press on a field that has the focus opens the keyboard again '
       'after it was put away', (tester) async {
     await showFields(tester, [_field()]);
@@ -166,6 +171,7 @@ void _outsideTests() {
       final focus = testFocusNode();
       await showFields(tester, [_field(focus: focus)]);
       await tester.showKeyboard(_search);
+      await tester.pump();
 
       await tester.tapAt(outsideFields);
       await tester.pump();

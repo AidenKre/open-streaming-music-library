@@ -3,10 +3,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'block_caret.dart';
 import 'field_clear_button.dart';
 import 'field_frame.dart';
 import 'layout.dart';
-import 'letter_on_caret.dart';
 import 'osml_theme.dart';
 import 'sign.dart';
 import 'text_scale_cap.dart';
@@ -167,10 +167,13 @@ class TextField extends StatefulWidget {
 class _Measures {
   const _Measures({
     required this.height,
+    required this.marksUnderLabel,
+    required this.seedUnderLabel,
     this.underLabel = 7,
     this.typeSize,
     this.lineHeight = _lineHeight,
     this.caret = const Size(9, 22),
+    this.caretAmplitude = 0.5,
     this.caretGap = 2,
     this.signSize = .regular,
     this.signRoom = 46,
@@ -180,11 +183,25 @@ class _Measures {
   });
 
   factory _Measures.of(TextFieldSize size, OsmlLayout layout) => switch (size) {
-    .regular => const _Measures(height: 44),
-    .tall => const _Measures(height: 48, underLabel: 5, caretGap: 4),
+    .regular => const _Measures(
+      height: 44,
+      marksUnderLabel: .brokenLightly,
+      seedUnderLabel: 3,
+      caret: Size(8, 24),
+      caretAmplitude: 0.4,
+    ),
+    .tall => const _Measures(
+      height: 48,
+      marksUnderLabel: .broken,
+      seedUnderLabel: 30,
+      underLabel: 5,
+      caretGap: 4,
+    ),
     .large => layout.responsive(
       compact: const _Measures(
         height: 46,
+        marksUnderLabel: .broken,
+        seedUnderLabel: 30,
         typeSize: 20,
         lineHeight: 1.3,
         caret: Size(8.4, 21),
@@ -195,6 +212,8 @@ class _Measures {
       ),
       wide: const _Measures(
         height: 50,
+        marksUnderLabel: .broken,
+        seedUnderLabel: 30,
         typeSize: 24,
         lineHeight: 1.3,
         caret: Size(10, 25),
@@ -208,11 +227,17 @@ class _Measures {
     ),
   };
 
-  /// High enough for the block of the caret in a line of [OsmlType.body].
+  /// What [lineHeight] is for a text in the size of [OsmlType.body].
   static const _lineHeight = 1.55;
 
   /// Of the frame around one line.
   final double height;
+
+  /// Those of the frame under a label, without the focus.
+  final FrameMarks marksUnderLabel;
+
+  /// Added to the length of the label, so that each field has its own frame.
+  final int seedUnderLabel;
 
   final double underLabel;
 
@@ -220,6 +245,9 @@ class _Measures {
   final double? typeSize;
   final double lineHeight;
   final Size caret;
+
+  /// How far the edges of the caret wander.
+  final double caretAmplitude;
 
   /// From the last letter to the caret after it.
   final double caretGap;
@@ -238,7 +266,7 @@ class _Measures {
 
 class _TextFieldState extends State<TextField> {
   final _typing = GlobalKey<EditableTextState>();
-  final _letterOnCaret = LetterOnCaret();
+  final _caret = BlockCaret();
   late final _controller = TextEditingController(text: widget.text);
   FocusNode? _ownFocusNode;
 
@@ -254,11 +282,7 @@ class _TextFieldState extends State<TextField> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _letterOnCaret.attachTo(_typing.currentState!.renderEditable);
-      }
-    });
+    _controller.addListener(_caret.startAgain);
   }
 
   @override
@@ -275,8 +299,8 @@ class _TextFieldState extends State<TextField> {
 
   @override
   void dispose() {
-    _letterOnCaret.dispose();
     _controller.dispose();
+    _caret.dispose();
     _ownFocusNode?.dispose();
     super.dispose();
   }
@@ -351,11 +375,10 @@ class _TextFieldState extends State<TextField> {
     final (marks, seed) = switch (widget.label) {
       _ when hasFocus => (FrameMarks.closed, 23),
       null => (FrameMarks.broken, 21),
-      final label when widget.size == .regular => (
-        FrameMarks.brokenLightly,
-        label.length + 3,
+      final label => (
+        measures.marksUnderLabel,
+        label.length + measures.seedUnderLabel,
       ),
-      final label => (FrameMarks.broken, label.length + 30),
     };
 
     return FieldFrame(
@@ -534,9 +557,22 @@ class _TextFieldState extends State<TextField> {
     required TextStyle untyped,
     required TextStyle typed,
   }) {
+    final osml = context.osml;
+    final scaler = MediaQuery.textScalerOf(context);
     final hint = widget.hint;
-    _letterOnCaret.update(
-      paper: _focusNode.hasFocus ? context.osml.color(.panel) : null,
+    final caret = Size(
+      scaler.scale(measures.caret.width),
+      scaler.scale(measures.caret.height),
+    );
+    _caret.update(
+      print: _focusNode.hasFocus && TickerMode.valuesOf(context).enabled
+          ? (
+              size: caret,
+              amplitude: measures.caretAmplitude,
+              ink: osml.color(.text),
+              paper: osml.color(.panel),
+            )
+          : null,
       hint: hint == null ? null : TextSpan(text: hint, style: untyped),
     );
 
@@ -554,7 +590,12 @@ class _TextFieldState extends State<TextField> {
           ),
         ExcludeFocus(
           excluding: !widget.enabled,
-          child: _buildTyped(context, measures, typed),
+          // The editable would cut the caret off where it is higher than the
+          // line.
+          child: ClipRect(
+            clipper: const _RoomForCaret(),
+            child: _buildTyped(context, measures, caret: caret, style: typed),
+          ),
         ),
       ],
     );
@@ -562,11 +603,16 @@ class _TextFieldState extends State<TextField> {
 
   Widget _buildTyped(
     BuildContext context,
-    _Measures measures,
-    TextStyle style,
-  ) {
+    _Measures measures, {
+    required Size caret,
+    required TextStyle style,
+  }) {
+    // Not before now: under another page a field is built without this part.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _typing.currentState?.renderEditable.foregroundPainter = _caret,
+    );
+
     final osml = context.osml;
-    final scaler = MediaQuery.textScalerOf(context);
     final isCorrected = widget.autocorrect && !widget.isObscured;
     return EditableText(
       key: _typing,
@@ -595,10 +641,14 @@ class _TextFieldState extends State<TextField> {
       maxLines: widget.isMultiLine ? null : 1,
       minLines: widget.isMultiLine ? 3 : null,
       style: style,
-      cursorColor: osml.color(.text),
+      // [_caret] prints it. The one a finger drags about gets its ink from
+      // here all the same.
+      cursorColor: osml.color(.text).withValues(alpha: 0),
+      // Painted anew together with [_caret], which makes way for it.
+      paintCursorAboveText: true,
       backgroundCursorColor: osml.color(.textMuted),
-      cursorWidth: scaler.scale(measures.caret.width),
-      cursorHeight: scaler.scale(measures.caret.height),
+      cursorWidth: caret.width,
+      cursorHeight: caret.height,
       cursorOffset: Offset(_isCaretAfterText ? measures.caretGap : 0, 0),
       selectionColor: osml
           .color(.firstInk)
@@ -609,12 +659,24 @@ class _TextFieldState extends State<TextField> {
       selectionWidthStyle: ui.BoxWidthStyle.tight,
       mouseCursor: _cursor,
       rendererIgnoresPointer: true,
+      clipBehavior: .none,
     );
   }
 
   bool get _isCaretAfterText =>
       !_isEmpty &&
       _controller.selection.extentOffset == _controller.text.length;
+}
+
+/// Lets the caret stand out of the typed text a little.
+class _RoomForCaret extends CustomClipper<Rect> {
+  const _RoomForCaret();
+
+  @override
+  Rect getClip(Size size) => (Offset.zero & size).inflate(2);
+
+  @override
+  bool shouldReclip(_RoomForCaret oldClipper) => false;
 }
 
 /// The name of a field in small capitals.

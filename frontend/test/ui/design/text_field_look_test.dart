@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,9 +48,14 @@ void main() {
   _sizeTests();
   _scaleTests();
   _noteTests();
+  _framedClearButtonNoteTests();
   _frameTests();
   _patchTests();
   _caretTests();
+  _caretShapeTests();
+  _draggedCaretTests();
+  _blinkTests();
+  _coveredFieldTests();
   _screenReaderTests();
 }
 
@@ -234,6 +240,39 @@ void _noteTests() {
       expect(shownAt, List.generate(shownAt.length, (letters) => letters));
       expect(shownAt.last, lessThan(40));
     }
+  });
+}
+
+void _framedClearButtonNoteTests() {
+  testWidgets('the note of a wide page is gone before the typed text scrolls', (
+    tester,
+  ) async {
+    _setScreen(tester, const Size(1280, 800));
+    final shownAt = <int>[];
+    for (var letters = 1; letters <= 40; letters++) {
+      await showFields(tester, width: 600, [
+        _textField(
+          text: 'm' * letters,
+          size: .large,
+          note: '56 tracks',
+          hasClearButton: true,
+        ),
+      ]);
+      if (find.text('56 tracks', findRichText: true).evaluate().isEmpty) {
+        continue;
+      }
+      shownAt.add(letters);
+      final typed = editableIn(tester, _field);
+      expect(
+        letterIn(tester, _field, letters - 1).right,
+        lessThanOrEqualTo(
+          typed.localToGlobal(typed.size.topRight(Offset.zero)).dx + 0.1,
+        ),
+        reason: '$letters letters',
+      );
+    }
+    expect(shownAt.first, 1);
+    expect(shownAt.last, lessThan(40));
   });
 }
 
@@ -444,14 +483,182 @@ void _caretTests() {
     await pressKey(tester, LogicalKeyboardKey.arrowLeft);
     await pressKey(tester, LogicalKeyboardKey.arrowLeft);
     expect(caretIn(tester, _field), 2);
-    final colours = (await fieldPixels(
+    await _expectReadableOnCaret(tester, letterIn(tester, _field, 2));
+  });
+
+  testWidgets('the caret of an empty field leaves the first letter of the hint '
+      'readable', (tester) async {
+    await showFields(tester, [_textField()]);
+    final hint = tester.getRect(wordsIn(_field, 'Search music'));
+    await tester.showKeyboard(_field);
+    await _expectReadableOnCaret(
       tester,
-    )).coloursIn(letterIn(tester, _field, 2).deflate(2));
-    final contrast = [
-      for (final a in colours)
-        for (final b in colours) colourDistance(a, b),
-    ].reduce(max);
-    expect(contrast, greaterThan(0.4));
+      Rect.fromLTWH(hint.left, hint.top, 8, hint.height),
+    );
+  });
+}
+
+/// Expects the block of the caret on [letter], and the letter to stand out
+/// from it.
+Future<void> _expectReadableOnCaret(WidgetTester tester, Rect letter) async {
+  final pixels = await fieldPixels(tester);
+  final area = letter.deflate(2);
+  final colours = pixels.coloursIn(area);
+  final contrast = [
+    for (final a in colours)
+      for (final b in colours) colourDistance(a, b),
+  ].reduce(max);
+  expect(contrast, greaterThan(0.4));
+  // The letter alone leaves most of the paper free.
+  expect(
+    pixels.inkOn(OsmlTokens.dark.color(.background), area),
+    greaterThan(0.45),
+  );
+}
+
+/// Where the block of the caret is painted behind the last of [letters] typed
+/// in [_field]; null while it is not shown.
+Future<Rect?> _blockAfter(WidgetTester tester, int letters) async {
+  final last = letterIn(tester, _field, letters - 1);
+  return (await fieldPixels(tester)).boundsOf(
+    Rect.fromLTWH(last.right, last.top - 8, 14, last.height + 16),
+    (color) => colourDistance(color, OsmlTokens.dark.color(.text)) < 0.5,
+  );
+}
+
+void _caretShapeTests() {
+  testWidgets('the caret is as large as drawn, whole and in the same place on '
+      'every system, also where the text scrolls', (tester) async {
+    for (final (:size, :letters, :caret) in [
+      (size: TextFieldSize.regular, letters: 4, caret: const Size(8, 24)),
+      (size: TextFieldSize.regular, letters: 60, caret: const Size(8, 24)),
+      (size: TextFieldSize.tall, letters: 4, caret: const Size(9, 22)),
+    ]) {
+      final blocks = <Rect>{};
+      try {
+        for (final system in systemsOfFields) {
+          debugDefaultTargetPlatformOverride = system;
+          await showFields(tester, []);
+          await showFields(tester, [
+            _textField(text: 'm' * letters, size: size),
+          ]);
+          await tester.showKeyboard(_field);
+          await tester.pumpAndSettle();
+          await pressKey(tester, LogicalKeyboardKey.end);
+          blocks.add((await _blockAfter(tester, letters))!);
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+      final reason = '${size.name}, $letters letters: $blocks';
+      expect(blocks, hasLength(1), reason: reason);
+      expect(blocks.single.width, closeTo(caret.width, 1.2), reason: reason);
+      expect(blocks.single.height, closeTo(caret.height, 1.2), reason: reason);
+      expect(
+        blocks.single.center.dy,
+        closeTo(tester.getRect(_field).center.dy, 0.7),
+        reason: reason,
+      );
+    }
+  });
+
+  testWidgets('the edges of the caret are not straight', (tester) async {
+    await showFields(tester, [_textField(text: 'mama')]);
+    await tester.showKeyboard(_field);
+    final block = (await _blockAfter(tester, 4))!;
+    final pixels = await fieldPixels(tester);
+    final edge = Rect.fromLTWH(block.left - 1, block.top + 3, 3, 18);
+    expect({
+      for (var y = edge.top; y < edge.bottom; y++)
+        pixels
+            .inkOn(
+              OsmlTokens.dark.color(.panel),
+              Rect.fromLTWH(edge.left, y, edge.width, 1),
+            )
+            .toStringAsFixed(2),
+    }, hasLength(greaterThan(3)));
+  });
+}
+
+void _draggedCaretTests() {
+  testWidgets('the block is away while a finger drags the caret about, and '
+      'stands where it was put afterwards', (tester) async {
+    await showFields(tester, [_textField(text: 'mama')]);
+    await tester.showKeyboard(_field);
+    final letter = letterIn(tester, _field, 0).width;
+    expect(await _blockAfter(tester, 4), isNotNull);
+
+    void drag(FloatingCursorDragState state, Offset offset) => tester
+        .state<EditableTextState>(find.byType(EditableText))
+        .updateFloatingCursor(
+          RawFloatingCursorPoint(state: state, offset: offset),
+        );
+    drag(.Start, Offset.zero);
+    drag(.Update, Offset(-2.5 * letter, 0));
+    expect(await _blockAfter(tester, 4), isNull);
+
+    drag(.End, Offset.zero);
+    await tester.pumpAndSettle();
+    expect(caretIn(tester, _field), 2);
+    await _expectReadableOnCaret(tester, letterIn(tester, _field, 2));
+  });
+}
+
+void _blinkTests() {
+  testWidgets('the caret is shown for two thirds of each second, and for its '
+      'full time again after each edit and move', (tester) async {
+    await showFields(tester, [_textField(text: 'mama')]);
+    await tester.showKeyboard(_field);
+    await tester.pump();
+    Future<bool> isShownAfter(int milliseconds) async {
+      await tester.pump(Duration(milliseconds: milliseconds));
+      return await _blockAfter(tester, 4) != null;
+    }
+
+    expect(await isShownAfter(0), isTrue);
+    expect(await isShownAfter(640), isTrue);
+    expect(await isShownAfter(60), isFalse);
+    expect(await isShownAfter(270), isFalse);
+    expect(await isShownAfter(60), isTrue);
+
+    expect(await isShownAfter(600), isTrue);
+    await pressKey(tester, LogicalKeyboardKey.arrowLeft);
+    await pressKey(tester, LogicalKeyboardKey.arrowRight);
+    expect(await isShownAfter(600), isTrue);
+    await pressKey(tester, LogicalKeyboardKey.backspace);
+    await typeIn(tester, _field, 'a');
+    expect(await isShownAfter(600), isTrue);
+    expect(await isShownAfter(100), isFalse);
+  });
+}
+
+void _coveredFieldTests() {
+  testWidgets('a field that another page covers from its first frame has its '
+      'caret once that page is gone', (tester) async {
+    PageRoute<void> page(Widget child) => PageRouteBuilder(
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (_, _, _) => child,
+    );
+    await showFields(tester, [
+      SizedBox(
+        height: 100,
+        child: Navigator(
+          onGenerateInitialRoutes: (_, _) => [
+            page(Center(child: _textField(text: 'mama'))),
+            page(const SizedBox.expand()),
+          ],
+        ),
+      ),
+    ]);
+    expect(tester.takeException(), isNull);
+
+    tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await tester.pumpAndSettle();
+    await tester.showKeyboard(_field);
+    await pressKey(tester, LogicalKeyboardKey.arrowLeft);
+    await pressKey(tester, LogicalKeyboardKey.arrowLeft);
+    await _expectReadableOnCaret(tester, letterIn(tester, _field, 2));
   });
 }
 

@@ -46,6 +46,13 @@ class _KeptFieldState extends State<KeptField> {
   });
 }
 
+/// Systems whose own text fields differ in how they look and what a press does.
+const systemsOfFields = {
+  TargetPlatform.android,
+  TargetPlatform.iOS,
+  TargetPlatform.macOS,
+};
+
 const _page = ValueKey('page of fields');
 
 /// Room round the fields of [showFields], where a press is outside of all.
@@ -88,13 +95,6 @@ Future<PaintedPixels> fieldPixels(WidgetTester tester) async {
   // The focus arrives after the frame that asked for it.
   await tester.pump();
   return PaintedPixels.of(tester, find.byKey(_page));
-}
-
-/// A focus node that goes with the test.
-FocusNode testFocusNode() {
-  final node = FocusNode();
-  addTearDown(node.dispose);
-  return node;
 }
 
 EditableTextState _editingIn(WidgetTester tester, Finder field) => tester.state(
