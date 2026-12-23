@@ -123,7 +123,7 @@ List<Rule> layeringRules(SourceTree lib) {
     LayerRule(
       _model,
       mayImport: [_model, _modelPackages],
-      because: 'the model knows no screens, no widgets, nor their Riverpod',
+      because: 'the model knows no screens and no widgets, nor their Riverpod',
     ),
     ..._scenarioRules,
     LayerRule(

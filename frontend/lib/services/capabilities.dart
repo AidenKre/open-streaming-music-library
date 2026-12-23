@@ -115,8 +115,7 @@ final capabilitiesProvider = Provider<Capabilities>(
   (ref) => Capabilities.ofThisDevice(),
 );
 
-/// Whether the operating system asks apps to reduce motion. Nothing else reads
-/// that setting.
+/// Whether the operating system asks apps to reduce motion.
 class SystemReduceMotion extends Notifier<bool> {
   /// To the macOS runner. It answers `reducesMotion`, and calls `changed` with
   /// the new answer.
