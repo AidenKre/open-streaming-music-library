@@ -43,6 +43,9 @@ class Albums extends Table {
 @TableIndex(name: 'idx_tracks_damaged_file_path', columns: {#damagedFilePath})
 class Tracks extends Table {
   TextColumn get uuidId => text()();
+
+  /// The finished download's file name in the downloads folder. An older row
+  /// holds the full path; both are read through `download_paths.dart`.
   TextColumn get filePath => text().nullable()();
   IntColumn get createdAt => integer()();
   IntColumn get lastUpdated => integer()();
@@ -87,7 +90,7 @@ class Tracks extends Table {
   IntColumn get staleDismissedAtRevision => integer().nullable()();
   // The download at this path failed to play although the device can play
   // audio (damaged; marked only with evidence). It is the
-  // path in `file_path`, which is kept with the other download columns, so a
+  // value of `file_path`, which is kept with the other download columns, so a
   // re-download knows the original quality and Delete knows the file. Every
   // "usable download" rule ([usableDownloadPredicate]) excludes it: online
   // the track streams, offline it is skipped. The file is never deleted
@@ -421,6 +424,8 @@ class OwnedFileCleanupEntries extends Table {
   String get tableName => 'owned_file_cleanup';
 
   IntColumn get id => integer().autoIncrement()();
+
+  /// The file's name in its root; an older row holds the full path.
   TextColumn get path => text()();
 
   /// Which owned root the file lives under. Only downloads for now. Raw
