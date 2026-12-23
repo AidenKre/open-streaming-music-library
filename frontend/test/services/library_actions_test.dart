@@ -27,11 +27,11 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
-import 'browse_harness.dart';
+import '../ui/browse_harness.dart';
 
 /// Records the manager calls instead of downloading.
-class _RecordingDownloads extends DownloadManager {
-  _RecordingDownloads(AppDatabase db, LocalCoverArtStore store, Directory dir)
+class RecordingDownloads extends DownloadManager {
+  RecordingDownloads(AppDatabase db, LocalCoverArtStore store, Directory dir)
     : super(
         db: db,
         coverArtStore: store,
@@ -63,8 +63,8 @@ class _RecordingDownloads extends DownloadManager {
 }
 
 /// The real repository, recording what connectivity the controller passed.
-class _SpyRepository extends BrowseRepository {
-  _SpyRepository(super.db);
+class SpyRepository extends BrowseRepository {
+  SpyRepository(super.db);
   final offlineArgs = <bool>[];
   Completer<List<TrackUI>>? pendingMembers;
 
@@ -79,58 +79,64 @@ class _SpyRepository extends BrowseRepository {
   }
 }
 
+late AppDatabase db;
+late Directory dir;
+late RecordingDownloads downloads;
+late SpyRepository repo;
+late RecordingAudio audio;
+late TestOffline offline;
+late ProviderContainer container;
+bool containerDisposed = false;
+
+// The mid-request cases end the scope themselves; the cleanup runs this
+// again, so it must be safe to call twice.
+void disposeContainer() {
+  if (containerDisposed) return;
+  containerDisposed = true;
+  container.dispose();
+}
+
+// Album 2 (2010) is first in artist 1's grid; its tracks are inserted out
+// of order.
+const seed = [
+  SeedTrack(
+    uuid: 'a1',
+    title: 'a1',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 1,
+    album: 'Old',
+    albumYear: 2001,
+  ),
+  SeedTrack(
+    uuid: 'n2',
+    title: 'n2',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 2,
+    album: 'New',
+    albumYear: 2010,
+    trackNumber: 2,
+  ),
+  SeedTrack(
+    uuid: 'n1',
+    title: 'n1',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 2,
+    album: 'New',
+    albumYear: 2010,
+    trackNumber: 1,
+  ),
+];
+
+LibraryActionControls actions() => container.read(libraryActionsProvider);
+
+Future<Map<String, TrackUI>> tracksByUuid() async => {
+  for (final t in await repo.watchTracks().first) t.uuidId: t,
+};
+
 void main() {
-  late AppDatabase db;
-  late Directory dir;
-  late _RecordingDownloads downloads;
-  late _SpyRepository repo;
-  late RecordingAudio audio;
-  late TestOffline offline;
-  late ProviderContainer container;
-  var containerDisposed = false;
-
-  // The mid-request cases end the scope themselves; the cleanup runs this
-  // again, so it must be safe to call twice.
-  void disposeContainer() {
-    if (containerDisposed) return;
-    containerDisposed = true;
-    container.dispose();
-  }
-
-  // Album 2 (2010) is first in artist 1's grid; its tracks are inserted out
-  // of order.
-  const seed = [
-    SeedTrack(
-      uuid: 'a1',
-      title: 'a1',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 1,
-      album: 'Old',
-      albumYear: 2001,
-    ),
-    SeedTrack(
-      uuid: 'n2',
-      title: 'n2',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'New',
-      albumYear: 2010,
-      trackNumber: 2,
-    ),
-    SeedTrack(
-      uuid: 'n1',
-      title: 'n1',
-      artistId: 1,
-      artist: 'Ann',
-      albumId: 2,
-      album: 'New',
-      albumYear: 2010,
-      trackNumber: 1,
-    ),
-  ];
-
   setUp(() async {
     db = testDatabase();
     containerDisposed = false;
@@ -140,8 +146,8 @@ void main() {
       directoryProvider: () async => dir,
       apiClient: noServerApi(),
     );
-    downloads = _RecordingDownloads(db, store, dir);
-    repo = _SpyRepository(db);
+    downloads = RecordingDownloads(db, store, dir);
+    repo = SpyRepository(db);
     audio = RecordingAudio();
     offline = TestOffline(false);
     container = testContainer(
@@ -165,12 +171,14 @@ void main() {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
-  LibraryActionControls actions() => container.read(libraryActionsProvider);
+  _endedSessionTests();
+  _collectionQueueTests();
+  _rowTapTests();
+  _playAndShuffleTests();
+  _outcomeTests();
+}
 
-  Future<Map<String, TrackUI>> tracksByUuid() async => {
-    for (final t in await repo.watchTracks().first) t.uuidId: t,
-  };
-
+void _endedSessionTests() {
   for (final (label, command)
       in <(String, Future<void> Function(LibraryActionControls))>[
         ('Play Next', (a) => a.playNext(const ArtistScope(artistId: 1))),
@@ -201,7 +209,9 @@ void main() {
       },
     );
   }
+}
 
+void _collectionQueueTests() {
   test('Play next on an album queues its tracks in album order', () async {
     await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
     expect(audio.calls, [
@@ -303,7 +313,9 @@ void main() {
       ]);
     },
   );
+}
 
+void _rowTapTests() {
   test('a row tap in an album queues the album query in album order', () async {
     final t = await tracksByUuid();
     await actions().playQuery(
@@ -409,7 +421,9 @@ void main() {
       ]);
     },
   );
+}
 
+void _playAndShuffleTests() {
   group('collection Play and Shuffle', () {
     const album = AlbumScope(artistId: 1, albumId: 2);
     const artist = ArtistScope(artistId: 1);
@@ -518,7 +532,9 @@ void main() {
       );
     }
   });
+}
 
+void _outcomeTests() {
   group('accepted intents and outcomes', () {
     Future<TrackUI> trackOf(String uuid) async => (await repo.getTracksForScope(
       const ArtistScope(artistId: 1),
