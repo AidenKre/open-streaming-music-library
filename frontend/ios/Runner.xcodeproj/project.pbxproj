@@ -179,6 +179,7 @@
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
+				A1DE00032F3C000100C0FFEE /* Add SQLite Privacy Manifest */,
 			);
 			buildRules = (
 			);
@@ -287,6 +288,22 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
+		};
+		A1DE00032F3C000100C0FFEE /* Add SQLite Privacy Manifest */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${SRCROOT}/Runner/CSQLitePrivacyInfo.xcprivacy",
+			);
+			name = "Add SQLite Privacy Manifest";
+			outputPaths = (
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/CSQLite.framework/PrivacyInfo.xcprivacy",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nframework=\"${SCRIPT_OUTPUT_FILE_0%/*}\"\n[ -f \"$framework/CSQLite\" ] || { echo \"error: CSQLite.framework is not in the built app, so its privacy manifest cannot be added.\" >&2; exit 1; }\ncmp -s \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\" || cp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\nif [ \"$CODE_SIGNING_ALLOWED\" = YES ] && [ -n \"$EXPANDED_CODE_SIGN_IDENTITY\" ]; then\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --preserve-metadata=identifier,flags \"$framework\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
