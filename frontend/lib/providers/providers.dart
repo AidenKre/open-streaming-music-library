@@ -1,15 +1,18 @@
 import 'dart:math' show Random;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/jobs_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/album_summary.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // The catalog-sync state machine lives in its own file; re-exported so
@@ -51,6 +54,27 @@ final queueRepositoryProvider = Provider<QueueRepository>((ref) {
 final browseRepositoryProvider = Provider<BrowseRepository>((ref) {
   return BrowseRepository(ref.read(databaseProvider));
 });
+
+/// One track as the library holds it now, by its uuid; null while the library
+/// does not have it.
+final libraryTrackProvider = StreamProvider.autoDispose
+    .family<TrackUI?, String>(
+      (ref, uuid) => ref.watch(browseRepositoryProvider).watchTrack(uuid),
+    );
+
+/// An album as the library holds it now, with the facts of its tracks; null
+/// while the library does not have it.
+final albumSummaryProvider = StreamProvider.autoDispose
+    .family<AlbumSummary?, AlbumScope>(
+      (ref, album) =>
+          ref.watch(browseRepositoryProvider).watchAlbumSummary(album),
+    );
+
+/// For a read that gives null while the library does not have the item.
+extension LibraryLookup on AsyncValue<Object?> {
+  /// Whether the item was looked up and the library does not have it.
+  bool get isGone => hasValue && value == null;
+}
 
 /// Home's recents read model, built on this scope's database.
 final recentlyPlayedRepositoryProvider = Provider<RecentlyPlayedRepository>(

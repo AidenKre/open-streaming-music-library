@@ -284,7 +284,7 @@ ProviderContainer _reviewScope(
     uploadsOverviewProvider.overrideWith(
       (ref) => fakeUploadsOverview(const []),
     ),
-    uploadedTrackProvider.overrideWith(
+    libraryTrackProvider.overrideWith(
       (ref, uuid) => const Stream<TrackUI?>.empty(),
     ),
   ],
@@ -586,7 +586,7 @@ void main() {
               uploadsOverviewProvider.overrideWith(
                 (ref) => fakeUploadsOverview(const []),
               ),
-              uploadedTrackProvider.overrideWith(
+              libraryTrackProvider.overrideWith(
                 (ref, uuid) => const Stream<TrackUI?>.empty(),
               ),
             ],

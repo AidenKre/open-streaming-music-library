@@ -94,7 +94,7 @@ void main() {
     });
 
     test('connect: failure keeps the server-address screen with the error; '
-        'success opens Log in (Phase M 7.1)', () async {
+        'success opens Log in', () async {
       await session().start();
       service.connectError = 'unreachable';
       await session().connect('http://typo');
@@ -148,7 +148,7 @@ void main() {
       },
     );
 
-    group('a login finds a different server (SC-01 rule 1)', () {
+    group('a login finds a different server', () {
       Future<int> askSwitch() async {
         await session().start();
         service.differentServer = true;
@@ -558,7 +558,7 @@ void main() {
     });
 
     testWidgets('a quiesce timeout alone (the wipe completed) is not shown as '
-        'data left behind (live gate)', (tester) async {
+        'data left behind', (tester) async {
       var rebuilt = 0;
       final fake = await pump(
         tester,
@@ -615,7 +615,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(fake.calls, contains('acknowledgeReset'));
-      expect(rebuilt, 0, reason: 'review r1 m-R1-08: never the view');
+      expect(rebuilt, 0, reason: 'the view never rebuilds the scope');
     });
 
     // The wipe worked, the held sign-in could not be saved. Shown as that,

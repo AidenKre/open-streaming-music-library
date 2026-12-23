@@ -15,12 +15,13 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_sync_service.dart';
 
 const _ftsTables = ['fts_tracks', 'fts_artists', 'fts_albums'];
 
@@ -247,12 +248,7 @@ class _Harness {
         );
       }),
     );
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-    );
+    return testSyncService(db, TracksApi(api: api), token);
   }
 
   /// Serves [pageOps] as consecutive pages (an empty list: a sync that
