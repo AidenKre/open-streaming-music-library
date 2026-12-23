@@ -79,7 +79,7 @@ About the start command:
 Sign-in is limited per network address: 20 attempts in 5 minutes, covering log in, sign-up and account deletion. Devices that reach the server from one address share that limit.
 
 - **Directly:** each device has its own address.
-- **Behind a proxy on this computer** (connecting to `127.0.0.1`): the server takes the device's address from `X-Forwarded-For`, so the proxy must set it. Without it, every device counts as one.
+- **Behind a proxy on this computer** (connecting to `127.0.0.1`): the server takes the device's address from the last `X-Forwarded-For` entry, so the proxy must set or append to that header. A proxy that passes a client's own header on unchanged lets the client choose its address and get past the limit; with no header at all, every device counts as one. Do not set `FORWARDED_ALLOW_IPS=*`: any client could then choose its address.
 - **Behind a proxy on another computer:** every device counts as one.
 - **Docker:** the server can see one address for every device (Docker Desktop on Mac and Windows does this). On Linux, to have it see each device's own, replace `ports` in `docker-compose.yml` with `network_mode: host`; the server then listens on port 8000, whatever `OSML_PORT` says.
 
