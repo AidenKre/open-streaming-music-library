@@ -1,0 +1,272 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/round_button.dart';
+import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+// What the approved pages show in the places of the frame, at the places that
+// they have it.
+
+void _ignore() {}
+
+class _Line extends StatelessWidget {
+  const _Line(this.words, this.step, {this.color = .text});
+
+  final String words;
+  final OsmlType step;
+  final OsmlColor color;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    return Text(
+      words,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: osml.type(step).copyWith(color: osml.color(color)),
+    );
+  }
+}
+
+/// The mini player, 56 high.
+class SampleMiniPlayer extends StatelessWidget {
+  const SampleMiniPlayer({super.key, required this.cover});
+
+  final ui.Image cover;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    return Container(
+      height: 56,
+      color: osml.color(.background),
+      padding: const EdgeInsets.fromLTRB(14, 0, 16, 0),
+      child: Stack(
+        children: [
+          Positioned(
+            left: 2,
+            right: 0,
+            top: 3,
+            height: 1,
+            child: ColoredBox(color: osml.color(.border)),
+          ),
+          Positioned(
+            left: 2,
+            top: 2,
+            width: 156,
+            height: 3,
+            child: ColoredBox(color: osml.color(.firstInk)),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 44,
+                  height: 43.5,
+                  child: RawImage(image: cover, fit: BoxFit.fill),
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _Line('Night Drive', .body),
+                      SizedBox(height: 2),
+                      _Line('Mira Velde', .detail, color: .textMuted),
+                    ],
+                  ),
+                ),
+                for (final (sign, label) in const [
+                  (OsmlSign.previous, 'Previous'),
+                  (OsmlSign.pause, 'Pause'),
+                  (OsmlSign.next, 'Next'),
+                ])
+                  SizedBox.square(
+                    dimension: 44,
+                    child: RoundButton(
+                      sign: sign,
+                      label: label,
+                      size: .small,
+                      onTap: _ignore,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The bar of a page on which three albums are selected, 126 high.
+class SampleSelectBar extends StatelessWidget {
+  const SampleSelectBar({super.key});
+
+  static const _buttons = [
+    (Rect.fromLTWH(258, 16, 116, 44), 'Cancel', OsmlSign.close),
+    (Rect.fromLTWH(16, 68, 112.7, 44), 'Play', OsmlSign.play),
+    (Rect.fromLTWH(138.7, 68, 112.7, 44), 'Play next', null),
+    (Rect.fromLTWH(261.3, 68, 112.7, 44), 'Queue', OsmlSign.add),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 126,
+    color: context.osml.color(.panel),
+    child: Stack(
+      children: [
+        const Positioned(
+          left: 18,
+          top: 23,
+          child: Sign(
+            .ticked,
+            label: 'Selected',
+            size: .regular,
+            ink: .firstInk,
+          ),
+        ),
+        const Positioned(left: 52, top: 19, child: _Line('3 selected', .body)),
+        const Positioned(
+          left: 52,
+          top: 37,
+          child: _Line('Albums', .detail, color: .textMuted),
+        ),
+        for (final (place, label, sign) in _buttons)
+          Positioned.fromRect(
+            rect: place,
+            child: Button(
+              label: label,
+              kind: switch (sign) {
+                .close => .quiet,
+                .play => .primary,
+                _ => .outlined,
+              },
+              sign: sign,
+              onTap: _ignore,
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// The banner that says that there is no connection.
+class SampleBanner extends StatelessWidget {
+  const SampleBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.fromLTRB(20, 6, 16, 6),
+      decoration: BoxDecoration(
+        color: osml.color(.panelAlt),
+        border: Border(left: BorderSide(color: osml.color(.text), width: 6)),
+      ),
+      child: Row(
+        children: [
+          const Sign(.close, label: 'Attention'),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Line('Offline', .body),
+                SizedBox(height: 3),
+                _Line(
+                  'Only 70 downloaded tracks can play',
+                  .detail,
+                  color: .textMuted,
+                ),
+              ],
+            ),
+          ),
+          RoundButton(
+            sign: .close,
+            label: 'Dismiss',
+            size: .small,
+            onTap: _ignore,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The bell with three notifications.
+class SampleBell extends StatelessWidget {
+  const SampleBell({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Button(
+    label: '3',
+    sign: .notifications,
+    kind: .primary,
+    onTap: _ignore,
+  );
+}
+
+/// The actions of the top bar above an old page.
+const sampleActions = [
+  RoundButton(sign: .download, label: 'Downloads', onTap: _ignore),
+  RoundButton(sign: .up, label: 'Uploads', onTap: _ignore),
+  RoundButton(sign: .settings, label: 'Settings', onTap: _ignore),
+];
+
+/// A page with a [title], six covers and, at the right end of its first line,
+/// the bell that it is given.
+class SampleFramePage extends StatelessWidget {
+  const SampleFramePage({
+    super.key,
+    required this.title,
+    required this.cover,
+    this.selectBar,
+  });
+
+  final String title;
+  final ui.Image cover;
+
+  /// What the page puts in the place of the mini player.
+  final Widget? selectBar;
+
+  @override
+  Widget build(BuildContext context) => PageBottomSlot(
+    slot: selectBar,
+    child: OsmlTextScaleCap(
+      child: ClipRect(
+        child: Stack(
+          children: [
+            Positioned(left: 18, top: 15, child: _Line(title, .displayCompact)),
+            for (final (left, top) in const [
+              (18.0, 78.0),
+              (200.0, 78.0),
+              (18.0, 278.0),
+              (200.0, 278.0),
+              (18.0, 478.0),
+              (200.0, 478.0),
+            ])
+              Positioned(
+                left: left,
+                top: top,
+                width: 172,
+                height: 172,
+                child: RawImage(image: cover, fit: BoxFit.fill),
+              ),
+            if (PageFrameScope.bellOf(context) case final bell?)
+              Positioned(right: 16, top: 6, child: bell),
+          ],
+        ),
+      ),
+    ),
+  );
+}
