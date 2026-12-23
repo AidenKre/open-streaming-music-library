@@ -110,6 +110,8 @@ abstract class LibraryHarness {
 
   void goOffline() => _offline.set(true);
 
+  void goOnline() => _offline.set(false);
+
   /// A download of [uuid] ends well.
   Future<void> finishDownload(String uuid, {String? quality}) => _onDownload(
     uuid,
