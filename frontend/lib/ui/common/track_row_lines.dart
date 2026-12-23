@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';
@@ -30,6 +29,9 @@ class TrackRowLines extends StatelessWidget {
   /// As in a queue. There is little room beside the lines, so the states of the
   /// track stand in the second one.
   bool get _hasNumberAndCover => row.number != null && row.cover != null;
+
+  /// Whether the states of the track stand beside the lines.
+  bool get _hasStatesBeside => isWide && !_hasNumberAndCover;
 
   static const _numberWidth = 32.0;
 
@@ -97,9 +99,12 @@ class TrackRowLines extends StatelessWidget {
   /// The lines and what stands beside them, which gets at most 60% of [width].
   /// Where that is too little for all of it, Download is left out.
   Widget _words(BuildContext context, double width) {
-    final link = isWide && row.offersDownload ? _linkWidth(context) : 0.0;
-    final hasLink = link > 0 && link + _leastBeside <= 0.6 * width;
-    final beside = 0.6 * width - (hasLink ? link : 0);
+    final downloadWidth = isWide && row.offersDownload
+        ? _gap + TrackRowDownload.widthAt(context, row) + _afterDownload
+        : 0.0;
+    final hasDownload =
+        downloadWidth > 0 && downloadWidth + _leastBeside <= 0.6 * width;
+    final beside = 0.6 * width - (hasDownload ? downloadWidth : 0);
     return Row(
       children: [
         Expanded(
@@ -115,14 +120,10 @@ class TrackRowLines extends StatelessWidget {
             ],
           ),
         ),
-        if (hasLink)
+        if (hasDownload)
           Padding(
-            padding: const EdgeInsets.only(left: _gap, right: 6),
-            child: RowLink(
-              label: row.downloadLabel,
-              sign: .download,
-              onTap: () => row.onDownload!(row.id),
-            ),
+            padding: const EdgeInsets.only(left: _gap, right: _afterDownload),
+            child: TrackRowDownload(row),
           ),
         if (beside >= _leastBeside)
           TrackRowPart(
@@ -137,17 +138,10 @@ class TrackRowLines extends StatelessWidget {
   }
 
   static const _gap = 12.0;
+  static const _afterDownload = 6.0;
 
   /// Below this, nothing of use fits beside the lines.
   static const _leastBeside = 60.0;
-
-  double _linkWidth(BuildContext context) =>
-      _gap +
-      6 +
-      typedWidth(
-        context,
-        RowLink.spanOf(context.osml, row.downloadLabel, .download),
-      );
 
   double _titleWidth(BuildContext context, double room) {
     final scale = MediaQuery.textScalerOf(context).scale(1);
@@ -173,9 +167,7 @@ class TrackRowLines extends StatelessWidget {
               second,
               step: .detail,
               ink: row.isPlaying && !isWide ? .firstInk : .textMuted,
-              explanation: isWide && !_hasNumberAndCover
-                  ? null
-                  : row.codecExplanation,
+              explanation: _hasStatesBeside ? null : row.codecExplanation,
             ),
           ),
       ],
@@ -196,9 +188,7 @@ class TrackRowLines extends StatelessWidget {
           Flexible(
             child: RowWords(
               words,
-              explanation: isWide && !_hasNumberAndCover
-                  ? row.codecExplanation
-                  : null,
+              explanation: _hasStatesBeside ? row.codecExplanation : null,
             ),
           ),
       ],

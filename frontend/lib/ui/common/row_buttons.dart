@@ -5,7 +5,6 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
-import 'package:frontend/ui/design/tokens.dart';
 
 import 'row_action.dart';
 
@@ -205,51 +204,4 @@ class _Slip extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A thing to do that is typed among the words of a row: 'v_ Download'.
-class RowLink extends StatelessWidget {
-  const RowLink({
-    super.key,
-    required this.label,
-    this.sign,
-    required this.onTap,
-  }) : assert(label != '', 'A link needs a label.');
-
-  final String label;
-
-  /// Typed before [label], as a letter of it.
-  final OsmlSign? sign;
-  final VoidCallback onTap;
-
-  /// How a link with this [label] and [sign] is typed.
-  static TextSpan spanOf(OsmlTokens osml, String label, OsmlSign? sign) =>
-      TextSpan(
-        text: [?sign?.characters, label].join(' '),
-        style: osml
-            .type(.body)
-            .copyWith(
-              fontWeight: const FontWeight(520),
-              color: osml.color(.firstInk),
-            ),
-      );
-
-  @override
-  Widget build(BuildContext context) => Pressable(
-    onTap: onTap,
-    ringOutside: 4,
-    builder: (_, states) => Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      child: PressedGround(
-        isPressed: states.contains(WidgetState.pressed),
-        child: Text.rich(
-          spanOf(context.osml, label, sign),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    ),
-  );
 }

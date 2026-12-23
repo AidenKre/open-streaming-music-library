@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/sign.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';
@@ -82,7 +81,7 @@ class TrackRowLine extends StatelessWidget {
         : math.min(250.0, width / (1 + names.length + (_hasStates ? 1 : 0)));
     final isAlone = names.isEmpty && !_hasStates;
     final gap = row.isPlaying ? 0 : 10;
-    final states = (1 + names.length) * column;
+    final statesLeft = (1 + names.length) * column;
 
     return SizedBox(
       width: open,
@@ -103,8 +102,8 @@ class TrackRowLine extends StatelessWidget {
             ),
           if (_hasStates)
             _place(
-              left: states,
-              width: math.max(0, width - states),
+              left: statesLeft,
+              width: math.max(0, width - statesLeft),
               child: _States(row),
             ),
         ],
@@ -152,16 +151,21 @@ class _States extends StatelessWidget {
         : _words(isBrief: true);
     if (!row.offersDownload) return _row(words);
 
-    final label = row.downloadLabel;
-    final link = typedWidth(context, RowLink.spanOf(osml, label, .download));
+    final downloadWidth = TrackRowDownload.widthAt(context, row);
     if (words.isEmpty) {
-      return _row(words, link: _link(link <= room ? .download : null));
+      return _row(
+        words,
+        download: TrackRowDownload(row, hasSign: downloadWidth <= room),
+      );
     }
-    if (before + wordsWidth(words) + _gap + link <= room) {
-      return _row(words, link: _link(.download));
+    if (before + wordsWidth(words) + _gap + downloadWidth <= room) {
+      return _row(words, download: TrackRowDownload(row));
     }
     return switch (row.download) {
-      DownloadDamaged() => _row(const [], link: _link(null)),
+      DownloadDamaged() => _row(
+        const [],
+        download: TrackRowDownload(row, hasSign: false),
+      ),
       _ => _row(words),
     };
   }
@@ -172,19 +176,17 @@ class _States extends StatelessWidget {
     ...row.states(isBrief: isBrief, hasTick: true),
   ];
 
-  Widget _link(OsmlSign? sign) => RowLink(
-    label: row.downloadLabel,
-    sign: sign,
-    onTap: () => row.onDownload!(row.id),
-  );
-
   /// The bars stand before the number where there is one.
   bool get _hasBars => row.isPlaying && row.number == null;
 
-  double _besidePlaying(BuildContext context) =>
-      _hasBars ? 7 + 16 * MediaQuery.textScalerOf(context).scale(1) : 10;
+  /// Before the words of a track that is playing.
+  double get _playingGap => _hasBars ? 7 : 10;
 
-  Widget _row(List<RowWord> words, {Widget? link}) => Row(
+  double _besidePlaying(BuildContext context) =>
+      _playingGap +
+      (_hasBars ? 16 * MediaQuery.textScalerOf(context).scale(1) : 0);
+
+  Widget _row(List<RowWord> words, {Widget? download}) => Row(
     children: [
       if (words.isNotEmpty)
         Flexible(
@@ -194,7 +196,7 @@ class _States extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (_hasBars) const PlayingBars(),
-                if (row.isPlaying) SizedBox(width: _hasBars ? 7 : 10),
+                if (row.isPlaying) SizedBox(width: _playingGap),
                 Flexible(
                   child: RowWords(words, explanation: row.codecExplanation),
                 ),
@@ -202,8 +204,8 @@ class _States extends StatelessWidget {
             ),
           ),
         ),
-      if (words.isNotEmpty && link != null) const SizedBox(width: _gap),
-      if (link != null) Flexible(child: link),
+      if (words.isNotEmpty && download != null) const SizedBox(width: _gap),
+      if (download != null) Flexible(child: download),
     ],
   );
 }

@@ -38,6 +38,12 @@ class TrackRowFace extends StatelessWidget {
 
   bool get _hasCover => row.cover != null;
 
+  /// A compact row gives up the room of '...' while tracks are picked.
+  bool get _hasMore => onMore != null && (isWide || !_isPicking);
+
+  /// Picks the marks of the row, so that rows are not drawn alike.
+  int get _seed => row.number ?? row.title.length;
+
   TrackRowLead get _lead => TrackRowLead(row, isWide: isWide);
 
   RowEmphasis get _emphasis {
@@ -64,11 +70,10 @@ class TrackRowFace extends StatelessWidget {
   }
 
   double get _right {
-    final hasMore = onMore != null && (isWide || !_isPicking);
-    if (isWide) return hasMore && !_hasCover ? 10 : 6;
+    if (isWide) return _hasMore && !_hasCover ? 10 : 6;
     final edge = row.number == null ? 18.0 : 14.0;
     // The frame of '...' stands 2 pixels inside its target.
-    return hasMore ? edge - 2 : edge;
+    return _hasMore ? edge - 2 : edge;
   }
 
   @override
@@ -77,7 +82,7 @@ class TrackRowFace extends StatelessWidget {
     child: RowGround(
       emphasis: _emphasis,
       insets: _groundInsets,
-      seed: 12 + (row.number ?? row.title.length),
+      seed: 12 + _seed,
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: _hasCover ? 52 : 48),
         child: Stack(
@@ -90,7 +95,7 @@ class TrackRowFace extends StatelessWidget {
                 children: [
                   _lead,
                   Expanded(child: _body()),
-                  ?_more(),
+                  if (_hasMore) _more(),
                 ],
               ),
             ),
@@ -105,11 +110,9 @@ class TrackRowFace extends StatelessWidget {
       ? TrackRowLine(row, isActive: _isActive)
       : TrackRowLines(row, isWide: isWide, isActive: _isActive);
 
-  /// '...', or its room while it is hidden, so that nothing
-  /// moves when it comes.
-  Widget? _more() {
-    final onMore = this.onMore;
-    if (onMore == null || (_isPicking && !isWide)) return null;
+  /// '...', or its room while it is hidden, so that nothing moves when it
+  /// comes.
+  Widget _more() {
     final (look, gap) = switch ((isWide, _hasCover)) {
       (false, _) => (RowMoreLook.framed, 4.0),
       (true, true) => (RowMoreLook.framedWide, 8.0),
@@ -122,7 +125,7 @@ class TrackRowFace extends StatelessWidget {
       maintainAnimation: true,
       child: Padding(
         padding: EdgeInsets.only(left: gap),
-        child: RowMoreButton(look: look, onTap: onMore),
+        child: RowMoreButton(look: look, onTap: onMore!),
       ),
     );
   }
@@ -133,6 +136,6 @@ class TrackRowFace extends StatelessWidget {
     left: _left + _lead.widthAt(context),
     right: 6,
     bottom: _hasCover ? -8 : -5,
-    child: Rule(seed: row.number ?? row.title.length),
+    child: Rule(seed: _seed),
   );
 }

@@ -2,10 +2,15 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/marquee.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/pressable.dart';
+import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import 'playing_bars.dart';
+import 'row_words.dart';
 import 'track_row.dart';
+import 'track_row_words.dart';
 
 /// A part of [row] that only shows something. The row speaks for it, and it
 /// fades with the row.
@@ -161,6 +166,53 @@ class TrackRowLead extends StatelessWidget {
             child: SizedBox.square(dimension: _coverSize, child: cover),
           ),
       ],
+    ),
+  );
+}
+
+/// Download, or 'Download again', typed among the words of [row]. Only for a
+/// row that offers it.
+class TrackRowDownload extends StatelessWidget {
+  const TrackRowDownload(this.row, {super.key, this.hasSign = true});
+
+  final TrackRow row;
+
+  /// Whether its sign is typed before the words.
+  final bool hasSign;
+
+  /// How wide that of [row] is at [context], with its sign.
+  static double widthAt(BuildContext context, TrackRow row) =>
+      typedWidth(context, TrackRowDownload(row)._spanIn(context.osml));
+
+  TextSpan _spanIn(OsmlTokens osml) => TextSpan(
+    text: [
+      if (hasSign) OsmlSign.download.characters,
+      row.downloadLabel,
+    ].join(' '),
+    style: osml
+        .type(.body)
+        .copyWith(
+          fontWeight: const FontWeight(520),
+          color: osml.color(.firstInk),
+        ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    onTap: () => row.onDownload!(row.id),
+    ringOutside: 4,
+    builder: (_, states) => Semantics(
+      button: true,
+      label: row.downloadLabel,
+      excludeSemantics: true,
+      child: PressedGround(
+        isPressed: states.contains(WidgetState.pressed),
+        child: Text.rich(
+          _spanIn(context.osml),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
     ),
   );
 }
