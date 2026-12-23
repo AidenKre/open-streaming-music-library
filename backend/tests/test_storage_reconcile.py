@@ -138,7 +138,7 @@ def test_the_reservation_reconcile_is_a_non_fatal_step_after_the_identity_reconc
     at = names.index(("storage reservations", False))
     assert names.index(("audio identity", True)) < at
     assert names[at - 1 : at + 2] == [
-        ("deletion jobs", False),
+        ("batch edits", False),
         ("storage reservations", False),
         ("upload janitor", False),
     ]

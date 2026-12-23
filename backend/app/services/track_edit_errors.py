@@ -1,11 +1,20 @@
-"""Typed API errors of the tag edit (``PATCH /tracks/{uuid}``). The one home for them."""
+"""API errors of the tag edits (``PATCH /tracks/{uuid}`` and
+``POST /tracks/batch-edit``). The one home for them; ``/jobs`` shares those of a
+missing track and of a stale revision.
+
+The typed ones are a ``TrackEditError``. The others carry no ``message`` or
+``retryable``, so they are the HTTP error itself."""
+
+from collections.abc import Iterable
+
+from fastapi import HTTPException
 
 from app.core.api_errors import ApiError
 from app.services.storage_ledger import InsufficientStorage
 
 
 class TrackEditError(ApiError):
-    """An error of the tag edit."""
+    """An error of a tag edit."""
 
 
 class TagEditDiskFull(Exception):
@@ -27,11 +36,35 @@ def tag_edit_disk_full() -> TrackEditError:
     )
 
 
+def batch_edit_disk_full() -> TrackEditError:
+    return TrackEditError(
+        507,
+        "insufficient_storage",
+        "Not enough space. Nothing was changed.",
+        retryable=True,
+    )
+
+
+def batch_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
+    if exc.code == "insufficient_storage":
+        return batch_edit_disk_full()
+    return tag_edit_storage_refused(exc)
+
+
 def name_in_use() -> TrackEditError:
     return TrackEditError(
         409,
         "name_in_use",
         "Another track in your library already has this file name.",
+        retryable=False,
+    )
+
+
+def album_name_in_use(album_name: str) -> TrackEditError:
+    return TrackEditError(
+        409,
+        "album_name_in_use",
+        f'The album name "{album_name}" is already in use. Nothing was changed.',
         retryable=False,
     )
 
@@ -45,3 +78,51 @@ def server_busy() -> TrackEditError:
         headers={"Retry-After": "5"},
         retry_after_s=5,
     )
+
+
+def track_not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="Track not found")
+
+
+def batch_target_not_found(entity: str) -> HTTPException:
+    """``entity`` is what the batch edits: ``album`` or ``artist``."""
+    return HTTPException(status_code=404, detail=f"{entity.capitalize()} not found")
+
+
+def batch_edit_not_found() -> TrackEditError:
+    return TrackEditError(404, "batch_edit_not_found", "Batch edit not found.", retryable=False)
+
+
+def batch_target_mismatch() -> HTTPException:
+    return HTTPException(
+        status_code=422, detail="A listed track is not under the edited album or artist"
+    )
+
+
+def revision_conflict(current_revision: int) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={"error": "revision_conflict", "current_revision": current_revision},
+    )
+
+
+def batch_revision_conflict(conflicts: Iterable[tuple[str, int]]) -> HTTPException:
+    """``conflicts``: each stale track's uuid and current revision."""
+    return HTTPException(
+        status_code=409,
+        detail={
+            "error": "revision_conflict",
+            "conflicts": [{"uuid_id": u, "current_revision": r} for u, r in conflicts],
+        },
+    )
+
+
+def empty_edit() -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail="Edit would leave the track with no title, artist, album, or album artist",
+    )
+
+
+def master_write_failed(reason: Exception) -> HTTPException:
+    return HTTPException(status_code=500, detail=f"Master file write failed: {reason}")

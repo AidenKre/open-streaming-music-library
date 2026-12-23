@@ -1067,7 +1067,7 @@ void main() {
   // The server's per-item `retryable` flag decides whether a failed item
   // offers Retry; the code list is only the fallback while no flag is known
   // (before the first listing, offline).
-  group('TR-UPLOAD-03 Retry follows the server retryable flag', () {
+  group('Retry follows the server retryable flag', () {
     // Picked on this device (it has the digest, so the bytes), unless
     // [picked] is false (adopted: no digest).
     UploadRow failed(String code, {bool? retryable, bool picked = true}) =>

@@ -19,7 +19,7 @@ from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 _Job = tuple[Callable[..., object], tuple[object, ...], Future[Any]]  # (fn, args, future)
-
-T = TypeVar("T")
 type LevelOf = Callable[[], WorkLevel | None]
 type Stop = Callable[[], bool]
 type Between = Callable[[Stop], bool] | None
@@ -76,6 +74,7 @@ class WorkSource(StrEnum):
     WARMUP = "warmup"
     CONVERSION = "conversion"
     TAG_EDIT = "tag_edit"
+    BATCH_EDIT = "batch_edit"
     SETTLE_CHECK = "settle_check"
     COVER_ART = "cover_art"
 
@@ -106,6 +105,7 @@ WORK_KINDS: dict[WorkSource, WorkKind] = {
     WorkSource.WARMUP: WorkKind(WorkLevel.MAINTENANCE),
     WorkSource.CONVERSION: WorkKind(WorkLevel.INTERACTIVE),
     WorkSource.TAG_EDIT: WorkKind(WorkLevel.INTERACTIVE),
+    WorkSource.BATCH_EDIT: WorkKind(WorkLevel.BULK),
     WorkSource.SETTLE_CHECK: WorkKind(WorkLevel.BULK),
     WorkSource.COVER_ART: WorkKind(WorkLevel.MAINTENANCE),
 }
@@ -441,7 +441,7 @@ class WorkPool:
             self._evaluate_locked()
             raise
 
-    def submit(
+    def submit[T](
         self, level: WorkLevel, fn: Callable[..., T], *args: object, source: str
     ) -> Future[T]:
         """Run ``fn(slot, *args)`` on a pool-owned thread once one slot is
