@@ -1,0 +1,145 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/ui/design/toast.dart';
+
+import '../../helpers/app_fonts.dart';
+import '../design/panel_stage.dart' show compactWindow;
+import '../design/print_piece.dart' show linesOf;
+import '../design/toast_stage.dart' show letPass;
+import 'app_frame_stage.dart' show buttonNamed, setWindow;
+import 'app_root_stage.dart';
+
+final _toast = find.byType(Toast);
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _actionTests();
+  _lineTests();
+  _placeTests();
+  _nextToastTests();
+}
+
+void _actionTests() {
+  testWidgets('without any page the button of a toast runs its action once and '
+      'takes the toast away, and a toast that the action shows stays', (
+    tester,
+  ) async {
+    final stage = RootStage(tester);
+    await stage.show();
+    void undo() => stage.heard.add('undone');
+    void undoAndTell() {
+      undo();
+      stage.effects.showToast(const ToastMessage('It is back.'));
+    }
+
+    for (final (action, next) in [(undo, null), (undoAndTell, 'It is back.')]) {
+      stage.effects.showToast(
+        ToastMessage(
+          'Queue cleared.',
+          action: ToastAction(label: 'Undo', onPressed: action),
+        ),
+      );
+      await stage.settle();
+      expect(stage.toast, 'Queue cleared.');
+
+      await tester.tap(buttonNamed('Undo'));
+      await stage.settle();
+
+      expect(stage.heard.where((entry) => entry == 'undone'), hasLength(1));
+      expect(stage.toast, next);
+      stage.heard.clear();
+    }
+  });
+}
+
+void _lineTests() {
+  testWidgets('the detail of a message is the second line of its toast, and '
+      'without one the toast has one line', (tester) async {
+    final stage = RootStage(tester);
+    await stage.show();
+
+    stage.effects.showToast(const ToastMessage('Queue cleared.'));
+    await stage.settle();
+    expect(linesOf(tester, _toast).map((line) => line.text), [
+      'Queue cleared.',
+    ]);
+    expect(tester.getSize(_toast).height, closeTo(58, 0.1));
+
+    stage.effects.showToast(
+      const ToastMessage('Queue cleared.', detail: '5 added tracks.'),
+    );
+    await stage.settle();
+    final lines = linesOf(tester, _toast);
+    expect(lines.map((line) => line.text), [
+      'Queue cleared.',
+      '5 added tracks.',
+    ]);
+    expect(lines.last.rect.top, greaterThan(lines.first.rect.center.dy));
+  });
+}
+
+void _placeTests() {
+  Matcher above(double inset) =>
+      closeTo(compactWindow.height - inset - 12, 0.1);
+
+  testWidgets('the lower edge of a toast stands above what the frame takes of '
+      'the bottom, and follows it', (tester) async {
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+    stage.effects.showToast(const ToastMessage('Queue cleared.'));
+    await stage.settle();
+    expect(tester.getRect(_toast).bottom, above(0));
+
+    stage.bottomHeight = 160;
+    await stage.settle();
+    expect(tester.getRect(_toast).bottom, above(160));
+
+    stage.frame = null;
+    await stage.settle();
+    expect(tester.getRect(_toast).bottom, above(0));
+  });
+
+  testWidgets('a toast stands above the safe area and the on-screen keyboard, '
+      'which are not added to what the frame takes', (tester) async {
+    const safeArea = EdgeInsets.only(bottom: 34);
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+    stage.effects.showToast(const ToastMessage('Queue cleared.'));
+
+    for (final (frame, keyboard, inset) in const [
+      (0.0, 0.0, 34.0),
+      (160.0, 0.0, 160.0),
+      (0.0, 300.0, 300.0),
+    ]) {
+      setWindow(tester, compactWindow, safeArea: safeArea, keyboard: keyboard);
+      stage.bottomHeight = frame;
+      await stage.settle();
+      expect(
+        tester.getRect(_toast).bottom,
+        above(inset),
+        reason: 'frame $frame, keyboard $keyboard',
+      );
+    }
+  });
+}
+
+void _nextToastTests() {
+  testWidgets('a message that comes again while its toast is shown has the '
+      'whole time once more, and then the toast goes', (tester) async {
+    final stage = RootStage(tester);
+    await stage.show();
+    stage.effects.showToast(const ToastMessage('Saved.'));
+    await stage.settle();
+    await letPass(tester, 3000);
+
+    stage.effects.showToast(const ToastMessage('Saved.'));
+    await stage.settle();
+    await letPass(tester, 3000);
+    expect(stage.toast, 'Saved.');
+
+    await letPass(tester, 1100);
+    expect(stage.toast, isNull);
+  });
+}
