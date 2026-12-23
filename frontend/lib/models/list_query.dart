@@ -14,7 +14,11 @@ enum LibraryFilter {
   notOnDevice,
 
   /// What is FLAC on the server, whatever a download was converted to.
-  flacOnly,
+  flacOnly;
+
+  /// [downloaded] when [downloadedOnly], else [all].
+  static LibraryFilter ofDownloadedOnly(bool downloadedOnly) =>
+      downloadedOnly ? downloaded : all;
 }
 
 /// Which rows a library list has and in which order. The page is not part of

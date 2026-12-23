@@ -10,6 +10,7 @@ import '../helpers/follow_stream.dart';
 import '../helpers/library_seed.dart' show markDownloaded;
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
+import 'list_row_keys.dart';
 import 'recently_added_keys.dart';
 import 'sorts_of_every_kind.dart';
 
@@ -38,25 +39,8 @@ void main() {
   _liveDownloadTests();
 }
 
-/// The rows of any list: artist and album ids, or track uuids.
-Stream<List<Object>> _watch(ListQuery query, {int? limit, int offset = 0}) =>
-    switch (query.kind) {
-      MediaKind.artists =>
-        _repo
-            .watchArtistRows(query, limit: limit, offset: offset)
-            .map((rows) => [for (final artist in rows) artist.id]),
-      MediaKind.albums =>
-        _repo
-            .watchAlbumRows(query, limit: limit, offset: offset)
-            .map((rows) => [for (final album in rows) album.id]),
-      MediaKind.singles || MediaKind.tracks =>
-        _repo
-            .watchTrackRows(query, limit: limit, offset: offset)
-            .map((rows) => [for (final track in rows) track.uuidId]),
-    };
-
 Future<List<Object>> _rows(ListQuery query, {int? limit, int offset = 0}) =>
-    _watch(query, limit: limit, offset: offset).first;
+    watchRowKeys(_repo, query, limit: limit, offset: offset).first;
 
 /// Expects the whole list of [query] and its count.
 Future<void> _expectList(ListQuery query, List<Object> expected) async {
@@ -687,7 +671,10 @@ void _livePlayTests() {
         await _seedThree();
         await _seed.click('track', 'b', at: 10, kind: 'play');
         final nextList = followStream(
-          _watch(ListQuery(kind: kind, sort: LibrarySort.recentlyPlayed)),
+          watchRowKeys(
+            _repo,
+            ListQuery(kind: kind, sort: LibrarySort.recentlyPlayed),
+          ),
         );
         expect(await nextList(), before);
 

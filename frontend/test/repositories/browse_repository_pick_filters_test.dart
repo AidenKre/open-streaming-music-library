@@ -8,6 +8,7 @@ import 'package:frontend/repositories/browse_repository.dart';
 import '../helpers/follow_stream.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
+import 'list_row_keys.dart';
 
 late AppDatabase _db;
 late BrowseRepository _repo;
@@ -26,32 +27,15 @@ void main() {
   _liveTests();
 }
 
-/// The rows of any list: artist and album ids, or track uuids.
-Stream<List<Object>> _watch(ListQuery query, {int? limit, int offset = 0}) =>
-    switch (query.kind) {
-      MediaKind.artists =>
-        _repo
-            .watchArtistRows(query, limit: limit, offset: offset)
-            .map((rows) => [for (final artist in rows) artist.id]),
-      MediaKind.albums =>
-        _repo
-            .watchAlbumRows(query, limit: limit, offset: offset)
-            .map((rows) => [for (final album in rows) album.id]),
-      MediaKind.singles || MediaKind.tracks =>
-        _repo
-            .watchTrackRows(query, limit: limit, offset: offset)
-            .map((rows) => [for (final track in rows) track.uuidId]),
-    };
-
 /// Expects [expected] from the whole list of [query], from its pages of two
 /// and from its count.
 Future<void> _expectList(ListQuery query, List<Object> expected) async {
   final reason = '"${query.searchText}"';
-  expect(await _watch(query).first, expected, reason: reason);
+  expect(await watchRowKeys(_repo, query).first, expected, reason: reason);
   expect(
     [
       for (var offset = 0; offset <= expected.length; offset += 2)
-        ...await _watch(query, limit: 2, offset: offset).first,
+        ...await watchRowKeys(_repo, query, limit: 2, offset: offset).first,
     ],
     expected,
     reason: '$reason, pages',
@@ -166,7 +150,8 @@ void _rowTests() {
       await _seedPicks();
       final ofArtist4 = [
         for (final kind in MediaKind.values)
-          await _watch(
+          await watchRowKeys(
+            _repo,
             ListQuery(
               kind: kind,
               artistId: 4,
@@ -229,7 +214,7 @@ void _liveTests() {
           'is damaged or deleted', () async {
         await _seedLive();
         final query = ListQuery(kind: kind, filter: LibraryFilter.notOnDevice);
-        final nextList = followStream(_watch(query));
+        final nextList = followStream(watchRowKeys(_repo, query));
         final nextCount = followStream(_repo.watchCount(query));
         Future<void> expectNext(List<Object> expected, String reason) async {
           expect(await nextList(), expected, reason: reason);

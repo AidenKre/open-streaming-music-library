@@ -155,16 +155,21 @@ class PlayableListRepository {
           ids,
           filter: query.filter,
         );
-        return {for (final id in ids) ...?tracks[id]}.toList();
+        return _inTurn(ids, tracks);
       case MediaKind.albums:
         final ids = await _browse.getListAlbumIds(query);
         final tracks = await _browse.getTrackUuidsByAlbum(
           ids,
           filter: query.filter,
         );
-        return {for (final id in ids) ...?tracks[id]}.toList();
+        return _inTurn(ids, tracks);
     }
   }
+
+  /// The [tracks] of each of [ids], in the order of [ids].
+  static List<String> _inTurn(List<int> ids, Map<int, List<String>> tracks) => [
+    for (final id in ids) ...?tracks[id],
+  ];
 
   /// The tracks of [snapshots] in turn, each once, at its first place.
   Future<List<String>> _snapshotTracks(
@@ -222,9 +227,7 @@ class PlayableListRepository {
     List<_Row> rows, {
     required bool downloadedOnly,
   }) async {
-    final filter = downloadedOnly
-        ? LibraryFilter.downloaded
-        : LibraryFilter.all;
+    final filter = LibraryFilter.ofDownloadedOnly(downloadedOnly);
     final byArtist = await _browse.getTrackUuidsByArtist([
       for (final row in rows)
         if (row is _ArtistRow) row.id,

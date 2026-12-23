@@ -114,7 +114,7 @@ mixin _BrowseQueries on _$AppDatabase {
       searchParams: searchParams,
       artistId: artistId,
       albumId: albumId,
-      filter: _downloadedFilter(downloadedOnly),
+      filter: LibraryFilter.ofDownloadedOnly(downloadedOnly),
     );
     return _selectTracks(
       filter,
@@ -136,7 +136,7 @@ mixin _BrowseQueries on _$AppDatabase {
     final filter = _TrackFilter(
       artistId: artistId,
       albumId: albumId,
-      filter: _downloadedFilter(downloadedOnly),
+      filter: LibraryFilter.ofDownloadedOnly(downloadedOnly),
     );
     return _selectTracks(filter, orderBy: orderBy, limit: limit).watch();
   }
@@ -479,7 +479,7 @@ mixin _BrowseQueries on _$AppDatabase {
     required int maxCovers,
     bool downloadedOnly = false,
   }) {
-    final filter = _downloadedFilter(downloadedOnly);
+    final filter = LibraryFilter.ofDownloadedOnly(downloadedOnly);
     final (albumRows, albumVars) = _parentRows(
       ListQuery(kind: MediaKind.albums, filter: filter),
       'albums',
