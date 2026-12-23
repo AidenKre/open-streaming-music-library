@@ -31,17 +31,16 @@ enum TickBoxLook {
   );
 
   const TickBoxLook(
-    this._sign, {
-    required SignWeight weight,
-    required OsmlColor ink,
+    this.sign, {
+    required this.weight,
+    required this.ink,
     required this.isTicked,
     required this.canBePicked,
-  }) : _weight = weight,
-       _ink = ink;
+  });
 
-  final OsmlSign _sign;
-  final SignWeight _weight;
-  final OsmlColor _ink;
+  final OsmlSign sign;
+  final SignWeight weight;
+  final OsmlColor ink;
 
   /// Whether a screen reader says that it is ticked.
   final bool isTicked;
@@ -76,12 +75,7 @@ class TickBox extends StatelessWidget {
     onTap: onTap,
     builder: (_, _) => Semantics(
       checked: look.isTicked,
-      child: Sign(
-        look._sign,
-        label: label,
-        weight: look._weight,
-        ink: look._ink,
-      ),
+      child: Sign(look.sign, label: label, weight: look.weight, ink: look.ink),
     ),
   );
 }
