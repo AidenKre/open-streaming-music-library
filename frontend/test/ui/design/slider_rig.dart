@@ -1,0 +1,92 @@
+import 'package:flutter/semantics.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/line_look.dart';
+import 'package:frontend/ui/design/slider.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+import '../../helpers/pressables.dart';
+
+/// How the position in a track of 4:12 is spoken: '1:48 of 4:12'.
+String positionInWords(double value) {
+  final seconds = (value * 252).round();
+  return '${seconds ~/ 60}:${'${seconds % 60}'.padLeft(2, '0')} of 4:12';
+}
+
+/// The one part of the screen a screen reader finds under [label].
+SemanticsData spokenAs(String label) =>
+    find.semantics.byLabel(label).evaluate().single.getSemanticsData();
+
+/// Whether the keyboard is on a slider.
+bool isSliderFocused() {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  return focused?.findAncestorWidgetOfExactType<Slider>() != null;
+}
+
+/// A slider 200 pixels wide named 'Position', and all it reported, in order.
+class SliderRig {
+  SliderRig(this._tester);
+
+  final WidgetTester _tester;
+
+  /// 'changing 0.25', 'changed 0.25' or 'cancelled 0.50'.
+  final reports = <String>[];
+
+  Iterable<String> get ends =>
+      reports.where((it) => !it.startsWith('changing'));
+
+  Widget slider({
+    double? value = 0.5,
+    double step = 0.05,
+    LineLook look = LineLook.typed,
+    bool enabled = true,
+  }) => SizedBox(
+    width: 200,
+    child: Slider(
+      label: 'Position',
+      value: value,
+      valueInWords: positionInWords,
+      step: step,
+      look: look,
+      enabled: enabled,
+      onChanging: _report('changing'),
+      onChanged: _report('changed'),
+      onCancelled: _report('cancelled'),
+    ),
+  );
+
+  ValueChanged<double> _report(String what) =>
+      (value) => reports.add('$what ${value.toStringAsFixed(2)}');
+
+  /// Shows the slider in the middle of the screen, or changes the one shown.
+  Future<void> show({
+    double? value = 0.5,
+    double step = 0.05,
+    LineLook look = LineLook.typed,
+    bool enabled = true,
+  }) => showPressables(_tester, [
+    slider(value: value, step: step, look: look, enabled: enabled),
+  ]);
+
+  Rect get target => _tester.getRect(find.byType(Slider));
+
+  /// The place on the screen that is [part] of the way along the line.
+  Offset at(double part) => target.centerLeft + Offset(target.width * part, 0);
+
+  /// Puts a finger on the middle of the line and takes it to [part].
+  Future<TestGesture> dragTo(double part) async {
+    final finger = await _tester.startGesture(at(0.5));
+    await finger.moveTo(at(part));
+    await _tester.pump();
+    return finger;
+  }
+
+  /// How far along the line the handle stands, null when there is none.
+  Future<double?> handle() async {
+    for (final ink in [OsmlColor.text, OsmlColor.tap]) {
+      final bounds = await boundsOf(_tester, OsmlTokens.dark.color(ink));
+      if (bounds != null) return (bounds.center.dx - target.left) / 200;
+    }
+    return null;
+  }
+}
