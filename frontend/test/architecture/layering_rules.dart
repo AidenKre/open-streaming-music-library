@@ -1,6 +1,6 @@
-// The app's layers and what each may import. To add or change a rule, edit
-// the table in [layeringRules]; import_rules.dart says what each kind of rule
-// checks, and layering_rules_test.dart holds lib/ to them.
+// The app's layers, what each may import and what its code may hold. To add or
+// change a rule, edit the table in [layeringRules]; import_rules.dart says what
+// each kind of rule checks, and layering_rules_test.dart holds lib/ to them.
 import '../helpers/lib_sources.dart';
 import 'import_rules.dart';
 import 'source_tree.dart';

@@ -43,6 +43,9 @@ abstract class Rule {
   Iterable<Offence> offencesIn(SourceTree tree);
 }
 
+Iterable<SourceFile> _filesIn(Layer layer, SourceTree tree) =>
+    tree.files.values.where((file) => layer.holds(file.path));
+
 /// The files of [layer] import only what is in [mayImport] and export only
 /// what is in [mayExport], which is the same unless given.
 class LayerRule extends Rule {
@@ -62,8 +65,7 @@ class LayerRule extends Rule {
     bool isIn(List<Layer> layers, String target) =>
         layers.any((layer) => layer.holds(target));
 
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       for (final target in file.imports) {
         if (!isIn(mayImport, target)) {
           yield Offence(file.path, 'imports $target', because);
@@ -124,8 +126,7 @@ class BaseClassRule extends Rule {
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
     final exception = use == null ? '' : ' that is no $use';
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       for (final type in file.classes) {
         final bases = tree.ancestorsOf(type, upTo: use);
         for (final base in bases.intersection(barred)) {
@@ -154,8 +155,7 @@ class OfferedValuesRule extends Rule {
 
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       for (final value in file.values) {
         for (final type in value.types.intersection(barred)) {
           yield Offence(file.path, 'offers the $type ${value.name}', because);
@@ -184,8 +184,7 @@ class NamesRule extends Rule {
   /// A file `uses io.Platform`, each entry of [SourceFile.names] told once.
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       for (final name in file.names.toSet().difference(allowed)) {
         if (_isBarred(name)) yield Offence(file.path, 'uses $name', because);
       }
@@ -221,8 +220,7 @@ class NumbersRule extends Rule {
   /// once.
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       final passed = {
         for (final number in file.numbers)
           if (!_isZero(number.literal)) ?_barredUseOf(number),
