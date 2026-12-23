@@ -122,7 +122,7 @@ void main() {
     });
   });
 
-  group('MiniPlayer inputs go to PlayerControls (SC-27)', () {
+  group('MiniPlayer inputs go to PlayerControls', () {
     for (final status in [PlayerStatus.paused, PlayerStatus.playing]) {
       testWidgets('play/pause button asks the model to toggle ($status)', (
         tester,
