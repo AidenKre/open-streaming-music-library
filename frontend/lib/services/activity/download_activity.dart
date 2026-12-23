@@ -3,6 +3,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:frontend/services/download/known_progress.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -39,11 +40,9 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   ];
 });
 
-/// Known only for a single active job. A job starts at 0 before anything is
-/// known, so 0 is unknown too.
+/// Known only for a single active job.
 double? _pendingProgress(List<DownloadJob> pending) {
   if (pending.length != 1) return null;
   final status = pending.single.status;
-  if (status is! Active || status.progress <= 0) return null;
-  return status.progress;
+  return status is Active ? knownProgress(status) : null;
 }

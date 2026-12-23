@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/services/quality_presets.dart';
 
 /// Lifecycle state of a [DownloadJob], modelled as a sealed hierarchy so the
 /// state-only fields (`progress`, `errorMessage`, `fileSizeBytes`) live on the
@@ -37,7 +38,7 @@ class Failed extends DownloadStatus {
 
   /// Whether another try could go better: false once the server refused for
   /// good.
-  bool get canRetry => throw UnimplementedError();
+  bool get canRetry => serverSentence == null;
 }
 
 /// Snapshot of one download as exposed to the UI. The job IS the track —
@@ -95,11 +96,16 @@ class DownloadJob {
 
   /// The quality that was asked for: Original when the job fell back from it
   /// because of [unsupportedCodec], else [quality].
-  String get requestedQuality => throw UnimplementedError();
+  String get requestedQuality =>
+      unsupportedCodec == null ? quality : originalQuality;
 
   /// About how much the download takes; null while a value it needs is not
   /// known.
-  int? get expectedBytes => throw UnimplementedError();
+  int? get expectedBytes => expectedDownloadBytes(
+    quality: quality,
+    duration: duration,
+    masterSizeBytes: masterSizeBytes,
+  );
 
   DownloadJob withStatus(DownloadStatus status) => DownloadJob(
     uuidId: uuidId,
@@ -205,49 +211,43 @@ class DownloadQueue extends ChangeNotifier {
 
   /// Cancels a queued job. A download in progress is cancelled through the
   /// worker pool (`WorkerPool.cancelActive`).
-  void cancelQueued(String uuidId) {
-    if (_disposed) return;
-    final idx = _state.jobs.indexWhere((j) => j.uuidId == uuidId);
-    if (idx < 0) return;
-    final job = _state.jobs[idx];
-    if (!job.isQueued) return;
-    final updated = [..._state.jobs]..removeAt(idx);
-    _state = DownloadQueueState(jobs: updated);
-    notifyListeners();
-  }
+  void cancelQueued(String uuidId) => cancelQueuedJobs([uuidId]);
 
   /// Cancels those of [uuidIds] that are queued, in one change of the list.
   /// The other jobs stay as they are.
-  void cancelQueuedJobs(Iterable<String> uuidIds) => throw UnimplementedError();
+  void cancelQueuedJobs(Iterable<String> uuidIds) {
+    final ids = uuidIds.toSet();
+    _removeWhere((job) => job.isQueued && ids.contains(job.uuidId));
+  }
+
+  /// Takes the jobs that [isGone] picks off the list, in one change of it; no
+  /// change when there are none.
+  void _removeWhere(bool Function(DownloadJob job) isGone) {
+    if (_disposed) return;
+    final left = [
+      for (final job in _state.jobs)
+        if (!isGone(job)) job,
+    ];
+    if (left.length == _state.jobs.length) return;
+    _state = DownloadQueueState(jobs: left);
+    notifyListeners();
+  }
 
   /// Removes the job with [uuidId] regardless of its state. Used by the
   /// worker pool's fence path so a deleted track stops occupying a UI row
   /// (and a queue slot) the instant the fence engages. No-op if the uuid
   /// isn't in the queue.
-  void removeJob(String uuidId) {
-    if (_disposed) return;
-    final updated = _state.jobs
-        .where((j) => j.uuidId != uuidId)
-        .toList(growable: false);
-    if (updated.length == _state.jobs.length) return;
-    _state = DownloadQueueState(jobs: updated);
-    notifyListeners();
-  }
+  void removeJob(String uuidId) => _removeWhere((job) => job.uuidId == uuidId);
 
   /// Drops completed/failed history for uuids that are about to be queued
   /// again. The queue is keyed by uuid for worker updates, so keeping old
   /// finished rows alongside a new active row would make first-match updates
   /// mutate the stale job instead of the live one.
   void removeFinishedJobsForUuids(Iterable<String> uuidIds) {
-    if (_disposed) return;
     final ids = uuidIds.toSet();
-    if (ids.isEmpty) return;
-    final updated = _state.jobs
-        .where((j) => !ids.contains(j.uuidId) || (j.isQueued || j.isActive))
-        .toList(growable: false);
-    if (updated.length == _state.jobs.length) return;
-    _state = DownloadQueueState(jobs: updated);
-    notifyListeners();
+    _removeWhere(
+      (job) => (job.isCompleted || job.isFailed) && ids.contains(job.uuidId),
+    );
   }
 
   /// Clears the queue entirely. Used by the worker pool when resetting.

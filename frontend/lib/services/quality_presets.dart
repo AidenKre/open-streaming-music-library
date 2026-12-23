@@ -31,7 +31,12 @@ int? expectedDownloadBytes({
   required String quality,
   required double? duration,
   required int? masterSizeBytes,
-}) => throw UnimplementedError();
+}) {
+  if (quality == originalQuality) return masterSizeBytes;
+  final kbps = int.tryParse(quality);
+  if (kbps == null || duration == null) return null;
+  return (kbps * 1000 / 8 * duration).round();
+}
 
 String qualityLabel(String quality) {
   if (quality == originalQuality) return 'Original';

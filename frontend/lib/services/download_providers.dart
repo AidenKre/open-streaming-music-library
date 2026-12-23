@@ -211,6 +211,14 @@ final albumDownloadCountsProvider =
           .whenData((map) => _sliceCounts(map, albumId)),
     );
 
+/// How many tracks the library has of an album; null while that is not known.
+/// Unlike [albumDownloadCountsProvider] it keeps its value while the tracks are
+/// counted again.
+final albumTrackCountProvider = Provider.family<int?, int>(
+  (ref, albumId) =>
+      ref.watch(_albumDownloadCountsMapProvider).value?[albumId]?.total,
+);
+
 /// DB-backed (downloaded, total) counts for an artist; refreshes on each
 /// completed/deleted download and each finished sync. Backed by the batched
 /// map provider.

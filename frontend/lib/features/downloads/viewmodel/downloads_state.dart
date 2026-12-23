@@ -49,16 +49,26 @@ final class DownloadsState extends ValueEqual {
   final DownloadsUsage? usage;
 
   /// How many tracks download now.
-  int get activeCount => throw UnimplementedError();
+  int get activeCount => active.length;
 
   /// How many tracks wait: each track of an album's row counts.
-  int get queuedCount => throw UnimplementedError();
+  int get queuedCount => queued.fold(
+    0,
+    (count, row) =>
+        count +
+        switch (row) {
+          QueuedTrackRow() => 1,
+          QueuedAlbumRow(:final queuedCount) => queuedCount,
+        },
+  );
 
   /// Whether a changed download can be downloaded again now.
-  bool get offersRedownloadAllChanged => throw UnimplementedError();
+  bool get offersRedownloadAllChanged =>
+      changed.any((row) => row.offersRedownload);
 
   /// Whether a damaged download can be downloaded again now.
-  bool get offersRedownloadAllDamaged => throw UnimplementedError();
+  bool get offersRedownloadAllDamaged =>
+      damaged.any((row) => row.offersRedownload);
 
   @override
   List<Object?> get fields => [
