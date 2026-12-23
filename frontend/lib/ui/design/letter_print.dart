@@ -129,17 +129,7 @@ enum LetterPrint {
     Color ink,
   ) {
     canvas.saveLayer(letters._reach, Paint());
-    for (var row = 0; row * 7 < letters.height; row++) {
-      final start = row.isOdd ? 2.6 : 0.0;
-      for (var i = 0; i * 5.2 < letters.width + 5.2; i++) {
-        marks.strike(
-          (i + row).isEven ? '/' : '=',
-          Offset(start + i * 5.2, row * 7 + 3),
-          10,
-          ink,
-        );
-      }
-    }
+    marks.strikeScreen('/=', const Offset(0, 3) & letters.size, ink: ink);
     canvas.saveLayer(letters._reach, Paint()..blendMode = BlendMode.dstIn);
     letters.paint(canvas, Offset.zero);
     canvas

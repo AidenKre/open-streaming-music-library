@@ -98,6 +98,25 @@ class InkMarks {
     }
   }
 
+  /// Fills [area] with rows of [characters] in turn, the middle of the first
+  /// mark at its top left corner. Marks with their middle in [hidden] are left
+  /// out.
+  void strikeScreen(
+    String characters,
+    Rect area, {
+    required Color ink,
+    Rect hidden = Rect.zero,
+  }) {
+    for (var row = 0; row * 7 < area.height; row++) {
+      final start = row.isOdd ? 2.6 : 0.0;
+      for (var i = 0; i * 5.2 < area.width + 5.2; i++) {
+        final center = area.topLeft + Offset(start + i * 5.2, row * 7);
+        if (hidden.contains(center)) continue;
+        strike(characters[(i + row) % characters.length], center, 10, ink);
+      }
+    }
+  }
+
   void dispose() {
     for (final painter in _painters.values) {
       painter.dispose();

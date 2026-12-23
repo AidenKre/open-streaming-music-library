@@ -63,20 +63,19 @@ class _SheetPainter extends CustomPainter {
 
   void _paintHatch(Canvas canvas, Rect sheet) {
     final print = sheet.translate(7, 7);
-    // No mark that lies wholly under the paper is struck.
-    final hidden = sheet.deflate(12);
     canvas
       ..save()
       ..clipRect(print);
-    final marks = InkMarks(canvas, weight: FontWeight.w700);
-    for (var row = 0; row * 7 < print.height + 7; row++) {
-      final start = row.isOdd ? 2.6 : 0.0;
-      for (var i = 0; i * 5.2 < print.width + 5.2; i++) {
-        final center = print.topLeft + Offset(start + i * 5.2, row * 7 + 2);
-        if (!hidden.contains(center)) marks.strike('/', center, 10, hatchInk);
-      }
-    }
-    marks.dispose();
+    InkMarks(canvas, weight: FontWeight.w700)
+      ..strikeScreen(
+        '/',
+        // Down to the row whose marks only reach into the print.
+        Rect.fromLTRB(print.left, print.top + 2, print.right, print.bottom + 9),
+        ink: hatchInk,
+        // A mark this far inside the sheet lies wholly under the paper.
+        hidden: sheet.deflate(12),
+      )
+      ..dispose();
     canvas.restore();
   }
 
