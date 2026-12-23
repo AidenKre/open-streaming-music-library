@@ -1,4 +1,5 @@
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
@@ -18,7 +19,11 @@ Future<List<String>> recentlyAddedKeys(
   int offset = 0,
 }) async {
   final rows = await repo
-      .watchRecentlyAdded(kind, sort: sort, limit: limit, offset: offset)
+      .watchRecentlyAdded(
+        ListQuery(kind: kind, sort: sort),
+        limit: limit,
+        offset: offset,
+      )
       .first;
   return rows.map(recentlyAddedKey).toList();
 }

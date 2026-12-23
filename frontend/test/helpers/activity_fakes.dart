@@ -62,6 +62,18 @@ class FakeConversionJobs extends ConversionJobsNotifier {
   List<ConversionJob> build() => _initial;
 
   void put(List<ConversionJob> jobs) => state = jobs;
+
+  /// The jobs [cancel] was asked for.
+  final cancelled = <int>[];
+
+  /// What [cancel] throws after it was recorded.
+  Error? cancelError;
+
+  @override
+  Future<void> cancel(int jobId) async {
+    cancelled.add(jobId);
+    if (cancelError case final error?) throw error;
+  }
 }
 
 class FakeDownloadManager extends ChangeNotifier implements DownloadManager {

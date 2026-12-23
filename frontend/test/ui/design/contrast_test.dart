@@ -1,7 +1,6 @@
-import 'dart:math';
-
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/contrast.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/osml_themes.dart';
@@ -10,14 +9,10 @@ import '../../helpers/osml_themes.dart';
 const List<OsmlColor> _grounds = [.background, .panel, .panelAlt, .selection];
 
 /// The colours that are told apart by their hue.
-const List<OsmlColor> _inks = [
-  .firstInk,
-  .secondInk,
-  .tap,
-  .error,
-  .success,
-  .warning,
-];
+final _inks = OsmlColor.textsOnPage.toSet().difference({
+  OsmlColor.text,
+  OsmlColor.textMuted,
+});
 
 /// What may stand on what, in every theme, with the least contrast between the
 /// two. `steps` are all the type steps a text may have there; null where only
@@ -32,7 +27,7 @@ const _pairs =
       })
     >[
       (
-        inks: [.text, .textMuted, ..._inks],
+        inks: OsmlColor.textsOnPage,
         grounds: _grounds,
         least: 4.5,
         steps: OsmlType.values,
@@ -62,12 +57,6 @@ const _pairs =
 /// What carries no meaning, so that nobody has to see it.
 const _decoration = {OsmlColor.border};
 
-/// The contrast ratio of WCAG 2, from 1 to 21.
-double _contrast(Color a, Color b) {
-  final (first, second) = (a.computeLuminance(), b.computeLuminance());
-  return (max(first, second) + 0.05) / (min(first, second) + 0.05);
-}
-
 /// The least contrast a text in [step] needs: large headlines need less.
 double _leastFor(OsmlType step, OsmlTokens osml) =>
     step.typeface == .headline && osml.type(step).fontSize! >= 22 ? 3 : 4.5;
@@ -94,7 +83,7 @@ void _pairTests() {
             for (final ground in grounds) (ink, ground),
         ]) {
           expect(
-            _contrast(osml.color(ink), osml.color(ground)),
+            contrastRatio(osml.color(ink), osml.color(ground)),
             greaterThanOrEqualTo(least),
             reason: '${ink.name} on ${ground.name}, $theme',
           );

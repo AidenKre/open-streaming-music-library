@@ -17,7 +17,7 @@ Future<List<FontFile>> _filesOf(OsmlType step) =>
 /// The width of a letter in [step]'s typeface, as a part of the type size.
 /// Every letter of a typeface is equally wide.
 double _letterWidth(OsmlType step) => switch (step) {
-  .label || .detail || .body || .title => 0.632,
+  .label || .detail || .body || .title || .artistPlayer => 0.632,
   .headingCompact ||
   .heading ||
   .displaySmall ||

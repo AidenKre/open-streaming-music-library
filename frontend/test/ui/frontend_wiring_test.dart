@@ -5,19 +5,19 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/devices.dart';
+import '../helpers/recording_queue_player.dart';
 import '../helpers/test_database.dart';
-import 'fake_player_controls.dart';
 
 class _NoRecovery extends RecoveryService {
   _NoRecovery(super.ref);
@@ -28,7 +28,7 @@ class _NoRecovery extends RecoveryService {
 Future<void> _pumpFrontend(
   WidgetTester tester, {
   AudioServiceBridge? bridge,
-  FakePlayerControls? controls,
+  RecordingQueuePlayer? player,
 }) async {
   SharedPreferences.setMockInitialValues({}); // login screen, no session
   final db = testDatabase();
@@ -43,8 +43,8 @@ Future<void> _pumpFrontend(
         ),
         databaseProvider.overrideWithValue(db),
         audioServiceProvider.overrideWithValue(bridge ?? AudioServiceBridge()),
-        playerControlsProvider.overrideWithValue(
-          controls ?? FakePlayerControls(),
+        queuePlayerProvider.overrideWith(
+          () => player ?? RecordingQueuePlayer(),
         ),
         recoveryServiceProvider.overrideWith(_NoRecovery.new),
         capabilitiesProvider.overrideWithValue(iPhoneDevice),
@@ -67,10 +67,10 @@ void _mediaInputTest() {
     tester,
   ) async {
     final bridge = AudioServiceBridge();
-    final controls = FakePlayerControls();
-    await _pumpFrontend(tester, bridge: bridge, controls: controls);
+    final player = RecordingQueuePlayer();
+    await _pumpFrontend(tester, bridge: bridge, player: player);
     await bridge.play();
-    expect(controls.calls, ['play']);
+    expect(player.calls, ['resume']);
 
     // Scope gone (e.g. a reset rebuilt it): the binding goes with it.
     await tester.pumpWidget(const SizedBox.shrink());

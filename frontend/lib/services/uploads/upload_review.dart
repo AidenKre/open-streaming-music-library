@@ -6,7 +6,6 @@ import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
@@ -170,12 +169,6 @@ class UploadReview {
   Future<List<String>> suggestions(String key, String query) =>
       _suggest(key, query);
 }
-
-/// The imported track as the local library holds it (null until synced).
-final uploadedTrackProvider = StreamProvider.autoDispose
-    .family<TrackUI?, String>(
-      (ref, uuid) => ref.watch(browseRepositoryProvider).watchTrack(uuid),
-    );
 
 final uploadReviewProvider = Provider<UploadReview>(
   (ref) => UploadReview(
