@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
+import 'noise.dart';
 import 'osml_theme.dart';
 import 'tokens.dart';
 
@@ -90,12 +91,12 @@ class _TapePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     switch (held) {
       case .cover:
-        final aside = (noise(seed, 1, 71) - 0.5) * 0.3 * size.width;
+        final aside = (noiseAt(seed, 1, 71) - 0.5) * 0.3 * size.width;
         _paintStrip(
           canvas,
           center: Offset(size.width / 2 + aside, -1),
           length: math.min(64, 0.4 * size.width),
-          degrees: noise(seed, 1, 72) * 8 - 4,
+          degrees: noiseAt(seed, 1, 72) * 8 - 4,
           seed: seed + 1,
         );
       case .sheet:
@@ -173,7 +174,7 @@ class _TapePainter extends CustomPainter {
     final gaps = (room / 6).round();
     for (var i = 0; i <= gaps; i++) {
       // One mark in six is a semicolon.
-      final character = (noise(i, seed, 3) * 6).floor() == 4 ? ';' : ':';
+      final character = (noiseAt(i, seed, 3) * 6).floor() == 4 ? ';' : ':';
       final x = room * (i / gaps - 0.5);
       marks.strike(character, Offset(x, 0), 10, markInk);
     }
@@ -205,7 +206,7 @@ Iterable<Offset> _edge(Offset from, Offset to, int side, int seed) sync* {
   final across = Offset(-along.dy, along.dx) / along.distance;
   final points = math.max(1, (along.distance / 10).round());
   for (var i = 0; i < points; i++) {
-    final off = (noise(i, side, seed) - 0.5) * 2 * 0.9;
+    final off = (noiseAt(i, side, seed) - 0.5) * 2 * 0.9;
     yield from + along * (i / points) + across * off;
   }
 }

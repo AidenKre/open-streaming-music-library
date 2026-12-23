@@ -2,16 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import 'tokens.dart';
 
-/// A number from 0 up to 1 that looks random and is the same every time for
-/// the same [a], [b] and [salt], so that a print never changes by itself.
-double noise(int a, int b, int salt) {
-  const bits = 0x7FFFFFFF;
-  var hash = (a * 374761393 + b * 668265263 + salt * 974634811) & bits;
-  hash = ((hash ^ (hash >> 13)) * 1274126177) & bits;
-  hash = ((hash ^ (hash >> 15)) * 2246822519) & bits;
-  return ((hash ^ (hash >> 16)) & 0xFFFFFF) / 0x1000000;
-}
-
 /// Prints single characters on a canvas as marks of ink.
 class InkMarks {
   InkMarks(this._canvas, {required FontWeight weight}) : _weight = weight;
