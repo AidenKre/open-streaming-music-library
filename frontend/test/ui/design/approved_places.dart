@@ -1,0 +1,73 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+import '../../helpers/osml_app.dart';
+import '../../helpers/osml_themes.dart';
+import '../../helpers/render_capture.dart';
+
+/// A part and where an approved page has it.
+typedef PlacedPart = ({Rect at, Widget part});
+
+/// Registers a test for each of [themes] that draws [parts] on [ground], each
+/// at the place that [placeOf] tells, and hands every one of them as it is
+/// shown to [expectAsApproved].
+///
+/// The tests are called [description] and the theme. The pictures are named for
+/// [page] and the theme as [captureRenders] does.
+void testApprovedPlaces<P>(
+  String description, {
+  required String page,
+  required Size screen,
+  required List<P> parts,
+  required PlacedPart Function(P part) placeOf,
+  required void Function(WidgetTester tester, Finder shown, P part)
+  expectAsApproved,
+  OsmlColor ground = .background,
+  Map<String, OsmlTokens> themes = osmlThemes,
+}) {
+  for (final MapEntry(key: theme, value: tokens) in themes.entries) {
+    testWidgets('$description, $theme', (tester) async {
+      await captureRenders(
+        tester,
+        page: page,
+        state: theme,
+        widths: [screen.width],
+        height: screen.height,
+        builder: (_) => osmlApp(
+          tokens,
+          _ApprovedPlaces([for (final part in parts) placeOf(part)], ground),
+        ),
+        beforeCapture: (tester) => tester.pump(),
+      );
+
+      expect(tester.takeException(), isNull);
+      for (final (index, part) in parts.indexed) {
+        expectAsApproved(tester, find.byKey(ValueKey(index)), part);
+      }
+    });
+  }
+}
+
+/// The [parts] on [ground], each at its place and with its index as the key.
+class _ApprovedPlaces extends StatelessWidget {
+  const _ApprovedPlaces(this.parts, this.ground);
+
+  final List<PlacedPart> parts;
+  final OsmlColor ground;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.osml.color(ground),
+    child: OsmlLayoutBuilder(
+      builder: (_, _) => Stack(
+        children: [
+          for (final (index, (:at, :part)) in parts.indexed)
+            Positioned.fromRect(key: ValueKey(index), rect: at, child: part),
+        ],
+      ),
+    ),
+  );
+}

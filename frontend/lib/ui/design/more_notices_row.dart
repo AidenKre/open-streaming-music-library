@@ -70,12 +70,12 @@ class MoreNoticesRow extends StatelessWidget {
     clipBehavior: Clip.none,
     children: [
       face,
-      const Positioned(
+      Positioned(
         left: 0,
         top: 0,
         bottom: 0,
-        right: -48,
-        child: Box(marks: .broken, seed: 78, child: SizedBox.expand()),
+        right: -DismissButton.targetSize.width,
+        child: const Box(marks: .broken, seed: 78, child: SizedBox.expand()),
       ),
     ],
   );

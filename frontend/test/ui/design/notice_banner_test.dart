@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/dismiss_button.dart';
 import 'package:frontend/ui/design/more_notices_row.dart';
 import 'package:frontend/ui/design/notice_banner.dart';
@@ -15,6 +16,15 @@ import 'print_piece.dart';
 
 final _banner = find.byType(NoticeBanner);
 final _row = find.byType(MoreNoticesRow);
+
+/// How far the frame of the x is from the left edge of the banner.
+double _framesLeft(WidgetTester tester) {
+  final frame = find.descendant(
+    of: find.byType(DismissButton),
+    matching: find.byType(Box),
+  );
+  return tester.getTopLeft(frame).dx - tester.getTopLeft(_banner).dx;
+}
 
 NoticeBanner _notice({
   NoticeSeverity severity = .warning,
@@ -117,7 +127,8 @@ void _progressTests() {
       expect(place.left, closeTo(detail.rect.left, 3));
       final size = tester.getSize(_banner);
       expect(place.bottom, lessThanOrEqualTo(size.height));
-      expect(place.right, lessThanOrEqualTo(332), reason: 'left of the x');
+      final frame = _framesLeft(tester);
+      expect(place.right, lessThanOrEqualTo(frame), reason: 'left of the x');
     }
 
     await pumpPiece(tester, _notice(title: 'Uploading 12 files'), width: 370);
@@ -217,7 +228,12 @@ void _bannerLayoutTests() {
     expect(tester.takeException(), isNull);
     final lines = linesOf(tester, _banner);
     final size = tester.getSize(_banner);
-    final besideTheX = Rect.fromLTRB(6, 0, 332, size.height).inflate(0.1);
+    final besideTheX = Rect.fromLTRB(
+      6,
+      0,
+      _framesLeft(tester),
+      size.height,
+    ).inflate(0.1);
     final texts = lines.where((line) => line.text.length > 1);
     for (final (:text, :rect) in texts) {
       expect(besideTheX.expandToInclude(rect), besideTheX, reason: text);

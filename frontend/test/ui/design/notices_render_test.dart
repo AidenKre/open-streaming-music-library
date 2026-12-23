@@ -17,6 +17,7 @@ import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/state_renders.dart';
 import 'approved_notices.dart';
+import 'approved_places.dart';
 import 'print_piece.dart';
 
 void main() {
@@ -31,48 +32,16 @@ void main() {
 
 void _approvedTests() {
   for (final page in approvedNotices) {
-    for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-      testWidgets('the notices of the ${page.name} page at '
-          '${page.screen.width.round()} stand where the approved ones do, '
-          '$theme', (tester) async {
-        await captureRenders(
-          tester,
-          page: 'notices_${page.name}',
-          state: theme,
-          widths: [page.screen.width],
-          height: page.screen.height,
-          builder: (_) => osmlApp(tokens, _ApprovedPlaces(page)),
-          beforeCapture: (tester) => tester.pump(),
-        );
-
-        expect(tester.takeException(), isNull);
-        for (final (index, part) in page.parts.indexed) {
-          _expectAsApproved(tester, find.byKey(ValueKey(index)), part);
-        }
-      });
-    }
+    testApprovedPlaces(
+      'the notices of the ${page.name} page at ${page.screen.width.round()} '
+      'stand where the approved ones do',
+      page: 'notices_${page.name}',
+      screen: page.screen,
+      parts: page.parts,
+      placeOf: (part) => (at: part.at, part: part.part),
+      expectAsApproved: _expectAsApproved,
+    );
   }
-}
-
-/// The parts of [page], each where the approved picture has it.
-class _ApprovedPlaces extends StatelessWidget {
-  const _ApprovedPlaces(this.page);
-
-  final ApprovedNotices page;
-
-  @override
-  Widget build(BuildContext context) => OsmlLayoutBuilder(
-    builder: (_, _) => Stack(
-      children: [
-        for (final (index, part) in page.parts.indexed)
-          Positioned.fromRect(
-            key: ValueKey(index),
-            rect: part.at,
-            child: part.part,
-          ),
-      ],
-    ),
-  );
 }
 
 /// How far a letter may stand from its approved place. The approved pages set

@@ -83,8 +83,9 @@ class NoticeBanner extends StatelessWidget {
     final (:sign, :signSize, :ink, :word) = _lookOf(severity);
     final signsLeft = layout.responsive<double>(compact: 6, wide: 10);
     final targetsRight = layout.responsive<double>(compact: 4, wide: 2);
-    // Half of what the target of the x is wider than its frame.
-    const besideFrame = 12.0;
+    // The frame of the x stands in the middle of its target.
+    final toFramesLeft =
+        (DismissButton.targetSize.width + DismissButton.frameSize.width) / 2;
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -117,7 +118,7 @@ class NoticeBanner extends StatelessWidget {
           detail: detail,
           spokenFirst: word,
           left: signsLeft + 38,
-          right: targetsRight + besideFrame + 24,
+          right: targetsRight + toFramesLeft,
           below: progress == null
               ? null
               : Padding(

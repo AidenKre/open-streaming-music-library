@@ -4,13 +4,15 @@ import 'package:frontend/ui/design/toast.dart';
 
 import '../../helpers/pressables.dart';
 
+/// How wide the toasts are, as on a phone.
+const _width = 370.0;
+
 /// Shows one toast at a time, as an app does, and takes it away when it says
 /// that it has ended.
 class ToastStage {
-  ToastStage(this._tester, {this.width = 370});
+  ToastStage(this._tester);
 
   final WidgetTester _tester;
-  final double width;
 
   /// What the toasts reported, in order: 'first ended', 'first pressed'.
   final reports = <String>[];
@@ -53,7 +55,7 @@ class ToastStage {
   /// Lays the stage out with what was [put] on it.
   Future<void> open() => showPressables(_tester, [
     SizedBox(
-      width: width,
+      width: _width,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -67,7 +69,7 @@ class ToastStage {
           ValueListenableBuilder(
             valueListenable: _shown,
             builder: (_, toast, _) =>
-                SizedBox(width: width, child: toast ?? const SizedBox()),
+                SizedBox(width: _width, child: toast ?? const SizedBox()),
           ),
         ],
       ),
