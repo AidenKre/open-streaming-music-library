@@ -14,9 +14,6 @@ import '../../helpers/pressables.dart';
 import '../../helpers/pump_app.dart';
 import 'slider_rig.dart';
 
-/// A place on the line, to a pixel and a half of its 200.
-Matcher _around(double part) => closeTo(part, 0.0075);
-
 /// Whether anything on the screen has the colour [ink].
 Future<bool> _shows(WidgetTester tester, OsmlColor ink) async =>
     await boundsOf(tester, OsmlTokens.dark.color(ink)) != null;
@@ -42,7 +39,7 @@ void _dragTests() {
 
     final finger = await rig.dragTo(0.25);
     expect(rig.reports.last, 'changing 0.25');
-    expect(await rig.handle(), _around(0.25));
+    expect(await rig.handle(), aroundPart(0.25));
 
     await finger.moveTo(rig.at(0.75));
     await tester.pump();
@@ -53,7 +50,7 @@ void _dragTests() {
     await tester.pump();
     expect(rig.reports.last, 'changed 0.75');
     expect(rig.ends, ['changed 0.75']);
-    expect(await rig.handle(), _around(0.5));
+    expect(await rig.handle(), aroundPart(0.5));
   });
 
   testWidgets('a value from outside, also an unknown one, does not move the '
@@ -64,7 +61,7 @@ void _dragTests() {
 
     for (final value in [0.9, null]) {
       await rig.show(value: value);
-      expect(await rig.handle(), _around(0.25), reason: '$value');
+      expect(await rig.handle(), aroundPart(0.25), reason: '$value');
     }
     expect(spokenAs('Position').value, '1:03 of 4:12');
 
@@ -73,7 +70,7 @@ void _dragTests() {
     expect(rig.ends, ['changed 0.30']);
 
     await rig.show(value: 0.9);
-    expect(await rig.handle(), _around(0.9));
+    expect(await rig.handle(), aroundPart(0.9));
   });
 
   testWidgets('a drag past an end stays at the end', (tester) async {
@@ -82,7 +79,7 @@ void _dragTests() {
 
     for (final part in [1.4, -0.4]) {
       final finger = await rig.dragTo(part);
-      expect(await rig.handle(), _around(part > 0 ? 1 : 0));
+      expect(await rig.handle(), aroundPart(part > 0 ? 1 : 0));
       await finger.up();
       await tester.pump();
     }
@@ -162,7 +159,7 @@ void _abandonedDragTests() {
     await tester.pump();
 
     expect(rig.ends, ['cancelled 0.50']);
-    expect(await rig.handle(), _around(0.5));
+    expect(await rig.handle(), aroundPart(0.5));
   });
 
   testWidgets('a caller that followed a drag gets the value from before it '
@@ -190,7 +187,7 @@ void _abandonedDragTests() {
       await rig.show(enabled: false);
       if (enabledAgain) {
         await rig.show();
-        expect(await rig.handle(), _around(0.5));
+        expect(await rig.handle(), aroundPart(0.5));
       }
       await finger.moveTo(rig.at(0.75));
       await finger.up();
@@ -315,7 +312,11 @@ void _focusTests() {
 }
 
 void _lookTests() {
-  for (final (look, height) in [(LineLook.thin, 20), (LineLook.typed, 28)]) {
+  for (final look in LineLook.values) {
+    final height = switch (look) {
+      .thin => 20,
+      .typed => 28,
+    };
     testWidgets('the handle of a ${look.name} line is $height pixels high and '
         'stands at the value', (tester) async {
       final rig = SliderRig(tester);
@@ -326,7 +327,7 @@ void _lookTests() {
         final ink = OsmlTokens.dark.color(.text);
         final handle = (await boundsOf(tester, ink))!;
         expect(handle.height, closeTo(height, 3));
-        expect(await rig.handle(), _around(value));
+        expect(await rig.handle(), aroundPart(value));
       }
 
       await rig.show(value: null, look: look);
@@ -370,7 +371,7 @@ void _lookTests() {
 
     expect(await _shows(tester, .tap), isFalse);
     expect(await _shows(tester, .text), isTrue);
-    expect(await rig.handle(), _around(0.25));
+    expect(await rig.handle(), aroundPart(0.25));
   });
 }
 

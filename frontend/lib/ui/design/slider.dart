@@ -25,8 +25,9 @@ final _settingDevices = {...PointerDeviceKind.values}
 /// unknown; then there is no handle.
 ///
 /// It shows what [value] says and only reports. The one exception is a drag:
-/// until it ends the handle is under the finger, whatever [value] becomes.
-/// A finger or a trackpad swipe that scrolls the page moves nothing.
+/// until it ends the handle is under the finger that began it, whatever [value]
+/// becomes and whatever other fingers do. A finger or a trackpad swipe that
+/// scrolls the page moves nothing.
 ///
 /// The line is as wide as the room it is given, in the middle of a
 /// [TouchTarget]. At the ends the handle reaches a few pixels past the box. The
@@ -102,6 +103,9 @@ class _SliderState extends State<Slider> {
   /// Whether the finger that is down may move it. One that was down while it
   /// was disabled may not, also once it is enabled again.
   bool _followsFinger = false;
+
+  /// The pointer that drags it, or may begin to.
+  int? _dragPointer;
 
   bool _showsFocus = false;
 
@@ -180,7 +184,8 @@ class _SliderState extends State<Slider> {
 
   /// Runs before the recognizer, which reports a cancelled drag as an ended
   /// one.
-  void _pointerCancelled(PointerCancelEvent _) {
+  void _pointerCancelled(PointerCancelEvent event) {
+    if (event.pointer != _dragPointer) return;
     if (_drag case (handle: _, :final before)) {
       setState(() => _drag = null);
       widget.onCancelled(before);
@@ -213,22 +218,43 @@ class _SliderState extends State<Slider> {
             : SystemMouseCursors.basic,
         onShowFocusHighlight: (shows) => setState(() => _showsFocus = shows),
         child: Listener(
-          onPointerDown: (_) => _followsFinger = widget.enabled,
+          onPointerDown: (_) =>
+              _followsFinger = widget.enabled && _drag == null,
           onPointerCancel: _pointerCancelled,
-          child: GestureDetector(
+          child: RawGestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
-            supportedDevices: _settingDevices,
-            onTapUp: _tapped,
-            onHorizontalDragStart: _dragStarted,
-            onHorizontalDragUpdate: _dragMoved,
-            onHorizontalDragEnd: _dragEnded,
+            gestures: _gesturesFor(MediaQuery.maybeGestureSettingsOf(context)),
             child: _buildTarget(context, shown),
           ),
         ),
       ),
     );
   }
+
+  Map<Type, GestureRecognizerFactory> _gesturesFor(
+    DeviceGestureSettings? settings,
+  ) => {
+    TapGestureRecognizer:
+        GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+          () => TapGestureRecognizer(supportedDevices: _settingDevices),
+          (recognizer) => recognizer
+            ..gestureSettings = settings
+            ..onTapUp = _tapped,
+        ),
+    _OnePointerDragRecognizer:
+        GestureRecognizerFactoryWithHandlers<_OnePointerDragRecognizer>(
+          () => _OnePointerDragRecognizer(
+            supportedDevices: _settingDevices,
+            onPointerTaken: (pointer) => _dragPointer = pointer,
+          ),
+          (recognizer) => recognizer
+            ..gestureSettings = settings
+            ..onStart = _dragStarted
+            ..onUpdate = _dragMoved
+            ..onEnd = _dragEnded,
+        ),
+  };
 
   Widget _buildTarget(BuildContext context, double? shown) {
     final OsmlColor handle;
@@ -249,5 +275,39 @@ class _SliderState extends State<Slider> {
         ),
       ),
     );
+  }
+}
+
+/// Follows the first pointer that comes down, and no other until that one is
+/// gone.
+class _OnePointerDragRecognizer extends HorizontalDragGestureRecognizer {
+  _OnePointerDragRecognizer({
+    required super.supportedDevices,
+    required this.onPointerTaken,
+  });
+
+  final ValueChanged<int> onPointerTaken;
+
+  int? _pointer;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      _pointer == null && super.isPointerAllowed(event);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _pointer = event.pointer;
+    onPointerTaken(event.pointer);
+    super.addAllowedPointer(event);
+  }
+
+  /// The inherited one would give up the pointer it has.
+  @override
+  void handleNonAllowedPointer(PointerDownEvent event) {}
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _pointer = null;
+    super.didStopTrackingLastPointer(pointer);
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/ui/design/line_look.dart';
 import 'package:frontend/ui/design/slider.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -8,10 +9,11 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/pressables.dart';
 
 /// How the position in a track of 4:12 is spoken: '1:48 of 4:12'.
-String positionInWords(double value) {
-  final seconds = (value * 252).round();
-  return '${seconds ~/ 60}:${'${seconds % 60}'.padLeft(2, '0')} of 4:12';
-}
+String positionInWords(double value) =>
+    '${formatTrackDuration((value * 252).roundToDouble())} of 4:12';
+
+/// A place on the line of a [SliderRig], to a pixel and a half of its 200.
+Matcher aroundPart(double part) => closeTo(part, 0.0075);
 
 /// The one part of the screen a screen reader finds under [label].
 SemanticsData spokenAs(String label) =>

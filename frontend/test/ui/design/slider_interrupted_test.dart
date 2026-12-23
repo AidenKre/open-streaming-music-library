@@ -32,19 +32,63 @@ void _disabledPressTests() {
 }
 
 void _busyTests() {
-  testWidgets('neither a key nor a second finger moves it while it is '
-      'dragged', (tester) async {
+  testWidgets(
+    'neither a key nor a second finger moves it while it is dragged',
+    (tester) async {
+      final rig = SliderRig(tester);
+      await rig.show();
+      await pressKey(tester, LogicalKeyboardKey.tab);
+      final finger = await rig.dragTo(0.25);
+
+      await pressKey(tester, LogicalKeyboardKey.arrowRight);
+      await tester.tapAt(rig.at(0.9));
+      expect(rig.ends, isEmpty);
+
+      final second = await tester.startGesture(rig.at(0.9));
+      await second.moveTo(rig.at(0.6));
+      await tester.pump();
+      expect(await rig.handle(), aroundPart(0.25));
+      expect(rig.reports, isNot(contains('changing 0.60')));
+
+      await second.cancel();
+      expect(rig.ends, isEmpty);
+
+      await finger.up();
+      expect(rig.ends, ['changed 0.25']);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets('a second finger that came down during a drag and is lifted '
+      'after it reports nothing', (tester) async {
     final rig = SliderRig(tester);
     await rig.show();
-    await pressKey(tester, LogicalKeyboardKey.tab);
     final finger = await rig.dragTo(0.25);
-
-    await pressKey(tester, LogicalKeyboardKey.arrowRight);
-    await tester.tapAt(rig.at(0.9));
-    expect(rig.ends, isEmpty);
+    final second = await tester.startGesture(rig.at(0.9));
 
     await finger.up();
+    await second.up();
+
     expect(rig.ends, ['changed 0.25']);
+  });
+
+  testWidgets('the first finger drags it, and can be taken away, also when a '
+      'second one came down before it moved', (tester) async {
+    final rig = SliderRig(tester);
+    await rig.show();
+    final finger = await tester.startGesture(rig.at(0.5));
+    final second = await tester.startGesture(rig.at(0.9));
+
+    await finger.moveTo(rig.at(0.25));
+    await second.moveTo(rig.at(0.6));
+    expect(rig.reports, ['changing 0.25']);
+
+    await finger.cancel();
+    await second.up();
+    expect(rig.ends, ['cancelled 0.50']);
   });
 }
 

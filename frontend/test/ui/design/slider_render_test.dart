@@ -197,7 +197,7 @@ final _states = <_State>[
     isEnabled: true,
     isFocused: false,
     spoken: '2:56 of 4:12',
-    enter: _dragBoth,
+    enter: _dragEach,
   ),
   (
     name: 'focused',
@@ -215,8 +215,8 @@ final _states = <_State>[
   ),
 ];
 
-/// Takes each of the two sliders to 70% with a finger of its own.
-Future<AsyncCallback> _dragBoth(WidgetTester tester) async {
+/// Takes each slider to 70% with a finger of its own.
+Future<AsyncCallback> _dragEach(WidgetTester tester) async {
   final fingers = <TestGesture>[];
   for (final slider in find.byType(Slider).evaluate()) {
     final line = tester.getRect(find.byWidget(slider.widget));
@@ -307,7 +307,7 @@ void _stateTests() {
           page: 'slider_$theme',
           state: state.name,
           enter: state.enter,
-          builder: (context) => appOnGround(tokens, _bothLooks(state)),
+          builder: (context) => appOnGround(tokens, _everyLook(state)),
           expectInState: (_) {
             _expectSpoken(tester, {'typed': state.spoken});
             final flags = spokenAs('typed').flagsCollection;
@@ -320,9 +320,9 @@ void _stateTests() {
   }
 }
 
-/// A typed and a thin slider, enabled as they are in [state].
-Widget _bothLooks(_State state) => _Sheet({
-  for (final look in [LineLook.typed, LineLook.thin])
+/// A slider in each look, the typed one first, enabled as they are in [state].
+Widget _everyLook(_State state) => _Sheet({
+  for (final look in {LineLook.typed, ...LineLook.values})
     look.name: silentSlider(
       look.name,
       _playing,

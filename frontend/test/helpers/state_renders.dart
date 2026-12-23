@@ -7,6 +7,12 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import 'render_capture.dart';
 
+/// [child] on the ground of [tokens].
+Widget onGround(OsmlTokens tokens, Widget child) => OsmlTheme(
+  tokens: tokens,
+  child: ColoredBox(color: tokens.color(.background), child: child),
+);
+
 /// [child] on the ground of [tokens], in an app that moves the focus by key.
 Widget appOnGround(OsmlTokens tokens, Widget child) => WidgetsApp(
   color: tokens.color(.background),
@@ -15,10 +21,7 @@ Widget appOnGround(OsmlTokens tokens, Widget child) => WidgetsApp(
     settings: settings,
     pageBuilder: (context, _, _) => builder(context),
   ),
-  home: OsmlTheme(
-    tokens: tokens,
-    child: ColoredBox(color: tokens.color(.background), child: child),
-  ),
+  home: onGround(tokens, child),
 );
 
 /// Brings what is on the screen into a state. What it returns ends the state,
