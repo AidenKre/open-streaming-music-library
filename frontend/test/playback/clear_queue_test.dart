@@ -25,13 +25,18 @@ void main() {
 
 /// The queue c a b d e that plays `c`, then the tracks added by hand: `z`,
 /// which plays now, and `y x y` behind it. With [shuffle] the source goes on
-/// with b d e a.
+/// with a b e d: shuffled while `b` played, so that shuffling it again behind
+/// `c` would give another order.
 Future<RunningQueue> _playingAnAddedTrack({required bool shuffle}) async {
   final queue = await RunningQueue.create([
     ...['a', 'b', 'c', 'd', 'e', 'x', 'y', 'z'],
   ]);
-  await queue.start(['c', 'a', 'b', 'd', 'e'], at: 'c');
-  if (shuffle) await queue.player.toggleShuffle();
+  await queue.start(['c', 'a', 'b', 'd', 'e'], at: shuffle ? 'b' : 'c');
+  if (shuffle) {
+    await queue.player.toggleShuffle();
+    final first = (await queue.itemIds()).first;
+    await queue.moved(() => queue.player.skipToTrack(first));
+  }
   await queue.addToQueue(['z', 'y', 'x', 'y']);
   await queue.skipNext();
   return queue;
@@ -72,7 +77,7 @@ Future<void> _expectNoChange(
 void _clearTests() {
   for (final (shuffle, source) in const [
     (false, ['a', 'b', 'd', 'e']),
-    (true, ['b', 'd', 'e', 'a']),
+    (true, ['a', 'b', 'e', 'd']),
   ]) {
     test('with shuffle ${shuffle ? 'on' : 'off'} Clear takes out what was '
         'added by hand and is still to come, and Undo gives it back', () async {
