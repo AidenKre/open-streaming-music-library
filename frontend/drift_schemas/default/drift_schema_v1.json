@@ -2382,14 +2382,9 @@
       "data": {
         "on": 2,
         "name": "idx_tracks_damaged_file_path",
-        "sql": null,
+        "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL",
         "unique": false,
-        "columns": [
-          {
-            "column": "damaged_file_path",
-            "order_by": null
-          }
-        ]
+        "columns": []
       }
     },
     {
@@ -2738,7 +2733,7 @@
       "data": {
         "on": 3,
         "name": "idx_tm_library_queue_order",
-        "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist, album, disc_number, track_number, uuid_id)",
+        "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END COLLATE NOCASE, artist_id, album IS NULL, CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END COLLATE NOCASE, disc_number, track_number, uuid_id)",
         "unique": false,
         "columns": []
       }
@@ -3394,7 +3389,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path)"
+          "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL"
         }
       ]
     },
@@ -3565,7 +3560,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist, album, disc_number, track_number, uuid_id)"
+          "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END COLLATE NOCASE, artist_id, album IS NULL, CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END COLLATE NOCASE, disc_number, track_number, uuid_id)"
         }
       ]
     },

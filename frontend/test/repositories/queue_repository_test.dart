@@ -129,7 +129,7 @@ void main() {
   // entries is skipped); only repeat-all wraps to the first survivor; at the
   // end otherwise the session rests on the last survivor and is reported
   // ended, so the player stops there instead of restarting the queue.
-  group('U20-B-01: a removed current item lands on the next survivor', () {
+  group('a removed current item lands on the next survivor', () {
     Future<String?> currentUuid(int sessionId) async {
       final row = await db
           .customSelect(
@@ -971,7 +971,7 @@ void main() {
     },
   );
 
-  group('5B.1 (SC-05/SC-27): prepared sessions', () {
+  group('prepared sessions', () {
     Future<QueueSession?> active() => repo.getActiveSession();
 
     test('preparing a session leaves the active one untouched', () async {
@@ -1082,7 +1082,7 @@ void main() {
     });
   });
 
-  group('6A.1b: the explicit-list prepare takes a permutation (D2)', () {
+  group('the explicit-list prepare takes a permutation', () {
     test('the permutation is the play order from position zero; the first '
         'entry is current', () async {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
@@ -1177,8 +1177,8 @@ void main() {
     });
   });
 
-  group('6A.1b: a prepared session activates only while its current item '
-      'is still queued (spec §5 disappearance)', () {
+  group('a prepared session activates only while its current item '
+      'is still queued', () {
     test('its current item removed: refused, nothing changes', () async {
       await fixture.insertSingles(['x', 'a', 'b']);
       final active = await repo.createSessionFromExplicitList(
@@ -1220,7 +1220,7 @@ void main() {
       expect((await repo.getActiveSession())?.id, prepared);
     });
 
-    test('review r1 #3: the prepared target is never written to a session '
+    test('the prepared target is never written to a session '
         'that is not prepared', () async {
       await fixture.insertSingles(['a', 'b']);
       final active = await repo.createSessionFromExplicitList(
@@ -1263,7 +1263,7 @@ void main() {
   });
 
   test(
-    'U20-FE-QUEUE-B-03: rebuilding the future binds no variable per '
+    'rebuilding the future binds no variable per '
     'played item (a long played part stays under SQLite\'s variable limit)',
     () async {
       // The bundled SQLite's limit (32,766 since 3.32; 999 before) is not the
@@ -1329,63 +1329,57 @@ void main() {
     },
   );
 
-  group(
-    'sticky shuffle draws from the injected generator (U20-FE-QUEUE-A-03)',
-    () {
-      const uuids = ['a', 'b', 'c', 'd', 'e', 'f'];
-      // The futures in canonical order, shuffled by a generator with the
-      // same seed: what the repository must produce.
-      List<String> expected(int seed) => [
-        'a',
-        'b',
-        ...['c', 'd', 'e', 'f']..shuffle(Random(seed)),
-      ];
+  group('sticky shuffle draws from the injected generator', () {
+    const uuids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    // The futures in canonical order, shuffled by a generator with the
+    // same seed: what the repository must produce.
+    List<String> expected(int seed) => [
+      'a',
+      'b',
+      ...['c', 'd', 'e', 'f']..shuffle(Random(seed)),
+    ];
 
-      for (final seed in [1, 7, 42]) {
-        test('seed $seed, both creation paths', () async {
-          await fixture.insertSingles(uuids);
-          final seeded = QueueRepository(db, random: Random(seed));
-          final list = await seeded.createSessionFromExplicitList(
+    for (final seed in [1, 7, 42]) {
+      test('seed $seed, both creation paths', () async {
+        await fixture.insertSingles(uuids);
+        final seeded = QueueRepository(db, random: Random(seed));
+        final list = await seeded.createSessionFromExplicitList(
+          sourceType: 's',
+          trackUuids: uuids,
+          currentIndex: 1,
+          shuffleEnabled: true,
+        );
+        expect((await _orderRows(db, list)).map((r) => r.$3), expected(seed));
+        final again = QueueRepository(db, random: Random(seed));
+        final query = await again.createSessionFromQuery(
+          sourceType: 'library',
+          currentUuid: 'b',
+          shuffleEnabled: true,
+        );
+        expect((await _orderRows(db, query)).map((r) => r.$3), expected(seed));
+      });
+    }
+
+    test('the scope\'s repository uses queueRandomProvider', () async {
+      await fixture.insertSingles(uuids);
+      final c = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          queueRandomProvider.overrideWithValue(Random(7)),
+        ],
+      );
+      addTearDown(c.dispose);
+      final id = await c
+          .read(queueRepositoryProvider)
+          .createSessionFromExplicitList(
             sourceType: 's',
             trackUuids: uuids,
             currentIndex: 1,
             shuffleEnabled: true,
           );
-          expect((await _orderRows(db, list)).map((r) => r.$3), expected(seed));
-          final again = QueueRepository(db, random: Random(seed));
-          final query = await again.createSessionFromQuery(
-            sourceType: 'library',
-            currentUuid: 'b',
-            shuffleEnabled: true,
-          );
-          expect(
-            (await _orderRows(db, query)).map((r) => r.$3),
-            expected(seed),
-          );
-        });
-      }
-
-      test('the scope\'s repository uses queueRandomProvider', () async {
-        await fixture.insertSingles(uuids);
-        final c = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            queueRandomProvider.overrideWithValue(Random(7)),
-          ],
-        );
-        addTearDown(c.dispose);
-        final id = await c
-            .read(queueRepositoryProvider)
-            .createSessionFromExplicitList(
-              sourceType: 's',
-              trackUuids: uuids,
-              currentIndex: 1,
-              shuffleEnabled: true,
-            );
-        expect((await _orderRows(db, id)).map((r) => r.$3), expected(7));
-      });
-    },
-  );
+      expect((await _orderRows(db, id)).map((r) => r.$3), expected(7));
+    });
+  });
 
   // The five position-shift statements keep every session's positions dense
   // and leave other sessions alone, with queued items and a shuffled order.
