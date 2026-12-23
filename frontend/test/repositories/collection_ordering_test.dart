@@ -285,8 +285,8 @@ void main() {
   });
 
   group('album and artist grid order via BrowseRepository', () {
-    // Artist 1's albums, inserted in id order. Grid order: year newest first
-    // (unknown last), then Singles last, then name (case-insensitive), then
+    // Artist 1's albums, inserted in id order. Grid order: Singles last, then
+    // year oldest first (unknown last), then name (case-insensitive), then
     // album id.
     const seed = [
       SeedTrack(
@@ -339,7 +339,7 @@ void main() {
 
     test("an artist's albums follow the grid order", () async {
       final albums = await BrowseRepository(db).watchAlbums(artistId: 1).first;
-      expect(albums.map((a) => a.id), [5, 2, 1, 3, 4]);
+      expect(albums.map((a) => a.id), [1, 5, 2, 3, 4]);
     });
 
     test('all albums order by artist name first', () async {
@@ -355,7 +355,7 @@ void main() {
         ),
       ]);
       final albums = await BrowseRepository(db).watchAlbums().first;
-      expect(albums.map((a) => a.id), [9, 5, 2, 1, 3, 4]);
+      expect(albums.map((a) => a.id), [9, 1, 5, 2, 3, 4]);
     });
 
     test('artists order by name, case-insensitively', () async {
@@ -371,7 +371,7 @@ void main() {
   group('getTracksForScope (the one membership query)', () {
     late BrowseRepository repo;
 
-    // Artist 1: album 2 (2010; tracks out of order), album 1 (2001), album 3
+    // Artist 1: album 1 (2001), album 2 (2010; tracks out of order), album 3
     // (Singles). Artist 2 owns album 4. Inserted out of display order.
     const seed = [
       SeedTrack(
@@ -445,9 +445,9 @@ void main() {
       "an artist plays its grid's albums in order, each in album order",
       () async {
         expect(await uuids(const ArtistScope(artistId: 1)), [
+          'a1',
           'n1',
           'n2',
-          'a1',
           's1',
         ]);
       },
@@ -465,24 +465,21 @@ void main() {
 
     // An offline collection is narrowed to its downloads, not the whole
     // membership.
-    test(
-      'Phase 6: offline narrows a collection to its downloaded members',
-      () async {
-        await markDownloaded(db, 'n1');
-        expect(
-          await uuids(const AlbumScope(artistId: 1, albumId: 2), offline: true),
-          ['n1'],
-        );
-        expect(await uuids(const ArtistScope(artistId: 1), offline: true), [
-          'n1',
-        ]);
-        expect(
-          await uuids(const AlbumScope(artistId: 1, albumId: 2)),
-          ['n1', 'n2'],
-          reason: 'online keeps every member',
-        );
-      },
-    );
+    test('offline narrows a collection to its downloaded members', () async {
+      await markDownloaded(db, 'n1');
+      expect(
+        await uuids(const AlbumScope(artistId: 1, albumId: 2), offline: true),
+        ['n1'],
+      );
+      expect(await uuids(const ArtistScope(artistId: 1), offline: true), [
+        'n1',
+      ]);
+      expect(
+        await uuids(const AlbumScope(artistId: 1, albumId: 2)),
+        ['n1', 'n2'],
+        reason: 'online keeps every member',
+      );
+    });
 
     test('an unknown album or artist has no members', () async {
       expect(await uuids(const AlbumScope(artistId: 1, albumId: 99)), isEmpty);
@@ -585,7 +582,7 @@ void main() {
     expect(tracks.map((t) => t.uuidId), ['z-first', 'a-second', 'm-third']);
   });
 
-  group('6A.1a: offline collection membership = the downloaded subset', () {
+  group('offline collection membership = the downloaded subset', () {
     late BrowseRepository repo;
 
     Future<List<String>> uuids(LibraryScope scope, {required bool offline}) =>
@@ -641,7 +638,7 @@ void main() {
           trackNumber: 4,
           downloaded: true,
         ),
-        // Artist 1, grid order: New (2010), Old (2001), Mystery (no year,
+        // Artist 1, grid order: Old (2001), New (2010), Mystery (no year,
         // unknown last), Singles (last). Inserted out of that order.
         SeedTrack(
           uuid: 's1',
@@ -727,9 +724,9 @@ void main() {
       const ann = ArtistScope(artistId: 1);
       expect(await uuids(ann, offline: true), ['n1', 'u-b', 'u-a', 's1']);
       expect(await uuids(ann, offline: false), [
+        'a1',
         'n1',
         'n2',
-        'a1',
         'u-b',
         'u-a',
         's1',
