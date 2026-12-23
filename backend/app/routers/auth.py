@@ -27,12 +27,17 @@ from app.models.auth import (
     DeleteAccountResponse,
     MeResponse,
 )
+from app.services.account_removal import AccountRemovalWorker
 from app.services.import_folders import prepare_signup_import_folder
 
 router = APIRouter(prefix="/auth")
 
 # A body of one of these routes must have arrived in full within this time.
 SIGN_IN_BODY_SECONDS = 12
+
+# How long a deletion waits for the account to be removed before it answers that
+# it will be. The app gives a request 10 seconds.
+REMOVAL_WAIT_SECONDS = 5
 
 # exception -> (status, code, message, retryable); messages are fixed text.
 _REFUSALS = {
@@ -171,6 +176,13 @@ def me(request: Request, principal: Principal = Depends(current_principal)) -> M
     )
 
 
+def _removed_in_time(worker: AccountRemovalWorker, user_id: int) -> bool:
+    try:
+        return worker.request(user_id).result(REMOVAL_WAIT_SECONDS)
+    except TimeoutError:
+        return False
+
+
 @router.post("/delete-account", response_model=DeleteAccountResponse)
 def delete_account(
     request: Request,
@@ -192,4 +204,7 @@ def delete_account(
             )
     except tuple(_REFUSALS) as exc:
         raise _refusal(exc) from None
+    # After the block above: the wait is not part of the attempt.
+    if _removed_in_time(request.app.state.account_removal_worker, user["id"]):
+        return DeleteAccountResponse(status="deleted", within_seconds=0)
     return DeleteAccountResponse(status="deleting", within_seconds=accounts.ERASE_WITHIN_SECONDS)

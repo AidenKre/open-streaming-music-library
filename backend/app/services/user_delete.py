@@ -1,15 +1,17 @@
-"""Offline hard delete of one user (``users delete``).
+"""Hard delete of one user.
 
 Five idempotent steps; the ``users`` row goes last so a rerun always finds
-the user. Only ever run with the server stopped. The disk marks
-(``disk_marks``) are checked before every step, and a deletion stops while they
-are not proven.
+the user. ``run_user_delete`` runs them with the server stopped or starting;
+a running server's worker (``account_removal``) calls them one by one. The disk
+marks (``disk_marks``) are checked before every step, and a deletion stops
+while they are not proven.
 """
 
 import logging
 import os
 import re
 import shutil
+import stat
 import time
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
@@ -25,6 +27,7 @@ from app.library import library_root
 from app.library_folders import matching_import_dirs
 from app.services.cover_art_manager import _FORMAT_TO_EXT
 from app.services.disk_marks import disk_mark_problem, write_disk_marks_once
+from app.services.encoded_cache import TrackCaches, evict_track_caches
 from app.services.path_sanitize import PathEscapesRoot
 
 # Roots the server records at startup so `users delete` can refuse to run
@@ -80,11 +83,13 @@ def _import_root_names(folder: str, paths: DeletePaths, match_case: bool) -> lis
     return [(paths.user_import_dir, name) for name in names or [folder]]
 
 
-def _user_roots(user: dict, paths: DeletePaths, match_case: bool = True) -> list[tuple[Path, str]]:
+def _user_roots(
+    user: dict, paths: DeletePaths, match_case: bool = True, *, import_folder: bool = True
+) -> list[tuple[Path, str]]:
     folder = user["library_folder"]
     return [
         (paths.music_library_dir, folder),
-        *_import_root_names(folder, paths, match_case),
+        *(_import_root_names(folder, paths, match_case) if import_folder else []),
         (paths.workspace_root, f"u{user['id']}"),
         (paths.uploads_dir, str(user["id"])),  # the user's staged uploads
         (paths.deleting_dir, str(user["id"])),  # the user's deletion quarantine
@@ -106,7 +111,11 @@ def _configured_dirs(paths: DeletePaths) -> list[Path]:
     ]
 
 
-def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] = ()) -> None:
+def check_delete_guards(
+    user: dict, paths: DeletePaths, others: Iterable[dict] = (), *, import_folder: bool = True
+) -> None:
+    """``import_folder`` is False once the account's import folder was emptied:
+    it is left alone from then on, so whatever stands there is not examined."""
     try:
         library_root(paths.music_library_dir, user)
     except PathEscapesRoot as exc:
@@ -114,7 +123,7 @@ def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] =
     folder = user["library_folder"]
     if folder.startswith("."):
         raise DeleteRefused(f"library_folder {folder!r} is an internal directory name")
-    for base, name in _user_roots(user, paths):
+    for base, name in _user_roots(user, paths, import_folder=import_folder):
         root = base / name
         if os.path.islink(root):
             raise DeleteRefused(f"{root} is a symlink")
@@ -125,7 +134,8 @@ def check_delete_guards(user: dict, paths: DeletePaths, others: Iterable[dict] =
         cover.exists() and cover.resolve() != paths.app_data_dir.resolve() / "cover_art"
     ):
         raise DeleteRefused(f"{cover} is not the cover_art directory under the data dir")
-    roots = [(base / name).resolve() for base, name in _user_roots(user, paths)]
+    own = _user_roots(user, paths, import_folder=import_folder)
+    roots = [(base / name).resolve() for base, name in own]
     protected = [d.resolve() for d in _configured_dirs(paths)]
     for other in others:
         protected += [
@@ -146,8 +156,9 @@ def require_disk_marks(db: Database, paths: DeletePaths) -> None:
         )
 
 
-def mark(db: Database, user: dict, paths: DeletePaths) -> None:
+def mark(db: Database, user: dict, paths: DeletePaths) -> int:
     db.mark_user_deleting(user["id"], int(time.time()))
+    return 0
 
 
 def _name_has_key(name: str, keys: Collection[str], separator: str, whole_name: bool) -> bool:
@@ -164,34 +175,76 @@ def _name_has_key(name: str, keys: Collection[str], separator: str, whole_name: 
 
 def _remove_matching(
     directory: Path, keys: Collection[str], separator: str, whole_name: bool = False
-) -> None:
+) -> int:
     if not directory.is_dir():
-        return
+        return 0
+    removed = 0
     for entry in directory.iterdir():
         if _name_has_key(entry.name, keys, separator, whole_name) and (
             entry.is_symlink() or entry.is_file()
         ):
             entry.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
-def remove_files(db: Database, user: dict, paths: DeletePaths) -> None:
-    for base, name in _user_roots(user, paths):
-        root = base / name
-        if os.path.islink(root):
-            raise DeleteRefused(f"{root} is a symlink")
-        if root.is_dir():
-            shutil.rmtree(root)
+def _remove_tree(root: Path) -> int:
+    """1 when a folder was there and is now gone. Only "not there" counts as
+    nothing to do: a folder that cannot be looked at is an error."""
+    try:
+        mode = os.lstat(root).st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    if stat.S_ISLNK(mode):
+        raise DeleteRefused(f"{root} is a symlink")
+    if not stat.S_ISDIR(mode):
+        return 0
+    shutil.rmtree(root)
+    return 1
+
+
+def _remove_folders(db: Database, user: dict, paths: DeletePaths) -> int:
+    roots = _user_roots(user, paths)
+    removed = 0
+    # Once only: the username is free, so the folder may be filled for a new person.
+    if not db.import_folder_removed(user["id"]):
+        for base, name in roots:
+            if base == paths.user_import_dir:
+                removed += _remove_tree(base / name)
+        # An absent folder proves nothing unless the disk is still there.
+        require_disk_marks(db, paths)
+        db.record_import_folder_removed(user["id"])
+    for base, name in roots:
+        if base != paths.user_import_dir:
+            removed += _remove_tree(base / name)
+    return removed
+
+
+def remove_files(
+    db: Database,
+    user: dict,
+    paths: DeletePaths,
+    caches: tuple[TrackCaches, TrackCaches] | None = None,
+) -> int:
+    """``caches`` are a running server's two encoded caches. Without them the
+    cache files are removed by name, which needs the server stopped."""
+    removed = _remove_folders(db, user, paths)
     uuids = db.list_user_track_uuids_for_delete(user["id"])
     if not uuids:
-        return
-    _remove_matching(paths.staging_dir, set(uuids), ".", whole_name=True)
+        return removed
+    removed += _remove_matching(paths.staging_dir, set(uuids), ".", whole_name=True)
+    if caches is not None:
+        for uuid_id in uuids:
+            evict_track_caches(uuid_id, *caches)
+        return removed
     cache_keys = {u.replace("/", "_") for u in uuids}
     for cache_dir in paths.cache_dirs:
-        _remove_matching(cache_dir, cache_keys, "__q")
+        removed += _remove_matching(cache_dir, cache_keys, "__q")
+    return removed
 
 
-def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
-    db.purge_user_rows(user["id"], delete_order())
+def delete_rows(db: Database, user: dict, paths: DeletePaths) -> int:
+    return db.purge_user_rows(user["id"], delete_order())
 
 
 _ART_NAME = re.compile(
@@ -199,19 +252,22 @@ _ART_NAME = re.compile(
 )
 
 
-def sweep_art_files(db: Database, user: dict, paths: DeletePaths) -> None:
+def sweep_art_files(db: Database, user: dict, paths: DeletePaths) -> int:
     if not paths.cover_art_dir.is_dir():
-        return
+        return 0
+    removed = 0
     referenced = {Path(p).name for p in db.get_cover_art_file_paths()}
     for entry in paths.cover_art_dir.iterdir():
         if entry.is_symlink() or not entry.is_file():
             continue
         if _ART_NAME.match(entry.name) and entry.name not in referenced:
             entry.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
-def delete_user_row(db: Database, user: dict, paths: DeletePaths) -> None:
-    db.delete_user_row(user["id"])
+def delete_user_row(db: Database, user: dict, paths: DeletePaths) -> int:
+    return db.delete_user_row(user["id"])
 
 
 STEPS = [mark, remove_files, delete_rows, sweep_art_files, delete_user_row]
@@ -223,7 +279,8 @@ def run_user_delete(db: Database, user_id: int, paths: DeletePaths) -> None:
         return
     require_disk_marks(db, paths)
     others = [u for u in db.list_user_folders() if u["id"] != user_id]
-    check_delete_guards(user, paths, others=others)
+    in_use = not db.import_folder_removed(user_id)
+    check_delete_guards(user, paths, others=others, import_folder=in_use)
     for step in STEPS:
         # A disk that went away looks like folders already removed.
         require_disk_marks(db, paths)

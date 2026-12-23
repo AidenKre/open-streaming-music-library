@@ -497,7 +497,8 @@ def _delete(
         require_disk_marks(db, paths)
         listing = db.list_users()
         others = [u for u in db.list_user_folders() if u["id"] != user["id"]]
-        check_delete_guards(user, paths, others=others)
+        in_use = not db.import_folder_removed(user["id"])
+        check_delete_guards(user, paths, others=others, import_folder=in_use)
         tracks = next(u["track_count"] for u in listing if u["id"] == user["id"])
         folder = paths.music_library_dir / user["library_folder"]
         print(f"{name}: {tracks} tracks, {_folder_bytes(folder)} bytes in {folder}", file=out)
