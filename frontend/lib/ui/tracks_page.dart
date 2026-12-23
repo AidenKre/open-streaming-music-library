@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -13,10 +14,10 @@ import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/convert_flow.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
@@ -173,9 +174,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
                         'Your library has not synced to this device yet.',
                       )
                     : syncFailedOffline
-                    ? const ListStatusMessage(
-                        LibrarySyncStatusView.failedMessage,
-                      )
+                    ? const ListStatusMessage(SyncFailedLine.sentence)
                     // A running or failed sync: the device list may not be
                     // the server's library.
                     : const Align(

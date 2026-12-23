@@ -102,11 +102,15 @@ Map<String, Object?> trackJson(
   String uuid, {
   String title = 'Server',
   int revision = 9,
+  int? masterSize,
+  int? bitDepth,
 }) => {
   'uuid_id': uuid,
   'created_at': 0,
   'last_updated': 0,
   'revision': revision,
+  'master_size': masterSize,
+  'bits_per_sample': bitDepth,
   'metadata': {
     'title': title,
     'artist': 'ServerA',
