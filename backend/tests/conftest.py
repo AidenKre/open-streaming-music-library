@@ -898,21 +898,18 @@ def _configure_app_at(
     patch.setenv("IMPORT_DIR", str(root / import_dir))
     patch.setenv("USER_IMPORT_DIR", str(root / "import-users"))
     patch.setenv("ENABLE_FILE_WATCHER", "false")
-    # No background identity writer racing app tests; the
-    # worker's own app tests turn it on through ``env``.
-    patch.setenv("ENABLE_IDENTITY_WORKER", "false")
-    # Likewise no upload validation thread; its app tests turn it on.
-    patch.setenv("ENABLE_UPLOAD_VALIDATION_WORKER", "false")
-    # And no upload commit thread; its app tests turn it on.
-    patch.setenv("ENABLE_UPLOAD_COMMIT_WORKER", "false")
-    # And no periodic upload janitor thread (the startup pass still runs).
-    patch.setenv("ENABLE_UPLOAD_JANITOR", "false")
-    # And no deletion worker thread; its app tests turn it on.
-    patch.setenv("ENABLE_DELETION_WORKER", "false")
-    # And no batch edit worker thread; its app tests turn it on.
-    patch.setenv("ENABLE_BATCH_EDIT_WORKER", "false")
-    # And no Last.fm sender thread; its app tests turn it on through ``env``.
-    patch.setenv("ENABLE_LASTFM_SENDER", "false")
+    # No background thread races the app tests; a worker's own app tests turn it on through
+    # ``env``. The upload janitor's start-up pass still runs.
+    for worker in (
+        "IDENTITY_WORKER",
+        "UPLOAD_VALIDATION_WORKER",
+        "UPLOAD_COMMIT_WORKER",
+        "UPLOAD_JANITOR",
+        "DELETION_WORKER",
+        "BATCH_EDIT_WORKER",
+        "LASTFM_SENDER",
+    ):
+        patch.setenv(f"ENABLE_{worker}", "false")
     # No fingerprinter unless a test asks for one (fpcalc may be
     # installed on the machine running the tests).
     patch.setenv("AUDIO_FINGERPRINT_BACKEND", "off")

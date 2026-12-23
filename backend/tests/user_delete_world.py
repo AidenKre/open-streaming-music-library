@@ -137,6 +137,7 @@ def _per_user_rows(world: World, uid: int, track_uuid: str, name: str) -> None:
         (event,),
     )
     lib.insert_conversion_job(track_uuid, "aac", "m4a", 256)
+    _batch_edit_row(world, uid)
     lib.insert_journal_entry("relocate", track_uuid, old_path=f"/nowhere/{name}-old")
     # add_track already wrote the identity row; OR IGNORE keeps it.
     sql(
@@ -346,7 +347,6 @@ def build_world(settings: Settings) -> World:
     lib.apply_track_metadata_edit(
         zebra.uuid_id, {"title": "Renamedtitle"}, revision, file_size=SIZE_UNCHANGED
     )
-    _batch_edit_row(world, world.sam)
     _deletion_rows(world, world.sam, gone.uuid_id)
     assert delete_track(lib, gone.uuid_id)  # leaves a tombstone
     world.sam_uuids = [lucky.uuid_id, zebra.uuid_id]
@@ -367,7 +367,6 @@ def build_world(settings: Settings) -> World:
         cover_art_id=alex_only,
     )
     a_gone = add_track(db, settings, world.alex, title="Alexgone", album="Amnesiac", track_number=9)
-    _batch_edit_row(world, world.alex)
     _deletion_rows(world, world.alex, a_gone.uuid_id)
     assert delete_track(Library(db, world.alex), a_gone.uuid_id)
     a_gone.file_path.unlink()  # delete_track removes rows only
