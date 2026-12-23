@@ -25,8 +25,8 @@ import pytest
 
 import tests.conversion_fixtures as conv
 from app.models.track import Track
+from app.models.write_mode import WriteMode
 from app.services.conversion import ConversionOrchestrator
-from app.services.track_edit import WriteMode
 from app.services.track_editor import PendingOldMasters, TrackEditor, reconcile_journal
 from tests.conversion_fixtures import _FakeCoordinator
 from tests.identity_editor_fixtures import _world
