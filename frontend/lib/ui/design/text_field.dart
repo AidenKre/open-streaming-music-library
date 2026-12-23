@@ -1,8 +1,24 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'field_clear_button.dart';
+import 'field_frame.dart';
+import 'layout.dart';
+import 'letter_on_caret.dart';
+import 'osml_theme.dart';
 import 'sign.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
+
+/// From the frame to the text, on a side where nothing else stands.
+const _roomAtSide = 16.0;
+
+/// Between the text, with its caret, and the note.
+const _roomBeforeNote = 12.0;
+
+const _selectionStrength = 0.4;
 
 /// How large a [TextField] is drawn. Each is higher where the text scale or
 /// several lines need it.
@@ -144,7 +160,469 @@ class TextField extends StatefulWidget {
   State<TextField> createState() => _TextFieldState();
 }
 
+/// What the sizes of a field differ in, at the text scale 1.
+class _Measures {
+  const _Measures({
+    required this.height,
+    this.underLabel = 8,
+    this.typeSize,
+    this.lineHeight = _lineHeight,
+    this.caret = const Size(9, 22),
+    this.caretGap = 2,
+    this.signSize = .regular,
+    this.signRoom = 46,
+    this.clearButton = .sign,
+    this.aroundClearButton = EdgeInsets.zero,
+    this.roomAfterNote = 0,
+  });
+
+  factory _Measures.of(TextFieldSize size, OsmlLayout layout) => switch (size) {
+    .regular => const _Measures(height: 44),
+    .tall => const _Measures(height: 48, underLabel: 6, caretGap: 4),
+    .large => layout.responsive(
+      compact: const _Measures(
+        height: 46,
+        typeSize: 20,
+        lineHeight: 1.3,
+        caret: Size(8.4, 21),
+        caretGap: 6,
+        signSize: .large,
+        signRoom: 62,
+        clearButton: .word,
+      ),
+      wide: const _Measures(
+        height: 50,
+        typeSize: 24,
+        lineHeight: 1.3,
+        caret: Size(10, 25),
+        caretGap: 6,
+        signSize: .large,
+        signRoom: 62,
+        clearButton: .framed,
+        aroundClearButton: EdgeInsets.fromLTRB(0, 3, 6, 3),
+        roomAfterNote: 30,
+      ),
+    ),
+  };
+
+  /// High enough for the block of the caret in a line of [OsmlType.body].
+  static const _lineHeight = 1.55;
+
+  /// Of the frame around one line.
+  final double height;
+
+  final double underLabel;
+
+  /// Of what is typed; null for that of [OsmlType.body].
+  final double? typeSize;
+  final double lineHeight;
+  final Size caret;
+
+  /// From the last letter to the caret after it.
+  final double caretGap;
+
+  final SignSize signSize;
+
+  /// From the frame to the text after the sign, which stands in its middle.
+  final double signRoom;
+
+  final ClearButtonLook clearButton;
+  final EdgeInsets aroundClearButton;
+
+  /// Between the note and the clear button.
+  final double roomAfterNote;
+}
+
 class _TextFieldState extends State<TextField> {
+  final _typing = GlobalKey<EditableTextState>();
+  final _letterOnCaret = LetterOnCaret();
+  late final _controller = TextEditingController(text: widget.text);
+  FocusNode? _ownFocusNode;
+
+  FocusNode get _focusNode =>
+      widget.focusNode ?? (_ownFocusNode ??= FocusNode());
+
+  String get _name => widget.label ?? widget.hint!;
+
+  bool get _isEmpty => _controller.text.isEmpty;
+
+  bool get _canClear => widget.hasClearButton && widget.enabled && !_isEmpty;
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _letterOnCaret.attachTo(_typing.currentState!.renderEditable);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(TextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final text = widget.text;
+    if (text != oldWidget.text && text != _controller.text) {
+      _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _letterOnCaret.dispose();
+    _controller.dispose();
+    _ownFocusNode?.dispose();
+    super.dispose();
+  }
+
+  void _clear() {
+    _controller.clear();
+    widget.onChanged('');
+  }
+
+  void _pressAt(Offset position) => _typing.currentState!
+    ..renderEditable.selectPositionAt(from: position, cause: .tap)
+    ..requestKeyboard();
+
+  @override
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    // In one region with every other field, so that a press on the clear
+    // button of one does not take the focus from another.
+    child: TextFieldTapRegion(
+      child: OsmlLayoutBuilder(
+        builder: (context, layout) => ListenableBuilder(
+          listenable: Listenable.merge([_focusNode, _controller]),
+          builder: (context, _) =>
+              _buildParts(context, _Measures.of(widget.size, layout)),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildParts(BuildContext context, _Measures measures) {
+    final osml = context.osml;
+    final aside = osml.space(.xxs);
+    return Column(
+      mainAxisSize: .min,
+      crossAxisAlignment: .stretch,
+      children: [
+        if (widget.label case final label?)
+          Padding(
+            padding: .only(left: aside, bottom: measures.underLabel),
+            child: _Label(label, hasFocus: _focusNode.hasFocus),
+          ),
+        Semantics(
+          container: true,
+          label: _name,
+          enabled: widget.enabled,
+          onTap: widget.enabled
+              ? () => _typing.currentState!.requestKeyboard()
+              : null,
+          child: _buildFrame(measures),
+        ),
+        if (widget.error case final error?)
+          Padding(
+            padding: .only(left: aside, top: osml.space(.xs)),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                error,
+                style: osml.type(.detail).copyWith(color: osml.color(.error)),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildFrame(_Measures measures) {
+    final hasFocus = _focusNode.hasFocus;
+    final (marks, seed) = switch (widget.label) {
+      _ when hasFocus => (FrameMarks.closed, 23),
+      null => (FrameMarks.broken, 21),
+      final label when widget.size == .regular => (
+        FrameMarks.brokenLightly,
+        label.length + 3,
+      ),
+      final label => (FrameMarks.broken, label.length + 30),
+    };
+
+    return FieldFrame(
+      marks: marks,
+      ink: _frameInk,
+      seed: seed,
+      hasPatch: hasFocus || marks == .brokenLightly,
+      child: Stack(
+        children: [
+          // Takes the presses beside the clear button.
+          Positioned.fill(child: _buildPressArea()),
+          Row(
+            crossAxisAlignment: _crossAxisAlignment,
+            children: [
+              Expanded(child: _buildPressArea(child: _buildInside(measures))),
+              if (_canClear)
+                Container(
+                  height: measures.height,
+                  padding: measures.aroundClearButton,
+                  // Out of reach of the Tab key.
+                  child: ExcludeFocus(
+                    child: FieldClearButton(
+                      look: measures.clearButton,
+                      onTap: _clear,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  CrossAxisAlignment get _crossAxisAlignment =>
+      widget.isMultiLine ? .start : .center;
+
+  OsmlColor get _frameInk {
+    if (widget.error != null) return .error;
+    if (!widget.enabled) return .border;
+    final isSearching = widget.sign != null && !_isEmpty;
+    return _focusNode.hasFocus || isSearching ? .firstInk : .borderStrong;
+  }
+
+  Widget _buildPressArea({Widget? child}) => MouseRegion(
+    cursor: _cursor,
+    child: GestureDetector(
+      behavior: .opaque,
+      excludeFromSemantics: true,
+      onTapDown: widget.enabled
+          ? (press) {
+              if (press.kind == .mouse) _pressAt(press.globalPosition);
+            }
+          : null,
+      onTapUp: widget.enabled
+          ? (press) {
+              if (press.kind != .mouse) _pressAt(press.globalPosition);
+            }
+          : null,
+      child: child,
+    ),
+  );
+
+  MouseCursor get _cursor =>
+      widget.enabled ? SystemMouseCursors.text : SystemMouseCursors.basic;
+
+  /// The sign, the text and the note.
+  Widget _buildInside(_Measures measures) {
+    final sign = widget.sign;
+    final isActive = widget.enabled && (_focusNode.hasFocus || !_isEmpty);
+    return Container(
+      constraints: BoxConstraints(minHeight: measures.height),
+      padding: .only(
+        left: sign == null ? _roomAtSide : 0,
+        right: _canClear ? 0 : _roomAtSide,
+      ),
+      child: Row(
+        crossAxisAlignment: _crossAxisAlignment,
+        children: [
+          if (sign != null)
+            Container(
+              width: measures.signRoom,
+              height: measures.height,
+              padding: const .only(left: 2),
+              alignment: .center,
+              child: ExcludeSemantics(
+                child: Sign(
+                  sign,
+                  label: _name,
+                  size: measures.signSize,
+                  ink: isActive ? .firstInk : .textMuted,
+                ),
+              ),
+            ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) =>
+                  _buildTextAndNote(context, measures, constraints.maxWidth),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextAndNote(
+    BuildContext context,
+    _Measures measures,
+    double room,
+  ) {
+    final osml = context.osml;
+    final scaler = MediaQuery.textScalerOf(context);
+    final untyped = osml
+        .type(.body)
+        .copyWith(height: _Measures._lineHeight, color: osml.color(.textMuted));
+    final typed = untyped.copyWith(
+      fontSize: measures.typeSize,
+      height: measures.lineHeight,
+      color: osml.color(widget.enabled ? .text : .textMuted),
+    );
+    double widthOf(String text, TextStyle style) =>
+        TextPainter.computeMaxIntrinsicWidth(
+          text: TextSpan(text: text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+        );
+
+    final note = widget.note;
+    final roomAfterNote = _canClear ? measures.roomAfterNote : 0.0;
+    final hasRoomForNote =
+        note != null &&
+        room >=
+            (_isEmpty
+                    ? widthOf(widget.hint ?? '', untyped)
+                    : widthOf(_controller.text, typed)) +
+                measures.caretGap +
+                scaler.scale(measures.caret.width) +
+                _roomBeforeNote +
+                widthOf(note, untyped) +
+                roomAfterNote;
+
+    final line = scaler.scale(typed.fontSize!) * typed.height!;
+    final text = _buildText(context, measures, untyped: untyped, typed: typed);
+    return Row(
+      crossAxisAlignment: _crossAxisAlignment,
+      children: [
+        Expanded(
+          child: widget.isMultiLine
+              // Its first line stands where that of a field of one line does.
+              ? Padding(
+                  padding: .symmetric(vertical: (measures.height - line) / 2),
+                  child: text,
+                )
+              : text,
+        ),
+        if (hasRoomForNote)
+          Padding(
+            padding: .only(left: _roomBeforeNote, right: roomAfterNote),
+            child: Semantics(
+              container: true,
+              child: Text(note, style: untyped),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildText(
+    BuildContext context,
+    _Measures measures, {
+    required TextStyle untyped,
+    required TextStyle typed,
+  }) {
+    final hint = widget.hint;
+    _letterOnCaret.update(
+      paper: _focusNode.hasFocus ? context.osml.color(.panel) : null,
+      hint: hint == null ? null : TextSpan(text: hint, style: untyped),
+    );
+
+    return Stack(
+      alignment: widget.isMultiLine ? .topLeft : .centerLeft,
+      children: [
+        if (_isEmpty && hint != null)
+          ExcludeSemantics(
+            child: Text(
+              hint,
+              maxLines: widget.isMultiLine ? null : 1,
+              overflow: widget.isMultiLine ? null : .ellipsis,
+              style: untyped,
+            ),
+          ),
+        ExcludeFocus(
+          excluding: !widget.enabled,
+          child: _buildTyped(context, measures, typed),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTyped(
+    BuildContext context,
+    _Measures measures,
+    TextStyle style,
+  ) {
+    final osml = context.osml;
+    final scaler = MediaQuery.textScalerOf(context);
+    final isCorrected = widget.autocorrect && !widget.isObscured;
+    return EditableText(
+      key: _typing,
+      controller: _controller,
+      focusNode: _focusNode,
+      autofocus: widget.autofocus,
+      readOnly: !widget.enabled,
+      enableInteractiveSelection: widget.enabled,
+      onChanged: widget.onChanged,
+      onSubmitted: widget.onSubmit,
+      onTapOutside: (press) {
+        if (press.kind != .touch) _focusNode.unfocus();
+      },
+      inputFormatters: widget.inputFormatters,
+      keyboardType: widget.isMultiLine ? .multiline : widget.keyboard,
+      textInputAction: widget.isMultiLine ? .newline : widget.action,
+      obscureText: widget.isObscured,
+      obscuringCharacter: '*',
+      autocorrect: isCorrected,
+      enableSuggestions: isCorrected,
+      smartDashesType: isCorrected ? .enabled : .disabled,
+      smartQuotesType: isCorrected ? .enabled : .disabled,
+      enableIMEPersonalizedLearning: !widget.isObscured,
+      // An empty list would still offer the field to password managers.
+      autofillHints: widget.autofillHints.isEmpty ? null : widget.autofillHints,
+      maxLines: widget.isMultiLine ? null : 1,
+      minLines: widget.isMultiLine ? 3 : null,
+      style: style,
+      cursorColor: osml.color(.text),
+      backgroundCursorColor: osml.color(.textMuted),
+      cursorWidth: scaler.scale(measures.caret.width),
+      cursorHeight: scaler.scale(measures.caret.height),
+      cursorOffset: Offset(_isCaretAfterText ? measures.caretGap : 0, 0),
+      selectionColor: osml
+          .color(.firstInk)
+          .withValues(alpha: _selectionStrength),
+      // These differ between systems unless they are set.
+      selectAllOnFocus: false,
+      selectionHeightStyle: ui.BoxHeightStyle.max,
+      selectionWidthStyle: ui.BoxWidthStyle.tight,
+      mouseCursor: _cursor,
+      rendererIgnoresPointer: true,
+    );
+  }
+
+  bool get _isCaretAfterText =>
+      !_isEmpty &&
+      _controller.selection.extentOffset == _controller.text.length;
+}
+
+/// The name of a field in small capitals.
+class _Label extends StatelessWidget {
+  const _Label(this.label, {required this.hasFocus});
+
+  final String label;
+  final bool hasFocus;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Text(
+      label.toUpperCase(),
+      style: context.osml
+          .type(.detail)
+          .copyWith(
+            fontWeight: FontWeight.w600,
+            letterSpacing: MediaQuery.textScalerOf(context).scale(1.4),
+            color: context.osml.color(hasFocus ? .firstInk : .textMuted),
+          ),
+    ),
+  );
 }
