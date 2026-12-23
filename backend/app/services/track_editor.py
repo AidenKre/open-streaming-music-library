@@ -147,9 +147,10 @@ def _staged_copies() -> Iterator[dict[str, Path]]:
 class TrackEditor:
     """Orchestrates a track metadata edit across the DB and (optionally) the
     master file. File I/O lives here, never in the pure-DB spine. A per-uuid
-    ``TrackLocks`` lock (held by the caller) serializes the staging→move→commit
-    region; the ``edit_journal`` + ``reconcile_journal`` make the move↔commit
-    window crash-safe."""
+    ``TrackLocks`` lock serializes the staging→move→commit region: the caller of
+    ``apply_edit`` holds it throughout, a batch edit as its ``BatchTurns`` say, and it
+    refuses a track that changed while the lock was free. The ``edit_journal`` +
+    ``reconcile_journal`` make the move↔commit window crash-safe."""
 
     def __init__(
         self,
@@ -258,6 +259,9 @@ class TrackEditor:
         copies: list[_PlannedCopy] = []
         for uuid_id, fields in edits.items():
             with turns.planning(uuid_id):
+                # Its file may be in quarantine, where it would pass for a missing one.
+                if library.is_pending_deletion(uuid_id):
+                    raise TrackPendingDeletion(uuid_id)
                 track = library.get_track_by_uuid(uuid_id)
                 if track is None:
                     raise TrackNotFound(uuid_id)

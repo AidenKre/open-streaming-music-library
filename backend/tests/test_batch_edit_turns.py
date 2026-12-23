@@ -17,7 +17,7 @@ from app.routers import tracks as tracks_router
 from app.services import track_editor
 from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import AppClient, OpenAppClient, on_own_thread
-from tests.pending_deletion import mark_pending_deletion
+from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.pool_rig import spy_pool_condition
 from tests.rows import must
 from tests.test_batch_edit_jobs import WAIT_S, JobRig
@@ -259,6 +259,39 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
     jobs.patch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 3)
     inline = jobs.post(body)
     assert (inline.status_code, inline.content) == (code, refused.content)
+
+
+def test_a_deletion_taken_back_before_the_save_leaves_no_file_without_the_new_tags(
+    jobs: TurnRig,
+) -> None:
+    album = jobs.album()
+    readable = track_editor.read_refusal
+    began: list[Path] = []
+
+    def look(path: Path) -> PermissionError | None:
+        if not began:
+            began.append(path)
+            _deleting_before_its_copy(jobs, album)
+        return readable(path)
+
+    def take_back(prepared: int) -> None:
+        if prepared == len(album):
+            (jobs.music.parent / "quarantined").rename(album[1].file_path)
+            clear_pending_deletion(jobs.db.context.database_path, album[1].uuid_id)
+
+    jobs.patch.setattr(track_editor, "read_refusal", look)
+    jobs.after_each_file(take_back)
+    body = jobs.file_body(album, genre="Rock")
+    jobs.accept(body)
+
+    jobs.worker.process_one()
+
+    refused = jobs.ask(body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["error"] == "track_pending_deletion"
+    assert began == [album[0].file_path]
+    assert jobs.genres(album) == [None] * 3
+    assert (jobs.writer.sources, jobs.left_over()) == ([], NOTHING)
 
 
 @pytest.mark.parametrize("seed", [1, 2, 7])
