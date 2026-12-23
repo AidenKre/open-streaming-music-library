@@ -24,8 +24,8 @@ class ClientTrackDto {
     required this.createdAt,
     required this.lastUpdated,
     required this.revision,
-    this.masterSizeBytes,
-    this.bitDepth,
+    required this.masterSizeBytes,
+    required this.bitDepth,
   });
 
   /// Typed reads: a missing or malformed field is a [FormatException].
@@ -38,6 +38,8 @@ class ClientTrackDto {
       createdAt: jsonWholeInt(json, 'created_at'),
       lastUpdated: jsonWholeInt(json, 'last_updated'),
       revision: jsonWholeInt(json, 'revision'),
+      masterSizeBytes: jsonWholeIntOrNull(json, 'master_size'),
+      bitDepth: jsonWholeIntOrNull(json, 'bits_per_sample'),
     );
   }
 }

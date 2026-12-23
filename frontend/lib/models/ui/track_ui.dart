@@ -170,6 +170,8 @@ class TrackUI {
       bitrateKbps: row.readNullable<double>('bitrate_kbps'),
       sampleRateHz: row.readNullable<int>('sample_rate_hz'),
       channels: row.readNullable<int>('channels'),
+      bitDepth: row.readNullable<int>('bit_depth'),
+      masterSizeBytes: row.readNullable<int>('master_size_bytes'),
       hasAlbumArt: row.read<bool>('has_album_art'),
       coverArtId: row.readNullable<int>('cover_art_id'),
       downloadedBitrateKbps: row.readNullable<int>('downloaded_bitrate_kbps'),
@@ -198,5 +200,12 @@ class TrackUI {
 
 /// The size in bytes of the files of [tracks] on the server; null when any of
 /// them is unknown, because the sum of the others would be too small.
-int? totalMasterSizeBytes(Iterable<TrackUI> tracks) =>
-    throw UnimplementedError();
+int? totalMasterSizeBytes(Iterable<TrackUI> tracks) {
+  var total = 0;
+  for (final track in tracks) {
+    final size = track.masterSizeBytes;
+    if (size == null) return null;
+    total += size;
+  }
+  return total;
+}
