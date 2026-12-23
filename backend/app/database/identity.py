@@ -366,13 +366,7 @@ class IdentityPart(DatabaseCore):
                 )
                 if values.get("exact_state") in EXACT_NOT_COMPARABLE_STATES:
                     self._drop_open_pairs_in(conn, uuid_id, "exact")
-                if values.get("stat_size") is not None:
-                    # An exact step carries a fresh stat of the file it read: its size
-                    # heals a writer that missed one. A step without a stat heals nothing.
-                    conn.execute(
-                        "UPDATE tracks SET file_size = ? WHERE uuid_id = ?",
-                        (values["stat_size"], uuid_id),
-                    )
+                self._record_worker_facts_in(conn, uuid_id, values)
             if fingerprint is not None:
                 self._write_fingerprint_in(conn, uuid_id, fingerprint)
             return True

@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/history_api.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/history/history_sync_triggers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The last listen recording failure of this scope, written by the
 /// ListenRecorder's error sink, shown by the history diagnostics.

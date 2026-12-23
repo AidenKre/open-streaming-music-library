@@ -18,15 +18,18 @@ String rangeLabel(StatsRange range) => switch (range) {
   RollingDaysRange(:final days) => '$days days',
   ThisUtcYearRange() => 'This year',
   UtcYearRange(:final year) => '$year',
-  AllTimeRange() => 'All time',
+  AllTimeRange() || LocalAllTimeRange() => 'All time',
+  LocalPeriodRange(:final firstDate) => DateFormat('d MMM y').format(firstDate),
 };
 
 /// The UTC date (day unit) or month (month unit) a bucket starts on.
 String bucketLabel(int startUtcMs, StatsBucketUnit unit) {
   final at = DateTime.fromMillisecondsSinceEpoch(startUtcMs, isUtc: true);
   return switch (unit) {
+    StatsBucketUnit.hour => DateFormat('d MMM y, HH:00').format(at),
     StatsBucketUnit.day => DateFormat('d MMM y').format(at),
     StatsBucketUnit.month => DateFormat('MMM y').format(at),
+    StatsBucketUnit.year => DateFormat('y').format(at),
   };
 }
 
