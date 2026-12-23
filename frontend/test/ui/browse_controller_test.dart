@@ -26,14 +26,26 @@ class _FakeBrowse implements BrowseControls {
   Future<void> refreshLibrary() async => refreshes++;
 }
 
+late BrowseHarness _harness;
+late _FakeBrowse _browse;
+
+Future<void> _pump(WidgetTester tester, Widget page) async {
+  await tester.pumpWidget(
+    _harness.wrap(
+      page,
+      overrides: [
+        browseControlsProvider.overrideWithValue(_browse),
+        sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+      ],
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 /// Pages ask their controller to refresh the library; they never
 /// call the sync notifier themselves.
 void main() {
   late AppDatabase db;
-  late BrowseHarness harness;
-  late _FakeBrowse browse;
-
-  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase();
@@ -47,23 +59,10 @@ void main() {
         album: 'Air',
       ),
     ]);
-    harness = await BrowseHarness.create(db);
-    addTearDown(harness.dispose);
-    browse = _FakeBrowse();
+    _harness = await BrowseHarness.create(db);
+    addTearDown(_harness.dispose);
+    _browse = _FakeBrowse();
   });
-
-  Future<void> pump(WidgetTester tester, Widget page) async {
-    await tester.pumpWidget(
-      harness.wrap(
-        page,
-        overrides: [
-          browseControlsProvider.overrideWithValue(browse),
-          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-  }
 
   // The session host runs the initial sync; only the creation of a Tracks
   // browse route refreshes.
@@ -87,11 +86,11 @@ void main() {
     testWidgets('$name refreshes the library $expected time(s) when created', (
       tester,
     ) async {
-      await pump(tester, page);
-      expect(browse.refreshes, expected);
+      await _pump(tester, page);
+      expect(_browse.refreshes, expected);
       // Rebuilds do not add network work.
       await tester.pump(const Duration(seconds: 1));
-      expect(browse.refreshes, expected);
+      expect(_browse.refreshes, expected);
       await teardownTree(tester);
     });
   }
@@ -104,26 +103,26 @@ void main() {
   ) async {
     final selection = FakeTrackSelectionControls();
     addTearDown(selection.dispose);
-    await pump(
+    await _pump(
       tester,
       Scaffold(body: TracksPage(browseAll: true, selection: selection)),
     );
     expect(find.text('Song'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
-    expect(browse.refreshes, 0);
+    expect(_browse.refreshes, 0);
     await teardownTree(tester);
   });
 
   testWidgets('opening Tracks browse from Home refreshes; re-tapping Home '
       'does not', (tester) async {
-    await pump(tester, signedInApp());
-    expect(browse.refreshes, 0);
+    await _pump(tester, signedInApp());
+    expect(_browse.refreshes, 0);
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
-    expect(browse.refreshes, 1);
+    expect(_browse.refreshes, 1);
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-    expect(browse.refreshes, 1);
+    expect(_browse.refreshes, 1);
     await teardownTree(tester);
   });
 

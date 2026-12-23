@@ -14,9 +14,25 @@ import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 
+late BrowseHarness _harness;
+
+Future<BuildContext> _pumpHost(WidgetTester tester) async {
+  late BuildContext hostContext;
+  await tester.pumpWidget(
+    _harness.wrap(
+      Builder(
+        builder: (context) {
+          hostContext = context;
+          return const Scaffold(body: Text('host'));
+        },
+      ),
+    ),
+  );
+  return hostContext;
+}
+
 void main() {
   late AppDatabase db;
-  late BrowseHarness harness;
 
   setUp(() async {
     db = testDatabase();
@@ -39,29 +55,14 @@ void main() {
         album: 'Blue',
       ),
     ]);
-    harness = await BrowseHarness.create(db);
-    addTearDown(harness.dispose);
+    _harness = await BrowseHarness.create(db);
+    addTearDown(_harness.dispose);
   });
-
-  Future<BuildContext> pumpHost(WidgetTester tester) async {
-    late BuildContext hostContext;
-    await tester.pumpWidget(
-      harness.wrap(
-        Builder(
-          builder: (context) {
-            hostContext = context;
-            return const Scaffold(body: Text('host'));
-          },
-        ),
-      ),
-    );
-    return hostContext;
-  }
 
   testWidgets('album detail carries album id and artist id; Singles title', (
     tester,
   ) async {
-    final context = await pumpHost(tester);
+    final context = await _pumpHost(tester);
     openAlbumDetail(
       context,
       const AlbumUI(id: 9, artistId: 4, artist: 'Ann', isSingleGrouping: true),
@@ -77,7 +78,7 @@ void main() {
   });
 
   testWidgets('a named album uses its name', (tester) async {
-    final context = await pumpHost(tester);
+    final context = await _pumpHost(tester);
     openAlbumDetail(context, const AlbumUI(id: 10, artistId: 4, name: 'Blue'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Blue'), findsOneWidget);
@@ -85,7 +86,7 @@ void main() {
   });
 
   testWidgets('artist detail opens that artist\'s albums', (tester) async {
-    final context = await pumpHost(tester);
+    final context = await _pumpHost(tester);
     openArtistDetail(context, const ArtistUI(id: 4, name: 'Ann'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Ann'), findsOneWidget);
@@ -93,8 +94,28 @@ void main() {
     await teardownTree(tester);
   });
 
+  testWidgets('Get info opens the track inspector', (tester) async {
+    final context = await _pumpHost(tester);
+    final track = await tester.runAsync(
+      () => BrowseRepository(_harness.db).getTrack('u1'),
+    );
+    expect(context.mounted, isTrue);
+    openTrackInfo(context, track!);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<GetInfoPage>(find.byType(GetInfoPage)).track.uuidId,
+      'u1',
+    );
+    await teardownTree(tester);
+  });
+
+  _libraryNow();
+}
+
+void _libraryNow() {
   testWidgets('a page has the name that the library holds, not the one its '
       'opener had', (tester) async {
+    final host = await _pumpHost(tester);
     for (final (open, name) in <(void Function(BuildContext), String)>[
       (
         (context) => openAlbumDetail(
@@ -109,18 +130,21 @@ void main() {
         'Ann',
       ),
     ]) {
-      open(await pumpHost(tester));
+      open(host);
       await tester.pump();
       expect(find.text('Old name'), findsNothing, reason: '$name: at first');
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, name), findsOneWidget);
       expect(find.text('Old name'), findsNothing, reason: name);
-      await teardownTree(tester);
+      Navigator.of(host).pop();
+      await tester.pumpAndSettle();
     }
+    await teardownTree(tester);
   });
 
   testWidgets('an album or artist that has left the library gives way to a '
       'sentence', (tester) async {
+    final host = await _pumpHost(tester);
     for (final (open, message) in <(void Function(BuildContext), String)>[
       (
         (context) => openAlbumDetail(
@@ -135,26 +159,13 @@ void main() {
         'This artist is no longer in your library.',
       ),
     ]) {
-      open(await pumpHost(tester));
+      open(host);
       await tester.pumpAndSettle();
       expect(find.text(message), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget, reason: message);
-      await teardownTree(tester);
+      Navigator.of(host).pop();
+      await tester.pumpAndSettle();
     }
-  });
-
-  testWidgets('Get info opens the track inspector', (tester) async {
-    final context = await pumpHost(tester);
-    final track = await tester.runAsync(
-      () => BrowseRepository(harness.db).getTrack('u1'),
-    );
-    expect(context.mounted, isTrue);
-    openTrackInfo(context, track!);
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<GetInfoPage>(find.byType(GetInfoPage)).track.uuidId,
-      'u1',
-    );
     await teardownTree(tester);
   });
 }
