@@ -2,12 +2,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/shell/frame_tabs.dart';
 
 // What the approved pages show in the places of the frame, at the places that
 // they have it.
@@ -15,11 +17,14 @@ import 'package:frontend/ui/design/tokens.dart';
 void _ignore() {}
 
 class _Line extends StatelessWidget {
-  const _Line(this.words, this.step, {this.color = .text});
+  const _Line(this.words, this.step, {this.color = .text, this.weight});
 
   final String words;
   final OsmlType step;
   final OsmlColor color;
+
+  /// Null for the weight of [step].
+  final FontWeight? weight;
 
   @override
   Widget build(BuildContext context) {
@@ -28,9 +33,49 @@ class _Line extends StatelessWidget {
       words,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: osml.type(step).copyWith(color: osml.color(color)),
+      style: osml
+          .type(step)
+          .copyWith(color: osml.color(color), fontWeight: weight),
     );
   }
+}
+
+/// How far the track is: typed equals signs up to there, then dashes.
+class _TrackLinePainter extends CustomPainter {
+  const _TrackLinePainter({required this.playedInk, required this.restInk});
+
+  final Color playedInk;
+  final Color restInk;
+
+  static const _played = 108 / 252;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final start = size.centerLeft(Offset.zero);
+    final reached = start.translate(size.width * _played, 0);
+    InkMarks(canvas, weight: FontWeight.w800)
+      ..strikeLine(
+        const MarkLine('=', gap: 6, size: 10),
+        start,
+        reached,
+        ink: playedInk,
+        seed: 1,
+      )
+      ..dispose();
+    InkMarks(canvas, weight: FontWeight.w500)
+      ..strikeLine(
+        const MarkLine('-', gap: 6, size: 10),
+        reached.translate(6, 0),
+        size.centerRight(Offset.zero),
+        ink: restInk,
+        seed: 1,
+      )
+      ..dispose();
+  }
+
+  @override
+  bool shouldRepaint(_TrackLinePainter old) =>
+      playedInk != old.playedInk || restInk != old.restInk;
 }
 
 /// The mini player, 56 high.
@@ -45,39 +90,36 @@ class SampleMiniPlayer extends StatelessWidget {
     return Container(
       height: 56,
       color: osml.color(.background),
-      padding: const EdgeInsets.fromLTRB(14, 0, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Stack(
         children: [
           Positioned(
-            left: 2,
+            left: 0,
             right: 0,
-            top: 3,
-            height: 1,
-            child: ColoredBox(color: osml.color(.border)),
-          ),
-          Positioned(
-            left: 2,
-            top: 2,
-            width: 156,
-            height: 3,
-            child: ColoredBox(color: osml.color(.firstInk)),
+            top: 0,
+            height: 6,
+            child: CustomPaint(
+              painter: _TrackLinePainter(
+                playedInk: osml.color(.firstInk),
+                restInk: osml.color(.borderStrong),
+              ),
+            ),
           ),
           Padding(
             padding: const EdgeInsets.only(top: 3),
             child: Row(
               children: [
-                SizedBox(
-                  width: 44,
-                  height: 43.5,
+                SizedBox.square(
+                  dimension: 40,
                   child: RawImage(image: cover, fit: BoxFit.fill),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 const Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Line('Night Drive', .body),
+                      _Line('Night Drive', .body, weight: .w600),
                       SizedBox(height: 2),
                       _Line('Mira Velde', .detail, color: .textMuted),
                     ],
@@ -120,9 +162,13 @@ class SampleSelectBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     height: 126,
-    color: context.osml.color(.panel),
+    color: context.osml.color(.background),
     child: Stack(
       children: [
+        const Positioned.fill(
+          top: 9,
+          child: TabsGround(child: SizedBox.expand()),
+        ),
         const Positioned(
           left: 18,
           top: 23,
@@ -133,7 +179,11 @@ class SampleSelectBar extends StatelessWidget {
             ink: .firstInk,
           ),
         ),
-        const Positioned(left: 52, top: 19, child: _Line('3 selected', .body)),
+        const Positioned(
+          left: 52,
+          top: 19,
+          child: _Line('3 selected', .body, weight: .w600),
+        ),
         const Positioned(
           left: 52,
           top: 37,
