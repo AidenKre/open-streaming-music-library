@@ -398,7 +398,12 @@ class SampleDialogState extends State<SampleDialog> {
 
   void open() {
     final area = PageFrameScope.panelAreaOf(_pageKey.currentContext!)
-      ..enter(blursPage: true, cancel: () => true, remove: () {});
+      ..enter(
+        blursPage: true,
+        coversPlayer: false,
+        cancel: () => true,
+        remove: () {},
+      );
     setState(() => _area = area);
   }
 

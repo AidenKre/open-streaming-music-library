@@ -5,6 +5,7 @@ import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -103,12 +104,7 @@ AlbumRow _row(TrackUI track, AlbumReading reading, {required bool isSelected}) {
         ? null
         : track.artist,
     download: download,
-    offersDownload:
-        !offline &&
-        switch (download) {
-          NotDownloaded() || DownloadDamaged() => true,
-          DownloadWaiting() || DownloadRunning() || DownloadSaved() => false,
-        },
+    offersDownload: !offline && download.canBeDownloaded,
     canPlay: reading.codecs.availabilityOf([track], offline: offline).canPlay,
     isPlaying: track.uuidId == reading.playing,
     isConverting: reading.converting.contains(track.uuidId),

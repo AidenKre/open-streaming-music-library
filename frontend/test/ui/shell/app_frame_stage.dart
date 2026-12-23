@@ -275,6 +275,7 @@ class FrameStage {
   }) async {
     final sheet = areaAt(from).enter(
       blursPage: false,
+      coversPlayer: false,
       cancel: () {
         heard.add('cancel');
         return mayBeLeft?.call() ?? true;
