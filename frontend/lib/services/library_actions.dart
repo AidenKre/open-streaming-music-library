@@ -340,7 +340,8 @@ const removeFromQueueFailedMessage =
 
 /// Shown when a Download went through. The downloads wait their turn, so none
 /// may have started yet.
-String downloadQueuedMessage(LibraryScope scope) => throw UnimplementedError();
+String downloadQueuedMessage(LibraryScope scope) =>
+    scope is TrackScope ? 'Download queued.' : 'Downloads queued.';
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known
@@ -373,7 +374,17 @@ ConfirmPrompt deleteDownloadsPrompt(
   int count, {
   required void Function() onConfirm,
   required void Function() onCancel,
-}) => throw UnimplementedError();
+}) => ConfirmPrompt(
+  title: 'Delete ${countText(count, '1 download', 'downloads')}?',
+  body: count == 1
+      ? 'It is removed from this device only. The track stays in your library.'
+      : 'They are removed from this device only. The tracks stay in your '
+            'library.',
+  confirmLabel: 'Delete',
+  destructive: true,
+  onConfirm: onConfirm,
+  onCancel: onCancel,
+);
 
 /// Awaits a download or delete action: null when it went through (downloads
 /// show their progress elsewhere), else [failure].

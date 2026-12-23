@@ -51,7 +51,7 @@ class Capabilities {
 
   /// A menu opens beside what it belongs to. Elsewhere it is a sheet at the
   /// bottom, in reach of a thumb.
-  bool get anchorsMenus => throw UnimplementedError();
+  bool get anchorsMenus => _isDesktop;
 
   /// A visible window without focus still counts as in front. Elsewhere,
   /// losing focus means something covers the app.
