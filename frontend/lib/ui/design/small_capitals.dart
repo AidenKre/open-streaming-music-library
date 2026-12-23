@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'osml_theme.dart';
 import 'tokens.dart';
 
-/// A heading in small spaced capitals in [ink]. A screen reader reads [words]
-/// as they are written, as a heading.
+/// Words in small spaced capitals in [ink], above what they name. A screen
+/// reader reads [words] as they are written, as a heading.
 class SmallCapitals extends StatelessWidget {
   const SmallCapitals(
     this.words, {
@@ -12,8 +12,8 @@ class SmallCapitals extends StatelessWidget {
     required this.ink,
     required this.left,
   }) : assert(
-         left >= _letterSpacing / 2,
-         'The first letter has room before it.',
+         left >= _letterSpacing,
+         'The first letter has room before it, also at a large text.',
        );
 
   final String words;
@@ -25,24 +25,27 @@ class SmallCapitals extends StatelessWidget {
   static const _letterSpacing = 1.4;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    header: true,
-    label: words,
-    excludeSemantics: true,
-    child: Padding(
-      // Half of the spacing stands before the first letter.
-      padding: EdgeInsets.only(left: left - _letterSpacing / 2),
-      child: Text(
-        words.toUpperCase(),
-        style: context.osml
-            .type(.detail)
-            .copyWith(
-              color: context.osml.color(ink),
-              fontWeight: FontWeight.w600,
-              letterSpacing: _letterSpacing,
-            ),
+  Widget build(BuildContext context) {
+    final spacing = MediaQuery.textScalerOf(context).scale(_letterSpacing);
+    return Semantics(
+      container: true,
+      header: true,
+      label: words,
+      excludeSemantics: true,
+      child: Padding(
+        // Half of the spacing stands before the first letter.
+        padding: EdgeInsets.only(left: left - spacing / 2),
+        child: Text(
+          words.toUpperCase(),
+          style: context.osml
+              .type(.detail)
+              .copyWith(
+                color: context.osml.color(ink),
+                fontWeight: FontWeight.w600,
+                letterSpacing: spacing,
+              ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

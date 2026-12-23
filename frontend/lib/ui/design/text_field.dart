@@ -10,6 +10,7 @@ import 'field_clear_button.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'sign.dart';
+import 'small_capitals.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_frame.dart';
@@ -22,6 +23,9 @@ const _roomBeforeNote = 12.0;
 
 /// Above the label of a field.
 const _overLabel = 1.0;
+
+/// From the left of the frame to the first letter of the label.
+const _besideLabel = 3.4;
 
 /// From the frame to the line below it.
 const _underFrame = 6.0;
@@ -360,12 +364,14 @@ class _TextFieldState extends State<TextField> {
       children: [
         if (widget.label case final label?)
           Padding(
-            padding: .only(
-              left: aside,
-              top: _overLabel,
-              bottom: measures.underLabel,
+            padding: .only(top: _overLabel, bottom: measures.underLabel),
+            child: ExcludeSemantics(
+              child: SmallCapitals(
+                label,
+                ink: _focusNode.hasFocus ? .firstInk : .textMuted,
+                left: _besideLabel,
+              ),
             ),
-            child: _Label(label, hasFocus: _focusNode.hasFocus),
           ),
         Semantics(
           container: true,
@@ -718,33 +724,4 @@ class _RoomForCaret extends CustomClipper<Rect> {
 
   @override
   bool shouldReclip(_RoomForCaret oldClipper) => false;
-}
-
-/// The name of a field in small capitals.
-class _Label extends StatelessWidget {
-  const _Label(this.label, {required this.hasFocus});
-
-  final String label;
-  final bool hasFocus;
-
-  @override
-  Widget build(BuildContext context) {
-    final spacing = MediaQuery.textScalerOf(context).scale(1.4);
-    return ExcludeSemantics(
-      child: Padding(
-        // The room after each letter, half of it moved before the letter.
-        padding: .only(left: spacing / 2),
-        child: Text(
-          label.toUpperCase(),
-          style: context.osml
-              .type(.detail)
-              .copyWith(
-                fontWeight: FontWeight.w600,
-                letterSpacing: spacing,
-                color: context.osml.color(hasFocus ? .firstInk : .textMuted),
-              ),
-        ),
-      ),
-    );
-  }
 }

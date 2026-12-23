@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -145,14 +146,36 @@ class MenuItems extends StatelessWidget {
 }
 
 enum MenuWidth {
-  /// For a few choices.
+  /// For a few choices. It grows with the text of the system, so that they
+  /// stay on one line.
   narrow(240),
   regular(330);
 
   const MenuWidth(this._pixels);
 
   final double _pixels;
+
+  double _at(BuildContext context) {
+    switch (this) {
+      case narrow:
+        final size = context.osml.type(.body).fontSize!;
+        final scaled = MediaQuery.textScalerOf(context).scale(size);
+        return _pixels * math.max(1, scaled / size);
+      case regular:
+        return _pixels;
+    }
+  }
 }
+
+double _roomBelow(MenuItem? last) => switch (last) {
+  MenuChoice() => 6,
+  null ||
+  MenuHeader() ||
+  MenuCaption() ||
+  MenuAction() ||
+  MenuSplit() ||
+  MenuSeparator() => 8,
+};
 
 /// A menu that [showMenu] places: [items] on a piece of paper with a typed
 /// frame, a [PaperGrain], a soft shadow, and a hatched print in the first ink
@@ -183,7 +206,7 @@ class Menu extends StatelessWidget {
     explicitChildNodes: true,
     label: name,
     child: SizedBox(
-      width: width._pixels,
+      width: width._at(context),
       child: LoosePaper(
         lift: const (drop: 6, blur: 16, slip: 6),
         frameInk: context.osml.color(.borderStrong),
@@ -194,7 +217,7 @@ class Menu extends StatelessWidget {
             child: ScrollingContent(
               padding: EdgeInsets.only(
                 top: 12 - _frameRoom,
-                bottom: (items.lastOrNull is MenuChoice ? 6 : 8) - _frameRoom,
+                bottom: _roomBelow(items.lastOrNull) - _frameRoom,
               ),
               child: _Rows(items, _Margins.inMenu),
             ),

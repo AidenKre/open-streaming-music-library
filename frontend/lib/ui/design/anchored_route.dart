@@ -36,8 +36,11 @@ class AnchoredRoute extends AreaRoute<void> {
       _scrollViews.add(view.position..addListener(cancelNow));
       view = Scrollable.maybeOf(view.context);
     }
+    // The page keeps the callback until it is popped, the first page of a tab
+    // for good.
+    final menu = WeakReference(this);
     final page = ModalRoute.of(context);
-    unawaited(page?.popped.then((_) => _leaveWithPage()));
+    unawaited(page?.popped.then((_) => menu.target?._leaveWithPage()));
     return super.openFrom(context);
   }
 

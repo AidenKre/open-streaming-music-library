@@ -1,6 +1,5 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/image_ledger.dart';
+import '../../helpers/mouse.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/pressables.dart';
 import 'menu_stage.dart';
@@ -147,7 +147,8 @@ void _roomTests() {
     expect(stage.paper, const Rect.fromLTRB(8, 8, 292, 312));
     expect(stage.placeOf('Row 11').dy, greaterThan(312));
 
-    await _turnWheel(tester, stage.paper.center, by: 600);
+    await turnWheel(tester, stage.paper.center, by: 600);
+    await tester.pumpAndSettle();
     expect(stage.isOpen, isTrue);
     expect(stage.placeOf('Row 0').dy, lessThan(8));
     expect(stage.placeOf('Row 11').dy, lessThan(312));
@@ -155,16 +156,6 @@ void _roomTests() {
     await stage.press('Row 11');
     expect(stage.called, ['Row 11']);
   });
-}
-
-Future<void> _turnWheel(
-  WidgetTester tester,
-  Offset place, {
-  required double by,
-}) async {
-  final wheel = TestPointer(1, PointerDeviceKind.mouse)..hover(place);
-  await tester.sendEventToBinding(wheel.scroll(Offset(0, by)));
-  await tester.pumpAndSettle();
 }
 
 void _closeTests() {
@@ -212,15 +203,8 @@ void _closeTests() {
 /// All that scrolls a page under a menu, by name.
 final _scrolls =
     <String, Future<void> Function(WidgetTester, ScrollController)>{
-      'a wheel': (tester, _) => _turnWheel(tester, _outside, by: 40),
-      'a trackpad': (tester, _) async {
-        final fingers = await tester.createGesture(
-          kind: PointerDeviceKind.trackpad,
-        );
-        await fingers.panZoomStart(_outside);
-        await fingers.panZoomUpdate(_outside, pan: const Offset(0, -80));
-        await fingers.panZoomEnd();
-      },
+      'a wheel': (tester, _) => turnWheel(tester, _outside, by: 40),
+      'a trackpad': (tester, _) => swipeTrackpad(tester, _outside, by: 80),
       'a finger': (tester, _) =>
           tester.dragFrom(_outside, const Offset(0, -80)),
       'the page itself': (_, page) async => page.jumpTo(120),
@@ -229,45 +213,94 @@ final _scrolls =
 /// On the page, beside a menu near its top.
 const _outside = Offset(200, 600);
 
+/// Shows a page that scrolls down, with rows and a line of covers that scrolls
+/// sideways, and gives what scrolls the page.
+Future<ScrollController> _showList(WidgetTester tester, MenuStage stage) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = compactWindow;
+  addTearDown(tester.view.reset);
+  final page = ScrollController();
+  addTearDown(page.dispose);
+  await tester.pumpWidget(
+    osmlApp(
+      OsmlTokens.dark,
+      PanelFrame(
+        heights: compactBar,
+        page: ListView(
+          controller: page,
+          children: [
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [for (var i = 0; i < 9; i++) stage.part('cover $i')],
+              ),
+            ),
+            for (var i = 0; i < 40; i++) stage.part('row $i'),
+          ],
+        ),
+        bar: const SizedBox(),
+      ),
+    ),
+  );
+  return page;
+}
+
 void _scrollTests() {
   testWidgets('a menu closes when the page scrolls, whatever scrolls it', (
     tester,
   ) async {
     final stage = MenuStage(tester);
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = compactWindow;
-    addTearDown(tester.view.reset);
-    final page = ScrollController();
-    addTearDown(page.dispose);
-    await tester.pumpWidget(
-      osmlApp(
-        OsmlTokens.dark,
-        PanelFrame(
-          heights: compactBar,
-          page: ListView(
-            controller: page,
-            children: [for (var i = 0; i < 40; i++) stage.part('row $i')],
-          ),
-          bar: const SizedBox(),
-        ),
-      ),
-    );
+    final page = await _showList(tester, stage);
 
-    for (final MapEntry(key: way, value: scroll) in _scrolls.entries) {
-      page.jumpTo(0);
-      await tester.pumpAndSettle();
-      await stage.openMenu([stage.action('Play')], from: 'row 2');
-      expect(stage.isOpen, isTrue, reason: way);
+    for (final from in const ['row 2', 'cover 1']) {
+      for (final MapEntry(key: way, value: scroll) in _scrolls.entries) {
+        final reason = '$way, from $from';
+        page.jumpTo(0);
+        await tester.pumpAndSettle();
+        await stage.openMenu([stage.action('Play')], from: from);
+        expect(stage.isOpen, isTrue, reason: reason);
 
-      await scroll(tester, page);
-      await tester.pumpAndSettle();
+        await scroll(tester, page);
+        await tester.pumpAndSettle();
 
-      expect(stage.isOpen, isFalse, reason: way);
-      expect(stage.answers, ['closed'], reason: way);
-      stage.answers.clear();
+        expect(stage.isOpen, isFalse, reason: reason);
+        expect(stage.answers, ['closed'], reason: reason);
+        stage.answers.clear();
+      }
     }
     expect(stage.called, isEmpty);
     expect(stage.parts.reports, isEmpty);
+  });
+
+  testWidgets('a page that goes on scrolling while the menu fades out closes '
+      'it once', (tester) async {
+    final stage = MenuStage(tester);
+    final page = await _showList(tester, stage);
+    await stage.openMenu([stage.action('Play')], from: 'row 2');
+
+    // An animation of the page stands still for as long as the menu is open.
+    page.jumpTo(40);
+    page
+        .animateTo(
+          400,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.linear,
+        )
+        .ignore();
+    final offsets = <double>{};
+    for (var frame = 0; frame < 25; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (stage.isOpen) offsets.add(page.offset);
+    }
+    await tester.pumpAndSettle();
+
+    expect(offsets.length, greaterThan(3), reason: 'moves during the fade');
+    expect(tester.takeException(), isNull);
+    expect(stage.isOpen, isFalse);
+    expect(stage.answers, ['closed']);
+    expect(page.offset, 400);
+    expect(stage.called, isEmpty);
   });
 }
 
@@ -316,6 +349,15 @@ void _changeTests() {
       stage.action('Convert'),
     ]);
     addTearDown(items.dispose);
+
+    /// Enter calls nothing, as no item has the focus.
+    Future<void> expectNoneFocused() async {
+      expect(stage.focusedOf(['Play', 'Convert']), isNull);
+      await pressKey(tester, LogicalKeyboardKey.enter);
+      expect(stage.isOpen, isTrue);
+      expect(stage.called, isEmpty);
+    }
+
     await stage.openMenuFrom(
       stage.contextOf('opener'),
       builder: (_) => ValueListenableBuilder(
@@ -329,6 +371,7 @@ void _changeTests() {
 
     items.value = [stage.action('Play'), stage.action('Convert')];
     await tester.pumpAndSettle();
+    await expectNoneFocused();
     await pressKey(tester, LogicalKeyboardKey.arrowUp);
     expect(stage.focusedOf(['Play', 'Convert']), 'Convert');
     items.value = [
@@ -336,6 +379,7 @@ void _changeTests() {
       stage.action('Convert', enabled: false),
     ];
     await tester.pumpAndSettle();
+    await expectNoneFocused();
     await stage.press('Convert');
     expect(stage.isOpen, isTrue);
     expect(stage.called, isEmpty);

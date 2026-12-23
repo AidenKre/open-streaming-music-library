@@ -171,6 +171,24 @@ void _stepTests() {
       );
     }
   });
+
+  testWidgets('a plain heading grows with the text, the room between its '
+      'letters too', (tester) async {
+    for (final (textScale, width) in [(1.0, 141.0), (1.3, 183.3)]) {
+      await pumpPiece(
+        tester,
+        const Section('Recently played', heading: SectionHeading.plain),
+        width: 354,
+        textScale: textScale,
+      );
+
+      expect(
+        _read(tester).heading.single.rect.width,
+        closeTo(width, 0.3),
+        reason: 'text at $textScale',
+      );
+    }
+  });
 }
 
 void _inkTests() {

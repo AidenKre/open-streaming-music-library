@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/panel_route.dart';
+import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/sheet.dart';
 import 'package:frontend/ui/design/sign.dart';
 
@@ -24,6 +25,7 @@ void main() {
   _screenReaderTests();
   _sheetTests();
   _rowTests();
+  _narrowTests();
 }
 
 const _down = LogicalKeyboardKey.arrowDown;
@@ -456,5 +458,61 @@ void _rowTests() {
     final largest = await heightAt(1.3);
     expect(largest, greaterThan(regular + 3));
     expect(await heightAt(2), closeTo(largest, 0.1));
+  });
+}
+
+void _narrowTests() {
+  testWidgets('a narrow menu grows with the text, so that its choices stay on '
+      'one line, up to the room in the window', (tester) async {
+    for (final (scale, window, width) in const [
+      (0.8, compactWindow, 240.0),
+      (1.0, compactWindow, 240.0),
+      (1.3, compactWindow, 312.0),
+      (2.0, compactWindow, 312.0),
+      (1.3, Size(300, 600), 284.0),
+    ]) {
+      final reason = 'text at $scale in $window';
+      setTextScale(tester, scale);
+      final stage = MenuStage(tester);
+      await stage.show(window: window);
+      await stage.openMenu([
+        stage.choice('Year'),
+        stage.choice('Recently played'),
+      ], width: .narrow);
+
+      double heightOf(String label) => tester.getSize(find.text(label)).height;
+      expect(stage.paper.width, closeTo(width, 0.1), reason: reason);
+      expect(
+        heightOf('Recently played'),
+        closeTo(heightOf('Year'), 0.1),
+        reason: reason,
+      );
+      await goBack(tester);
+    }
+  });
+
+  testWidgets('the paper ends closer below a choice than below a framed row', (
+    tester,
+  ) async {
+    final stage = MenuStage(tester);
+    await stage.show();
+
+    for (final (last, room) in [
+      (stage.choice('Year'), 6.0),
+      (stage.action('Year'), 8.0),
+      (MenuSplit(stage.action('+ Queue'), stage.action('Year')), 8.0),
+    ]) {
+      await stage.openMenu([stage.action('Play'), last]);
+      final row = find.ancestor(
+        of: find.text('Year'),
+        matching: find.byType(Pressable),
+      );
+      expect(
+        stage.paper.bottom - tester.getRect(row).bottom,
+        closeTo(room, 0.1),
+        reason: '${last.runtimeType}',
+      );
+      await goBack(tester);
+    }
   });
 }
