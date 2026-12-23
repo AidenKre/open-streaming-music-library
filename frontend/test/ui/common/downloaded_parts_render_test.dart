@@ -93,39 +93,42 @@ void _expectChip(WidgetTester tester, _ChipState state, double textScale) {
 
 void _badgeTests() {
   for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-    testWidgets('the badge fits in one line under the title of a page at both '
-        'text sizes, $theme', (tester) async {
-      await captureState(
-        tester,
-        page: 'downloaded_only_badge',
-        state: theme,
-        enter: enterWithoutInput,
-        builder: (_) => osmlApp(
-          tokens,
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 26, 18, 0),
-            child: Column(
-              crossAxisAlignment: .start,
-              spacing: 12,
-              children: [
-                Display('Recently played', step: .displayCompact),
-                DownloadedOnlyBadge(),
-              ],
+    testWidgets(
+      'the badge fits in one line under the name of an artist at both '
+      'text sizes, $theme',
+      (tester) async {
+        await captureState(
+          tester,
+          page: 'downloaded_only_badge',
+          state: theme,
+          enter: enterWithoutInput,
+          builder: (_) => osmlApp(
+            tokens,
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 26, 18, 0),
+              child: Column(
+                crossAxisAlignment: .start,
+                spacing: 12,
+                children: [
+                  Display('Mira Velde', step: .displaySmall),
+                  DownloadedOnlyBadge(),
+                ],
+              ),
             ),
           ),
-        ),
-        expectInState: (textScale) {
-          expect(tester.takeException(), isNull);
-          expect(
-            linesOf(tester, _badge).map((line) => line.text),
-            contains('Showing downloaded only'),
-            reason: 'at $textScale',
-          );
-          final place = tester.getRect(_badge);
-          expect(place.left, 18);
-          expect(place.right, lessThanOrEqualTo(372));
-        },
-      );
-    });
+          expectInState: (textScale) {
+            expect(tester.takeException(), isNull);
+            expect(
+              linesOf(tester, _badge).map((line) => line.text),
+              contains('Showing downloaded only'),
+              reason: 'at $textScale',
+            );
+            final place = tester.getRect(_badge);
+            expect(place.left, 18);
+            expect(place.right, lessThanOrEqualTo(372));
+          },
+        );
+      },
+    );
   }
 }

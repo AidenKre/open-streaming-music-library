@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/downloaded_only_badge.dart';
+import 'package:frontend/ui/design/cut_paper.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/typed_parts.dart';
@@ -9,6 +10,12 @@ import '../design/print_piece.dart';
 const _words = 'Showing downloaded only';
 
 final _badge = find.byType(DownloadedOnlyBadge);
+final _paper = find.descendant(
+  of: _badge,
+  matching: find.byWidgetPredicate(
+    (part) => part is CustomPaint && part.painter is CutPaperPainter,
+  ),
+);
 
 void main() {
   setUpAll(loadAppFonts);
@@ -45,6 +52,14 @@ void _roomTests() {
     expect([
       for (final line in linesOf(tester, _badge)) line.text,
     ], contains(_words));
+
+    await pumpPiece(
+      tester,
+      const SizedBox(width: 354, child: DownloadedOnlyBadge()),
+      width: 354,
+    );
+    expect(tester.getSize(_paper), inOneLine);
+    expect(tester.getTopLeft(_paper), tester.getTopLeft(_badge));
 
     await pumpPiece(tester, const DownloadedOnlyBadge(), width: 140);
     final inLines = tester.getSize(_badge);
