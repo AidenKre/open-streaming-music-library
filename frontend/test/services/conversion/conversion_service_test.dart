@@ -412,7 +412,7 @@ void main() {
                 .into(db.pendingEdits)
                 .insert(
                   PendingEditsCompanion.insert(
-                    uuidId: 'u1',
+                    uuidId: const Value('u1'),
                     writeMode: 'db_only',
                     status: const Value('pending'),
                     valuesJson: '{}',

@@ -52,7 +52,12 @@ enum DeleteItemStatus {
   failed,
 
   /// A status this client does not know (kept, never coerced).
-  unrecognized,
+  unrecognized;
+
+  bool get isTerminal => switch (this) {
+    pending || running || unrecognized => false,
+    deleted || alreadyDeleted || conflict || busy || failed => true,
+  };
 }
 
 class DeleteJobItem {
