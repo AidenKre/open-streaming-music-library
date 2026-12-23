@@ -93,7 +93,7 @@ List<Rule> layeringRules(SourceTree lib) {
     LayerRule(
       _models,
       mayImport: [Layer.anything()],
-      mayExport: [_plainModels(lib), _packages],
+      mayExport: [_plainModels(lib), _unstyledPackages],
       because: 'what a view may import of models/ hands it nothing else',
     ),
     LayerRule(

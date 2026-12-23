@@ -444,6 +444,16 @@ void _readyMadeLookTests() {
       }
     }
   });
+
+  test('models/ hands no view material or cupertino', () {
+    const track = 'models/track.dart';
+
+    for (final look in ['material', 'cupertino']) {
+      final uri = 'package:flutter/$look.dart';
+
+      expect(_offences({track: "export '$uri';"}), ['$track exports $uri']);
+    }
+  });
 }
 
 void _sharedWidgetTests() {
