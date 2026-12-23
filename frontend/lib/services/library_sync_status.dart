@@ -1,3 +1,4 @@
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:riverpod/riverpod.dart';
@@ -42,6 +43,11 @@ final librarySyncRefusalProvider = Provider<String?>((ref) {
     return null;
   }
   return ref.watch(trackSyncProvider).value?.libraryRefusal;
+});
+
+/// What every page says about the library sync, sentence included.
+final syncLineProvider = Provider<SyncLine>((ref) {
+  throw UnimplementedError();
 });
 
 /// Whether a complete library (catalog) sync has finished since this device
