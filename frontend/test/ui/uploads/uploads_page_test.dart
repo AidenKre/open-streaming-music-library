@@ -1,6 +1,5 @@
-// The Uploads page renders only
-// what `UploadsControls` says (counts, per-item bytes, progress, status and
-// error) and forwards every input to it. Widget tests over a fake controller.
+// The Uploads page renders only what `UploadsControls` says (counts, per-item
+// bytes, progress, status and error) and forwards every input to it.
 import 'dart:async';
 import 'dart:io';
 
@@ -52,7 +51,7 @@ class _ScriptedListReads extends UploadsListReads {
   ];
 
   @override
-  Stream<int> watchRowCount() {
+  Stream<int> watchRowCount({Object? filter}) {
     final c = StreamController<int>(sync: true);
     counts.add(c);
     return c.stream;
@@ -62,6 +61,7 @@ class _ScriptedListReads extends UploadsListReads {
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    Object? filter,
   }) {
     expect(limit, uploadsListPageSize);
     requested.add(offset);

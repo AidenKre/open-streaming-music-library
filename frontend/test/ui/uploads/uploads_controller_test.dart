@@ -2464,12 +2464,13 @@ class _FakeListReads implements UploadsListReads {
   final pageControllers = <int, StreamController<List<UploadIntentRecord>>>{};
 
   @override
-  Stream<int> watchRowCount() => count.stream;
+  Stream<int> watchRowCount({Object? filter}) => count.stream;
 
   @override
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    Object? filter,
   }) {
     late StreamController<List<UploadIntentRecord>> controller;
     controller = StreamController(

@@ -3,7 +3,6 @@
 // local_binding_id. Every write asserts the binding inside its transaction
 // (a late write after a reset is a no-op), and every read is for one
 // binding, so rows left by an earlier sign-in are never sent.
-import 'dart:async';
 import 'dart:math' show min;
 
 import 'package:drift/drift.dart'
@@ -19,16 +18,17 @@ import 'package:drift/drift.dart'
         ResultSetImplementation,
         Selectable,
         SimpleSelectStatement,
-        TableUpdateQuery,
         Value,
         Variable;
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
+import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/throttled_rows.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
@@ -815,6 +815,7 @@ class UploadIntentStore {
     String bindingToken, {
     required int offset,
     required int limit,
+    UploadFilter filter = UploadFilter.all,
   }) async => [
     for (final r in await _pageQuery(bindingToken, offset, limit).get())
       UploadIntentRecord._fromRow(r),
@@ -827,6 +828,7 @@ class UploadIntentStore {
     String bindingToken, {
     required int offset,
     required int limit,
+    UploadFilter filter = UploadFilter.all,
   }) => _pageQuery(bindingToken, offset, limit)
       .watch()
       .distinct(listEquals)
@@ -845,7 +847,7 @@ class UploadIntentStore {
   /// intent with no run (adopted from the server, or a file of an unpacked ZIP)
   /// is in no run's counts.
   Stream<Map<String, Map<String, int>>> watchRunCounts(String bindingToken) =>
-      _throttledRows(_runCountsQuery(bindingToken), {
+      _throttled(_runCountsQuery(bindingToken), {
         _db.uploadIntents,
       }).map(_runCountsOf).distinct(_sameRunCounts);
 
@@ -917,7 +919,7 @@ class UploadIntentStore {
   /// `idx_upload_intents_state`. Emits again only when the map differs from
   /// the last one.
   Stream<Map<String, int>> watchStateCounts(String bindingToken) =>
-      _throttledRows(
+      _throttled(
             _db.customSelect(
               stateCountsSql,
               variables: [Variable<String>(bindingToken)],
@@ -981,7 +983,7 @@ class UploadIntentStore {
   /// [refusedReviewGroup] and [otherDeviceGroupPrefix]. Emits again only when
   /// the map differs from the last one.
   Stream<Map<String, int>> watchTopLevelCounts(String bindingToken) =>
-      _throttledRows(
+      _throttled(
             _db.customSelect(
               topLevelCountsSql,
               variables: [Variable<String>(bindingToken)],
@@ -996,6 +998,11 @@ class UploadIntentStore {
           )
           .distinct(_sameCounts);
 
+  static UploadFilter filterOfGroup(String group) => throw UnimplementedError();
+
+  static int countUnder(Map<String, int> groups, UploadFilter filter) =>
+      throw UnimplementedError();
+
   /// The least time between two starts of a count statement: a folder run of
   /// tens of thousands of files writes `upload_intents` several times per
   /// file, and a grouped count over every intent, run after each write, would
@@ -1003,64 +1010,10 @@ class UploadIntentStore {
   /// at most this much late.
   static const countGap = Duration(milliseconds: 500);
 
-  /// [select]'s rows, read once at subscription and again after a write to
-  /// any of [tables]: at once when the last read started at least [countGap]
-  /// ago, else once, at the end of that gap, however many writes came
-  /// between. One read is in flight at a time: a write during a read makes
-  /// one more read follow it. Cancelling the subscription cancels the timer
-  /// and the wait for writes.
-  Stream<List<QueryRow>> _throttledRows(
-    Selectable<QueryRow> select,
+  Stream<List<T>> _throttled<T>(
+    Selectable<T> select,
     Set<ResultSetImplementation<dynamic, dynamic>> tables,
-  ) => Stream.multi((controller) {
-    var closed = false;
-    var running = false;
-    var dirty = false;
-    Timer? gap;
-
-    void start() {
-      running = true;
-      dirty = false;
-      gap = Timer(countGap, () {
-        gap = null;
-        if (dirty && !running) start();
-      });
-      unawaited(
-        select.get().then(
-          (rows) {
-            if (closed) return;
-            running = false;
-            controller.add(rows);
-            if (dirty && gap == null) start();
-          },
-          onError: (Object error, StackTrace stack) {
-            if (closed) return;
-            running = false;
-            controller.addError(error, stack);
-            if (dirty && gap == null) start();
-          },
-        ),
-      );
-    }
-
-    final updates = _db
-        .tableUpdates(TableUpdateQuery.onAllTables(tables))
-        .listen((_) {
-          if (running || gap != null) {
-            dirty = true;
-          } else {
-            start();
-          }
-        });
-    start();
-
-    controller.onCancel = () {
-      closed = true;
-      gap?.cancel();
-      gap = null;
-      return updates.cancel();
-    };
-  });
+  ) => throttledRows(_db, select, tables: tables, gap: countGap);
 
   static bool _sameCounts(Map<String, int> a, Map<String, int> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
