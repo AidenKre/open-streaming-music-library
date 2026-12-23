@@ -222,8 +222,9 @@ class _BottomSlotViewState extends State<BottomSlotView> {
 /// of the frame, not those of the page. A new [slot] takes the turn of the one
 /// before; one given after null comes last.
 ///
-/// A [LayoutBuilder] around this must be around the [BottomSlotView] too: a
-/// page that is built during layout is too late for a view outside of it.
+/// A [LayoutBuilder] around this must be around the [BottomSlotView] too.
+/// Otherwise the page is built when that view may already be laid out, and the
+/// view throws in debug.
 class PageBottomSlot extends StatefulWidget {
   const PageBottomSlot({super.key, required this.slot, required this.child});
 
