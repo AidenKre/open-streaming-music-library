@@ -1,5 +1,6 @@
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -125,6 +126,25 @@ void _pressTests() {
     expect(scroll.offset, greaterThan(50));
     expect(rig.reports, isEmpty);
   });
+
+  testWidgets('a two-finger swipe on a trackpad moves nothing, also after a '
+      'click', (tester) async {
+    final rig = SliderRig(tester);
+    await rig.show();
+    await tester.tapAt(rig.at(0.25), kind: PointerDeviceKind.mouse);
+    expect(rig.reports, ['changed 0.25']);
+    rig.clearReports();
+
+    final place = rig.at(0.5);
+    final swipe = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await swipe.panZoomStart(place);
+    await swipe.panZoomUpdate(place, pan: const Offset(30, 0));
+    await swipe.panZoomUpdate(place, pan: const Offset(60, 0));
+    await swipe.panZoomEnd();
+    await tester.pump();
+
+    expect(rig.reports, isEmpty);
+  });
 }
 
 void _abandonedDragTests() {
@@ -209,7 +229,7 @@ void _keyboardTests() {
       (LogicalKeyboardKey.arrowLeft, 'changed 0.45'),
       (LogicalKeyboardKey.arrowDown, 'changed 0.45'),
     ]) {
-      rig.reports.clear();
+      rig.clearReports();
       await pressKey(tester, key);
       expect(rig.reports, [report], reason: key.keyLabel);
     }
@@ -242,7 +262,7 @@ void _keyboardTests() {
     ]) {
       await rig.show(value: value);
       if (!isSliderFocused()) await pressKey(tester, LogicalKeyboardKey.tab);
-      rig.reports.clear();
+      rig.clearReports();
       await pressKey(tester, key);
       expect(rig.reports, reports, reason: '$value');
     }

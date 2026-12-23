@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -6,6 +7,7 @@ import 'line_look.dart';
 import 'osml_theme.dart';
 import 'printed_line.dart';
 import 'tokens.dart';
+import 'touch_target.dart';
 
 const _stepKeys = {
   SingleActivator(LogicalKeyboardKey.arrowRight): _StepIntent(1),
@@ -14,19 +16,23 @@ const _stepKeys = {
   SingleActivator(LogicalKeyboardKey.arrowDown): _StepIntent(-1),
 };
 
+/// A swipe on a trackpad scrolls and never sets a value.
+final _settingDevices = {...PointerDeviceKind.values}
+  ..remove(PointerDeviceKind.trackpad);
+
 /// Sets a value on a line by hand: a [LineLook] line with a tilted handle at
 /// [value]. The line looks as that of a progress bar, also while the value is
 /// unknown; then there is no handle.
 ///
 /// It shows what [value] says and only reports. The one exception is a drag:
 /// until it ends the handle is under the finger, whatever [value] becomes.
-/// A finger that scrolls the page moves nothing.
+/// A finger or a trackpad swipe that scrolls the page moves nothing.
 ///
-/// The line is as wide as the room it is given and the target 48 pixels high,
-/// with the line in its middle. At the ends the handle reaches a few pixels
-/// past the box. The handle is in the text colour, while it is dragged in that
-/// of a press. A disabled slider is printed in the muted text colour. The
-/// focus shows as the ring of a pressable.
+/// The line is as wide as the room it is given, in the middle of a
+/// [TouchTarget]. At the ends the handle reaches a few pixels past the box. The
+/// handle is in the text colour, while it is dragged in that of a press. A
+/// disabled slider is printed in the muted text colour. The focus shows as the
+/// ring of a pressable.
 ///
 /// With the focus on it, the right and up arrow keys add a [step] and the left
 /// and down ones take one off, on and on while the key is held. The focus stays
@@ -212,6 +218,7 @@ class _SliderState extends State<Slider> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
+            supportedDevices: _settingDevices,
             onTapUp: _tapped,
             onHorizontalDragStart: _dragStarted,
             onHorizontalDragUpdate: _dragMoved,
@@ -233,12 +240,13 @@ class _SliderState extends State<Slider> {
 
     return FocusRing(
       isShown: _showsFocus,
-      child: PrintedLine(
-        value: shown,
-        look: widget.look,
-        height: 48,
-        handleInk: context.osml.color(handle),
-        isMuted: !widget.enabled,
+      child: TouchTarget(
+        child: PrintedLine(
+          value: shown,
+          look: widget.look,
+          handleInk: context.osml.color(handle),
+          isMuted: !widget.enabled,
+        ),
       ),
     );
   }

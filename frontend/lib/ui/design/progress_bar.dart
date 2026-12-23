@@ -11,8 +11,7 @@ import 'printed_line.dart';
 ///
 /// It is as wide as the room it is given, 12 pixels high or 24 with
 /// [LineLook.typed], and the same at every text size. The line runs through
-/// the middle; the outermost signs stand on its ends and reach a few pixels
-/// past the box.
+/// the middle; marks at an end of it reach a few pixels past the box.
 ///
 /// A screen reader hears [label] and a whole percent, or [label] alone while
 /// the progress is unknown.
@@ -41,14 +40,7 @@ class ProgressBar extends StatelessWidget {
       container: true,
       label: label,
       value: value == null ? null : '${(value * 100).round()}%',
-      child: PrintedLine(
-        value: value,
-        look: look,
-        height: switch (look) {
-          .thin => 12,
-          .typed => 24,
-        },
-      ),
+      child: PrintedLine(value: value, look: look),
     );
   }
 }

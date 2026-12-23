@@ -26,12 +26,13 @@ String _percent(double value) => '${(value * 100).round()}%';
 Slider _slider(
   String label,
   double? value, {
+  String Function(double value) valueInWords = positionInWords,
   LineLook look = LineLook.typed,
   bool enabled = true,
 }) => Slider(
   label: label,
   value: value,
-  valueInWords: label == 'Volume' ? _percent : positionInWords,
+  valueInWords: valueInWords,
   step: 0.05,
   look: look,
   enabled: enabled,
@@ -73,7 +74,13 @@ final _approvedPages = <_DrawnPage>[
       name: 'volume',
       screen: screen,
       isApprovedInLight: false,
-      lines: [(start: start, width: width, part: _slider('Volume', 0.7))],
+      lines: [
+        (
+          start: start,
+          width: width,
+          part: _slider('Volume', 0.7, valueInWords: _percent),
+        ),
+      ],
       spoken: {'Volume': '70%'},
     ),
   (
@@ -198,27 +205,49 @@ Map<String, Widget> _everyValue() => {
   },
 };
 
-/// What a state is called, what a screen reader then hears of the typed
-/// slider, and what brings the page into it: the focus goes to the typed one
-/// only. What that returns ends it.
+/// What a state is called, whether the sliders are enabled and the typed one is
+/// focused in it, what a screen reader then hears of the typed one, and what
+/// brings the page into it. What that returns ends it.
 typedef _State = ({
   String name,
+  bool isEnabled,
+  bool isFocused,
   String spoken,
   Future<AsyncCallback> Function(WidgetTester tester) enter,
 });
 
 final _states = <_State>[
-  (name: 'resting', spoken: '1:48 of 4:12', enter: (_) async => _nothing),
-  (name: 'dragged', spoken: '2:56 of 4:12', enter: _dragBoth),
+  (
+    name: 'resting',
+    isEnabled: true,
+    isFocused: false,
+    spoken: '1:48 of 4:12',
+    enter: (_) async => _nothing,
+  ),
+  (
+    name: 'dragged',
+    isEnabled: true,
+    isFocused: false,
+    spoken: '2:56 of 4:12',
+    enter: _dragBoth,
+  ),
   (
     name: 'focused',
+    isEnabled: true,
+    isFocused: true,
     spoken: '1:48 of 4:12',
     enter: (tester) async {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       return _nothing;
     },
   ),
-  (name: 'disabled', spoken: '1:48 of 4:12', enter: (_) async => _nothing),
+  (
+    name: 'disabled',
+    isEnabled: false,
+    isFocused: false,
+    spoken: '1:48 of 4:12',
+    enter: (_) async => _nothing,
+  ),
 ];
 
 Future<void> _nothing() async {}
@@ -250,7 +279,7 @@ void main() {
 void _approvedPageTests() {
   for (final page in _approvedPages) {
     for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-      if (theme == 'light' && !page.isApprovedInLight) continue;
+      if (tokens == OsmlTokens.light && !page.isApprovedInLight) continue;
       testWidgets('the lines of the ${page.name} page at ${page.screen.width} '
           'in the $theme theme', (tester) async {
         await captureRenders(
@@ -326,7 +355,6 @@ Future<void> _drawState(
   OsmlTokens tokens,
   double textScale,
 ) async {
-  final isDisabled = state.name == 'disabled';
   AsyncCallback leave = _nothing;
   await captureRenders(
     tester,
@@ -342,7 +370,7 @@ Future<void> _drawState(
             look.name,
             _playing,
             look: look,
-            enabled: !isDisabled,
+            enabled: state.isEnabled,
           ),
       }),
     ),
@@ -353,8 +381,8 @@ Future<void> _drawState(
 
       _expectSpoken(tester, {'typed': state.spoken});
       final flags = spokenAs('typed').flagsCollection;
-      expect(flags.isEnabled == Tristate.isFalse, isDisabled);
-      expect(isSliderFocused(), state.name == 'focused');
+      expect(flags.isEnabled == Tristate.isTrue, state.isEnabled);
+      expect(isSliderFocused(), state.isFocused);
     },
   );
   await leave();

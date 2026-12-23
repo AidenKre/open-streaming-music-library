@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/line_look.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/slider.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import 'print_piece.dart';
@@ -131,6 +132,22 @@ void _updateTests() {
         expect(changed.looksLike(fresh), isTrue, reason: '$value, $look');
       }
     }
+  });
+
+  testWidgets('a line in a layer of its own changes its inks with the theme', (
+    tester,
+  ) async {
+    // Without a layer of its own the ground would repaint the line too.
+    const bar = RepaintBoundary(
+      child: ProgressBar(label: 'Downloading', value: 0.5),
+    );
+    await pumpPiece(tester, bar, tokens: OsmlTokens.dark);
+    await pumpPiece(tester, bar, tokens: OsmlTokens.light);
+    final changed = await paintingOf(tester);
+
+    await tester.pumpWidget(const SizedBox());
+    await pumpPiece(tester, bar, tokens: OsmlTokens.light);
+    expect(changed.looksLike(await paintingOf(tester)), isTrue);
   });
 }
 

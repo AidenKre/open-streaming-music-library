@@ -3,8 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'focus_ring.dart';
-
-const _minTarget = 48.0;
+import 'touch_target.dart';
 
 const _tapKeys = [
   SingleActivator(LogicalKeyboardKey.enter),
@@ -19,9 +18,7 @@ const _menuKeys = [
 /// Reports what a user does to one part of the screen, each kind of input on
 /// its own, and gives the states it is in to [builder], which draws it.
 ///
-/// The target is as large as the drawing, and at least 48 pixels on each side
-/// where its parent leaves the room. A smaller drawing stands in its middle at
-/// its own size: it gets the constraints of the parent unchanged.
+/// It is a [TouchTarget] around the drawing.
 ///
 /// The states are, of [WidgetState]:
 ///
@@ -191,14 +188,7 @@ class _PressableState extends State<Pressable> {
 
     return FocusRing(
       isShown: showsFocus && focus.hasPrimaryFocus,
-      child: Stack(
-        alignment: Alignment.center,
-        fit: StackFit.passthrough,
-        children: [
-          const SizedBox.square(dimension: _minTarget),
-          widget.builder(context, states),
-        ],
-      ),
+      child: TouchTarget(child: widget.builder(context, states)),
     );
   }
 }

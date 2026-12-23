@@ -16,14 +16,13 @@ typedef _Setting = ({
 });
 
 /// The line of a progress bar or a slider, through the middle of a box that is
-/// [height] pixels high and as wide as the room it is given, or 200 pixels
-/// where the room has no end.
+/// 12 pixels high, or 24 with [LineLook.typed], and as wide as the room it is
+/// given, or 200 pixels where the room has no end.
 class PrintedLine extends StatelessWidget {
   const PrintedLine({
     super.key,
     required this.value,
     required this.look,
-    required this.height,
     this.handleInk,
     this.isMuted = false,
   });
@@ -32,7 +31,6 @@ class PrintedLine extends StatelessWidget {
   final double? value;
 
   final LineLook look;
-  final double height;
 
   /// The colour of the handle at [value]; null for a line without one.
   final Color? handleInk;
@@ -48,7 +46,10 @@ class PrintedLine extends StatelessWidget {
       maxWidth: 200,
       child: SizedBox(
         width: double.infinity,
-        height: height,
+        height: switch (look) {
+          .thin => 12,
+          .typed => 24,
+        },
         child: CustomPaint(
           painter: _LinePainter(
             value: value,

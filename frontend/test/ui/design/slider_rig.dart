@@ -32,8 +32,13 @@ class SliderRig {
   /// 'changing 0.25', 'changed 0.25' or 'cancelled 0.50'.
   final reports = <String>[];
 
-  Iterable<String> get ends =>
-      reports.where((it) => !it.startsWith('changing'));
+  /// The [reports] without those on the way.
+  final ends = <String>[];
+
+  void clearReports() {
+    reports.clear();
+    ends.clear();
+  }
 
   Widget slider({
     double? value = 0.5,
@@ -49,14 +54,17 @@ class SliderRig {
       step: step,
       look: look,
       enabled: enabled,
-      onChanging: _report('changing'),
+      onChanging: _report('changing', isEnd: false),
       onChanged: _report('changed'),
       onCancelled: _report('cancelled'),
     ),
   );
 
-  ValueChanged<double> _report(String what) =>
-      (value) => reports.add('$what ${value.toStringAsFixed(2)}');
+  ValueChanged<double> _report(String what, {bool isEnd = true}) => (value) {
+    final report = '$what ${value.toStringAsFixed(2)}';
+    reports.add(report);
+    if (isEnd) ends.add(report);
+  };
 
   /// Shows the slider in the middle of the screen, or changes the one shown.
   Future<void> show({
