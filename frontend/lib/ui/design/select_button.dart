@@ -24,5 +24,29 @@ class SelectButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    children: [
+      // Shows nothing: the wider of the two makes the room for both.
+      IndexedStack(index: null, children: [_select]),
+      Positioned(left: 0, right: 0, child: isSelecting ? _cancel : _select),
+    ],
+  );
+
+  Button get _select => Button(
+    label: 'Select',
+    size: .small,
+    sign: .unticked,
+    enabled: enabled,
+    onTap: onTap,
+  );
+
+  Button get _cancel => Button(
+    label: 'Cancel',
+    kind: .quiet,
+    size: .small,
+    sign: .close,
+    enabled: enabled,
+    onTap: onTap,
+  );
 }

@@ -1,0 +1,49 @@
+import 'package:flutter/widgets.dart';
+
+import 'button.dart';
+import 'page_spec.dart';
+
+/// Holds [child] in the middle of a line of a page's head, which is as high as
+/// a finger needs to press a button in it.
+class InHeadLine extends StatelessWidget {
+  const InHeadLine({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 48),
+    child: Center(widthFactor: 1, heightFactor: 1, child: child),
+  );
+}
+
+/// The button that leaves a page, in a line of its head.
+class PageExitButton extends StatelessWidget {
+  const PageExitButton(
+    this.exit, {
+    super.key,
+    this.isWide = false,
+    required this.onTap,
+  });
+
+  final PageExit exit;
+
+  /// Whether it is on a wide layout, where it has more room at its sides.
+  final bool isWide;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InHeadLine(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: isWide ? MediaQuery.textScalerOf(context).scale(104) : 0,
+      ),
+      child: Button(
+        label: exit.label,
+        kind: .quiet,
+        sign: exit.sign,
+        onTap: onTap,
+      ),
+    ),
+  );
+}

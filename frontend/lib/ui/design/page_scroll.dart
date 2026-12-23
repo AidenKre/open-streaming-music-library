@@ -1,0 +1,125 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import 'page_spec.dart';
+
+/// How much of the height of a page its head takes, as it was laid out last.
+class PageHeadExtents {
+  /// The room above the head, that of the padding of the window.
+  double padding = 0;
+
+  /// The whole header, with the [padding].
+  double header = 0;
+
+  /// What stays of the header when the rest has scrolled away, with the
+  /// [padding]; 0 when nothing does.
+  double staying = 0;
+
+  /// What stays while the slim head is shown, with the [padding]; null for a
+  /// page without one.
+  double? withSlimHead;
+
+  /// Whether the slim head is shown at the scroll [offset]: once all of the
+  /// header is out of sight, but for what stays of it.
+  bool isSlimAt(double offset) =>
+      withSlimHead != null && offset > header - staying;
+
+  double _offsetOf(PageStart place) => switch (place) {
+    StartAtOffset(:final offset) => offset,
+    StartAtRow(:final row, :final rowHeight, :final before) =>
+      header +
+          before +
+          row * rowHeight -
+          math.max(padding, withSlimHead ?? staying),
+  };
+}
+
+/// The scroll offset of a page. It opens at a place, and goes to another one
+/// within the layout of a frame, when the height of all on the page is known.
+class PageScrollController extends ScrollController {
+  PageScrollController({required PageStart start})
+    : _landing = start,
+      super(
+        // Near enough for the first try at the layout.
+        initialScrollOffset: PageHeadExtents()._offsetOf(start),
+        // The frame of the app keeps it, not the route.
+        keepScrollOffset: false,
+      );
+
+  final head = PageHeadExtents();
+
+  /// Where the next layout puts the page; null while it stays where it is.
+  PageStart? _landing;
+
+  /// Goes to [place] in this frame, and ends a scroll that is going on. It may
+  /// be called while the tree is built.
+  void land(PageStart place) {
+    _landing = place;
+    for (final position in positions) {
+      (position as _PagePosition)._layOutAgain();
+    }
+  }
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _PagePosition(
+    this,
+    physics: physics,
+    context: context,
+    initialPixels: initialScrollOffset,
+    keepScrollOffset: keepScrollOffset,
+    oldPosition: oldPosition,
+  );
+}
+
+class _PagePosition extends ScrollPositionWithSingleContext {
+  _PagePosition(
+    this._controller, {
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+  });
+
+  final PageScrollController _controller;
+
+  /// How often one landing may correct the offset. The end of a list whose rows
+  /// are not all built is a guess, which gets better with each try.
+  static const _mostCorrections = 5;
+  int _corrections = 0;
+
+  void _layOutAgain() {
+    notifyListeners();
+    // This tells other widgets of the end of the scroll, which they may not
+    // hear while the tree is built.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (activity?.isScrolling ?? false) goIdle();
+    });
+  }
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    if (_controller._landing case final place?) {
+      final offset = clampDouble(
+        _controller.head._offsetOf(place),
+        minScrollExtent,
+        maxScrollExtent,
+      );
+      if (offset != pixels && _corrections < _mostCorrections) {
+        _corrections++;
+        correctPixels(offset);
+        return false;
+      }
+      _controller._landing = null;
+      _corrections = 0;
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
+}

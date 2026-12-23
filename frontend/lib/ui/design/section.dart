@@ -5,6 +5,7 @@ import 'layout.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'rule.dart';
+import 'spaced_capitals.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
@@ -117,8 +118,6 @@ class _PlainHeading extends StatelessWidget {
 
   final String title;
 
-  static const _letterSpacing = 1.4;
-
   @override
   Widget build(BuildContext context) => Semantics(
     container: true,
@@ -126,20 +125,8 @@ class _PlainHeading extends StatelessWidget {
     label: title,
     excludeSemantics: true,
     child: Padding(
-      // Half of the spacing stands before the first letter.
-      padding: EdgeInsets.only(
-        left: context.osml.space(.xxs) - _letterSpacing / 2,
-      ),
-      child: Text(
-        title.toUpperCase(),
-        style: context.osml
-            .type(.detail)
-            .copyWith(
-              color: context.osml.color(.firstInk),
-              fontWeight: FontWeight.w600,
-              letterSpacing: _letterSpacing,
-            ),
-      ),
+      padding: EdgeInsets.only(left: context.osml.space(.xxs)),
+      child: SpacedCapitals(title, ink: .firstInk),
     ),
   );
 }
