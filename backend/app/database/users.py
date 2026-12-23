@@ -335,8 +335,10 @@ class UsersPart(DatabaseCore):
             "JOIN tracks t ON t.id = tm.track_id "
             "WHERE t.owner_id = ? AND tm.cover_art_id IS NOT NULL "
             "UNION SELECT ?, cover_art_id FROM upload_commit_journal "
+            "WHERE owner_id = ? AND cover_art_id IS NOT NULL "
+            "UNION SELECT ?, cover_art_id FROM deletion_journal "
             "WHERE owner_id = ? AND cover_art_id IS NOT NULL",
-            (user_id, user_id, user_id, user_id),
+            (user_id, user_id, user_id, user_id, user_id, user_id),
         )
 
     @staticmethod

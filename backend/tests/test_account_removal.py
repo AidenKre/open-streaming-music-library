@@ -27,7 +27,7 @@ from tests.cli_fixtures import add_track, run_cli, sql
 from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.rows import must
-from tests.user_delete_world import dump
+from tests.user_delete_world import _deletion_rows, dump
 
 __all__ = ["removal"]
 
@@ -154,6 +154,30 @@ def test_a_cover_only_the_accounts_own_upload_import_named_goes_with_it(
 
     assert world.db.get_cover_art_by_id(named) is None
     assert not path.exists()
+
+
+@pytest.mark.parametrize("also_used", [False, True])
+def test_a_cover_only_a_track_deletion_still_to_clean_up_names_goes_with_the_account(
+    removal: Removal, also_used: bool
+) -> None:
+    world = removal.world
+    named = removal.covers.add_album_art(picture(150), owner_id=world.sam)
+    path = must(world.db.get_cover_art_by_id(named)).file_path
+    # Committed, its clean-up failed: the track row is gone, the journal is left.
+    _deletion_rows(world, world.sam, "gone-track")
+    sql(
+        world.db,
+        "UPDATE deletion_journal SET cover_art_id = ? WHERE uuid_id = 'gone-track'",
+        (named,),
+    )
+    if also_used:
+        add_track(world.db, world.settings, world.alex, title="Third", cover_art_id=named)
+    removal.close_sam()
+
+    removal.worker().run_pass()
+
+    assert (world.db.get_cover_art_by_id(named) is not None) is also_used
+    assert path.exists() is also_used
 
 
 def test_an_account_that_is_not_closed_is_never_touched(removal: Removal) -> None:
