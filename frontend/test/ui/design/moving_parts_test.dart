@@ -146,6 +146,11 @@ void _cutTests() {
       _same(await picture(cut), await picture(plain('Symphony No.…'))),
       isTrue,
     );
+    const inWord = Marquee(lines: [MarqueeLine('Symphonic Poems')]);
+    expect(
+      _same(await picture(inWord), await picture(plain('Symphonic Po…'))),
+      isTrue,
+    );
     const whole = Marquee(lines: [MarqueeLine('Symphony No.5')]);
     expect(
       _same(await picture(whole), await picture(plain('Symphony No.5'))),

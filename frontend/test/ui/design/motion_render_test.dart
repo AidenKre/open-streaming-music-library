@@ -155,26 +155,60 @@ List<Widget> _playerBar(OsmlTokens osml) => [
 ];
 
 List<Widget> _playerCompact(OsmlTokens osml) => [
-  _marquee(const Offset(18, 277.6), 354, [
-    MarqueeLine(_title.toUpperCase(), step: .display),
-  ]),
-  _marquee(const Offset(18, 325.5), 354, [
-    MarqueeLine('$_artist  ·  Salt and Signal', style: _muted(osml)),
-  ]),
+  _headlineOverArtist(
+    const Rect.fromLTRB(18, 277.6, 372, 325.5),
+    step: .display,
+    artist: MarqueeLine('$_artist  ·  Salt and Signal', style: _muted(osml)),
+  ),
 ];
 
 List<Widget> _playerWide(OsmlTokens osml) => [
-  _marquee(const Offset(540, 122.4), 676, [
-    MarqueeLine(_title.toUpperCase(), step: .displayPlayer),
-  ]),
-  _marquee(const Offset(542, 196), 674, const [
-    MarqueeLine(
+  _headlineOverArtist(
+    const Rect.fromLTRB(540, 122.4, 1216, 196),
+    step: .displayPlayer,
+    artist: const MarqueeLine(
       _artist,
       step: .title,
       style: TextStyle(fontWeight: FontWeight.w500),
     ),
-  ]),
+    artistIndent: 2,
+  ),
 ];
+
+/// The long title in a headline [step] and [artist] under it. At 100% the
+/// headline fills [place], and [artist] begins at its foot; both grow with the
+/// text size.
+Widget _headlineOverArtist(
+  Rect place, {
+  required OsmlType step,
+  required MarqueeLine artist,
+  double artistIndent = 0,
+}) {
+  final style = OsmlTokens.dark.type(step);
+  final lineHeight = (style.fontSize! * style.height!).roundToDouble();
+  return Positioned(
+    left: place.left,
+    top: place.top,
+    width: place.width,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // The drawing has them closer than the line of the headline is high.
+        Align(
+          alignment: Alignment.topLeft,
+          heightFactor: place.height / lineHeight,
+          child: Marquee(
+            lines: [MarqueeLine(_title.toUpperCase(), step: step)],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.only(left: artistIndent),
+          child: Marquee(lines: [artist]),
+        ),
+      ],
+    ),
+  );
+}
 
 List<Widget> _loadingCompact(OsmlTokens osml) => [
   ..._loadingCovers(const Offset(22, 214), count: 3, size: 102, gap: 22),

@@ -89,6 +89,15 @@ void _coverTests() {
     expect(last[2], closeTo(last[0], 1e-9));
   });
 
+  testWidgets('the band reaches a later cover place later', (tester) async {
+    const third = SizedBox.square(dimension: 102, child: CoverShimmer(seed: 3));
+    final first = await _inkAfter(tester, third, upperLeft, [0]);
+    final last = await _inkAfter(tester, third, lowerRight, [0]);
+
+    // 0.9 s behind the first place, whose band is at the upper left now.
+    expect(last[0], greaterThan(first[0] * 1.5));
+  });
+
   testWidgets('a cover place fills its box, and its neighbour is printed '
       'otherwise', (tester) async {
     useStageScreen(tester);

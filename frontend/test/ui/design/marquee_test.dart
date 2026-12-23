@@ -28,6 +28,8 @@ void main() {
   _sizeTests();
   _positionTests();
   _columnTests();
+  _printTests();
+  _cutTests();
   _twoLineTests();
   _rebuildTests();
   _readingTests();
@@ -167,6 +169,25 @@ void _positionTests() {
     // The last letter starts at 237.3 px and has gone 152.76 px.
     expect(_letterIn(pixels, _part(0, 120)), closeTo(84.5, 0.6));
   });
+
+  testWidgets('a line in a smaller step scrolls as fast as one in body', (
+    tester,
+  ) async {
+    useStageScreen(tester);
+    await tester.pumpWidget(
+      const MotionStage(
+        child: Marquee(lines: [MarqueeLine(_long, step: .detail)]),
+      ),
+    );
+    await runFor(tester, const Duration(milliseconds: 9500));
+    final pixels = await stagePixels(tester);
+
+    // 12.66 px letters: the last starts at 189.9 px and has gone 137.5 px.
+    expect(
+      _letterIn(pixels, const Rect.fromLTRB(20, 1, 120, 15)),
+      closeTo(52.4, 0.6),
+    );
+  });
 }
 
 void _columnTests() {
@@ -193,6 +214,101 @@ void _columnTests() {
       expect(rightColours, isNot(contains(_textColour)), reason: what);
     }
   });
+
+  for (final (what, step, fromBox, past) in [
+    ('text', OsmlType.body, 4.0, 0.0),
+    ('a headline', OsmlType.display, 6.0, 2.0),
+  ]) {
+    testWidgets('the columns beside $what stand $fromBox px outside the box, '
+        'and its letters are cut $past px outside', (tester) async {
+      useStageScreen(tester);
+      Future<PaintedPixels> onTheWay(String text) async {
+        await tester.pumpWidget(
+          MotionStage(
+            key: UniqueKey(),
+            child: Marquee(lines: [MarqueeLine(text, step: step)]),
+          ),
+        );
+        await runFor(tester, const Duration(milliseconds: 5500));
+        return stagePixels(tester);
+      }
+
+      // Both ends of the box are in the space between the letters.
+      final columns = await onTheWay('A                    B');
+      for (final (side, middle) in [
+        (const Rect.fromLTRB(-20, 0, 60, 49), -fromBox),
+        (const Rect.fromLTRB(60, 0, 140, 49), 120 + fromBox),
+      ]) {
+        final column = columns.boundsOf(onStage(side), isInk)!;
+        expect(column.center.dx - stageCorner.dx, closeTo(middle, 0.3));
+      }
+
+      final letters = await onTheWay('ABCDEFGHIJKLMNOPQRST');
+      final shown = letters.boundsOf(
+        onStage(const Rect.fromLTRB(-20, 0, 140, 49)),
+        (color) => color == _textColour,
+      )!;
+      expect(shown.left - stageCorner.dx, -past);
+      expect(shown.right - stageCorner.dx, 120 + past);
+    });
+  }
+}
+
+void _printTests() {
+  final ink = OsmlTokens.dark.color(.secondInk);
+  final line = MarqueeLine(
+    'NIGHT TIDE',
+    step: .display,
+    print: (text) => Transform.translate(
+      offset: const Offset(4, 12),
+      child: Text(text, style: TextStyle(fontSize: 38, height: 1, color: ink)),
+    ),
+  );
+
+  testWidgets('a line with a print of its own is drawn by it, scrolling and '
+      'cut', (tester) async {
+    useStageScreen(tester);
+    Future<Rect> printed({required bool motion}) async {
+      await tester.pumpWidget(
+        MotionStage(
+          motion: motion,
+          child: Marquee(lines: [line]),
+        ),
+      );
+      await runFor(tester, const Duration(seconds: 1));
+      final pixels = await stagePixels(tester);
+      const screen = Rect.fromLTRB(0, 0, 400, 200);
+      expect(pixels.coloursIn(screen), isNot(contains(_textColour)));
+      return pixels
+          .boundsOf(screen, (color) => color == ink)!
+          .shift(-stageCorner);
+    }
+
+    final scrolling = await printed(motion: true);
+    expect(scrolling.left, 4);
+    expect(scrolling.right, 122);
+    // The line is 49 px high: what is printed below it is not clipped.
+    expect(scrolling.bottom, 50.5);
+
+    await printed(motion: false);
+    expect(find.text('NIG…'), findsOneWidget);
+  });
+}
+
+void _cutTests() {
+  testWidgets('a title in a right-to-left script is cut to as many letters as '
+      'have room', (tester) async {
+    useStageScreen(tester);
+    await tester.pumpWidget(
+      const MotionStage(
+        motion: false,
+        child: Marquee(lines: [MarqueeLine('אבגדהוזחט')]),
+      ),
+    );
+
+    // Nine letters are 128.16 px wide; seven and the sign are 113.92.
+    expect(find.text('אבגדהוז…'), findsOneWidget);
+  });
 }
 
 void _twoLineTests() {
@@ -212,6 +328,17 @@ void _twoLineTests() {
       _shorter,
     ]);
     expect(_letterIn(again, _part(0, 120, top: second)), closeTo(73.2, 0.6));
+  });
+
+  testWidgets('the longer of two lines sets the timeline when it is the '
+      'second', (tester) async {
+    final pixels = await _after(tester, const Duration(seconds: 13), [
+      _shorter,
+      _long,
+    ]);
+
+    // 214.5 px on: its start comes round at 69.34.
+    expect(_letterIn(pixels, _part(30, 120, top: second)), closeTo(69.3, 0.6));
   });
 
   testWidgets('a line that fits stands still under one that scrolls', (

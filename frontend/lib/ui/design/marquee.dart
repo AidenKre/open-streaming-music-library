@@ -70,7 +70,7 @@ double _easedGlide(double seconds, double speed) =>
 /// One line of a [Marquee].
 @immutable
 class MarqueeLine {
-  const MarqueeLine(this.text, {this.step = .body, this.style});
+  const MarqueeLine(this.text, {this.step = .body, this.style, this.print});
 
   final String text;
 
@@ -83,6 +83,12 @@ class MarqueeLine {
   /// A colour or a weight over that of [step]. Without a colour the line has
   /// that of the [DefaultTextStyle].
   final TextStyle? style;
+
+  /// Draws the line in place of plain letters: gets the whole [text], or its
+  /// start with the '…' where it is cut. The letters have to be as wide as
+  /// plain ones in [step] and [style]; what is printed round them may reach
+  /// past them.
+  final Widget Function(String text)? print;
 }
 
 /// Lines of text, one under the other, that scroll when they are too long.
@@ -90,8 +96,9 @@ class MarqueeLine {
 /// It is as wide as its longest line, at most as wide as the room it is given,
 /// and as high as the lines. A line that fits stands still. One that does not
 /// scrolls on the timeline of the line that takes longest; it is cut hard at
-/// the box, with a column of ':' beside it wherever text runs on, whose middle
-/// stands 4 px outside the box. The columns are not clipped and take no room.
+/// the box, a headline 2 px outside it. Wherever text runs on, a column of ':'
+/// stands beside it, its middle 4 px outside the box, or 6 px beside a
+/// headline. The columns are not clipped and take no room.
 ///
 /// Where [OsmlMotion] does not allow motion a line too long is cut with '…'.
 ///
@@ -158,6 +165,7 @@ class _Letters {
     required this.pace,
     required this.textScaler,
     required this.textDirection,
+    required this.print,
   });
 
   factory _Letters.of(BuildContext context, MarqueeLine line) {
@@ -173,6 +181,7 @@ class _Letters {
       pace: max(1, step.fontSize! / osml.type(.body).fontSize!),
       textScaler: MediaQuery.textScalerOf(context),
       textDirection: Directionality.of(context),
+      print: line.print,
     );
   }
 
@@ -183,6 +192,7 @@ class _Letters {
   final double pace;
   final TextScaler textScaler;
   final TextDirection textDirection;
+  final Widget Function(String text)? print;
 
   /// The size the whole text is drawn at.
   late final Size size = _laidOut(
@@ -199,18 +209,21 @@ class _Letters {
 
   /// The line with as much of its start as fits in [room] before a '…'.
   _Letters cutTo(double room) {
-    final end = _laidOut(
-      text,
-      (painter) => painter
-          .getPositionForOffset(Offset(room / horizontalScale, 0))
-          .offset,
-    );
-    var kept = text.substring(0, end).characters;
-    while (true) {
-      final cut = _withText('${kept.string.trimRight()}…');
-      if (kept.isEmpty || cut.size.width <= room) return cut;
-      kept = kept.skipLast(1);
+    final letters = text.characters;
+    _Letters cutAfter(int kept) =>
+        _withText('${letters.take(kept).string.trimRight()}…');
+
+    var fitting = 0;
+    var tooMany = letters.length;
+    while (tooMany - fitting > 1) {
+      final middle = (fitting + tooMany) ~/ 2;
+      if (cutAfter(middle).size.width <= room) {
+        fitting = middle;
+      } else {
+        tooMany = middle;
+      }
     }
+    return cutAfter(fitting);
   }
 
   _Letters _withText(String text) => _Letters(
@@ -221,6 +234,7 @@ class _Letters {
     pace: pace,
     textScaler: textScaler,
     textDirection: textDirection,
+    print: print,
   );
 
   T _laidOut<T>(String text, T Function(TextPainter painter) read) {
@@ -236,7 +250,8 @@ class _Letters {
   }
 }
 
-/// The letters of a line at their horizontal scale, from the left.
+/// The letters of a line from the left, by its own print or plain and at their
+/// horizontal scale.
 class _Print extends StatelessWidget {
   const _Print(this.line);
 
@@ -247,10 +262,25 @@ class _Print extends StatelessWidget {
     alignment: Alignment.topLeft,
     child: SizedBox.fromSize(
       size: line.size,
-      child: FittedBox(
-        fit: BoxFit.fill,
-        child: Text(line.text, style: line.style, softWrap: false, maxLines: 1),
-      ),
+      child: switch (line.print) {
+        final print? => OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: 0,
+          minHeight: 0,
+          maxWidth: double.infinity,
+          maxHeight: double.infinity,
+          child: print(line.text),
+        ),
+        null => FittedBox(
+          fit: BoxFit.fill,
+          child: Text(
+            line.text,
+            style: line.style,
+            softWrap: false,
+            maxLines: 1,
+          ),
+        ),
+      },
     ),
   );
 }
@@ -272,12 +302,37 @@ class _ScrollingPrint extends StatelessWidget {
         cycle: cycle,
         muted: context.osml.color(.textMuted),
       ),
-      child: Flow(
-        delegate: _Glide(line, time: time, cycle: cycle),
-        children: [_Print(line), _Print(line)],
+      child: ClipRect(
+        clipper: _Cut(line),
+        child: Flow(
+          delegate: _Glide(line, time: time, cycle: cycle),
+          clipBehavior: Clip.none,
+          children: [_Print(line), _Print(line)],
+        ),
       ),
     ),
   );
+}
+
+/// Cuts a line that scrolls at its box. A headline shows a little past it, for
+/// its print reaches past the letters.
+class _Cut extends CustomClipper<Rect> {
+  _Cut(_Letters line)
+    : _past = switch (line.step.typeface) {
+        OsmlTypeface.text => EdgeInsets.zero,
+        OsmlTypeface.headline => EdgeInsets.symmetric(
+          horizontal: 2,
+          vertical: 0.18 * line.fontSize,
+        ),
+      };
+
+  final EdgeInsets _past;
+
+  @override
+  Rect getClip(Size size) => _past.inflateRect(Offset.zero & size);
+
+  @override
+  bool shouldReclip(_Cut oldClipper) => _past != oldClipper._past;
 }
 
 /// Moves a line left, with a second print of it behind the gap.
@@ -298,7 +353,6 @@ class _Glide extends FlowDelegate {
     final first = -line.shiftAt(time.value, cycle);
     final second = first + _glideLength(line.size.width, line.pace);
     for (final (print, left) in [first, second].indexed) {
-      if (left >= context.size.width || left <= -line.size.width) continue;
       context.paintChild(
         print,
         transform: Matrix4.translationValues(left, 0, 0),
@@ -331,22 +385,21 @@ class _Columns extends CustomPainter {
   final Duration cycle;
   final Color muted;
 
-  static const _fromBox = 4.0;
-
   @override
   void paint(Canvas canvas, Size size) {
-    final shift = line.shiftAt(time.value, cycle);
-    if (shift > 0.5 && shift < line.size.width - 0.5) {
-      _type(canvas, -_fromBox);
-    }
-    _type(canvas, size.width + _fromBox);
-  }
-
-  void _type(Canvas canvas, double x) {
-    final (:size, :color, :places) = switch (line.step.typeface) {
+    final column = switch (line.step.typeface) {
       OsmlTypeface.text => _besideText(),
       OsmlTypeface.headline => _besideHeadline(),
     };
+    final shift = line.shiftAt(time.value, cycle);
+    if (shift > 0.5 && shift < line.size.width - 0.5) {
+      _type(canvas, column, -column.fromBox);
+    }
+    _type(canvas, column, size.width + column.fromBox);
+  }
+
+  void _type(Canvas canvas, _Column column, double x) {
+    final (:size, :color, :places, fromBox: _) = column;
     for (final y in places) {
       typeCharacter(
         canvas,
@@ -365,6 +418,7 @@ class _Columns extends CustomPainter {
     final pitch = 0.395 * line.fontSize;
     final color = line.style.color!;
     return (
+      fromBox: 4,
       size: pitch / 0.75 / line.pace,
       color: color.withValues(alpha: color.a * 0.6),
       places: [pitch, 2 * pitch, 3 * pitch],
@@ -373,6 +427,7 @@ class _Columns extends CustomPainter {
 
   /// Beside a headline the marks stay small, and more of them fill its height.
   _Column _besideHeadline() => (
+    fromBox: 6,
     size: 10,
     color: muted,
     places: [
@@ -391,4 +446,10 @@ class _Columns extends CustomPainter {
       muted != oldDelegate.muted;
 }
 
-typedef _Column = ({double size, Color color, List<double> places});
+/// The marks of a column, and how far outside the box their middle stands.
+typedef _Column = ({
+  double fromBox,
+  double size,
+  Color color,
+  List<double> places,
+});

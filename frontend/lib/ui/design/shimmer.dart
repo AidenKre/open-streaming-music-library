@@ -32,7 +32,9 @@ const _weights = [
 ];
 
 /// How strongly a loading place is printed at [time], from 0.3 to 1: one wave
-/// of 2 s that crosses all places on the page.
+/// of 2 s that crosses all places with the same [time]. The places below count
+/// theirs from when they appear, so only those that appear in the same frame
+/// share a wave.
 ///
 /// [seed] is the number of the row or tile; the wave reaches each one 0.44 s
 /// after the one before. [along] is the position in it, from 0 to 1.
