@@ -211,9 +211,8 @@ class _CodeReader extends RecursiveAstVisitor<void> {
           argument = parent.name.label.name;
         case BinaryExpression(operator: Token(:final type))
             when !type.isRelationalOperator && !type.isEqualityOperator:
-        case ConditionalExpression() when node != parent.condition:
-        case SwitchExpressionCase() when node == parent.expression:
         case SwitchExpression() when node != parent.expression:
+        case SwitchExpressionCase() || ConditionalExpression():
         case ParenthesizedExpression() || PrefixExpression():
           break;
         default:

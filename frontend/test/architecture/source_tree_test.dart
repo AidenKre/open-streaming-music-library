@@ -273,7 +273,13 @@ void _numberTests() {
     }
     expect(numbers('Till(b ? 8 : 9)'), hasLength(2));
     expect(numbers('Till(switch (b) { 1 => 8, _ => 9 })'), hasLength(2));
-    for (final other in ['b > 8 ? c : d', 'b[8]', "'8'", 'b /* 8 */']) {
+    for (final other in [
+      'b > 8 ? c : d',
+      'switch (b % 8) { _ => c }',
+      'b[8]',
+      "'8'",
+      'b /* 8 */',
+    ]) {
       expect(numbers('Till($other)'), isEmpty, reason: other);
     }
   });

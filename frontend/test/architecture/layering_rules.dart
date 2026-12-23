@@ -11,6 +11,7 @@ final appSources = SourceTree(libSources(), package: 'frontend');
 final _features = Layer.folder('features/');
 final _models = Layer.folder('models/');
 final _appModels = Layer.folder('models/app/');
+final _playback = Layer.folder('playback/');
 final _design = Layer.folder('ui/design/');
 final _common = Layer.folder('ui/common/');
 
@@ -120,27 +121,7 @@ List<Rule> layeringRules(SourceTree lib) {
       mayExport: [_plainModels(lib), _unstyledPackages],
       because: 'what a view may import of models/ hands it nothing else',
     ),
-    LayerRule(
-      Layer.folder('playback/'),
-      mayImport: [
-        Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
-      ],
-      because: 'playback is handed its tracks and looks up no collection',
-    ),
-    NamesRule(
-      Layer.folder('playback/'),
-      barred: const {
-        'BrowseRepository',
-        'browseRepositoryProvider',
-        'getTracksForScope',
-        'getTracksByUuids',
-        'getTracks',
-        'watchTracks',
-        'watchAlbums',
-        'watchArtists',
-      },
-      because: 'playback is handed its tracks and looks up no collection',
-    ),
+    ..._playbackRules,
     for (final (:importer, :target, :because) in soleImporters)
       LayerRule(
         Layer.anythingBut(Layer.files(importer, [importer])),
@@ -259,6 +240,72 @@ List<Rule> _sharedUiRules(SourceTree lib) => [
     because:
         'a shared widget knows no page, has the look of the design layer '
         'and hands no view the model',
+  ),
+];
+
+/// What playback may look up, and who may start it.
+final List<Rule> _playbackRules = [
+  LayerRule(
+    _playback,
+    mayImport: [
+      Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
+    ],
+    because: 'playback is handed its tracks and looks up no collection',
+  ),
+  NamesRule(
+    _playback,
+    barred: const {
+      'BrowseRepository',
+      'browseRepositoryProvider',
+      'getTracksForScope',
+      'getTracksByUuids',
+      'getTracks',
+      'watchTracks',
+      'watchAlbums',
+      'watchArtists',
+    },
+    because: 'playback is handed its tracks and looks up no collection',
+  ),
+  NamesRule(
+    Layer(
+      'playback/ but the failure classifier',
+      (target) =>
+          _playback.holds(target) &&
+          target != 'playback/source_failure_classifier.dart',
+    ),
+    barred: const {'databaseProvider'},
+    because:
+        'playback reads the database only to tell whether a track that '
+        'failed is still known',
+  ),
+  NamesRule(
+    Layer.anythingBut(
+      Layer.files('the click recorder and its caller', [
+        'playback/playback_requests.dart',
+        'services/history/click_recorder.dart',
+      ]),
+    ),
+    barred: const {'clickRecorderProvider'},
+    because: 'only PlaybackRequests records a click',
+  ),
+  NamesRule(
+    Layer.anythingBut(
+      Layer.files('the click recorder', [
+        'services/history/click_recorder.dart',
+      ]),
+    ),
+    barred: const {'ClickRecorder'},
+    because: 'the one click recorder is had from its provider',
+  ),
+  NamesRule(
+    Layer.anythingBut(
+      Layer.files('the player and its caller', [
+        'playback/playback_requests.dart',
+        'playback/queue_player.dart',
+      ]),
+    ),
+    barred: const {'admitReplacement', 'activatePreparedSession'},
+    because: 'playback starts only through PlaybackRequests',
   ),
 ];
 

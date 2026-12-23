@@ -52,6 +52,7 @@ void main() {
   _platformTests();
   _sharedWidgetTests();
   _lowerLayerTests();
+  _playbackTests();
   _scenarioTests();
   _scenarioCodeTests();
   _soleImporterTests();
@@ -798,6 +799,49 @@ final e = [b.watchTracks(), b.watchAlbums(), b.watchArtists()];
   });
 }
 
+void _playbackTests() {
+  test('playback reads the database only to classify a failure', () {
+    const code = 'final a = ref.read(databaseProvider);';
+
+    expect(_offences({'playback/a.dart': code}), [
+      'playback/a.dart uses databaseProvider',
+    ]);
+    for (final file in [
+      'playback/source_failure_classifier.dart',
+      'services/a.dart',
+    ]) {
+      expect(_offences({file: code}), isEmpty, reason: file);
+    }
+  });
+
+  test('only PlaybackRequests records a click and starts playback', () {
+    const code = '''
+final a = ref.read(clickRecorderProvider);
+final b = ClickRecorder();
+final c = [d.admitReplacement(), d.activatePreparedSession()];
+''';
+    const provider = 'uses clickRecorderProvider';
+    const recorder = 'uses ClickRecorder';
+    const starts = [
+      'uses d.admitReplacement',
+      'uses d.activatePreparedSession',
+    ];
+
+    for (final (file, offences) in [
+      ('playback/a.dart', [provider, recorder, ...starts]),
+      ('services/history/a.dart', [provider, recorder, ...starts]),
+      ('ui/album.dart', [provider, recorder, ...starts]),
+      ('playback/playback_requests.dart', [recorder]),
+      ('playback/queue_player.dart', [provider, recorder]),
+      ('services/history/click_recorder.dart', starts),
+    ]) {
+      expect(_offences({file: code}), [
+        for (final offence in offences) '$file $offence',
+      ]);
+    }
+  });
+}
+
 void _scenarioTests() {
   test('only the scenario code imports the scenario code', () {
     const scenarioCode = ['scenarios/runner.dart', 'scenario_main.dart'];
@@ -1064,24 +1108,26 @@ void _libTests() {
         ...rule.barred,
     };
     final inCode = {for (final file in appSources.files.values) ...file.names};
-    const ofTheApp = {
-      'filePath',
-      'damagedFilePath',
-      'ApiClient',
-      'AppDatabase',
-      'SystemClock',
-      'BrowseRepository',
-      'browseRepositoryProvider',
-      'getTracksForScope',
-      'getTracksByUuids',
-      'getTracks',
-      'watchTracks',
-      'watchAlbums',
-      'watchArtists',
+    const ofDartOrFlutter = {
+      'GestureDetector',
+      'Navigator',
+      'showGeneralDialog',
+      'TextStyle',
+      'defaultTargetPlatform',
+      'TargetPlatform',
+      'kIsWeb',
+      'kIsWasm',
+      'Platform',
+      '.platform',
+      'operator ==',
+      'HttpClient',
+      '.now',
+      '.timestamp',
+      'Stopwatch',
     };
 
-    expect(barred, containsAll(ofTheApp));
-    expect(inCode, containsAll(ofTheApp));
+    expect(barred, containsAll(ofDartOrFlutter));
+    expect(barred.difference(ofDartOrFlutter).difference(inCode), isEmpty);
   });
 
   test('main.dart is in no layer because it starts the ui', () {
