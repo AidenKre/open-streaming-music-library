@@ -348,11 +348,13 @@ mixin _BrowseQueries on _$AppDatabase {
       query += ' WHERE ${whereClauses.join(' AND ')}';
     }
 
-    if (orderBy.isNotEmpty) {
-      query += ' ORDER BY ${orderBy.map(_artistOrderTerm).join(', ')}';
-    } else {
-      query += ' ORDER BY name COLLATE NOCASE ASC';
-    }
+    final order = orderBy.isNotEmpty
+        ? orderBy
+        : [
+            ArtistOrderParameter(column: 'name'),
+            ArtistOrderParameter(column: 'id'),
+          ];
+    query += ' ORDER BY ${order.map(_artistOrderTerm).join(', ')}';
 
     if (limit != null) {
       query += ' LIMIT ?';

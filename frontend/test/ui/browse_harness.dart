@@ -98,6 +98,7 @@ class RecordingRequests extends PlaybackRequests {
         'uuids': request.uuids,
         'shuffle': request.shuffle,
       },
+      PlaySelection() => {'method': 'playSelection', 'uuids': request.uuids},
     });
     return const Accepted(1);
   }

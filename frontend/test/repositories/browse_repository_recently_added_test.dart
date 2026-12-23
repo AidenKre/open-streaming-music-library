@@ -9,6 +9,7 @@ import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
+import 'recently_added_keys.dart';
 
 late AppDatabase _db;
 late BrowseRepository _repo;
@@ -66,28 +67,16 @@ Future<void> _track(
       );
 }
 
-/// A row as `artist:<id>`, `album:<id>` or the track's uuid.
-String _key(RecentlyAddedItem item) => switch (item) {
-  RecentlyAddedArtist(:final artist) => 'artist:${artist.id}',
-  RecentlyAddedAlbum(:final album) => 'album:${album.id}',
-  RecentlyAddedTrack(:final track) => track.uuidId,
-};
-
 Future<List<String>> _keys(
   MediaKind kind, {
   LibrarySort sort = LibrarySort.dateAdded,
   int? limit,
   int offset = 0,
-}) async {
-  final rows = await _repo
-      .watchRecentlyAdded(kind, sort: sort, limit: limit, offset: offset)
-      .first;
-  return rows.map(_key).toList();
-}
+}) => recentlyAddedKeys(_repo, kind, sort: sort, limit: limit, offset: offset);
 
 Future<List<(String, int)>> _added(MediaKind kind) async {
   final rows = await _repo.watchRecentlyAdded(kind).first;
-  return [for (final row in rows) (_key(row), row.addedAt)];
+  return [for (final row in rows) (recentlyAddedKey(row), row.addedAt)];
 }
 
 /// Artist 1 has one new track among old ones; artist 2 has more tracks, all
@@ -443,7 +432,9 @@ void _liveTests() {
           await _track(uuid, artistId: id, albumId: id * 10, createdAt: id);
         }
         final lists = StreamIterator(
-          _repo.watchRecentlyAdded(kind).map((rows) => rows.map(_key).toList()),
+          _repo
+              .watchRecentlyAdded(kind)
+              .map((rows) => rows.map(recentlyAddedKey).toList()),
         );
         addTearDown(lists.cancel);
 
