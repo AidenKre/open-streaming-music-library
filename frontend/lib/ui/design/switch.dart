@@ -1,5 +1,18 @@
 import 'package:flutter/widgets.dart';
 
+import 'osml_theme.dart';
+import 'pressable.dart';
+import 'sign.dart';
+import 'text_scale_cap.dart';
+import 'tokens.dart';
+
+const _boxSize = 20.0;
+
+/// Where the two prints of the tick lie, from the middle of the box.
+const _tickShift = Offset(-1.3, -1);
+const _secondTickShift = Offset.zero;
+const _secondTickOpacity = 0.8;
+
 /// Turns one thing on or off: at the left a tick box and its word, '[√] On' or
 /// '[ ] Off'. It is equally large in both, so its box stays where it is.
 ///
@@ -30,5 +43,99 @@ class Switch extends StatelessWidget {
   final String? lockedBecause;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final reason = lockedBecause;
+    final canChange = enabled && reason == null;
+
+    return OsmlTextScaleCap(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Pressable(
+            enabled: canChange,
+            onTap: () => onChanged(!isOn),
+            builder: (_, _) => Semantics(
+              label: label,
+              toggled: isOn,
+              excludeSemantics: true,
+              child: _BoxAndWord(isOn: isOn, canChange: canChange),
+            ),
+          ),
+          if (reason != null)
+            Semantics(
+              container: true,
+              child: Text(
+                reason,
+                style: osml
+                    .type(.detail)
+                    .copyWith(color: osml.color(.textMuted)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BoxAndWord extends StatelessWidget {
+  const _BoxAndWord({required this.isOn, required this.canChange});
+
+  final bool isOn;
+  final bool canChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final OsmlColor frameInk;
+    if (!canChange) {
+      frameInk = .border;
+    } else {
+      frameInk = isOn ? .firstInk : .borderStrong;
+    }
+    final ink = osml.color(isOn && canChange ? .text : .textMuted);
+
+    final sign = isOn ? OsmlSign.ticked : OsmlSign.unticked;
+    final [left, tick, right] = sign.characters.split('');
+    final frameStyle = osml
+        .type(.body)
+        .copyWith(fontSize: _boxSize, color: osml.color(frameInk));
+    Widget printTick(Offset shift, Color color) => Transform.translate(
+      offset: shift,
+      child: Text(
+        tick,
+        style: frameStyle.copyWith(fontWeight: FontWeight.w800, color: color),
+      ),
+    );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: osml.space(.sm),
+      children: [
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            Text('$left $right', style: frameStyle),
+            if (canChange)
+              printTick(
+                _secondTickShift,
+                osml.color(.secondInk).withValues(alpha: _secondTickOpacity),
+              ),
+            printTick(_tickShift, ink),
+          ],
+        ),
+        Text(
+          // As long as 'Off', so that both take the same room.
+          isOn ? 'On ' : 'Off',
+          style: osml
+              .type(.body)
+              .copyWith(
+                fontWeight: isOn ? FontWeight.w600 : FontWeight.w400,
+                color: ink,
+              ),
+        ),
+      ],
+    );
+  }
 }

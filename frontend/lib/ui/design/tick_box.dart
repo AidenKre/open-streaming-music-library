@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'pressable.dart';
 import 'sign.dart';
 
 enum TickBoxLook {
@@ -35,6 +36,16 @@ class TickBox extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) =>
-      throw UnimplementedError(look._sign.name);
+  Widget build(BuildContext context) => Pressable(
+    enabled: look != .unpickable,
+    onTap: onTap,
+    builder: (_, _) => Semantics(
+      checked: look == .ticked,
+      child: Sign(
+        look._sign,
+        label: label,
+        ink: look == .ticked ? .firstInk : .textMuted,
+      ),
+    ),
+  );
 }

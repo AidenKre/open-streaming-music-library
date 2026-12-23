@@ -1,6 +1,14 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 
+import 'osml_theme.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
+
+/// Where a second print lies, from the first.
+const _secondPrintShift = Offset(-1, 1.2);
+const _secondPrintOpacity = 0.75;
 
 /// The signs, each declared here and nowhere else with its characters.
 enum OsmlSign {
@@ -75,12 +83,14 @@ enum OsmlSign {
   final List<_Mark> _placed;
 
   /// Every character of the sign, from left to right.
-  String get characters =>
-      _placed.isEmpty ? _typed : _placed.map((mark) => mark.character).join();
+  String get characters => _marks.map((mark) => mark.character).join();
+
+  List<_Mark> get _marks =>
+      _placed.isEmpty ? [_Mark(_typed, at: Offset.zero, size: 1)] : _placed;
 }
 
-/// One character of a placed sign. All its measures are parts of the size the
-/// sign is drawn at.
+/// One character of a placed sign, or all of a typed one. All its measures are
+/// parts of the size the sign is drawn at.
 @immutable
 class _Mark {
   const _Mark(
@@ -142,6 +152,65 @@ class Sign extends StatelessWidget {
   final bool isPrintedTwice;
 
   @override
-  Widget build(BuildContext context) =>
-      throw UnimplementedError('${sign.name} at ${size._pixels}');
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Builder(builder: _buildPrints),
+    ),
+  );
+
+  /// [context] is below the [OsmlTextScaleCap].
+  Widget _buildPrints(BuildContext context) {
+    final osml = context.osml;
+    final scaledSize = MediaQuery.textScalerOf(context).scale(size._pixels);
+    final style = osml.type(.body).copyWith(fontWeight: FontWeight.w800);
+    final secondInk = osml
+        .color(.secondInk)
+        .withValues(alpha: _secondPrintOpacity);
+
+    Widget print(Color Function(_Mark mark) inkOf) => Stack(
+      alignment: Alignment.center,
+      children: [
+        for (final mark in sign._marks)
+          _centredAt(
+            mark.at * scaledSize,
+            Text(
+              mark.character,
+              softWrap: false,
+              textScaler: TextScaler.noScaling,
+              style: style.copyWith(
+                fontSize: scaledSize * mark.size,
+                color: inkOf(mark),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    return Stack(
+      children: [
+        if (isPrintedTwice)
+          Transform.translate(
+            offset: _secondPrintShift,
+            child: print((_) => secondInk),
+          ),
+        print(
+          (mark) => osml.color(mark.isFaint && ink == .text ? .textMuted : ink),
+        ),
+      ],
+    );
+  }
 }
+
+/// [child] with its middle at [shift] from the middle of the box around it,
+/// which is just large enough for that.
+Widget _centredAt(Offset shift, Widget child) => Padding(
+  padding: EdgeInsets.only(
+    left: max(0, 2 * shift.dx),
+    right: max(0, -2 * shift.dx),
+    top: max(0, 2 * shift.dy),
+    bottom: max(0, -2 * shift.dy),
+  ),
+  child: child,
+);
