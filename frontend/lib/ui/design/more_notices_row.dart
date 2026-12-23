@@ -9,6 +9,7 @@ import 'pressed_ground.dart';
 import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
+import 'typed_width.dart';
 
 /// The row below a [NoticeBanner] that stands for the notices it hides:
 /// '+ 2 more notifications >', with an x of its own at the right end.
@@ -121,13 +122,9 @@ class _RowFace extends StatelessWidget {
     final style = osml
         .type(.body)
         .copyWith(fontWeight: const FontWeight(560), color: osml.color(.text));
-    final line = TextPainter(
-      text: TextSpan(text: words, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    final fits = line.width <= constraints.maxWidth;
-    line.dispose();
+    final fits =
+        typedWidth(context, TextSpan(text: words, style: style)) <=
+        constraints.maxWidth;
     return Text(fits ? words : fewerWords, style: style);
   }
 }

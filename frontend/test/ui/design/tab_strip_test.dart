@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/tab_strip.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
@@ -44,6 +45,7 @@ void main() {
   _firstFrameTests();
   _scrollTests();
   _movedTabsTests();
+  _firstWordTests();
   _fewTabsTests();
   _countTests();
   _edgeTests();
@@ -51,10 +53,10 @@ void main() {
 
 void _firstFrameTests() {
   // Where each tab stands once it is the chosen one. The first three are in
-  // view as the strip begins, the others end 14 pixels before its right edge.
-  for (final (look, lefts) in const [
-    (TabStripLook.plain, [14.0, 58.5, 112.5, 132.0, 94.0]),
-    (TabStripLook.framed, [14.0, 60.2, 115.8, 134.4, 96.8]),
+  // view as the strip begins, the others end at its margin on the right.
+  for (final (look, lefts, end) in const [
+    (TabStripLook.plain, [17.0, 61.5, 115.5, 129.0, 91.0], 183.0),
+    (TabStripLook.framed, [14.0, 60.2, 115.8, 134.4, 96.8], 186.0),
   ]) {
     testWidgets('a ${look.name} strip shows the chosen tab in its first frame, '
         'and scrolls no further than that takes', (tester) async {
@@ -68,7 +70,7 @@ void _firstFrameTests() {
 
         final tab = _sidesOf(tester, chosen);
         expect(tab.left, closeTo(lefts[index], 0.5), reason: chosen);
-        expect(tab.right, lessThanOrEqualTo(186.5), reason: chosen);
+        expect(tab.right, lessThanOrEqualTo(end + 0.5), reason: chosen);
         // The second print of the slab, as it is painted in that frame.
         final slab = (await paintingOf(tester)).boundsOf(blueInk);
         expect(slab, isNotNull, reason: chosen);
@@ -165,12 +167,12 @@ void _movedTabsTests() {
     await _showLibraryTabs(tester, width: 390);
     expect(_sidesOf(tester, 'Tracks').right, lessThan(376));
     await _showLibraryTabs(tester, width: 390, hasCounts: true);
-    expect(_sidesOf(tester, 'Tracks 4').right, closeTo(376, 0.5));
+    expect(_sidesOf(tester, 'Tracks 4').right, closeTo(373, 0.5));
 
     final key = UniqueKey();
     await _showLibraryTabs(tester, key: key, width: 600);
     await _showLibraryTabs(tester, key: key, width: 250);
-    expect(_sidesOf(tester, 'Tracks').right, closeTo(236, 0.5));
+    expect(_sidesOf(tester, 'Tracks').right, closeTo(233, 0.5));
   });
 
   testWidgets('a strip that the user scrolled stays there when it is built '
@@ -194,6 +196,64 @@ void _movedTabsTests() {
     await _showLibraryTabs(tester, width: 240, hasCounts: true);
     expect(_sidesOf(tester, 'Artists').left, left);
   });
+}
+
+void _firstWordTests() {
+  for (final look in TabStripLook.values) {
+    testWidgets(
+      'the first word of a ${look.name} strip stays at its place when '
+      'counts come and when the strip has too little room',
+      (tester) async {
+        Future<double> firstWordAt({
+          required double page,
+          required double width,
+          int? count,
+        }) async {
+          await pumpPiece(
+            tester,
+            OsmlLayoutBuilder(
+              builder: (_, _) => SizedBox(
+                width: width,
+                child: TabStrip<String>(
+                  look: look,
+                  margin: 14,
+                  tabs: [
+                    const StripTab('a', label: 'Artists'),
+                    StripTab('b', label: 'Albums', count: count),
+                    const StripTab('c', label: 'Singles'),
+                    StripTab('d', label: 'Tracks', count: count),
+                  ],
+                  chosen: null,
+                  onChosen: (_) {},
+                ),
+              ),
+            ),
+            width: page,
+          );
+          await tester.pumpAndSettle();
+          return linesOf(tester, _strip).first.rect.left;
+        }
+
+        for (final (page, usual) in [
+          (390.0, look == .plain ? 25.0 : 21.0),
+          (1100.0, look == .plain ? 27.0 : 31.0),
+        ]) {
+          for (final (width, count) in [
+            (page, null),
+            (page, 3),
+            (200.0, null),
+            (200.0, 3),
+          ]) {
+            expect(
+              await firstWordAt(page: page, width: width, count: count),
+              closeTo(usual, 1),
+              reason: 'page $page, strip $width, count $count',
+            );
+          }
+        }
+      },
+    );
+  }
 }
 
 void _fewTabsTests() {
@@ -224,7 +284,11 @@ void _fewTabsTests() {
       expect(tester.getSize(_strip).height, 0);
 
       await show(_frames, chosen: 'All time');
-      expect(_sidesOf(tester, 'All time').right, closeTo(186, 0.5));
+      final end = switch (look) {
+        .plain => 183,
+        .framed => 186,
+      };
+      expect(_sidesOf(tester, 'All time').right, closeTo(end, 0.5));
     });
   }
 }

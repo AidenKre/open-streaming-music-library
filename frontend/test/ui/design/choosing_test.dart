@@ -79,8 +79,8 @@ final _list = (
 );
 
 final _choosers = <String, _Chooser>{
-  'a plain tab strip': _strip(.plain),
-  'a framed tab strip': _strip(.framed),
+  for (final look in TabStripLook.values)
+    'a ${look.name} tab strip': _strip(look),
   'a choice list': _list,
 };
 

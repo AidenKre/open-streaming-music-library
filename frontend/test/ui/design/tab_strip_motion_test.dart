@@ -40,7 +40,7 @@ void _movedGoalTests() {
     }
 
     double right() => tester.getRect(targetNamed('Singles')).right;
-    const inView = pieceMargin + 200 - 14;
+    const inView = pieceMargin + 200 - 17;
 
     await show('a');
     await show('c');
@@ -85,7 +85,7 @@ void _glideTests() {
       await tester.pumpAndSettle();
       final after = tester.getRect(targetNamed('Singles')).right;
 
-      expect(after, closeTo(pieceMargin + 200 - 14, 0.5));
+      expect(after, closeTo(pieceMargin + 200 - 17, 0.5));
       expect(onTheWay, allowed ? inExclusiveRange(after, before) : after);
     });
   }

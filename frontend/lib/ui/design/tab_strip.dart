@@ -60,9 +60,10 @@ enum TabStripLook {
 /// that much:
 ///
 /// - a plain one is as wide as its words and the room between two of them,
-///   which is 22 pixels, 26 on a wide layout, and 16 where the strip would
-///   have to scroll otherwise. The tabs touch. The words are in
-///   [OsmlColor.textMuted], those with a count in [OsmlColor.text];
+///   which is 22 pixels, on a wide layout 26, or 30 in a strip with a count,
+///   and 16 where the strip would have to scroll otherwise. The tabs touch.
+///   The words are in [OsmlColor.textMuted], those with a count in
+///   [OsmlColor.text];
 /// - a framed one has 7 pixels beside its label and is 6 from the next one, 4
 ///   where the strip would have to scroll otherwise. On a wide layout that is
 ///   17, 12 and 4. The words are in [OsmlColor.text].
@@ -96,6 +97,10 @@ class TabStrip<T extends Object> extends StatefulWidget {
 
   /// The room before the first tab and after the last one. It scrolls with
   /// them, so in a strip as wide as the page they run up to the edge of it.
+  ///
+  /// This is the room in a strip without counts that need not scroll. Where a
+  /// plain strip has less or more room between its words, the margin makes up
+  /// for it, so that the first word stays at its place.
   final double margin;
 
   /// Called with the value of another tab than the [chosen] one.
@@ -112,18 +117,27 @@ typedef _Place = ({double left, double right});
 /// two targets.
 typedef _Spacing = ({double side, double between});
 
+typedef _Spacings = ({double wordsAfterMargin, _Spacing usual, _Spacing tight});
+
 extension on TabStripLook {
   /// The spacing of a strip that has room for it, and of one that would have to
-  /// scroll then.
-  ({_Spacing usual, _Spacing tight}) _spacingsIn(OsmlLayout layout) {
+  /// scroll then. In both the words of the first tab begin `wordsAfterMargin`
+  /// pixels after [TabStrip.margin].
+  _Spacings _spacingsIn(OsmlLayout layout, {required bool hasCounts}) {
     switch (this) {
       case .plain:
         final side = layout.responsive<double>(compact: 11, wide: 13);
-        return (usual: (side: side, between: 0), tight: (side: 8, between: 0));
+        final usual = hasCounts && layout.atLeast(.wide) ? 15.0 : side;
+        return (
+          wordsAfterMargin: side,
+          usual: (side: usual, between: 0),
+          tight: (side: 8, between: 0),
+        );
       case .framed:
         final side = layout.responsive<double>(compact: 7, wide: 17);
         final between = layout.responsive<double>(compact: 6, wide: 12);
         return (
+          wordsAfterMargin: side,
           usual: (side: side, between: between),
           tight: (side: side, between: 4),
         );
@@ -168,6 +182,10 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
 
   /// How wide the strip is.
   double _room = 0;
+
+  /// The room before the first tab and after the last one.
+  double _margin = 0;
+
   List<_Place> _places = const [];
   _Place? _chosenPlace;
 
@@ -197,8 +215,8 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   /// margin on both sides, as near to [from] as that goes.
   double _offsetFor(int index, {required double from}) {
     final (:left, :right) = _places[index];
-    final least = right + widget.margin - _room;
-    final most = left - widget.margin;
+    final least = right + _margin - _room;
+    final most = left - _margin;
     return min(max(from, least), most);
   }
 
@@ -265,7 +283,7 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
           child: SingleChildScrollView(
             controller: _controller,
             scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: widget.margin),
+            padding: EdgeInsets.symmetric(horizontal: _margin),
             clipBehavior: Clip.none,
             child: ArrowKeys(
               axis: Axis.horizontal,
@@ -306,10 +324,13 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
     return spacing;
   }
 
-  /// Sets where the tabs stand in a strip as wide as [room], and returns the
-  /// spacing they have there.
+  /// Sets where the tabs stand in a strip as wide as [room] and the margin
+  /// beside them, and returns the spacing they have there.
   _Spacing _layOutTabs(BuildContext context, OsmlLayout layout, double room) {
-    final (:usual, :tight) = widget.look._spacingsIn(layout);
+    final (:wordsAfterMargin, :usual, :tight) = widget.look._spacingsIn(
+      layout,
+      hasCounts: widget.tabs.any((tab) => tab.count != null),
+    );
     final widths = [
       for (final tab in widget.tabs)
         typedWidth(
@@ -321,21 +342,22 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
         ),
     ];
 
-    List<_Place> placesWith(_Spacing spacing) {
+    void place(_Spacing spacing) {
+      _margin = max(0, widget.margin + wordsAfterMargin - spacing.side);
       final places = <_Place>[];
-      var left = widget.margin;
+      var left = _margin;
       for (final width in widths) {
         final right = left + width + 2 * spacing.side;
         places.add((left: left, right: right));
         left = right + spacing.between;
       }
-      return places;
+      _places = places;
     }
 
     _room = room;
-    _places = placesWith(usual);
-    if (_places.last.right + widget.margin <= room) return usual;
-    _places = placesWith(tight);
+    place(usual);
+    if (_places.last.right + _margin <= room) return usual;
+    place(tight);
     return tight;
   }
 
