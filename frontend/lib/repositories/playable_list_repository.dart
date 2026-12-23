@@ -146,20 +146,23 @@ class PlayableListRepository {
   static const _rowsPerLook = 500;
 
   Future<List<String>> _queryTracks(ListQuery query) async {
-    final downloadedOnly = query.filter == LibraryFilter.downloaded;
     switch (query.kind) {
       case MediaKind.singles || MediaKind.tracks:
         return _browse.getListTrackUuids(query);
       case MediaKind.artists:
         final ids = await _browse.getListArtistIds(query);
-        return _tracksOf([
-          for (final id in ids) _ArtistRow(id),
-        ], downloadedOnly: downloadedOnly);
+        final tracks = await _browse.getTrackUuidsByArtist(
+          ids,
+          filter: query.filter,
+        );
+        return {for (final id in ids) ...?tracks[id]}.toList();
       case MediaKind.albums:
         final ids = await _browse.getListAlbumIds(query);
-        return _tracksOf([
-          for (final id in ids) _AlbumRow(id),
-        ], downloadedOnly: downloadedOnly);
+        final tracks = await _browse.getTrackUuidsByAlbum(
+          ids,
+          filter: query.filter,
+        );
+        return {for (final id in ids) ...?tracks[id]}.toList();
     }
   }
 
@@ -219,14 +222,17 @@ class PlayableListRepository {
     List<_Row> rows, {
     required bool downloadedOnly,
   }) async {
+    final filter = downloadedOnly
+        ? LibraryFilter.downloaded
+        : LibraryFilter.all;
     final byArtist = await _browse.getTrackUuidsByArtist([
       for (final row in rows)
         if (row is _ArtistRow) row.id,
-    ], downloadedOnly: downloadedOnly);
+    ], filter: filter);
     final byAlbum = await _browse.getTrackUuidsByAlbum([
       for (final row in rows)
         if (row is _AlbumRow) row.id,
-    ], downloadedOnly: downloadedOnly);
+    ], filter: filter);
     final tracks = [
       for (final row in rows)
         if (row is _TrackRow) row.uuid,

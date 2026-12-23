@@ -19,27 +19,29 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
     return [for (final row in rows) row.read<String>('uuid_id')];
   }
 
-  /// The uuids of the tracks of each of [artistIds], in [albumOrder] and
-  /// [orderBy] as in [_selectTracks]; an artist without one is left out.
+  /// The uuids of the tracks of each of [artistIds] that [filter] keeps, in
+  /// [albumOrder] and [orderBy] as in [_selectTracks]; an artist without one is
+  /// left out.
   Future<Map<int, List<String>>> getTrackUuidsByArtist(
     List<int> artistIds, {
     required List<AlbumOrderParameter> albumOrder,
     required List<OrderParameter> orderBy,
-    required bool downloadedOnly,
+    required LibraryFilter filter,
   }) => _trackUuidsBy(
     'artist_id',
     artistIds,
     albumsJoin: 'LEFT JOIN albums AS a ON tm.album_id = a.id',
     order: _trackOrderTerms(albumOrder, orderBy),
-    downloadedOnly: downloadedOnly,
+    filter: filter,
   );
 
-  /// The uuids of the tracks of each of [albumIds] that are by the album's own
-  /// artist, in [orderBy] order; an album without one is left out.
+  /// The uuids of the tracks of each of [albumIds] that [filter] keeps and
+  /// that are by the album's own artist, in [orderBy] order; an album without
+  /// one is left out.
   Future<Map<int, List<String>>> getTrackUuidsByAlbum(
     List<int> albumIds, {
     required List<OrderParameter> orderBy,
-    required bool downloadedOnly,
+    required LibraryFilter filter,
   }) => _trackUuidsBy(
     'album_id',
     albumIds,
@@ -47,7 +49,7 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
         'INNER JOIN albums AS a '
         'ON tm.album_id = a.id AND tm.artist_id = a.artist_id',
     order: _trackOrderTerms(const [], orderBy),
-    downloadedOnly: downloadedOnly,
+    filter: filter,
   );
 
   Future<Map<int, List<String>>> _trackUuidsBy(
@@ -55,9 +57,9 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
     List<int> ids, {
     required String albumsJoin,
     required List<String> order,
-    required bool downloadedOnly,
+    required LibraryFilter filter,
   }) async {
-    final filter = _filterPredicate(_downloadedFilter(downloadedOnly));
+    final predicate = _filterPredicate(filter);
     final uuids = <int, List<String>>{};
     for (final chunk in ids.slices(_BrowseQueries._idsPerRead)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
@@ -66,7 +68,7 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
         'FROM trackmetadata AS tm '
         'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id $albumsJoin '
         'WHERE tm.$ownerColumn IN ($placeholders)'
-        '${filter == null ? '' : ' AND $filter'} '
+        '${predicate == null ? '' : ' AND $predicate'} '
         'ORDER BY ${order.join(', ')}',
         variables: [for (final id in chunk) Variable.withInt(id)],
         readsFrom: {trackmetadata, tracks, albums},

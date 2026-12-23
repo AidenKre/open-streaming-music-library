@@ -48,7 +48,7 @@ final class ListQuery extends ValueEqual {
   final String searchText;
   final LibraryFilter filter;
 
-  /// The same list with only what is downloaded.
+  /// The same list with only what is downloaded, in place of its [filter].
   ListQuery get onlyDownloaded => ListQuery(
     kind: kind,
     artistId: artistId,

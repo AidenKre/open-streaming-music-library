@@ -111,7 +111,14 @@ class BrowseRepository {
   /// statement however many there are, over the tracks [watchTracks] lists for
   /// the album. An album without such a track is absent.
   Stream<Map<int, AlbumFileFacts>> watchAlbumFileFacts(Iterable<int> albumIds) {
-    throw UnimplementedError();
+    return _db
+        .watchAlbumFileFacts(albumIds)
+        .map(
+          (rows) => {
+            for (final row in rows)
+              row.read<int>('id'): AlbumFileFacts.fromQueryRow(row),
+          },
+        );
   }
 
   // ── Artists ─────────────────────────────────────────────────────────────
@@ -316,29 +323,30 @@ class BrowseRepository {
     return [for (final row in rows) row.read<int>('id')];
   }
 
-  /// For each of [artistIds] the uuids of the tracks [getTracksForScope] gives
-  /// for that artist, in its order; an artist without one is left out.
+  /// For each of [artistIds] the uuids of those tracks [getTracksForScope]
+  /// gives for that artist that [filter] keeps, in its order; an artist without
+  /// one is left out.
   Future<Map<int, List<String>>> getTrackUuidsByArtist(
     List<int> artistIds, {
-    required bool downloadedOnly,
+    required LibraryFilter filter,
   }) {
     final order = CollectionOrdering.artistTracks;
     return _db.getTrackUuidsByArtist(
       artistIds,
       albumOrder: order.albums,
       orderBy: order.tracks,
-      downloadedOnly: downloadedOnly,
+      filter: filter,
     );
   }
 
   /// [getTrackUuidsByArtist] for albums, each with its own artist.
   Future<Map<int, List<String>>> getTrackUuidsByAlbum(
     List<int> albumIds, {
-    required bool downloadedOnly,
+    required LibraryFilter filter,
   }) => _db.getTrackUuidsByAlbum(
     albumIds,
     orderBy: CollectionOrdering.albumTracks,
-    downloadedOnly: downloadedOnly,
+    filter: filter,
   );
 
   /// Those of [uuids] whose tracks have a usable file on this device.

@@ -627,18 +627,26 @@ mixin _BrowseQueries on _$AppDatabase {
     ).watch();
   }
 
-  /// SQL aggregate: the sum of [column], NULL when a row has no value or there
-  /// is no row. [filter] is the `FILTER` clause that picks the rows.
-  static String _completeSum(String column, [String filter = '']) =>
-      'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
-      'THEN SUM($column) $filter END';
-
-  /// SQL aggregate: the one value of [column] all rows have, NULL when a row
-  /// has none or another, or there is no row. [filter] as in [_completeSum].
-  static String _sharedValue(String column, [String filter = '']) =>
-      'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
-      'AND MIN($column) $filter = MAX($column) $filter '
-      'THEN MIN($column) $filter END';
+  /// Reactive rows of the file facts of [albumIds], for
+  /// `AlbumFileFacts.fromQueryRow`, each with the album's `id`; no row for an
+  /// album without a track of its own artist. The ids are one variable, as in
+  /// [watchArtistFacts].
+  Stream<List<QueryRow>> watchAlbumFileFacts(Iterable<int> albumIds) {
+    return customSelect(
+      'WITH asked AS (SELECT DISTINCT value AS id FROM json_each(?)) '
+      'SELECT a.id, ${_sharedValue('tm.codec')} AS codec, '
+      '${_completeSum('t.master_size_bytes')} AS master_size_bytes '
+      'FROM asked INNER JOIN albums AS a ON a.id = asked.id '
+      'INNER JOIN trackmetadata AS tm '
+      'ON tm.artist_id = a.artist_id AND tm.album_id = a.id '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'GROUP BY a.id',
+      variables: [
+        Variable.withString(jsonEncode([...albumIds])),
+      ],
+      readsFrom: {albums, trackmetadata, tracks},
+    ).watch();
+  }
 
   /// The best [limitPerType] matches per requested kind, in FTS rank order.
   /// Each ranked query reads ONE row beyond the limit: the extra row is never

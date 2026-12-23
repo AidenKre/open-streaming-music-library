@@ -23,6 +23,11 @@ const trackSelectColumns =
 const usableDownloadPredicate =
     '(t.file_path IS NOT NULL AND t.damaged_file_path IS NULL)';
 
+/// SQL test, over a `trackmetadata` row aliased `tm`, for a track whose file
+/// on the server is FLAC. False or NULL for an unknown codec. NOCASE as in
+/// `AudioCodecFamily.of`, which ignores case too.
+const _flacPredicate = "(tm.codec = 'flac' COLLATE NOCASE)";
+
 /// SQL form of `AlbumUI.isSingleGrouping`, over an `albums` row aliased `a`.
 /// By design a single is a track with no album tag, so the track count plays no
 /// part: a named album with one track is not a single, even a released single
@@ -47,13 +52,13 @@ const staleDownloadPredicate =
 const listenPredicate =
     "(kind = '${HistoryKind.play}' AND entity_type = 'track')";
 
-/// SQL test, over a `tracks` row aliased `t`, for the tracks [filter] keeps;
-/// null when it keeps every track.
+/// SQL test, over a track `tm` and `t`, for the tracks [filter] keeps; null
+/// when it keeps every track.
 String? _filterPredicate(LibraryFilter filter) => switch (filter) {
   LibraryFilter.all => null,
   LibraryFilter.downloaded => usableDownloadPredicate,
-  LibraryFilter.notOnDevice ||
-  LibraryFilter.flacOnly => throw UnimplementedError(),
+  LibraryFilter.notOnDevice => 'NOT $usableDownloadPredicate',
+  LibraryFilter.flacOnly => _flacPredicate,
 };
 
 /// SQL `EXISTS` test: some track whose `trackmetadata.[column]` equals
@@ -73,6 +78,19 @@ String _hasTrack(String column, String owner, LibraryFilter filter) {
 /// on every surface.
 String hasDownloadedTrack(String column, String owner) =>
     _hasTrack(column, owner, LibraryFilter.downloaded);
+
+/// SQL aggregate: the sum of [column], NULL when a row has no value or there
+/// is no row. [filter] is the `FILTER` clause that picks the rows.
+String _completeSum(String column, [String filter = '']) =>
+    'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
+    'THEN SUM($column) $filter END';
+
+/// SQL aggregate: the one value of [column] all rows have, NULL when a row
+/// has none or another, or there is no row. [filter] as in [_completeSum].
+String _sharedValue(String column, [String filter = '']) =>
+    'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
+    'AND MIN($column) $filter = MAX($column) $filter '
+    'THEN MIN($column) $filter END';
 
 /// Joins as `found` the rows of [index] that match one search text (one
 /// variable), where [id] is a row's `match_id`; the lower its `match_rank`,
