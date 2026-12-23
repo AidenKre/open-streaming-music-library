@@ -1,61 +1,65 @@
 """The batch edit: one album or one artist, in one database save."""
 
-from fastapi import APIRouter, Depends, Request
+from uuid import UUID
 
-from app.core.api_errors import operation_conflict
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+
 from app.core.bounded_body import json_body
-from app.database import (
-    AlbumNameInUse,
-    BatchPlanChanged,
-    BatchRevisionConflict,
-    BatchTargetMismatch,
-    BatchTargetNotFound,
-    EmptyTrackEdit,
-    TrackNotFound,
-    TrackPendingDeletion,
-)
-from app.database.operation_receipts import OperationConflict
+from app.database.batch_edit_jobs import RefusedBatch, UnendedBatch
+from app.database.batch_edits import batch_answer
 from app.library import Library, current_library
-from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
-from app.routers.tracks import file_write_errors, tag_edit_slot
-from app.services.deletion_errors import track_pending_deletion_error
-from app.services.keyed_locks import LocksBusy
-from app.services.storage_ledger import InsufficientStorage
-from app.services.track_edit_errors import (
-    TagEditDiskFull,
-    TrackEditError,
-    album_name_in_use,
-    batch_edit_disk_full,
-    batch_edit_storage_refused,
-    batch_revision_conflict,
-    batch_target_mismatch,
-    batch_target_not_found,
-    empty_edit,
-    server_busy,
-    track_not_found,
+from app.models.batch_edit import (
+    BatchEditAccepted,
+    BatchEditResponse,
+    BatchEditStatus,
+    TrackBatchEditRequest,
 )
-from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
+from app.routers.tracks import tag_edit_slot
+from app.services.batch_edit_worker import BatchEditWorker, run_batch_edit
+from app.services.tag_edit_answers import batch_edit_errors
+from app.services.track_edit_errors import batch_edit_not_found
+from app.services.track_locks import TAG_EDIT_WAIT_S
 
-# A batch lists every track of its target (about 75 bytes each).
-BATCH_EDIT_BODY_LIMIT = 256 * 1024
+# Room for ``BATCH_EDIT_MAX_TRACKS`` listed tracks of up to about 83 bytes each.
+BATCH_EDIT_BODY_LIMIT = 4 * 1024 * 1024
+
+# The most tracks a batch may have to be answered with its result at once; a larger one
+# is accepted and runs in the background.
+BATCH_EDIT_INLINE_LIMIT = 200
 
 router = APIRouter()
 
 
-@router.post("/tracks/batch-edit", response_model=BatchEditResponse)
+def _wake_worker(request: Request) -> None:
+    worker: BatchEditWorker | None = request.app.state.batch_edit_worker
+    if worker is not None:
+        worker.wake()
+
+
+@router.post(
+    "/tracks/batch-edit",
+    response_model=BatchEditResponse,
+    responses={202: {"model": BatchEditAccepted}},
+)
 def batch_edit_tracks(
     http_request: Request,
     library: Library = Depends(current_library),
     request: TrackBatchEditRequest = Depends(
         json_body(TrackBatchEditRequest, BATCH_EDIT_BODY_LIMIT)
     ),
-) -> BatchEditResponse:
+) -> BatchEditResponse | JSONResponse:
     """Apply one edit to every track of one album or one artist, all or nothing.
     With ``new_artist_name`` the edit renames the artist, on every track that has the
     old name as Artist or Album artist; a name another artist has merges the two.
     Holds the lock of every listed track that is the caller's,
     taken within ``TAG_EDIT_WAIT_S``, around ``TrackEditor.apply_batch_edit``;
     a batch that writes files holds one ``tag_edit_slot`` around the locks.
+
+    A batch of more than ``BATCH_EDIT_INLINE_LIMIT`` tracks is answered 202 with its
+    batch id, before any check of its tracks; ``GET /tracks/batch-edit/{batch_id}``
+    says where it stands. The same request again gets the same 202 until the batch
+    has ended, and its result once it is saved.
 
     Errors, each saving nothing:
 
@@ -71,42 +75,57 @@ def batch_edit_tracks(
       album of one name, and the name it would get is taken too;
     - 422: a listed track is not under the target, or the edit would leave a
       track with no title, artist, album or album artist;
-    - 413: the body is over ``BATCH_EDIT_BODY_LIMIT`` (about 3,500 tracks), so
-      a larger target cannot be batch edited;
+    - 413: the body is over ``BATCH_EDIT_BODY_LIMIT``; 422 for more than
+      ``BATCH_EDIT_MAX_TRACKS`` tracks: a larger target cannot be batch edited;
     - 503 ``server_busy`` (retryable): a listed track's lock or the slot was not
       free in time, or the merge's names changed while its files were copied;
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
     - for any one file, what the single edit answers (``file_write_errors``)."""
-    # A foreign or unknown uuid must neither wait on nor create a track lock.
-    owned = library.filter_owned_track_uuids([str(t.uuid_id) for t in request.tracks])
-    track_locks: TrackLocks = http_request.app.state.track_locks
-    try:
-        with (
-            tag_edit_slot(http_request, library, request.write_mode) as slot,
-            file_write_errors(),
-            track_locks.lock_all(owned, TAG_EDIT_WAIT_S),
-        ):
-            return http_request.app.state.track_editor.apply_batch_edit(library, request, slot=slot)
-    except (LocksBusy, BatchPlanChanged) as err:
-        raise server_busy().to_http() from err
-    except TrackNotFound as err:
-        raise track_not_found() from err
-    except BatchTargetNotFound as err:
-        raise batch_target_not_found(err.entity) from err
-    except TrackPendingDeletion as err:
-        raise track_pending_deletion_error(409) from err
-    except BatchRevisionConflict as err:
-        raise batch_revision_conflict(err.conflicts) from err
-    except OperationConflict as err:
-        raise operation_conflict(TrackEditError).to_http() from err
-    except AlbumNameInUse as err:
-        raise album_name_in_use(err.name).to_http() from err
-    except BatchTargetMismatch as err:
-        raise batch_target_mismatch() from err
-    except EmptyTrackEdit as err:
-        raise empty_edit() from err
-    except InsufficientStorage as err:
-        raise batch_edit_storage_refused(err).to_http() from err
-    except TagEditDiskFull as err:
-        raise batch_edit_disk_full().to_http() from err
+    with batch_edit_errors():
+        if len(request.tracks) > BATCH_EDIT_INLINE_LIMIT or library.has_unended_batch_edit(request):
+            saved = library.accept_batch_edit(request)
+            if saved is not None:
+                unfinished = library.unfinished_batch_files(saved)
+                return batch_answer(str(request.batch_id), saved, unfinished)
+            _wake_worker(http_request)
+            accepted = BatchEditAccepted(batch_id=str(request.batch_id))
+            return JSONResponse(accepted.model_dump(), status_code=202)
+        with tag_edit_slot(http_request, library, request.write_mode) as slot:
+            return run_batch_edit(
+                library,
+                request,
+                track_editor=http_request.app.state.track_editor,
+                track_locks=http_request.app.state.track_locks,
+                lock_wait_s=TAG_EDIT_WAIT_S,
+                slot=slot,
+            )
+
+
+@router.get("/tracks/batch-edit/{batch_id:uuid}", response_model=BatchEditStatus)
+def get_batch_edit_status(
+    batch_id: UUID, library: Library = Depends(current_library)
+) -> BatchEditStatus:
+    """Where a batch of the caller stands, one that was answered at once too.
+
+    - 404 ``batch_edit_not_found``: no batch of the caller has this id, or it was
+      refused at once;
+    - a batch refused in the background: the error the POST would have answered."""
+    found = library.get_batch_edit(str(batch_id))
+    if found is None:
+        raise batch_edit_not_found().to_http()
+    if isinstance(found, RefusedBatch):
+        raise HTTPException(found.status_code, found.detail, found.headers)
+    if isinstance(found, UnendedBatch):
+        return BatchEditStatus(
+            batch_id=str(batch_id), files_pending=None, result=None, **found._asdict()
+        )
+    unfinished = library.unfinished_batch_files(found)
+    return BatchEditStatus(
+        batch_id=str(batch_id),
+        status="saved",
+        track_count=len(found.tracks),
+        tracks_prepared=len(found.tracks),
+        files_pending=len(unfinished),
+        result=batch_answer(str(batch_id), found, unfinished),
+    )
