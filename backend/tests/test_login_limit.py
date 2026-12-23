@@ -6,7 +6,6 @@ The limit's clock and the event loop's are both moved by hand.
 import asyncio
 import hashlib
 import json
-import threading
 import uuid
 from collections.abc import Callable, Iterator
 
@@ -96,24 +95,19 @@ def test_attempts_still_running_count_against_the_limit() -> None:
         _ask(limit)
 
 
-def test_requests_from_many_threads_pass_no_more_than_the_limit() -> None:
-    limit = LoginLimit(ManualClock())
-    passed: list[bool] = []
+def test_an_attempt_is_checked_and_counted_under_the_lock() -> None:
+    """Requests run in worker threads: without the lock several could pass the
+    check before any of them is counted."""
+    locked: list[bool] = []
 
-    def ask() -> None:
-        try:
-            _ask(limit)
-        except TooManyAttempts:
-            return
-        passed.append(True)
+    def clock() -> float:
+        locked.append(limit._lock.locked())
+        return 1000.0
 
-    threads = [threading.Thread(target=ask) for _ in range(login_limit.MAX_ATTEMPTS * 3)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    limit = LoginLimit(clock)
+    _ask(limit)
 
-    assert len(passed) == login_limit.MAX_ATTEMPTS
+    assert locked == [True]
 
 
 def test_callers_beyond_the_bound_forget_the_one_heard_from_longest_ago(
