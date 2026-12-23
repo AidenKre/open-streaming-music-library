@@ -5,6 +5,7 @@ import 'package:frontend/models/library_scope.dart';
 /// rows, the queue a row tap builds, and the tracks a menu's Play next / Add
 /// to queue (`BrowseRepository.getTracksForScope`) acts on all come from here,
 /// so what a page shows is what plays. Views never pass order parameters.
+/// An artist's or album's name is ordered ignoring case and a leading "The ".
 abstract final class CollectionOrdering {
   /// An album's tracks: disc, then track number (missing counts as 0), then
   /// case-insensitive title, then uuid. No per-track-artist key, so a
@@ -16,11 +17,11 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// The whole library (Tracks and Downloaded lists): artist, album, disc,
-  /// track, uuid. Unchanged from the earlier view order.
+  /// The whole library (Tracks and Downloaded lists): artist, album (unknown
+  /// last), disc, track, uuid.
   static final List<OrderParameter> libraryTracks = [
-    OrderParameter(column: 'artist'),
-    OrderParameter(column: 'album'),
+    OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'album', caseInsensitive: true, nullsLast: true),
     OrderParameter(column: 'disc_number'),
     OrderParameter(column: 'track_number'),
     OrderParameter(column: 'uuid_id'),
@@ -77,20 +78,17 @@ abstract final class CollectionOrdering {
     ...albumsByTitle,
   ];
 
-  /// Every album: by artist name, then each artist's grid order.
+  /// Every album: by artist name, then each artist's grid order. The artist id
+  /// keeps "The Band" and "Band", which are ordered as one name, apart.
   static final List<AlbumOrderParameter> allAlbums = [
     AlbumOrderParameter(column: 'artist'),
+    AlbumOrderParameter(column: 'artist_id'),
     ...artistAlbums,
-  ];
-
-  /// The artist list: by name (case-insensitive).
-  static final List<ArtistOrderParameter> artists = [
-    ArtistOrderParameter(column: 'name'),
   ];
 
   /// Artists by name, then artist id.
   static final List<ArtistOrderParameter> artistsByName = [
-    ...artists,
+    ArtistOrderParameter(column: 'name'),
     ArtistOrderParameter(column: 'id'),
   ];
 
