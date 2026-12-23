@@ -34,7 +34,13 @@ enum OsmlColor {
   warning(dark: Color(0xFFC3B6CE), light: Color(0xFF715985)),
 
   /// What a sheet that lies over the page casts on it, before it is blurred.
-  shadow(dark: Color(0xE6000000), light: Color(0x45000000));
+  shadow(dark: Color(0xE6000000), light: Color(0x45000000)),
+
+  /// The [background] as it lies over a page behind a sheet or a dialog.
+  scrim(dark: Color(0xCC09090B), light: Color(0xCCFFFFFF)),
+
+  /// [scrim] behind a sheet that comes from the bottom.
+  bottomSheetScrim(dark: Color(0xB809090B), light: Color(0xCCFFFFFF));
 
   const OsmlColor({required Color dark, required Color light})
     : _dark = dark,

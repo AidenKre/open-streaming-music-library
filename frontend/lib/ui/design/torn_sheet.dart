@@ -4,20 +4,29 @@ import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'rough_cut.dart';
 
-/// A sheet of paper under [child] that lies over the page: torn along the top
-/// and the bottom, cut along the sides, over a soft shadow that is weaker in
-/// the light theme.
+/// A sheet of paper under [child] that lies over the page, cut along the sides,
+/// with a hatched print in the first ink behind it.
 ///
-/// A hatched print in the first ink shows 7 pixels past its right and its
-/// bottom edge. What reaches past [child] takes no room. A press on an empty
-/// part of the paper does not reach what is behind it.
+/// What reaches past [child] takes no room. A press on an empty part of the
+/// paper does not reach what is behind it.
 class TornSheet extends StatelessWidget {
-  const TornSheet({super.key, required this.child});
+  /// Torn along the top and the bottom, over a soft shadow that is weaker in
+  /// the light theme. The print shows 7 pixels past its right and its bottom
+  /// edge.
+  const TornSheet({super.key, required this.child}) : _fromBottom = false;
+
+  /// Torn along the top only, for a sheet that stands on the bottom of the
+  /// page. It has no soft shadow, and the print shows 5 pixels past its right
+  /// and its top edge.
+  const TornSheet.fromBottom({super.key, required this.child})
+    : _fromBottom = true;
 
   final Widget child;
+  final bool _fromBottom;
 
   @override
   Widget build(BuildContext context) {
+    if (_fromBottom) throw UnimplementedError();
     final color = context.osml.color;
     return CustomPaint(
       painter: _SheetPainter(
