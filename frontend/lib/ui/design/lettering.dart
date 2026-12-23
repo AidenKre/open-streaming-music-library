@@ -30,9 +30,7 @@ class Lettering extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _PrintedLetters(
     horizontalScale: context.osml.horizontalScale(step),
-    ink: ink,
-    secondInk: context.osml.color(.secondInk),
-    print: print,
+    look: (ink: ink, secondInk: context.osml.color(.secondInk), print: print),
     child: RichText(
       text: TextSpan(
         text: text,
@@ -50,23 +48,21 @@ class Lettering extends StatelessWidget {
   );
 }
 
+typedef _Look = ({Color ink, Color secondInk, LetterPrint print});
+
 class _PrintedLetters extends SingleChildRenderObjectWidget {
   const _PrintedLetters({
     required this.horizontalScale,
-    required this.ink,
-    required this.secondInk,
-    required this.print,
+    required this.look,
     required RichText super.child,
   });
 
   final double horizontalScale;
-  final Color ink;
-  final Color secondInk;
-  final LetterPrint print;
+  final _Look look;
 
   @override
   _RenderPrintedLetters createRenderObject(BuildContext context) =>
-      _RenderPrintedLetters(horizontalScale, (ink, secondInk, print));
+      _RenderPrintedLetters(horizontalScale, look);
 
   @override
   void updateRenderObject(
@@ -74,7 +70,7 @@ class _PrintedLetters extends SingleChildRenderObjectWidget {
     _RenderPrintedLetters renderObject,
   ) => renderObject
     ..horizontalScale = horizontalScale
-    ..look = (ink, secondInk, print);
+    ..look = look;
 }
 
 /// Lays its paragraph out in the room its narrow letters have, and prints it.
@@ -90,9 +86,8 @@ class _RenderPrintedLetters extends RenderBox
     markNeedsLayout();
   }
 
-  /// The ink, the second ink and the print.
-  (Color, Color, LetterPrint) _look;
-  set look((Color, Color, LetterPrint) value) {
+  _Look _look;
+  set look(_Look value) {
     if (value == _look) return;
     _look = value;
     _forgetPicture();
@@ -170,7 +165,7 @@ class _RenderPrintedLetters extends RenderBox
   }
 
   Picture _print() {
-    final (ink, secondInk, print) = _look;
+    final (:ink, :secondInk, :print) = _look;
     final paragraph = child!;
     final room = paragraph.constraints;
     final letters = TextPainter(
