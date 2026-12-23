@@ -75,6 +75,20 @@ void _typingTests() {
     await pressKey(tester, LogicalKeyboardKey.backspace);
     expect(shownIn(tester, _name), '**********');
     expect(reports, ['sunday-rid']);
+
+    // Whether the system shows the last typed letter for a moment.
+    final system = tester.platformDispatcher;
+    addTearDown(system.resetBrieflyShowPassword);
+    system.brieflyShowPasswordTestValue = false;
+    await typeIn(tester, _name, 'e');
+    expect(shownIn(tester, _name), '***********');
+
+    system.brieflyShowPasswordTestValue = true;
+    await typeIn(tester, _name, 's');
+    expect(shownIn(tester, _name), '***********s');
+    await tester.pump(const Duration(seconds: 2));
+    expect(shownIn(tester, _name), '************');
+    expect(reports, ['sunday-rid', 'sunday-ride', 'sunday-rides']);
   });
 }
 

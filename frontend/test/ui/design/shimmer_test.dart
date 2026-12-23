@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/typed_frame.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/painted_pixels.dart';
@@ -15,6 +16,7 @@ void main() {
   _waveTests();
   _coverTests();
   _dashTests();
+  _outlineTests();
   _groupTests();
 }
 
@@ -184,6 +186,84 @@ void _dashTests() {
       const MotionStage(child: SizedBox(width: 102, child: NameShimmer())),
     );
     expect(tester.getSize(find.byType(NameShimmer)), const Size(102, 36));
+  });
+}
+
+/// The frame of a cover that loads in the first row, at time zero.
+class _LoadingFrame extends CustomPainter {
+  const _LoadingFrame();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = OsmlTokens.dark.color(.borderStrong);
+    paintFrame(
+      canvas,
+      const Rect.fromLTWH(2, 5, 36, 36),
+      marks: .loading,
+      ink: ink.withValues(alpha: ink.a * 0.8 * 0.475),
+      seed: 80,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LoadingFrame old) => false;
+}
+
+void _outlineTests() {
+  const outline = Rect.fromLTRB(-4, 0, 45, 46);
+  Future<PaintedPixels> drawn(WidgetTester tester, Widget part) async {
+    useStageScreen(tester);
+    await tester.pumpWidget(
+      MotionStage(
+        motion: false,
+        room: const BoxConstraints(maxWidth: 300),
+        child: part,
+      ),
+    );
+    return stagePixels(tester);
+  }
+
+  testWidgets('the outline of the cover in a row is a typed frame, with other '
+      'dashes in each row', (tester) async {
+    for (final (row, (top, foot)) in [
+      (0, ('- - -', '   - ')),
+      (3, (' ----', ' -  -')),
+      (8, ('---- ', ' -   ')),
+    ]) {
+      final pixels = await drawn(tester, RowShimmer(seed: row));
+      for (final (dashes, y) in [(top, 5.0), (foot, 41.0)]) {
+        final printed = [
+          for (var i = 0; i < 5; i++)
+            pixels
+                    .coloursIn(
+                      onStage(
+                        Rect.fromCenter(
+                          center: Offset(9 + 5.5 * i, y),
+                          width: 2,
+                          height: 6,
+                        ),
+                      ),
+                    )
+                    .any(isInk)
+                ? '-'
+                : ' ',
+        ];
+        expect(printed.join(), dashes, reason: 'row $row at $y');
+      }
+    }
+
+    final row = await drawn(tester, const RowShimmer());
+    final frame = await drawn(
+      tester,
+      const CustomPaint(painter: _LoadingFrame()),
+    );
+    expect(
+      listEquals(
+        row.bytesIn(onStage(outline)),
+        frame.bytesIn(onStage(outline)),
+      ),
+      isTrue,
+    );
   });
 }
 

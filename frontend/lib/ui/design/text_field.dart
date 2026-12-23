@@ -11,6 +11,7 @@ import 'osml_theme.dart';
 import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
+import 'typed_frame.dart';
 
 /// From the frame to the text, on a side where nothing else stands.
 const _roomAtSide = 16.0;
@@ -112,7 +113,8 @@ class TextField extends StatefulWidget {
   final bool enabled;
 
   /// Whether each letter is drawn as '*', for a password. Nothing typed is
-  /// corrected, suggested or learned then.
+  /// corrected, suggested or learned then. A phone may show the last typed
+  /// letter for a moment, as its system setting has it.
   final bool isObscured;
 
   /// Whether the text wraps and may hold line breaks. The field then has room

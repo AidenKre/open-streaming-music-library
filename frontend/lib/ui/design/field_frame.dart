@@ -1,31 +1,9 @@
 import 'package:flutter/widgets.dart';
 
-import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'rough_cut.dart';
 import 'tokens.dart';
-
-/// The marks the edges of a [FieldFrame] are typed in.
-enum FrameMarks {
-  /// Closed, for what has the focus.
-  closed(level: '=', upright: '|'),
-
-  /// With wide gaps, for what waits to be typed in.
-  broken(level: '- - - - -=- -', upright: ':'),
-
-  /// [broken] without its heavier marks, for one of many fields in a form.
-  brokenLightly(level: '- - - -', upright: ':'),
-
-  /// Of a button inside a field.
-  button(level: '------=--~-', upright: '||||:|!|');
-
-  const FrameMarks({required String level, required String upright})
-    : _level = level,
-      _upright = upright;
-
-  final String _level;
-  final String _upright;
-}
+import 'typed_frame.dart';
 
 /// A frame typed along the four edges of [child], with a '+' on each corner.
 ///
@@ -87,31 +65,7 @@ class _FramePainter extends CustomPainter {
       );
     }
 
-    final level = MarkLine(marks._level, gap: 6, size: 10.5, missing: 0.04);
-    final upright = MarkLine(marks._upright, gap: 9, size: 10.5);
-    const fromCorner = Offset(7, 0);
-    const belowCorner = Offset(0, 9);
-    final edges = InkMarks(canvas, weight: FontWeight.w400);
-    for (final (side, (line, from, to)) in [
-      (level, frame.topLeft + fromCorner, frame.topRight - fromCorner),
-      (level, frame.bottomLeft + fromCorner, frame.bottomRight - fromCorner),
-      (upright, frame.topLeft + belowCorner, frame.bottomLeft - belowCorner),
-      (upright, frame.topRight + belowCorner, frame.bottomRight - belowCorner),
-    ].indexed) {
-      edges.strikeLine(line, from, to, ink: ink, seed: seed + side);
-    }
-    edges.dispose();
-
-    final corners = InkMarks(canvas, weight: FontWeight.w500);
-    for (final corner in [
-      frame.topLeft,
-      frame.topRight,
-      frame.bottomLeft,
-      frame.bottomRight,
-    ]) {
-      corners.strike('+', corner, 11, ink);
-    }
-    corners.dispose();
+    paintFrame(canvas, frame, marks: marks, ink: ink, seed: seed);
   }
 
   @override
