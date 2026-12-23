@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/common/track_row.dart';
@@ -14,13 +15,17 @@ import 'track_row_stage.dart';
 /// A row with every button there is.
 TrackRow _row(
   RowReports reports, {
+  Widget? cover,
+  bool isPlaying = false,
   bool canQueue = true,
   bool alwaysShowsMore = true,
   RowDownload download = const NotDownloaded(),
   TickBoxLook? tickBox,
 }) => TrackRow(
   id: 't7',
+  cover: cover,
   title: 'Salt Line',
+  isPlaying: isPlaying,
   length: const Duration(minutes: 3, seconds: 21),
   download: download,
   tickBox: tickBox,
@@ -62,6 +67,8 @@ void main() {
   _pressTests();
   _absentTests();
   _downloadTests();
+  _coverDownloadTests();
+  _playingDownloadTests();
 }
 
 void _shownTests() {
@@ -239,6 +246,50 @@ void _downloadTests() {
         ),
       );
       expect(spokenLabels(tester), hasLength(1));
+    });
+  }
+}
+
+void _coverDownloadTests() {
+  for (final (download, offered) in const [
+    (NotDownloaded(), 'Download'),
+    (DownloadDamaged(), 'Download again'),
+  ]) {
+    testWidgets(
+      'a wide row with a cover shows "$offered" and reports it once',
+      (tester) async {
+        final reports = RowReports();
+        await showRow(
+          tester,
+          _row(reports, cover: const SizedBox.expand(), download: download),
+        );
+
+        expect(typedOnRow(tester), contains('v_ $offered'));
+        expect(spokenLabels(tester), contains(offered));
+        expect(
+          placeOf(tester, offered).right,
+          lessThan(placeOf(tester, '3:21').left),
+        );
+        await tapWords(tester, offered);
+        expect(reports.all, ['download t7']);
+      },
+    );
+  }
+}
+
+void _playingDownloadTests() {
+  for (final (cover, playing) in const [
+    (null, 'PLAYING'),
+    (SizedBox.expand(), 'Playing'),
+  ]) {
+    final kind = cover == null ? 'without a cover' : 'with a cover';
+    testWidgets('a wide row $kind that is playing types "$playing" and no '
+        'Download', (tester) async {
+      await showRow(tester, _row(RowReports(), cover: cover, isPlaying: true));
+
+      expect(typedOnRow(tester), contains(playing));
+      expect(typedOnRow(tester), isNot(contains('Download')));
+      expect(spokenLabels(tester), isNot(contains('Download')));
     });
   }
 }

@@ -48,8 +48,9 @@ void _approvedTests() {
       testWidgets('the track rows of the ${page.name} page at '
           '${page.screen.width.round()} stand where the approved ones do, '
           '$theme', (tester) async {
-        final cover = sampleCover();
-        final rows = page.rows(RawImage(image: cover, fit: BoxFit.fill));
+        final rows = page.rows(
+          (album) => RawImage(image: sampleCover(album), fit: BoxFit.fill),
+        );
         for (final MapEntry(key: name, value: time) in _frames.entries) {
           if (!page.moves && time > Duration.zero) break;
           await _drawPage(

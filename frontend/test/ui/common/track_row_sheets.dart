@@ -33,23 +33,41 @@ List<TrackRow> _states(ui.Image image) {
   ];
 }
 
-List<TrackRow> _marks(ui.Image image) => [
-  _row('Download offered', offersDownload: true),
-  _row('Damaged, under a mouse', download: const DownloadDamaged()),
-  _row('With a detail', detail: 'last week'),
-  _row('Waits', download: const DownloadWaiting()),
-  _row('Downloads', download: const DownloadRunning(progress: 0.45)),
-  _row('Has just begun', download: const DownloadRunning(progress: null)),
-  _row('Saved', download: const DownloadSaved(quality: '192 kbps')),
-  _row('Of no known quality', download: const DownloadSaved(quality: null)),
-  _row('Damaged', download: const DownloadDamaged(), offersDownload: true),
-  _row('Is converted', isConverting: true),
-  _row('Another codec', unsupportedCodec: 'Opus'),
-  TrackRow(id: 'unknown', title: 'Nothing else known', onTap: (_) {}),
-];
+List<TrackRow> _marks(ui.Image image) {
+  final cover = RawImage(image: image, fit: BoxFit.fill);
+  return [
+    _row('Download offered', offersDownload: true),
+    _row('Damaged, under a mouse', download: const DownloadDamaged()),
+    _row('With a detail', detail: 'last week'),
+    _row('Waits', download: const DownloadWaiting()),
+    _row('Downloads', download: const DownloadRunning(progress: 0.45)),
+    _row('Has just begun', download: const DownloadRunning(progress: null)),
+    _row('Saved', download: const DownloadSaved(quality: '192 kbps')),
+    _row('Of no known quality', download: const DownloadSaved(quality: null)),
+    _row('Damaged', download: const DownloadDamaged(), offersDownload: true),
+    _row(
+      'Plays, damaged',
+      isPlaying: true,
+      download: const DownloadDamaged(),
+      offersDownload: true,
+    ),
+    _row('Is converted', isConverting: true),
+    _row('Another codec', unsupportedCodec: 'Opus'),
+    _row('A cover, Download', number: null, cover: cover, offersDownload: true),
+    _row(
+      'A cover, damaged',
+      number: null,
+      cover: cover,
+      download: const DownloadDamaged(),
+      offersDownload: true,
+    ),
+    TrackRow(id: 'unknown', title: 'Nothing else known', onTap: (_) {}),
+  ];
+}
 
 TrackRow _row(
   String title, {
+  int? number = 7,
   Widget? cover,
   String? detail,
   bool isPlaying = false,
@@ -63,7 +81,7 @@ TrackRow _row(
   bool offersDownload = false,
 }) => TrackRow(
   id: title,
-  number: 7,
+  number: number,
   cover: cover,
   title: title,
   length: const Duration(minutes: 3, seconds: 21),

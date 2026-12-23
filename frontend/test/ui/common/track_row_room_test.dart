@@ -80,6 +80,8 @@ void main() {
 
   _fullRowTests();
   _damagedTests();
+  _coverDownloadTests();
+  _playingDamagedTests();
   _titleTests();
 }
 
@@ -144,6 +146,81 @@ void _damagedTests() {
     await _showIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
     expect(typedOnRow(tester), contains('Damaged v_ Download again'));
   });
+}
+
+void _coverDownloadTests() {
+  testWidgets('a wide row with a cover leaves Download out where there is '
+      'little room, and keeps the rest', (tester) async {
+    final row = TrackRow(
+      id: 't7',
+      cover: const SizedBox(),
+      title: 'Salt Line',
+      length: const Duration(minutes: 3, seconds: 21),
+      onTap: (_) {},
+      onMore: (_, _) {},
+      onDownload: (_) {},
+    );
+    await _showIn(tester, row, width: 494, screenWidth: 840);
+    expect(typedOnRow(tester), 'Salt Line v_ Download 3:21 ...');
+    expect(spokenLabels(tester), contains('Download'));
+
+    // As wide as the docked queue.
+    await _showIn(tester, row, width: 320, screenWidth: 1280);
+    expect(typedOnRow(tester), 'Salt Line 3:21 ...');
+    expect(spokenLabels(tester), isNot(contains('Download')));
+  });
+
+  testWidgets('a wide row with a cover never cuts its length for Download, '
+      'at both text sizes', (tester) async {
+    final row = TrackRow(
+      id: 't7',
+      cover: const SizedBox(),
+      title: 'Salt Line',
+      length: const Duration(minutes: 3, seconds: 21),
+      download: const DownloadDamaged(),
+      onTap: (_) {},
+      onDownload: (_) {},
+    );
+    for (final textScale in [1.0, 1.3]) {
+      setTextScale(tester, textScale);
+      for (var width = 400.0; width <= 700; width += 20) {
+        await _showIn(tester, row, width: width, screenWidth: 1280);
+        expect(
+          typedOnRow(tester),
+          endsWith('Damaged · 3:21'),
+          reason: '$width pixels wide, at $textScale',
+        );
+      }
+    }
+  });
+}
+
+void _playingDamagedTests() {
+  for (final (cover, typed) in const [
+    (null, 'Salt Line PLAYING · Damaged v_ Download again 3:21 [...]'),
+    (SizedBox(), 'Salt Line v_ Download again Damaged · Playing ...'),
+  ]) {
+    testWidgets('a damaged track that is playing can be downloaded again, '
+        '${cover == null ? 'without' : 'with'} a cover', (tester) async {
+      final reports = RowReports();
+      final row = TrackRow(
+        id: 't7',
+        cover: cover,
+        title: 'Salt Line',
+        length: const Duration(minutes: 3, seconds: 21),
+        isPlaying: true,
+        download: const DownloadDamaged(),
+        onTap: reports.tap,
+        onMore: reports.more,
+        onDownload: reports.download,
+      );
+      await _showIn(tester, row, width: 1180, screenWidth: 1280);
+
+      expect(typedOnRow(tester), typed);
+      await tapWords(tester, 'Download again');
+      expect(reports.all, ['download t7']);
+    });
+  }
 }
 
 void _titleTests() {

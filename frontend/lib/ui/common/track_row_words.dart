@@ -54,9 +54,13 @@ extension TrackRowWords on TrackRow {
     DownloadSaved() => 'Download',
   };
 
-  /// Whether Download is offered.
+  /// Whether Download is offered. While the track plays, only for a damaged
+  /// download, which stays damaged until it is replaced.
   bool get offersDownload =>
-      onDownload != null && tickBox == null && download.canBeDownloaded;
+      onDownload != null &&
+      tickBox == null &&
+      download.canBeDownloaded &&
+      (!isPlaying || download is DownloadDamaged);
 
   bool get hasActions => actions.isNotEmpty && tickBox == null;
 

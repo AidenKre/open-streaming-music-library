@@ -131,7 +131,8 @@ class TrackRow extends StatelessWidget {
   final RowMenuCallback? onMore;
 
   /// Called for Download, or for 'Download again' where the [download] is
-  /// damaged. Null when it is not offered.
+  /// damaged. Null when it is not offered. While the track [isPlaying], only
+  /// 'Download again' is shown.
   final ValueChanged<String>? onDownload;
 
   bool get _takesTap => tickBox?.canBePicked ?? canPlay;

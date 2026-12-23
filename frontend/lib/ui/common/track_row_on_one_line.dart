@@ -190,8 +190,7 @@ class _States extends StatelessWidget {
   double get _playingGap => _hasBars ? 7 : 10;
 
   double _besidePlaying(BuildContext context) =>
-      _playingGap +
-      (_hasBars ? 16 * MediaQuery.textScalerOf(context).scale(1) : 0);
+      _playingGap + (_hasBars ? PlayingBars.widthAt(context) : 0);
 
   /// Beside [words] the [download] takes its whole width, so there has to be
   /// room for both.

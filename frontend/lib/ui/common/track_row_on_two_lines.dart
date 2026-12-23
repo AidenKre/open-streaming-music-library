@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';
@@ -103,7 +104,9 @@ class TrackRowOnTwoLines extends StatelessWidget {
         ? _gap + TrackRowDownload.widthAt(context, row) + _afterDownload
         : 0.0;
     final hasDownload =
-        downloadWidth > 0 && downloadWidth + _leastBeside <= 0.6 * width;
+        downloadWidth > 0 &&
+        downloadWidth + math.max(_leastBeside, _besideWidth(context)) <=
+            0.6 * width;
     final beside = 0.6 * width - (hasDownload ? downloadWidth : 0);
     return Row(
       children: [
@@ -174,6 +177,17 @@ class TrackRowOnTwoLines extends StatelessWidget {
     );
   }
 
+  double get _afterBars => _besideLines.isEmpty ? 3 : 11;
+
+  /// How wide all that stands beside the lines is, without Download.
+  double _besideWidth(BuildContext context) {
+    final words = _besideLines;
+    return (row.isPlaying ? PlayingBars.widthAt(context) + _afterBars : 0) +
+        (words.isEmpty
+            ? 0
+            : _gap + typedWidth(context, RowWords.spanOf(context.osml, words)));
+  }
+
   Widget _beside() {
     final words = _besideLines;
     return Row(
@@ -182,7 +196,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
         if (words.isNotEmpty) const SizedBox(width: _gap),
         if (row.isPlaying) ...[
           const PlayingBars(),
-          SizedBox(width: words.isEmpty ? 3 : 11),
+          SizedBox(width: _afterBars),
         ],
         if (words.isNotEmpty)
           Flexible(

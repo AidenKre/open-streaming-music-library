@@ -12,13 +12,18 @@ import 'package:frontend/ui/design/osml_theme.dart';
 class PlayingBars extends StatelessWidget {
   const PlayingBars({super.key});
 
+  static double widthAt(BuildContext context) => 16 * _scaleOf(context);
+
+  static double _scaleOf(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1);
+
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = _scaleOf(context);
     return RepaintBoundary(
       child: MotionClock(
         builder: (context, time) => CustomPaint(
-          size: const Size(16, 24) * scale,
+          size: Size(widthAt(context), 24 * scale),
           painter: _BarsPainter(
             time: time,
             ink: context.osml.color(.firstInk),
