@@ -23,3 +23,11 @@ String staleDownloadsBannerLabel(int count) =>
         'This library belongs to another server. Network features are paused.',
   ),
 };
+
+/// Marks a track in a codec this device cannot decode.
+const unsupportedCodecLabel = 'Unsupported codec';
+
+/// Explains [unsupportedCodecLabel] for [codec], named as a person reads it.
+String unsupportedCodecExplanation(String codec) =>
+    'This device can’t play $codec. Online it streams transcoded; offline it '
+    'is skipped.';

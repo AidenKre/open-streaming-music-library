@@ -1,0 +1,131 @@
+import 'package:flutter/widgets.dart';
+import 'package:frontend/models/ui/row_download.dart';
+import 'package:frontend/ui/design/tick_box.dart';
+
+import 'row_action.dart';
+
+/// One track of a list.
+///
+/// On a compact layout, and wherever it has a [cover], it has two lines: the
+/// title, and under it what else is known. Without a cover, all of it stands in
+/// one line on a wider layout. What is not given is left out.
+///
+/// A title that is too long scrolls while the track [isPlaying] and while the
+/// row is hovered or focused; any other is cut with '…'.
+///
+/// Its buttons are, from left to right: Download, the [actions] while the row
+/// is hovered or the keyboard focus is in it, and '...'. On a compact layout
+/// '...' is the only one, and with a [tickBox] there is none. A press on a
+/// button is not a tap on the row.
+///
+/// A screen reader finds the row as one item that says its title and all it
+/// shows, with the action 'More actions' where there is an [onLongPress], and
+/// each button as an item of its own.
+class TrackRow extends StatelessWidget {
+  const TrackRow({
+    super.key,
+    required this.id,
+    this.number,
+    this.cover,
+    required this.title,
+    this.artist,
+    this.album,
+    this.length,
+    this.detail,
+    this.isPlaying = false,
+    this.isNext = false,
+    this.download = const NotDownloaded(),
+    this.isConverting = false,
+    this.unsupportedCodec,
+    this.canPlay = true,
+    this.tickBox,
+    this.ruled = false,
+    this.actions = const [],
+    this.alwaysShowsMore = true,
+    required this.onTap,
+    this.onLongPress,
+    this.onRightClick,
+    this.onMore,
+    this.onDownload,
+  });
+
+  /// What the callbacks are given. Never shown.
+  final String id;
+
+  /// Its place on the album or in the queue.
+  final int? number;
+
+  /// The picture, in a square that the row sizes. It is not spoken.
+  final Widget? cover;
+
+  /// As a person reads it: a track without a title has its stand-in here.
+  final String title;
+
+  final String? artist;
+
+  /// On a compact layout it is shown only where there is no [artist].
+  final String? album;
+
+  final Duration? length;
+
+  /// What the page has to say of the track: 'last week', 'Added 3 Dec'. It
+  /// stands before [length].
+  final String? detail;
+
+  /// Whether it is the current track. It then has moving bars, which stand
+  /// still where `OsmlMotion` does not allow motion.
+  final bool isPlaying;
+
+  /// Whether it plays after the current track: marked 'NEXT', unless it
+  /// [isPlaying] itself.
+  final bool isNext;
+
+  /// Shown as 'Waiting', 'Downloading 45%', 'Saved · 192 kbps' or 'Damaged'.
+  /// Progress and quality are left out while they are unknown.
+  final RowDownload download;
+
+  /// Shown as 'Converting'.
+  final bool isConverting;
+
+  /// The codec this device cannot decode, named as a person reads it; null when
+  /// it can. Shown as `unsupportedCodecLabel`, which gives its
+  /// `unsupportedCodecExplanation` under a pointer and to a screen reader.
+  final String? unsupportedCodec;
+
+  /// Whether the track can play now. One that cannot is dimmed and reports no
+  /// tap, but its menu still opens. With a [tickBox] it does report a tap, for
+  /// it can be picked.
+  final bool canPlay;
+
+  /// The box at its start while the user picks tracks; null at other times. A
+  /// press on it is a tap on the row. A ticked row has the selected look; one
+  /// that cannot be picked is dimmed and reports no tap.
+  final TickBoxLook? tickBox;
+
+  /// Whether a thin rule runs below it on a layout that is not compact.
+  final bool ruled;
+
+  final List<RowAction> actions;
+
+  /// Whether '...' always stands there, or only together with the [actions].
+  final bool alwaysShowsMore;
+
+  final ValueChanged<String> onTap;
+
+  /// Called for a long press, after which no tap is reported, and for the
+  /// screen reader's 'More actions'.
+  final RowMenuCallback? onLongPress;
+
+  /// Called for a right-click, and for the menu key and Shift+F10.
+  final RowMenuCallback? onRightClick;
+
+  /// Called for '...'. Without it there is no '...'.
+  final RowMenuCallback? onMore;
+
+  /// Called for Download, or for 'Download again' where the [download] is
+  /// damaged. Null when it is not offered.
+  final ValueChanged<String>? onDownload;
+
+  @override
+  Widget build(BuildContext context) => throw UnimplementedError();
+}
