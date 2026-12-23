@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -173,9 +174,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
                         'Your library has not synced to this device yet.',
                       )
                     : syncFailedOffline
-                    ? const ListStatusMessage(
-                        LibrarySyncStatusView.failedMessage,
-                      )
+                    ? const ListStatusMessage(SyncFailedLine.sentence)
                     // A running or failed sync: the device list may not be
                     // the server's library.
                     : const Align(
