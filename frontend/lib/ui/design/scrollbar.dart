@@ -9,17 +9,12 @@ const _thumbWidth = 5.0;
 const _trackWidth = 3.0;
 
 /// A scrollbar over the right edge of [child], a view that scrolls up and down
-/// with [controller]: a thumb of [OsmlColor.firstInk], 5 pixels wide, on a
-/// track of [OsmlColor.border], 3 pixels wide and as high as [child].
+/// with [controller]. Dragging the thumb scrolls [child], and a click on the
+/// track turns a page towards it.
 ///
-/// While a mouse is where a press would take the bar, the track is in
-/// [OsmlColor.borderStrong]. While the thumb is dragged, the thumb is in
-/// [OsmlColor.tap] too, also when the mouse has left the bar.
-///
-/// The bar takes a press in the last 13 pixels of the width of [child], and is
-/// drawn in the middle of them. What is to be read or pressed in [child] ends
-/// [OsmlSpace.lg] before its right edge. Dragging the thumb scrolls [child],
-/// and a click on the track turns a page towards it.
+/// The bar takes a press in the last 13 pixels of the width of [child], more
+/// than it draws. What is to be read or pressed in [child] ends [OsmlSpace.lg]
+/// before its right edge.
 ///
 /// A mouse and a trackpad show the bar and a finger hides it, whichever was
 /// over [child] last. While it is hidden it takes no input. A finger never
