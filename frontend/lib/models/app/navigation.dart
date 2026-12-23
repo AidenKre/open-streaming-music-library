@@ -3,7 +3,20 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The shell's tabs, in the order the bottom navigation lists them.
-enum ShellTab { home, library, search, queue }
+enum ShellTab {
+  home,
+  library,
+  search,
+  queue;
+
+  /// The tab's name as the user reads it.
+  String get label => switch (this) {
+    home => 'Home',
+    library => 'Library',
+    search => 'Search',
+    queue => 'Queue',
+  };
+}
 
 /// Where the user is, as plain data: the shown tab, the pages of every tab
 /// and how far each page is scrolled.
@@ -37,15 +50,14 @@ final class NavigationState {
   /// not built.
   List<Destination> get pages => stackOf(tab);
 
+  /// Whether [destination] is a page of some tab, shown or not.
+  bool isOpen(Destination destination) =>
+      stacks.values.any((stack) => stack.contains(destination));
+
   double offsetOf(Destination destination) => offsets[destination] ?? 0;
 
   double rootOffsetOf(ShellTab tab) => rootOffsets[tab] ?? 0;
 }
-
-bool _isOpen(
-  Destination destination,
-  Map<ShellTab, List<Destination>> stacks,
-) => stacks.values.any((stack) => stack.contains(destination));
 
 abstract interface class NavigationCommands {
   /// Shows [tab] as it was left.
@@ -92,7 +104,9 @@ class Navigation extends Notifier<NavigationState>
     if (stack.isEmpty) return false;
     final stacks = _withStack(state.tab, stack.sublist(0, stack.length - 1));
     final offsets = Map.of(state.offsets);
-    if (!_isOpen(stack.last, stacks)) offsets.remove(stack.last);
+    if (!NavigationState(stacks: stacks).isOpen(stack.last)) {
+      offsets.remove(stack.last);
+    }
     _replace(
       stacks: stacks,
       offsets: Map<Destination, double>.unmodifiable(offsets),
@@ -102,7 +116,7 @@ class Navigation extends Notifier<NavigationState>
 
   @override
   void setScrollOffset(Destination destination, double offset) {
-    if (!_isOpen(destination, state.stacks)) return;
+    if (!state.isOpen(destination)) return;
     _replace(
       offsets: Map<Destination, double>.unmodifiable({
         ...state.offsets,

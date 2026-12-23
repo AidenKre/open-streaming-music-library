@@ -172,6 +172,24 @@ final class PlayNextReceipt extends ValueEqual {
   List<Object?> get fields => [sessionId, itemIds];
 }
 
+/// The entries added by hand that one Clear took out of the queue
+/// [sessionId]: what an Undo of it puts back.
+final class ClearedQueue extends ValueEqual {
+  ClearedQueue({
+    required this.sessionId,
+    required List<({int itemId, String uuid})> entries,
+  }) : entries = List.unmodifiable(entries);
+
+  final int sessionId;
+
+  /// The removed entries, in the order they would have played. Their item ids
+  /// tell two Clears of the same tracks apart.
+  final List<({int itemId, String uuid})> entries;
+
+  @override
+  List<Object?> get fields => [sessionId, entries];
+}
+
 /// What an [Enqueue] added to a running queue.
 sealed class QueueAddition extends ValueEqual {
   const QueueAddition({required this.count, required this.title});

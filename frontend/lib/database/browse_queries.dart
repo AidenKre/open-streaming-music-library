@@ -5,12 +5,12 @@ mixin _BrowseQueries on _$AppDatabase {
 
   /// The rows of [filter] as `FROM ... WHERE ...` with its variables: a track
   /// is `tm` and `t`, with [withAlbums] its album, if any, is `a`, and with a
-  /// search text its match is `found` (see [_foundJoin]). [orderJoins] are
+  /// search text its match is `found` (see [_foundJoin]). [joins] are
   /// further joins, without variables.
   (String, List<Variable>) _trackRows(
     _TrackFilter filter, {
     bool withAlbums = false,
-    String orderJoins = '',
+    String joins = '',
   }) {
     final _TrackFilter(:artistId, :albumId, :singlesOnly) = filter;
     if (albumId != null && artistId == null) {
@@ -19,7 +19,7 @@ mixin _BrowseQueries on _$AppDatabase {
 
     var from =
         'FROM trackmetadata AS tm '
-        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id$orderJoins';
+        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id$joins';
     final vars = <Variable>[];
     final whereClauses = <String>[];
 
@@ -77,7 +77,7 @@ mixin _BrowseQueries on _$AppDatabase {
     final (rows, vars) = _trackRows(
       filter,
       withAlbums: albumOrder.isNotEmpty,
-      orderJoins: byPlayed ? _playedJoin('uuid_id', 'tm.uuid_id') : '',
+      joins: byPlayed ? _playedJoin('uuid_id', 'tm.uuid_id') : '',
     );
     var sql = 'SELECT $columns $rows';
 
@@ -249,7 +249,7 @@ mixin _BrowseQueries on _$AppDatabase {
     final (rows, vars) = _parentRows(
       query,
       '($projection)',
-      orderJoins: [
+      joins: [
         if (withAddedAt) _newestJoin(column, 'a.id'),
         if (byPlayed) _playedJoin(column, 'a.id'),
       ].join(),
@@ -273,14 +273,14 @@ mixin _BrowseQueries on _$AppDatabase {
 
   /// The rows of a list of albums or artists as `FROM ... WHERE ...` with its
   /// variables. [source] is the table or a projection of it, aliased `a`;
-  /// [orderJoins] are further joins, without variables.
+  /// [joins] are further joins, without variables.
   (String, List<Variable>) _parentRows(
     ListQuery query,
     String source, {
-    String orderJoins = '',
+    String joins = '',
   }) {
     final parent = _parentOf(query.kind);
-    var from = 'FROM $source AS a$orderJoins';
+    var from = 'FROM $source AS a$joins';
     final vars = <Variable>[];
     final whereClauses = [_hasTrack(parent.trackColumn, 'a.id', query.filter)];
 
@@ -465,6 +465,72 @@ mixin _BrowseQueries on _$AppDatabase {
     }
 
     return (query, vars);
+  }
+
+  /// Reactive rows of the facts of [artistIds], for `ArtistFacts.fromQueryRow`,
+  /// each with the artist's `id`; no row for an id without an artist. The
+  /// albums and tracks are those of the lists of [_parentRows] and
+  /// [_trackRows]. `cover_1` to `cover_[maxCovers]` are the covers of the
+  /// first albums in [albumOrder]. The ids are one variable, a JSON list: a
+  /// long list would pass SQLite's limit on variables.
+  Stream<List<QueryRow>> watchArtistFacts(
+    Iterable<int> artistIds, {
+    required List<AlbumOrderParameter> albumOrder,
+    required int maxCovers,
+    bool downloadedOnly = false,
+  }) {
+    final filter = _downloadedFilter(downloadedOnly);
+    final (albumRows, albumVars) = _parentRows(
+      ListQuery(kind: MediaKind.albums, filter: filter),
+      'albums',
+      joins: ' INNER JOIN asked ON asked.id = a.artist_id',
+    );
+    final (trackRows, trackVars) = _trackRows(
+      _TrackFilter(filter: filter),
+      withAlbums: true,
+      joins: ' INNER JOIN asked ON asked.id = tm.artist_id',
+    );
+    final order = [
+      for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
+    ].join(', ');
+    final cover = _coverArtSubquery(
+      'album_id',
+      'placed.id',
+      downloadedOnly: downloadedOnly,
+    );
+    final places = [for (var n = 1; n <= maxCovers; n++) n];
+    return customSelect(
+      'WITH asked AS (SELECT DISTINCT value AS id FROM json_each(?)), '
+      'placed AS (SELECT a.id, a.artist_id, ROW_NUMBER() OVER '
+      '(PARTITION BY a.artist_id ORDER BY $order) AS place $albumRows), '
+      'covered AS (SELECT artist_id, place, '
+      'CASE WHEN place <= $maxCovers THEN ($cover) END AS cover_art_id '
+      'FROM placed), '
+      'own_albums AS (SELECT artist_id, COUNT(*) AS album_count, '
+      '${places.map((n) => 'MAX(cover_art_id) FILTER (WHERE place = $n) '
+          'AS cover_$n').join(', ')} '
+      'FROM covered GROUP BY artist_id), '
+      'own_tracks AS (SELECT tm.artist_id, COUNT(*) AS track_count, '
+      'COUNT(*) FILTER (WHERE $singleGroupingPredicate) AS single_count, '
+      '${_completeSum('tm.duration')} AS duration '
+      '$trackRows GROUP BY tm.artist_id) '
+      'SELECT artists.id, '
+      'COALESCE(own_albums.album_count, 0) AS album_count, '
+      'COALESCE(own_tracks.single_count, 0) AS single_count, '
+      'COALESCE(own_tracks.track_count, 0) AS track_count, '
+      'CASE WHEN own_tracks.track_count IS NULL THEN 0.0 '
+      'ELSE own_tracks.duration END AS duration, '
+      '${places.map((n) => 'own_albums.cover_$n').join(', ')} '
+      'FROM asked INNER JOIN artists ON artists.id = asked.id '
+      'LEFT JOIN own_albums ON own_albums.artist_id = artists.id '
+      'LEFT JOIN own_tracks ON own_tracks.artist_id = artists.id',
+      variables: [
+        Variable.withString(jsonEncode([...artistIds])),
+        ...albumVars,
+        ...trackVars,
+      ],
+      readsFrom: {albums, artists, trackmetadata, tracks},
+    ).watch();
   }
 
   // ── Album queries ─────────────────────────────────────────────────────

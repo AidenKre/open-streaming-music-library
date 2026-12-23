@@ -82,7 +82,7 @@ ItemMenuReading _watchTrack(
       isDamaged: track.isDownloadDamaged,
       isCurrentEntry: _watchIsCurrentEntry(ref, subject),
     ),
-    isGone: _isGone(read),
+    isGone: read.isGone,
   );
 }
 
@@ -91,7 +91,7 @@ ItemMenuReading _watchAlbum(
   ItemMenuSubject subject,
   AlbumScope scope,
 ) {
-  final read = ref.watch(_albumProvider(scope));
+  final read = ref.watch(albumSummaryProvider(scope));
   final counts = ref.watch(albumDownloadCountsProvider(scope.albumId)).value;
   return (
     subject: subject,
@@ -108,7 +108,7 @@ ItemMenuReading _watchAlbum(
       null => null,
     },
     facts: _collectionFacts(ref, scope, counts?.downloaded),
-    isGone: _isGone(read),
+    isGone: read.isGone,
   );
 }
 
@@ -135,7 +135,7 @@ ItemMenuReading _watchArtist(
       null => null,
     },
     facts: _collectionFacts(ref, scope, counts?.downloaded),
-    isGone: _isGone(read),
+    isGone: read.isGone,
   );
 }
 
@@ -144,14 +144,6 @@ ItemMenuFacts _collectionFacts(Ref ref, LibraryScope scope, int? downloaded) =>
       availability: ref.watch(playbackAvailabilityProvider(scope)),
       downloadedCount: downloaded,
       offersConvert: false,
-    );
-
-bool _isGone(AsyncValue<Object?> read) => read.hasValue && read.value == null;
-
-final _albumProvider = StreamProvider.autoDispose
-    .family<AlbumSummary?, AlbumScope>(
-      (ref, album) =>
-          ref.watch(browseRepositoryProvider).watchAlbumSummary(album),
     );
 
 /// An artist with the numbers of their albums, without the single groupings,

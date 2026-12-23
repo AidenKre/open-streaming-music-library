@@ -29,6 +29,11 @@ final _answers =
         app: _desktop,
         web: _desktop,
       ),
+      'showsScrollbarAtFirst': (
+        (c) => c.showsScrollbarAtFirst,
+        app: _desktop,
+        web: _desktop,
+      ),
       'anchorsMenus': ((c) => c.anchorsMenus, app: _desktop, web: _desktop),
       'unfocusedWindowIsInFront': (
         (c) => c.unfocusedWindowIsInFront,

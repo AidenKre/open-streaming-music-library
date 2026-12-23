@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -8,6 +6,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
+import '../helpers/follow_stream.dart';
 import '../helpers/test_database.dart';
 import 'sorts_of_every_kind.dart';
 
@@ -363,54 +362,46 @@ void _liveTests() {
   group('singles live list', () {
     test('emits again when a track or its grouping changes', () async {
       await _add('a', title: 'Old', year: 2020);
-      final lists = StreamIterator(
+      final nextList = followStream(
         _repo
             .watchTrackRows(_allSingles)
             .map((rows) => [for (final track in rows) track.title]),
       );
-      addTearDown(lists.cancel);
 
-      expect(await lists.moveNext(), isTrue);
-      expect(lists.current, ['Old']);
+      expect(await nextList(), ['Old']);
 
       await _db
           .update(_db.trackmetadata)
           .write(const TrackmetadataCompanion(title: Value('New')));
-      expect(await lists.moveNext(), isTrue);
-      expect(lists.current, ['New']);
+      expect(await nextList(), ['New']);
 
       await _db
           .update(_db.albums)
           .write(const AlbumsCompanion(isSingleGrouping: Value(false)));
-      expect(await lists.moveNext(), isTrue);
-      expect(lists.current, isEmpty);
+      expect(await nextList(), isEmpty);
 
       await _db
           .update(_db.albums)
           .write(const AlbumsCompanion(isSingleGrouping: Value(true)));
-      expect(await lists.moveNext(), isTrue);
-      expect(lists.current, ['New']);
+      expect(await nextList(), ['New']);
     });
 
     test(
       'a searched list emits again when an edit makes a track match',
       () async {
         await _add('a', title: 'Old');
-        final lists = StreamIterator(
+        final nextList = followStream(
           _repo
               .watchTrackRows(
                 ListQuery(kind: MediaKind.singles, searchText: 'new'),
               )
               .map((rows) => [for (final track in rows) track.title]),
         );
-        addTearDown(lists.cancel);
 
-        expect(await lists.moveNext(), isTrue);
-        expect(lists.current, isEmpty);
+        expect(await nextList(), isEmpty);
 
         await _db.applyOptimisticTrackEdit('a', {'title': 'New'});
-        expect(await lists.moveNext(), isTrue);
-        expect(lists.current, ['New']);
+        expect(await nextList(), ['New']);
       },
     );
   });

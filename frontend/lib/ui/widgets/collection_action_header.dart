@@ -32,12 +32,10 @@ class CollectionActionHeader extends ConsumerWidget {
         final enabled = availability.canPlay && !controls.busy && !empty;
         final loading =
             controls.busy || (availability.isUnknown && !availability.canPlay);
-        final unplayable = !availability.isUnknown && !availability.canPlay;
         final note =
             controls.message ??
-            (unplayable
-                ? nothingPlaysOfflineMessage
-                : (empty ? 'No tracks to play.' : null));
+            playOffReasonOf(availability) ??
+            (empty ? 'No tracks to play.' : null);
         final enabledRetry = availability.canPlay && !empty;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
