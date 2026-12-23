@@ -2,7 +2,7 @@
 
 The request hash is SHA-256 of the canonical JSON of the *validated* request:
 keys sorted, no insignificant whitespace, sets sorted, absent fields omitted.
-``Database._with_operation_in`` answers New, Replay(result_ref) or raises
+``Database._with_operation_in`` answers New, Replay(result) or raises
 ``OperationConflict`` (409 ``operation_conflict``), and never sees another
 owner's receipt.
 """
@@ -230,13 +230,11 @@ def _op(
     )
 
 
-def _set(
-    conn: sqlite3.Connection, owner: int, result_ref: str, *, operation_uuid: UUID = U1
-) -> None:
+def _set(conn: sqlite3.Connection, owner: int, result: str, *, operation_uuid: UUID = U1) -> None:
     _in_transaction(
         conn,
         lambda: Database._set_operation_result_in(
-            conn, owner_id=owner, operation_uuid=operation_uuid, result_ref=result_ref
+            conn, owner_id=owner, operation_uuid=operation_uuid, result=result
         ),
     )
 
@@ -254,7 +252,7 @@ OTHER_BODY = _commit(f'{{"operation_uuid": "{U1}", "base_review_version": 3}}')
 
 def _rows(conn: sqlite3.Connection) -> list[Any]:
     return conn.execute(
-        "SELECT owner_id, operation_uuid, kind, request_hash, created_at, result_ref "
+        "SELECT owner_id, operation_uuid, kind, request_hash, created_at, result "
         "FROM operation_receipts ORDER BY owner_id"
     ).fetchall()
 
@@ -365,7 +363,7 @@ def test_the_primitive_refuses_to_run_outside_the_callers_write_transaction(
             conn, owner_id=SAM, operation_uuid=U1, kind=KIND, request_model=BODY, now=100
         )
     with pytest.raises(RuntimeError):
-        Database._set_operation_result_in(conn, owner_id=SAM, operation_uuid=U1, result_ref="x")
+        Database._set_operation_result_in(conn, owner_id=SAM, operation_uuid=U1, result="x")
     assert _rows(conn) == []
 
 

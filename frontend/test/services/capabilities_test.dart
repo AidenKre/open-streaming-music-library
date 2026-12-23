@@ -72,6 +72,11 @@ final _answers =
         app: {_macOS, _windows, _iOS, _android},
         web: {},
       ),
+      'flutterOmitsReduceMotion': (
+        (c) => c.flutterOmitsReduceMotion,
+        app: {_macOS},
+        web: {},
+      ),
     };
 
 Set<TargetPlatform> _yesOn(_Answer answer, {required bool isWeb}) => {

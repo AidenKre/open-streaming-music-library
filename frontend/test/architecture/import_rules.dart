@@ -164,3 +164,231 @@ class OfferedValuesRule extends Rule {
     }
   }
 }
+
+/// Each class that extends [base], directly or through a class of the app,
+/// has three parts, wherever its file and theirs are:
+/// - a commands interface: one that it, or a class it extends, `implements`;
+/// - a state provider: a `NotifierProvider` whose first type argument is it;
+/// - a commands provider: a `Provider` whose first type argument is such an
+///   interface.
+///
+/// Each part is known by its type, never by its name, so a type of the same
+/// name in another file does not count. An abstract class needs none of them.
+/// A class without the interface is told only of that and the state provider.
+class StateHolderShapeRule extends Rule {
+  const StateHolderShapeRule(this.base, {required super.because});
+
+  final String base;
+
+  /// A class `declares Till without a commands interface`, `without a state
+  /// provider` or `without a commands provider`, in this order.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final holder in _holdersOf(tree, base)) {
+      Offence without(String part) => Offence(
+        holder.file,
+        'declares ${holder.name} without a $part',
+        because,
+      );
+      bool isOffered(String provider, Set<_Declared> types) =>
+          _providersOf(tree, provider, of: types).isNotEmpty;
+
+      final commands = _interfacesOf(tree, holder);
+      if (commands.isEmpty) yield without('commands interface');
+      if (!isOffered('NotifierProvider', {holder})) {
+        yield without('state provider');
+      }
+      if (commands.isNotEmpty && !isOffered('Provider', commands)) {
+        yield without('commands provider');
+      }
+    }
+  }
+}
+
+/// The state of each class that extends [base] is made of types of the class's
+/// own feature, of [mayHold] and of packages.
+///
+/// The state is the second type argument of the class's state provider (see
+/// [StateHolderShapeRule]). Each type of the feature in it is looked into: what
+/// it holds (see [SourceType]) and the classes and enums that extend or
+/// implement it. Its fields need a written type, as nothing else tells what
+/// they are. A type of a package is left to the rules on imports.
+class StateTypesRule extends Rule {
+  const StateTypesRule(
+    this.base, {
+    required this.mayHold,
+    required super.because,
+  });
+
+  final String base;
+  final List<Layer> mayHold;
+
+  /// The file of the holding type `keeps Cup of stock/cup.dart in TeaRow` or
+  /// `keeps a field without a written type in TeaRow`. For a type named by the
+  /// provider itself, the holder is the class.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    final lookedInto = <_Declared>{};
+    for (final holder in _holdersOf(tree, base)) {
+      final states = {
+        for (final (file, provider) in _providersOf(
+          tree,
+          'NotifierProvider',
+          of: {holder},
+        ))
+          if (provider.arguments.elementAtOrNull(1) case final state?)
+            ..._declaredAs(tree, state.names, seenFrom: file),
+      };
+      yield* _offencesOf(tree, holder, states, lookedInto);
+    }
+  }
+
+  /// What is wrong with the types [holder] is made of and, but for those in
+  /// [lookedInto], with what these are made of.
+  Iterable<Offence> _offencesOf(
+    SourceTree tree,
+    _Declared holder,
+    Set<_Declared> madeOf,
+    Set<_Declared> lookedInto,
+  ) sync* {
+    final feature = tree.files[holder.file]!.feature;
+    for (final type in madeOf) {
+      if (tree.files[type.file]!.feature == feature) {
+        if (lookedInto.add(type)) {
+          if (_declarationsOf(tree, type).any((own) => own.hasUntypedField)) {
+            yield Offence(
+              type.file,
+              'keeps a field without a written type in ${type.name}',
+              because,
+            );
+          }
+          yield* _offencesOf(tree, type, _madeOf(tree, type), lookedInto);
+        }
+      } else if (!mayHold.any((layer) => layer.holds(type.file))) {
+        yield Offence(
+          holder.file,
+          'keeps ${type.name} of ${type.file} in ${holder.name}',
+          because,
+        );
+      }
+    }
+  }
+
+  /// What [type] holds and what in its feature may stand in its place.
+  Set<_Declared> _madeOf(SourceTree tree, _Declared type) {
+    final file = tree.files[type.file]!;
+    return {
+      ..._declaredAs(tree, [
+        for (final declared in _declarationsOf(tree, type)) ...declared.holds,
+      ], seenFrom: type.file),
+      for (final other in tree.files.values)
+        if (other.feature == file.feature)
+          for (final declared in other.classes)
+            if (_declaredAs(
+              tree,
+              [
+                ...declared.supertypes,
+                ...declared.interfaces,
+              ].where((base) => base.name == type.name),
+              seenFrom: other.path,
+            ).contains(type))
+              (name: declared.name, file: other.path),
+    };
+  }
+}
+
+/// What is written of [type] in its file; nothing for one of a generated part.
+Iterable<SourceType> _declarationsOf(SourceTree tree, _Declared type) =>
+    tree.files[type.file]!.types.where((own) => own.name == type.name);
+
+/// No file in [layer] is longer than [atMost] lines.
+class FileLengthRule extends Rule {
+  const FileLengthRule(
+    this.layer, {
+    required this.atMost,
+    required super.because,
+  });
+
+  final Layer layer;
+  final int atMost;
+
+  /// A file `has 401 lines, over 400`.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => [
+    for (final file in tree.files.values)
+      if (layer.holds(file.path) && file.lines > atMost)
+        Offence(file.path, 'has ${file.lines} lines, over $atMost', because),
+  ];
+}
+
+/// A type of the app: its name and the file that declares it.
+typedef _Declared = ({String name, String file});
+
+/// The types of the app that [names] mean in the file [seenFrom].
+Set<_Declared> _declaredAs(
+  SourceTree tree,
+  Iterable<SourceName> names, {
+  required String seenFrom,
+}) => {
+  for (final name in names)
+    if (tree.fileDeclaring(name, seenFrom: seenFrom) case final file?)
+      (name: name.name, file: file),
+};
+
+/// The classes that extend [base], directly or through a class of the app, and
+/// of which an object can be made.
+Iterable<_Declared> _holdersOf(SourceTree tree, String base) {
+  bool extendsBase(_Declared type) => _codeOf(tree, type)
+      .expand((code) => code.$2.supertypes)
+      .any((supertype) => supertype.name == base);
+
+  return [
+    for (final file in tree.files.values)
+      for (final declared in file.classes)
+        if (!declared.isAbstract) (name: declared.name, file: file.path),
+  ].where(extendsBase);
+}
+
+/// The interfaces of the app that [type], or a class it takes code from,
+/// `implements`.
+Set<_Declared> _interfacesOf(SourceTree tree, _Declared type) => {
+  for (final (file, declared) in _codeOf(tree, type))
+    ..._declaredAs(tree, declared.interfaces, seenFrom: file),
+};
+
+/// The class [type] and the classes of the app it takes code from, each with
+/// the path of its file.
+Iterable<(String, SourceClass)> _codeOf(SourceTree tree, _Declared type) {
+  final code = <(String, SourceClass)>[];
+  final visited = <_Declared>{};
+  void visit(_Declared type) {
+    if (!visited.add(type)) return;
+    for (final declared in tree.files[type.file]!.classes) {
+      if (declared.name != type.name) continue;
+      code.add((type.file, declared));
+      _declaredAs(
+        tree,
+        declared.supertypes,
+        seenFrom: type.file,
+      ).forEach(visit);
+    }
+  }
+
+  visit(type);
+  return code;
+}
+
+/// The providers of the kind [type] whose first type argument is one of [of],
+/// each with the path of its file.
+Iterable<(String, SourceProvider)> _providersOf(
+  SourceTree tree,
+  String type, {
+  required Set<_Declared> of,
+}) => [
+  for (final file in tree.files.values)
+    for (final provider in file.providers)
+      if (provider.type == type)
+        if (provider.arguments.firstOrNull?.name case final name?)
+          if (_declaredAs(tree, [name], seenFrom: file.path).any(of.contains))
+            (file.path, provider),
+];

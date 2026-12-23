@@ -348,11 +348,13 @@ mixin _BrowseQueries on _$AppDatabase {
       query += ' WHERE ${whereClauses.join(' AND ')}';
     }
 
-    if (orderBy.isNotEmpty) {
-      query += ' ORDER BY ${orderBy.map(_artistOrderTerm).join(', ')}';
-    } else {
-      query += ' ORDER BY name COLLATE NOCASE ASC';
-    }
+    final order = orderBy.isNotEmpty
+        ? orderBy
+        : [
+            ArtistOrderParameter(column: 'name'),
+            ArtistOrderParameter(column: 'id'),
+          ];
+    query += ' ORDER BY ${order.map(_artistOrderTerm).join(', ')}';
 
     if (limit != null) {
       query += ' LIMIT ?';
@@ -443,6 +445,50 @@ mixin _BrowseQueries on _$AppDatabase {
       readsFrom: {albums, artists, trackmetadata, tracks},
     ).watch();
   }
+
+  /// Reactive row of one album with the facts of its tracks, for
+  /// `AlbumSummary.fromQueryRow`; no row for an album without a track.
+  Stream<List<QueryRow>> watchAlbumSummary({
+    required int artistId,
+    required int albumId,
+  }) {
+    const onDevice = 'FILTER (WHERE $usableDownloadPredicate)';
+    return customSelect(
+      'SELECT listed.*, facts.* FROM ('
+      '${_albumProjection(downloadedOnly: false)} WHERE a.id = ?) AS listed '
+      'INNER JOIN (SELECT COUNT(*) AS track_count, '
+      '${_completeSum('tm.duration')} AS duration, '
+      '${_sharedValue('tm.codec')} AS codec, '
+      '${_sharedValue('tm.sample_rate_hz')} AS sample_rate_hz, '
+      'COUNT(*) $onDevice AS downloaded_count, '
+      '${_completeSum('t.file_size_bytes', onDevice)} AS downloaded_bytes, '
+      '${_sharedValue('t.downloaded_quality', onDevice)} '
+      'AS downloaded_quality '
+      'FROM trackmetadata AS tm '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'WHERE tm.artist_id = ? AND tm.album_id = ?) AS facts '
+      'ON facts.track_count > 0',
+      variables: [
+        Variable.withInt(albumId),
+        Variable.withInt(artistId),
+        Variable.withInt(albumId),
+      ],
+      readsFrom: {albums, artists, trackmetadata, tracks},
+    ).watch();
+  }
+
+  /// SQL aggregate: the sum of [column], NULL when a row has no value or there
+  /// is no row. [filter] is the `FILTER` clause that picks the rows.
+  static String _completeSum(String column, [String filter = '']) =>
+      'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
+      'THEN SUM($column) $filter END';
+
+  /// SQL aggregate: the one value of [column] all rows have, NULL when a row
+  /// has none or another, or there is no row. [filter] as in [_completeSum].
+  static String _sharedValue(String column, [String filter = '']) =>
+      'CASE WHEN COUNT($column) $filter = COUNT(*) $filter '
+      'AND MIN($column) $filter = MAX($column) $filter '
+      'THEN MIN($column) $filter END';
 
   /// The best [limitPerType] matches per requested kind, in FTS rank order.
   /// Each ranked query reads ONE row beyond the limit: the extra row is never
