@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/search_text.dart';
 
 /// The one search primitive shared by every search surface (the global
 /// Search page, the in-page search on the root browse tabs, and
@@ -94,7 +95,6 @@ class LibrarySearchController extends ChangeNotifier
     required this.types,
     required this.limitPerType,
     required bool Function() downloadedOnly,
-    this.debounce = const Duration(milliseconds: 300),
   }) : _repository = repository,
        _downloadedOnly = downloadedOnly;
 
@@ -110,9 +110,9 @@ class LibrarySearchController extends ChangeNotifier
   /// scroll); [isCapped] tells the UI when to suggest refining.
   @override
   final int limitPerType;
-  final Duration debounce;
+  Duration get debounce => SearchText.wait;
 
-  String _query = '';
+  late final _text = SearchText(onChanged: (_) => unawaited(_search()));
   bool _isSearching = false;
   LibrarySearchResults _results = emptySearchResults;
   bool _failed = false;
@@ -124,14 +124,13 @@ class LibrarySearchController extends ChangeNotifier
   /// A download patch was dropped because a search was replacing the rows;
   /// redone if that search fails and keeps the old rows.
   bool _patchDroppedForSearch = false;
-  Timer? _debounceTimer;
   bool _disposed = false;
 
   @override
-  String get query => _query;
+  String get query => _text.text;
 
   @override
-  bool get isActive => _query.isNotEmpty;
+  bool get isActive => query.isNotEmpty;
 
   /// A fetch for the current query is in flight. The previous results stay
   /// visible meanwhile, so typing doesn't flash an empty list.
@@ -171,28 +170,17 @@ class LibrarySearchController extends ChangeNotifier
   /// Raw text-field input. Commits (and searches) once typing pauses for
   /// [debounce].
   @override
-  void onQueryChanged(String raw) {
-    if (_disposed) return;
-    _debounceTimer?.cancel();
-    _debounceTimer = Timer(debounce, () {
-      _debounceTimer = null;
-      _commit(raw.trim());
-    });
-  }
+  void onQueryChanged(String raw) => _text.change(raw);
 
   /// The keyboard's search action: the user is done typing, so commit [raw]
   /// now instead of waiting out the debounce.
   @override
-  void submit(String raw) {
-    _debounceTimer?.cancel();
-    _debounceTimer = null;
-    _commit(raw.trim());
-  }
+  void submit(String raw) => _text.submit(raw);
 
   /// Leave search mode right away: there is no keystroke burst to coalesce,
   /// so don't make the user wait out the debounce.
   @override
-  void clear() => submit('');
+  void clear() => _text.clear();
 
   /// Re-fetch the current query now, e.g. after the Downloaded filter or
   /// offline mode changed. No-op while inactive.
@@ -265,19 +253,13 @@ class LibrarySearchController extends ChangeNotifier
     notifyListeners();
   }
 
-  void _commit(String query) {
-    if (_disposed || query == _query) return;
-    _query = query;
-    unawaited(_search());
-  }
-
   Future<void> _search() async {
     if (_disposed) return;
     // Bump first so any in-flight older request is dropped on completion.
     final generation = ++_generation;
     // This fetch reads the DB after every download event so far.
     _downloadsChangedMidSearch = false;
-    if (_query.isEmpty) {
+    if (!isActive) {
       _isSearching = false;
       _failed = false;
       // The rows a dropped patch was for are gone too.
@@ -296,7 +278,7 @@ class LibrarySearchController extends ChangeNotifier
     var failed = false;
     try {
       results = await _repository.search(
-        _query,
+        query,
         types: types,
         limitPerType: limitPerType,
         downloadedOnly: _downloadedOnly(),
@@ -329,8 +311,7 @@ class LibrarySearchController extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
-    _debounceTimer?.cancel();
-    _debounceTimer = null;
+    _text.dispose();
     super.dispose();
   }
 }
