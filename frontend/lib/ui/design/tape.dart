@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
+import 'ink_marks.dart';
+import 'osml_theme.dart';
 import 'tokens.dart';
 
 enum _Held { cover, sheet }
@@ -36,8 +40,117 @@ class Tape extends StatelessWidget {
   final _Held _held;
 
   @override
-  Widget build(BuildContext context) => switch (_held) {
-    .cover => throw UnimplementedError(),
-    .sheet => throw UnimplementedError(),
-  };
+  Widget build(BuildContext context) => CustomPaint(
+    foregroundPainter: _TapePainter(
+      ink: context.osml.color(ink),
+      seed: seed,
+      held: _held,
+    ),
+    child: child,
+  );
+}
+
+class _TapePainter extends CustomPainter {
+  const _TapePainter({
+    required this.ink,
+    required this.seed,
+    required this.held,
+  });
+
+  final Color ink;
+  final int seed;
+  final _Held held;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    switch (held) {
+      case .cover:
+        final aside = (noise(seed, 1, 71) - 0.5) * 0.3 * size.width;
+        _paintStrip(
+          canvas,
+          center: Offset(size.width / 2 + aside, -1),
+          length: math.min(64, 0.4 * size.width),
+          degrees: noise(seed, 1, 72) * 8 - 4,
+          seed: seed + 1,
+        );
+      case .sheet:
+        _paintStrip(
+          canvas,
+          center: const Offset(14, 6),
+          length: 70,
+          degrees: -38,
+          seed: 3,
+        );
+        _paintStrip(
+          canvas,
+          center: Offset(size.width - 14, 6),
+          length: 70,
+          degrees: 36,
+          seed: 4,
+        );
+    }
+  }
+
+  void _paintStrip(
+    Canvas canvas, {
+    required Offset center,
+    required double length,
+    required double degrees,
+    required int seed,
+  }) {
+    canvas
+      ..save()
+      ..translate(center.dx, center.dy)
+      ..rotate(degrees * math.pi / 180);
+    final strip = Rect.fromCenter(
+      center: Offset.zero,
+      width: length,
+      height: 15,
+    );
+    canvas.drawPath(
+      Path()..addPolygon(_cutRoughly(strip, seed), true),
+      Paint()..color = ink.withValues(alpha: 0.26),
+    );
+
+    final marks = InkMarks(canvas, weight: FontWeight.w400);
+    final markInk = ink.withValues(alpha: 0.85);
+    final room = length - 10;
+    final gaps = (room / 6).round();
+    for (var i = 0; i <= gaps; i++) {
+      // One mark in six is a semicolon.
+      final character = (noise(i, seed, 3) * 6).floor() == 4 ? ';' : ':';
+      final x = room * (i / gaps - 0.5);
+      marks.strike(character, Offset(x, 0), 10, markInk);
+    }
+    marks.dispose();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_TapePainter old) =>
+      ink != old.ink || seed != old.seed || held != old.held;
+}
+
+/// The outline of [strip], its edges wandering up to 0.9 pixels off the line.
+List<Offset> _cutRoughly(Rect strip, int seed) {
+  final corners = [
+    strip.topLeft,
+    strip.topRight,
+    strip.bottomRight,
+    strip.bottomLeft,
+  ];
+  return [
+    for (final (side, from) in corners.indexed)
+      ..._edge(from, corners[(side + 1) % 4], side, seed),
+  ];
+}
+
+Iterable<Offset> _edge(Offset from, Offset to, int side, int seed) sync* {
+  final along = to - from;
+  final across = Offset(-along.dy, along.dx) / along.distance;
+  final points = math.max(1, (along.distance / 10).round());
+  for (var i = 0; i < points; i++) {
+    final off = (noise(i, side, seed) - 0.5) * 2 * 0.9;
+    yield from + along * (i / points) + across * off;
+  }
 }

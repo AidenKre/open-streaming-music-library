@@ -1,5 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+import 'letter_print.dart';
+import 'lettering.dart';
+import 'osml_theme.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 /// The title of a page, a dialog or a section, printed in capitals.
@@ -33,5 +37,31 @@ class Display extends StatelessWidget {
   final bool error;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    header: true,
+    label: text,
+    excludeSemantics: true,
+    child: OsmlTextScaleCap(
+      child: Lettering(
+        text.toUpperCase(),
+        step: step,
+        ink: context.osml.color(error ? .error : .text),
+        print: _print,
+        maxLines: maxLines,
+      ),
+    ),
+  );
+
+  LetterPrint get _print => switch (step) {
+    .label ||
+    .detail ||
+    .body ||
+    .title ||
+    .headingCompact ||
+    .heading => .worn,
+    .displaySmall || .displayCompact => .twice,
+    .display => .twiceWide,
+    .displayLarge || .displayPlayer => error ? .twiceWide : .twiceSlipped,
+  };
 }

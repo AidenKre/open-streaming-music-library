@@ -1,5 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+import 'lettering.dart';
+import 'osml_theme.dart';
+import 'text_scale_cap.dart';
+
 /// The app's name as plain lettering in one line, in the size of a section's
 /// heading and at the horizontal scale of its typeface.
 class AppMark extends StatelessWidget {
@@ -12,5 +16,16 @@ class AppMark extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    excludeSemantics: true,
+    child: OsmlTextScaleCap(
+      child: Lettering(
+        lettering,
+        step: .heading,
+        ink: context.osml.color(.text),
+        maxLines: 1,
+      ),
+    ),
+  );
 }
