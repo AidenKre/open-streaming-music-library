@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/library_actions.dart'
+    show nothingPlaysOfflineMessage;
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -14,15 +16,13 @@ import '../shell/app_frame_wide_samples.dart' show SampleDockedQueue;
 
 void _ignore() {}
 
-const offlineReason = 'Nothing here plays offline.';
-
 final playShuffleRow = find.byType(PlayShuffleRow);
 
 /// How a [PlayShuffleRow] stands on the pages of its pictures.
 enum RowState {
   ready,
   empty(enabled: false),
-  offline(disabledBecause: offlineReason),
+  offline(disabledBecause: nothingPlaysOfflineMessage),
   busy(isBusy: true);
 
   const RowState({
@@ -59,10 +59,10 @@ enum RowPlace {
 
   Widget build(Size window, RowState state, ui.Image cover) => switch (this) {
     .library => SampleApp(
-      spec: SamplePages(
-        cover,
-        isWide: window == wideWindow,
-      ).library(isEmpty: state == .empty, listHead: state.row),
+      spec: SamplePages(cover, isWide: window == wideWindow).library(
+        searchWithoutMatch: state == .empty ? 'quasar' : null,
+        listHead: state.row,
+      ),
       cover: cover,
       bell: const SampleBell(count: 3),
     ),

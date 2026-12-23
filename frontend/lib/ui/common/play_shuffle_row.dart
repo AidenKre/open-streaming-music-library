@@ -3,6 +3,7 @@ import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/reason_line.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// How wide the two buttons are where they have the room, and the gap between
@@ -18,11 +19,9 @@ const _Widths _onWideInLessRoom = (play: 104, shuffle: 128, gap: 10);
 /// Plays all that a page shows: the buttons Play and Shuffle beside each other,
 /// Play the main one.
 ///
-/// Play is 136 pixels wide and Shuffle 146, 12 apart; on a wide layout they are
-/// 132 and 150 and 14 apart, or where that has no room 104 and 128 and 10
-/// apart. In less room still they are narrower, and where that is not enough
-/// Shuffle stands below Play. In a wider place they begin at its left and stay
-/// as they are. The row has no margins.
+/// They have other widths on a wide layout. In less room they are narrower, and
+/// where that is not enough Shuffle stands below Play. In more room they begin
+/// at the left and stay as they are. The row has no margins.
 ///
 /// A screen reader finds two buttons, [playLabel] and [shuffleLabel], and after
 /// them the reason why they are off, where there is one.
@@ -64,14 +63,13 @@ class PlayShuffleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final osml = context.osml;
     final reason = disabledBecause;
     final isOn = enabled && reason == null;
     return OsmlTextScaleCap(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: osml.space(.sm),
+        spacing: context.osml.space(.sm),
         children: [
           OsmlLayoutBuilder(
             builder: (_, layout) => LayoutBuilder(
@@ -81,16 +79,7 @@ class PlayShuffleRow extends StatelessWidget {
               ),
             ),
           ),
-          if (reason != null)
-            Semantics(
-              container: true,
-              child: Text(
-                reason,
-                style: osml
-                    .type(.detail)
-                    .copyWith(color: osml.color(.textMuted)),
-              ),
-            ),
+          if (reason != null) ReasonLine(reason),
         ],
       ),
     );

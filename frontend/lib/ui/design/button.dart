@@ -133,9 +133,10 @@ class Button extends StatelessWidget {
        _showsLabel = false,
        assert(label != '', 'A button needs a spoken label.');
 
-  /// What it does, as it is spoken: 'Play next'. It is drawn in capitals, but
-  /// as it is written on a [ButtonKind.textOnly] button and on one that opens a
-  /// menu. A [Button.signOnly] does not draw it.
+  /// What it reads, 'Play next', and what is spoken unless [spokenLabel] is
+  /// given. It is drawn in capitals, but as it is written on a
+  /// [ButtonKind.textOnly] button and on one that opens a menu. A
+  /// [Button.signOnly] does not draw it, and it is only spoken.
   final String label;
 
   /// What is spoken in the place of [label], where another button on the page

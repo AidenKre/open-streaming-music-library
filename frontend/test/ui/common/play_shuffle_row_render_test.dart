@@ -181,7 +181,9 @@ void _expectBelowFilters(WidgetTester tester, Size window, RowState state) {
   for (final above in [find.byType(Chip), find.byType(SelectButton)]) {
     expect(row.top, greaterThan(tester.getRect(above).bottom));
   }
-  final list = state == .empty ? find.text('No albums') : find.byType(RawImage);
+  final list = state == .empty
+      ? find.text('No results for “quasar”.')
+      : find.byType(RawImage);
   final first = find.descendant(
     of: find.byType(CustomScrollView),
     matching: list,

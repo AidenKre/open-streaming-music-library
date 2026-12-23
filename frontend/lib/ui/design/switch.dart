@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'osml_theme.dart';
 import 'pressable.dart';
+import 'reason_line.dart';
 import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
@@ -46,7 +47,6 @@ class Switch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final osml = context.osml;
     final reason = lockedBecause;
     final canChange = enabled && reason == null;
 
@@ -65,16 +65,7 @@ class Switch extends StatelessWidget {
               child: _BoxAndWord(isOn: isOn, canChange: canChange),
             ),
           ),
-          if (reason != null)
-            Semantics(
-              container: true,
-              child: Text(
-                reason,
-                style: osml
-                    .type(.detail)
-                    .copyWith(color: osml.color(.textMuted)),
-              ),
-            ),
+          if (reason != null) ReasonLine(reason),
         ],
       ),
     );

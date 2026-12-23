@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/library_actions.dart'
+    show nothingPlaysOfflineMessage;
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -11,7 +13,7 @@ import '../design/print_stage.dart' show useScreen;
 import 'play_shuffle_stage.dart';
 
 const _longReason =
-    'Nothing here plays offline. Download an album, or go online again.';
+    '$nothingPlaysOfflineMessage Download an album, or go online again.';
 
 /// Shows a row, or changes the one that is shown, in at most [room] of a page
 /// [width] pixels wide. What it reports is added to [reports].
@@ -129,14 +131,18 @@ void _reasonTests() {
     await _show(tester, reports: reports);
     final buttons = _buttons(tester);
 
-    await _show(tester, reports: reports, disabledBecause: offlineReason);
+    await _show(
+      tester,
+      reports: reports,
+      disabledBecause: nothingPlaysOfflineMessage,
+    );
     await _pressBoth(tester);
     expect(reports, isEmpty);
     expect(_buttons(tester), buttons);
     final reason = linesOf(
       tester,
       playShuffleRow,
-    ).singleWhere((line) => line.text == offlineReason);
+    ).singleWhere((line) => line.text == nothingPlaysOfflineMessage);
     expect(
       reason.rect.top,
       greaterThanOrEqualTo(buttons['button Play']!.bottom),
@@ -171,11 +177,15 @@ void _reasonTests() {
   testWidgets('the reason grows with the text, up to 130%', (tester) async {
     final widths = <double, double>{};
     for (final scale in [1.0, 1.3, 2.0]) {
-      await _show(tester, disabledBecause: offlineReason, textScale: scale);
-      widths[scale] = linesOf(
+      await _show(
         tester,
-        playShuffleRow,
-      ).singleWhere((line) => line.text == offlineReason).rect.width;
+        disabledBecause: nothingPlaysOfflineMessage,
+        textScale: scale,
+      );
+      widths[scale] = linesOf(tester, playShuffleRow)
+          .singleWhere((line) => line.text == nothingPlaysOfflineMessage)
+          .rect
+          .width;
     }
 
     expect(widths[1.3], closeTo(widths[1.0]! * 1.3, 2));
@@ -208,8 +218,12 @@ void _spokenTests() {
     await expectSpoken(['Play', 'Shuffle'], isOn: false);
     await _show(tester, isBusy: true);
     await expectSpoken(['Play', 'Shuffle'], isOn: false);
-    await _show(tester, disabledBecause: offlineReason);
-    await expectSpoken(['Play', 'Shuffle', offlineReason], isOn: false);
+    await _show(tester, disabledBecause: nothingPlaysOfflineMessage);
+    await expectSpoken([
+      'Play',
+      'Shuffle',
+      nothingPlaysOfflineMessage,
+    ], isOn: false);
   });
 
   testWidgets('the two are spoken as the caller says and still read PLAY and '
