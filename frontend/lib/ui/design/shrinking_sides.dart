@@ -37,6 +37,20 @@ class ShrinkingSides extends StatelessWidget {
   );
 }
 
+/// The least width at which [part], a button or another part around
+/// [ShrinkingSides], keeps each of its lines whole: that at which the sides
+/// have shrunk all the way.
+double leastUnbrokenWidthOf(RenderBox part) {
+  _RenderShrinkingSides? sides;
+  void look(RenderObject inside) {
+    if (inside is _RenderShrinkingSides) sides = inside;
+    if (sides == null) inside.visitChildren(look);
+  }
+
+  look(part);
+  return part.getMaxIntrinsicWidth(double.infinity) - (sides?._canShrink ?? 0);
+}
+
 enum _Slot { child, mark }
 
 class _Sides extends SlottedMultiChildRenderObjectWidget<_Slot, RenderBox> {
@@ -98,6 +112,10 @@ class _RenderShrinkingSides extends RenderBox
   RenderBox get _child => childForSlot(.child)!;
 
   double get _narrowest => math.min(6, _widest);
+
+  /// How much narrower both sides together can become, but for the hair that
+  /// [_sidesIn] leaves the child.
+  double get _canShrink => 2 * (_widest - _narrowest - precisionErrorTolerance);
 
   EdgeInsets _sidesIn(double width) {
     final needed = _child.getMaxIntrinsicWidth(double.infinity);

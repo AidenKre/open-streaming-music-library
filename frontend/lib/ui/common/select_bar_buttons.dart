@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/shrinking_sides.dart';
 
 /// How high a button is whose label stands in one line.
 const selectBarButtonHeight = 44.0;
@@ -10,17 +11,13 @@ const selectBarButtonHeight = 44.0;
 double _widthOf(RenderBox button) =>
     button.getMaxIntrinsicWidth(double.infinity);
 
-/// How narrow [button] can be with its label still in one line: each of its
-/// sides shrinks from 15 pixels to 6.
-double _leastWidthOf(RenderBox button) => _widthOf(button) - 2 * (15 - 6);
-
 /// Makes [button] as wide as [width], and higher only where its label breaks.
 void _layOut(RenderBox button, double width) => button.layout(
   BoxConstraints(
     minWidth: width,
     maxWidth: width,
     minHeight: selectBarButtonHeight,
-    maxHeight: _leastWidthOf(button) > width
+    maxHeight: leastUnbrokenWidthOf(button) > width
         ? double.infinity
         : selectBarButtonHeight,
   ),
@@ -31,8 +28,11 @@ void _layOut(RenderBox button, double width) => button.layout(
 /// a line share it equally, and one that would have to break its label there
 /// begins the next line. The [menu] stands at the end of the last line, as wide
 /// as it is high.
-class SharedButtonLines extends MultiChildRenderObjectWidget {
-  SharedButtonLines({super.key, required List<Widget> actions, Widget? menu})
+///
+/// The design's `ButtonLines` is the one that stacks: there all buttons stand
+/// in one line or each on its own, the last one on top.
+class WrappingButtonLines extends MultiChildRenderObjectWidget {
+  WrappingButtonLines({super.key, required List<Widget> actions, Widget? menu})
     : _hasMenu = menu != null,
       super(children: [...actions, ?menu]);
 
@@ -43,22 +43,22 @@ class SharedButtonLines extends MultiChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderSharedButtonLines(hasMenu: _hasMenu);
+      _RenderWrappingButtonLines(hasMenu: _hasMenu);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
-      (renderObject as _RenderSharedButtonLines).hasMenu = _hasMenu;
+      (renderObject as _RenderWrappingButtonLines).hasMenu = _hasMenu;
 }
 
 class _ButtonPlace extends ContainerBoxParentData<RenderBox> {}
 
-class _RenderSharedButtonLines extends RenderBox
+class _RenderWrappingButtonLines extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _ButtonPlace>,
         RenderBoxContainerDefaultsMixin<RenderBox, _ButtonPlace> {
-  _RenderSharedButtonLines({required bool hasMenu}) : _hasMenu = hasMenu;
+  _RenderWrappingButtonLines({required bool hasMenu}) : _hasMenu = hasMenu;
 
-  static const _gap = SharedButtonLines.gap;
+  static const _gap = WrappingButtonLines.gap;
 
   bool _hasMenu;
   set hasMenu(bool value) {
@@ -116,7 +116,7 @@ class _RenderSharedButtonLines extends RenderBox
     final lines = [<RenderBox>[]];
     var widest = 0.0;
     for (final action in actions) {
-      final needed = _leastWidthOf(action);
+      final needed = leastUnbrokenWidthOf(action);
       final room = action == actions.last ? lastWidth : width;
       final share = _shareOf(room, lines.last.length + 1);
       if (lines.last.isNotEmpty && math.max(widest, needed) > share) {

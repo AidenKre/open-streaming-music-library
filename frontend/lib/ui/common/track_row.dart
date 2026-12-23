@@ -2,6 +2,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tick_box.dart';
@@ -144,7 +145,7 @@ class TrackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     VoidCallback? asking(RowMenuCallback? menu) =>
-        menu == null ? null : () => menu(id, _placeOf(context));
+        menu == null ? null : () => menu(id, menuAnchorOf(context));
 
     final longPress = asking(onLongPress);
     final more = asking(onMore);
@@ -183,10 +184,5 @@ class TrackRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static Rect _placeOf(BuildContext context) {
-    final box = context.findRenderObject()! as RenderBox;
-    return box.localToGlobal(Offset.zero) & box.size;
   }
 }

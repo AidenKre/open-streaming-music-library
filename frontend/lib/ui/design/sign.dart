@@ -66,6 +66,10 @@ enum OsmlSign {
   /// Closes what [up] opens. As tall as the capitals of the word beside it.
   closeDown('V'),
 
+  /// Alone in a button that opens a menu. As tall as the capitals of the button
+  /// beside it.
+  openMenu('V'),
+
   /// Also cancels, clears and removes, and marks what failed.
   close('x'),
   add('+'),

@@ -5,6 +5,7 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/ui/design/bottom_bar_ground.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
@@ -27,8 +28,12 @@ enum SelectBarExit {
   final OsmlSign? sign;
 }
 
-/// The button beside the actions of a [SelectBar] that opens a menu.
-typedef SelectBarMenu = ({String spokenLabel, VoidCallback onTap});
+/// The button beside the actions of a [SelectBar] that opens a menu. [onTap] is
+/// given where that button stands on the screen.
+typedef SelectBarMenu = ({
+  String spokenLabel,
+  void Function(Rect anchor) onTap,
+});
 
 /// The bar of a page in select mode, for the bottom slot of the page: how much
 /// is selected and what can be done with it. It draws the ground under itself
@@ -38,11 +43,11 @@ typedef SelectBarMenu = ({String spokenLabel, VoidCallback onTap});
 /// the [actions] and the [menu] under them, over the whole width. The actions
 /// share their line equally; those that do not fit with their label in one line
 /// go on in the next one, in the same order. The [destructive] action has the
-/// last line for itself. With one line of actions the bar is 126 pixels high.
+/// last line for itself.
 ///
-/// On a wide layout all of them stand in one line, 74 pixels high, with the
-/// button of the [exit] at the right end and the [destructive] action before
-/// it. Where that line is too short, they go on in more lines too.
+/// On a wide layout all of them stand in one line, with the button of the
+/// [exit] at the right end and the [destructive] action before it. Where that
+/// line is too short, they go on in more lines too.
 ///
 /// While nothing is selected, only the button of the [exit] can be pressed. A
 /// screen reader says what is selected each time it changes.
@@ -72,7 +77,8 @@ class SelectBar extends StatelessWidget {
   /// The first one is the main one.
   final List<RowAction> actions;
 
-  /// Stands after the [actions], with [OsmlSign.down] in the place of a label.
+  /// Stands after the [actions], with [OsmlSign.openMenu] in the place of a
+  /// label.
   final SelectBarMenu? menu;
 
   /// What cannot be undone: 'Delete 41 downloads'.
@@ -106,11 +112,13 @@ class SelectBar extends StatelessWidget {
 
   Widget? get _menuButton => switch (menu) {
     null => null,
-    (:final spokenLabel, :final onTap) => Button.signOnly(
-      sign: .down,
-      label: spokenLabel,
-      enabled: count > 0,
-      onTap: onTap,
+    (:final spokenLabel, :final onTap) => Builder(
+      builder: (context) => Button.signOnly(
+        sign: .openMenu,
+        label: spokenLabel,
+        enabled: count > 0,
+        onTap: () => onTap(menuAnchorOf(context)),
+      ),
     ),
   };
 
@@ -167,13 +175,13 @@ class _CompactBar extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              SharedButtonLines(
+              WrappingButtonLines(
                 actions: bar._actionButtons,
                 menu: bar._menuButton,
               ),
               if (bar._destructiveButton case final button?) ...[
-                const SizedBox(height: SharedButtonLines.gap),
-                SharedButtonLines(actions: [button]),
+                const SizedBox(height: WrappingButtonLines.gap),
+                WrappingButtonLines(actions: [button]),
               ],
             ],
           ),
@@ -226,7 +234,7 @@ class _WideBar extends StatelessWidget {
   Widget get _buttons => Wrap(
     alignment: WrapAlignment.end,
     spacing: _gap,
-    runSpacing: SharedButtonLines.gap,
+    runSpacing: WrappingButtonLines.gap,
     children: [
       for (final button in bar._actionButtons) RoomyButton(child: button),
       if (bar._menuButton case final menu?)

@@ -15,6 +15,7 @@ import '../design/approved_screens.dart';
 import '../design/buttons.dart';
 import '../design/print_piece.dart';
 import 'approved_select_bars.dart';
+import 'select_bar_samples.dart';
 
 void main() {
   setUpAll(loadAppFonts);
@@ -69,21 +70,15 @@ void _expectAsApproved(
     find.descendant(of: bar, matching: find.byType(Button)),
     findsNWidgets(drawn.buttons.length),
   );
-  for (final MapEntry(key: label, value: at) in drawn.buttons.entries) {
+  for (final MapEntry(key: label, value: (:kind, :at))
+      in drawn.buttons.entries) {
     final button = buttonNamed(label);
     expect(
       tester.getRect(button),
       rectMoreOrLessEquals(at, epsilon: approvedLetterTolerance),
       reason: label,
     );
-    expect(tester.widget<Button>(button).kind, switch (label) {
-      'Cancel' => ButtonKind.quiet,
-      'Play' ||
-      'Download 3 albums' ||
-      'Convert 3 albums…' => ButtonKind.primary,
-      'Delete 10 downloads' => ButtonKind.destructive,
-      _ => ButtonKind.outlined,
-    }, reason: label);
+    expect(tester.widget<Button>(button).kind, kind, reason: label);
   }
 }
 
@@ -142,10 +137,6 @@ Future<void> _drawSheet(
 
 void _ignore() {}
 
-const _play = RowAction(label: 'Play', sign: .play, onTap: _ignore);
-const _playNext = RowAction(label: 'Play next', onTap: _ignore);
-const _queue = RowAction(label: 'Queue', sign: .add, onTap: _ignore);
-
 final _sheets = <_Sheet>[
   (
     name: 'counts',
@@ -153,7 +144,7 @@ final _sheets = <_Sheet>[
       'none selected': SelectBar(
         count: 0,
         secondLine: 'Albums',
-        actions: const [_play, _playNext, _queue],
+        actions: samplePlayActions,
         exit: .cancel,
         onExit: _ignore,
       ),
@@ -164,10 +155,16 @@ final _sheets = <_Sheet>[
         exit: .clear,
         onExit: _ignore,
       ),
+      'no second line': SelectBar(
+        count: 3,
+        actions: const [RowAction(label: 'Review deletion', onTap: _ignore)],
+        exit: .clear,
+        onExit: _ignore,
+      ),
       'many selected': SelectBar(
         count: 1204,
         secondLine: 'Tracks',
-        actions: const [_play, _playNext, _queue],
+        actions: samplePlayActions,
         exit: .cancel,
         onExit: _ignore,
       ),
@@ -180,9 +177,7 @@ final _sheets = <_Sheet>[
         count: 3,
         secondLine: 'Tracks',
         actions: const [
-          _play,
-          _playNext,
-          _queue,
+          ...samplePlayActions,
           RowAction(label: 'Download', onTap: _ignore),
         ],
         exit: .cancel,
@@ -193,14 +188,14 @@ final _sheets = <_Sheet>[
         selectedText: '3 albums + 4 tracks',
         secondLine: '25 tracks in all',
         actions: const [RowAction(label: 'Download 25 tracks', onTap: _ignore)],
-        menu: (spokenLabel: 'Quality', onTap: _ignore),
+        menu: (spokenLabel: 'Quality', onTap: (_) {}),
         exit: .cancel,
         onExit: _ignore,
       ),
       'an action on a line of its own': SelectBar(
         count: 3,
         secondLine: 'Albums',
-        actions: const [_play, _playNext, _queue],
+        actions: samplePlayActions,
         destructive: const RowAction(
           label: 'Delete 41 downloads',
           sign: .close,

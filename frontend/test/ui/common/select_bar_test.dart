@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/row_action.dart';
@@ -10,6 +12,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/typed_parts.dart';
 import '../design/buttons.dart';
 import '../design/print_piece.dart';
+import 'select_bar_samples.dart';
 
 final _shown = find.byType(SelectBar);
 
@@ -29,26 +32,26 @@ Future<void> _show(
 
 void _ignore() {}
 
+void _ignorePlace(Rect _) {}
+
 RowAction _action(String label, {OsmlSign? sign}) =>
     RowAction(label: label, sign: sign, onTap: _ignore);
 
-final _play = _action('Play', sign: .play);
-final _playNext = _action('Play next');
-final _queue = _action('Queue', sign: .add);
 final _delete = _action('Delete 9,999 downloads', sign: .close);
+const _quality = (spokenLabel: 'Quality', onTap: _ignorePlace);
 
 SelectBar _bar({
   int count = 3,
   String? selectedText,
   String? secondLine,
-  List<RowAction>? actions,
+  List<RowAction> actions = samplePlayActions,
   SelectBarMenu? menu,
   RowAction? destructive,
 }) => SelectBar(
   count: count,
   selectedText: selectedText,
   secondLine: secondLine,
-  actions: actions ?? [_play, _playNext, _queue],
+  actions: actions,
   menu: menu,
   destructive: destructive,
   exit: .cancel,
@@ -75,8 +78,10 @@ void main() {
   setUpAll(loadAppFonts);
 
   _pressTests();
+  _menuTests();
   _spokenTests();
   _textTests();
+  _middleTests();
   _lineTests();
 }
 
@@ -111,7 +116,10 @@ void _pressTests() {
               action('Play next', enabled: false),
               action('Queue'),
             ],
-            menu: (spokenLabel: 'Quality', onTap: () => reports.add('Quality')),
+            menu: (
+              spokenLabel: 'Quality',
+              onTap: (_) => reports.add('Quality'),
+            ),
             destructive: action('Delete 1 download'),
             exit: exit,
             onExit: () => reports.add('exit'),
@@ -126,6 +134,27 @@ void _pressTests() {
           'exit',
         ], reason: '$word with $count selected');
       }
+    }
+  });
+}
+
+void _menuTests() {
+  testWidgets('a press on the button that opens a menu tells where that button '
+      'stands on the screen', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1400, 400);
+    for (final width in [390.0, 1280.0]) {
+      final places = <Rect>[];
+      await _show(
+        tester,
+        _bar(menu: (spokenLabel: 'Quality', onTap: places.add)),
+        width: width,
+      );
+
+      final quality = buttonNamed('Quality');
+      await tester.tap(quality);
+      expect(places, [tester.getRect(quality)], reason: 'at $width');
     }
   });
 }
@@ -147,7 +176,7 @@ void _spokenTests() {
           count: count,
           selectedText: text,
           secondLine: 'Albums',
-          menu: (spokenLabel: 'Quality', onTap: _ignore),
+          menu: _quality,
         ),
       );
 
@@ -198,6 +227,25 @@ void _textTests() {
   });
 }
 
+void _middleTests() {
+  testWidgets('without a second line the number stands beside the middle of '
+      'the last button', (tester) async {
+    for (final width in [390.0, 1280.0]) {
+      await _show(tester, _bar(), width: width);
+
+      final number = linesOf(
+        tester,
+        _shown,
+      ).singleWhere((line) => line.text == '3 selected');
+      expect(
+        number.rect.center.dy,
+        closeTo(_buttonsOf(tester)['Cancel']!.center.dy, 3),
+        reason: 'at $width',
+      );
+    }
+  });
+}
+
 /// Checks that the lines that begin with [beginnings] lie under no button.
 void _expectButtonsClearOfTexts(WidgetTester tester, List<String> beginnings) {
   final lines = linesOf(tester, _shown);
@@ -217,23 +265,35 @@ void _expectButtonsClearOfTexts(WidgetTester tester, List<String> beginnings) {
 
 void _lineTests() {
   testWidgets('with the text at 130% the buttons go on in more lines, in their '
-      'order and with no label broken or cut', (tester) async {
-    final download = _action('Download');
-    for (final (width, actions, destructive) in [
-      (390.0, [_play, _playNext, _queue], null),
-      (390.0, [_play, _playNext, _queue, download], null),
-      (390.0, [_play, _playNext, _queue], _delete),
-      (1000.0, [_play, _playNext, _queue, download], _delete),
+      'order and with no label broken or cut, and beside a menu on compact '
+      'already at 100%', (tester) async {
+    const three = samplePlayActions;
+    final four = [...three, _action('Download')];
+    for (final (width, textScale, actions, menu, destructive) in [
+      (390.0, 1.3, three, null, null),
+      (390.0, 1.0, three, _quality, null),
+      (390.0, 1.3, three, _quality, null),
+      (390.0, 1.3, four, null, null),
+      (390.0, 1.3, three, null, _delete),
+      (1000.0, 1.3, three, null, _delete),
+      (1000.0, 1.3, four, null, _delete),
     ]) {
       await _show(
         tester,
-        _bar(secondLine: 'Albums', actions: actions, destructive: destructive),
+        _bar(
+          secondLine: 'Albums',
+          actions: actions,
+          menu: menu,
+          destructive: destructive,
+        ),
         width: width,
-        textScale: 1.3,
+        textScale: textScale,
       );
 
       final inOrder = [...actions, ?destructive];
-      final reason = '${inOrder.length} actions at $width';
+      final reason =
+          '${inOrder.length} actions${menu == null ? '' : ' and a menu'} at '
+          '$width and $textScale';
       expect(tester.takeException(), isNull, reason: reason);
       expect(
         _typed(tester),
@@ -246,16 +306,16 @@ void _lineTests() {
       expectLinesFit(tester, _shown, name: 'the bar with $reason');
       _expectButtonsClearOfTexts(tester, ['3 selected', 'Albums']);
       _expectInOrder(tester, inOrder, reason: reason);
+      if (width == 1000) {
+        _expectRoomForTexts(tester, 200 * textScale, reason: reason);
+      }
     }
   });
 
   testWidgets('what cannot be undone has a line of its own under all actions '
       'on a compact bar, and stands between them and the last button on a wide '
       'one', (tester) async {
-    final bar = _bar(
-      menu: (spokenLabel: 'Quality', onTap: _ignore),
-      destructive: _delete,
-    );
+    final bar = _bar(menu: _quality, destructive: _delete);
     await _show(tester, bar);
     final onCompact = _buttonsOf(tester);
     final delete = onCompact.remove(_delete.label)!;
@@ -279,6 +339,22 @@ void _lineTests() {
       'Cancel',
     ]);
   });
+}
+
+/// Checks that the first [room] pixels from the left end of the texts are clear
+/// of buttons.
+void _expectRoomForTexts(
+  WidgetTester tester,
+  double room, {
+  required String reason,
+}) {
+  final texts = linesOf(tester, _shown).map((line) => line.rect.left);
+  final buttons = _buttonsOf(tester).values.map((place) => place.left);
+  expect(
+    buttons.reduce(math.min) - texts.reduce(math.min),
+    greaterThanOrEqualTo(room),
+    reason: reason,
+  );
 }
 
 /// Checks that the buttons of [actions] stand in the bar in their order, in

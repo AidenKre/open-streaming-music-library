@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -14,6 +13,8 @@ import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
+
+import '../common/select_bar_samples.dart';
 
 // What the approved pages show in the places of the frame, at the places that
 // they have it. The actions of the top bar are on no approved page.
@@ -163,11 +164,7 @@ class SampleMiniPlayer extends StatelessWidget {
 SelectBar sampleSelectBar({required String secondLine}) => SelectBar(
   count: 3,
   secondLine: secondLine,
-  actions: const [
-    RowAction(label: 'Play', sign: .play, onTap: _ignore),
-    RowAction(label: 'Play next', onTap: _ignore),
-    RowAction(label: 'Queue', sign: .add, onTap: _ignore),
-  ],
+  actions: samplePlayActions,
   exit: .cancel,
   onExit: _ignore,
 );
