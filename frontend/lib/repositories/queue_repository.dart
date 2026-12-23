@@ -562,22 +562,22 @@ class QueueRepository {
     int sessionId,
     Iterable<int> itemIds,
   ) async {
-    final ids = itemIds.toSet().toList(growable: false);
-    if (ids.isEmpty) return const [];
-
-    final placeholders = List.filled(ids.length, '?').join(', ');
-    final rows = await _db
-        .customSelect(
-          '$_playbackEntrySelect'
-          'WHERE po.session_id = ? AND po.item_id IN ($placeholders)',
-          variables: [
-            Variable.withInt(sessionId),
-            ...ids.map(Variable.withInt),
-          ],
-        )
-        .get();
-
-    return rows.map(_playbackEntryFromRow).toList(growable: false);
+    final entries = <QueuePlaybackEntry>[];
+    for (final ids in itemIds.toSet().slices(_idsPerStatement)) {
+      final placeholders = List.filled(ids.length, '?').join(', ');
+      final rows = await _db
+          .customSelect(
+            '$_playbackEntrySelect'
+            'WHERE po.session_id = ? AND po.item_id IN ($placeholders)',
+            variables: [
+              Variable.withInt(sessionId),
+              ...ids.map(Variable.withInt),
+            ],
+          )
+          .get();
+      entries.addAll(rows.map(_playbackEntryFromRow));
+    }
+    return entries;
   }
 
   /// The local-source fields of the tracks [uuids] (any order, duplicates

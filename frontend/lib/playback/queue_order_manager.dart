@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:collection/collection.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 class QueueOrderManager {
@@ -108,13 +109,18 @@ class QueueOrderManager {
     List<int> itemIds, {
     required int currentItemId,
   }) async {
-    final entries = await _queueRepo.getPlaybackEntries(sessionId);
-    final wanted = itemIds.toSet();
+    final current = await _queueRepo.getPlaybackEntryForItem(
+      sessionId,
+      currentItemId,
+    );
+    if (current == null) return const [];
+    final entries = await _queueRepo.getPlaybackEntriesForItemIds(
+      sessionId,
+      itemIds,
+    );
     return entries
-        .skipWhile((entry) => entry.itemId != currentItemId)
-        .skip(1)
-        .where((entry) => wanted.contains(entry.itemId))
-        .toList(growable: false);
+        .where((entry) => entry.playPosition > current.playPosition)
+        .sortedBy((entry) => entry.playPosition);
   }
 
   /// Rebuilds the play order of [sessionId] around [currentItemId], for every

@@ -113,7 +113,7 @@ void _failureTests() {
     final receipt = await queue.playNext(['x', 'y']);
     final sound = queue.sound();
     final issue = queue.container.read(playbackIssueBusProvider).issues.first;
-    queue.failNextMetadataRead();
+    queue.failMetadataReadAfterRemoval();
 
     await queue.container.read(libraryActionsProvider).undoPlayNext(receipt);
     expect(await issue, isA<PlaybackTaskFailed>());

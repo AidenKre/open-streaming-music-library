@@ -36,16 +36,24 @@ import 'test_offline.dart';
 class _QueueStore extends QueueRepository {
   _QueueStore(super.db);
 
-  bool failMetadataRead = false;
+  bool failMetadataReadAfterRemoval = false;
+  bool _failMetadataRead = false;
   int? failTrackReadExceptOf;
+
+  @override
+  Future<void> removeItems(int sessionId, List<int> itemIds) async {
+    await super.removeItems(sessionId, itemIds);
+    _failMetadataRead = failMetadataReadAfterRemoval;
+    failMetadataReadAfterRemoval = false;
+  }
 
   @override
   Future<List<QueuePlaybackEntry>> getPlaybackEntriesForItemIds(
     int sessionId,
     Iterable<int> itemIds,
   ) async {
-    if (failMetadataRead) {
-      failMetadataRead = false;
+    if (_failMetadataRead) {
+      _failMetadataRead = false;
       throw StateError('metadata read refused');
     }
     return super.getPlaybackEntriesForItemIds(sessionId, itemIds);
@@ -259,8 +267,10 @@ class RunningQueue {
 
   Future<void> allowRemovals() => allowQueueRemovals(db);
 
-  /// The next read of what the store holds of the loaded entries fails.
-  void failNextMetadataRead() => _store.failMetadataRead = true;
+  /// After the next removal, the first read of what the store holds of the
+  /// loaded entries fails.
+  void failMetadataReadAfterRemoval() =>
+      _store.failMetadataReadAfterRemoval = true;
 
   /// The next read of a track other than the playing one fails.
   void failNextTitleRead() =>

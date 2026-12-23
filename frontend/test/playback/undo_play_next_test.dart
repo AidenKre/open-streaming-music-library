@@ -331,6 +331,22 @@ void _windowTests() {
     await queue.skipNext();
     expect(queue.engine.currentUuid, 'b');
   });
+
+  test('an Undo of a very long Play next, pressed in the middle of it, takes '
+      'out all that is still ahead', () async {
+    final queue = await RunningQueue.create(['a', 'b', ..._sixty]);
+    await queue.start(['a', 'b'], at: 'a');
+    final long = [for (var i = 0; i < 20; i++) ..._sixty];
+    final receipt = await queue.playNext(long);
+    await queue.moved(() => queue.player.skipToTrack(receipt.itemIds[99]));
+    final sound = queue.sound();
+
+    await queue.player.undoPlayNext(receipt);
+    expect(await queue.uuids(), ['a', ...long.take(100), 'b']);
+    expect(queue.state.queue.currentItemId, receipt.itemIds[99]);
+    expect(queue.sound(), sound);
+    await queue.expectLoadedAsStored();
+  });
 }
 
 void _manyStepsTests() {
