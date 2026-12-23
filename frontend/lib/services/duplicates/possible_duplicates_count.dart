@@ -40,10 +40,10 @@ final possibleDuplicatesCountProvider = FutureProvider.autoDispose<int?>((ref) {
   // Ends a wait for the server check that nobody needs any more.
   final abandoned = Completer<void>();
   ref.onDispose(abandoned.complete);
-  return _read(ref.watch(libraryToolsApiProvider), abandoned.future);
+  return _read(ref.watch(duplicateSummaryApiProvider), abandoned.future);
 });
 
-Future<int?> _read(LibraryToolsApi api, Future<void> abandoned) async {
+Future<int?> _read(DuplicateSummaryApi api, Future<void> abandoned) async {
   try {
     return openPairCount(await api.duplicateSummary(abortTrigger: abandoned));
   } catch (_) {
