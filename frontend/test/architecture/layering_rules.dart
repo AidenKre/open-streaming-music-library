@@ -1,6 +1,7 @@
-// The app's layers and what each may import. To add or change a rule, edit
-// the table in [layeringRules]; import_rules.dart says what each kind of rule
-// checks, and layering_rules_test.dart holds lib/ to them.
+// The app's layers, what each may import and what shape a view model has. To
+// add or change a rule, edit the table in [layeringRules]; import_rules.dart
+// says what each kind of rule checks, and layering_rules_test.dart holds lib/
+// to them.
 import '../helpers/lib_sources.dart';
 import 'import_rules.dart';
 import 'source_tree.dart';
@@ -109,6 +110,25 @@ List<Rule> layeringRules(SourceTree lib) {
       use: 'ViewModel',
       barred: _stateHolders,
       because: 'state in a feature is held by a ViewModel',
+    ),
+    const StateHolderShapeRule(
+      'ViewModel',
+      because: 'a view reads a state provider and calls a commands provider',
+    ),
+    StateTypesRule(
+      'ViewModel',
+      mayHold: [plainModels],
+      because: 'a state hands a view plain data, never a type of the model',
+    ),
+    FileLengthRule(
+      viewModels,
+      atMost: 400,
+      because: 'a longer view model does the work of several',
+    ),
+    FileLengthRule(
+      views,
+      atMost: 300,
+      because: 'a longer view is split into sections',
     ),
     LayerRule(
       _design,
@@ -265,10 +285,9 @@ Set<String> viewModelFiles(SourceTree lib) {
   final found = <String>{};
   void addWithImports(SourceFile file) {
     if (!found.add(file.path)) return;
-    final feature = file.path.split('/').take(2).join('/');
     for (final target in file.targets) {
       final imported = lib.files[target];
-      if (imported != null && target.startsWith('$feature/')) {
+      if (imported != null && imported.feature == file.feature) {
         addWithImports(imported);
       }
     }

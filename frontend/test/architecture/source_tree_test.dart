@@ -9,6 +9,10 @@ void main() {
   _directiveTests();
   _classTests();
   _valueTests();
+  _lengthTests();
+  _typeTests();
+  _providerTests();
+  _declaringFileTests();
 }
 
 void _directiveTests() {
@@ -188,5 +192,200 @@ set j(int k) {}
     for (final other in ['Coin(1)', 'const Coin(value: 1)', 'mint(1)']) {
       expect(values('final a = $other;'), {'a': isEmpty}, reason: other);
     }
+  });
+}
+
+void _lengthTests() {
+  test('a file is as long as its lines, the end of the last starts none', () {
+    expect(_file('').lines, 0);
+    expect(_file('// a').lines, 1);
+    expect(_file('// a\n\n// b\n').lines, 3);
+  });
+}
+
+void _typeTests() {
+  test('a class of which no object can be made is abstract', () {
+    final classes = _file('''
+class A {}
+base class B {}
+class C = A with H;
+abstract class D {}
+abstract interface class E {}
+sealed class F {}
+abstract class G = A with H;
+mixin H {}
+''').classes;
+
+    expect(
+      [
+        for (final type in classes)
+          if (type.isAbstract) type.name,
+      ],
+      ['D', 'E', 'F', 'G', 'H'],
+    );
+  });
+
+  Map<String, Set<String>> holds(String text) => {
+    for (final type in _file(text).types) type.name: type.holds,
+  };
+
+  test('every kind of type is read with what it holds', () {
+    expect(
+      holds('''
+class A { final Coin a; late final Note? b, c; }
+class B = A with C;
+mixin C { Coin? a; }
+enum D { one(1); const D(this.a); final Coin a; }
+enum E { one }
+extension type F(Coin a) {}
+typedef G = ({Coin a, Note b});
+typedef H = void Function(Coin);
+'''),
+      {
+        'A': {'Coin', 'Note'},
+        'B': isEmpty,
+        'C': {'Coin'},
+        'D': {'Coin'},
+        'E': isEmpty,
+        'F': {'Coin'},
+        'G': {'Coin', 'Note'},
+        'H': contains('Coin'),
+      },
+    );
+  });
+
+  test('a held type is found at any depth', () {
+    for (final (type, names) in [
+      ('List<Map<String, Coin?>>', {'List', 'Map', 'String', 'Coin'}),
+      ('Loaded<m.Coin>', {'Loaded', 'Coin'}),
+      ('(int, {Loaded<Coin> a})', {'int', 'Loaded', 'Coin'}),
+      ('Coin Function(Note)', {'Coin', 'Note'}),
+    ]) {
+      expect(holds('class A { final $type a; }'), {'A': names}, reason: type);
+    }
+  });
+
+  test('a class does not hold its static fields, getters and methods', () {
+    expect(
+      holds(
+        'class A { static Coin? a; Coin get b => c(a); Coin c(Coin d) {} }',
+      ),
+      {'A': isEmpty},
+    );
+  });
+}
+
+void _providerTests() {
+  List<(String, List<String?>)> providers(String text) => [
+    for (final provider in _file(text).providers)
+      (provider.type, [for (final type in provider.arguments) type.name]),
+  ];
+
+  test('each form of a provider is the same type', () {
+    for (final (source, type, arguments) in [
+      ('final a = Provider<A>(b);', 'Provider', ['A']),
+      ('final a = Provider.autoDispose<A>(b);', 'Provider', ['A']),
+      ('final a = Provider.family<A, B>(b);', 'Provider', ['A', 'B']),
+      (
+        'final a = Provider.autoDispose.family<A, B>(b);',
+        'Provider',
+        ['A', 'B'],
+      ),
+      ('final a = m.Provider.family<A, B>(b);', 'Provider', ['A', 'B']),
+      ('final Provider<A> a = Provider(b);', 'Provider', ['A']),
+      ('final ProviderFamily<A, B> a = b();', 'Provider', ['A', 'B']),
+      (
+        'final a = NotifierProvider<A, B>(A.new);',
+        'NotifierProvider',
+        ['A', 'B'],
+      ),
+      (
+        'final a = NotifierProvider.autoDispose<A, B>(A.new);',
+        'NotifierProvider',
+        ['A', 'B'],
+      ),
+      (
+        'final a = NotifierProvider.family.autoDispose<A, B, C>(A.new);',
+        'NotifierProvider',
+        ['A', 'B', 'C'],
+      ),
+      (
+        'final NotifierProviderFamily<A, B, C> a = NotifierProvider.family(b);',
+        'NotifierProvider',
+        ['A', 'B', 'C'],
+      ),
+    ]) {
+      final found = providers(source);
+      expect(found, hasLength(1), reason: source);
+      expect(found.single.$1, type, reason: source);
+      expect(found.single.$2, arguments, reason: source);
+    }
+  });
+
+  test(
+    'a type argument has the names in it and, but for a record, its own',
+    () {
+      final provider = _file(
+        'final a = NotifierProvider<A, B<List<C>>>(A.new);'
+        'final d = Provider<(A, {B b})>(c);',
+      ).providers;
+
+      expect(provider.first.arguments.last.name, 'B');
+      expect(provider.first.arguments.last.names, {'B', 'List', 'C'});
+      expect(provider.last.arguments.single.name, isNull);
+      expect(provider.last.arguments.single.names, {'A', 'B'});
+    },
+  );
+
+  test('other calls and variables that are not at the top level are none', () {
+    expect(
+      providers('''
+final a = Provider<A>(b);
+final c = FutureProvider<C>(b);
+final d = Cache<C>(b);
+final e = <C>[];
+class F { static final g = Provider<C>(b); }
+void h() { final i = Provider<C>(b); }
+''').map((provider) => provider.$2),
+      [
+        ['A'],
+      ],
+    );
+  });
+}
+
+void _declaringFileTests() {
+  final tree = SourceTree({
+    'till/drawer.dart':
+        "import 'coin.dart'; import '../stock/stock.dart';"
+        'class Drawer {}',
+    'till/coin.dart': "import 'mint.dart'; class Coin {}",
+    'till/mint.dart': 'class Mint {}',
+    'stock/stock.dart': "export 'shelf.dart';",
+    'stock/shelf.dart': "export 'crate.dart'; export 'stock.dart';",
+    'stock/crate.dart':
+        'enum Crate { small } typedef Box = (int,);'
+        'extension type Tag(int i) {}'
+        'class Coin {} class Drawer {}',
+  }, package: 'shop');
+  String? declaring(String name, {String seenFrom = 'till/drawer.dart'}) =>
+      tree.fileDeclaring(name, seenFrom: seenFrom);
+
+  test('a type is declared in the file itself, else in one it imports', () {
+    expect(declaring('Drawer'), 'till/drawer.dart');
+    expect(declaring('Coin'), 'till/coin.dart');
+    expect(declaring('Coin', seenFrom: 'stock/stock.dart'), 'stock/crate.dart');
+  });
+
+  test('a type of any kind is found behind the exports of an import', () {
+    for (final name in ['Crate', 'Box', 'Tag']) {
+      expect(declaring(name), 'stock/crate.dart', reason: name);
+    }
+  });
+
+  test('a type the file does not see is declared nowhere in the app', () {
+    expect(declaring('Mint'), isNull);
+    expect(declaring('Crate', seenFrom: 'till/coin.dart'), isNull);
+    expect(declaring('String'), isNull);
   });
 }

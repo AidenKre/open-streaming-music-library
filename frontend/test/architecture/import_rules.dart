@@ -164,3 +164,64 @@ class OfferedValuesRule extends Rule {
     }
   }
 }
+
+/// Each class that extends [base], directly or through a class of the app,
+/// has three parts, wherever its file and theirs are:
+/// - a commands interface: one that it, or a class it extends, `implements`;
+/// - a state provider: a `NotifierProvider` whose first type argument is it;
+/// - a commands provider: a `Provider` whose first type argument is such an
+///   interface.
+///
+/// Each part is known by its type, never by its name, so a type of the same
+/// name in another file does not count. An abstract class needs none of them.
+/// A class without the interface is told only of that and the state provider.
+class StateHolderShapeRule extends Rule {
+  const StateHolderShapeRule(this.base, {required super.because});
+
+  final String base;
+
+  /// A class `declares Till without a commands interface`, `without a state
+  /// provider` or `without a commands provider`, in this order.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}
+
+/// The state of each class that extends [base] is made of types of the class's
+/// own feature, of [mayHold] and of packages.
+///
+/// The state is the second type argument of the class's state provider (see
+/// [StateHolderShapeRule]). Each type of the feature in it is looked into: what
+/// it holds (see [SourceType]), the classes it takes code from and the classes
+/// that extend or implement it. A type of a package is left to the rules on
+/// imports.
+class StateTypesRule extends Rule {
+  const StateTypesRule(
+    this.base, {
+    required this.mayHold,
+    required super.because,
+  });
+
+  final String base;
+  final List<Layer> mayHold;
+
+  /// The file of the holding type `keeps Cup of stock/cup.dart in TeaRow`. For
+  /// a type named by the provider itself, the holder is the class.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}
+
+/// No file in [layer] is longer than [atMost] lines.
+class FileLengthRule extends Rule {
+  const FileLengthRule(
+    this.layer, {
+    required this.atMost,
+    required super.because,
+  });
+
+  final Layer layer;
+  final int atMost;
+
+  /// A file `has 401 lines, over 400`.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}

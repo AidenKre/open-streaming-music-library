@@ -1,7 +1,8 @@
-// What the architecture tests know of a tree of Dart files: which files each
-// one imports and exports, which classes it declares and which values it
-// offers. Dart's own parser reads them; nothing is resolved, so a class is
-// known by its name.
+// What the architecture tests know of a tree of Dart files: how long each one
+// is, which files it imports and exports, which types it declares and which
+// values and providers it offers. Dart's own parser reads them; nothing is
+// resolved, so a type is known by its name and, through
+// [SourceTree.fileDeclaring], by the file that declares it.
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
@@ -11,21 +12,33 @@ import 'package:analyzer/dart/ast/token.dart';
 /// (`package:flutter/widgets.dart`, `dart:io`). Every URI of a conditional
 /// import counts, and `part` and `part of` count as imports.
 class SourceFile {
-  SourceFile(this.path);
+  SourceFile(this.path, {required this.lines});
 
   final String path;
+
+  /// How many lines of text it has. The end of the last line starts no other.
+  final int lines;
   final Set<String> imports = {};
   final Set<String> exports = {};
   final List<SourceClass> classes = [];
+  final List<SourceType> types = [];
   final List<SourceValue> values = [];
+  final List<SourceProvider> providers = [];
 
   Set<String> get targets => {...imports, ...exports};
+
+  /// The folder of its feature, `features/album/` for every file below it: the
+  /// first two parts of its path.
+  String get feature => '${path.split('/').take(2).join('/')}/';
 }
 
 /// A class or mixin. [supertypes] are the names it takes code from (`extends`,
-/// `with`, a mixin's `on`); [interfaces] are those it only `implements`.
+/// `with`, a mixin's `on`); [interfaces] are those it only `implements`. No
+/// object can be made of an [isAbstract] one: an abstract or sealed class, or a
+/// mixin.
 typedef SourceClass = ({
   String name,
+  bool isAbstract,
   List<String> supertypes,
   List<String> interfaces,
 });
@@ -36,6 +49,23 @@ typedef SourceClass = ({
 /// and those of the number literals in it, looking into collections and
 /// records.
 typedef SourceValue = ({String name, Set<String> types});
+
+/// A class, mixin, enum, extension type or typedef. [holds] are the names in
+/// the types its own instance fields are declared with, in an extension type's
+/// representation or in what a typedef stands for. Every name counts, however
+/// deep: in the type arguments of any type, in records and in functions.
+typedef SourceType = ({String name, Set<String> holds});
+
+/// A top-level variable that is one of Riverpod's `Provider` or
+/// `NotifierProvider`; [type] says which. Their `family` and `autoDispose`
+/// forms count as the same type. The type arguments are read from the
+/// variable's declared type (`ProviderFamily<int, String>`) or else from the
+/// call that makes it (`Provider.autoDispose.family<int, String>(...)`).
+typedef SourceProvider = ({String type, List<SourceTypeArgument> arguments});
+
+/// A type argument as written: `List<Coin>` has the [name] `List` and the
+/// [names] `List` and `Coin`. A record or function type has no [name].
+typedef SourceTypeArgument = ({String? name, Set<String> names});
 
 /// The files of one package's lib/, by path, generated `.g.dart` files left
 /// out.
@@ -79,10 +109,16 @@ class SourceTree {
     for (final type in files.values.expand((file) => file.classes))
       if (ancestorsOf(type).contains(name)) type.name,
   };
+
+  /// The file that declares the type [name] means in the file [seenFrom]: that
+  /// file, or one it imports, or one that such a file exports, and so on. Null
+  /// when none does, as for a type of a package.
+  String? fileDeclaring(String name, {required String seenFrom}) =>
+      throw UnimplementedError();
 }
 
 SourceFile _read(String path, String text, String package) {
-  final file = SourceFile(path);
+  final file = SourceFile(path, lines: 0);
   final unit = parseString(content: text, throwIfDiagnostics: false).unit;
   for (final directive in unit.directives) {
     final targets = directive is ExportDirective ? file.exports : file.imports;
@@ -113,6 +149,7 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
     switch (declaration) {
       ClassDeclaration() => (
         name: declaration.namePart.typeName.lexeme,
+        isAbstract: false,
         supertypes: _names([
           ?declaration.extendsClause?.superclass,
           ...?declaration.withClause?.mixinTypes,
@@ -121,6 +158,7 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
       ),
       ClassTypeAlias() => (
         name: declaration.name.lexeme,
+        isAbstract: false,
         supertypes: _names([
           declaration.superclass,
           ...declaration.withClause.mixinTypes,
@@ -129,6 +167,7 @@ SourceClass? _classOf(CompilationUnitMember declaration) =>
       ),
       MixinDeclaration() => (
         name: declaration.name.lexeme,
+        isAbstract: false,
         supertypes: _names(declaration.onClause?.superclassConstraints),
         interfaces: _names(declaration.implementsClause?.interfaces),
       ),
