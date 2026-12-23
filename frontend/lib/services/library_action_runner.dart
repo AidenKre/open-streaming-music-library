@@ -66,7 +66,7 @@ class LibraryActionRunner {
       final toast = playbackOutcomeToast(
         outcome,
         tryAgain: () => unawaited(run(action)),
-        undo: (receipt) => throw UnimplementedError(),
+        undo: (receipt) => unawaited(_actions.undoPlayNext(receipt)),
       );
       if (toast != null) _effects.showToast(toast);
     });

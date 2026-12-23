@@ -101,6 +101,22 @@ class QueueOrderManager {
     return true;
   }
 
+  /// Those of [itemIds] that are still to play after [currentItemId], in the
+  /// play order of [sessionId]. None when [currentItemId] is not queued.
+  Future<List<QueuePlaybackEntry>> entriesAhead(
+    int sessionId,
+    List<int> itemIds, {
+    required int currentItemId,
+  }) async {
+    final entries = await _queueRepo.getPlaybackEntries(sessionId);
+    final wanted = itemIds.toSet();
+    return entries
+        .skipWhile((entry) => entry.itemId != currentItemId)
+        .skip(1)
+        .where((entry) => wanted.contains(entry.itemId))
+        .toList(growable: false);
+  }
+
   /// Rebuilds the play order of [sessionId] around [currentItemId], for every
   /// queue: the played prefix (entries up to and including the current item)
   /// is kept as played, the future manual items come next, then the unplayed

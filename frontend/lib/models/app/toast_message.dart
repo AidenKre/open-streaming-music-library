@@ -22,5 +22,5 @@ final class ToastMessage extends ValueEqual {
   final ToastAction? action;
 
   @override
-  List<Object?> get fields => [message, action];
+  List<Object?> get fields => [message, detail, action];
 }

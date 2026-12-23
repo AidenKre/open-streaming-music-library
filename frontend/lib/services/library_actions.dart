@@ -1,7 +1,12 @@
+import 'dart:developer' as developer;
+
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
@@ -100,8 +105,21 @@ class LibraryActions implements LibraryActionControls {
       _enqueue(scope, EnqueuePosition.end);
 
   @override
-  Future<void> undoPlayNext(PlayNextReceipt receipt) =>
-      throw UnimplementedError();
+  Future<void> undoPlayNext(PlayNextReceipt receipt) async {
+    if (!_ref.mounted) return;
+    final effects = _ref.read(effectsCommandsProvider);
+    try {
+      await _ref.read(queuePlayerProvider.notifier).undoPlayNext(receipt);
+    } catch (error, stack) {
+      developer.log(
+        'Undo of Play next failed',
+        name: 'LibraryActions',
+        error: error,
+        stackTrace: stack,
+      );
+      effects.showToast(ToastMessage(undoPlayNextFailedMessage(receipt)));
+    }
+  }
 
   @override
   Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
@@ -278,7 +296,9 @@ ToastMessage? playbackOutcomeToast(
   required void Function() tryAgain,
   required void Function(PlayNextReceipt receipt) undo,
 }) {
-  if (outcome case Accepted(addition: _?)) throw UnimplementedError();
+  if (outcome case Accepted(:final addition?)) {
+    return _queueAdditionToast(addition, undo);
+  }
   final message = playbackOutcomeMessage(outcome);
   if (message == null) return null;
   return ToastMessage(
@@ -287,6 +307,24 @@ ToastMessage? playbackOutcomeToast(
         ? ToastAction(label: 'Try again', onPressed: tryAgain)
         : null,
   );
+}
+
+ToastMessage _queueAdditionToast(
+  QueueAddition addition,
+  void Function(PlayNextReceipt receipt) undo,
+) {
+  final QueueAddition(:count, :title) = addition;
+  final added = title == null
+      ? countText(count, '1 track', 'tracks')
+      : '“$title”';
+  return switch (addition) {
+    PlaysNext(:final receipt, :final playingTitle) => ToastMessage(
+      '$added ${count == 1 ? 'plays' : 'play'} next.',
+      detail: playingTitle == null ? null : 'After “$playingTitle”.',
+      action: ToastAction(label: 'Undo', onPressed: () => undo(receipt)),
+    ),
+    AddedToQueue() => ToastMessage('$added added to the queue.'),
+  };
 }
 
 /// Shown when an Undo of Play next could not be stored.

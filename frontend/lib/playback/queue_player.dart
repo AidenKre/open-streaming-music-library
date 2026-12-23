@@ -12,6 +12,7 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/queue_addition.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/playback/source_failure_classifier.dart';
@@ -637,8 +638,7 @@ class QueuePlayer extends Notifier<AudioState>
     final submitted = sinceSubmitted ?? _clock.stopwatch();
     EnqueueResult result = const EnqueueSuperseded();
     await _serialize(() async {
-      final sessionId = state.queue.sessionId;
-      final currentItemId = state.queue.currentItemId;
+      final QueueSlice(:sessionId, :currentItemId) = state.queue;
       if (uuids.isEmpty ||
           sessionId == null ||
           sessionId != expectedSessionId ||
@@ -652,19 +652,27 @@ class QueuePlayer extends Notifier<AudioState>
       // Decided before the edit: the edit and engine events may change the
       // processing state.
       final end = _queueHasEnded ? _queueEnd : null;
-      await _applyQueueEdit(
+      final playingTitle = state.playback.currentTrack?.title;
+      final add = switch (position) {
+        EnqueuePosition.next => _queueRepo.prependManualItems,
+        EnqueuePosition.end => _queueRepo.appendManualItems,
+      };
+      final itemIds = await _applyQueueEdit(
         sessionId,
         currentItemId,
-        () => switch (position) {
-          EnqueuePosition.next => _queueRepo.prependManualItems(
-            sessionId,
-            uuids,
-          ),
-          EnqueuePosition.end => _queueRepo.appendManualItems(sessionId, uuids),
-        },
+        () => add(sessionId, uuids),
       );
-      result = const EnqueueApplied();
-      if (end != null) {
+      if (end == null) {
+        final addition = await describeQueueAddition(
+          _queueRepo,
+          sessionId,
+          itemIds,
+          position,
+          playingTitle: playingTitle,
+        );
+        result = EnqueueApplied(addition: addition);
+      } else {
+        result = const EnqueueApplied();
         // After the end, the first added track becomes current at
         // 0:00; it plays only when added (tapped) at most the grace after
         // the end, else it rests paused.
@@ -677,32 +685,39 @@ class QueuePlayer extends Notifier<AudioState>
     return result;
   }
 
-  /// The shared successful manual-queue edit sequence. The items and the
-  /// new play order are written in one transaction: a crash or a failed
-  /// order write leaves the queue as it was, never with the added tracks at
-  /// its end, and no outside reader sees them unordered. The order rebuild
-  /// reads inside it, so it sees the added items. The engine and state
+  /// Adds entries with [mutate] and returns the item ids it gives. The items
+  /// and the new play order are written in one transaction: a crash or a
+  /// failed order write leaves the queue as it was, never with the added
+  /// tracks at its end, and no outside reader sees them unordered. The order
+  /// rebuild reads inside it, so it sees the added items. The engine and state
   /// follow only after the commit.
-  Future<void> _applyQueueEdit(
+  Future<List<int>> _applyQueueEdit(
     int sessionId,
     int currentItemId,
-    Future<void> Function() mutate,
+    Future<List<int>> Function() mutate,
   ) async {
     final shuffleOn = state.shuffle.shuffleOn;
-    await _queueRepo.writeAtomically(() async {
-      await mutate();
+    final itemIds = await _queueRepo.writeAtomically(() async {
+      final added = await mutate();
       await _orderManager.rebuildEffectiveOrder(
         sessionId,
         currentItemId: currentItemId,
         preserveShuffledMainFuture: shuffleOn,
         isShuffleOn: shuffleOn,
       );
+      return added;
     });
     await _refreshLoadedEntriesMetadata(sessionId);
     await _replaceLoadedFutureSuffixForCurrent(
       sessionId,
       currentItemId: currentItemId,
     );
+    await _publishQueueEdit(sessionId);
+    return itemIds;
+  }
+
+  /// Publishes a queue edit that the store and the engine hold already.
+  Future<void> _publishQueueEdit(int sessionId) async {
     await _refreshCurrentQueueState(sessionId, preservePlaybackPosition: true);
     // After the total is current: the edit may grow the queue past the window.
     await _syncLoopModeForCurrent();
@@ -716,47 +731,55 @@ class QueuePlayer extends Notifier<AudioState>
   /// entries keep their order. Does nothing when another queue has replaced
   /// the receipt's. Throws, with the queue as it was, when the change cannot
   /// be stored.
-  Future<void> undoPlayNext(PlayNextReceipt receipt) =>
-      throw UnimplementedError();
+  Future<void> undoPlayNext(PlayNextReceipt receipt) {
+    return _serialize(() async {
+      // The engine's own first: it can be one entry further than the state.
+      final currentItemId = _player.currentItemId ?? state.queue.currentItemId;
+      final PlayNextReceipt(:sessionId, :itemIds) = receipt;
+      if (state.queue.sessionId != sessionId || currentItemId == null) return;
+      final removed = await _orderManager.entriesAhead(
+        sessionId,
+        itemIds,
+        currentItemId: currentItemId,
+      );
+      if (removed.isEmpty) return;
+      await _queueRepo.removeItems(sessionId, [
+        for (final entry in removed) entry.itemId,
+      ]);
+      await _followRemoval(sessionId, removed);
+    });
+  }
 
   Future<void> removeFromQueue(int itemId) {
     return _serialize(() async {
-      final sessionId = state.queue.sessionId;
-      final currentItemId = state.queue.currentItemId;
+      final QueueSlice(:sessionId, :currentItemId) = state.queue;
       if (sessionId == null ||
           currentItemId == null ||
           currentItemId == itemId) {
         return;
       }
 
-      final removedEntry = await _queueRepo.getPlaybackEntryForItem(
-        sessionId,
-        itemId,
-      );
-      if (removedEntry == null) return;
-
+      final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
+      if (entry == null) return;
       await _queueRepo.removeItem(sessionId, itemId);
-      await _player.removeItem(itemId);
-      // Later play positions shift down by one; the window follows at once
-      // (before any read that could fail and leave it one too long).
-      final start = _window.windowStartPlayPosition;
-      final end = _window.nextForwardHydrationPlayPosition;
-      if (start != null && removedEntry.playPosition < end) {
-        _window.replaceWindow(
-          start: removedEntry.playPosition < start ? start - 1 : start,
-          end: end - 1,
-        );
-      }
-      await _refreshLoadedEntriesMetadata(sessionId);
-
-      await _refreshCurrentQueueState(
-        sessionId,
-        preservePlaybackPosition: true,
-      );
-      await _syncLoopModeForCurrent();
-      _invalidateQueueTracks();
-      _scheduleForwardHydration();
+      await _followRemoval(sessionId, [entry]);
     });
+  }
+
+  /// Takes [removed], in play order and gone from the store, out of the
+  /// engine and the window, and publishes the edit.
+  Future<void> _followRemoval(
+    int sessionId,
+    List<QueuePlaybackEntry> removed,
+  ) async {
+    // Last first: the engine then never prepares an entry about to go.
+    for (final entry in removed.reversed) {
+      await _player.removeItem(entry.itemId);
+    }
+    // At once: a read that fails must not leave the window too long.
+    _window.followRemoval([for (final entry in removed) entry.playPosition]);
+    await _refreshLoadedEntriesMetadata(sessionId);
+    await _publishQueueEdit(sessionId);
   }
 
   /// Play/pause toggle, decided here when the command executes (inside the
@@ -1631,28 +1654,19 @@ class QueuePlayer extends Notifier<AudioState>
     );
   }
 
-  Future<void> _refreshLoadedEntriesMetadata(int sessionId) async {
-    final itemIds = _player.loadedItemIds;
-    if (itemIds.isEmpty) return;
+  Future<void> _refreshLoadedEntriesMetadata(int sessionId) async =>
+      _player.replaceLoadedEntriesMetadata(await _loadedEntries(sessionId));
 
-    final entries = await _queueRepo.getPlaybackEntriesForItemIds(
-      sessionId,
-      itemIds,
-    );
-    _player.replaceLoadedEntriesMetadata(entries);
-  }
+  /// The stored entries of what the engine holds.
+  Future<List<QueuePlaybackEntry>> _loadedEntries(int sessionId) =>
+      _queueRepo.getPlaybackEntriesForItemIds(sessionId, _player.loadedItemIds);
 
   Future<void> _refreshLoadedSourcesForDownloadChange() async {
     final sessionId = state.queue.sessionId;
-    if (sessionId == null) return;
-    final itemIds = _player.loadedItemIds;
-    if (itemIds.isEmpty) return;
-
-    final entries = await _queueRepo.getPlaybackEntriesForItemIds(
-      sessionId,
-      itemIds,
+    if (sessionId == null || _player.loadedItemIds.isEmpty) return;
+    await _player.refreshLoadedSourcesForAvailabilityChanges(
+      await _loadedEntries(sessionId),
     );
-    await _player.refreshLoadedSourcesForAvailabilityChanges(entries);
   }
 
   Future<void> _replaceLoadedFutureSuffixForCurrent(
@@ -1676,9 +1690,7 @@ class QueuePlayer extends Notifier<AudioState>
     );
     _window.replaceWindow(
       start: _window.windowStartPlayPosition ?? currentEntry.playPosition,
-      end: futureEntries.isEmpty
-          ? currentEntry.playPosition + 1
-          : futureEntries.last.playPosition + 1,
+      end: (futureEntries.lastOrNull ?? currentEntry).playPosition + 1,
     );
   }
 
