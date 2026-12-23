@@ -291,6 +291,7 @@ final _uploadsWide = DrawnButtons('uploads', wide, [
     (646.6, 460, 133.4),
     (661.6, 103.4),
     typed: 'REVIEWTAGS',
+    kind: .primary,
   ),
   _button('Show file', (665.4, 522, 114.6), (680.4, 84.6), typed: 'SHOWFILE'),
   _button('Dismiss', (684.2, 584, 95.8), (699.2, 65.8), typed: 'DISMISS'),
