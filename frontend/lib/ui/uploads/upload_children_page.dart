@@ -130,13 +130,9 @@ class _Files extends StatelessWidget {
   final VoidCallback onReviewed;
 
   Future<void> _review(BuildContext context, UploadChildRow child) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => UploadReviewPage(
-          batchUuid: parent.batchUuid,
-          startAt: child.itemUuid,
-        ),
-      ),
+    await openUploadReview(
+      context,
+      UploadReviewPage(batchUuid: parent.batchUuid, startAt: child.itemUuid),
     );
     onReviewed();
   }

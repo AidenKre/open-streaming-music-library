@@ -334,9 +334,7 @@ void main() {
     expect(controls.calls, ['cancelActive act']);
   });
 
-  testWidgets('Clear and Cancel go through DownloadsControls (SC-26)', (
-    tester,
-  ) async {
+  testWidgets('Clear and Cancel go through DownloadsControls', (tester) async {
     await _insertTrack(db, 'abc');
     await _insertTrack(db, 'q1');
     final manager = buildManager(
