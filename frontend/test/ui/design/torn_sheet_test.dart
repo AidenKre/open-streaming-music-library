@@ -8,6 +8,9 @@ import 'print_piece.dart';
 
 const _size = Size(300, 200);
 const _sheet = TornSheet(child: SizedBox(width: 300, height: 200));
+const _fromBottom = TornSheet.fromBottom(
+  child: SizedBox(width: 300, height: 200),
+);
 
 Future<Painting> _paint(
   WidgetTester tester, {
@@ -25,6 +28,7 @@ void main() {
   _shadowTests();
   _updateTests();
   _pressTests();
+  _fromBottomTests();
 }
 
 void _hatchTests() {
@@ -163,5 +167,60 @@ void _pressTests() {
     await tester.tapAt(tester.getCenter(find.byType(TornSheet)));
 
     expect(presses, 0);
+  });
+}
+
+void _fromBottomTests() {
+  testWidgets(
+    'the print behind a sheet from the bottom shows 5 pixels past its '
+    'right and its top edge only',
+    (tester) async {
+      await pumpPiece(tester, _fromBottom, tokens: plainInks);
+      final painting = await paintingOf(tester);
+
+      expect(tester.getSize(find.byType(TornSheet)), _size);
+      final hatch = painting.boundsOf(blueInk)!;
+      expect(hatch.right, closeTo(304, 2));
+      expect(hatch.top, closeTo(-4, 2));
+      expect(hatch.bottom, lessThanOrEqualTo(201));
+      expect(hatch.left, inInclusiveRange(2, 16));
+      expect(
+        painting.boundsOf(blueInk, within: const Rect.fromLTRB(0, 6, 297, 200)),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('a sheet from the bottom is torn and marked along its top only, '
+      'and casts no soft shadow', (tester) async {
+    await pumpPiece(tester, _fromBottom, tokens: plainInks);
+    final painting = await paintingOf(tester);
+
+    final paper = painting.boundsOf(plainPaper)!;
+    expect(paper.top, inInclusiveRange(-4, -2));
+    expect(paper.bottom, inInclusiveRange(199, 201));
+    const top = Rect.fromLTRB(-5, -8, 305, 9);
+    expect(painting.boundsOf(yellowInk, within: top)!.width, greaterThan(260));
+    expect(
+      painting.boundsOf(
+        yellowInk,
+        within: const Rect.fromLTRB(-5, 14, 305, 210),
+      ),
+      isNull,
+    );
+
+    const ground = Color(0xFF505050);
+    await pumpPiece(
+      tester,
+      _fromBottom,
+      tokens: OsmlTokens(
+        color: (token) =>
+            token == .background ? ground : OsmlTokens.dark.color(token),
+      ),
+    );
+    final onGrey = await paintingOf(tester);
+    for (final beside in const [Offset(150, 212), Offset(-12, 150)]) {
+      expect(onGrey.colorAt(beside), ground, reason: '$beside');
+    }
   });
 }

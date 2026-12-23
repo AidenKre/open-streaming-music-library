@@ -49,8 +49,8 @@ class Sheet extends StatelessWidget {
   final SheetWidth width;
 
   /// The content, as high as it likes. In a centred sheet it stands inside the
-  /// margins of the paper; from the bottom it has the whole width of it, below
-  /// the grip.
+  /// margins of the paper; from the bottom it has the whole width of it and
+  /// begins below the grip, 30 pixels from the top edge.
   final Widget child;
 
   /// They stay in view at the foot of the sheet, the main one last. Those that

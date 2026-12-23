@@ -22,7 +22,7 @@ enum PanelPlace {
 /// edge of what [place] leaves clear of the [PanelArea.clearHeights], and
 /// follow it. Below that edge everything takes presses and is read by a screen
 /// reader as if no panel were open; where nothing is left clear, the scrim
-/// covers the whole window.
+/// covers the whole window. Above it a screen reader finds only the top panel.
 ///
 /// Back, Escape, a press on the scrim and the dismiss of a screen reader cancel
 /// the panel: it closes with null. While a [PopScope] in it forbids that, they
@@ -44,7 +44,8 @@ class PanelRoute<T> extends PopupRoute<T> {
 
   /// Builds the panel, which gets at most the room that the bar, the safe area
   /// and the on-screen keyboard leave free, and may be smaller. Below it the
-  /// layout is that of the window, and the text scale is capped.
+  /// layout is that of the window, the text scale is capped, and a panel that
+  /// it opens is in the same [area].
   final WidgetBuilder builder;
 
   @override
