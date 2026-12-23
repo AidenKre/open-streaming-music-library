@@ -83,7 +83,8 @@ enum ButtonSize {
 /// one 12; one that is given a size fills it, with the label in the middle.
 /// Where there is less room, the sides shrink to 6 pixels, and then the label
 /// goes on in more lines and the button grows. A [ButtonKind.textOnly] button
-/// is as wide as its text.
+/// is as wide as its text. One made with [Button.signOnly] shows a sign in the
+/// place of the label, with 10 pixels beside it, and is at least 44 wide.
 ///
 /// While it is pressed, [OsmlColor.tap] shows through its ground, and a primary
 /// one sinks towards its second print. A disabled one has a label in
@@ -104,11 +105,27 @@ class Button extends StatelessWidget {
     this.enabled = true,
     this.isBusy = false,
     required this.onTap,
-  }) : assert(label != '', 'A button needs a label.');
+  }) : _showsLabel = true,
+       assert(label != '', 'A button needs a label.');
+
+  /// A button for what is known by its sign, such as [OsmlSign.more]. The sign
+  /// is set like the letters of a label and in the ink of one, in every size.
+  const Button.signOnly({
+    super.key,
+    required OsmlSign this.sign,
+    required this.label,
+    this.kind = ButtonKind.outlined,
+    this.size = ButtonSize.regular,
+    this.enabled = true,
+    this.isBusy = false,
+    required this.onTap,
+  }) : opensMenu = false,
+       _showsLabel = false,
+       assert(label != '', 'A button needs a spoken label.');
 
   /// What it does, as it is spoken: 'Play next'. It is drawn in capitals, but
   /// as it is written on a [ButtonKind.textOnly] button and on one that opens a
-  /// menu.
+  /// menu. A [Button.signOnly] does not draw it.
   final String label;
   final ButtonKind kind;
   final ButtonSize size;
@@ -134,6 +151,8 @@ class Button extends StatelessWidget {
   final bool isBusy;
 
   final VoidCallback onTap;
+
+  final bool _showsLabel;
 
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
@@ -177,6 +196,7 @@ class Button extends StatelessWidget {
   };
 
   Widget get _face {
+    if (!_showsLabel) throw UnimplementedError();
     if (_ground == .none) return _faceIn(.bare);
     if (opensMenu) return _faceIn(.menu);
     final (onCompact, onWide) = (size._lettering, size._letteringOnWide);

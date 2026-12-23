@@ -18,6 +18,13 @@ final everyButton = <String, MakeButton>{
       isBusy: isBusy,
       onTap: onTap ?? () {},
     ),
+  'sign only': ({enabled = true, isBusy = false, onTap}) => Button.signOnly(
+    sign: .more,
+    label: 'Play next',
+    enabled: enabled,
+    isBusy: isBusy,
+    onTap: onTap ?? () {},
+  ),
   'round': ({enabled = true, isBusy = false, onTap}) => RoundButton(
     sign: .playNext,
     label: 'Play next',

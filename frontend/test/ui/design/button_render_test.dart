@@ -39,6 +39,12 @@ final _sheets = <String, _Sheet>{
       for (final size in ButtonSize.values)
         _button(kind, 'Sort', sign: .sort, size: size),
     ]),
+  'button_sign_only': _inEveryState([
+    for (final kind in ButtonKind.values) _signOnly(kind, .more),
+    _signOnly(.quiet, .back),
+    _signOnly(.outlined, .more, size: .small),
+    _signOnly(.outlined, .more, size: .low),
+  ]),
   'button_round': _inEveryState([
     _round(.previous, .small),
     _round(.pause, .small),
@@ -77,6 +83,21 @@ _MakePart _button(
       size: size,
       sign: sign,
       opensMenu: opensMenu,
+      enabled: state != .disabled,
+      isBusy: state == .busy,
+      onTap: () {},
+    );
+
+_MakePart _signOnly(
+  ButtonKind kind,
+  OsmlSign sign, {
+  ButtonSize size = .regular,
+}) =>
+    (state) => Button.signOnly(
+      sign: sign,
+      label: sign.name,
+      kind: kind,
+      size: size,
       enabled: state != .disabled,
       isBusy: state == .busy,
       onTap: () {},
