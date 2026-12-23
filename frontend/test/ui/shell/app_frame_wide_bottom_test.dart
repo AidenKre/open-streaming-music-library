@@ -158,6 +158,26 @@ void _panelTests() {
     }
     expect(await stage.pressAt(link), ['tab library']);
   });
+
+  testWidgets('a sheet opened from the docked queue covers the page and is '
+      'closed by Now playing', (tester) async {
+    setWindow(tester, _desktop);
+    final stage = FrameStage(tester);
+    await stage.show();
+    await stage.openQueue(isOpen: true);
+
+    final area = stage.areaAt('hide');
+    expect(area, same(stage.area));
+    expect(area.clearHeights.value, (bar: 62.0, tabs: 0.0));
+
+    await stage.openSheet(from: 'hide');
+    expect(await stage.press('play'), isEmpty);
+    expect(await _press(tester, stage, 'Now playing'), [
+      'cancel',
+      'now playing',
+    ]);
+    expect(await stage.press('play'), ['play']);
+  });
 }
 
 void _bannerTests() {

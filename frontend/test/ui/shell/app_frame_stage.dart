@@ -260,13 +260,20 @@ class FrameStage {
     return [...heard];
   }
 
-  PanelArea get area =>
-      PageFrameScope.panelAreaOf(_tester.element(named('page')));
+  /// The panel area that the page finds.
+  PanelArea get area => areaAt('page');
 
-  /// Opens a sheet. Its cancel is heard, and closes it when [mayBeLeft] says
-  /// so.
-  Future<OpenPanel> openSheet({bool Function()? mayBeLeft}) async {
-    final sheet = area.enter(
+  /// The panel area that the stand-in [name] finds.
+  PanelArea areaAt(String name) =>
+      PageFrameScope.panelAreaOf(_tester.element(named(name)));
+
+  /// Opens a sheet from the stand-in [from]. Its cancel is heard, and closes it
+  /// when [mayBeLeft] says so.
+  Future<OpenPanel> openSheet({
+    String from = 'page',
+    bool Function()? mayBeLeft,
+  }) async {
+    final sheet = areaAt(from).enter(
       blursPage: false,
       cancel: () {
         heard.add('cancel');

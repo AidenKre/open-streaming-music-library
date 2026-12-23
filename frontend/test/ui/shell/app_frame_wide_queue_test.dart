@@ -174,6 +174,20 @@ void _queueTabTests() {
     expect(stage.pagesMade, 1);
   });
 
+  testWidgets('a window that grows with a sheet open on the Queue tab closes '
+      'the sheet before it goes to Home', (tester) async {
+    setWindow(tester, _phone);
+    final stage = FrameStage(tester)..tab = .queue;
+    await stage.show();
+    await stage.openSheet();
+    stage.heard.clear();
+
+    await _resize(tester, stage, _desktop);
+    expect(stage.heard, ['cancel', 'ask for the queue']);
+    expect(stage.tab, ShellTab.home);
+    expect(await stage.press('play'), ['play']);
+  });
+
   testWidgets('a window that grows with the Queue tab shown, has its queue '
       'closed and shrinks shows Home, and Home again when it grows', (
     tester,

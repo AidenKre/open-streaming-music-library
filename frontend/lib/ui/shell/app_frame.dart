@@ -8,6 +8,7 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/shell/bottom_bar_ground.dart';
 import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/frame_bottom_bar.dart';
 import 'package:frontend/ui/shell/frame_insets.dart';
@@ -46,13 +47,14 @@ typedef PlayerPartBuilder =
 /// [OpenSettings] is open on that tab, also below another page. A press on
 /// Settings opens that page through the effects queue, and does nothing while
 /// it is the page on top. There is no tab for the queue: whenever a wide frame
-/// is given that one as [tab], it selects Home in the shared navigation and
-/// then calls [onAskForQueue].
+/// is given that one as [tab], it closes the open panels, selects Home in the
+/// shared navigation, also when a panel stays, and then calls [onAskForQueue].
 ///
 /// At every width, [child] keeps its state when the width changes. It finds in
-/// its [PageFrameScope] a place for a page bar, the [PanelArea] of this frame
-/// and, without a top bar, the [bell]. A page bar stands in the place of the
-/// mini player, or of the whole bottom bar, for as long as its page gives it.
+/// its [PageFrameScope] a place for a page bar and, without a top bar, the
+/// [bell]. A page bar stands in the place of the mini player, or of the whole
+/// bottom bar, for as long as its page gives it. Every part of the frame, a
+/// page bar too, finds the [PanelArea] of this frame in its [PageFrameScope].
 /// An [OsmlLayoutBuilder] in [child] has the layout of the frame's width.
 ///
 /// Below the wide class the page area ends where the banners begin. [child]
@@ -153,6 +155,8 @@ class AppFrame extends ConsumerStatefulWidget {
   /// the queue is really there and something plays.
   final bool isQueueOpen;
 
+  /// What it opens enters the [PanelArea] of this frame, which it finds in its
+  /// [PageFrameScope], as every part does.
   final Widget dockedQueue;
 
   /// Asks for [isQueueOpen], in place of the queue's tab that a wide frame does
@@ -241,12 +245,14 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     _leaveQueueTab();
   }
 
-  /// A wide frame has no tab for the queue: Home is selected in its place.
+  /// A wide frame has no tab for the queue: Home is selected in its place, even
+  /// when a panel stays open, as the frame cannot stay on that tab.
   void _leaveQueueTab() {
     final leavesQueueTab = _isWide && widget.tab == .queue;
     if (leavesQueueTab == _hasLeftQueueTab) return;
     _hasLeftQueueTab = leavesQueueTab;
     if (!leavesQueueTab) return;
+    _area.close();
     ref.read(navigationCommandsProvider).selectTab(.home);
     widget.onAskForQueue();
   }
@@ -275,45 +281,48 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final sidesAndBottom = media.padding.copyWith(top: 0);
     final sides = sidesAndBottom.copyWith(bottom: 0);
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: CoveredPage(
-              area: _area,
-              child: _buildPageArea(context, height),
-            ),
-          ),
-          _buildHideable(
-            _barKey,
-            isHidden: isTyping,
-            child: ColoredBox(
-              color: context.osml.color(_isWide ? .panel : .background),
-              child: FrameInsets(
-                insets: _isWide ? sidesAndBottom : sides,
-                child: _buildBar(),
+    return PageFrameScope(
+      panelArea: _area,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: CoveredPage(
+                area: _area,
+                child: _buildPageArea(context, height),
               ),
             ),
-          ),
-          _buildHideable(
-            _tabsKey,
-            isHidden: isTyping,
-            child: _isWide
-                ? const SizedBox.shrink()
-                : BottomBarGround(
-                    child: FrameInsets(
-                      insets: sidesAndBottom,
-                      child: FrameTabs(
-                        shown: widget.tab,
-                        queueCount: widget.queueCount,
-                        onPress: _selectTab,
+            _buildHideable(
+              _barKey,
+              isHidden: isTyping,
+              child: ColoredBox(
+                color: context.osml.color(_isWide ? .panel : .background),
+                child: FrameInsets(
+                  insets: _isWide ? sidesAndBottom : sides,
+                  child: _buildBar(),
+                ),
+              ),
+            ),
+            _buildHideable(
+              _tabsKey,
+              isHidden: isTyping,
+              child: _isWide
+                  ? const SizedBox.shrink()
+                  : BottomBarGround(
+                      child: FrameInsets(
+                        insets: sidesAndBottom,
+                        child: FrameTabs(
+                          shown: widget.tab,
+                          queueCount: widget.queueCount,
+                          onPress: _selectTab,
+                        ),
                       ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -382,7 +391,6 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     child: PageFrameScope(
       place: _pageBarPlace,
       bell: _hasTopBar ? null : widget.bell,
-      panelArea: _area,
       child: widget.child,
     ),
   );

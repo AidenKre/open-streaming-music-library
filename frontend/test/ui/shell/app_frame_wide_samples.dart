@@ -4,13 +4,14 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/display.dart';
+import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slider.dart';
-import 'package:frontend/ui/shell/frame_tabs.dart';
+import 'package:frontend/ui/shell/bottom_bar_ground.dart';
 
 import 'app_frame_samples.dart';
 
@@ -49,6 +50,13 @@ class SamplePlayerControls extends StatelessWidget {
           left: 56,
           top: 12,
           child: SampleLine('Night Drive', .body, weight: .w600),
+        ),
+        Positioned(
+          left: 167,
+          top: 25,
+          child: CustomPaint(
+            painter: _PlayingBarsPainter(context.osml.color(.firstInk)),
+          ),
         ),
         const Positioned(
           left: 56,
@@ -99,12 +107,63 @@ class SamplePlayerControls extends StatelessWidget {
   );
 }
 
+/// Three typed bars that stand on the origin, as high as in the first approved
+/// picture.
+class _PlayingBarsPainter extends CustomPainter {
+  const _PlayingBarsPainter(this.ink);
+
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final marks = InkMarks(canvas, weight: FontWeight.w800);
+    for (final (bar, characters) in const ["||'", "|||'", "'"].indexed) {
+      for (final (index, character) in characters.split('').indexed) {
+        marks.strike(character, Offset(bar * 5, index * -4), 10, ink);
+      }
+    }
+    marks.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_PlayingBarsPainter old) => ink != old.ink;
+}
+
+/// The typed cross in the empty place of a cover.
+class _CrossPainter extends CustomPainter {
+  const _CrossPainter(this.ink);
+
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final area = (Offset.zero & size).deflate(9);
+    final marks = InkMarks(canvas, weight: FontWeight.w400);
+    for (final (character, from, to) in [
+      (r'\', area.topLeft, area.bottomRight),
+      ('/', area.bottomLeft, area.topRight),
+    ]) {
+      marks.strikeLine(
+        MarkLine(character, gap: 10, size: 11),
+        from,
+        to,
+        ink: ink,
+        seed: 1,
+      );
+    }
+    marks.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_CrossPainter old) => ink != old.ink;
+}
+
 /// What stands in the place of the controls while nothing plays.
 class SampleIdleControls extends StatelessWidget {
   const SampleIdleControls({super.key});
 
   @override
-  Widget build(BuildContext context) => const ClipRect(
+  Widget build(BuildContext context) => ClipRect(
     child: Stack(
       children: [
         Positioned(
@@ -112,14 +171,18 @@ class SampleIdleControls extends StatelessWidget {
           top: 11,
           width: 40,
           height: 40,
-          child: Box(child: SizedBox.expand()),
+          child: Box(
+            child: CustomPaint(
+              painter: _CrossPainter(context.osml.color(.borderStrong)),
+            ),
+          ),
         ),
-        Positioned(
+        const Positioned(
           left: 56,
           top: 12,
           child: SampleLine('Nothing playing', .body, weight: .w600),
         ),
-        Positioned(
+        const Positioned(
           left: 56,
           top: 32,
           child: SampleLine(
@@ -128,7 +191,7 @@ class SampleIdleControls extends StatelessWidget {
             color: .textMuted,
           ),
         ),
-        Positioned(
+        const Positioned(
           left: 520,
           top: 25,
           width: 300,

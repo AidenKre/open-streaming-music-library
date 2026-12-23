@@ -12,7 +12,7 @@ import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
-import 'package:frontend/ui/shell/frame_tabs.dart';
+import 'package:frontend/ui/shell/bottom_bar_ground.dart';
 
 // What the approved pages show in the places of the frame, at the places that
 // they have it. The actions of the top bar are on no approved page.
