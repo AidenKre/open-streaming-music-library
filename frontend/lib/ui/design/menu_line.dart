@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'cut_paper.dart';
 import 'osml_theme.dart';
+import 'reason_line.dart';
 
 /// The content of a frame or slab: [words] with [mark] before their first line
 /// and [reason] below them. It is at least 38 pixels high.
@@ -14,8 +15,7 @@ class MenuLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final osml = context.osml;
-    final body = osml.type(.body);
+    final body = context.osml.type(.body);
     final scale = MediaQuery.textScalerOf(context).scale;
 
     return ConstrainedBox(
@@ -38,13 +38,7 @@ class MenuLine extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     words,
-                    if (reason case final reason?)
-                      Text(
-                        reason,
-                        style: osml
-                            .type(.detail)
-                            .copyWith(color: osml.color(.textMuted)),
-                      ),
+                    if (reason case final reason?) ReasonLine(reason),
                   ],
                 ),
               ),

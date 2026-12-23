@@ -10,24 +10,51 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 /// them.
 typedef _Widths = ({double play, double shuffle, double gap});
 
-const _Widths _onCompact = (play: 136, shuffle: 146, gap: 12);
-const _Widths _onWide = (play: 132, shuffle: 150, gap: 14);
+/// How wide the buttons of a [PlayShuffleRow] are.
+enum PlayShuffleSize {
+  /// That of an album page, and of the library and other lists.
+  album(
+    (play: 136, shuffle: 146, gap: 12),
+    (play: 132, shuffle: 150, gap: 14),
+    (play: 104, shuffle: 128, gap: 10),
+  ),
 
-/// On a wide layout where [_onWide] has no room, as beside the docked queue.
-const _Widths _onWideInLessRoom = (play: 104, shuffle: 128, gap: 10);
+  /// That of an artist page and its full lists, which is narrower.
+  artist(
+    (play: 112, shuffle: 124, gap: 10),
+    (play: 112, shuffle: 136, gap: 10),
+    (play: 112, shuffle: 136, gap: 10),
+  );
+
+  const PlayShuffleSize(this._onCompact, this._onWide, this._onWideInLessRoom);
+
+  final _Widths _onCompact;
+  final _Widths _onWide;
+
+  /// On a wide layout where [_onWide] has no room, as on an album page beside
+  /// the docked queue.
+  final _Widths _onWideInLessRoom;
+
+  _Widths _widthsIn(double room, {required bool isWide}) {
+    if (!isWide) return _onCompact;
+    final (:play, :shuffle, :gap) = _onWide;
+    return play + gap + shuffle <= room ? _onWide : _onWideInLessRoom;
+  }
+}
 
 /// Plays all that a page shows: the buttons Play and Shuffle beside each other,
 /// Play the main one.
 ///
-/// They have other widths on a wide layout. In less room they are narrower, and
-/// where that is not enough Shuffle stands below Play. In more room they begin
-/// at the left and stay as they are. The row has no margins.
+/// They are as wide as [size] says for the layout. In less room they are
+/// narrower, and where that is not enough Shuffle stands below Play. In more
+/// room they begin at the left and stay as they are. The row has no margins.
 ///
 /// A screen reader finds two buttons, [playLabel] and [shuffleLabel], and after
 /// them the reason why they are off, where there is one.
 class PlayShuffleRow extends StatelessWidget {
   const PlayShuffleRow({
     super.key,
+    this.size = PlayShuffleSize.album,
     this.playLabel = 'Play',
     this.shuffleLabel = 'Shuffle',
     this.enabled = true,
@@ -36,6 +63,8 @@ class PlayShuffleRow extends StatelessWidget {
     required this.onPlay,
     required this.onShuffle,
   }) : assert(disabledBecause != '', 'A row that is off says why.');
+
+  final PlayShuffleSize size;
 
   /// What the button that reads PLAY is spoken as: 'Play albums'.
   final String playLabel;
@@ -74,7 +103,7 @@ class PlayShuffleRow extends StatelessWidget {
           OsmlLayoutBuilder(
             builder: (_, layout) => LayoutBuilder(
               builder: (_, room) => _buttons(
-                layout.atLeast(.wide) ? _wideIn(room.maxWidth) : _onCompact,
+                size._widthsIn(room.maxWidth, isWide: layout.atLeast(.wide)),
                 isOn: isOn,
               ),
             ),
@@ -83,11 +112,6 @@ class PlayShuffleRow extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static _Widths _wideIn(double room) {
-    final (:play, :shuffle, :gap) = _onWide;
-    return play + gap + shuffle <= room ? _onWide : _onWideInLessRoom;
   }
 
   Widget _buttons(_Widths widths, {required bool isOn}) => ButtonLines.fromLeft(

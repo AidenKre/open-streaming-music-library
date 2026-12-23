@@ -20,6 +20,7 @@ void main() {
 
   _libraryTests();
   _albumTests();
+  _artistTests();
   _besideQueueTests();
   _aloneTests();
 }
@@ -68,15 +69,55 @@ void _albumTests() {
   }
 }
 
+void _artistTests() {
+  for (final theme in osmlThemes.keys) {
+    testWidgets(
+      'the row of an artist is as narrow as the approved one at both widths, '
+      'and keeps its buttons beside each other with the text at 130%, $theme',
+      (tester) => _draw(
+        tester,
+        .artist,
+        .ready,
+        theme: theme,
+        expectPlaced: (window, textScale) {
+          _expectBeside(tester, window, playShuffleRow);
+          if (textScale == 1) {
+            _expectAsApproved(tester, approvedArtistIn(window));
+            _expectApprovedLook(tester, approvedArtistIn(window));
+          }
+        },
+      ),
+    );
+  }
+}
+
 void _besideQueueTests() {
   for (final theme in osmlThemes.keys) {
+    testWidgets(
+      'in the library beside the docked queue the two buttons are as wide as '
+      'without it at both text sizes, $theme',
+      (tester) => _draw(
+        tester,
+        .libraryBesideQueue,
+        .ready,
+        theme: theme,
+        windows: const [wideWindow],
+        expectPlaced: (window, _) {
+          _expectBelowFilters(tester, window, .ready);
+          expect(
+            tester.getRect(playShuffleRow).right,
+            lessThan(dockedQueueLeft),
+          );
+        },
+      ),
+    );
     testWidgets(
       'on the album page beside the docked queue the two buttons are as narrow '
       'as the approved ones, and with the text at 130% below each other, '
       '$theme',
       (tester) => _draw(
         tester,
-        .besideQueue,
+        .albumBesideQueue,
         .ready,
         theme: theme,
         windows: const [wideWindow],
@@ -146,31 +187,44 @@ Future<void> _draw(
   }
 }
 
+/// Checks that [row] is in the [window] with Play and Shuffle beside each
+/// other, and answers where they are from its corner.
+List<({String name, Rect rect})> _expectBeside(
+  WidgetTester tester,
+  Size window,
+  Finder row,
+) {
+  final place = tester.getRect(row);
+  expect(place.left, greaterThanOrEqualTo(0));
+  expect(place.right, lessThanOrEqualTo(window.width));
+
+  final buttons = targetsOf(tester, row);
+  final [play, shuffle] = buttons;
+  expect(play.name, 'button Play');
+  expect(shuffle.name, 'button Shuffle');
+  expect(shuffle.rect.left, greaterThan(play.rect.right));
+  expect(shuffle.rect.top, play.rect.top);
+  return buttons;
+}
+
 /// Checks that [row] is in the [window] with both buttons beside each other, as
-/// wide as the approved ones, and that it gives the reason of [state] alone.
+/// wide as those of the approved album, and that it gives the reason of [state]
+/// alone.
 void _expectState(
   WidgetTester tester,
   Size window,
   Finder row,
   RowState state,
 ) {
-  final place = tester.getRect(row);
-  expect(place.left, greaterThanOrEqualTo(0));
-  expect(place.right, lessThanOrEqualTo(window.width));
-
-  final [play, shuffle] = targetsOf(tester, row);
-  expect(play.name, 'button Play');
-  expect(shuffle.name, 'button Shuffle');
-  expect(shuffle.rect.left, greaterThan(play.rect.right));
-  expect(shuffle.rect.top, play.rect.top);
-  for (final (:name, :rect) in [play, shuffle]) {
+  final buttons = _expectBeside(tester, window, row);
+  for (final (:name, :rect) in buttons) {
     final approved = approvedIn(window).buttons[name]!;
     expect(rect.width, closeTo(approved.width, 0.5), reason: name);
   }
 
   final reasons = [
     for (final (:text, :rect) in linesOf(tester, row))
-      if (rect.top >= play.rect.bottom) text,
+      if (rect.top >= buttons.first.rect.bottom) text,
   ];
   expect(reasons, [?state.disabledBecause]);
 }

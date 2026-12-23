@@ -37,7 +37,8 @@ enum RowState {
 
   bool get isOff => !enabled || disabledBecause != null;
 
-  PlayShuffleRow get row => PlayShuffleRow(
+  PlayShuffleRow row([PlayShuffleSize size = .album]) => PlayShuffleRow(
+    size: size,
     enabled: enabled,
     disabledBecause: disabledBecause,
     isBusy: isBusy,
@@ -50,31 +51,48 @@ enum RowState {
 enum RowPlace {
   library,
   album,
+  artist,
 
-  /// The wide album page with the queue docked at its right.
-  besideQueue,
+  /// The wide pages with the queue docked at their right.
+  libraryBesideQueue,
+  albumBesideQueue,
 
   /// A row in each state, one below the other, on the bare ground.
   alone;
 
   Widget build(Size window, RowState state, ui.Image cover) => switch (this) {
-    .library => SampleApp(
+    .library || .libraryBesideQueue => SampleApp(
       spec: SamplePages(cover, isWide: window == wideWindow).library(
         searchWithoutMatch: state == .empty ? 'quasar' : null,
-        listHead: state.row,
+        listHead: state.row(),
       ),
       cover: cover,
       bell: const SampleBell(count: 3),
+      queueWidth: this == .libraryBesideQueue
+          ? wideWindow.width - dockedQueueLeft
+          : null,
     ),
     .album => _AlbumWithRow(
       window == wideWindow ? _onWide : _onCompact,
       state: state,
       cover: cover,
     ),
-    .besideQueue => _AlbumWithRow(_besideQueue, state: state, cover: cover),
+    .artist => _ArtistWithRow(
+      isWide: window == wideWindow,
+      state: state,
+      cover: cover,
+    ),
+    .albumBesideQueue => _AlbumWithRow(
+      _besideQueue,
+      state: state,
+      cover: cover,
+    ),
     .alone => const _EveryState(),
   };
 }
+
+/// Where the docked queue begins on a wide window.
+const dockedQueueLeft = 866.0;
 
 class _EveryState extends StatelessWidget {
   const _EveryState();
@@ -91,8 +109,38 @@ class _EveryState extends StatelessWidget {
       child: Column(
         crossAxisAlignment: .start,
         spacing: 36,
-        children: [for (final state in RowState.values) state.row],
+        children: [for (final state in RowState.values) state.row()],
       ),
+    ),
+  );
+}
+
+/// The header of the approved artist page with a row in the place of its Play
+/// and Shuffle.
+class _ArtistWithRow extends StatelessWidget {
+  const _ArtistWithRow({
+    required this.isWide,
+    required this.state,
+    required this.cover,
+  });
+
+  final bool isWide;
+  final RowState state;
+  final ui.Image cover;
+
+  @override
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, _) => Stack(
+      fit: .expand,
+      children: [
+        (isWide ? artistOnWide : artistOnCompact).build(context.osml, cover),
+        Positioned(
+          left: isWide ? 290 : 18,
+          top: isWide ? 222 : 60,
+          right: 16,
+          child: state.row(.artist),
+        ),
+      ],
     ),
   );
 }
@@ -186,6 +234,25 @@ const ApprovedRow approvedBesideQueue = (
   letters: (left: 354.3, right: 562),
 );
 
+const ApprovedRow _approvedArtistOnCompact = (
+  buttons: {
+    'button Play': Rect.fromLTWH(18, 60, 112, 44),
+    'button Shuffle': Rect.fromLTWH(140, 60, 124, 44),
+  },
+  letters: (left: 42.3, right: 252),
+);
+const ApprovedRow _approvedArtistOnWide = (
+  buttons: {
+    'button Play': Rect.fromLTWH(290, 222, 112, 44),
+    'button Shuffle': Rect.fromLTWH(412, 222, 136, 44),
+  },
+  letters: (left: 314.3, right: 530),
+);
+
+/// The row of the artist page in [window].
+ApprovedRow approvedArtistIn(Size window) =>
+    window == wideWindow ? _approvedArtistOnWide : _approvedArtistOnCompact;
+
 /// The row of the album page in [window], without a docked queue.
 ApprovedRow approvedIn(Size window) =>
     window == wideWindow ? _approvedOnWide : _approvedOnCompact;
@@ -209,10 +276,13 @@ class _AlbumWithRow extends StatelessWidget {
     final _AlbumPlaces(:window, :bar, :barTop, :column, :buttons, :listTop) =
         places;
     final end = state == .empty ? listTop : barTop;
+    final (left: besideList, right: list) = places.page.splitAt(column);
     return OsmlLayoutBuilder(
       builder: (context, _) => Stack(
         children: [
-          _part(context, Rect.fromLTRB(0, 0, column, barTop)),
+          Positioned.fill(
+            child: ColoredBox(color: context.osml.color(.background)),
+          ),
           Positioned(
             left: column,
             top: 0,
@@ -222,6 +292,7 @@ class _AlbumWithRow extends StatelessWidget {
               children: [
                 _part(
                   context,
+                  list,
                   Rect.fromLTRB(column, 0, window.width, buttons.top),
                 ),
                 Padding(
@@ -234,6 +305,7 @@ class _AlbumWithRow extends StatelessWidget {
                 ),
                 _part(
                   context,
+                  list,
                   Rect.fromLTRB(
                     column,
                     buttons.bottom + _belowButtons,
@@ -244,9 +316,14 @@ class _AlbumWithRow extends StatelessWidget {
               ],
             ),
           ),
+          // Over the list, so that large words which reach past the column of
+          // the cover stay whole.
+          Positioned.fill(
+            child: besideList.build(context.osml, cover, hasGround: false),
+          ),
           if (places == _besideQueue)
             Positioned(
-              left: 866,
+              left: dockedQueueLeft,
               top: 64,
               right: 0,
               height: barTop - 64,
@@ -269,7 +346,7 @@ class _AlbumWithRow extends StatelessWidget {
     crossAxisAlignment: .start,
     spacing: places.gap,
     children: [
-      Flexible(child: state.row),
+      Flexible(child: state.row()),
       for (final (:label, :width) in places.neighbours)
         ConstrainedBox(
           constraints: BoxConstraints(minWidth: width, maxHeight: 44),
@@ -284,21 +361,22 @@ class _AlbumWithRow extends StatelessWidget {
     ],
   );
 
-  /// The [part] of the approved page.
-  Widget _part(BuildContext context, Rect part) => SizedBox.fromSize(
-    size: part.size,
-    child: ClipRect(
-      child: OverflowBox(
-        alignment: Alignment.topLeft,
-        minWidth: places.window.width,
-        maxWidth: places.window.width,
-        minHeight: places.window.height,
-        maxHeight: places.window.height,
-        child: Transform.translate(
-          offset: -part.topLeft,
-          child: places.page.build(context.osml, cover),
+  /// The [part] of [page].
+  Widget _part(BuildContext context, SamplePage page, Rect part) =>
+      SizedBox.fromSize(
+        size: part.size,
+        child: ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.topLeft,
+            minWidth: places.window.width,
+            maxWidth: places.window.width,
+            minHeight: places.window.height,
+            maxHeight: places.window.height,
+            child: Transform.translate(
+              offset: -part.topLeft,
+              child: page.build(context.osml, cover, hasGround: false),
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 }

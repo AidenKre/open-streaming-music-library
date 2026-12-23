@@ -41,18 +41,48 @@ class SamplePage {
   final List<Rect> tapes;
   final List<SampleWords> words;
 
+  /// The part of the page that begins left of [x], and the part that begins
+  /// there or right of it.
+  ({SamplePage left, SamplePage right}) splitAt(double x) =>
+      (left: _where((left) => left < x), right: _where((left) => left >= x));
+
+  SamplePage _where(bool Function(double left) isIn) {
+    List<Rect> rects(List<Rect> all) => [
+      for (final rect in all)
+        if (isIn(rect.left)) rect,
+    ];
+    List<(Rect, OsmlColor)> prints(List<(Rect, OsmlColor)> all) => [
+      for (final print in all)
+        if (isIn(print.$1.left)) print,
+    ];
+    return SamplePage(
+      frames: rects(frames),
+      fills: prints(fills),
+      smudges: rects(smudges),
+      plates: prints(plates),
+      covers: rects(covers),
+      tapes: rects(tapes),
+      words: [
+        for (final line in words)
+          if (isIn(line.$2.dx)) line,
+      ],
+    );
+  }
+
   /// The page with its top left corner at that of the window, [top] of it out
   /// of sight, and [onGround] between its ground and all that stands on it.
+  /// Without its ground, what is behind the page shows through.
   Widget build(
     OsmlTokens osml,
     ui.Image cover, {
     double top = 0,
+    bool hasGround = true,
     Widget? onGround,
   }) => ClipRect(
     child: Stack(
       fit: StackFit.expand,
       children: [
-        ColoredBox(color: osml.color(.background)),
+        if (hasGround) ColoredBox(color: osml.color(.background)),
         ?onGround,
         for (final (rect, color) in plates)
           Positioned.fromRect(
@@ -552,6 +582,38 @@ const albumBesideQueue = SamplePage(
     ('Distant Tide', Offset(410, 658), .body, .text),
     ('v_ Download', Offset(574, 658), .body, .firstInk),
     ('4:18 [...]', Offset(720, 658), .body, .text),
+  ],
+);
+
+/// The header of an artist without its Play and Shuffle.
+const artistOnCompact = SamplePage(
+  frames: [Rect.fromLTWH(10, 4, 96, 44)],
+  words: [
+    ('<  BACK', Offset(25, 17), .label, .textMuted),
+    ('Mira Velde', Offset(144, 17), .body, .text),
+    (
+      '5 albums · 7 singles · 56 tracks · 202 min',
+      Offset(18, 118),
+      .detail,
+      .textMuted,
+    ),
+  ],
+);
+
+/// The header of an artist without its picture and its Play and Shuffle.
+const artistOnWide = SamplePage(
+  frames: _wideTopFrames,
+  fills: _wideTopFills,
+  words: [
+    ..._wideTopWords,
+    ('LIBRARY  ·  ARTIST', Offset(292, 104), .detail, .secondInk),
+    ('MIRA VELDE', Offset(290, 118.2), .displayLarge, .text),
+    (
+      '5 albums · 7 singles · 56 tracks · 202 min',
+      Offset(292, 188),
+      .body,
+      .text,
+    ),
   ],
 );
 

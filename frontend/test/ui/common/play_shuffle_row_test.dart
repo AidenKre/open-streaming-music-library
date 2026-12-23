@@ -19,6 +19,7 @@ const _longReason =
 /// [width] pixels wide. What it reports is added to [reports].
 Future<void> _show(
   WidgetTester tester, {
+  PlayShuffleSize size = .album,
   String playLabel = 'Play',
   String shuffleLabel = 'Shuffle',
   bool enabled = true,
@@ -36,6 +37,7 @@ Future<void> _show(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: room),
         child: PlayShuffleRow(
+          size: size,
           playLabel: playLabel,
           shuffleLabel: shuffleLabel,
           enabled: enabled,
@@ -72,6 +74,7 @@ void main() {
   _reasonTests();
   _spokenTests();
   _roomTests();
+  _sizeTests();
 }
 
 void _pressTests() {
@@ -285,6 +288,26 @@ void _roomTests() {
     expect(shuffle.width, closeTo(150, 0.1));
     expect(shuffle.left - play.right, closeTo(14, 0.1));
   });
+}
+
+void _sizeTests() {
+  // The page of an artist has 258 pixels for its row beside the docked queue.
+  for (final (:width, :room, :shuffle) in const [
+    (width: 390.0, room: 356.0, shuffle: 124.0),
+    (width: 1280.0, room: 356.0, shuffle: 136.0),
+    (width: 1280.0, room: 258.0, shuffle: 136.0),
+  ]) {
+    testWidgets('the row of an artist has its own widths in $room pixels of a '
+        'page of $width', (tester) async {
+      useScreen(tester, size: const Size(1400, 800), pixelRatio: 1);
+      await _show(tester, size: .artist, width: width, room: room);
+
+      expect(_buttons(tester), {
+        'button Play': const Rect.fromLTWH(0, 0, 112, 44),
+        'button Shuffle': Rect.fromLTWH(122, 0, shuffle, 44),
+      });
+    });
+  }
 }
 
 /// Checks that the row keeps to its [room] and breaks neither label.
