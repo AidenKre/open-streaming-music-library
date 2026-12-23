@@ -1,17 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/edit_outbox.dart';
+import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
+
+import 'fake_recents_pager.dart' show track;
+import 'test_offline.dart';
 
 /// A value a test sets, as a provider the overrides can watch.
 class TestValue<T> extends Notifier<T> {
@@ -23,6 +37,9 @@ class TestValue<T> extends Notifier<T> {
 
   void set(T value) => state = value;
 }
+
+NotifierProvider<TestValue<T>, T> testValue<T>(T initial) =>
+    NotifierProvider(() => TestValue(initial));
 
 class FakeDeleteJobsManager implements DeleteJobsManager {
   final _jobs = ValueNotifier<Map<String, DeleteJob>>(const {});
@@ -62,24 +79,119 @@ class FakeDownloadManager extends ChangeNotifier implements DownloadManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Every manager an activity adapter reads, faked.
-class ActivityFakes {
-  final overview =
-      NotifierProvider<TestValue<UploadsOverview?>, UploadsOverview?>(
-        () => TestValue(null),
+class _FakeSettings extends SettingsNotifier {
+  @override
+  Future<AppSettings> build() async => const AppSettings();
+
+  void put(AppSettings settings) => state = AsyncData(settings);
+}
+
+/// What the conditions of the activity feed are read from, faked. None holds
+/// at the start, and what the device's database would say is not known yet.
+class ConditionFakes {
+  final _offline = TestOffline(false);
+  final _settings = _FakeSettings();
+  final _blocked = testValue(ServerBlockedReason.none);
+  final _syncStatus = testValue(LibrarySyncStatus.idle);
+  final _syncRefusal = testValue<String?>(null);
+  // Synchronous: what a test adds is there when the setter returns.
+  final _downloaded = StreamController<({int count, int totalBytes})>(
+    sync: true,
+  );
+  final _stale = StreamController<List<TrackUI>>(sync: true);
+  final _edits =
+      StreamController<({int pending, int conflicted, int rejected})>(
+        sync: true,
       );
+  final _waitingSentences = StreamController<List<String>>(sync: true);
+
+  late final ProviderContainer _container;
+
+  List<Override> get overrides => [
+    offlineModeProvider.overrideWith(() => _offline),
+    settingsProvider.overrideWith(() => _settings),
+    libraryToolsServerBlockedProvider.overrideWith(
+      (ref) => ref.watch(_blocked),
+    ),
+    librarySyncStatusProvider.overrideWith((ref) => ref.watch(_syncStatus)),
+    librarySyncRefusalProvider.overrideWith((ref) => ref.watch(_syncRefusal)),
+    downloadedStatsProvider.overrideWith((ref) => _downloaded.stream),
+    staleDownloadsProvider.overrideWith((ref) => _stale.stream),
+    pendingEditCountsProvider.overrideWith((ref) => _edits.stream),
+    waitingEditSentencesProvider.overrideWith(
+      (ref) => _waitingSentences.stream,
+    ),
+  ];
+
+  /// Listens to what [container], made with [overrides], holds.
+  void attach(ProviderContainer container) {
+    _container = container;
+    for (final provider in <ProviderListenable<Object?>>[
+      offlineModeProvider,
+      downloadedStatsProvider,
+      staleDownloadsProvider,
+      pendingEditCountsProvider,
+      waitingEditSentencesProvider,
+    ]) {
+      container.listen(provider, (_, _) {});
+    }
+  }
+
+  set offline(bool value) => _offline.set(value);
+
+  set blocked(ServerBlockedReason reason) =>
+      _container.read(_blocked.notifier).set(reason);
+
+  void sync(LibrarySyncStatus status, {String? refusal}) {
+    _container.read(_syncStatus.notifier).set(status);
+    _container.read(_syncRefusal.notifier).set(refusal);
+  }
+
+  set downloadedTracks(int count) =>
+      _downloaded.add((count: count, totalBytes: count * 1000));
+
+  set staleDownloads(int count) =>
+      _stale.add([for (var i = 0; i < count; i++) track('stale-$i')]);
+
+  Future<void> notifyOfStaleDownloads(bool value) async {
+    await _container.read(settingsProvider.future);
+    _settings.put(
+      const AppSettings().withValue(Setting.notifyStaleDownloads, value),
+    );
+  }
+
+  void edits({
+    int pending = 0,
+    int conflicted = 0,
+    int rejected = 0,
+    List<String> waitingFor = const [],
+  }) {
+    _edits.add((pending: pending, conflicted: conflicted, rejected: rejected));
+    _waitingSentences.add(waitingFor);
+  }
+}
+
+/// All that an activity adapter reads, faked.
+class ActivityFakes {
+  final overview = testValue<UploadsOverview?>(null);
   final deletions = FakeDeleteJobsManager();
   final conversions = FakeConversionJobs();
   final downloads = FakeDownloadManager();
+  final conditions = ConditionFakes();
 
-  ProviderContainer container() => ProviderContainer.test(
-    overrides: [
-      uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
-      deleteJobsManagerProvider.overrideWithValue(deletions),
-      conversionJobsProvider.overrideWith(() => conversions),
-      downloadManagerProvider.overrideWithValue(downloads),
-    ],
-  );
+  ProviderContainer container() {
+    final container = ProviderContainer.test(
+      overrides: [
+        uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
+        deleteJobsManagerProvider.overrideWithValue(deletions),
+        conversionJobsProvider.overrideWith(() => conversions),
+        downloadManagerProvider.overrideWithValue(downloads),
+        ...conditions.overrides,
+      ],
+    );
+    conditions.attach(container);
+    return container;
+  }
 }
 
 UploadsOverview uploadsOverview(
@@ -99,6 +211,12 @@ UploadsOverview uploadsOverview(
     expired: 0,
   ),
   runs: runs,
+);
+
+/// An overview of the uploads in each state of [byState], without runs.
+UploadsOverview uploadsInStates(Map<String, int> byState) => UploadsOverview.of(
+  availability: UploadsAvailability.available,
+  topLevelCounts: byState,
 );
 
 /// A run whose files still to send are those it has not prepared plus the

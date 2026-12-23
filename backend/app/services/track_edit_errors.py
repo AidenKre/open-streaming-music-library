@@ -36,6 +36,21 @@ def tag_edit_disk_full() -> TrackEditError:
     )
 
 
+def batch_edit_disk_full() -> TrackEditError:
+    return TrackEditError(
+        507,
+        "insufficient_storage",
+        "Not enough space. Nothing was changed.",
+        retryable=True,
+    )
+
+
+def batch_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
+    if exc.code == "insufficient_storage":
+        return batch_edit_disk_full()
+    return tag_edit_storage_refused(exc)
+
+
 def name_in_use() -> TrackEditError:
     return TrackEditError(
         409,
