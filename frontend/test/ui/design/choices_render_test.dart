@@ -13,6 +13,7 @@ import '../../helpers/pressables.dart';
 import '../../helpers/render_capture.dart';
 import 'approved_choices.dart';
 import 'approved_places.dart';
+import 'approved_screens.dart';
 import 'choosing.dart';
 import 'print_piece.dart';
 
@@ -154,7 +155,7 @@ void _stripSheetTests() {
     for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
       testWidgets('${look.name} strips with the focus, with counts, scrolled '
           'sideways and with one tab, $theme', (tester) async {
-        for (final screen in const [Size(390, 844), Size(1280, 800)]) {
+        for (final screen in const [compact, wide]) {
           await captureRenders(
             tester,
             page: 'tab_strip_${look.name}',
