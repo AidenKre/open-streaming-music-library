@@ -20,7 +20,7 @@ Widget deleteDialog(ui.Image cover, {int times = 1}) => Dialog(
     Button(label: 'Delete', kind: .destructive, onTap: _drop),
   ],
   child: Padding(
-    padding: const EdgeInsets.only(bottom: 18),
+    padding: const EdgeInsets.only(top: 8, bottom: 18),
     child: DeletedTracks(cover, times: times),
   ),
 );
@@ -89,6 +89,7 @@ Widget convertDialog(ui.Image cover) => Dialog(
         'The master file on the server is replaced by the MP3. This cannot be '
         'undone.',
         ink: .error,
+        isBold: true,
         indent: 22,
         signAt: 6,
         width: 330,
@@ -102,7 +103,18 @@ Widget convertDialog(ui.Image cover) => Dialog(
         ),
       ),
       const SizedBox(height: 12),
-      const Chip(label: 'I understand', isChosen: true, onTap: _drop),
+      SizedBox(
+        height: 44,
+        // The chip has 6 pixels before its tick.
+        child: Transform.translate(
+          offset: const Offset(-6, 0),
+          child: const Chip(
+            label: 'I understand',
+            isChosen: true,
+            onTap: _drop,
+          ),
+        ),
+      ),
       const SizedBox(height: 18),
     ],
   ),
@@ -137,7 +149,8 @@ Widget _convertedTrack(ui.Image cover) => Row(
   ],
 );
 
-/// [names] side by side under a [caption].
+/// [names] side by side under a [caption]. The buttons are placeholders for
+/// a choice of one.
 List<Widget> _choice(
   String caption,
   List<String> names, {
@@ -150,10 +163,13 @@ List<Widget> _choice(
     children: [
       for (final name in names)
         Expanded(
-          child: Button(
-            label: name,
-            kind: name == chosen ? .primary : .outlined,
-            onTap: _drop,
+          child: SizedBox(
+            height: 44,
+            child: Button(
+              label: name,
+              kind: name == chosen ? .primary : .outlined,
+              onTap: _drop,
+            ),
           ),
         ),
     ],

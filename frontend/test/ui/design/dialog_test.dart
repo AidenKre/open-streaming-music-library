@@ -16,6 +16,7 @@ void main() {
   _placeTests();
   _heightTests();
   _buttonTests();
+  _loneButtonTests();
   _focusTests();
   _cancelTests();
   _nameTests();
@@ -24,6 +25,8 @@ void main() {
 
 Rect _paper(WidgetTester tester) => tester.getRect(find.byType(TornSheet));
 
+Finder _drawingOf(String name) => find.byKey(ValueKey('drawing of $name'));
+
 const _content = ValueKey('content');
 
 /// A dialog with the parts 'Cancel' and 'Main' as its buttons, [height] pixels
@@ -31,7 +34,7 @@ const _content = ValueKey('content');
 /// as it may be.
 Widget _dialog(
   PanelStage stage, {
-  double height = 216,
+  double height = 224,
   bool isDestructive = false,
 }) => Dialog(
   name: 'Delete 3 tracks?',
@@ -72,7 +75,7 @@ void _placeTests() {
   });
 
   // As the question before a deletion is drawn: 382 pixels high, its content
-  // 96 below the top edge, its buttons 48 high and 22 above the bottom edge.
+  // 88 below the top edge, its buttons 48 high and 22 above the bottom edge.
   for (final (size, window, bar, places) in const [
     (
       'a phone',
@@ -80,9 +83,10 @@ void _placeTests() {
       compactBar,
       (
         paper: Rect.fromLTWH(16, 175, 358, 382),
-        content: Rect.fromLTWH(34, 271, 322, 216),
+        content: Rect.fromLTWH(34, 263, 322, 224),
         cancel: Rect.fromLTWH(34, 487, 155, 48),
         main: Rect.fromLTWH(201, 487, 155, 48),
+        gap: 12.0,
       ),
     ),
     (
@@ -91,9 +95,10 @@ void _placeTests() {
       wideBar,
       (
         paper: Rect.fromLTWH(420, 178, 440, 382),
-        content: Rect.fromLTWH(456, 274, 368, 216),
+        content: Rect.fromLTWH(456, 266, 368, 224),
         cancel: Rect.fromLTWH(456, 490, 177, 48),
         main: Rect.fromLTWH(647, 490, 177, 48),
+        gap: 14.0,
       ),
     ),
   ]) {
@@ -108,6 +113,14 @@ void _placeTests() {
       expect(tester.getRect(find.byKey(_content)), at(places.content));
       expect(targetOf(tester, 'Cancel'), at(places.cancel));
       expect(targetOf(tester, 'Main'), at(places.main));
+      expect(
+        targetOf(tester, 'Main').left - targetOf(tester, 'Cancel').right,
+        closeTo(places.gap, 0.1),
+      );
+      // The parts ask for 44.
+      for (final name in ['Cancel', 'Main']) {
+        expect(tester.getSize(_drawingOf(name)).height, 48, reason: name);
+      }
 
       final name = find.byType(Display);
       expect(tester.widget<Display>(name).textAlign, TextAlign.center);
@@ -151,7 +164,7 @@ void _heightTests() {
       'content', (tester) async {
     final stage = PanelStage(tester);
     await stage.show();
-    await stage.open((_) => _dialog(stage, height: 486));
+    await stage.open((_) => _dialog(stage, height: 494));
     expect(_paper(tester).height, closeTo(652, 1));
 
     final end = targetOf(tester, 'end');
@@ -189,6 +202,41 @@ void _buttonTests() {
       expect(cancel.width, closeTo(line, 0.1), reason: '$window');
       expect(cancel.bottom, lessThan(_paper(tester).bottom - 20));
       await goBack(tester);
+    }
+  });
+}
+
+void _loneButtonTests() {
+  testWidgets('a button alone is 180 pixels wide, or as wide as it needs up to '
+      'the whole line, in the middle of the dialog', (tester) async {
+    for (final (window, bar, line) in const [
+      (compactWindow, compactBar, 322.0),
+      (wideWindow, wideBar, 368.0),
+    ]) {
+      for (final (needed, width) in [
+        (90.0, 180.0),
+        (250.0, 250.0),
+        (900.0, line),
+      ]) {
+        final stage = PanelStage(tester);
+        await stage.show(window: window, heights: bar);
+        await stage.open(
+          (_) => Dialog(
+            name: 'Reset',
+            buttons: [stage.part('Cancel', size: Size(needed, 44))],
+            child: const SizedBox(height: 40),
+          ),
+        );
+
+        final reason = '$needed in $window';
+        final cancel = tester.getRect(_drawingOf('Cancel'));
+        final paper = _paper(tester);
+        expect(cancel.width, closeTo(width, 0.1), reason: reason);
+        expect(cancel.height, 48, reason: reason);
+        expect(cancel.center.dx, closeTo(paper.center.dx, 0.1), reason: reason);
+        expect(cancel.bottom, closeTo(paper.bottom - 22, 0.1), reason: reason);
+        await goBack(tester);
+      }
     }
   });
 }

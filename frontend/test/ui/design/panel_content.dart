@@ -86,6 +86,7 @@ class PanelRemark extends StatelessWidget {
     super.key,
     this.ink = OsmlColor.text,
     OsmlColor? signInk,
+    this.isBold = false,
     required this.indent,
     required this.signAt,
     required this.width,
@@ -95,6 +96,7 @@ class PanelRemark extends StatelessWidget {
   final String words;
   final OsmlColor ink;
   final OsmlColor _signInk;
+  final bool isBold;
 
   /// Where the words begin, and where the middle of the sign is.
   final double indent;
@@ -119,7 +121,7 @@ class PanelRemark extends StatelessWidget {
           constraints: BoxConstraints(
             maxWidth: MediaQuery.textScalerOf(context).scale(width),
           ),
-          child: PanelWords(words, color: ink),
+          child: PanelWords(words, color: ink, isBold: isBold),
         ),
       ),
     ],

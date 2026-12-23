@@ -58,14 +58,13 @@ class PaperMargins {
   }) : besideFoot = besideFoot ?? side;
 
   /// For a paper of 440 pixels on a window wider than a phone.
-  static const narrow = PaperMargins(
-    side: 36,
-    top: 15,
-    bottom: 22,
-    belowName: 24,
-    nameStep: .display,
-    nameAlign: .center,
-  );
+  const PaperMargins.narrow({required this.belowName})
+    : side = 36,
+      besideFoot = 36,
+      top = 15,
+      bottom = 22,
+      nameStep = OsmlType.display,
+      nameAlign = TextAlign.center;
 
   final double side;
   final double besideFoot;

@@ -33,13 +33,18 @@ class Dialog extends StatelessWidget {
   /// scrolls.
   final bool isDestructive;
 
-  /// The content, as high as it likes, inside the margins of the paper. The
+  /// The content, as high as it likes, inside the margins of the paper. It
+  /// begins 24 pixels below the [name] on a phone and 16 otherwise, and the
   /// [buttons], or the 14 pixels with the dotted line, follow without a gap.
+  /// Content that needs more room there brings it along.
   final Widget child;
 
-  /// They stay in view at the foot of the dialog, side by side, equally wide
-  /// and at least 48 pixels high. If one needs more than its share of the
-  /// width, each has a line of its own, the last one on top.
+  /// They stay in view at the foot of the dialog, each at least 48 pixels high.
+  ///
+  /// One alone stands in the middle, 180 pixels wide, or wider if it needs
+  /// that. More of them stand side by side, equally wide; if one needs more
+  /// than its share of the width, each has a line of its own, the last one on
+  /// top.
   final List<Widget> buttons;
 
   @override
@@ -51,12 +56,12 @@ class Dialog extends StatelessWidget {
     ),
     builder: (layout) => PanelPaper(
       margins: layout.atLeast(.medium)
-          ? PaperMargins.narrow
+          ? const PaperMargins.narrow(belowName: 16)
           : const PaperMargins(
               side: 18,
               top: 20,
               bottom: 22,
-              belowName: 32,
+              belowName: 24,
               nameAlign: .center,
             ),
       name: name,
@@ -69,12 +74,20 @@ class Dialog extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (isDestructive) const _DottedLine(),
-      ButtonLines(
-        shareWidth: true,
-        spacing: layout.responsive(compact: 12, medium: 14),
-        minHeight: 48,
-        children: buttons,
-      ),
+      switch (buttons) {
+        [final only] => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 180, minHeight: 48),
+            child: only,
+          ),
+        ),
+        _ => ButtonLines(
+          shareWidth: true,
+          spacing: layout.responsive(compact: 12, medium: 14),
+          minHeight: 48,
+          children: buttons,
+        ),
+      },
     ],
   );
 }

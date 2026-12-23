@@ -102,7 +102,7 @@ class Sheet extends StatelessWidget {
 
   PaperMargins _marginsIn(OsmlLayout layout) => layout.atLeast(.medium)
       ? switch (width) {
-          .narrow => PaperMargins.narrow,
+          .narrow => const PaperMargins.narrow(belowName: 24),
           .medium || .wide => const PaperMargins(
             side: 40,
             besideFoot: 36,

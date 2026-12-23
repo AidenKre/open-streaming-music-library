@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
-import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rule.dart';
@@ -22,12 +21,9 @@ Widget deleteQuestion(ui.Image cover) => Sheet(
     _Button('Cancel', isPrinted: true, width: 177),
     _Button('Delete', ink: .error, width: 177),
   ],
-  child: Column(
-    children: [
-      DeletedTracks(cover),
-      const SizedBox(height: 18),
-      const _DottedLine(),
-    ],
+  child: Padding(
+    padding: const EdgeInsets.only(bottom: 32),
+    child: DeletedTracks(cover),
   ),
 );
 
@@ -343,35 +339,4 @@ class _Button extends StatelessWidget {
             ),
     );
   }
-}
-
-class _DottedLine extends StatelessWidget {
-  const _DottedLine();
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size(double.infinity, 14),
-    painter: _DotsPainter(context.osml.color(.borderStrong)),
-  );
-}
-
-class _DotsPainter extends CustomPainter {
-  const _DotsPainter(this.ink);
-
-  final Color ink;
-
-  @override
-  void paint(Canvas canvas, Size size) =>
-      InkMarks(canvas, weight: FontWeight.w600)
-        ..strikeLine(
-          const MarkLine('.', gap: 6, size: 10),
-          Offset.zero,
-          size.topRight(Offset.zero),
-          ink: ink,
-          seed: 1,
-        )
-        ..dispose();
-
-  @override
-  bool shouldRepaint(_DotsPainter oldDelegate) => ink != oldDelegate.ink;
 }
