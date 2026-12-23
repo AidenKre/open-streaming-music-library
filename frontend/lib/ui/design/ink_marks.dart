@@ -10,7 +10,8 @@ import 'tokens.dart';
 String pickCharacter(String characters, double part) =>
     characters[(part * characters.length).floor()];
 
-/// How a line is typed: each mark is one of [characters], picked at random.
+/// How a line is typed: each mark is one of [characters], picked at random, or
+/// with [inTurn] one after the other from the first on.
 class MarkLine {
   const MarkLine(
     this.characters, {
@@ -18,6 +19,7 @@ class MarkLine {
     required this.size,
     this.missing = 0,
     this.offLine = 0,
+    this.inTurn = false,
   });
 
   final String characters;
@@ -32,9 +34,11 @@ class MarkLine {
 
   /// How far above or below the line a mark may stand.
   final double offLine;
+
+  final bool inTurn;
 }
 
-/// Prints single characters on a canvas as marks of ink.
+/// Prints characters on a canvas as marks of ink.
 class InkMarks {
   /// For inks that vary freely: [dispose] frees the marks.
   InkMarks(this._canvas, {required FontWeight weight})
@@ -91,8 +95,11 @@ class InkMarks {
     for (var i = 0; i <= gaps; i++) {
       if (noiseAt(i, seed, 7) < line.missing) continue;
       final off = (noiseAt(i, seed, 5) - 0.5) * 2 * line.offLine;
+      final characters = line.characters;
       strike(
-        pickCharacter(line.characters, noiseAt(i, seed, 3)),
+        line.inTurn
+            ? characters[i % characters.length]
+            : pickCharacter(characters, noiseAt(i, seed, 3)),
         from + along * (i / gaps) + Offset(0, off),
         line.size,
         ink,
