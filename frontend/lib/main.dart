@@ -3,7 +3,9 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -91,7 +93,17 @@ Future<void> main() async {
 
 /// Adds the licence of each typeface the app ships to the ones Flutter's
 /// licence page lists, under the name of the typeface.
-void addFontLicences() => throw UnimplementedError();
+void addFontLicences() => LicenseRegistry.addLicense(() async* {
+  const files = {
+    'Atkinson Hyperlegible Mono':
+        'assets/fonts/AtkinsonHyperlegibleMono-OFL.txt',
+    'IBM Plex Mono': 'assets/fonts/IBMPlexMono-OFL.txt',
+  };
+  for (final MapEntry(key: typeface, value: file) in files.entries) {
+    final licence = await rootBundle.loadString(file);
+    yield LicenseEntryWithLineBreaks([typeface], licence);
+  }
+});
 
 class FrontendApp extends StatefulWidget {
   final AppDatabase db;

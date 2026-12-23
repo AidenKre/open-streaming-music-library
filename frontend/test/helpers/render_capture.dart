@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'app_fonts.dart';
+
 /// The environment variable naming the folder renders are written to.
 const renderDirVariable = 'OSML_RENDER_DIR';
 
@@ -132,6 +134,9 @@ Future<List<String>> captureRenders(
         });
         final path = '$folder/$name';
         fileSystem.file(path).writeAsBytesSync(bytes!);
+        fileSystem
+            .file(path.replaceFirst(RegExp(r'\.png$'), '.json'))
+            .writeAsStringSync(jsonEncode(_placesOn(boundary.currentContext!)));
         written.add(path);
       }
     }
@@ -145,18 +150,7 @@ Future<List<String>> captureRenders(
 }
 
 Future<void> _loadFonts() async {
-  final manifest =
-      jsonDecode(await rootBundle.loadString('FontManifest.json'))
-          as List<dynamic>;
-  for (final entry in manifest) {
-    final family = (entry as Map<String, dynamic>)['family'] as String;
-    final loader = FontLoader(family);
-    for (final font in entry['fonts'] as List<dynamic>) {
-      final asset = (font as Map<String, dynamic>)['asset'] as String;
-      loader.addFont(rootBundle.load(asset));
-    }
-    await loader.load();
-  }
+  await loadAppFonts();
 
   final robotoLoader = FontLoader('Roboto');
   for (final face in ['Regular', 'Medium', 'Bold']) {
@@ -174,4 +168,147 @@ String _flutterRoot() {
     throw StateError('FLUTTER_ROOT is not set; cannot load Roboto');
   }
   return root;
+}
+
+/// What stands on [picture], in the form [captureRenders] describes.
+Map<String, Object> _placesOn(BuildContext picture) {
+  final ground = picture.findRenderObject()! as RenderBox;
+  final targets = <Object>[];
+  final covers = <Object>[];
+  final texts = <Object>[];
+
+  void addLines(RenderObject object, Iterable<_Line> lines) {
+    for (final line in lines) {
+      final rect = _placeOf(line.letters, object, ground);
+      if (rect != null) texts.add({'text': line.text, 'rect': rect});
+    }
+  }
+
+  final elements = collectAllElementsFrom(
+    picture as Element,
+    skipOffstage: true,
+  );
+  for (final element in elements.whereType<RenderObjectElement>()) {
+    if (!Visibility.of(element)) continue;
+    final object = element.renderObject;
+    final target = _targetNameOf(object);
+    if (target != null) {
+      final rect = _placeOf(object.semanticBounds, object, ground);
+      if (rect != null) targets.add({'name': target, 'rect': rect});
+    }
+    switch (object) {
+      case RenderImage():
+        final rect = _placeOf(object.paintBounds, object, ground);
+        if (rect != null) covers.add(rect);
+      case RenderParagraph():
+        final text = object.text.toPlainText(includeSemanticsLabels: false);
+        addLines(object, _linesOf(text, object.getBoxesForSelection));
+      case RenderEditable():
+        addLines(
+          object,
+          _linesOf(object.plainText, object.getBoxesForSelection),
+        );
+    }
+  }
+  return {
+    'width': ground.size.width,
+    'height': ground.size.height,
+    'targets': targets,
+    'covers': covers,
+    'texts': texts,
+  };
+}
+
+/// Where [part] of [object] stands on [ground], as `[left, top, width,
+/// height]` to a tenth of a pixel; null when nothing of it is in sight.
+List<double>? _placeOf(Rect part, RenderObject object, RenderBox ground) {
+  var inSight = part;
+  for (var child = object; child != ground; child = child.parent!) {
+    final parent = child.parent!;
+    if (!parent.paintsChild(child)) return null;
+    final transform = Matrix4.identity();
+    parent.applyPaintTransform(child, transform);
+    inSight = MatrixUtils.transformRect(transform, inSight);
+    final clip = parent.describeApproximatePaintClip(child);
+    if (clip != null) inSight = inSight.intersect(clip);
+    if (inSight.isEmpty) return null;
+  }
+  if (inSight.intersect(ground.paintBounds).isEmpty) return null;
+
+  final whole = MatrixUtils.transformRect(object.getTransformTo(ground), part);
+  return [
+    for (final side in [whole.left, whole.top, whole.width, whole.height])
+      (side * 10).round() / 10,
+  ];
+}
+
+/// The kind word and the label of the target [object] is for a screen reader,
+/// null when it is none.
+String? _targetNameOf(RenderObject object) {
+  final node = object.debugSemantics;
+  if (node == null || !node.attached || node.isMergedIntoParent) return null;
+  final data = node.getSemanticsData();
+  final kind = _kindOf(data);
+  if (kind == null) return null;
+  return '$kind ${data.label.replaceAll('\n', ' ')}'.trimRight();
+}
+
+String? _kindOf(SemanticsData data) {
+  final flags = data.flagsCollection;
+  if (flags.isTextField) return 'field';
+  if (flags.isSlider) return 'seek';
+  if (data.role == SemanticsRole.tab) return 'tab';
+  if (flags.isButton) return 'button';
+  const presses = [
+    SemanticsAction.tap,
+    SemanticsAction.longPress,
+    SemanticsAction.increase,
+    SemanticsAction.decrease,
+  ];
+  return presses.any(data.hasAction) ? 'row' : null;
+}
+
+typedef _Line = ({String text, Rect letters});
+
+/// The laid out lines of [text]. Neither render object says where its lines
+/// break, so a letter left of the end of the one before it begins a line.
+Iterable<_Line> _linesOf(
+  String text,
+  List<TextBox> Function(TextSelection selection) boxesOf,
+) sync* {
+  var line = '';
+  Rect? letters;
+  for (final (:character, :box) in _lettersOf(text, boxesOf)) {
+    final wraps =
+        box != null && letters != null && box.left < letters.right - 0.5;
+    if (wraps || character.endsWith('\n')) {
+      if (letters != null) yield (text: line.trim(), letters: letters);
+      line = '';
+      letters = null;
+    }
+    line += character;
+    if (box != null) letters = letters?.expandToInclude(box) ?? box;
+  }
+  if (letters != null) yield (text: line.trim(), letters: letters);
+}
+
+/// Each character of [text] and where its letter stands, null for a space. One
+/// that an ellipsis or a limit of lines cuts off is left out.
+Iterable<({String character, Rect? box})> _lettersOf(
+  String text,
+  List<TextBox> Function(TextSelection selection) boxesOf,
+) sync* {
+  var end = 0;
+  for (final character in text.characters) {
+    final start = end;
+    end += character.length;
+    if (character.trim().isEmpty) {
+      yield (character: character, box: null);
+      continue;
+    }
+    final box = boxesOf(
+      TextSelection(baseOffset: start, extentOffset: end),
+    ).firstOrNull?.toRect();
+    if (box != null) yield (character: character, box: box);
+  }
 }

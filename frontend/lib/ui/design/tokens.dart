@@ -103,6 +103,8 @@ enum OsmlType {
     fontSize: _size,
     fontWeight: _weight,
     height: 1.3,
+    // Under a Material widget a text would take over the spacing set there.
+    letterSpacing: 0,
   );
 }
 
