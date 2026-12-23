@@ -8,10 +8,12 @@ import 'tokens.dart';
 
 const _boxSize = 20.0;
 
-/// Where the two prints of the tick lie, from the middle of the box.
+/// The room between the sides of the box, a little less than a letter.
+const _boxInside = 11.4;
+
+/// Where the tick lies, from its second print in the middle of the box.
 const _tickShift = Offset(-1.3, -1);
-const _secondTickShift = Offset.zero;
-const _secondTickOpacity = 0.8;
+const _secondPrintOpacity = 0.8;
 
 /// Turns one thing on or off: at the left a tick box and its word, '[√] On' or
 /// '[ ] Off'. It is equally large in both, so its box stays where it is.
@@ -101,12 +103,9 @@ class _BoxAndWord extends StatelessWidget {
     final frameStyle = osml
         .type(.body)
         .copyWith(fontSize: _boxSize, color: osml.color(frameInk));
-    Widget printTick(Offset shift, Color color) => Transform.translate(
-      offset: shift,
-      child: Text(
-        tick,
-        style: frameStyle.copyWith(fontWeight: FontWeight.w800, color: color),
-      ),
+    Widget printTick(Color color) => Text(
+      tick,
+      style: frameStyle.copyWith(fontWeight: FontWeight.w800, color: color),
     );
 
     return Row(
@@ -116,13 +115,19 @@ class _BoxAndWord extends StatelessWidget {
         Stack(
           alignment: Alignment.center,
           children: [
-            Text('$left $right', style: frameStyle),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: MediaQuery.textScalerOf(context).scale(_boxInside),
+              children: [
+                Text(left, style: frameStyle),
+                Text(right, style: frameStyle),
+              ],
+            ),
             if (canChange)
               printTick(
-                _secondTickShift,
-                osml.color(.secondInk).withValues(alpha: _secondTickOpacity),
+                osml.color(.secondInk).withValues(alpha: _secondPrintOpacity),
               ),
-            printTick(_tickShift, ink),
+            Transform.translate(offset: _tickShift, child: printTick(ink)),
           ],
         ),
         Text(
