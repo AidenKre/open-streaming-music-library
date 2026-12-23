@@ -167,20 +167,10 @@ final _playerCompact = DrawnPage(
   compact,
   signs: [
     DrawnSign(
-      .closeDown,
-      'Close',
-      _letters(25, 17, 9.4, 16),
-      target: _at(10, 4, 105.2, 44),
-      size: .word,
-      weight: .regular,
-      ink: .textMuted,
-    ),
-    DrawnSign(
       .more,
       '...',
       _letters(341.9, 17, 28.2, 16),
       target: _at(332, 4, 48, 44),
-      size: .word,
       weight: .regular,
     ),
     ..._controls(
@@ -223,7 +213,6 @@ final _playerCompact = DrawnPage(
     ..._bottomBar(),
   ],
   words: {
-    _at(53.2, 17, 47, 16): 'CLOSE',
     _at(69.2, 593, 38, 14.2): 'ALBUM',
     _at(187.4, 593, 45.6, 14.2): 'ARTIST',
     _at(298, 593, 60.8, 14.2): 'DOWNLOAD',
@@ -239,7 +228,6 @@ final _playerWide = DrawnPage(
       '...',
       _letters(1177.9, 105, 28.2, 16),
       target: _at(1168, 92, 48, 44),
-      size: .word,
       weight: .regular,
     ),
     ..._controls(
@@ -290,15 +278,6 @@ final _settingsCompact = DrawnPage(
   compact,
   signs: [
     DrawnSign(
-      .back,
-      'Back',
-      _letters(25, 17, 9.4, 16),
-      target: _at(10, 4, 95.8, 44),
-      size: .word,
-      weight: .regular,
-      ink: .textMuted,
-    ),
-    DrawnSign(
       .search,
       'Search settings',
       _around(40, 80),
@@ -306,7 +285,6 @@ final _settingsCompact = DrawnPage(
       ink: .textMuted,
     ),
   ],
-  words: {_at(53.2, 17, 37.6, 16): 'BACK'},
   switches: {
     _at(290, 361, 36.6, 25.3): (label: 'Wi-Fi-only downloads', isOn: true),
     _at(290, 415, 36.6, 25.3): (label: 'Notify about changes', isOn: true),

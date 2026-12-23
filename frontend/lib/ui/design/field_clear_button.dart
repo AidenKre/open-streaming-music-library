@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'box.dart';
+import 'button.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'sign.dart';
@@ -13,7 +13,7 @@ enum ClearButtonLook {
   /// The word, and the sign after it.
   word,
 
-  /// The sign and the word in capitals, in a frame of their own.
+  /// A small [Button] with the sign.
   framed,
 }
 
@@ -32,26 +32,30 @@ class FieldClearButton extends StatelessWidget {
   static const _ontoLine = 1.0;
 
   @override
-  Widget build(BuildContext context) => Pressable(
+  Widget build(BuildContext context) => switch (look) {
+    .sign => _buildBare(
+      const SizedBox(
+        width: 48,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: EdgeInsets.only(top: 2 * _ontoLine, right: 12),
+            child: Sign(.close, label: _word, size: .small),
+          ),
+        ),
+      ),
+    ),
+    .word => _buildBare(_buildWord(context)),
+    .framed => Button(label: _word, sign: .close, size: .small, onTap: onTap),
+  };
+
+  Widget _buildBare(Widget drawing) => Pressable(
     onTap: onTap,
     builder: (_, _) => Semantics(
       label: _word,
       button: true,
       excludeSemantics: true,
-      child: switch (look) {
-        .sign => const SizedBox(
-          width: 48,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: EdgeInsets.only(top: 2 * _ontoLine, right: 12),
-              child: Sign(.close, label: _word, size: .small),
-            ),
-          ),
-        ),
-        .word => _buildWord(context),
-        .framed => _buildFramed(context),
-      },
+      child: drawing,
     ),
   );
 
@@ -72,34 +76,6 @@ class FieldClearButton extends StatelessWidget {
         ),
         const Sign(.close, label: _word, size: .small, weight: .regular),
       ],
-    ),
-  );
-
-  Widget _buildFramed(BuildContext context) => Box(
-    seed: 10,
-    child: Padding(
-      // Capitals have nothing below the line, so they stand a little higher.
-      padding: EdgeInsets.symmetric(
-        horizontal: context.osml.space(.md),
-      ).copyWith(bottom: 2),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: context.osml.space(.sm),
-        children: [
-          const Sign(.close, label: _word, size: .chip, ink: .firstInk),
-          Text(
-            _word.toUpperCase(),
-            style: context.osml
-                .type(.detail)
-                .copyWith(
-                  fontSize: 12,
-                  fontWeight: const FontWeight(540),
-                  letterSpacing: 0.6,
-                  color: context.osml.color(.text),
-                ),
-          ),
-        ],
-      ),
     ),
   );
 }

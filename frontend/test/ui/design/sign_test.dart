@@ -164,7 +164,7 @@ void _sizeTests() {
       (OsmlSign.settings, SignSize.large),
       (OsmlSign.search, SignSize.large),
       (OsmlSign.speaker, SignSize.large),
-      (OsmlSign.more, SignSize.word),
+      (OsmlSign.more, SignSize.small),
     ]) {
       final widths = <double, double>{};
       final boxes = <double, Size>{};

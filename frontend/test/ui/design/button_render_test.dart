@@ -2,12 +2,14 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -23,34 +25,44 @@ enum _State { focused, enabled, pressed, busy, disabled }
 
 typedef _MakePart = Widget Function(_State state);
 
-/// What a sheet shows of each kind of button, in every state.
-final _sheets = <String, List<_MakePart>>{
+/// The [parts] of a sheet and the [states] it shows each of them in.
+typedef _Sheet = ({List<_State> states, List<_MakePart> parts});
+
+_Sheet _inEveryState(List<_MakePart> parts) =>
+    (states: _State.values, parts: parts);
+
+final _sheets = <String, _Sheet>{
   for (final kind in ButtonKind.values)
-    'button_${kind.name}': [
+    'button_${kind.name}': _inEveryState([
       _button(kind, 'Play next'),
       _button(kind, 'Delete', sign: .close),
       _button(kind, 'Year', opensMenu: true),
       _button(kind, 'Select', sign: .unticked, size: .small),
-    ],
-  'button_round': [
+      _button(kind, 'Dismiss', size: .low),
+    ]),
+  'button_round': _inEveryState([
     _round(.previous, .small),
     _round(.pause, .small),
     _round(.next, .regular),
     _round(.play, .regular),
     _round(.shuffle, .large),
     _round(.repeat, .large, isOn: true),
-  ],
-  'chip': [
-    for (final isChosen in [true, false])
-      for (final count in [null, 12])
-        (state) => Chip(
-          label: count == null ? 'Downloaded' : 'Done',
-          isChosen: isChosen,
-          count: count,
-          enabled: state != .disabled,
-          onTap: () {},
-        ),
-  ],
+  ]),
+  'chip': (
+    // It is never busy.
+    states: [.focused, .enabled, .pressed, .disabled],
+    parts: [
+      for (final isChosen in [true, false])
+        for (final count in [null, 12])
+          (state) => Chip(
+            label: count == null ? 'Downloaded' : 'Done',
+            isChosen: isChosen,
+            count: count,
+            enabled: state != .disabled,
+            onTap: () {},
+          ),
+    ],
+  ),
 };
 
 _MakePart _button(
@@ -82,17 +94,11 @@ _MakePart _round(OsmlSign sign, RoundButtonSize size, {bool? isOn}) =>
       onTap: () {},
     );
 
-/// A chip is never busy.
-List<_State> _statesOf(String sheet) => [
-  for (final state in _State.values)
-    if (sheet != 'chip' || state != .busy) state,
-];
-
 /// The parts of a sheet in a row for each state, below its name.
 class _StateSheet extends StatelessWidget {
   const _StateSheet(this.sheet);
 
-  final String sheet;
+  final _Sheet sheet;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +109,7 @@ class _StateSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: .start,
           children: [
-            for (final state in _statesOf(sheet)) ...[
+            for (final state in sheet.states) ...[
               OsmlTextScaleCap(
                 child: Text(
                   state.name,
@@ -115,7 +121,7 @@ class _StateSheet extends StatelessWidget {
               Wrap(
                 key: ValueKey(state),
                 spacing: 14,
-                children: [for (final make in _sheets[sheet]!) make(state)],
+                children: [for (final make in sheet.parts) make(state)],
               ),
               const SizedBox(height: 10),
             ],
@@ -151,7 +157,7 @@ void _approvedTests() {
         );
 
         expect(tester.takeException(), isNull);
-        for (final (index, part) in page.parts.indexed) {
+        for (final (index, part) in page.allParts.indexed) {
           _expectAsApproved(tester, find.byKey(ValueKey(index)), part);
         }
       });
@@ -171,7 +177,12 @@ class _ApprovedPlaces extends StatelessWidget {
     child: OsmlLayoutBuilder(
       builder: (_, _) => Stack(
         children: [
-          for (final (index, part) in page.parts.indexed)
+          if (page.bar case final bar?)
+            Positioned.fill(
+              top: bar.top,
+              child: ColoredBox(color: context.osml.color(.panel)),
+            ),
+          for (final (index, part) in page.allParts.indexed)
             Positioned.fromRect(
               key: ValueKey(index),
               rect: part.at,
@@ -188,13 +199,25 @@ class _ApprovedPlaces extends StatelessWidget {
 const _tolerance = 3.0;
 
 void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
-  final (:at, part: _, :typed, :letters) = part;
+  final (:at, part: _, :typed, :letters, :rise, :frame) = part;
   expect(tester.getRect(shown), rectMoreOrLessEquals(at, epsilon: 0.1));
+  final shownFrame = find.descendant(
+    of: shown,
+    matching: find.byWidgetPredicate((part) => part is Box || part is Slab),
+  );
+  expect(shownFrame, frame == null ? findsNothing : findsOneWidget);
+  if (frame != null) {
+    expect(
+      tester.getRect(shownFrame),
+      rectMoreOrLessEquals(frame, epsilon: 0.1),
+      reason: '$typed, its frame',
+    );
+  }
   final (typed: shownTyped, :place) = lettersIn(tester, shown);
   expect(shownTyped, typed);
   expect(
     place.center.dy,
-    closeTo(at.height / 2, 2.5),
+    closeTo(at.height / 2 - rise, 1),
     reason: '$typed, its height',
   );
   if (letters == null) {
@@ -214,12 +237,12 @@ void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
 }
 
 void _sheetTests() {
-  for (final sheet in _sheets.keys) {
+  for (final MapEntry(key: name, value: sheet) in _sheets.entries) {
     for (final theme in osmlThemes.keys) {
-      testWidgets('${sheet.replaceAll('_', ' ')}: every state fits the page at '
+      testWidgets('${name.replaceAll('_', ' ')}: every state fits the page at '
           'both text sizes, $theme', (tester) async {
         for (final textScale in [1.0, 1.3]) {
-          final fingers = await _drawSheet(tester, sheet, theme, textScale);
+          final fingers = await _drawSheet(tester, name, theme, textScale);
 
           _expectSheet(tester, sheet);
           await _lift(fingers);
@@ -229,17 +252,18 @@ void _sheetTests() {
   }
 }
 
-/// Draws [sheet] and returns the fingers that are still on it.
+/// Draws the sheet called [name] and returns the fingers that are still on it.
 Future<List<TestGesture>> _drawSheet(
   WidgetTester tester,
-  String sheet,
+  String name,
   String theme,
   double textScale,
 ) async {
+  final sheet = _sheets[name]!;
   final fingers = <TestGesture>[];
   await captureRenders(
     tester,
-    page: sheet,
+    page: name,
     state: theme,
     widths: const [390],
     textScales: [textScale],
@@ -255,21 +279,21 @@ Future<List<TestGesture>> _drawSheet(
   return fingers;
 }
 
-void _expectSheet(WidgetTester tester, String sheet) {
+void _expectSheet(WidgetTester tester, _Sheet sheet) {
   expect(tester.takeException(), isNull);
   final focused = FocusManager.instance.primaryFocus!.context!;
   final row = focused.findAncestorWidgetOfExactType<Wrap>()!;
   expect(row.key, const ValueKey(_State.focused));
 
   const screen = Rect.fromLTWH(0, 0, 390, 844);
-  for (final state in _statesOf(sheet)) {
+  for (final state in sheet.states) {
     final row = tester.getRect(find.byKey(ValueKey(state)));
     expect(screen.expandToInclude(row), screen, reason: state.name);
   }
 }
 
 /// Holds a finger on each part of the row of pressed ones.
-Future<List<TestGesture>> _pressRow(WidgetTester tester, String sheet) async {
+Future<List<TestGesture>> _pressRow(WidgetTester tester, _Sheet sheet) async {
   final row = find.byKey(const ValueKey(_State.pressed));
   final parts = find.descendant(
     of: row,
@@ -278,7 +302,7 @@ Future<List<TestGesture>> _pressRow(WidgetTester tester, String sheet) async {
     ),
   );
   final fingers = <TestGesture>[
-    for (var i = 0; i < _sheets[sheet]!.length; i++)
+    for (var i = 0; i < sheet.parts.length; i++)
       await tester.startGesture(tester.getCenter(parts.at(i))),
   ];
   await tester.pump(kPressTimeout);

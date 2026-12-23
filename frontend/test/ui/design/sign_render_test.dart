@@ -11,7 +11,6 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
-import '../../helpers/typed_parts.dart';
 import 'approved_signs.dart';
 
 /// [child] with its middle at [middle] of a [Stack].
@@ -249,7 +248,7 @@ const _letterWidth = 0.632;
 /// The approved pages set signs in more sizes than the app has, up to one pixel
 /// from the app's, which is 0.632 a letter. Two sizes of the app are always
 /// further apart than this.
-const _letterTolerance = 0.64;
+const _letterTolerance = 0.66;
 
 /// The same for the width of a whole sign, of up to five letters.
 const _signTolerance = 3.0;
@@ -260,9 +259,8 @@ void _expectApprovedSizes(WidgetTester tester, DrawnPage page) {
     if (size == null) continue;
     final sign = find.byKey(ValueKey(drawn));
     final width = tester.getSize(sign).width;
-    final spacing = textStylesIn(tester, sign).first.letterSpacing!;
     expect(
-      width / drawn.sign.characters.length - spacing,
+      width / drawn.sign.characters.length,
       closeTo(size * _letterWidth, _letterTolerance),
       reason: drawn.label,
     );

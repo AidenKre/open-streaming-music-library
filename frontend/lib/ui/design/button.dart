@@ -36,6 +36,10 @@ enum ButtonSize {
   /// [OsmlColor.text]. On a wide layout they are a little larger. A
   /// [ButtonKind.textOnly] button, and one that opens a menu, stay as they are.
   small,
+
+  /// As [regular], with the frame or slab 4 pixels inside the target at the top
+  /// and at the bottom, for rows that are close together.
+  low,
 }
 
 /// Does one thing when it is pressed: 'PLAY', '[ ] SELECT', 'Change  >'.
@@ -90,8 +94,8 @@ class Button extends StatelessWidget {
   /// Whether what it started still goes on. Until then it takes no press and no
   /// focus, and [OsmlSign.pending] stands in the place and the ink of [sign].
   /// Where there is none, it stands before the label: on the side of a framed
-  /// button, and past the edge of a [ButtonKind.textOnly] one. The button stays
-  /// as large as it was.
+  /// button, smaller where that is narrow, and past the edge of a
+  /// [ButtonKind.textOnly] one. The button stays as large as it was.
   final bool isBusy;
 
   final VoidCallback onTap;
@@ -101,25 +105,34 @@ class Button extends StatelessWidget {
     child: Pressable(
       enabled: enabled && !isBusy,
       onTap: onTap,
+      ringOutside: kind == .textOnly ? 4 : 0,
       builder: (_, states) => Semantics(
         button: true,
         label: label,
         excludeSemantics: true,
-        child: _onGround(
-          isPressed: states.contains(WidgetState.pressed),
-          _isSmall
-              ? OsmlLayoutBuilder(
-                  builder: (_, layout) => _faceIn(
-                    layout.responsive(compact: .small, wide: .smallOnWide),
-                  ),
-                )
-              : _faceIn(_lettering),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: _isLow ? 4 : 0),
+            child: _onGround(
+              isPressed: states.contains(WidgetState.pressed),
+              _isSmall
+                  ? OsmlLayoutBuilder(
+                      builder: (_, layout) => _faceIn(
+                        layout.responsive(compact: .small, wide: .smallOnWide),
+                      ),
+                    )
+                  : _faceIn(_lettering),
+            ),
+          ),
         ),
       ),
     ),
   );
 
   bool get _isSmall => size == .small && !opensMenu && kind != .textOnly;
+
+  bool get _isLow => size == .low && kind != .textOnly;
 
   bool get _isOnSlab => enabled && kind == .primary;
 
