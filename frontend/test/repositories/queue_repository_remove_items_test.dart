@@ -3,6 +3,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/library_fixture.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
@@ -72,14 +73,11 @@ void _failureTests() {
     final sessionId = await _session(['a', 'b']);
     final added = await _repo.prependManualItems(sessionId, ['x', 'y', 'z']);
     final before = await _stored(sessionId);
-    await _db.customStatement(
-      'CREATE TRIGGER refuse_removal BEFORE DELETE ON queue_session_items '
-      "WHEN OLD.item_id = ${added[1]} BEGIN SELECT RAISE(ABORT, 'no'); END",
-    );
+    await refuseQueueRemoval(_db, added[1]);
 
     await expectLater(
       _repo.removeItems(sessionId, added),
-      throwsA(predicate((error) => '$error'.contains('no'))),
+      throwsA(predicate((error) => '$error'.contains('refused'))),
     );
     expect(await _stored(sessionId), before);
   });

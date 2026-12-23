@@ -11,6 +11,7 @@ final _sixty = [for (var i = 0; i < 60; i++) 'f$i'];
 
 void main() {
   _additionTests();
+  _unreadTitleTests();
   _startedTests();
   _restoreTests();
   _keptTests();
@@ -85,6 +86,32 @@ void _additionTests() {
     );
     expect(last.addition, const AddedToQueue(count: 1, title: 'Track y'));
   });
+}
+
+void _unreadTitleTests() {
+  for (final position in EnqueuePosition.values) {
+    test('${position.name} adds nothing when the title cannot be read, so a '
+        'second try adds the track once', () async {
+      final queue = await RunningQueue.create(['a', 'x']);
+      await queue.start(['a'], at: 'a');
+      final stored = await queue.stored();
+      final loaded = queue.engine.loadedItemIds;
+      final add = Enqueue(const ['x'], position);
+      queue.failNextTitleRead();
+
+      final failed = await queue.container
+          .read(playbackRequestsProvider)
+          .submit(add);
+      expect(failed, isA<Failed>());
+      expect(await queue.stored(), stored);
+      expect(queue.engine.loadedItemIds, loaded);
+
+      final added = await queue.submit(add);
+      expect(added.addition?.title, 'Track x');
+      expect(await queue.uuids(), ['a', 'x']);
+      await queue.expectLoadedAsStored();
+    });
+  }
 }
 
 void _startedTests() {

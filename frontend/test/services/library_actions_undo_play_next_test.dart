@@ -3,13 +3,11 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
-import '../helpers/run_async_until.dart';
 import '../helpers/running_queue.dart';
 
 class _PageViewModel extends ViewModel<bool> {
@@ -61,12 +59,9 @@ void _toastTests() {
       ('2 tracks play next.', 'After “Track a”.'),
     );
 
-    await waitForEmission<AudioState>(
-      subscribe: (onValue) => queue.container
-          .listen(queuePlayerProvider, (_, state) => onValue(state))
-          .close,
-      matches: (state) => state.queue.totalCount == 2,
-      trigger: toast.action!.onPressed,
+    await queue.shownAfter(
+      toast.action!.onPressed,
+      (state) => state.queue.totalCount == 2,
     );
     expect(await queue.uuids(), ['a', 'b']);
     expect(_toasts(queue), [toast], reason: 'an Undo that worked is silent');
@@ -109,6 +104,23 @@ void _failureTests() {
     expect(_toasts(queue), const [
       ToastMessage("Couldn't undo. The track stays in the queue."),
     ]);
+  });
+
+  test('an Undo that was stored says nothing of a read that fails after it, '
+      'and reports it', () async {
+    final queue = await RunningQueue.create(['a', 'b', 'x', 'y']);
+    await queue.start(['a', 'b'], at: 'a');
+    final receipt = await queue.playNext(['x', 'y']);
+    final sound = queue.sound();
+    final issue = queue.container.read(playbackIssueBusProvider).issues.first;
+    queue.failNextMetadataRead();
+
+    await queue.container.read(libraryActionsProvider).undoPlayNext(receipt);
+    expect(await issue, isA<PlaybackTaskFailed>());
+    expect(await queue.uuids(), ['a', 'b']);
+    expect(queue.engine.loadedItemIds, await queue.itemIds());
+    expect(queue.sound(), sound);
+    expect(_toasts(queue), isEmpty);
   });
 }
 

@@ -657,19 +657,20 @@ class QueuePlayer extends Notifier<AudioState>
         EnqueuePosition.next => _queueRepo.prependManualItems,
         EnqueuePosition.end => _queueRepo.appendManualItems,
       };
-      final itemIds = await _applyQueueEdit(
+      final addition = await _applyQueueEdit(
         sessionId,
         currentItemId,
-        () => add(sessionId, uuids),
-      );
-      if (end == null) {
-        final addition = await describeQueueAddition(
+        // Described inside the edit: when the title cannot be read, nothing
+        // is added and the add can be tried again.
+        () async => describeQueueAddition(
           _queueRepo,
           sessionId,
-          itemIds,
+          await add(sessionId, uuids),
           position,
           playingTitle: playingTitle,
-        );
+        ),
+      );
+      if (end == null) {
         result = EnqueueApplied(addition: addition);
       } else {
         result = const EnqueueApplied();
@@ -685,19 +686,19 @@ class QueuePlayer extends Notifier<AudioState>
     return result;
   }
 
-  /// Adds entries with [mutate] and returns the item ids it gives. The items
+  /// Adds entries with [mutate] and returns what it gives. The items
   /// and the new play order are written in one transaction: a crash or a
   /// failed order write leaves the queue as it was, never with the added
   /// tracks at its end, and no outside reader sees them unordered. The order
   /// rebuild reads inside it, so it sees the added items. The engine and state
   /// follow only after the commit.
-  Future<List<int>> _applyQueueEdit(
+  Future<T> _applyQueueEdit<T>(
     int sessionId,
     int currentItemId,
-    Future<List<int>> Function() mutate,
+    Future<T> Function() mutate,
   ) async {
     final shuffleOn = state.shuffle.shuffleOn;
-    final itemIds = await _queueRepo.writeAtomically(() async {
+    final added = await _queueRepo.writeAtomically(() async {
       final added = await mutate();
       await _orderManager.rebuildEffectiveOrder(
         sessionId,
@@ -713,7 +714,7 @@ class QueuePlayer extends Notifier<AudioState>
       currentItemId: currentItemId,
     );
     await _publishQueueEdit(sessionId);
-    return itemIds;
+    return added;
   }
 
   /// Publishes a queue edit that the store and the engine hold already.
@@ -730,7 +731,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// play order and those already removed are left alone, and the remaining
   /// entries keep their order. Does nothing when another queue has replaced
   /// the receipt's. Throws, with the queue as it was, when the change cannot
-  /// be stored.
+  /// be stored; a failure after that is a [PlaybackTaskFailed], since the
+  /// entries are gone.
   Future<void> undoPlayNext(PlayNextReceipt receipt) {
     return _serialize(() async {
       // The engine's own first: it can be one entry further than the state.
@@ -746,7 +748,11 @@ class QueuePlayer extends Notifier<AudioState>
       await _queueRepo.removeItems(sessionId, [
         for (final entry in removed) entry.itemId,
       ]);
-      await _followRemoval(sessionId, removed);
+      try {
+        await _followRemoval(sessionId, removed);
+      } catch (error, stack) {
+        _reportTaskFailure('undo of play next', error, stack);
+      }
     });
   }
 
@@ -922,13 +928,7 @@ class QueuePlayer extends Notifier<AudioState>
         }
       });
     } catch (error, stack) {
-      developer.log(
-        'Playback task "relinquish" failed',
-        name: 'QueuePlayer',
-        error: error,
-        stackTrace: stack,
-      );
-      _issues.publish(PlaybackTaskFailed('relinquish', error));
+      _reportTaskFailure('relinquish', error, stack);
     }
     if (!_engineReportsPlaying) return;
     await _player.transportStateStream.firstWhere(
@@ -1885,14 +1885,8 @@ class QueuePlayer extends Notifier<AudioState>
         if (applied) await _syncLoopModeForCurrent();
       });
       return applied;
-    } catch (error, stackTrace) {
-      developer.log(
-        'Window hydration failed',
-        name: 'QueuePlayer',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _issues.publish(PlaybackTaskFailed('window hydration', error));
+    } catch (error, stack) {
+      _reportTaskFailure('window hydration', error, stack);
       return false;
     }
   }
@@ -2061,15 +2055,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// Slow work that must not hold the lane (network checks), with the same
   /// error sink; whatever it decides is applied through [_runTask].
   void _offLaneTask(String task, Future<void> Function() body) {
-    void report(Object error, StackTrace stack) {
-      developer.log(
-        'Playback task "$task" failed',
-        name: 'QueuePlayer',
-        error: error,
-        stackTrace: stack,
-      );
-      _issues.publish(PlaybackTaskFailed(task, error));
-    }
+    void report(Object error, StackTrace stack) =>
+        _reportTaskFailure(task, error, stack);
 
     final settled = body().catchError(report);
     try {
@@ -2078,6 +2065,16 @@ class QueuePlayer extends Notifier<AudioState>
       report(error, stack);
     }
     unawaited(settled);
+  }
+
+  void _reportTaskFailure(String task, Object error, StackTrace stack) {
+    developer.log(
+      'Playback task "$task" failed',
+      name: 'QueuePlayer',
+      error: error,
+      stackTrace: stack,
+    );
+    _issues.publish(PlaybackTaskFailed(task, error));
   }
 
   // One failure run: sources already acted on, items already

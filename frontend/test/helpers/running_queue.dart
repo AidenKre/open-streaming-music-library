@@ -1,4 +1,4 @@
-import 'dart:math';
+import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
@@ -22,25 +22,44 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fake_audio_focus.dart' show FakeAudioSessionPort;
 import 'fake_clock.dart';
 import 'fake_playback_engine.dart';
+import 'fixed_random.dart';
 import 'library_fixture.dart';
 import 'no_server_api.dart';
+import 'queue_fixtures.dart';
 import 'run_async_until.dart';
 import 'server_binding.dart';
 import 'test_container.dart';
 import 'test_database.dart';
 import 'test_offline.dart';
 
-/// Every draw is the lowest one, so a shuffle has an order that can be worked
-/// out by hand: c d e becomes d e c.
-class _LowestRandom implements Random {
-  @override
-  int nextInt(int max) => 0;
+/// The stored queue, of which one read can be made to fail.
+class _QueueStore extends QueueRepository {
+  _QueueStore(super.db);
+
+  bool failMetadataRead = false;
+  int? failTrackReadExceptOf;
 
   @override
-  double nextDouble() => 0;
+  Future<List<QueuePlaybackEntry>> getPlaybackEntriesForItemIds(
+    int sessionId,
+    Iterable<int> itemIds,
+  ) async {
+    if (failMetadataRead) {
+      failMetadataRead = false;
+      throw StateError('metadata read refused');
+    }
+    return super.getPlaybackEntriesForItemIds(sessionId, itemIds);
+  }
 
   @override
-  bool nextBool() => false;
+  Future<QueueTrackEntry?> getTrackForItem(int sessionId, int itemId) async {
+    final spared = failTrackReadExceptOf;
+    if (spared != null && spared != itemId) {
+      failTrackReadExceptOf = null;
+      throw StateError('track read refused');
+    }
+    return super.getTrackForItem(sessionId, itemId);
+  }
 }
 
 /// The real queue player and its requests over an in-memory library, with a
@@ -54,7 +73,8 @@ class RunningQueue {
   final _offline = TestOffline(false);
   final _downloaded = <String>{};
   final _tasks = <Future<void>>[];
-  late final repo = QueueRepository(db);
+  late final _store = _QueueStore(db);
+  QueueRepository get repo => _store;
   late final fixture = LibraryFixture(db);
   late final ProviderContainer container;
 
@@ -85,7 +105,9 @@ class RunningQueue {
         offlineModeProvider.overrideWith(() => _offline),
         playbackEngineProvider.overrideWithValue(engine),
         audioSessionPortProvider.overrideWithValue(session),
-        queueRandomProvider.overrideWithValue(_LowestRandom()),
+        // The lowest draws give a shuffle an order that can be worked out by
+        // hand: c d e becomes d e c.
+        queueRandomProvider.overrideWithValue(FixedRandom(0)),
         queueRepositoryProvider.overrideWithValue(repo),
         playbackTargetResolverProvider.overrideWithValue(
           PlaybackTargetResolver(
@@ -147,17 +169,25 @@ class RunningQueue {
   Future<void> addToQueue(List<String> uuids) =>
       submit(Enqueue(uuids, EnqueuePosition.end));
 
-  /// Runs [move] and waits until the player shows another entry.
-  Future<void> moved(Future<void> Function() move) async {
-    final from = state.queue.currentItemId;
+  /// Runs [trigger] and waits until the player shows a state that [matches].
+  Future<void> shownAfter(
+    FutureOr<void> Function() trigger,
+    bool Function(AudioState state) matches,
+  ) async {
     await waitForEmission<AudioState>(
       subscribe: (onValue) => container
           .listen(queuePlayerProvider, (_, state) => onValue(state))
           .close,
-      matches: (state) => state.queue.currentItemId != from,
-      trigger: move,
+      matches: matches,
+      trigger: trigger,
     );
     await settled();
+  }
+
+  /// Runs [move] and waits until the player shows another entry.
+  Future<void> moved(Future<void> Function() move) {
+    final from = state.queue.currentItemId;
+    return shownAfter(move, (state) => state.queue.currentItemId != from);
   }
 
   Future<void> skipNext() => moved(player.skipNext);
@@ -168,14 +198,10 @@ class RunningQueue {
       EngineTransportState(true, EngineProcessingState.ready),
       EngineTransportState(false, EngineProcessingState.completed),
     ]) {
-      await waitForEmission<AudioState>(
-        subscribe: (onValue) => container
-            .listen(queuePlayerProvider, (_, state) => onValue(state))
-            .close,
-        matches: (state) => state.playback.processing == report.processingState,
-        trigger: () => engine.emitPlayerState(report),
+      await shownAfter(
+        () => engine.emitPlayerState(report),
+        (state) => state.playback.processing == report.processingState,
       );
-      await settled();
     }
   }
 
@@ -229,11 +255,14 @@ class RunningQueue {
   }
 
   /// Makes the store refuse to delete the queue entry [itemId].
-  Future<void> refuseRemovalOf(int itemId) => db.customStatement(
-    'CREATE TRIGGER refuse_removal BEFORE DELETE ON queue_session_items '
-    "WHEN OLD.item_id = $itemId BEGIN SELECT RAISE(ABORT, 'refused'); END",
-  );
+  Future<void> refuseRemovalOf(int itemId) => refuseQueueRemoval(db, itemId);
 
-  Future<void> allowRemovals() =>
-      db.customStatement('DROP TRIGGER refuse_removal');
+  Future<void> allowRemovals() => allowQueueRemovals(db);
+
+  /// The next read of what the store holds of the loaded entries fails.
+  void failNextMetadataRead() => _store.failMetadataRead = true;
+
+  /// The next read of a track other than the playing one fails.
+  void failNextTitleRead() =>
+      _store.failTrackReadExceptOf = state.queue.currentItemId;
 }
