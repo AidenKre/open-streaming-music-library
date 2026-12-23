@@ -38,7 +38,9 @@ const _menuKeys = [
 /// shown and is on this target itself.
 ///
 /// In one that stands inside another, the inner one takes the input it has a
-/// callback for, and the outer one gets the rest.
+/// callback for, and the outer one gets the rest. A disabled inner one takes
+/// the same presses and reports none of them: a tap on a disabled button in a
+/// row is not a tap on the row.
 class Pressable extends StatefulWidget {
   const Pressable({
     super.key,
@@ -50,11 +52,12 @@ class Pressable extends StatefulWidget {
   });
 
   /// Whether it takes input. One that is not takes no focus and reports
-  /// nothing, not even the press during which it was disabled.
+  /// nothing, not even a press during which it was enabled or disabled.
   final bool enabled;
 
   /// Called for a tap, and for Enter and Space, once however long the key is
-  /// held.
+  /// held. A press ends, for good and without a report, as soon as the pointer
+  /// is outside the target.
   final VoidCallback onTap;
 
   /// Called while the finger is still down; no tap follows. Without it a long
@@ -83,8 +86,7 @@ class _PressableState extends State<Pressable> {
   @override
   void didUpdateWidget(Pressable oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Before the recognizer is disposed in this build: its cancel then finds
-    // nothing to change, and may not call setState here.
+    // A disabled recognizer does not report that its press has ended.
     if (!widget.enabled) _pressed = false;
   }
 
@@ -97,6 +99,8 @@ class _PressableState extends State<Pressable> {
   void _highlightModeChanged(FocusHighlightMode _) => setState(() {});
 
   void _setHovered(bool hovered) => setState(() => _hovered = hovered);
+
+  bool _isOnTarget(Offset position) => context.size!.contains(position);
 
   void _setPressed(bool pressed) {
     if (pressed != _pressed) setState(() => _pressed = pressed);
@@ -127,13 +131,15 @@ class _PressableState extends State<Pressable> {
     onTap: widget.enabled ? widget.onTap : null,
     onLongPress: widget.enabled ? widget.onLongPress : null,
     child: MouseRegion(
-      cursor: widget.enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      cursor: widget.enabled
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),
       child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
-        gestures: widget.enabled ? _gestures : const {},
+        gestures: _gestures,
         child: Focus(
           canRequestFocus: widget.enabled,
           onKeyEvent: _keyPressed,
@@ -144,10 +150,12 @@ class _PressableState extends State<Pressable> {
   );
 
   Map<Type, GestureRecognizerFactory> get _gestures => {
-    _InnermostTapRecognizer:
-        GestureRecognizerFactoryWithHandlers<_InnermostTapRecognizer>(
-          _InnermostTapRecognizer.new,
+    _TargetTapRecognizer:
+        GestureRecognizerFactoryWithHandlers<_TargetTapRecognizer>(
+          _TargetTapRecognizer.new,
           (recognizer) => recognizer
+            ..enabled = widget.enabled
+            ..isOnTarget = _isOnTarget
             ..onTapDown = ((_) => _setPressed(true))
             ..onTapUp = ((_) => _setPressed(false))
             ..onTapCancel = (() => _setPressed(false))
@@ -155,10 +163,13 @@ class _PressableState extends State<Pressable> {
             ..onSecondaryTap = widget.onRightClick,
         ),
     if (widget.onLongPress != null)
-      LongPressGestureRecognizer:
-          GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            LongPressGestureRecognizer.new,
-            (recognizer) => recognizer.onLongPress = widget.onLongPress,
+      _TargetLongPressRecognizer:
+          GestureRecognizerFactoryWithHandlers<_TargetLongPressRecognizer>(
+            _TargetLongPressRecognizer.new,
+            (recognizer) => recognizer
+              ..enabled = widget.enabled
+              ..isOnTarget = _isOnTarget
+              ..onLongPress = widget.onLongPress,
           ),
   };
 
@@ -200,22 +211,64 @@ class _PressableState extends State<Pressable> {
   }
 }
 
-/// Leaves a press alone that one further inside has taken. Without this the
-/// outer one would be drawn as pressed too, and would report the tap when the
-/// inner one is disabled during the press.
-class _InnermostTapRecognizer extends TapGestureRecognizer {
-  /// The last press taken, as it was before any transform. A press reaches
-  /// the innermost part first.
-  static PointerEvent? _taken;
+class _TargetTapRecognizer extends TapGestureRecognizer with _TargetPress {}
+
+class _TargetLongPressRecognizer extends LongPressGestureRecognizer
+    with _TargetPress {}
+
+/// Leaves a press alone that a recognizer of the same class further inside has
+/// taken. Without this the outer part would be drawn as pressed too, and would
+/// report the press when the inner one drops it.
+mixin _TargetPress on PrimaryPointerGestureRecognizer {
+  /// The last press each class took, as it was before any transform. A press
+  /// reaches the innermost part first.
+  static final _taken = <Type, PointerEvent>{};
+
+  late bool Function(Offset position) isOnTarget;
+
+  bool _enabled = true;
+
+  /// While false, presses are taken and not reported. A change drops the press
+  /// that is going on.
+  set enabled(bool enabled) {
+    if (enabled == _enabled) return;
+    _enabled = enabled;
+    if (state == GestureRecognizerState.possible) _drop();
+  }
+
+  void _drop() {
+    resolve(GestureDisposition.rejected);
+    stopTrackingPointer(primaryPointer!);
+  }
 
   @override
   bool isPointerAllowed(PointerDownEvent event) =>
-      !identical(event.original ?? event, _taken) &&
+      !identical(event.original ?? event, _taken[runtimeType]) &&
       super.isPointerAllowed(event);
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
-    _taken = event.original ?? event;
+    _taken[runtimeType] = event.original ?? event;
     super.addAllowedPointer(event);
   }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (state == GestureRecognizerState.possible &&
+        event.pointer == primaryPointer &&
+        !isOnTarget(event.localPosition)) {
+      _drop();
+    } else {
+      super.handleEvent(event);
+    }
+  }
+
+  @override
+  T? invokeCallback<T>(
+    String name,
+    RecognizerCallback<T> callback, {
+    String Function()? debugReport,
+  }) => _enabled
+      ? super.invokeCallback(name, callback, debugReport: debugReport)
+      : null;
 }

@@ -155,7 +155,7 @@ Future<Set<WidgetState>?> _draw(
     textScales: [textScale],
     builder: (context) => _page(
       tokens: osmlThemes[theme]!,
-      enabled: state.name != 'disabled',
+      enabled: !state.states.contains(WidgetState.disabled),
       onDrawn: (states) => drawn = states,
     ),
     beforeCapture: (tester) async {
