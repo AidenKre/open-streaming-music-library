@@ -18,6 +18,7 @@ from starlette.types import Message
 from app.auth import accounts, login_limit, passwords
 from app.auth.login_limit import LoginLimit, TooManyAttempts, caller_address
 from app.routers import auth as auth_router
+from app.services.user_delete import DeleteRefused
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.manual_clock import ManualClock
 from tests.sqlite_helpers import table_count
@@ -379,11 +380,10 @@ def test_a_wrong_password_on_delete_account_counts_and_is_never_401_when_refused
     ("failure", "status"),
     [
         (passwords.AuthBusy("busy"), 503),
-        (accounts.DeletionRefused("unsafe"), 409),
         (accounts.SignInEnded("ended"), 401),
     ],
 )
-def test_on_delete_account_only_a_wrong_password_counts(
+def test_a_busy_or_ended_answer_on_delete_account_does_not_count(
     client: AppClient, monkeypatch: pytest.MonkeyPatch, failure: Exception, status: int
 ) -> None:
     token = _token(client)
@@ -397,6 +397,45 @@ def test_on_delete_account_only_a_wrong_password_counts(
     for _ in range(login_limit.MAX_ATTEMPTS + 1):
         assert _delete(client, token).status_code == status
     assert len(limit) == 0
+
+
+def test_a_successful_deletion_is_not_counted(client: AppClient) -> None:
+    token = _token(client)
+
+    assert _delete(client, token, PASSWORD).status_code == 200
+    assert len(client.app.state.login_limit) == 0
+
+
+@pytest.fixture
+def refusing_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise DeleteRefused("the disk is not proven")
+
+    monkeypatch.setattr(accounts, "check_delete_guards", refuse)
+
+
+def test_a_refused_deletion_counts_and_the_next_one_reaches_no_hash(
+    client: AppClient, refusing_guard: None, hashes: list[str]
+) -> None:
+    token = _token(client)
+    for _ in range(login_limit.MAX_ATTEMPTS):
+        assert _delete(client, token, PASSWORD).status_code == 409
+    hashes.clear()
+
+    _assert_refused(_delete(client, token, PASSWORD))
+    assert hashes == []
+
+
+def test_one_callers_refused_deletions_leave_another_caller_its_attempts(
+    client: AppClient, refusing_guard: None
+) -> None:
+    token = _token(client)
+    first, second = _from(client, "192.168.1.20"), _from(client, "192.168.1.21")
+    for _ in range(login_limit.MAX_ATTEMPTS):
+        _delete(first, token, PASSWORD)
+
+    _assert_refused(_delete(first, token, PASSWORD))
+    assert _delete(second, token, PASSWORD).status_code == 409
 
 
 def test_a_caller_over_the_limit_on_delete_account_takes_no_hashing_slot(

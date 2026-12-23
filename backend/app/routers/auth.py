@@ -84,7 +84,8 @@ def _counts_sign_in(failure: Exception | None) -> bool:
 
 
 def _counts_deletion(failure: Exception | None) -> bool:
-    return isinstance(failure, accounts.WrongPassword)
+    # A refusal comes after the hash, so repeating it costs as much as guessing.
+    return isinstance(failure, (accounts.WrongPassword, accounts.DeletionRefused))
 
 
 _credentials = json_body(Credentials, 16 * 1024, seconds=SIGN_IN_BODY_SECONDS)
