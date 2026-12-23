@@ -1,0 +1,308 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+/// One line, with the top left corner of its letters.
+typedef SampleWords = (String words, Offset at, OsmlType step, OsmlColor color);
+
+/// Something for a panel to cover: the words, boxes and covers of an approved
+/// page, where they stand on it. The words are painted, so that they are in no
+/// list of the places on a render.
+class SamplePage {
+  const SamplePage({
+    this.frames = const [],
+    this.fills = const [],
+    this.plates = const [],
+    this.covers = const [],
+    required this.words,
+  });
+
+  final List<Rect> frames;
+  final List<(Rect, OsmlColor)> fills;
+
+  /// One-coloured prints behind the covers.
+  final List<(Rect, OsmlColor)> plates;
+  final List<Rect> covers;
+  final List<SampleWords> words;
+
+  /// The page with its top left corner at that of the window, [top] of it out
+  /// of sight.
+  Widget build(OsmlTokens osml, ui.Image cover, {double top = 0}) => ClipRect(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: osml.color(.background)),
+        for (final (rect, color) in plates)
+          Positioned.fromRect(
+            rect: rect.translate(0, -top),
+            child: RawImage(
+              image: cover,
+              color: osml.color(color),
+              fit: BoxFit.fill,
+            ),
+          ),
+        Builder(
+          builder: (context) => CustomPaint(
+            painter: _SamplePainter(
+              this,
+              osml,
+              MediaQuery.textScalerOf(context),
+              top,
+            ),
+          ),
+        ),
+        for (final rect in covers)
+          Positioned.fromRect(
+            rect: rect.translate(0, -top),
+            child: RawImage(image: cover, fit: BoxFit.fill),
+          ),
+      ],
+    ),
+  );
+}
+
+class _SamplePainter extends CustomPainter {
+  const _SamplePainter(this.page, this.osml, this.textScaler, this.top);
+
+  final SamplePage page;
+  final OsmlTokens osml;
+  final TextScaler textScaler;
+  final double top;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.translate(0, -top);
+    for (final (rect, color) in page.fills) {
+      canvas.drawRect(rect, Paint()..color = osml.color(color));
+    }
+    final line = Paint()
+      ..color = osml.color(.border)
+      ..style = PaintingStyle.stroke;
+    for (final rect in page.frames) {
+      canvas.drawRect(rect.deflate(0.5), line);
+    }
+    for (final (words, at, step, color) in page.words) {
+      final text = TextPainter(
+        text: TextSpan(
+          text: words,
+          style: osml.type(step).copyWith(color: osml.color(color)),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout();
+      canvas
+        ..save()
+        ..translate(at.dx, at.dy)
+        ..scale(osml.horizontalScale(step), 1);
+      text.paint(canvas, Offset.zero);
+      canvas.restore();
+      text.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SamplePainter oldDelegate) =>
+      osml != oldDelegate.osml || textScaler != oldDelegate.textScaler;
+}
+
+/// The cover of the approved album: a pale moon before a yellow band.
+ui.Image sampleCover() {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder)
+    ..drawColor(const Color(0xFF28223C), BlendMode.src)
+    ..drawRect(
+      const Rect.fromLTWH(0, 45, 100, 12),
+      Paint()..color = const Color(0xFFD6BA79),
+    )
+    ..drawCircle(
+      const Offset(50, 38),
+      22,
+      Paint()..color = const Color(0xFFCDE3C2),
+    );
+  final picture = recorder.endRecording();
+  final image = picture.toImageSync(100, 100);
+  picture.dispose();
+  addTearDown(image.dispose);
+  return image;
+}
+
+const albumOnCompact = SamplePage(
+  frames: [
+    Rect.fromLTWH(10, 4, 96, 44),
+    Rect.fromLTWH(166, 506, 146, 44),
+    Rect.fromLTWH(324, 506, 50, 44),
+    Rect.fromLTWH(18, 560, 153, 44),
+    Rect.fromLTWH(274, 614, 100, 44),
+    Rect.fromLTWH(334, 667, 42, 36),
+  ],
+  fills: [(Rect.fromLTWH(18, 506, 136, 44), .text)],
+  covers: [Rect.fromLTWH(11, 51, 368, 368)],
+  words: [
+    ('<  BACK', Offset(25, 17), .label, .textMuted),
+    ('2019 · 11 tracks · 41 min · FLAC …', Offset(20, 422), .body, .textMuted),
+    ('SALT AND SIGNAL', Offset(18, 447.8), .displaySmall, .text),
+    ('Mira Velde', Offset(20, 482), .body, .text),
+    ('|>  PLAY', Offset(54, 519), .detail, .textInverse),
+    ('>x> SHUFFLE', Offset(189, 519), .detail, .text),
+    ('...', Offset(335, 519), .detail, .text),
+    ('v_ DOWNLOAD ALBUM', Offset(30, 573), .label, .text),
+    ('4 of 11 on this phone', Offset(185, 573), .detail, .textMuted),
+    ('TRACKS  ·  11', Offset(18, 628), .detail, .firstInk),
+    ('^v SORT', Offset(197, 627), .label, .text),
+    ('[ ] SELECT', Offset(286, 627), .label, .text),
+    ('01', Offset(18, 670), .body, .textMuted),
+    ('Salt Line', Offset(50, 670), .body, .text),
+    ('3:21', Offset(50, 688), .detail, .textMuted),
+    ('...', Offset(342, 676), .title, .text),
+  ],
+);
+
+const albumOnWide = SamplePage(
+  frames: [
+    Rect.fromLTWH(849, 8, 201, 44),
+    Rect.fromLTWH(40, 72, 104, 44),
+    Rect.fromLTWH(62, 572, 155, 44),
+    Rect.fromLTWH(616, 216, 150, 44),
+    Rect.fromLTWH(780, 216, 136, 44),
+    Rect.fromLTWH(930, 216, 120, 44),
+    Rect.fromLTWH(470, 274, 163, 44),
+    Rect.fromLTWH(1110, 274, 106, 44),
+  ],
+  fills: [
+    (Rect.fromLTWH(240, 18, 84, 28), .text),
+    (Rect.fromLTWH(753, 8, 84, 44), .text),
+    (Rect.fromLTWH(470, 216, 132, 44), .text),
+    (Rect.fromLTWH(464, 382, 758, 42), .selection),
+  ],
+  plates: [
+    (Rect.fromLTWH(28.6, 155, 352, 352), .secondInkPlate),
+    (Rect.fromLTWH(79, 147.8, 352, 352), .firstInkPlate),
+  ],
+  covers: [Rect.fromLTWH(53, 129, 350, 350)],
+  words: [
+    ('OSML', Offset(42, 14), .heading, .text),
+    ('Home', Offset(176, 21), .body, .textMuted),
+    ('Library', Offset(248, 21), .body, .textInverse),
+    ('Search', Offset(348, 21), .body, .textMuted),
+    ('Settings', Offset(439, 21), .body, .textMuted),
+    ('(!) 3', Offset(773, 21), .detail, .textInverse),
+    ('>x> SHUFFLE LIBRARY', Offset(862, 21), .detail, .text),
+    ('online 219 tracks', Offset(1084, 22), .body, .textMuted),
+    ('<  BACK', Offset(59, 85), .detail, .firstInk),
+    ('2019 · 11 tracks · 41 min', Offset(62, 508), .body, .textMuted),
+    ('FLAC · 16 bit · 44.1 kHz', Offset(62, 530), .body, .textMuted),
+    ('(i)', Offset(397, 519), .title, .firstInk),
+    ('(@) GO TO ARTIST', Offset(74, 585), .label, .text),
+    ('LIBRARY  ·  ALBUM', Offset(472, 104), .detail, .secondInk),
+    ('SALT AND SIGNAL', Offset(470, 118.2), .displayLarge, .text),
+    ('Mira Velde', Offset(472, 186), .title, .text),
+    ('|>  PLAY', Offset(504, 229), .detail, .textInverse),
+    ('>x> SHUFFLE', Offset(641, 229), .detail, .text),
+    ('PLAY NEXT', Offset(806, 229), .detail, .text),
+    ('+ QUEUE', Offset(957, 229), .detail, .text),
+    ('v_ DOWNLOAD ALBUM', Offset(482, 287), .label, .text),
+    ('4 of 11 on this device', Offset(649, 287), .detail, .textMuted),
+    ('^v SORT', Offset(1027, 287), .label, .text),
+    ('[ ] SELECT', Offset(1122, 287), .label, .text),
+    ('01  Salt Line', Offset(498, 350), .body, .text),
+    ('v_ Download', Offset(710, 350), .body, .firstInk),
+    ('3:21 [...]', Offset(1120, 350), .body, .text),
+    ('02  Night Drive', Offset(498, 394), .body, .text),
+    ('PLAYING', Offset(720, 395), .detail, .firstInk),
+    ('4:12 [...]', Offset(1120, 394), .body, .text),
+    ('03  Velvet Notes', Offset(498, 438), .body, .text),
+    ('v_ Download', Offset(710, 438), .body, .firstInk),
+    ('2:43 [...]', Offset(1120, 438), .body, .text),
+    ('04  Soft Moon', Offset(498, 482), .body, .text),
+    ('[√] Saved · 192 kbps', Offset(710, 482), .body, .textMuted),
+    ('3:36 [...]', Offset(1120, 482), .body, .text),
+    ('05  Hollow Road', Offset(498, 526), .body, .text),
+    ('v_ Download', Offset(710, 526), .body, .firstInk),
+    ('4:29 [...]', Offset(1120, 526), .body, .text),
+    ('06  Second Sky', Offset(498, 570), .body, .text),
+    ('[√] Saved · 192 kbps', Offset(710, 570), .body, .textMuted),
+    ('4:51 [...]', Offset(1120, 570), .body, .text),
+    ('07  Amber Garden', Offset(498, 614), .body, .text),
+    ('[√] Saved · 192 kbps', Offset(710, 614), .body, .textMuted),
+    ('3:25 [...]', Offset(1120, 614), .body, .text),
+    ('08  Distant Tide', Offset(498, 658), .body, .text),
+    ('v_ Download', Offset(710, 658), .body, .firstInk),
+    ('4:18 [...]', Offset(1120, 658), .body, .text),
+  ],
+);
+
+const albumsOnCompact = SamplePage(
+  frames: [
+    Rect.fromLTWH(182, 8, 132, 44),
+    Rect.fromLTWH(322, 8, 52, 44),
+    Rect.fromLTWH(16, 114, 358, 44),
+    Rect.fromLTWH(16, 166, 168, 44),
+    Rect.fromLTWH(274, 218, 100, 44),
+  ],
+  fills: [(Rect.fromLTWH(106, 73, 72, 26), .text)],
+  words: [
+    ('LIBRARY', Offset(18, 15.4), .displayCompact, .text),
+    ('>x> SHUFFLE', Offset(198, 21), .detail, .text),
+    ('=o=', Offset(331, 21), .detail, .textMuted),
+    ('Artists', Offset(24, 76), .body, .textMuted),
+    ('Albums', Offset(112.5, 76), .body, .textInverse),
+    ('Singles', Offset(191.5, 76), .body, .textMuted),
+    ('Tracks', Offset(280, 76), .body, .textMuted),
+    (r'o\ Search albums', Offset(34, 127), .body, .textMuted),
+    ('Recently added v', Offset(28, 179), .body, .text),
+    ('[ ] Downloaded', Offset(202, 179), .body, .textMuted),
+    ('23 albums', Offset(18, 231), .detail, .textMuted),
+    ('[ ] SELECT', Offset(286, 231), .label, .text),
+  ],
+);
+
+/// The mini player with the tabs, 112 high.
+const barOnCompact = SamplePage(
+  fills: [
+    (Rect.fromLTWH(0, 736, 172, 3), .firstInk),
+    (Rect.fromLTWH(0, 788, 390, 56), .panel),
+    (Rect.fromLTWH(106, 790, 88, 40), .text),
+  ],
+  covers: [Rect.fromLTWH(14, 739.5, 44, 43.5)],
+  words: [
+    ('Night Drive', Offset(66, 742.5), .title, .text),
+    ('Mira Velde', Offset(66, 762.5), .detail, .textMuted),
+    ('<<-', Offset(254, 754), .body, .text),
+    ('||', Offset(299, 752), .title, .text),
+    ('->>', Offset(342, 754), .body, .text),
+    (r'/^\', Offset(35, 792), .title, .textMuted),
+    ('Home', Offset(33, 810), .detail, .textMuted),
+    ('[#]', Offset(132, 792), .title, .textInverse),
+    ('Library', Offset(118, 810), .detail, .textInverse),
+    (r'o\', Offset(235, 792), .title, .textMuted),
+    ('Search', Offset(220, 810), .detail, .textMuted),
+    (':=', Offset(332, 792), .title, .text),
+    ('Queue 7', Offset(313, 810), .detail, .text),
+  ],
+);
+
+/// The bottom bar, 62 high.
+const barOnWide = SamplePage(
+  frames: [Rect.fromLTWH(912, 747, 164, 44), Rect.fromLTWH(1090, 747, 126, 44)],
+  fills: [
+    (Rect.fromLTWH(0, 738, 1280, 62), .panel),
+    (Rect.fromLTWH(336, 767, 270, 2), .border),
+    (Rect.fromLTWH(336, 766, 116, 5), .firstInk),
+  ],
+  covers: [Rect.fromLTWH(40, 747, 44, 44)],
+  words: [
+    ('Night Drive', Offset(96, 750), .title, .text),
+    ('Mira Velde', Offset(96, 770), .body, .textMuted),
+    ('1:48', Offset(292, 760), .body, .text),
+    ('4:12', Offset(616, 760), .body, .textMuted),
+    ('>x>', Offset(680, 761), .body, .firstInk),
+    ('<<-', Offset(726, 761), .body, .text),
+    ('||', Offset(772, 760), .title, .text),
+    ('->>', Offset(818, 761), .body, .text),
+    ('<-o', Offset(864, 761), .body, .firstInk),
+    ('^ NOW PLAYING', Offset(934, 760), .detail, .text),
+    (':= QUEUE 7', Offset(1107, 760), .detail, .text),
+  ],
+);

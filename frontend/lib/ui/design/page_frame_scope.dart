@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'panel_area.dart';
+
 /// What the frame of the app offers the page below it. Every part is optional.
 /// A scope inside another adds to it: a part that it leaves null is that of
 /// the next scope above.
@@ -11,6 +13,7 @@ class PageFrameScope extends StatelessWidget {
     this.onOffset,
     this.toTopCount,
     this.bell,
+    this.panelArea,
     required this.child,
   });
 
@@ -27,6 +30,9 @@ class PageFrameScope extends StatelessWidget {
 
   /// The frame's bell, for the first line of the page.
   final Widget? bell;
+
+  /// Where the panels that the page opens enter themselves.
+  final PanelArea? panelArea;
 
   final Widget child;
 
@@ -46,6 +52,11 @@ class PageFrameScope extends StatelessWidget {
   /// The [bell], or null; [context] rebuilds when it changes.
   static Widget? bellOf(BuildContext context) =>
       _PageFrame.of(context, _Part.bell)?.bell;
+
+  /// The [panelArea], or a new one when there is none, which no frame owns.
+  /// [context] rebuilds when it is another area.
+  static PanelArea panelAreaOf(BuildContext context) =>
+      throw UnimplementedError();
 
   /// Tells [offset] to the [onOffset] there is now, if any. [context] does not
   /// rebuild when that changes.
