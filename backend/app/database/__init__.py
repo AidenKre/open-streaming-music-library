@@ -1,6 +1,8 @@
 from app.core.owner import ANY_OWNER
 
 from .batch_edits import (
+    AlbumNameInUse,
+    BatchPlanChanged,
     BatchRevisionConflict,
     BatchTargetMismatch,
     BatchTargetNotFound,
@@ -36,10 +38,12 @@ from .users import UsernameTaken
 
 __all__ = [
     "ANY_OWNER",
+    "AlbumNameInUse",
     "AlbumOrderParameter",
     "AlbumRowFilterParameter",
     "ArtistOrderParameter",
     "ArtistRowFilterParameter",
+    "BatchPlanChanged",
     "BatchRevisionConflict",
     "BatchTargetMismatch",
     "BatchTargetNotFound",

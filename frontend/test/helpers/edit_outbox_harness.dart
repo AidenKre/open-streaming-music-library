@@ -1,11 +1,14 @@
-import 'package:drift/drift.dart' show OrderingTerm, Value;
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 
+import 'edit_server.dart';
 import 'library_seed.dart';
 import 'server_binding.dart';
 import 'test_container.dart';
@@ -70,10 +73,35 @@ class EditOutboxHarness {
     return EditOutboxHarness(db, container: container);
   }
 
+  /// An app over [db], online and signed in to [server]. A second one over the
+  /// same database is the app started again.
+  factory EditOutboxHarness.online(AppDatabase db, EditServer server) =>
+      EditOutboxHarness(
+        db,
+        container: testContainer(
+          db: db,
+          api: server.http.client,
+          offline: false,
+          overrides: [autoVerifiedGateOverride()],
+        ),
+      );
+
+  /// [EditOutboxHarness.online] with the library of [server].
+  static Future<EditOutboxHarness> onServer(
+    AppDatabase db,
+    EditServer server,
+  ) async {
+    await seedTestBinding(db);
+    await seedLibrary(db, outboxLibrary);
+    return EditOutboxHarness.online(db, server);
+  }
+
   final AppDatabase db;
   final ProviderContainer container;
 
   EditOutbox get outbox => container.read(editOutboxProvider);
+
+  Future<void> sync() => container.read(trackSyncProvider.notifier).sync();
 
   Future<void> editTrack(
     String uuid,
@@ -87,16 +115,19 @@ class EditOutboxHarness {
     baseRevision: baseRevision,
   );
 
-  /// Queues one edit of [tracks] (each at revision 1); the batch's id.
+  /// Queues one edit of [tracks], each at revision 1 or at that of
+  /// [revisions]; the batch's id.
   Future<String> editAll(
     CollectionScope target,
     List<String> tracks,
     Map<String, Object?> values, {
     EditWriteMode mode = EditWriteMode.dbOnly,
+    Map<String, int> revisions = const {},
   }) async => (await outbox.enqueueBatch(
     target: target,
     tracks: [
-      for (final t in tracks) BatchEditTrack(uuidId: t, baseRevision: 1),
+      for (final t in tracks)
+        BatchEditTrack(uuidId: t, baseRevision: revisions[t] ?? 1),
     ],
     edit: _edit(values),
     writeMode: mode,
@@ -115,19 +146,45 @@ class EditOutboxHarness {
   Future<PendingEdit> batchEntry(String batchId) async =>
       (await entries()).singleWhere((e) => e.batchId == batchId);
 
+  /// What a batch asks of each of its tracks: (base, server's revision).
+  Future<Map<String, (int?, int?)>> revisionsOf(String batchId) async {
+    final id = (await batchEntry(batchId)).id;
+    return {
+      for (final t in await db.select(db.pendingBatchTracks).get())
+        if (t.editId == id) t.uuidId: (t.baseRevision, t.serverRevision),
+    };
+  }
+
   /// Leaves a batch as one the server refused: taken back and rejected.
-  Future<void> refuse(String batchId) async {
-    await db.takeBackEdit(await batchEntry(batchId));
-    await (db.update(
-      db.pendingEdits,
-    )..where((t) => t.batchId.equals(batchId))).write(
-      const PendingEditsCompanion(status: Value(PendingEditStatus.rejected)),
-    );
+  Future<void> refuse(String batchId) async =>
+      db.rejectEdit((await batchEntry(batchId)).id, 'Refused.');
+
+  /// [refuse], and the person dismisses it: the batch is gone.
+  Future<void> takeBack(String batchId) async {
+    final id = (await batchEntry(batchId)).id;
+    await refuse(batchId);
+    await outbox.dismissRejected(id);
+  }
+
+  /// A track's revision, and whether its download is out of date.
+  Future<({int? revision, bool staleDownload})> track(String uuid) async {
+    final row = (await db.getTrackByUuid(uuid)).single;
+    final track = TrackUI.fromQueryRow(row);
+    return (revision: track.revision, staleDownload: track.isStaleDownload);
   }
 
   /// One field of a track as this device shows it.
   Future<Object?> shown(String uuid, String field) async =>
       (await db.readEditableColumns(uuid))[field];
+
+  /// [shown] for each track of [outboxLibrary] this device has.
+  Future<Map<String, Object?>> shownOnAll(String field) async => {
+    for (final MapEntry(key: uuid, value: columns)
+        in (await db.readEditableColumnsOf({
+          for (final track in outboxLibrary) track.uuid,
+        })).entries)
+      uuid: columns[field],
+  };
 
   /// Name and year of each named album row, by id.
   Future<Map<int, (String?, int?)>> albumRows() async => {

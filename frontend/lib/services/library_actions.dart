@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:frontend/models/app/confirm_prompt.dart';
@@ -6,6 +7,8 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -13,6 +16,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
+import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -63,6 +67,23 @@ abstract interface class LibraryActionControls {
     AlbumScope? album,
     required bool downloadedOnly,
   });
+
+  /// Replace the queue with every track of [list], in its order, whatever the
+  /// player's shuffle setting. It is no click on a track, artist or album.
+  Future<PlaybackOutcome> playList(PlayableList list);
+
+  /// [playList] from a random track, followed by a random permutation of the
+  /// rest.
+  Future<PlaybackOutcome> shuffleList(PlayableList list);
+
+  /// A tap on [track] in the list of [query]: play the whole list from it,
+  /// shuffled behind it when the player's shuffle is on. A track that has left
+  /// the list starts nothing.
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track);
+
+  /// Whether anything in [list] can play now, live: it has a track and, while
+  /// streams are unavailable, a downloaded one.
+  Stream<bool> watchCanPlay(PlayableList list);
 
   /// Download the scope's missing tracks at the default download quality.
   Future<void> download(LibraryScope scope);
@@ -230,6 +251,107 @@ class LibraryActions implements LibraryActionControls {
   }
 
   @override
+  Future<PlaybackOutcome> playList(PlayableList list) =>
+      _playWhole(list, ShuffleStart.canonical);
+
+  @override
+  Future<PlaybackOutcome> shuffleList(PlayableList list) =>
+      _playWhole(list, ShuffleStart.random);
+
+  Future<PlaybackOutcome> _playWhole(PlayableList list, ShuffleStart shuffle) =>
+      _submitList(
+        list,
+        (uuids) => PlayWholeList(uuids, _sourceOf(list), shuffle: shuffle),
+      );
+
+  @override
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) {
+    final list = QueryList(query);
+    return _submitList(list, (uuids) {
+      final start = uuids.indexOf(track.uuidId);
+      if (start < 0) return null;
+      return PlayList(
+        uuids,
+        start,
+        _sourceOf(list),
+        intent: HistoryIntent.track(track.uuidId),
+      );
+    });
+  }
+
+  /// Submits what [build] makes of the tracks of [list] that can play now.
+  /// Without such a track, or when [build] gives null, nothing is submitted. A
+  /// throw from the read is [Failed].
+  Future<PlaybackOutcome> _submitList(
+    PlayableList list,
+    PlaybackRequest? Function(List<String> uuids) build,
+  ) async {
+    final lists = _ref.read(playableListRepositoryProvider);
+    final offline = _ref.read(streamsUnavailableProvider)();
+    final List<String>? uuids;
+    try {
+      uuids = await lists.trackUuids(list, downloadedOnly: offline);
+      if (uuids == null) return const RejectedExpiredSnapshot();
+      if (uuids.isEmpty && offline) {
+        final all = await lists.trackUuids(list, downloadedOnly: false);
+        if (all == null) return const RejectedExpiredSnapshot();
+        if (all.isNotEmpty) return const RejectedUnplayableOffline();
+      }
+    } catch (error) {
+      return Failed(error);
+    }
+    final request = uuids.isEmpty ? null : build(uuids);
+    if (request == null || !_ref.mounted) return const RejectedEmpty();
+    return _ref.read(playbackRequestsProvider).submit(request);
+  }
+
+  static QueueSource _sourceOf(PlayableList list) => switch (list) {
+    QueryList(query: ListQuery(:final artistId?)) => CollectionSource.of(
+      ArtistScope(artistId: artistId),
+    ),
+    QueryList() => BrowseSource(browseQueueSource(null)),
+    RecentlyPlayedList() => const ListSource(recentsQueueSource),
+    RankingList() => const ListSource(listeningStatsQueueSource),
+  };
+
+  @override
+  Stream<bool> watchCanPlay(PlayableList list) {
+    final tracks = _ref.read(playableListRepositoryProvider);
+    // What a provider listens to is paused once its last listener has gone;
+    // what the container listens to never is.
+    final container = _ref.container;
+    late final StreamController<bool> answers;
+    late final ProviderSubscription<bool> unavailable;
+    late final StreamSubscription<TracksInList> held;
+    TracksInList? latest;
+    void answer() {
+      if (!_ref.mounted) return;
+      if (latest case final tracks?) {
+        answers.add(unavailable.read() ? tracks.downloaded : tracks.any);
+      }
+    }
+
+    answers = StreamController(
+      onListen: () {
+        unavailable = container.listen(
+          streamsUnavailableNowProvider,
+          (_, _) => answer(),
+        );
+        held = tracks.watchTracksIn(list).listen((now) {
+          latest = now;
+          answer();
+        }, onError: answers.addError);
+      },
+      onCancel: () async {
+        unavailable.close();
+        await held.cancel();
+        unawaited(answers.close());
+      },
+    );
+    return answers.stream.distinct();
+  }
+
+  @override
   Future<void> download(LibraryScope scope) async {
     final tracks = await _allMembers(scope);
     if (!_ref.mounted || tracks.isEmpty) return;
@@ -292,13 +414,15 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
   Accepted() || Superseded() => null,
   RejectedEmpty() => 'Nothing to play here right now.',
   RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
+  RejectedExpiredSnapshot() => 'This list was out of date. Try again.',
   Failed() => "Couldn't start playback.",
 };
 
 /// The toast that says how a playback action went; null when there is nothing
 /// to say. Only a failed start offers Try again, which calls [tryAgain]: the
-/// other answers would be the same again. Only a Play next into a running
-/// queue offers Undo, which calls [undo] with its receipt.
+/// other answers would be the same again, that of an expired snapshot until
+/// its page has taken a new one. Only a Play next into a running queue offers
+/// Undo, which calls [undo] with its receipt.
 ToastMessage? playbackOutcomeToast(
   PlaybackOutcome outcome, {
   required void Function() tryAgain,
@@ -354,8 +478,14 @@ String downloadQueuedMessage(LibraryScope scope) =>
 /// fails only on a local fault of unknown cause, which a retry is not known
 /// to fix, so no "Try again."
 String downloadFailedMessage(LibraryScope scope) => scope is TrackScope
-    ? "Couldn't queue the download."
+    ? trackDownloadFailedMessage
     : "Couldn't queue the downloads.";
+
+/// Shown when the download of one track could not be queued.
+const trackDownloadFailedMessage = "Couldn't queue the download.";
+
+/// Shown when every re-download of out-of-date downloads was queued.
+const redownloadQueuedMessage = 'Re-download queued';
 
 /// Shown when no re-download could be queued: a damaged or out-of-date
 /// download's re-download, or the library menu's damaged re-download.
