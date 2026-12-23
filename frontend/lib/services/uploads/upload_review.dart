@@ -2,7 +2,6 @@
 // per-item drafts kept in the local intent, and the Confirm / Skip / Cancel
 // sends. Model code: nothing from ui/.
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
@@ -20,6 +19,7 @@ import 'package:frontend/services/uploads/upload_manager.dart'
 import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
     show RetryOutcome, UploadsUnavailable;
+import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/services/uploads/upload_draft_codec.dart'
     show encodeDraft, decodeDraft;

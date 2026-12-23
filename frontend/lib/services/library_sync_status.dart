@@ -1,6 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The library (catalog) sync as the user should see it (the session host's
 /// sync has bounded loading/error/retry feedback).
