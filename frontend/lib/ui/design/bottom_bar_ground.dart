@@ -1,10 +1,12 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/ink_marks.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/rough_cut.dart';
 
-/// The paper under a bar at the bottom of the window, torn along its top. The
-/// tear reaches a few pixels past the top of [child].
+import 'ink_marks.dart';
+import 'osml_theme.dart';
+import 'rough_cut.dart';
+
+/// The paper under a bar that ends at the bottom of the window or at the next
+/// bar, torn along its top. The tear reaches a few pixels past the top of
+/// [child].
 class BottomBarGround extends StatelessWidget {
   const BottomBarGround({super.key, required this.child});
 
@@ -44,7 +46,8 @@ class _BottomBarGroundPainter extends CustomPainter {
         Paint()..color = behind,
       )
       ..drawPath(
-        // Its other edges are outside the window.
+        // It reaches 8 pixels past the bar at the sides and at the bottom,
+        // where the window ends or the next bar is drawn over it.
         cutRoughly(
           Rect.fromLTRB(-8, 0, size.width + 8, size.height + 8),
           seed: 35,

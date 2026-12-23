@@ -12,6 +12,7 @@ import '../../helpers/render_capture.dart';
 import 'covered_page_sample.dart';
 import 'menu_sample.dart';
 import 'panel_stage.dart';
+import 'sample_pictures.dart';
 import 'sheet_sample.dart';
 
 void main() {

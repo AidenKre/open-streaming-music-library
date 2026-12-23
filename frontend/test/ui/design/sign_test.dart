@@ -56,6 +56,7 @@ void _drawingTests() {
       (OsmlSign.speaker, '[<))'),
       (OsmlSign.down, 'v'),
       (OsmlSign.closeDown, 'V'),
+      (OsmlSign.openMenu, 'V'),
       (OsmlSign.unpickable, '[-]'),
     ]) {
       await showPressables(tester, [Sign(sign, label: 'A sign')]);

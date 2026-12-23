@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/contrast.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/ui/design/tokens.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/image_ledger.dart';
 import '../../helpers/osml_themes.dart';
+import '../../helpers/painted_parts.dart';
 import 'print_stage.dart';
 
 const _phone = Size(390, 844);
@@ -63,37 +63,11 @@ Future<int> _paintsDuring(
   WidgetTester tester,
   Future<void> Function() act,
 ) async {
-  var paints = 0;
-  debugOnProfilePaint = (object) {
-    // A layer that is only put in its place again is announced too.
-    if (object.isRepaintBoundary && !object.debugNeedsPaint) return;
-    if (_draws(object) && _isInGround(tester, object)) paints++;
-  };
-  try {
-    await act();
-  } finally {
-    debugOnProfilePaint = null;
-  }
-  return paints;
-}
-
-/// Whether [object] is the last of its branch, so that it draws and does not
-/// only hold others.
-bool _draws(RenderObject object) {
-  var hasChild = false;
-  object.visitChildren((_) => hasChild = true);
-  return !hasChild;
-}
-
-bool _isInGround(WidgetTester tester, RenderObject object) {
-  final grounds = {
-    for (final ground in find.byType(PageGround).evaluate())
-      ground.renderObject,
-  };
-  for (RenderObject? at = object; at != null; at = at.parent) {
-    if (grounds.contains(at)) return true;
-  }
-  return false;
+  final painted = await partsPaintedDuring(act);
+  final grounds = tester.renderObjectList(find.byType(PageGround)).toList();
+  return painted
+      .where((part) => grounds.any((ground) => isWithin(part, ground)))
+      .length;
 }
 
 /// A page that is longer than the screen.

@@ -64,24 +64,61 @@ class SamplePages {
   /// its first line.
   final bool isWide;
 
-  /// The Albums tab of the library. [isSelecting] is its select mode, with a
-  /// bar.
-  PageSpec library({bool isSelecting = false}) => PageSpec(
+  /// The Albums tab of the library, with [listHead] above its albums where that
+  /// is given. [isSelecting] is its select mode, with a bar. No music matches
+  /// [searchWithoutMatch], which stands in its search field, and the counts are
+  /// those of the matches.
+  PageSpec library({
+    bool isSelecting = false,
+    String? searchWithoutMatch,
+    Widget? listHead,
+  }) => PageSpec(
     title: PageTitle(
       'Library',
-      lineBelow: isWide
-          ? '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks'
-          : '23 albums',
+      lineBelow: _libraryCounts(hasMatch: searchWithoutMatch == null),
     ),
     headerButtons: isWide ? const [] : const [_Shuffle(), _SettingsSign()],
-    tools: _libraryTools,
+    tools: _libraryTools(searchText: searchWithoutMatch ?? ''),
     select: SelectButton(isSelecting: isSelecting, onTap: _ignore),
     bottomSlot: isSelecting ? const _SelectBar() : null,
-    body: _albumTiles,
+    body: [
+      if (listHead != null)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            isWide ? 40 : 18,
+            8,
+            isWide ? 40 : 16,
+            8,
+          ),
+          sliver: SliverToBoxAdapter(child: listHead),
+        ),
+      if (searchWithoutMatch case final text?)
+        _noResultsFor(text)
+      else
+        ..._albumTiles,
+    ],
   );
 
-  PageTools get _libraryTools =>
-      const PageTools(tabs: _Tabs(), search: _Search(), sort: _SortAndFilter());
+  String _libraryCounts({required bool hasMatch}) =>
+      switch ((isWide, hasMatch)) {
+        (true, true) => '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks',
+        (true, false) => '0 artists  ·  0 albums  ·  0 singles  ·  0 tracks',
+        (false, true) => '23 albums',
+        (false, false) => '0 albums',
+      };
+
+  Widget _noResultsFor(String text) => SliverPadding(
+    padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 18, vertical: 8),
+    sliver: SliverToBoxAdapter(child: _Words('No results for “$text”.')),
+  );
+
+  PageTools _libraryTools({String searchText = '', bool stays = false}) =>
+      PageTools(
+        tabs: const _Tabs(),
+        search: _Search(searchText),
+        sort: const _SortAndFilter(),
+        stays: stays,
+      );
 
   /// The compact album, which draws its cover, its title and the line of its
   /// tracks itself.
@@ -151,12 +188,7 @@ class SamplePages {
       Button(label: 'Shuffle', sign: .shuffle, onTap: _ignore),
       Button(label: 'Play next', onTap: _ignore),
     ],
-    tools: PageTools(
-      tabs: _libraryTools.tabs,
-      search: _libraryTools.search,
-      sort: _libraryTools.sort,
-      stays: true,
-    ),
+    tools: _libraryTools(stays: true),
     select: const SelectButton(isSelecting: true, onTap: _ignore),
     bottomSlot: const _SelectBar(),
     slimHead: _slimHeadWith(),
@@ -176,7 +208,7 @@ class SamplePages {
 
   List<Widget> get _albumTiles => [
     SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 18, vertical: 8),
       sliver: SliverGrid.builder(
         itemCount: 40,
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -342,7 +374,9 @@ class _SettingsSign extends StatelessWidget {
 }
 
 class _Search extends StatelessWidget {
-  const _Search();
+  const _Search(this.text);
+
+  final String text;
 
   @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(
@@ -350,7 +384,8 @@ class _Search extends StatelessWidget {
       width: layout.atLeast(.wide) ? 228 : double.infinity,
       child: TextField(
         hint: 'Search albums',
-        text: '',
+        text: text,
+        hasClearButton: true,
         size: layout.atLeast(.wide) ? .low : .regular,
         sign: .search,
         onChanged: (_) {},

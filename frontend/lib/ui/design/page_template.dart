@@ -11,6 +11,7 @@ import 'page_slim_head_bar.dart';
 import 'page_spec.dart';
 import 'refresh_button.dart';
 import 'scrollbar.dart';
+import 'shimmer.dart';
 import 'text_scale_cap.dart';
 
 /// For scroll views of covers: they build one screen past the visible one, so
@@ -33,7 +34,8 @@ const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
 /// draws the bottom slot itself, along its lower edge and below the end of the
 /// body.
 ///
-/// All refresh buttons on the page are busy together, as [RefreshScope] says.
+/// All refresh buttons on the page are busy together, as [RefreshScope] says,
+/// and its places that load share one wave, as [ShimmerGroup] says.
 ///
 /// While the slim head stays shown, or stays hidden, scrolling builds neither
 /// that nor the header again.
@@ -134,30 +136,32 @@ class _PageTemplateState extends State<PageTemplate> {
     };
     final hasPlace = PageFrameScope.placeOf(context) != null;
     return OsmlTextScaleCap(
-      child: RefreshScope(
-        child: PopScope(
-          canPop: widget.spec.onBack == null,
-          onPopInvokedWithResult: _wasAskedToPop,
-          // It must not be below the layout builder, see there.
-          child: PageBottomSlot(
-            slot: slot,
-            child: OsmlLayoutBuilder(
-              builder: (context, layout) => _InsidePadding(
-                builder: (padding) => Column(
-                  children: [
-                    Expanded(
-                      child: _buildScrollView(
-                        isWide: layout.atLeast(.wide),
-                        top: padding.top,
-                        bottom: slot == null || hasPlace ? padding.bottom : 0,
+      child: ShimmerGroup(
+        child: RefreshScope(
+          child: PopScope(
+            canPop: widget.spec.onBack == null,
+            onPopInvokedWithResult: _wasAskedToPop,
+            // It must not be below the layout builder, see there.
+            child: PageBottomSlot(
+              slot: slot,
+              child: OsmlLayoutBuilder(
+                builder: (context, layout) => _InsidePadding(
+                  builder: (padding) => Column(
+                    children: [
+                      Expanded(
+                        child: _buildScrollView(
+                          isWide: layout.atLeast(.wide),
+                          top: padding.top,
+                          bottom: slot == null || hasPlace ? padding.bottom : 0,
+                        ),
                       ),
-                    ),
-                    if (slot != null && !hasPlace)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: padding.bottom),
-                        child: slot,
-                      ),
-                  ],
+                      if (slot != null && !hasPlace)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: padding.bottom),
+                          child: slot,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -187,7 +191,10 @@ class _PageTemplateState extends State<PageTemplate> {
             parts: _headParts(isWide: isWide),
           ),
           const PageHeadCover(),
-          BelowPageHead(slivers: widget.spec.body),
+          _AbovePadding(
+            bottom: bottom,
+            sliver: BelowPageHead(slivers: widget.spec.body),
+          ),
           SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
         ],
       ),
@@ -226,6 +233,23 @@ class _PageTemplateState extends State<PageTemplate> {
         ),
     };
   }
+}
+
+/// Tells [sliver] by its [MediaQuery] that the page ends with [bottom] pixels
+/// of room after it, so that one that fills the window leaves them free.
+class _AbovePadding extends StatelessWidget {
+  const _AbovePadding({required this.bottom, required this.sliver});
+
+  final double bottom;
+  final Widget sliver;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQuery.of(
+      context,
+    ).copyWith(padding: EdgeInsets.only(bottom: bottom)),
+    child: sliver,
+  );
 }
 
 /// Keeps what it builds clear of the padding of the window at its sides, and

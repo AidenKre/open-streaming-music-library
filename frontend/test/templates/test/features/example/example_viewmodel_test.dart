@@ -12,6 +12,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../../../helpers/close_top_page.dart';
 import '../../../../helpers/run_async_until.dart';
 import '../../../app/features/example/example_viewmodel.dart';
 
@@ -235,13 +236,14 @@ void _lifetimeTests() {
       'not drawn, and ends with it', () async {
     final pages = _Pages();
     final page = exampleStateProvider(_scopeOf(_whiteRoom));
-    final navigation = pages.container.read(navigationCommandsProvider)
-      ..open(OpenAlbum(_scopeOf(_whiteRoom)));
+    pages.container
+        .read(navigationCommandsProvider)
+        .open(OpenAlbum(_scopeOf(_whiteRoom)));
     pages.open(_whiteRoom).close();
     await pages.container.pump();
     expect(pages.container.exists(page), isTrue);
 
-    navigation.pop();
+    closeTopPage(pages.container);
     await pages.container.pump();
     expect(pages.container.exists(page), isFalse);
   });

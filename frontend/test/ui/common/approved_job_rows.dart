@@ -4,7 +4,7 @@ import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 
 import '../design/approved_screens.dart';
-import '../design/covered_page_sample.dart' show SampleAlbum, sampleCover;
+import '../design/sample_pictures.dart';
 
 /// A button of an approved row, and where it stands.
 typedef DrawnButton = ({String label, bool isMain, Rect at});
@@ -30,7 +30,7 @@ class DrawnJob {
   final Rect at;
 
   /// Null for a row without a cover.
-  final SampleAlbum? album;
+  final SamplePicture? album;
   final String title;
   final List<String> details;
   final JobStatus? status;
@@ -143,7 +143,7 @@ const _buttonWidths = {
 DrawnJob _onCompact(
   double top, {
   required double height,
-  SampleAlbum? album,
+  SamplePicture? album,
   required List<String> titleLines,
   required List<String> details,
   required List<String> detailLines,
@@ -217,7 +217,7 @@ DrawnJob _onWide(
   double top, {
   required double left,
   required double right,
-  SampleAlbum? album,
+  SamplePicture? album,
   required String title,
   required List<String> details,
   JobStatus? status,
@@ -649,17 +649,22 @@ final _downloadsOnWide = [
   for (final (top, album, title, details) in [
     (
       520.0,
-      SampleAlbum.paperHearts,
+      SamplePicture.paperHearts,
       'Paper Hearts',
       ['Album', '6 of 9 tracks', '32 MB'],
     ),
     (
       582.0,
-      SampleAlbum.paperOrchard,
+      SamplePicture.paperOrchard,
       'Open Signal',
       ['Lantern Coast', '5.9 MB'],
     ),
-    (644.0, SampleAlbum.paperOrchard, 'Late Moon', ['Lantern Coast', '4.4 MB']),
+    (
+      644.0,
+      SamplePicture.paperOrchard,
+      'Late Moon',
+      ['Lantern Coast', '4.4 MB'],
+    ),
   ])
     _onWide(
       top,
@@ -671,12 +676,12 @@ final _downloadsOnWide = [
       button: 'Cancel',
     ),
   for (final (top, album, title, size) in [
-    (250.0, SampleAlbum.saltAndSignal, 'Soft Moon', '5.2 MB'),
-    (312.0, SampleAlbum.saltAndSignal, 'Second Sky', '7.0 MB'),
-    (374.0, SampleAlbum.saltAndSignal, 'Amber Garden', '4.9 MB'),
-    (498.0, SampleAlbum.paperHearts, 'Slow Light', '4.8 MB'),
-    (560.0, SampleAlbum.paperHearts, 'Lantern Gate', '4.5 MB'),
-    (622.0, SampleAlbum.paperHearts, 'Low Bridge', '4.3 MB'),
+    (250.0, SamplePicture.saltAndSignal, 'Soft Moon', '5.2 MB'),
+    (312.0, SamplePicture.saltAndSignal, 'Second Sky', '7.0 MB'),
+    (374.0, SamplePicture.saltAndSignal, 'Amber Garden', '4.9 MB'),
+    (498.0, SamplePicture.paperHearts, 'Slow Light', '4.8 MB'),
+    (560.0, SamplePicture.paperHearts, 'Lantern Gate', '4.5 MB'),
+    (622.0, SamplePicture.paperHearts, 'Low Bridge', '4.3 MB'),
   ])
     _onWide(
       top,

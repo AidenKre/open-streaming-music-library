@@ -9,6 +9,7 @@ import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import 'covered_page_sample.dart';
 import 'panel_stage.dart';
+import 'sample_pictures.dart';
 
 /// A page behind an open panel, as the approved pages show it. [panel] is the
 /// size of the panel.

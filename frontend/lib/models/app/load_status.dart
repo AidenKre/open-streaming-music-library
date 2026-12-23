@@ -42,18 +42,22 @@ final class EmptyStatus extends LoadStatus {
 final class ErrorStatus extends LoadStatus {
   const ErrorStatus({
     required this.message,
+    this.reason,
     required this.canRetry,
     this.actions = const [],
   });
 
   final String message;
 
+  /// Why it failed. Null: not known.
+  final String? reason;
+
   /// Only where retrying can help.
   final bool canRetry;
   final List<PageAction> actions;
 
   @override
-  List<Object?> get fields => [message, canRetry, actions];
+  List<Object?> get fields => [message, reason, canRetry, actions];
 }
 
 final class ReadyStatus extends LoadStatus {

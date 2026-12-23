@@ -43,14 +43,9 @@ void _approvedTests() {
 }
 
 void _expectAsApproved(WidgetTester tester, Finder shown, DrawnChoices page) {
-  final places = placesOn(tester.element(shown));
   final targets = {
-    for (final target in places['targets']! as List<Object>)
-      if (target case {
-        'name': final String name,
-        'rect': final List<double> at,
-      })
-        name: Rect.fromLTWH(at[0], at[1], at[2], at[3]).shift(page.at.topLeft),
+    for (final (:name, :rect) in targetsOf(tester, shown))
+      name: rect.shift(page.at.topLeft),
   };
   expect(targets.keys, page.targets.keys);
   for (final MapEntry(key: name, value: approved) in page.targets.entries) {

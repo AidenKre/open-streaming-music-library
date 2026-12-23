@@ -9,6 +9,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import 'approved_places.dart' show approvedFrameTimes;
 import 'print_piece.dart';
 
 const _phone = Size(390, 844);
@@ -303,11 +304,14 @@ void _tapeTests(String theme, OsmlTokens tokens) {
 void _sheetTests(String theme, OsmlTokens tokens) {
   testWidgets('every step, a cut title, an error and the mark fit a phone with '
       'larger text, in the $theme theme', (tester) async {
+    // As wide as a phone but higher: no page has all the steps.
+    final sheet = Size(_phone.width, 1000);
     await captureRenders(
       tester,
       page: 'print_pieces_$theme',
       state: 'all',
-      widths: [_phone.width],
+      widths: [sheet.width],
+      height: sheet.height,
       textScales: const [1, 1.3],
       builder: (context) => onGround(
         tokens,
@@ -328,7 +332,7 @@ void _sheetTests(String theme, OsmlTokens tokens) {
         ),
       ),
       beforeCapture: (tester) async {
-        final screen = Offset.zero & _phone;
+        final screen = Offset.zero & sheet;
         for (final title in find.byType(Display).evaluate()) {
           final box = tester.getRect(find.byWidget(title.widget));
           expect(screen.expandToInclude(box), screen);
@@ -349,12 +353,8 @@ void _slipTests() {
       'the title of the playing track at ${screen.width.toInt()} slips as its '
       'host says and never by itself',
       (tester) async {
-        for (final (name, milliseconds) in [
-          ('t00', 0),
-          ('t13', 1300),
-          ('t26', 2600),
-          ('t39', 3900),
-        ]) {
+        for (final MapEntry(key: name, value: time)
+            in approvedFrameTimes.entries) {
           await captureRenders(
             tester,
             page: 'display_dark',
@@ -372,7 +372,7 @@ void _slipTests() {
                       child: Display(
                         'Night Drive',
                         step: step,
-                        slip: .at(Duration(milliseconds: milliseconds)),
+                        slip: .at(time),
                       ),
                     ),
                   ),
@@ -380,7 +380,7 @@ void _slipTests() {
               ),
             ),
             beforeCapture: (tester) async {
-              await tester.pump(Duration(milliseconds: milliseconds));
+              await tester.pump(time);
               expect(tester.binding.hasScheduledFrame, isFalse);
             },
           );

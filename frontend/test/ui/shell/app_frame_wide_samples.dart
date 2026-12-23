@@ -11,7 +11,6 @@ import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slider.dart';
-import 'package:frontend/ui/shell/bottom_bar_ground.dart';
 
 import 'app_frame_samples.dart';
 
@@ -269,60 +268,6 @@ class SampleDockedQueue extends StatelessWidget {
           top: 74,
           child: SampleLine('7 tracks  ·  28 min', .detail, color: .textMuted),
         ),
-      ],
-    ),
-  );
-}
-
-/// The bar of a page on which three albums are selected, 74 high.
-class SampleWideSelectBar extends StatelessWidget {
-  const SampleWideSelectBar({super.key});
-
-  static const _buttons = [
-    (492.0, 132.0, 'Play', OsmlSign.play),
-    (328.0, 150.0, 'Play next', null),
-    (184.0, 130.0, 'Queue', OsmlSign.add),
-    (40.0, 130.0, 'Cancel', OsmlSign.close),
-  ];
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 74,
-    child: Stack(
-      children: [
-        const Positioned.fill(child: BottomBarGround(child: SizedBox.expand())),
-        const Positioned(
-          left: 44,
-          top: 16,
-          child: Sign(.ticked, label: 'Selected', ink: .firstInk),
-        ),
-        const Positioned(
-          left: 84,
-          top: 18,
-          child: SampleLine('3 selected', .title),
-        ),
-        const Positioned(
-          left: 84,
-          top: 41,
-          child: SampleLine('Albums  ·  32 tracks', .detail, color: .textMuted),
-        ),
-        for (final (right, width, label, sign) in _buttons)
-          Positioned(
-            right: right,
-            top: 18,
-            width: width,
-            height: 44,
-            child: Button(
-              label: label,
-              kind: switch (sign) {
-                .close => .quiet,
-                .play => .primary,
-                _ => .outlined,
-              },
-              sign: sign,
-              onTap: _ignore,
-            ),
-          ),
       ],
     ),
   );

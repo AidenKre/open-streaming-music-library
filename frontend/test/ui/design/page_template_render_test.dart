@@ -13,9 +13,11 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/sample_bell.dart';
-import 'covered_page_sample.dart';
+import 'approved_places.dart' show approvedFrameTimes;
 import 'page_samples.dart';
 import 'page_stage.dart';
+import 'print_piece.dart';
+import 'sample_pictures.dart';
 
 const _bothWindows = [compactWindow, wideWindow];
 
@@ -114,11 +116,9 @@ final _scenes = [
     (pages) => pages.home,
     windows: const [compactWindow],
     bell: const SampleBell(count: 3),
-    times: const {
-      '_t00': Duration.zero,
-      '_t13': Duration(milliseconds: 1300),
-      '_t26': Duration(milliseconds: 2600),
-      '_t39': Duration(milliseconds: 3900),
+    times: {
+      for (final MapEntry(key: name, value: time) in approvedFrameTimes.entries)
+        '_$name': time,
     },
   ),
   _Scene(
@@ -211,7 +211,7 @@ void _expectInWindow(
   Size window, {
   required bool hasTargets,
 }) {
-  final targets = _targetsOn(tester);
+  final targets = targetsOf(tester, find.byType(SampleApp));
   expect(targets, hasTargets ? isNotEmpty : isEmpty);
   for (final (:name, :rect) in targets) {
     expect(rect.left, greaterThanOrEqualTo(0), reason: name);
@@ -223,7 +223,7 @@ void _expectInWindow(
 /// another of them.
 void _expectApart(WidgetTester tester) {
   final parts = [
-    ..._targetsOn(tester),
+    ...targetsOf(tester, find.byType(SampleApp)),
     for (final type in [Display, AppMark])
       for (var i = 0; i < find.byType(type).evaluate().length; i++)
         (name: '$type $i', rect: tester.getRect(find.byType(type).at(i))),
@@ -237,23 +237,4 @@ void _expectApart(WidgetTester tester) {
       );
     }
   }
-}
-
-/// All in sight that can be pressed.
-List<({String name, Rect rect})> _targetsOn(WidgetTester tester) {
-  final places = placesOn(tester.element(find.byType(SampleApp)));
-  return [
-    for (final target
-        in (places['targets']! as List<Object>).cast<Map<String, Object>>())
-      if (target['rect']! case [
-        final double left,
-        final double top,
-        final double width,
-        final double height,
-      ])
-        (
-          name: target['name']! as String,
-          rect: Rect.fromLTWH(left, top, width, height),
-        ),
-  ];
 }

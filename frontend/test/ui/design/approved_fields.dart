@@ -3,6 +3,8 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_field.dart';
 
+import 'approved_places.dart';
+
 /// A text field as an approved picture has it.
 class DrawnField {
   const DrawnField(
@@ -70,18 +72,15 @@ class FieldPage {
 const _phone = Size(390, 844);
 const _desktop = Size(1280, 800);
 
-/// The times of the frames of a page that moves.
-const _moving = {
-  't00': Duration.zero,
-  't13': Duration(milliseconds: 1300),
-  't26': Duration(milliseconds: 2600),
-  't39': Duration(milliseconds: 3900),
-};
-
 /// Approved pages that show each size and state of a text field.
 final fieldPages = [
-  FieldPage('login', _phone, _signIn(16, 254, 358), times: _moving),
-  FieldPage('login', _desktop, _signIn(416, 322, 448), times: _moving),
+  FieldPage('login', _phone, _signIn(16, 254, 358), times: approvedFrameTimes),
+  FieldPage(
+    'login',
+    _desktop,
+    _signIn(416, 322, 448),
+    times: approvedFrameTimes,
+  ),
   const FieldPage('get_info', _phone, [
     DrawnField(
       Rect.fromLTWH(16, 210, 358, 44),

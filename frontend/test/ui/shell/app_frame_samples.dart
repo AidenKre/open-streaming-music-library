@@ -1,8 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/box.dart';
-import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -12,7 +12,8 @@ import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
-import 'package:frontend/ui/shell/bottom_bar_ground.dart';
+
+import '../common/select_bar_samples.dart';
 
 // What the approved pages show in the places of the frame, at the places that
 // they have it. The actions of the top bar are on no approved page.
@@ -158,65 +159,14 @@ class SampleMiniPlayer extends StatelessWidget {
   }
 }
 
-/// The bar of a page on which three albums are selected, 126 high.
-class SampleSelectBar extends StatelessWidget {
-  const SampleSelectBar({super.key});
-
-  static const _buttons = [
-    (Rect.fromLTWH(258, 16, 116, 44), 'Cancel', OsmlSign.close),
-    (Rect.fromLTWH(16, 68, 112.7, 44), 'Play', OsmlSign.play),
-    (Rect.fromLTWH(138.7, 68, 112.7, 44), 'Play next', null),
-    (Rect.fromLTWH(261.3, 68, 112.7, 44), 'Queue', OsmlSign.add),
-  ];
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 126,
-    color: context.osml.color(.background),
-    child: Stack(
-      children: [
-        const Positioned.fill(
-          top: 9,
-          child: BottomBarGround(child: SizedBox.expand()),
-        ),
-        const Positioned(
-          left: 18,
-          top: 23,
-          child: Sign(
-            .ticked,
-            label: 'Selected',
-            size: .regular,
-            ink: .firstInk,
-          ),
-        ),
-        const Positioned(
-          left: 52,
-          top: 19,
-          child: SampleLine('3 selected', .body, weight: .w600),
-        ),
-        const Positioned(
-          left: 52,
-          top: 37,
-          child: SampleLine('Albums', .detail, color: .textMuted),
-        ),
-        for (final (place, label, sign) in _buttons)
-          Positioned.fromRect(
-            rect: place,
-            child: Button(
-              label: label,
-              kind: switch (sign) {
-                .close => .quiet,
-                .play => .primary,
-                _ => .outlined,
-              },
-              sign: sign,
-              onTap: _ignore,
-            ),
-          ),
-      ],
-    ),
-  );
-}
+/// The bar of a page on which three albums are selected.
+SelectBar sampleSelectBar({required String secondLine}) => SelectBar(
+  count: 3,
+  secondLine: secondLine,
+  actions: samplePlayActions,
+  exit: .cancel,
+  onExit: _ignore,
+);
 
 /// A banner, 58 high. Without other words it says that there is no connection.
 class SampleBanner extends StatelessWidget {

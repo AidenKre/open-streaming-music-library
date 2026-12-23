@@ -5,7 +5,7 @@ import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-import '../design/covered_page_sample.dart' show SampleAlbum;
+import '../design/sample_pictures.dart';
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
@@ -25,8 +25,8 @@ typedef DrawnRow = ({
   Rect? cover,
 });
 
-/// Gives the cover of an album.
-typedef CoverOf = Widget Function(SampleAlbum album);
+/// Gives the widget that shows a picture.
+typedef CoverOf = Widget Function(SamplePicture picture);
 
 /// The track rows of an approved page. A mouse is over the one that lies on
 /// [ApprovedGround.hovered].
@@ -432,11 +432,11 @@ final List<DrawnRow> _downloadedOnCompact = [
 /// The cover of each track that the listener added, and its length as it is
 /// typed.
 const _queued = [
-  (SampleAlbum.glassHarbour, '3:47'),
-  (SampleAlbum.lowTideHymns, '5:03'),
-  (SampleAlbum.paperOrchard, '3:29'),
-  (SampleAlbum.lowTideHymns, '4:38'),
-  (SampleAlbum.cinderRoad, '2:58'),
+  (SamplePicture.glassHarbour, '3:47'),
+  (SamplePicture.lowTideHymns, '5:03'),
+  (SamplePicture.paperOrchard, '3:29'),
+  (SamplePicture.lowTideHymns, '4:38'),
+  (SamplePicture.cinderRoad, '2:58'),
 ];
 
 /// The rows the listener added, without the x that the page sets beside each.

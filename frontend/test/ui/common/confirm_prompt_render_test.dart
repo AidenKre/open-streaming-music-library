@@ -13,6 +13,7 @@ import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../design/covered_page_sample.dart';
 import '../design/panel_stage.dart';
+import '../design/sample_pictures.dart';
 
 void main() {
   setUpAll(loadAppFonts);
