@@ -6,6 +6,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/close_top_page.dart';
 
 // Not const: a canonical instance would equal itself by identity.
 Destination _album(int id) => OpenAlbum(AlbumScope(artistId: 4, albumId: id));
@@ -64,13 +65,13 @@ void _openTests() {
     _draw().close();
     expect(await _isKept(), isTrue);
 
-    _navigation.pop();
+    closeTopPage(_container);
     expect(await _isKept(), isTrue, reason: 'the first page is open');
-    _navigation.pop();
+    closeTopPage(_container);
     expect(await _isKept(), isTrue, reason: 'another page closed');
     expect(_container.read(_pageProvider), 1, reason: 'the same as before');
 
-    _navigation.pop();
+    closeTopPage(_container);
     expect(await _isKept(), isFalse);
   });
 
@@ -80,12 +81,12 @@ void _openTests() {
       ..open(_album(9), tab: ShellTab.library);
     _draw().close();
 
-    _navigation.pop();
+    closeTopPage(_container);
     expect(await _isKept(), isTrue);
     _navigation.selectTab(ShellTab.home);
     expect(await _isKept(), isTrue);
 
-    _navigation.pop();
+    closeTopPage(_container);
     expect(await _isKept(), isFalse);
   });
 }
@@ -109,7 +110,7 @@ void _notOpenTests() {
       'listener', () async {
     _navigation.open(_album(9));
     final view = _draw();
-    _navigation.pop();
+    closeTopPage(_container);
     expect(await _isKept(), isTrue);
 
     view.close();
@@ -119,16 +120,15 @@ void _notOpenTests() {
   test('a page that opens, also again, while it is listened to keeps it '
       'afterwards', () async {
     final view = _draw();
-    _navigation
-      ..open(_album(9))
-      ..pop();
+    _navigation.open(_album(9));
+    closeTopPage(_container);
     await _container.pump();
     _navigation.open(_album(9));
     await _container.pump();
 
     view.close();
     expect(await _isKept(), isTrue);
-    _navigation.pop();
+    closeTopPage(_container);
     expect(await _isKept(), isFalse);
   });
 }
@@ -145,7 +145,7 @@ void _buildTests() {
 
       view.close();
       expect(await _isKept(), isTrue);
-      _navigation.pop();
+      closeTopPage(_container);
       expect(await _isKept(), isFalse);
     },
   );
@@ -161,7 +161,7 @@ void _buildTests() {
       expect(await _isKept(), isTrue);
       expect(_container.read(_pageProvider), 2);
 
-      _navigation.pop();
+      closeTopPage(_container);
       expect(await _isKept(), isFalse);
     },
   );
@@ -174,13 +174,11 @@ void _buildTests() {
       ..setScrollOffset(OpenPage(ShellTab.home, 0, _album(9)), 120)
       ..open(_album(7));
     await _container.pump();
-    _navigation
-      ..pop()
-      ..selectTab(ShellTab.search);
+    closeTopPage(_container);
+    _navigation.selectTab(ShellTab.search);
     await _container.pump();
-    _navigation
-      ..selectTab(ShellTab.home)
-      ..pop();
+    _navigation.selectTab(ShellTab.home);
+    closeTopPage(_container);
     await _container.pump();
     expect(view.read(), 1);
   });

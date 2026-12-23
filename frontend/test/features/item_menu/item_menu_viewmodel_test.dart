@@ -9,6 +9,7 @@ import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 
 import '../../helpers/library_harness.dart' show conversionOf;
+import '../../repositories/catalog_seed.dart';
 import 'item_menu_harness.dart';
 
 const _air = LibraryItemSubject(air);
@@ -248,6 +249,26 @@ void _headTests() {
         );
       });
     }
+
+    test('an artist, whose albums without a track are not counted, and who '
+        'follows a new name', () async {
+      final h = await ItemMenuHarness.create();
+      const subject = LibraryItemSubject(bo);
+      await CatalogSeed(h.db).album(5, artistId: 9, name: 'Empty');
+      h.container.listen(itemMenuStateProvider(subject), (_, _) {});
+      Future<void> showsName(String name) => h.shows(
+        subject,
+        (state) =>
+            state.head ==
+            ItemMenuHead(title: name, subtitle: 'Artist · 1 album · 1 track'),
+      );
+      await showsName('Bo');
+
+      await (h.db.update(h.db.artists)..where((a) => a.id.equals(9))).write(
+        const ArtistsCompanion(name: Value('Bob')),
+      );
+      await showsName('Bob');
+    });
 
     test('a track, which is there at once and follows an edit', () async {
       final h = await ItemMenuHarness.create();

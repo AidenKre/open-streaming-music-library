@@ -7,6 +7,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 
+import '../../helpers/close_top_page.dart';
 import 'tab_navigators_harness.dart';
 
 // Not const: a canonical instance would equal itself by identity.
@@ -206,11 +207,11 @@ void _aboveThePageTests() {
 }
 
 void _fromTheStateTests() {
-  testWidgets('a page that is popped in the state goes from the screen, and '
+  testWidgets('a page that is closed in the state goes from the screen, and '
       'takes no other with it', (tester) async {
     final harness = await _threePages(tester);
 
-    harness.commands.pop();
+    closeTopPage(harness.container);
     await harness.show();
 
     expect(harness.state.pages, [_album(1), _album(2)]);
@@ -223,7 +224,7 @@ void _fromTheStateTests() {
     final harness = await _threePages(tester);
     final page = tester.element(find.text('album 3'));
 
-    harness.commands.pop();
+    closeTopPage(harness.container);
     Navigator.of(page).pop();
     await harness.show();
 

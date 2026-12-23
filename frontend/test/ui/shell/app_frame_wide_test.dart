@@ -7,6 +7,7 @@ import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/pressable.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/close_top_page.dart';
 import '../../helpers/typed_parts.dart';
 import 'app_frame_stage.dart';
 
@@ -36,8 +37,8 @@ void _markedLinkTests() {
       ('above it', (to) => to.open(const OpenSyncDiagnostics()), 'Settings'),
       ('a tab without it', (to) => to.selectTab(.search), 'Search'),
       ('its tab again', (to) => to.selectTab(.library), 'Settings'),
-      ('back to it', (to) => to.pop(), 'Settings'),
-      ('back from it', (to) => to.pop(), 'Library'),
+      ('back to it', (_) => closeTopPage(stage.container), 'Settings'),
+      ('back from it', (_) => closeTopPage(stage.container), 'Library'),
     ]) {
       go(stage.navigation);
       await tester.pumpAndSettle();

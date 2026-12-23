@@ -6,6 +6,8 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../helpers/close_top_page.dart';
+
 late ProviderContainer _container;
 late NavigationCommands _commands;
 
@@ -26,16 +28,16 @@ Map<Object, int> _counts() => {
 };
 
 void _riseTests() {
-  test('a pop counts for the page it shows, or for the root', () {
+  test('a close counts for the page it shows, or for the root', () {
     _commands
       ..open(_album(1))
       ..open(_album(2));
     expect(_counts(), isEmpty);
 
-    _commands.pop();
+    closeTopPage(_container);
     expect(_counts(), {1: 1});
 
-    _commands.pop();
+    closeTopPage(_container);
     expect(_counts(), {ShellTab.home: 1});
   });
 
@@ -73,8 +75,8 @@ void _noRiseTests() {
     _commands
       ..open(_album(1), tab: ShellTab.library)
       ..open(_album(2), tab: ShellTab.home)
-      ..open(_album(3))
-      ..pop();
+      ..open(_album(3));
+    closeTopPage(_container);
     expect(_counts(), {2: 1});
 
     for (final (what, change) in <(String, void Function())>[
@@ -148,22 +150,21 @@ void _sameDestinationTests() {
       'last of them closes', () {
     _commands
       ..open(_album(1))
-      ..open(_album(1))
-      ..pop();
+      ..open(_album(1));
+    closeTopPage(_container);
     expect(_counts(), {1: 1});
 
     _commands
       ..open(_album(1), tab: ShellTab.library)
-      ..open(_album(2))
-      ..pop();
+      ..open(_album(2));
+    closeTopPage(_container);
     expect(_counts(), {1: 2});
 
     _commands.popToRoot(ShellTab.library);
     expect(_counts(), {1: 2, ShellTab.library: 1}, reason: 'open on Home');
 
-    _commands
-      ..selectTab(ShellTab.home)
-      ..pop();
+    _commands.selectTab(ShellTab.home);
+    closeTopPage(_container);
     expect(_counts(), {ShellTab.library: 1, ShellTab.home: 1});
 
     _commands.open(_album(1));
@@ -184,8 +185,9 @@ bool _step(Random random) {
       _commands.open(album, tab: tab);
       return false;
     case 3:
-      _commands.pop();
-      return before.pages.isNotEmpty;
+      if (before.pages.isEmpty) return false;
+      closeTopPage(_container);
+      return true;
     case 4:
       _commands.selectTab(tab);
       return tab != before.tab;

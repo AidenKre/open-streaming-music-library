@@ -1,9 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
 
 void main() {
+  _pageTests();
+  _dismissTests();
+  _fieldTests();
+}
+
+void _pageTests() {
   testWidgets('Escape goes back once, and no other key does', (tester) async {
     final stage = await _Stage.show(
       tester,
@@ -14,6 +22,29 @@ void main() {
     expect(stage.backs, 0);
     await stage.pressEscape();
     expect(stage.backs, 1);
+  });
+}
+
+void _dismissTests() {
+  testWidgets('Escape goes to an enabled dismiss action near the focus, not '
+      'back', (tester) async {
+    var dismissed = 0;
+    final stage = await _Stage.show(
+      tester,
+      Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) => dismissed++,
+          ),
+        },
+        child: const Focus(autofocus: true, child: Text('overlay owner')),
+      ),
+    );
+
+    await stage.pressEscape();
+    expect(dismissed, 1);
+    expect(stage.backs, 0);
+    expect(find.text('overlay owner'), findsOneWidget);
   });
 
   testWidgets('Escape closes an open menu, and goes back after that', (
@@ -37,6 +68,31 @@ void main() {
     await stage.pressEscape();
     expect(stage.backs, 1);
   });
+}
+
+void _fieldTests() {
+  testWidgets('Escape in a field inside a dialog closes the dialog at once, '
+      'and goes back after that', (tester) async {
+    final stage = await _Stage.show(tester, const Text('page'));
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.text('page')),
+        useRootNavigator: false,
+        builder: (_) => const AlertDialog(content: TextField(autofocus: true)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(stage.isTyping, isTrue);
+
+    await stage.pressEscape();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('page'), findsOneWidget);
+    expect(stage.backs, 0);
+
+    await stage.pressEscape();
+    expect(stage.backs, 1);
+  });
 
   testWidgets('Escape closes a list of suggestions, then leaves its field, '
       'and goes back after that', (tester) async {
@@ -54,6 +110,8 @@ void main() {
     await stage.pressEscape();
     expect(find.text('albatross'), findsNothing);
     expect(stage.isTyping, isTrue);
+    expect(find.byType(Autocomplete<String>), findsOneWidget);
+    expect(stage.backs, 0);
 
     await stage.pressEscape();
     expect(stage.isTyping, isFalse);

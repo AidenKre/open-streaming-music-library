@@ -41,7 +41,7 @@ final class OpenPage extends ValueEqual {
 /// root. Offsets are in logical pixels, and a page never scrolled is at 0.
 ///
 /// What is in front is the top page of the shown tab, or its root. It comes to
-/// the front when the page above it is popped, when all pages above a root are,
+/// the front when the page above it is closed, when all pages above a root are,
 /// and when its tab is shown in place of another, also for the first time. A
 /// page that is opened does not count as coming to the front, and nor does what
 /// changes on a hidden tab.
@@ -109,11 +109,6 @@ abstract interface class NavigationCommands {
   /// named, which is then shown.
   void open(Destination destination, {ShellTab? tab});
 
-  /// Removes the shown tab's top page. False at its root.
-  ///
-  /// The page's scroll offset goes with it.
-  bool pop();
-
   /// Removes [page] with its scroll offset, whether its tab is shown or not.
   /// Ignored unless it is the top page of its tab.
   void close(OpenPage page);
@@ -145,14 +140,6 @@ class Navigation extends Notifier<NavigationState>
     final target = tab ?? state.tab;
     final stacks = _withStack(target, [...state.stackOf(target), destination]);
     _replace(tab: target, stacks: stacks);
-  }
-
-  @override
-  bool pop() {
-    final count = state.pages.length;
-    if (count == 0) return false;
-    _closeFrom(count - 1, state.tab);
-    return true;
   }
 
   @override

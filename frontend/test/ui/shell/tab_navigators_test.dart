@@ -4,6 +4,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 
+import '../../helpers/close_top_page.dart';
 import '../../helpers/ticking.dart';
 import 'tab_navigators_harness.dart';
 
@@ -86,7 +87,7 @@ void _restoreTests() {
     harness.commands.selectTab(ShellTab.home);
     await harness.show();
 
-    harness.commands.pop();
+    closeTopPage(harness.container);
     await harness.show();
 
     _expectAtTopOfScreen(tester, 9);

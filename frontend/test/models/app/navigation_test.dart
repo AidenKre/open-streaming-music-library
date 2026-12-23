@@ -6,6 +6,8 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../helpers/close_top_page.dart';
+
 // Nothing below is const: a canonical instance would equal itself by identity.
 
 late ProviderContainer _container;
@@ -81,23 +83,23 @@ void _tabTests() {
   });
 }
 
-void _popTests() {
-  test('pop removes the current tab\'s top page only', () {
+void _closeTests() {
+  test('closing the top page of the shown tab removes that page only', () {
     _commands.open(_album(1));
     _commands.open(_artist(4), tab: ShellTab.library);
     _commands.open(_album(2));
 
-    expect(_commands.pop(), isTrue);
+    closeTopPage(_container);
     expect(_state().pages, [_artist(4)]);
     expect(_state().tab, ShellTab.library);
     expect(_state().stackOf(ShellTab.home), [_album(1)]);
   });
 
-  test('pop at a root does nothing', () {
+  test('closing a page that is open on another tab only does nothing', () {
     _commands.open(_album(1), tab: ShellTab.library);
     _commands.selectTab(ShellTab.home);
 
-    expect(_commands.pop(), isFalse);
+    _commands.close(_onHome(0, _album(1)));
     expect(_state().tab, ShellTab.home);
     expect(_state().stackOf(ShellTab.library), [_album(1)]);
   });
@@ -124,7 +126,7 @@ void _popTests() {
 
     _commands.open(_album(1));
     await _container.pump();
-    _commands.pop();
+    closeTopPage(_container);
     await _container.pump();
 
     expect(seen, [
@@ -172,28 +174,28 @@ void _offsetTests() {
     expect(_state().rootOffsetOf(ShellTab.queue), 0);
   });
 
-  test('a popped page opens at the top again', () {
+  test('a closed page opens at the top again', () {
     _commands.open(_album(1));
     _commands.setScrollOffset(_onHome(0, _album(1)), 320);
-    _commands.pop();
+    closeTopPage(_container);
     _commands.open(_album(1));
 
     expect(_state().offsetOf(_onHome(0, _album(1))), 0);
   });
 
-  test('a pop keeps the offset of a page another tab still has open', () {
+  test('closing a page keeps the offset of its equal on another tab', () {
     _commands.open(_album(1));
     _commands.setScrollOffset(_onHome(0, _album(1)), 320);
     _commands.open(_album(1), tab: ShellTab.library);
     _commands.setScrollOffset(_onLibrary(0, _album(1)), 96);
-    _commands.pop();
+    closeTopPage(_container);
 
     expect(_state().offsetOf(_onHome(0, _album(1))), 320);
     expect(_state().offsetOf(_onLibrary(0, _album(1))), 0);
   });
 
-  test('the same page twice in a tab has two offsets, and a pop drops the '
-      'upper one', () {
+  test('the same page twice in a tab has two offsets, and closing the '
+      'upper one drops its own', () {
     _commands
       ..open(_album(1))
       ..open(_album(2))
@@ -208,7 +210,7 @@ void _offsetTests() {
     expect(_state().offsetOf(_onHome(0, _album(1))), 120);
     expect(_state().offsetOf(_onHome(2, _album(1))), 480);
 
-    _commands.pop();
+    closeTopPage(_container);
 
     expect(_state().offsetOf(_onHome(0, _album(1))), 120);
     expect(_state().offsetOf(_onHome(2, _album(1))), 0);
@@ -216,7 +218,7 @@ void _offsetTests() {
 
   test('an offset reported for a closed page is not kept', () {
     _commands.open(_album(1));
-    _commands.pop();
+    closeTopPage(_container);
     _commands.setScrollOffset(_onHome(0, _album(1)), 320);
     _commands.open(_album(1));
 
@@ -279,7 +281,7 @@ void main() {
   });
 
   group('tabs', _tabTests);
-  group('pop', _popTests);
+  group('close', _closeTests);
   group('scroll offsets', _offsetTests);
   group('pop to the root', _popToRootTests);
 }
