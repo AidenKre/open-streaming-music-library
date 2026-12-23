@@ -395,7 +395,13 @@ def build_world(settings: Settings) -> World:
     # A symlink inside Sam's folder to Alex's: the delete must not follow it.
     (music / "Sam" / "link-to-alex").symlink_to(music / "Alex", target_is_directory=True)
     (music / "Sam" / "link-to-alex-file").symlink_to(a_lucky.file_path)
-    write_disk_marks_once(db, music, settings.user_import_dir)  # as start-up does
+    return world
+
+
+def build_marked_world(settings: Settings) -> World:
+    """``build_world`` with the disk marks written as start-up writes them."""
+    world = build_world(settings)
+    write_disk_marks_once(world.db, settings.music_library_dir, settings.user_import_dir)
     return world
 
 
@@ -404,7 +410,7 @@ def user_delete_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     """The populated two-user data dir under ``tmp_path``, with the working
     directory moved there."""
     monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
+    return build_marked_world(cli_settings(tmp_path))
 
 
 @pytest.fixture
