@@ -115,25 +115,25 @@ final _scenes = [
   const _Scene('every_kind', anchor: _sortField, menu: menuOfEveryKind),
   const _Scene('offline', anchor: _sortField, menu: offlineMenu),
   const _Scene('scrolling', anchor: _sortField, menu: yearMenu),
-  const _Scene(
+  _Scene(
     'sort',
     window: wideWindow,
     page: albumOnWide,
     anchor: _sortFieldOnWide,
     menu: sortMenu,
-    approved: {
+    approved: const {
       'SORT BY': Offset(110, 184),
       'Recently added': Offset(146, 223),
       'Recently played': Offset(146, 399),
     },
   ),
-  const _Scene(
+  _Scene(
     'album',
     window: wideWindow,
     page: albumOnWide,
-    anchor: Rect.fromLTWH(462, 246, 0, 0),
+    anchor: const Rect.fromLTWH(462, 246, 0, 0),
     menu: albumMenu,
-    approved: {
+    approved: const {
       'Long Division': Offset(480, 264),
       'The Quiet Engines · 2021 · 11 tracks': Offset(480, 284),
       'Play': Offset(524, 329),
@@ -147,26 +147,26 @@ final _scenes = [
       'Convert': Offset(524, 637),
     },
   ),
-  const _Scene(
+  _Scene(
     'artist',
     window: wideWindow,
     page: albumOnWide,
-    anchor: Rect.fromLTWH(250, 192, 0, 0),
+    anchor: const Rect.fromLTWH(250, 192, 0, 0),
     menu: artistMenu,
-    approved: {
+    approved: const {
       'Mira Velde': Offset(268, 210),
       'Play': Offset(312, 275),
       'Play next': Offset(466, 363),
       'Convert': Offset(312, 539),
     },
   ),
-  const _Scene(
+  _Scene(
     'track',
     window: wideWindow,
     page: albumOnWide,
-    anchor: Rect.fromLTWH(790, 206, 0, 0),
+    anchor: const Rect.fromLTWH(790, 206, 0, 0),
     menu: trackMenu,
-    approved: {
+    approved: const {
       'Soft Moon': Offset(808, 224),
       'Play': Offset(852, 289),
       'Play next': Offset(1006, 333),
@@ -174,11 +174,11 @@ final _scenes = [
       'Convert': Offset(852, 553),
     },
   ),
-  const _Scene(
+  _Scene(
     'every_kind',
     window: wideWindow,
     page: albumOnWide,
-    anchor: Rect.fromLTWH(470, 216, 132, 44),
+    anchor: const Rect.fromLTWH(470, 216, 132, 44),
     menu: menuOfEveryKind,
     hovered: 'Get info',
   ),

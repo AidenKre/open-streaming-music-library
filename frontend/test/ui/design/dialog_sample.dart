@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/dialog.dart';
@@ -46,7 +47,7 @@ class _DeletedTracks extends StatelessWidget {
     spacing: 8,
     children: [
       for (var time = 0; time < times; time++)
-        for (final track in deletedTracks)
+        for (final track in sampleLibrary.deleting)
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 38),
             child: PanelTrack(

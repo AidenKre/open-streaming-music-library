@@ -9,14 +9,18 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/scenarios/log_lines.dart';
+import 'package:frontend/scenarios/runner.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/motion.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/page_spec.dart';
+import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/toast.dart';
+import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 
+import '../helpers/painted_pixels.dart';
 import 'scenario_harness.dart';
 
 const _artist = OpenArtist(ArtistScope(artistId: 4));
@@ -32,7 +36,7 @@ class _Stage {
     builder: (context, ref, _) {
       _context = context;
       _ref = ref;
-      return ColoredBox(color: context.osml.color(.background));
+      return const SizedBox.expand();
     },
   );
 
@@ -103,6 +107,7 @@ class _Opener implements DestinationOpener {
 
 void main() {
   _hostTests();
+  _groundTests();
   _openerTests();
 }
 
@@ -147,6 +152,33 @@ void _hostTests() {
       ('Delete 3 downloads?', 'Added to the queue'),
     ]);
     expect(motions, {false});
+  });
+}
+
+void _groundTests() {
+  testWidgets('a page that draws no ground of its own stands on that of the '
+      'theme', (tester) async {
+    await tester.pumpWidget(
+      RepaintBoundary(
+        child: scenarioApp(
+          const ScenarioScreen(
+            home: PageTemplate(
+              PageSpec(title: PageTitle('Settings'), body: []),
+            ),
+            steps: [],
+          ),
+        ),
+      ),
+    );
+
+    final pixels = await PaintedPixels.of(
+      tester,
+      find.byType(RepaintBoundary).first,
+    );
+    final corner = tester.getRect(find.byType(PageTemplate)).bottomLeft;
+    expect(pixels.coloursIn(corner + const Offset(4, -8) & const Size(4, 4)), {
+      OsmlTokens.dark.color(.background),
+    });
   });
 }
 

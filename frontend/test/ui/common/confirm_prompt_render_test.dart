@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/dialog.dart';
 
@@ -11,7 +12,6 @@ import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../design/covered_page_sample.dart';
-import '../design/panel_content.dart' show deletedTracks;
 import '../design/panel_stage.dart';
 
 void main() {
@@ -26,7 +26,7 @@ void _drop() {}
 typedef _Scene = ({SamplePage onCompact, ConfirmPrompt prompt});
 
 final _tracks = [
-  for (final track in deletedTracks)
+  for (final track in sampleLibrary.deleting)
     '${track.title}\n${track.album} · ${track.formattedDuration}',
 ].join('\n');
 

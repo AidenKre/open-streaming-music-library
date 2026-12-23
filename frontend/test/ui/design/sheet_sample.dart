@@ -106,7 +106,8 @@ Widget deletionReview() => Sheet(
         isBold: true,
       ),
       const SizedBox(height: 12),
-      for (final track in deletedTracks) PanelWords('·  ${track.title}'),
+      for (final track in sampleLibrary.deleting)
+        PanelWords('·  ${track.title}'),
       const SizedBox(height: 12),
       const PanelWords(
         'This removes these tracks from the server. Each device removes its '

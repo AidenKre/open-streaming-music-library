@@ -38,9 +38,17 @@ final class SampleLibrary {
   /// was started shuffled.
   TrackUI get playing => _trackCalled('Night Drive');
 
-  /// The 7 tracks that follow [playing]: 5 that the listener added, then 2 of
-  /// the album.
+  /// The 7 tracks that follow [playing]: [addedByListener], then [restOfAlbum].
   List<TrackUI> get queue => _queue;
+
+  /// The 5 tracks that the listener added to the queue.
+  List<TrackUI> get addedByListener => _addedByListener;
+
+  /// The 2 tracks of the album of [playing] that are still to come.
+  List<TrackUI> get restOfAlbum => _restOfAlbum;
+
+  /// The 3 tracks of the first album that the listener deletes.
+  List<TrackUI> get deleting => _deleting;
 
   final _artists = List<ArtistUI>.unmodifiable([
     for (final artist in _Artist.values)
@@ -75,17 +83,29 @@ final class SampleLibrary {
     ..._singles,
   ]);
 
-  late final _queue = List<TrackUI>.unmodifiable(
-    const [
-      'Glass Harbour',
-      'Static Bloom',
-      'Tidewater',
-      'Quiet Machines',
-      'Amber Lines',
-      'Second Sky',
-      'Soft Moon',
-    ].map(_trackCalled),
-  );
+  late final _queue = List<TrackUI>.unmodifiable([
+    ...addedByListener,
+    ...restOfAlbum,
+  ]);
+
+  late final _addedByListener = _tracksCalled(const [
+    'Glass Harbour',
+    'Static Bloom',
+    'Tidewater',
+    'Quiet Machines',
+    'Amber Lines',
+  ]);
+
+  late final _restOfAlbum = _tracksCalled(const ['Second Sky', 'Soft Moon']);
+
+  late final _deleting = _tracksCalled(const [
+    'Salt Line',
+    'Velvet Notes',
+    'Hollow Road',
+  ]);
+
+  List<TrackUI> _tracksCalled(List<String> titles) =>
+      List.unmodifiable(titles.map(_trackCalled));
 
   TrackUI _trackCalled(String title) =>
       _tracks.firstWhere((track) => track.title == title);

@@ -452,7 +452,7 @@ List<DrawnRow> _queue(
   for (final (index, (album, length)) in _queued.indexed)
     // The texts keep their distance from the middle, however high the row is.
     if ((
-          sampleLibrary.queue[index],
+          sampleLibrary.addedByListener[index],
           at.dy + pitch * index,
           at.dy + pitch * (index + 0.5),
         )

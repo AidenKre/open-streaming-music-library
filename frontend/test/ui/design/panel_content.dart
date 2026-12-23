@@ -1,22 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
-import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
-
-/// The three tracks of an album that the approved questions delete.
-final deletedTracks = _deletedFrom(
-  sampleLibrary.tracksOf(sampleLibrary.albums.first),
-);
-
-List<TrackUI> _deletedFrom(List<TrackUI> album) => [
-  album[0],
-  album[2],
-  album[4],
-];
 
 /// Words as the approved sheets and dialogs print them.
 class PanelWords extends StatelessWidget {

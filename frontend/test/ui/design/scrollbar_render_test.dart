@@ -24,8 +24,7 @@ const _queueLength = 416.67;
 const _onThumb = Offset(1229, 640);
 const _onTrack = Offset(1229, 760);
 
-final _addedByYou = sampleLibrary.queue.take(5).toList();
-final _fromAlbum = sampleLibrary.queue.skip(5).toList();
+final _addedByYou = sampleLibrary.addedByListener;
 
 const _heading = SamplePage(
   words: [
@@ -49,7 +48,7 @@ final _tracks = SamplePage(
       .label,
       .secondInk,
     ),
-    for (final (index, track) in _fromAlbum.indexed)
+    for (final (index, track) in sampleLibrary.restOfAlbum.indexed)
       ..._wordsOf(track, _addedByYou.length + index),
   ],
 );

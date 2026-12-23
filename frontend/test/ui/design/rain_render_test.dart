@@ -25,7 +25,7 @@ typedef _Scene = ({
   double barHeight,
 });
 
-const _scenes = <_Scene>[
+final _scenes = <_Scene>[
   (
     state: 'home',
     size: _compact,

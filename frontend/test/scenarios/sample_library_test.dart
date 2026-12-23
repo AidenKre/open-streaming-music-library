@@ -204,4 +204,32 @@ void _playingTests() {
       containsAll(_idsOf(sampleLibrary.queue)),
     );
   });
+
+  test('the listener added the first 5 tracks of the queue, the last 2 are the '
+      'rest of the album, and 3 tracks of the album are being deleted', () {
+    List<String?> titlesOf(List<TrackUI> tracks) => [
+      for (final track in tracks) track.title,
+    ];
+    expect(titlesOf(sampleLibrary.addedByListener), [
+      'Glass Harbour',
+      'Static Bloom',
+      'Tidewater',
+      'Quiet Machines',
+      'Amber Lines',
+    ]);
+    expect(titlesOf(sampleLibrary.restOfAlbum), ['Second Sky', 'Soft Moon']);
+    expect(titlesOf(sampleLibrary.deleting), [
+      'Salt Line',
+      'Velvet Notes',
+      'Hollow Road',
+    ]);
+
+    final album = sampleLibrary.tracksOf(sampleLibrary.albums.first);
+    expect(
+      _idsOf(album),
+      containsAll(
+        _idsOf([...sampleLibrary.restOfAlbum, ...sampleLibrary.deleting]),
+      ),
+    );
+  });
 }

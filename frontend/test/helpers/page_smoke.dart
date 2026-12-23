@@ -9,11 +9,11 @@ import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/sign.dart';
-import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import 'app_fonts.dart';
 import 'osml_app.dart';
 import 'pump_app.dart';
+import 'sample_bell.dart';
 
 /// Shows [page] in each of [states], in the fonts of the app and with nothing
 /// moving, and fails where one of these does not hold:
@@ -184,7 +184,10 @@ Iterable<String> _silentSigns(WidgetTester tester) sync* {
     final spoken = tester.semantics.find(
       find.byElementPredicate((other) => other == element),
     );
-    if (spoken.getSemanticsData().label.trim().isNotEmpty) continue;
+    final data = spoken.getSemanticsData();
+    final isControl =
+        data.flagsCollection.isButton || data.hasAction(SemanticsAction.tap);
+    if (isControl && data.label.trim().isNotEmpty) continue;
     yield "A screen reader has no words for the sign '${sign.sign.name}'.";
   }
 }
@@ -269,7 +272,7 @@ class _FrameState extends State<_Frame> {
       builder: (_, layout) => PageFrameScope(
         place: _place,
         panelArea: _area,
-        bell: layout.atLeast(.wide) ? null : const _Bell(),
+        bell: layout.atLeast(.wide) ? null : const SampleBell(count: 3),
         child: Column(
           crossAxisAlignment: .stretch,
           children: [
@@ -287,20 +290,6 @@ class _FrameState extends State<_Frame> {
           ],
         ),
       ),
-    ),
-  );
-}
-
-/// As large as the bell of the frame with a number, whose letters are 44 pixels
-/// wide.
-class _Bell extends StatelessWidget {
-  const _Bell();
-
-  @override
-  Widget build(BuildContext context) => OsmlTextScaleCap(
-    child: Builder(
-      builder: (context) =>
-          SizedBox(width: 20 + 44 * textScaleOf(context), height: 44),
     ),
   );
 }

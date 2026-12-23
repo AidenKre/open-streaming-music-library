@@ -301,19 +301,6 @@ class SampleBanner extends StatelessWidget {
   }
 }
 
-/// The bell with three notifications.
-class SampleBell extends StatelessWidget {
-  const SampleBell({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Button(
-    label: '3',
-    sign: .notifications,
-    kind: .primary,
-    onTap: _ignore,
-  );
-}
-
 /// The actions of the top bar above an old page.
 const sampleActions = [
   RoundButton(sign: .download, label: 'Downloads', onTap: _ignore),

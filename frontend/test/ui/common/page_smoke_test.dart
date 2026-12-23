@@ -15,8 +15,10 @@ import 'package:frontend/ui/design/switch.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import '../../helpers/activity_fakes.dart' show testValue;
+import '../../helpers/osml_app.dart';
 import '../../helpers/page_smoke.dart';
 import '../../helpers/pressables.dart' show testFocusNode;
+import '../../helpers/sample_bell.dart';
 import '../../helpers/typed_parts.dart' show setTextScale;
 
 typedef _State = ({String name, LoadStatus status});
@@ -121,7 +123,9 @@ void main() {
 class _Seen {
   final places = <_Place>{};
   final placesWithBell = <_Place>{};
-  final bellSizes = <Size>{};
+
+  /// The sizes of the bell, by the size of the system's text in percent.
+  final bellSizes = <int, Set<Size>>{};
 
   /// Whether the slot stood below the page and inside the window, each time.
   final slotsBelow = <bool>{};
@@ -180,7 +184,7 @@ class _Seen {
           _rectOf(slot).bottom <= MediaQuery.sizeOf(slot).height + 0.1,
     );
     final bell = _bell.currentContext;
-    if (bell != null && place.text == 100) bellSizes.add(bell.size!);
+    if (bell != null) (bellSizes[place.text] ??= {}).add(bell.size!);
   }
 }
 
@@ -234,13 +238,27 @@ void _placeTests() {
           if (!width.$2) width,
       ]),
     );
-    final bell = seen.bellSizes.single;
-    expect(bell.height, 44);
+    final bell = seen.bellSizes[100]!.single;
+    expect(bell.height, greaterThanOrEqualTo(44));
     expect(bell.width, inInclusiveRange(44, 64));
+    expect(seen.bellSizes, {
+      for (final text in [100, 130, 200])
+        text: {await _sharedBellSize(tester, text)},
+    });
     expect(seen.slotsBelow, {true});
     expect(seen.motions, {false});
     expect(seen.letterWidths, everyElement(lessThan(0.8)));
   });
+}
+
+/// The size of the bell that all samples share, with the text of the system at
+/// [text] percent.
+Future<Size> _sharedBellSize(WidgetTester tester, int text) async {
+  setTextScale(tester, text / 100);
+  await tester.pumpWidget(
+    osmlApp(.dark, const Center(child: SampleBell(count: 3))),
+  );
+  return tester.getSize(find.byType(SampleBell));
 }
 
 void _drawingTests() {
@@ -331,6 +349,20 @@ void _signTests() {
       button: true,
       label: ' ',
       child: blank,
+    ),
+    'a sign with a blank label in a named group': Semantics(
+      container: true,
+      label: 'Queue',
+      child: blank,
+    ),
+    'a sign with a blank label beside a text': Semantics(
+      container: true,
+      child: const Row(
+        children: [
+          OsmlTextScaleCap(child: Text('Night Drive')),
+          blank,
+        ],
+      ),
     ),
   };
   for (final MapEntry(key: name, value: part) in parts.entries) {

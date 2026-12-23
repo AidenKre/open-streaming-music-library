@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -443,7 +445,7 @@ const albumOnCompact = SamplePage(
   ],
 );
 
-const albumOnWide = SamplePage(
+final albumOnWide = SamplePage(
   frames: [
     Rect.fromLTWH(849, 8, 201, 44),
     Rect.fromLTWH(40, 72, 104, 44),
@@ -506,42 +508,38 @@ const albumOnWide = SamplePage(
     ('SORT', Offset(1051, 287), .label, .text),
     ('[ ]', Offset(1122, 287), .label, .firstInk),
     ('SELECT', Offset(1154, 287), .label, .text),
-    ('01', Offset(498, 350), .body, .textMuted),
-    ('Salt Line', Offset(546, 350), .body, .text),
-    ('v_ Download', Offset(710, 350), .body, .firstInk),
-    ('3:21 [...]', Offset(1120, 350), .body, .text),
-    ('02', Offset(498, 394), .body, .firstInk),
-    ('Night Drive', Offset(546, 394), .body, .text),
-    ('PLAYING', Offset(720, 395), .detail, .firstInk),
-    ('4:12 [...]', Offset(1120, 394), .body, .text),
-    ('03', Offset(498, 438), .body, .textMuted),
-    ('Velvet Notes', Offset(546, 438), .body, .text),
-    ('v_ Download', Offset(710, 438), .body, .firstInk),
-    ('PLAY NEXT', Offset(967, 438), .label, .text),
-    ('+ QUEUE', Offset(1054, 438), .label, .text),
-    ('2:43 [...]', Offset(1120, 438), .body, .text),
-    ('04', Offset(498, 482), .body, .textMuted),
-    ('Soft Moon', Offset(546, 482), .body, .text),
-    ('[√] Saved · 192 kbps', Offset(710, 482), .body, .textMuted),
-    ('3:36 [...]', Offset(1120, 482), .body, .text),
-    ('05', Offset(498, 526), .body, .textMuted),
-    ('Hollow Road', Offset(546, 526), .body, .text),
-    ('v_ Download', Offset(710, 526), .body, .firstInk),
-    ('4:29 [...]', Offset(1120, 526), .body, .text),
-    ('06', Offset(498, 570), .body, .textMuted),
-    ('Second Sky', Offset(546, 570), .body, .text),
-    ('[√] Saved · 192 kbps', Offset(710, 570), .body, .textMuted),
-    ('4:51 [...]', Offset(1120, 570), .body, .text),
-    ('07', Offset(498, 614), .body, .textMuted),
-    ('Amber Garden', Offset(546, 614), .body, .text),
-    ('[√] Saved · 192 kbps', Offset(710, 614), .body, .textMuted),
-    ('3:25 [...]', Offset(1120, 614), .body, .text),
-    ('08', Offset(498, 658), .body, .textMuted),
-    ('Distant Tide', Offset(546, 658), .body, .text),
-    ('v_ Download', Offset(710, 658), .body, .firstInk),
-    ('4:18 [...]', Offset(1120, 658), .body, .text),
+    for (final (index, track)
+        in sampleLibrary.tracksOf(sampleLibrary.albums.first).take(8).indexed)
+      ..._wordsOnWide(track, index + 1, top: 350.0 + 44 * index),
+    ('PLAY NEXT', const Offset(967, 438), .label, .text),
+    ('+ QUEUE', const Offset(1054, 438), .label, .text),
   ],
 );
+
+/// The row of [track], the one of [number] in its album.
+List<SampleWords> _wordsOnWide(
+  TrackUI track,
+  int number, {
+  required double top,
+}) {
+  final isPlaying = track.uuidId == sampleLibrary.playing.uuidId;
+  return [
+    (
+      '$number'.padLeft(2, '0'),
+      Offset(498, top),
+      .body,
+      isPlaying ? .firstInk : .textMuted,
+    ),
+    (track.title!, Offset(546, top), .body, .text),
+    if (isPlaying)
+      ('PLAYING', Offset(720, top + 1), .detail, .firstInk)
+    else if (track.isDownloaded)
+      ('[√] Saved · 192 kbps', Offset(710, top), .body, .textMuted)
+    else
+      ('v_ Download', Offset(710, top), .body, .firstInk),
+    ('${track.formattedDuration} [...]', Offset(1120, top), .body, .text),
+  ];
+}
 
 const albumsOnCompact = SamplePage(
   frames: [

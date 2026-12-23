@@ -42,8 +42,8 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 
 /// [screen] under its overrides, in the themes of the app and with no debug
 /// banner. It stands in an [AppRoot], which shows the questions and toasts and
-/// hands the destinations to the opener of [screen]. The parts of the design
-/// layer do not move.
+/// hands the destinations to the opener of [screen]. The page stands on the
+/// ground of the theme. The parts of the design layer do not move.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: screen.overrides,
   child: MaterialApp(
@@ -89,7 +89,13 @@ class _FrameState extends ConsumerState<_Frame> {
   Widget build(BuildContext context) => FrameRegistration(
     opener: _opener,
     area: _area,
-    child: PageFrameScope(panelArea: _area, child: widget.screen.home),
+    child: PageFrameScope(
+      panelArea: _area,
+      child: ColoredBox(
+        color: context.osml.color(.background),
+        child: widget.screen.home,
+      ),
+    ),
   );
 }
 
