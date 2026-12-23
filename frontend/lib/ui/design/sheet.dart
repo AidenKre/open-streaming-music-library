@@ -8,7 +8,7 @@ import 'ink_marks.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'panel_route.dart';
-import 'scrollbar.dart';
+import 'scrolling_content.dart';
 import 'tape.dart';
 import 'tokens.dart';
 import 'torn_sheet.dart';
@@ -114,7 +114,7 @@ class Sheet extends StatelessWidget {
         children: [
           TornSheet.edgeRoom,
           Flexible(
-            child: _ScrollingContent(
+            child: ScrollingContent(
               padding: EdgeInsets.fromLTRB(
                 margins.side,
                 margins.top,
@@ -155,7 +155,7 @@ class Sheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const _Grip(),
-          Flexible(child: _ScrollingContent(child: child)),
+          Flexible(child: ScrollingContent(child: child)),
           if (buttons.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
@@ -216,40 +216,6 @@ class _Margins {
   final double belowName;
   final OsmlType nameStep;
   final TextAlign nameAlign;
-}
-
-class _ScrollingContent extends StatefulWidget {
-  const _ScrollingContent({
-    this.padding = EdgeInsets.zero,
-    required this.child,
-  });
-
-  final EdgeInsets padding;
-  final Widget child;
-
-  @override
-  State<_ScrollingContent> createState() => _ScrollingContentState();
-}
-
-class _ScrollingContentState extends State<_ScrollingContent> {
-  final _controller = ScrollController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => OsmlScrollbar(
-    controller: _controller,
-    shownAtFirst: false,
-    child: SingleChildScrollView(
-      controller: _controller,
-      padding: widget.padding,
-      child: widget.child,
-    ),
-  );
 }
 
 /// The typed handle at the top of a sheet from the bottom.

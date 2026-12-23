@@ -47,6 +47,7 @@ class Pressable extends StatefulWidget {
     this.onLongPress,
     this.onRightClick,
     this.ringOutside = 0,
+    this.minHeight = TouchTarget.defaultHeight,
     required this.builder,
   });
 
@@ -69,6 +70,10 @@ class Pressable extends StatefulWidget {
   /// How far outside the target the focus ring is drawn, for a drawing with
   /// letters at its very edge. The target stays as large as it is.
   final double ringOutside;
+
+  /// The least height of the target, for the rows of a list that are closer
+  /// together than other targets.
+  final double minHeight;
 
   final Widget Function(BuildContext context, Set<WidgetState> states) builder;
 
@@ -193,7 +198,10 @@ class _PressableState extends State<Pressable> {
     return FocusRing(
       isShown: showsFocus && focus.hasPrimaryFocus,
       outside: widget.ringOutside,
-      child: TouchTarget(child: widget.builder(context, states)),
+      child: TouchTarget(
+        minHeight: widget.minHeight,
+        child: widget.builder(context, states),
+      ),
     );
   }
 }

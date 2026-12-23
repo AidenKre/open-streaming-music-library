@@ -5,6 +5,7 @@ import 'layout.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'rule.dart';
+import 'small_capitals.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
@@ -89,7 +90,11 @@ class Section extends StatelessWidget {
                     vertical: context.osml.space(.sm),
                   ),
                   child: switch (heading) {
-                    .plain => _PlainHeading(title),
+                    .plain => SmallCapitals(
+                      title,
+                      ink: .firstInk,
+                      left: context.osml.space(.xxs),
+                    ),
                     .display => OsmlLayoutBuilder(
                       builder: (_, layout) => Display(
                         title,
@@ -108,38 +113,6 @@ class Section extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _PlainHeading extends StatelessWidget {
-  const _PlainHeading(this.title);
-
-  final String title;
-
-  static const _letterSpacing = 1.4;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    header: true,
-    label: title,
-    excludeSemantics: true,
-    child: Padding(
-      // Half of the spacing stands before the first letter.
-      padding: EdgeInsets.only(
-        left: context.osml.space(.xxs) - _letterSpacing / 2,
-      ),
-      child: Text(
-        title.toUpperCase(),
-        style: context.osml
-            .type(.detail)
-            .copyWith(
-              color: context.osml.color(.firstInk),
-              fontWeight: FontWeight.w600,
-              letterSpacing: _letterSpacing,
-            ),
-      ),
     ),
   );
 }

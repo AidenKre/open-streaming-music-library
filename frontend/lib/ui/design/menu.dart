@@ -1,10 +1,25 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'anchored_route.dart';
+import 'box.dart';
+import 'loose_paper.dart';
+import 'menu_line.dart';
+import 'osml_theme.dart';
+import 'page_frame_scope.dart';
 import 'panel_area.dart';
 import 'paper_grain.dart';
+import 'pressable.dart';
+import 'pressed_ground.dart';
+import 'rule.dart';
+import 'scrolling_content.dart';
 import 'sheet.dart';
 import 'sign.dart';
 import 'slab.dart';
+import 'small_capitals.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 /// One entry in the list of a [Menu].
@@ -70,6 +85,8 @@ final class MenuAction extends MenuItem {
   /// Called once the menu is closing, so that it may open a panel or another
   /// menu.
   final VoidCallback onTap;
+
+  bool get _isOn => enabled && disabledBecause == null;
 }
 
 /// Two actions side by side in one row, each in a frame and pressed on its own:
@@ -124,7 +141,7 @@ class MenuItems extends StatelessWidget {
   final List<MenuItem> items;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => _Rows(items, _Margins.inSheet);
 }
 
 enum MenuWidth {
@@ -160,8 +177,36 @@ class Menu extends StatelessWidget {
   final List<MenuItem> items;
 
   @override
-  Widget build(BuildContext context) =>
-      throw UnimplementedError('A menu ${width._pixels} pixels wide.');
+  Widget build(BuildContext context) => Semantics(
+    scopesRoute: true,
+    namesRoute: true,
+    explicitChildNodes: true,
+    label: name,
+    child: SizedBox(
+      width: width._pixels,
+      child: LoosePaper(
+        lift: const (drop: 6, blur: 16, slip: 6),
+        frameInk: context.osml.color(.borderStrong),
+        seed: 57,
+        child: PaperGrain(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: _frameRoom),
+            child: ScrollingContent(
+              padding: EdgeInsets.only(
+                top: 12 - _frameRoom,
+                bottom: (items.lastOrNull is MenuChoice ? 6 : 8) - _frameRoom,
+              ),
+              child: _Rows(items, _Margins.inMenu),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// How far the marks of the frame reach into the paper. Rows that scroll go
+  /// out of sight there.
+  static const _frameRoom = 4.0;
 }
 
 /// Opens the [Menu] that [builder] makes at [anchor], a rectangle of the
@@ -191,4 +236,472 @@ Future<void> showMenu(
   BuildContext context, {
   required Rect anchor,
   required WidgetBuilder builder,
-}) => throw UnimplementedError();
+}) => AnchoredRoute(
+  area: PageFrameScope.panelAreaOf(context),
+  anchor: anchor,
+  builder: builder,
+).openFrom(context);
+
+/// How far the rows stand from the sides of the paper, by what they are.
+class _Margins {
+  const _Margins({
+    required this.frames,
+    required this.choices,
+    required this.words,
+    required this.rules,
+    this.bottom = 0,
+  });
+
+  static const inMenu = _Margins(
+    frames: EdgeInsets.only(left: 16, right: 12),
+    choices: 8,
+    words: 18,
+    rules: EdgeInsets.symmetric(horizontal: 12),
+  );
+  static const inSheet = _Margins(
+    frames: EdgeInsets.symmetric(horizontal: 18),
+    choices: 10,
+    words: 20,
+    rules: EdgeInsets.only(left: 16, right: 18),
+    bottom: 14,
+  );
+
+  final EdgeInsets frames;
+  final double choices;
+  final double words;
+  final EdgeInsets rules;
+
+  /// Below the last row.
+  final double bottom;
+}
+
+/// The rows of [items] below each other, and the arrow keys that go from one to
+/// the next.
+class _Rows extends StatefulWidget {
+  const _Rows(this.items, this.margins);
+
+  final List<MenuItem> items;
+  final _Margins margins;
+
+  @override
+  State<_Rows> createState() => _RowsState();
+}
+
+class _RowsState extends State<_Rows> {
+  /// Has the focus while no item has it, so that the arrows are heard.
+  final _noItem = FocusNode(skipTraversal: true);
+
+  /// One around each row that there is or was, by the key of its item. They
+  /// never have the focus themselves.
+  final _rows = <Object, FocusNode>{};
+
+  /// An item that is in the next list too keeps its key, and with it the focus.
+  List<(Object key, MenuItem item)> _keyed() {
+    final seen = <Object, int>{};
+    return [
+      for (final item in widget.items)
+        if (_nameOf(item) case final name)
+          (
+            (name, seen.update(name, (count) => count + 1, ifAbsent: () => 0)),
+            item,
+          ),
+    ];
+  }
+
+  Object _nameOf(MenuItem item) => switch (item) {
+    MenuHeader() || MenuSeparator() => item.runtimeType,
+    MenuCaption(:final words) => (MenuCaption, words),
+    MenuAction(:final label) => (MenuAction, label),
+    MenuSplit(:final left, :final right) => (left.label, right.label),
+    MenuChoice(:final label) => (MenuChoice, label),
+  };
+
+  FocusNode _rowOf(Object key) => _rows.putIfAbsent(
+    key,
+    () => FocusNode(canRequestFocus: false, skipTraversal: true),
+  );
+
+  @override
+  void dispose() {
+    _noItem.dispose();
+    for (final row in _rows.values) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
+  /// What can be pressed in each row that has something, from left to right.
+  List<List<FocusNode>> get _stops => [
+    for (final (key, _) in _keyed())
+      if (_rowOf(key).traversalDescendants.toList() case final stops
+          when stops.isNotEmpty)
+        stops,
+  ];
+
+  void _goBy(int step) {
+    final stops = _stops;
+    if (stops.isEmpty) return;
+    final at = stops.indexWhere((row) => row.any((it) => it.hasPrimaryFocus));
+    final from = at < 0 && step < 0 ? 0 : at;
+    _focus(stops[(from + step) % stops.length].first);
+  }
+
+  void _goAside(FocusNode Function(List<FocusNode> row) stopOf) {
+    for (final row in _stops) {
+      if (row.any((it) => it.hasPrimaryFocus)) return _focus(stopOf(row));
+    }
+  }
+
+  void _focus(FocusNode stop) {
+    // The focus goes back to the one before when an item goes or is turned off.
+    _noItem.requestFocus();
+    stop.requestFocus();
+    for (final policy in const [
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    ]) {
+      unawaited(
+        Scrollable.ensureVisible(stop.context!, alignmentPolicy: policy),
+      );
+    }
+  }
+
+  void _press(VoidCallback? onTap) {
+    if (ModalRoute.of(context) case final route?) {
+      if (!route.isCurrent) return;
+      route.navigator!.pop();
+    }
+    onTap?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _goBy(1),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _goBy(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+            _goAside((row) => row.first),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+            _goAside((row) => row.last),
+      },
+      child: Focus.withExternalFocusNode(
+        focusNode: _noItem,
+        autofocus: true,
+        includeSemantics: false,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: widget.margins.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (key, item) in _keyed())
+                Focus.withExternalFocusNode(
+                  key: ValueKey(key),
+                  focusNode: _rowOf(key),
+                  includeSemantics: false,
+                  child: _drawingOf(item),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _drawingOf(MenuItem item) {
+    final margins = widget.margins;
+    return switch (item) {
+      MenuHeader() => _Header(item, margins),
+      MenuCaption(:final words) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 6),
+          child: SmallCapitals(words, ink: .secondInk, left: margins.words),
+        ),
+      ),
+      MenuAction(:final label) => Padding(
+        padding: margins.frames - const EdgeInsets.symmetric(horizontal: 3),
+        child: _ActionTarget(
+          item,
+          seed: 70 + label.length,
+          pastFrame: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+          onPress: _press,
+        ),
+      ),
+      MenuSplit(:final left, :final right) => Padding(
+        padding: margins.frames - const EdgeInsets.symmetric(horizontal: 3),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, half) in [left, right].indexed)
+                Expanded(
+                  child: _ActionTarget(half, seed: 61 + index, onPress: _press),
+                ),
+            ],
+          ),
+        ),
+      ),
+      MenuChoice() => Padding(
+        padding: EdgeInsets.symmetric(horizontal: margins.choices - 4),
+        child: _ChoiceTarget(item, onPress: _press),
+      ),
+      MenuSeparator() => Padding(
+        padding: margins.rules,
+        child: const Rule(color: .borderStrong, seed: 60),
+      ),
+    };
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header(this.header, this.margins);
+
+  final MenuHeader header;
+  final _Margins margins;
+
+  @override
+  Widget build(BuildContext context) {
+    final MenuHeader(:cover, :title, :subtitle) = header;
+    final double leastHeight;
+    if (cover != null) {
+      leastHeight = 50;
+    } else {
+      leastHeight = subtitle == null ? 26 : 42;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          container: true,
+          header: true,
+          label: [title, ?subtitle].join('\n'),
+          excludeSemantics: true,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: leastHeight),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: margins.words),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 14,
+                children: [
+                  if (cover != null)
+                    SizedBox.square(dimension: 44, child: cover),
+                  Expanded(child: _lines(context.osml)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: margins.rules,
+          child: const Rule(color: .borderStrong, seed: 59),
+        ),
+      ],
+    );
+  }
+
+  Widget _lines(OsmlTokens osml) {
+    Widget line(
+      String words,
+      OsmlType step,
+      OsmlColor ink,
+      FontWeight weight,
+    ) => Text(
+      words,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: osml
+          .type(step)
+          .copyWith(color: osml.color(ink), fontWeight: weight),
+    );
+
+    final subtitle = header.subtitle;
+    return Padding(
+      // A line alone stands in the middle beside a cover.
+      padding: EdgeInsets.only(
+        top: header.cover != null && subtitle == null ? 13 : 2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 1.5,
+        children: [
+          line(header.title, .body, .text, const FontWeight(650)),
+          if (subtitle != null)
+            line(subtitle, .detail, .textMuted, FontWeight.w400),
+        ],
+      ),
+    );
+  }
+}
+
+/// Takes what an item calls, or null for nothing.
+typedef _OnPress = void Function(VoidCallback? onTap);
+
+bool _isHot(Set<WidgetState> states) =>
+    states.contains(WidgetState.hovered) ||
+    states.contains(WidgetState.focused);
+
+FontWeight _weightOf({required bool isHot}) => FontWeight(isHot ? 650 : 480);
+
+/// The press target of [action], which reaches 3 pixels past its frame.
+class _ActionTarget extends StatelessWidget {
+  const _ActionTarget(
+    this.action, {
+    required this.seed,
+    this.pastFrame = EdgeInsets.zero,
+    required this.onPress,
+  });
+
+  final MenuAction action;
+  final int seed;
+
+  /// How far the ground of one that a mouse is over reaches past the frame.
+  final EdgeInsets pastFrame;
+  final _OnPress onPress;
+
+  ({OsmlColor frame, OsmlColor sign, OsmlColor label}) get _inks {
+    if (!action._isOn) {
+      return (frame: .border, sign: .textDisabled, label: .textDisabled);
+    }
+    return action.isDestructive
+        ? (frame: .error, sign: .error, label: .error)
+        : (frame: .borderStrong, sign: .firstInk, label: .text);
+  }
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    enabled: action._isOn,
+    minHeight: MenuLine.height,
+    onTap: () => onPress(action.onTap),
+    builder: (context, states) => Semantics(
+      button: true,
+      label: [action.label, ?action.disabledBecause].join('\n'),
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.all(3) - pastFrame,
+        child: HotGround(
+          isHot: _isHot(states),
+          child: Padding(
+            padding: pastFrame,
+            child: Box(
+              color: _inks.frame,
+              seed: seed,
+              child: PressedGround(
+                isPressed: states.contains(WidgetState.pressed),
+                child: _content(context.osml, isHot: _isHot(states)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _content(OsmlTokens osml, {required bool isHot}) => MenuLine(
+    mark: Padding(
+      padding: const EdgeInsets.only(left: 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Sign(
+          action.sign,
+          label: action.label,
+          size: .small,
+          ink: _inks.sign,
+        ),
+      ),
+    ),
+    words: Text(
+      action.label,
+      style: osml
+          .type(.body)
+          .copyWith(
+            color: osml.color(_inks.label),
+            fontWeight: _weightOf(isHot: isHot),
+          ),
+    ),
+    reason: action.disabledBecause,
+  );
+}
+
+/// The press target of [choice], which reaches past its slab.
+class _ChoiceTarget extends StatelessWidget {
+  const _ChoiceTarget(this.choice, {required this.onPress});
+
+  final MenuChoice choice;
+  final _OnPress onPress;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    minHeight: MenuLine.height,
+    onTap: () => onPress(choice.isChosen ? null : choice.onTap),
+    builder: (context, states) => Semantics(
+      button: true,
+      checked: choice.isChosen,
+      label: choice.label,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+        child: _onGround(
+          context.osml,
+          isHot: _isHot(states),
+          isPressed: states.contains(WidgetState.pressed),
+        ),
+      ),
+    ),
+  );
+
+  Widget _onGround(
+    OsmlTokens osml, {
+    required bool isHot,
+    required bool isPressed,
+  }) {
+    final style = osml.type(.body);
+    if (choice.isChosen) {
+      return Slab(
+        nearSecondPrint: true,
+        seed: 67,
+        child: PressedGround(
+          isPressed: isPressed,
+          child: MenuLine(
+            mark: Padding(
+              padding: const EdgeInsets.only(right: 2),
+              child: Center(
+                child: SlabLabel(
+                  OsmlSign.boxTick,
+                  style: style.copyWith(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+            words: SlabLabel(
+              choice.label,
+              style: style.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      );
+    }
+    return HotGround(
+      isHot: isHot,
+      child: PressedGround(
+        isPressed: isPressed,
+        child: MenuLine(
+          words: Text(
+            choice.label,
+            style: style.copyWith(
+              color: osml.color(.text),
+              fontWeight: isHot
+                  ? _weightOf(isHot: true)
+                  : const FontWeight(420),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
