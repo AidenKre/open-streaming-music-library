@@ -22,6 +22,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _coverTests();
+  _emptyPlaceTests();
   _sheetTests();
   _sheetTopTests();
   _bottomTests();
@@ -83,6 +84,40 @@ void _coverTests() {
     expect(marks!.width, closeTo(54, 3));
     expect(marks.center.dx, closeTo(strip.center.dx, 1.5));
     expect(marks.center.dy, closeTo(strip.center.dy, 1.5));
+  });
+}
+
+void _emptyPlaceTests() {
+  testWidgets('the strip on a place without its cover is 42% of its width and '
+      'at most 72 pixels long, in the middle of the top edge, and rises to the '
+      'right', (tester) async {
+    for (final (size, length) in [
+      (100.0, 42.0),
+      (132.0, 55.4),
+      (200.0, 72.0),
+      (320.0, 72.0),
+    ]) {
+      final painting = await _paint(
+        tester,
+        Tape.onEmptyPlace(child: SizedBox.square(dimension: size)),
+      );
+
+      final strip = painting.boundsOf(_red)!;
+      final reason = 'on $size pixels';
+      expect(strip.width, closeTo(length, 2.5), reason: reason);
+      expect(strip.center.dx, closeTo(size / 2, 1.5), reason: reason);
+      expect(strip.center.dy, closeTo(-1, 1.5), reason: reason);
+      // 15 pixels high, turned by 3 degrees.
+      expect(strip.height, closeTo(15 + length * 0.052, 2.5), reason: reason);
+      double topAt(double x) => painting
+          .boundsOf(_red, within: Rect.fromLTWH(x - 5, -30, 10, 60))!
+          .top;
+      expect(
+        topAt(strip.left + 8),
+        greaterThan(topAt(strip.right - 8)),
+        reason: reason,
+      );
+    }
   });
 }
 
@@ -181,6 +216,7 @@ void _childTests() {
   ) async {
     for (final tape in [
       (Widget child) => Tape.onCover(child: child),
+      (Widget child) => Tape.onEmptyPlace(child: child),
       (Widget child) => Tape.onSheet(child: child),
       (Widget child) => Tape.onSheetTop(child: child),
       (Widget child) => Tape.onBottomSheet(child: child),
@@ -228,6 +264,10 @@ void _updateTests() {
       (
         Tape.onCover(child: _cover),
         Tape.onCover(ink: .firstInk, child: _cover),
+      ),
+      (
+        Tape.onEmptyPlace(child: _cover),
+        Tape.onEmptyPlace(ink: .firstInk, child: _cover),
       ),
       (
         Tape.onSheet(child: _sheet),

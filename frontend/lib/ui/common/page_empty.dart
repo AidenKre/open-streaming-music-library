@@ -26,9 +26,9 @@ typedef _Measures = ({
 const _Measures _narrow = (
   top: 64,
   place: 132,
-  belowPlace: 33.5,
-  headline: .displayCompact,
-  belowHeadline: 12,
+  belowPlace: 34.1,
+  headline: .displayEmptyCompact,
+  belowHeadline: 14,
   onlyButton: double.infinity,
   button: double.infinity,
   buttonHeight: 44,
@@ -36,9 +36,9 @@ const _Measures _narrow = (
 const _Measures _roomy = (
   top: 62,
   place: 200,
-  belowPlace: 46.5,
-  headline: .displayLarge,
-  belowHeadline: 8.5,
+  belowPlace: 47.5,
+  headline: .displayEmpty,
+  belowHeadline: 12.7,
   onlyButton: 240,
   button: 220,
   buttonHeight: 48,
@@ -79,12 +79,13 @@ class PageEmpty extends StatelessWidget {
             height: 240,
             child: Smudge(place: Offset(300, 600)),
           ),
+          // Beside the column also where a docked queue narrows the page.
           Positioned(
-            right: 170,
+            left: 0,
+            right: 0,
             top: 80,
-            width: 220,
             height: 220,
-            child: Smudge(strokes: .slanted),
+            child: Center(child: _SmudgeBesideColumn()),
           ),
         ]
       : const [
@@ -142,4 +143,18 @@ class PageEmpty extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A smudge whose middle is 360 pixels to the right of its own place.
+class _SmudgeBesideColumn extends StatelessWidget {
+  const _SmudgeBesideColumn();
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+    offset: const Offset(360, 0),
+    child: const SizedBox.square(
+      dimension: 220,
+      child: Smudge(strokes: .slanted),
+    ),
+  );
 }

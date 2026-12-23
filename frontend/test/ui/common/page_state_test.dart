@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/ui/common/crossed_cover_place.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/focus_ring.dart';
@@ -22,6 +23,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _actionTests();
+  _orderTests();
   _numberTests();
   _sentenceTests();
   _cutTitleTests();
@@ -98,6 +100,40 @@ void _actionTests() {
   }
 }
 
+void _orderTests() {
+  testWidgets(
+    'buttons that have a line each stand in their order from the top',
+    (tester) async {
+      setTextScale(tester, 1.3);
+      final stage = PageStateStage(tester);
+      for (final (status, first, second) in const [
+        (
+          ErrorStatus(
+            message: _failure,
+            canRetry: true,
+            actions: [.playOffline],
+          ),
+          'Try again',
+          'Play offline',
+        ),
+        (
+          EmptyStatus(actions: [.playOffline, .shuffleDownloaded]),
+          'Play offline',
+          'Shuffle downloaded',
+        ),
+      ]) {
+        await stage.show(status);
+
+        expect(
+          tester.getRect(buttonCalled(first)).bottom,
+          lessThanOrEqualTo(tester.getRect(buttonCalled(second)).top),
+          reason: '$first above $second',
+        );
+      }
+    },
+  );
+}
+
 /// All that is said on the page, in letters and to a screen reader.
 Iterable<String> _said(WidgetTester tester) => [
   ...linesOnPage(tester),
@@ -155,6 +191,7 @@ void _numberTests() {
     await stage.show(const LoadingStatus(done: 0, total: 0));
     expect(tester.takeException(), isNull);
     expect(linesOnPage(tester), contains('0 of 0 tracks'));
+    expect(tester.widget<ProgressBar>(_progress).value, isNull);
   });
 }
 
@@ -315,6 +352,24 @@ void _cardTests() {
     await tester.pump();
     expect(_cutTexts(tester), isEmpty);
     expect(await _moves(tester, stage), isTrue);
+  });
+
+  testWidgets('the ring is round the card of an error or round the one of its '
+      'buttons that has the focus, never both', (tester) async {
+    final stage = PageStateStage(tester);
+    await stage.show(const ErrorStatus(message: _failure, canRetry: true));
+    final card = await stage.card;
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    expect(_shownRings, findsOneWidget);
+    expect(tester.getRect(_shownRings).width, closeTo(card.width, 16));
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    expect(_shownRings, findsOneWidget);
+    final ring = tester.getRect(_shownRings);
+    expect(ring.width, lessThan(card.width - 20));
+    final button = tester.getRect(buttonCalled('Try again')).inflate(10);
+    expect(button.expandToInclude(ring), button);
   });
 
   testWidgets('the card of an error lets nothing behind it show through, is '
@@ -479,4 +534,18 @@ void _smudgeTests() {
       }
     },
   );
+
+  testWidgets('no smudge of an empty page is behind its cover place where a '
+      'docked queue narrows a wide page', (tester) async {
+    final stage = PageStateStage(tester, size: wideWindow, besidePage: 440);
+    await stage.show(const EmptyStatus());
+
+    final smudges = _rectsOf(tester, find.byType(Smudge));
+    expect(smudges, hasLength(2));
+    final place = tester.getRect(find.byType(CrossedCoverPlace));
+    expect(place.center.dx, closeTo(420, 1));
+    for (final smudge in smudges) {
+      expect(smudge.overlaps(place), isFalse, reason: '$smudge');
+    }
+  });
 }

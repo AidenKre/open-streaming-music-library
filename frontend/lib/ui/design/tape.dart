@@ -8,7 +8,7 @@ import 'osml_theme.dart';
 import 'rough_cut.dart';
 import 'tokens.dart';
 
-enum _Held { cover, sheet, sheetTop, bottomSheet, bottomMenu }
+enum _Held { cover, emptyPlace, sheet, sheetTop, bottomSheet, bottomMenu }
 
 /// Strips of see-through tape over the edge of [child], which they hold.
 ///
@@ -23,6 +23,15 @@ class Tape extends StatelessWidget {
     this.seed = 0,
     required this.child,
   }) : _held = _Held.cover;
+
+  /// One strip over the middle of the top edge of a place without its cover,
+  /// 42% as long as the place is wide and at most 72 pixels.
+  const Tape.onEmptyPlace({
+    super.key,
+    this.ink = OsmlColor.secondInk,
+    required this.child,
+  }) : seed = 0,
+       _held = _Held.emptyPlace;
 
   /// A strip of 70 pixels across each of the two upper corners.
   const Tape.onSheet({
@@ -99,6 +108,14 @@ class _TapePainter extends CustomPainter {
           length: math.min(64, 0.4 * size.width),
           degrees: noiseAt(seed, 1, 72) * 8 - 4,
           seed: seed + 1,
+        );
+      case .emptyPlace:
+        _paintStrip(
+          canvas,
+          center: Offset(size.width / 2, -1),
+          length: math.min(72, 0.42 * size.width),
+          degrees: -3,
+          seed: 1,
         );
       case .sheet:
         _paintPair(canvas, size, inset: 14, length: 70, degrees: (-38, 36));

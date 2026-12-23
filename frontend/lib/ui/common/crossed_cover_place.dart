@@ -17,9 +17,7 @@ class CrossedCoverPlace extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Transform.rotate(
     angle: -0.035,
-    child: Tape.onCover(
-      // Puts the strip almost in the middle.
-      seed: 101,
+    child: Tape.onEmptyPlace(
       child: CropMarks(
         outside: 5,
         child: CustomPaint(

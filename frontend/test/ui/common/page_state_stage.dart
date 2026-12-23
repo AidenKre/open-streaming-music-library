@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
@@ -64,6 +65,7 @@ class PageStateStage {
     this.size = compactWindow,
     this.allowsMotion = false,
     this.ground,
+    this.besidePage = 0,
   }) : _stage = PageStage(_tester, size: size);
 
   final WidgetTester _tester;
@@ -73,6 +75,9 @@ class PageStateStage {
 
   /// What lies behind the page, null for the background of the theme.
   final Color? ground;
+
+  /// How much of the window is not the page's but that of a queue on its right.
+  final double besidePage;
 
   /// The actions the page has reported and each [tryAgain], in order.
   final reports = <Object>[];
@@ -107,7 +112,12 @@ class PageStateStage {
           key: _pictureKey,
           child: ColoredBox(
             color: ground ?? OsmlTokens.dark.color(.background),
-            child: page,
+            child: OsmlLayoutBuilder(
+              builder: (_, _) => Padding(
+                padding: EdgeInsets.only(right: besidePage),
+                child: page,
+              ),
+            ),
           ),
         ),
       ),

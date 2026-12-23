@@ -137,6 +137,7 @@ const _errorSmudgesOnWide = <DrawnSmudge>[
   (strokes: .level, middle: Offset(1040, 560), size: 240),
 ];
 
+const _nothingYet = 'NO MUSIC YET';
 const _toFill = 'Upload files to fill your library.';
 const _notReached = 'Server not reached';
 const _notReachedOnWide = 'Could not reach the server';
@@ -158,12 +159,18 @@ final _emptyScenes = [
     const EmptyStatus(actions: [.uploadFiles]),
     onCompact: const DrawnState(
       // One line where the drawing has two.
-      texts: [(text: _toFill, left: 42, right: 348, middle: 352)],
+      texts: [
+        (text: _nothingYet, left: 115, right: 274.8, middle: 307.6),
+        (text: _toFill, left: 42, right: 348, middle: 352),
+      ],
       buttons: [(label: 'Upload files', left: 16, width: 358, middle: 409)],
       smudges: _emptySmudgesOnCompact,
     ),
     onWide: const DrawnState(
-      texts: [(text: _toFill, left: 487, right: 793, middle: 458)],
+      texts: [
+        (text: _nothingYet, left: 507, right: 773.4, middle: 402),
+        (text: _toFill, left: 487, right: 793, middle: 458),
+      ],
       buttons: [(label: 'Upload files', left: 520, width: 240, middle: 517)],
       smudges: _emptySmudgesOnWide,
     ),
