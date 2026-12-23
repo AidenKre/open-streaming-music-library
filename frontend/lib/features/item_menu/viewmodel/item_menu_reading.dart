@@ -1,11 +1,14 @@
 import 'package:frontend/features/item_menu/viewmodel/item_actions.dart';
 import 'package:frontend/features/item_menu/viewmodel/item_menu_state.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -23,21 +26,37 @@ typedef ItemMenuReading = ({
   bool isGone,
 });
 
-/// Reads the item of [scope], and has the caller of [ref] built again when any
-/// of it changes.
-ItemMenuReading watchItemMenuReading(Ref ref, LibraryScope scope) =>
-    switch (scope) {
-      TrackScope() => _watchTrack(ref, scope),
-      AlbumScope() => _watchAlbum(ref, scope),
-      ArtistScope() => _watchArtist(ref, scope),
-      TracksScope() => throw ArgumentError.value(
+/// Reads the item of [subject], and has the caller of [ref] built again when
+/// any of it changes.
+ItemMenuReading watchItemMenuReading(Ref ref, ItemMenuSubject subject) =>
+    switch (subject.scope) {
+      final TrackScope scope => _watchTrack(
+        ref,
         scope,
-        'scope',
+        isCurrentEntry: _watchIsCurrentEntry(ref, subject),
+      ),
+      final AlbumScope scope => _watchAlbum(ref, scope),
+      final ArtistScope scope => _watchArtist(ref, scope),
+      TracksScope() => throw ArgumentError.value(
+        subject,
+        'subject',
         'a picked list has no menu',
       ),
     };
 
-ItemMenuReading _watchTrack(Ref ref, TrackScope opened) {
+bool _watchIsCurrentEntry(Ref ref, ItemMenuSubject subject) =>
+    switch (subject) {
+      LibraryItemSubject() => false,
+      QueueEntrySubject(:final entryId) =>
+        ref.watch(queuePlayerProvider.select((s) => s.queue.currentItemId)) ==
+            entryId,
+    };
+
+ItemMenuReading _watchTrack(
+  Ref ref,
+  TrackScope opened, {
+  required bool isCurrentEntry,
+}) {
   final uuid = opened.track.uuidId;
   final read = ref.watch(libraryTrackProvider(uuid));
   final track = read.value ?? opened.track;
@@ -46,7 +65,7 @@ ItemMenuReading _watchTrack(Ref ref, TrackScope opened) {
     scope: scope,
     head: ItemMenuHead(
       title: trackTitleOrUnknown(track.title),
-      subtitle: _factLine([track.artist, track.album]),
+      subtitle: joinKnownFacts([track.artist, track.album]),
       coverArtId: track.coverArtId,
     ),
     facts: ItemMenuFacts(
@@ -61,6 +80,7 @@ ItemMenuReading _watchTrack(Ref ref, TrackScope opened) {
         ),
       ),
       isDamaged: track.isDownloadDamaged,
+      isCurrentEntry: isCurrentEntry,
     ),
     isGone: _isGone(read),
   );
@@ -74,7 +94,7 @@ ItemMenuReading _watchAlbum(Ref ref, AlbumScope scope) {
     head: switch (read.value) {
       AlbumSummary(:final album, :final trackCount) => ItemMenuHead(
         title: albumDetailTitle(album),
-        subtitle: _factLine([
+        subtitle: joinKnownFacts([
           album.artist,
           album.year?.toString(),
           countText(trackCount, '1 track', 'tracks'),
@@ -96,7 +116,7 @@ ItemMenuReading _watchArtist(Ref ref, ArtistScope scope) {
     head: switch (read.value) {
       (:final artist, :final albums, :final singles) => ItemMenuHead(
         title: artist.name,
-        subtitle: _factLine([
+        subtitle: joinKnownFacts([
           'Artist',
           if (albums > 0) countText(albums, '1 album', 'albums'),
           if (singles > 0) countText(singles, '1 single', 'singles'),
@@ -119,14 +139,6 @@ ItemMenuFacts _collectionFacts(Ref ref, LibraryScope scope, int? downloaded) =>
     );
 
 bool _isGone(AsyncValue<Object?> read) => read.hasValue && read.value == null;
-
-String? _factLine(List<String?> facts) {
-  final known = [
-    for (final fact in facts)
-      if (fact != null && fact.trim().isNotEmpty) fact,
-  ];
-  return known.isEmpty ? null : known.join(' · ');
-}
 
 final _albumProvider = StreamProvider.autoDispose
     .family<AlbumSummary?, AlbumScope>(

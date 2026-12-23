@@ -58,6 +58,7 @@ final class ItemMenuFacts extends ValueEqual {
     required this.offersConvert,
     this.conversion,
     this.isDamaged = false,
+    this.isCurrentEntry = false,
   });
 
   final PlaybackAvailability availability;
@@ -73,6 +74,9 @@ final class ItemMenuFacts extends ValueEqual {
   /// Whether the track's download is damaged.
   final bool isDamaged;
 
+  /// Whether it is the entry the queue is at, which cannot be removed.
+  final bool isCurrentEntry;
+
   @override
   List<Object?> get fields => [
     availability,
@@ -80,13 +84,14 @@ final class ItemMenuFacts extends ValueEqual {
     offersConvert,
     conversion,
     isDamaged,
+    isCurrentEntry,
   ];
 }
 
 /// The actions the item menu offers for [subject], in the menu's order. Playing
-/// and queueing are off while nothing of it can play; Download again and Cancel
-/// conversion are off offline. A picked list has no menu: a `TracksScope` is an
-/// [ArgumentError].
+/// and queueing are off while nothing of it can play, Download again and Cancel
+/// conversion offline, and Remove from queue for the current entry. A picked
+/// list has no menu: a `TracksScope` is an [ArgumentError].
 List<ItemAction> buildRowActions(ItemMenuSubject subject, ItemMenuFacts facts) {
   final scope = subject.scope;
   if (scope is TracksScope) {
@@ -104,9 +109,11 @@ List<ItemAction> buildRowActions(ItemMenuSubject subject, ItemMenuFacts facts) {
       ..._conversionActions(facts),
     ],
     if (subject is QueueEntrySubject)
-      const ItemAction(
+      ItemAction(
         ItemActionKind.removeFromQueue,
         label: 'Remove from queue',
+        isOff: facts.isCurrentEntry,
+        offReason: facts.isCurrentEntry ? 'This is the current track.' : null,
       ),
   ];
 }

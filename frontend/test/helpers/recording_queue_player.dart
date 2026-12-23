@@ -18,6 +18,11 @@ class RecordingQueuePlayer extends QueuePlayer {
   @override
   AudioState build() => const AudioState();
 
+  /// The queue is now at the entry [itemId].
+  void moveTo(int itemId) => state = state.copyWith(
+    queue: state.queue.copyWith(currentItemId: itemId),
+  );
+
   @override
   Future<ActivationResult> activatePreparedSession(
     int sessionId,

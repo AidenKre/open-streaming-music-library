@@ -41,6 +41,7 @@ ItemMenuFacts _facts(
   bool? offersConvert,
   ConversionJob? conversion,
   bool isDamaged = false,
+  bool isCurrentEntry = false,
 }) => ItemMenuFacts(
   availability: downloaded == null
       ? PlaybackAvailability.unknown(offline: offline)
@@ -53,6 +54,7 @@ ItemMenuFacts _facts(
   offersConvert: offersConvert ?? !offline,
   conversion: conversion,
   isDamaged: isDamaged,
+  isCurrentEntry: isCurrentEntry,
 );
 
 /// Everything an action says, on one line.
@@ -161,6 +163,20 @@ final _queueEntryCases = <_Case>[
     _entry,
     _facts(0, offline: true),
     [..._playOffline, _goToAlbum, _goToArtist, _getInfo, _remove],
+  ),
+  (
+    'the current queue entry',
+    _entry,
+    _facts(1, isCurrentEntry: true),
+    [
+      ..._playNow,
+      _goToAlbum,
+      _goToArtist,
+      _deleteOne,
+      _getInfo,
+      _convert,
+      '$_remove, off (This is the current track.)',
+    ],
   ),
 ];
 

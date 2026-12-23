@@ -56,7 +56,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
   ItemMenuState build() {
     // A link holds only until the next build.
     if (_question != null) _untilAnswered = ref.keepAlive();
-    _item = watchItemMenuReading(ref, subject.scope);
+    _item = watchItemMenuReading(ref, subject);
     if (_item.isGone) _isOpen = false;
     return ItemMenuState(
       head: _item.head,

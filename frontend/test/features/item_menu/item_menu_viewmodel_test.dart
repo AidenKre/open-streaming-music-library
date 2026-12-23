@@ -30,6 +30,7 @@ void main() {
   _countTests();
   _trackFactTests();
   _conversionTests();
+  _currentEntryTests();
   _headTests();
   _openTests();
 }
@@ -152,6 +153,33 @@ void _conversionTests() {
     }
     h.conversions.put(others);
     expect(last(), 'convert');
+  });
+}
+
+void _currentEntryTests() {
+  test('Remove from queue is off for the entry the queue is at, and follows '
+      'the queue while the menu is open', () async {
+    final h = await ItemMenuHarness.create();
+    final entry = await h.entry(71, 'a4');
+    final menu = h.container.listen(itemMenuProvider(entry), (_, _) {});
+    (bool, String?) removal() {
+      final last = menu.read().actions.last;
+      expect(last.kind, ItemActionKind.removeFromQueue);
+      return (last.isOff, last.offReason);
+    }
+
+    h.player.moveTo(72);
+    expect(removal(), (false, null));
+
+    h.player.moveTo(71);
+    expect(removal(), (true, 'This is the current track.'));
+    h.commands(entry).pressAction(ItemActionKind.removeFromQueue);
+    await h.container.pump();
+    expect(menu.read().isOpen, isTrue);
+    expect(h.calls, isEmpty);
+
+    h.player.moveTo(72);
+    expect(removal(), (false, null));
   });
 }
 

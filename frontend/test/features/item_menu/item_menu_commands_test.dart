@@ -324,17 +324,34 @@ void _questionTests() {
     expect(h.container.read(activePromptProvider), isNull);
   });
 
-  test('the question outlives a change of the facts', () async {
+  test('confirmed twice in the menu it deletes once', () async {
     final h = await ItemMenuHarness.create();
-    h.container.listen(itemMenuProvider(_air), (_, _) {});
-    final question = await h.question(_air);
+    await h.question(_air);
+
+    h.commands(_air)
+      ..confirmDeleteDownload()
+      ..confirmDeleteDownload();
+    await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
+    expect(h.calls, ['deleteDownloads album(4,9)']);
+    expect(h.container.read(activePromptProvider), isNull);
+  });
+
+  test('the question outlives a change of the facts and then the view of the '
+      'menu', () async {
+    final h = await ItemMenuHarness.create();
+    final menu = h.container.listen(itemMenuProvider(_air), (_, _) {});
+    await h.question(_air);
 
     h.goOffline();
     await h.shows(
       _air,
       (state) => !state.actions.any((a) => a.kind == ItemActionKind.download),
     );
-    h.container.read(promptCommandsProvider).confirm(question);
+    menu.close();
+    await h.container.pump();
+    expect(h.container.exists(itemMenuProvider(_air)), isTrue);
+
+    h.commands(_air).confirmDeleteDownload();
     await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
     expect(h.calls, ['deleteDownloads album(4,9)']);
   });
@@ -346,6 +363,7 @@ void _questionTests() {
           .read(promptCommandsProvider)
           .cancel(h.container.read(activePromptProvider)!),
     ),
+    ('Cancel of the menu', (h) => h.commands(_air).cancelDeleteDownload()),
     (
       'another question in its place',
       (h) => h.container
@@ -363,7 +381,7 @@ void _questionTests() {
   ]) {
     test('$name deletes nothing and lets the menu go', () async {
       final h = await ItemMenuHarness.create();
-      await h.question(_air);
+      final question = await h.question(_air);
       final commands = h.commands(_air);
       expect(h.container.exists(itemMenuProvider(_air)), isTrue);
 
@@ -371,6 +389,7 @@ void _questionTests() {
       commands.confirmDeleteDownload();
       await h.container.pump();
       expect(h.calls, isEmpty);
+      expect(h.container.read(activePromptProvider), isNot(same(question)));
       expect(h.container.exists(itemMenuProvider(_air)), isFalse);
     });
   }
