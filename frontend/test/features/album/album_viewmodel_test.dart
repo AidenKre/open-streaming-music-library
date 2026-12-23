@@ -655,7 +655,8 @@ void _pageTests() {
       ..pressSelect()
       ..tapRow('m1');
     await h.container.pump();
-    expect((h.state().ids, h.state().selected), (airTracks, ['e']));
+    expect(h.state().ids, airTracks);
+    expect(h.state().selected, ['e']);
     expect(h.state(moth).ids, ['m2', 'm1']);
     expect(h.state(moth).selected, ['m1']);
 
