@@ -36,12 +36,18 @@ class SamplePage {
   final List<SampleWords> words;
 
   /// The page with its top left corner at that of the window, [top] of it out
-  /// of sight.
-  Widget build(OsmlTokens osml, ui.Image cover, {double top = 0}) => ClipRect(
+  /// of sight, and [onGround] between its ground and all that stands on it.
+  Widget build(
+    OsmlTokens osml,
+    ui.Image cover, {
+    double top = 0,
+    Widget? onGround,
+  }) => ClipRect(
     child: Stack(
       fit: StackFit.expand,
       children: [
         ColoredBox(color: osml.color(.background)),
+        ?onGround,
         for (final (rect, color) in plates)
           Positioned.fromRect(
             rect: rect.translate(0, -top),

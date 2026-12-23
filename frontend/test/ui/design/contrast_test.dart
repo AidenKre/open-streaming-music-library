@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/rainfall.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/osml_themes.dart';
@@ -76,6 +77,7 @@ void main() {
   _pairTests();
   _shadeTests();
   _hueTests();
+  _rainTests();
 }
 
 void _pairTests() {
@@ -144,6 +146,39 @@ void _hueTests() {
         closeTo(hue(OsmlTokens.dark, ink), 10),
         reason: ink.name,
       );
+    }
+  });
+}
+
+void _rainTests() {
+  const List<OsmlColor> texts = [.text, .textMuted, .error, .success, .warning];
+
+  test('a text keeps its contrast over a drop of rain on the background, in '
+      'both themes', () {
+    final rain = Rainfall(const Size(390, 844));
+    final marks = [
+      for (var second = 0; second < 20; second++)
+        for (final drop in rain.dropsAt(Duration(seconds: second))) ...drop,
+    ];
+
+    for (final MapEntry(key: theme, value: osml) in osmlThemes.entries) {
+      for (final ink in const [OsmlColor.firstInk, OsmlColor.secondInk]) {
+        final densest = [
+          for (final mark in marks)
+            if (mark.isFirstInk == (ink == .firstInk)) mark.opacity,
+        ].reduce(max);
+        final ground = Color.alphaBlend(
+          osml.color(ink).withValues(alpha: densest),
+          osml.color(.background),
+        );
+        for (final text in texts) {
+          expect(
+            _contrast(osml.color(text), ground),
+            greaterThanOrEqualTo(4.5),
+            reason: '${text.name} over a drop of ${ink.name}, $theme',
+          );
+        }
+      }
     }
   });
 }
