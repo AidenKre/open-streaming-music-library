@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/tooltip.dart';
+import 'package:frontend/ui/design/typed_width.dart';
 
 /// One thing a row says, in a line with others.
 @immutable
@@ -50,12 +51,16 @@ class RowWords extends StatelessWidget {
     super.key,
     this.step = .body,
     this.ink = .textMuted,
+    this.goesOn = false,
     this.explanation,
   });
 
   final List<RowWord> words;
   final OsmlType step;
   final OsmlColor ink;
+
+  /// Whether other words stand before these, so that they begin with a dot.
+  final bool goesOn;
 
   /// Shown beside the words while a mouse is over them; null for none. The row
   /// speaks it.
@@ -70,11 +75,13 @@ class RowWords extends StatelessWidget {
     List<RowWord> words, {
     OsmlType step = .body,
     OsmlColor ink = .textMuted,
+    bool goesOn = false,
   }) => TextSpan(
     style: osml.type(step).copyWith(color: osml.color(ink)),
     children: [
       for (final (index, word) in words.indexed) ...[
-        if (index > 0) TextSpan(text: word.isState ? ' · ' : betweenFacts),
+        if (index > 0 || goesOn)
+          TextSpan(text: word.isState ? ' · ' : betweenFacts),
         TextSpan(
           text: word.isInCapitals ? word.text.toUpperCase() : word.text,
           style: word._styleIn(osml),
@@ -86,12 +93,65 @@ class RowWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final line = Text.rich(
-      spanOf(context.osml, words, step: step, ink: ink),
+      spanOf(context.osml, words, step: step, ink: ink, goesOn: goesOn),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
     final explanation = this.explanation;
     if (explanation == null) return line;
     return Tooltip(message: explanation, child: line);
+  }
+}
+
+/// [facts] and after them [state] on one line. The [state] is only cut where it
+/// does not fit alone: the [facts] give way to it, and are left out where
+/// nothing of use would remain of them.
+class FactsAndState extends StatelessWidget {
+  const FactsAndState({
+    super.key,
+    required this.facts,
+    required this.state,
+    this.step = .body,
+    this.ink = .textMuted,
+  });
+
+  final List<RowWord> facts;
+
+  /// Null for none.
+  final RowWord? state;
+  final OsmlType step;
+  final OsmlColor ink;
+
+  static const _leastFacts = 24.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = this.state;
+    if (state == null) return RowWords(facts, step: step, ink: ink);
+
+    final alone = RowWords([state], step: step, ink: ink);
+    if (facts.isEmpty) return alone;
+    return LayoutBuilder(
+      builder: (context, room) {
+        final after = RowWords.spanOf(
+          context.osml,
+          [state],
+          step: step,
+          ink: ink,
+          goesOn: true,
+        );
+        final left = room.maxWidth - typedWidth(context, after);
+        if (left < _leastFacts) return alone;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: RowWords(facts, step: step, ink: ink),
+            ),
+            RowWords([state], step: step, ink: ink, goesOn: true),
+          ],
+        );
+      },
+    );
   }
 }

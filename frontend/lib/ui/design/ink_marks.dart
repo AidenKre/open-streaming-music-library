@@ -140,6 +140,28 @@ class InkMarks {
     }
   }
 
+  /// Prints a ring of [radius] round [middle], its marks picked from
+  /// [characters] by [seed] and about [gap] apart.
+  void strikeRing(
+    String characters,
+    Offset middle, {
+    required double radius,
+    required double gap,
+    required double size,
+    required Color ink,
+    required int seed,
+  }) {
+    final count = (2 * math.pi * radius / gap).round();
+    for (var i = 0; i < count; i++) {
+      strike(
+        pickCharacter(characters, noiseAt(i, seed, 91)),
+        middle + Offset.fromDirection(2 * math.pi * i / count, radius),
+        size,
+        ink,
+      );
+    }
+  }
+
   /// Fills [area] with rows of [characters] in turn, the middle of the first
   /// mark at its top left corner. Marks with their middle in [hidden] are left
   /// out.

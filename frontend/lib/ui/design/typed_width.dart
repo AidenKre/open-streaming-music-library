@@ -15,3 +15,26 @@ double typedWidth(BuildContext context, TextSpan span) {
   painter.dispose();
   return width;
 }
+
+/// How many lines [span] takes at [context] within [maxWidth], at most
+/// [maxLines], and how high they are together.
+({int count, double height}) typedLines(
+  BuildContext context,
+  TextSpan span, {
+  required double maxWidth,
+  required int maxLines,
+}) {
+  final painter = TextPainter(
+    text: span,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: maxLines,
+    ellipsis: '…',
+  )..layout(maxWidth: maxWidth);
+  final lines = (
+    count: painter.computeLineMetrics().length,
+    height: painter.height,
+  );
+  painter.dispose();
+  return lines;
+}

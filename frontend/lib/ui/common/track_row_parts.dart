@@ -10,6 +10,7 @@ import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/typed_width.dart';
 
 import 'playing_bars.dart';
+import 'row_parts.dart';
 import 'track_row.dart';
 import 'track_row_words.dart';
 
@@ -22,11 +23,9 @@ class TrackRowPart extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Opacity(
-      opacity: row.canPlay && row.tickBox != .unpickable ? 1 : 0.5,
-      child: child,
-    ),
+  Widget build(BuildContext context) => RowPart(
+    isDimmed: !row.canPlay || row.tickBox == .unpickable,
+    child: child,
   );
 }
 
@@ -102,8 +101,6 @@ class TrackRowLead extends StatelessWidget {
   final TrackRow row;
   final bool isWide;
 
-  static const _tickWidth = 40.0;
-
   /// The room for the bars before a number.
   static const _barsWidth = 26.0;
   static const _coverGap = 12.0;
@@ -120,12 +117,14 @@ class TrackRowLead extends StatelessWidget {
     if (row.cover != null) return 22;
     const besideBars = 48.0;
     if (row.tickBox == null) return besideBars;
-    return besideBars - (_tickWidth - _barsWidth) * textScaleOf(context);
+    return besideBars -
+        RowTickBox.widthAt(context) +
+        _barsWidth * textScaleOf(context);
   }
 
   /// How wide it is at [context].
   double widthAt(BuildContext context) =>
-      (row.tickBox == null ? 0 : _tickWidth * textScaleOf(context)) +
+      (row.tickBox == null ? 0 : RowTickBox.widthAt(context)) +
       (_hasBars ? _barsWidth * textScaleOf(context) : 0) +
       (_hasNumber ? _numberWidthAt(context) : 0) +
       (row.cover == null ? 0 : _coverSize + _coverGap);
@@ -136,20 +135,7 @@ class TrackRowLead extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (row.tickBox case final look?)
-          SizedBox(
-            width: _tickWidth * textScaleOf(context),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              heightFactor: 1,
-              child: Sign(
-                look.sign,
-                label: row.title,
-                weight: look.weight,
-                ink: look.ink,
-              ),
-            ),
-          ),
+        if (row.tickBox case final look?) RowTickBox(look, label: row.title),
         if (_hasBars)
           SizedBox(
             width: _barsWidth * textScaleOf(context),

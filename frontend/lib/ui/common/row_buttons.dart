@@ -11,7 +11,7 @@ import 'row_action.dart';
 
 /// How the '...' of a row is drawn.
 enum RowMoreLook {
-  /// In a frame, on a compact layout.
+  /// In a frame, on a compact layout, and beside small actions.
   framed(
     sign: OsmlSign.more,
     weight: SignWeight.heavy,
@@ -106,6 +106,35 @@ class RowMoreButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// '...' at the end of a row, [gap] pixels after what is before it. While it is
+/// not shown its room stays, so that nothing moves when it comes.
+class RowMoreSlot extends StatelessWidget {
+  const RowMoreSlot({
+    super.key,
+    required this.look,
+    required this.gap,
+    required this.isShown,
+    required this.onTap,
+  });
+
+  final RowMoreLook look;
+  final double gap;
+  final bool isShown;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Visibility(
+    visible: isShown,
+    maintainSize: true,
+    maintainState: true,
+    maintainAnimation: true,
+    child: Padding(
+      padding: EdgeInsets.only(left: gap),
+      child: RowMoreButton(look: look, onTap: onTap),
+    ),
+  );
 }
 
 /// The [actions] of a row side by side, each in a frame and with a gap before

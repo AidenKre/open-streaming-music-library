@@ -1,0 +1,124 @@
+import 'package:flutter/semantics.dart';
+import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/pressable.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/tick_box.dart';
+
+import 'row_action.dart';
+import 'row_ground.dart';
+
+/// What the drawing of a row depends on besides its item.
+@immutable
+class RowInput {
+  const RowInput({
+    required this.isWide,
+    required this.isHovered,
+    required this.isFocused,
+    required this.isPressed,
+    required this.onMore,
+  });
+
+  /// Whether the layout is not compact.
+  final bool isWide;
+  final bool isHovered;
+
+  /// Whether the keyboard focus is on the row or on a button in it.
+  final bool isFocused;
+  final bool isPressed;
+
+  /// Null for a row without '...'.
+  final VoidCallback? onMore;
+
+  /// Whether the row shows its actions.
+  bool get isActive => isHovered || isFocused;
+
+  /// How strongly a row with [tickBox] stands out from the page.
+  RowEmphasis emphasisOf(TickBoxLook? tickBox) {
+    if (tickBox == .ticked) return .full;
+    return isHovered ? .faint : .none;
+  }
+}
+
+/// Takes the presses of the row of the item [id] and speaks for it, and hands
+/// [builder] what it needs to draw the row.
+class RowPress extends StatelessWidget {
+  const RowPress({
+    super.key,
+    required this.id,
+    required this.spokenText,
+    required this.tickBox,
+    required this.takesTap,
+    required this.actions,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onRightClick,
+    required this.onMore,
+    required this.builder,
+  });
+
+  final String id;
+  final String spokenText;
+  final TickBoxLook? tickBox;
+
+  /// Whether a tap is reported. A row that takes none still has its menu.
+  final bool takesTap;
+  final List<RowAction> actions;
+  final ValueChanged<String> onTap;
+
+  /// Also called for the screen reader's 'More actions'.
+  final RowMenuCallback? onLongPress;
+  final RowMenuCallback? onRightClick;
+  final RowMenuCallback? onMore;
+  final Widget Function(RowInput input) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    VoidCallback? asking(RowMenuCallback? menu) =>
+        menu == null ? null : () => menu(id, _placeOf(context));
+
+    final longPress = asking(onLongPress);
+    final more = asking(onMore);
+    return OsmlTextScaleCap(
+      child: OsmlLayoutBuilder(
+        builder: (_, layout) => Pressable(
+          enabled:
+              takesTap ||
+              onLongPress != null ||
+              onRightClick != null ||
+              onMore != null ||
+              actions.isNotEmpty,
+          onTap: () {
+            if (takesTap) onTap(id);
+          },
+          onLongPress: longPress,
+          onRightClick: asking(onRightClick),
+          builder: (_, states) => Semantics(
+            label: spokenText,
+            checked: tickBox?.isTicked,
+            customSemanticsActions: longPress == null
+                ? null
+                : {
+                    const CustomSemanticsAction(label: 'More actions'):
+                        longPress,
+                  },
+            child: builder(
+              RowInput(
+                isWide: layout.atLeast(.medium),
+                isHovered: states.contains(WidgetState.hovered),
+                isFocused: states.contains(WidgetState.focused),
+                isPressed: takesTap && states.contains(WidgetState.pressed),
+                onMore: more,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Rect _placeOf(BuildContext context) {
+    final box = context.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+}

@@ -2,7 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
+import 'album_row_face.dart';
+import 'collection_words.dart';
 import 'row_action.dart';
+import 'row_press.dart';
 
 /// One album of a list: its cover, its title in one line, and under it what
 /// else is known. What is not given is left out.
@@ -96,5 +99,23 @@ class AlbumRow extends StatelessWidget {
   final RowMenuCallback? onMore;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => RowPress(
+    id: id,
+    spokenText: spokenCollection(
+      kind: 'Album',
+      name: title,
+      facts: [...facts, ?detail],
+      isPlaying: isPlaying,
+      download: download,
+      canPlay: canPlay,
+    ),
+    tickBox: tickBox,
+    takesTap: tickBox?.canBePicked ?? true,
+    actions: actions,
+    onTap: onTap,
+    onLongPress: onLongPress,
+    onRightClick: onRightClick,
+    onMore: onMore,
+    builder: (input) => AlbumRowFace(this, input),
+  );
 }

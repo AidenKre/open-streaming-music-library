@@ -1,9 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
-import 'noise.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
@@ -179,16 +176,17 @@ class _RingPainter extends CustomPainter {
     required Color ink,
     required int seed,
   }) {
-    final count = (2 * math.pi * radius / (3.7 * scale)).round();
-    for (var i = 0; i < count; i++) {
-      marks.strike(
-        pickCharacter(characters, noiseAt(i, seed, 91)),
-        middle + Offset.fromDirection(2 * math.pi * i / count, radius),
-        6.4 * scale,
-        ink,
-      );
-    }
-    marks.dispose();
+    marks
+      ..strikeRing(
+        characters,
+        middle,
+        radius: radius,
+        gap: 3.7 * scale,
+        size: 6.4 * scale,
+        ink: ink,
+        seed: seed,
+      )
+      ..dispose();
   }
 
   @override

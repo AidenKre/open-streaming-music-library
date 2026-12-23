@@ -2,7 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
+import 'artist_row_face.dart';
+import 'collection_words.dart';
 import 'row_action.dart';
+import 'row_press.dart';
 
 /// One artist of a list: the picture, the name, and under it what else is
 /// known. What is not given is left out.
@@ -105,6 +108,24 @@ class ArtistRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     assert(factLines.length <= 2, 'An artist has at most two fact lines.');
-    throw UnimplementedError();
+    return RowPress(
+      id: id,
+      spokenText: spokenCollection(
+        kind: 'Artist',
+        name: name,
+        facts: factLines,
+        isPlaying: isPlaying,
+        download: download,
+        canPlay: canPlay,
+      ),
+      tickBox: tickBox,
+      takesTap: tickBox?.canBePicked ?? true,
+      actions: actions,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onRightClick: onRightClick,
+      onMore: onMore,
+      builder: (input) => ArtistRowFace(this, input),
+    );
   }
 }

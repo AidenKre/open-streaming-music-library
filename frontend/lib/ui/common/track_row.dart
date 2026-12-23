@@ -1,12 +1,9 @@
-import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/row_download.dart';
-import 'package:frontend/ui/design/layout.dart';
-import 'package:frontend/ui/design/pressable.dart';
-import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
 import 'row_action.dart';
+import 'row_press.dart';
 import 'track_row_face.dart';
 import 'track_row_words.dart';
 
@@ -139,54 +136,17 @@ class TrackRow extends StatelessWidget {
   /// 'Download again' is shown.
   final ValueChanged<String>? onDownload;
 
-  bool get _takesTap => tickBox?.canBePicked ?? canPlay;
-
   @override
-  Widget build(BuildContext context) {
-    VoidCallback? asking(RowMenuCallback? menu) =>
-        menu == null ? null : () => menu(id, _placeOf(context));
-
-    final longPress = asking(onLongPress);
-    final more = asking(onMore);
-    return OsmlTextScaleCap(
-      child: OsmlLayoutBuilder(
-        builder: (_, layout) => Pressable(
-          enabled:
-              _takesTap ||
-              onLongPress != null ||
-              onRightClick != null ||
-              onMore != null ||
-              actions.isNotEmpty,
-          onTap: () {
-            if (_takesTap) onTap(id);
-          },
-          onLongPress: longPress,
-          onRightClick: asking(onRightClick),
-          builder: (_, states) => Semantics(
-            label: spokenText,
-            checked: tickBox?.isTicked,
-            customSemanticsActions: longPress == null
-                ? null
-                : {
-                    const CustomSemanticsAction(label: 'More actions'):
-                        longPress,
-                  },
-            child: TrackRowFace(
-              this,
-              isWide: layout.atLeast(.medium),
-              isHovered: states.contains(WidgetState.hovered),
-              isFocused: states.contains(WidgetState.focused),
-              isPressed: _takesTap && states.contains(WidgetState.pressed),
-              onMore: more,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static Rect _placeOf(BuildContext context) {
-    final box = context.findRenderObject()! as RenderBox;
-    return box.localToGlobal(Offset.zero) & box.size;
-  }
+  Widget build(BuildContext context) => RowPress(
+    id: id,
+    spokenText: spokenText,
+    tickBox: tickBox,
+    takesTap: tickBox?.canBePicked ?? canPlay,
+    actions: actions,
+    onTap: onTap,
+    onLongPress: onLongPress,
+    onRightClick: onRightClick,
+    onMore: onMore,
+    builder: (input) => TrackRowFace(this, input),
+  );
 }
