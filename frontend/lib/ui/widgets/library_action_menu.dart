@@ -75,11 +75,11 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
   final damaged = scope is TrackScope && scope.track.isDownloadDamaged;
   final canPlay = availability.canPlay;
   // Awaited, and a failure is reported (not silent).
-  Future<String?> download() => downloadActionMessage(
+  Future<String?> download() => failureMessageOf(
     () => actions.download(scope),
     damaged ? redownloadFailedMessage : downloadFailedMessage(scope),
   );
-  Future<String?> deleteDownloads() => downloadActionMessage(
+  Future<String?> deleteDownloads() => failureMessageOf(
     () => actions.deleteDownloads(scope),
     deleteDownloadsFailedMessage(scope),
   );
@@ -126,7 +126,7 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
     ] else if (availability.canDownload)
       LibraryMenuDownload(
         onDownload: download,
-        onDownloadAtQuality: (q) => downloadActionMessage(
+        onDownloadAtQuality: (q) => failureMessageOf(
           () => actions.downloadAtQuality(scope, q),
           downloadFailedMessage(scope),
         ),

@@ -3,6 +3,7 @@
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/facts_text.dart';
 
 /// The exact-match groups of a report that need an explicit decision.
 enum DuplicateGroup { library, staged }
@@ -74,7 +75,7 @@ class DuplicateBanners {
     DuplicateRow stagedRow(DuplicateMatch m) =>
         _stagedRow(m, item.batchUuid, sameUpload, times);
     final check = item.duplicateCheck;
-    final thisFile = _joinKnown([
+    final thisFile = joinKnownFacts([
       _codec(item.detectedMetadata?.codec),
       _bitrate(item.detectedMetadata?.bitrateKbps),
       _duration(item.detectedMetadata?.durationS),
@@ -195,11 +196,6 @@ String? _firstAvailableUuid(List<DuplicateMatch> matches) {
   return null;
 }
 
-String? _joinKnown(List<String?> parts) {
-  final known = parts.whereType<String>().toList();
-  return known.isEmpty ? null : known.join(' · ');
-}
-
 String? _codec(String? codec) {
   if (codec == null || codec.isEmpty) return null;
   return codec.split('_').first.toUpperCase();
@@ -226,7 +222,7 @@ DuplicateRow _libraryRow(DuplicateMatch m) {
   }
   return DuplicateRow(
     title: _trackName(t),
-    details: _joinKnown([
+    details: joinKnownFacts([
       t.album,
       _codec(t.codec),
       _bitrate(t.bitrateKbps),

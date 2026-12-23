@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
+import 'noise.dart';
 import 'rain_clock.dart';
 import 'rain_marks.dart';
 import 'rain_painter.dart';
@@ -35,7 +36,7 @@ class RainDrips extends StatefulWidget {
 }
 
 class _RainDripsState extends State<RainDrips> with RainClock {
-  final _inkMarks = InkMarks();
+  final _inkCharacters = InkCharacters();
   final _drips = {
     for (final end in _BarEnd.values)
       end: ValueNotifier(const <_DripCharacter>[]),
@@ -67,7 +68,7 @@ class _RainDripsState extends State<RainDrips> with RainClock {
     for (final shown in _drips.values) {
       shown.dispose();
     }
-    _inkMarks.dispose();
+    _inkCharacters.dispose();
     super.dispose();
   }
 
@@ -88,7 +89,7 @@ class _RainDripsState extends State<RainDrips> with RainClock {
                           end: end,
                           barWidth: constraints.maxWidth,
                           drip: shown,
-                          inkMarks: _inkMarks,
+                          inkCharacters: _inkCharacters,
                           firstInk: widget.firstInk,
                           secondInk: widget.secondInk,
                           background: widget.background,
@@ -145,7 +146,7 @@ enum _BarEnd {
   List<_DripCharacter> dripAt(Duration time, double barHeight) {
     final period = rainLoop.inSeconds / dripsInLoop;
     // The two ends begin apart, so that they seldom drip together.
-    final first = noise(index, 738, 405);
+    final first = noiseAt(index, 738, 405);
     final age = (rainSecondsAt(time) / period + first) % 1 * period;
     const swelling = 0.9;
     return age < swelling
@@ -213,7 +214,7 @@ class _DripPainter extends RainPainter {
     required this.end,
     required this.barWidth,
     required this.drip,
-    required super.inkMarks,
+    required super.inkCharacters,
     required super.firstInk,
     required super.secondInk,
     required super.background,

@@ -1,3 +1,4 @@
+import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 /// Letters, digits and marks of written text.
@@ -18,11 +19,11 @@ final drawnCharacters = <({String what, OsmlType step, String characters})>[
     step: .body,
     characters: r""".:;+x%#@,coO08*?&$M-~='`^"/(X\)Y!|][H1lI{}""",
   ),
+  (what: 'slabs', step: .body, characters: "#=MW8:'"),
+  (what: 'grain and streaks', step: .body, characters: ".,'`:;*+~-|!"),
   (
     what: 'signs',
     step: .body,
-    characters:
-        r'|> || <<- ->> >x> <-o <- ~> v_ ^v := =o= o\ /^\ ... '
-        '[ ] [-] [#] [o] (@) (i) (!) < > ^ x + √',
+    characters: OsmlSign.values.map((sign) => sign.characters).join(),
   ),
 ];

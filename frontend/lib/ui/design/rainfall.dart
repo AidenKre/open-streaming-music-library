@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'ink_marks.dart';
+import 'noise.dart';
 import 'rain_clock.dart';
 import 'rain_marks.dart';
 
@@ -111,7 +111,7 @@ class Rainfall {
       depth *= 1 + 0.22 * math.sin(2 * math.pi * (fromMiddle - now / 2));
 
       final level = [0.3, 0.65, 1.05].where((limit) => depth >= limit).length;
-      final isFirstInk = noise(column, 3, 404) < 0.6;
+      final isFirstInk = noiseAt(column, 3, 404) < 0.6;
       yield* strikeTwice((
         character: '._-~'[level],
         center: Offset(x, y),
@@ -246,7 +246,7 @@ List<_Drop> _dropsOf(Size page, double? edge) {
 
   return [
     for (var i = 0; i < near; i++)
-      if (noise(i, 2, 401) case final nearness)
+      if (noiseAt(i, 2, 401) case final nearness)
         _Drop(
           index: i,
           isNear: true,
@@ -254,7 +254,7 @@ List<_Drop> _dropsOf(Size page, double? edge) {
           footX: footX(i, 0.5),
           start: start(i, 0.5),
           length: nearness > 0.5 ? 4 : 3,
-          isFirstInk: noise(i, 5, 401) < 0.6,
+          isFirstInk: noiseAt(i, 5, 401) < 0.6,
           speed: 225 + 225 * nearness,
           page: page,
           edge: edge,
@@ -267,8 +267,8 @@ List<_Drop> _dropsOf(Size page, double? edge) {
         footX: footX(i, 0.27),
         start: start(i, 0.81),
         length: 2,
-        isFirstInk: noise(i, 5, 402) < 0.5,
-        speed: 130 + 45 * noise(i, 2, 402),
+        isFirstInk: noiseAt(i, 5, 402) < 0.5,
+        speed: 130 + 45 * noiseAt(i, 2, 402),
         page: page,
         edge: edge,
       ),
@@ -286,15 +286,15 @@ Iterable<RainMark> _splashOf(
   final (:drop, :x, :age) = landing;
   final force = 0.7 + 0.6 * drop.nearness;
   for (var i = 0; i < 7; i++) {
-    final delay = 0.25 * noise(drop.index, i, 412);
+    final delay = 0.25 * noiseAt(drop.index, i, 412);
     final part = (age / _splashSeconds - delay) / (1 - delay);
     if (part < 0) continue;
     final side = (i + drop.index).isEven ? -1 : 1;
-    final reach = (0.7 + 2.3 * noise(drop.index, i, 410)) * force * 1.5;
+    final reach = (0.7 + 2.3 * noiseAt(drop.index, i, 410)) * force * 1.5;
     final out = 0.25 + reach * part * (2 - part);
-    final lift = 22 * (0.35 + 0.65 * noise(drop.index, i, 411)) * force;
+    final lift = 22 * (0.35 + 0.65 * noiseAt(drop.index, i, 411)) * force;
     final up = lift * 4 * part * (1 - part);
-    final faded = part * characters.length + 1.6 * noise(drop.index, i, 413);
+    final faded = part * characters.length + 1.6 * noiseAt(drop.index, i, 413);
     final isFirstInk = drop.isFirstInk != ((i + drop.index) % 3 == 0);
     yield* strikeTwice(
       (

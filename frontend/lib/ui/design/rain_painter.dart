@@ -8,14 +8,14 @@ import 'rain_marks.dart';
 abstract class RainPainter extends CustomPainter {
   RainPainter({
     required super.repaint,
-    required this.inkMarks,
+    required this.inkCharacters,
     required this.firstInk,
     required this.secondInk,
     required this.background,
   });
 
   /// Kept by the widget, so that a character is laid out once for all frames.
-  final InkMarks inkMarks;
+  final InkCharacters inkCharacters;
 
   final Color firstInk;
   final Color secondInk;
@@ -40,7 +40,7 @@ abstract class RainPainter extends CustomPainter {
       ..clipRect(box);
     for (final mark in marksOn(size)) {
       if (!box.inflate(mark.size).contains(mark.center)) continue;
-      inkMarks.strike(
+      inkCharacters.strike(
         canvas,
         mark.character,
         mark.center,

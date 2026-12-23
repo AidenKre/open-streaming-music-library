@@ -26,7 +26,7 @@ import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/providers.dart' show databaseProvider;
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -312,7 +312,7 @@ void main() {
           return intents.stream;
         }),
         uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
-        uploadedTrackProvider.overrideWith(
+        libraryTrackProvider.overrideWith(
           (ref, uuid) =>
               (tracks[uuid] ??= StreamController<TrackUI?>.broadcast()).stream,
         ),

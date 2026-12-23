@@ -41,14 +41,14 @@ class RainLayer extends StatefulWidget {
 }
 
 class _RainLayerState extends State<RainLayer> with RainClock {
-  final _inkMarks = InkMarks();
+  final _inkCharacters = InkCharacters();
 
   @override
   bool get isFalling => widget.isFalling;
 
   @override
   void dispose() {
-    _inkMarks.dispose();
+    _inkCharacters.dispose();
     super.dispose();
   }
 
@@ -60,7 +60,7 @@ class _RainLayerState extends State<RainLayer> with RainClock {
           ? _RainLayerPainter(
               time: rainTime,
               edge: widget.edge,
-              inkMarks: _inkMarks,
+              inkCharacters: _inkCharacters,
               firstInk: widget.firstInk,
               secondInk: widget.secondInk,
               background: widget.background,
@@ -74,7 +74,7 @@ class _RainLayerPainter extends RainPainter {
   _RainLayerPainter({
     required this.time,
     required this.edge,
-    required super.inkMarks,
+    required super.inkCharacters,
     required super.firstInk,
     required super.secondInk,
     required super.background,

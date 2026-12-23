@@ -239,9 +239,9 @@ Future<double> _reachBelow(RainMark mark) async {
   const side = 320;
   const scale = 8.0;
   final recorder = PictureRecorder();
-  final inkMarks = InkMarks();
-  addTearDown(inkMarks.dispose);
-  inkMarks.strike(
+  final inkCharacters = InkCharacters();
+  addTearDown(inkCharacters.dispose);
+  inkCharacters.strike(
     Canvas(recorder),
     mark.character,
     const Offset(side / 2, side / 2),

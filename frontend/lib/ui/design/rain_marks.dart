@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'contrast.dart';
+
 /// A character struck once: with its middle at [center], measured from the top
 /// left corner of the box that is painted, in the type size [size] and turned
 /// clockwise by [turn] radians, in the first or the second of the two print
@@ -35,13 +37,9 @@ class LeastInk {
   /// The palest shade of [ink] with a little more than the contrast of 4.5:1
   /// that a text needs.
   static double _leastOn(Color ground, Color ink) {
-    final groundLight = ground.computeLuminance() + 0.05;
     for (var shade = 1; shade < _shades; shade++) {
-      final light =
-          Color.lerp(ground, ink, shade / _shades)!.computeLuminance() + 0.05;
-      final contrast =
-          math.max(light, groundLight) / math.min(light, groundLight);
-      if (contrast >= 4.6) return shade / _shades;
+      final printed = Color.lerp(ground, ink, shade / _shades)!;
+      if (contrastRatio(printed, ground) >= 4.6) return shade / _shades;
     }
     return 1;
   }
