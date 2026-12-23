@@ -30,7 +30,19 @@ String howLongAgo(
   int utcMs, {
   required int nowUtcMs,
   ZoneOffsetAt offsetAt = deviceZoneOffset,
-}) => throw UnimplementedError();
+}) {
+  final day = localDateOf(utcMs, offsetAt: offsetAt);
+  final today = localDateOf(nowUtcMs, offsetAt: offsetAt);
+  final days = today.difference(day).inDays;
+  if (days <= 0) return 'today';
+  if (days == 1) return 'yesterday';
+  if (days < 7) return DateFormat('EEEE').format(day);
+  if (days < 14) return 'last week';
+  if (days < 28) return '${days ~/ 7} weeks ago';
+  final months = (today.year - day.year) * 12 + today.month - day.month;
+  if (months == 1) return 'last month';
+  return DateFormat(months < 12 ? 'MMMM' : 'MMMM y').format(day);
+}
 
 final class DeviceTimeFormatter {
   const DeviceTimeFormatter({this.offsetAt = deviceZoneOffset});

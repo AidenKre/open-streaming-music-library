@@ -25,16 +25,22 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
   Future<HistorySnapshotToken> capture({
     required bool downloadedOnly,
     MediaKind? kind,
-  }) => _snapshots.capture((downloadedOnly: downloadedOnly, kind: null));
+  }) => _snapshots.capture((downloadedOnly: downloadedOnly, kind: kind));
 
-  /// Live hydration of the already loaded [refs] under the token's chip.
+  /// Live hydration of the already loaded [refs] under the token's chip and
+  /// kind, with the plays the snapshot holds.
   Stream<List<ResolvedRecent>> watchLoaded(
     HistorySnapshotToken token,
     List<RecentRef> refs,
-  ) => _recents.watchResolved(
-    refs,
-    downloadedOnly: _keyOf(token).downloadedOnly,
-  );
+  ) {
+    final key = _keyOf(token);
+    return _recents.watchResolved(
+      refs,
+      downloadedOnly: key.downloadedOnly,
+      kind: key.kind,
+      boundaryLocalId: token.boundaryLocalId,
+    );
+  }
 
   RecentsFilterKey _keyOf(HistorySnapshotToken token) {
     final key = token.filterKey;
@@ -65,6 +71,7 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
         after: after,
         limit: n,
         downloadedOnly: key.downloadedOnly,
+        kind: key.kind,
       ),
       cursorOf: (r) => r.ref,
     );
