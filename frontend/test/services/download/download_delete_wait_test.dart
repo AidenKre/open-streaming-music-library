@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart';
 import 'package:frontend/services/download/bounded_wait.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/worker_pool.dart';
@@ -109,6 +111,42 @@ void _bulkDeleteTest() {
   });
 }
 
+void _coverTest() {
+  test(
+    'a cover fetched for a download deleted meanwhile is not kept',
+    () async {
+      final world = await DownloadFreezeWorld.create();
+      final manager = await world.manager();
+      final track = await world.track('a');
+      await world.db
+          .into(world.db.trackmetadata)
+          .insert(
+            TrackmetadataCompanion.insert(
+              uuidId: 'a',
+              hasAlbumArt: const Value(true),
+              coverArtId: const Value(5),
+            ),
+          );
+      // The second request is the cover's: the row is cleared while it runs.
+      world.body = () async* {
+        if (world.requests == 2) {
+          await world.db.update(world.db.tracks).write(clearedDownloadColumns);
+        }
+        yield [1];
+      };
+
+      await manager.enqueueTracks([track], quality: originalQuality);
+      await downloadsAre(manager, (s) => s.jobs.single.isCompleted);
+
+      expect(world.requests, 2);
+      expect(
+        File('${world.folder.path}/cover_art/5.bin').existsSync(),
+        isFalse,
+      );
+    },
+  );
+}
+
 /// Holds the first download just before its rename, as a stuck disk would:
 /// inside the commit step, holding its file's path lock.
 ({Future<void> held, void Function() release}) _stick(DownloadManager m) {
@@ -162,6 +200,7 @@ void main() {
   group('waitAtMost', _waitTests);
   _secondDeleteTest();
   _bulkDeleteTest();
+  _coverTest();
 
   late DownloadFreezeWorld world;
   late DownloadManager manager;

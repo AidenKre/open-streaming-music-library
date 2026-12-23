@@ -632,7 +632,7 @@ class TrackDownloader {
     // Asked after any removal of this cover under way (a delete of another
     // download): a cover about to go is fetched again.
     if (await _coverArtStore.holds(coverArtId)) return;
-    await _coverArtStore.download(coverArtId);
+    await _coverArtStore.downloadIfUsed(coverArtId, _db.coverArtUsedByDownload);
   }
 
   Future<Directory>? _dirPreparation;
