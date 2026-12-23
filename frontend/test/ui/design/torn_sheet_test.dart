@@ -88,7 +88,7 @@ void _paperTests() {
     expect(
       painting.boundsOf(
         yellowInk,
-        within: const Rect.fromLTRB(8, 14, 292, 186),
+        within: Rect.fromLTRB(8, TornSheet.edgeRoom.height!, 292, 186),
       ),
       isNull,
     );
@@ -204,7 +204,7 @@ void _fromBottomTests() {
     expect(
       painting.boundsOf(
         yellowInk,
-        within: const Rect.fromLTRB(-5, 14, 305, 210),
+        within: Rect.fromLTRB(-5, TornSheet.edgeRoom.height!, 305, 210),
       ),
       isNull,
     );

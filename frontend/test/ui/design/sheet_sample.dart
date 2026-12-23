@@ -41,6 +41,9 @@ Widget deleteQuestion(ui.Image cover) => Sheet(
         OsmlSign.close,
         'Removed from the server and from every device for good.',
         ink: .error,
+        indent: 22,
+        signAt: 6,
+        width: 250,
       ),
       const SizedBox(height: 18),
       const _DottedLine(),
@@ -49,34 +52,51 @@ Widget deleteQuestion(ui.Image cover) => Sheet(
 );
 
 /// The question about a folder to upload.
-Widget folderQuestion() => const Sheet(
+Widget folderQuestion() => Sheet(
   name: '7 audio files (164 MB) in New Music',
   width: .medium,
-  buttons: [_Button('Cancel'), _Button('Upload', isPrinted: true)],
+  buttons: const [_Button('Cancel'), _Button('Upload', isPrinted: true)],
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _Remark(
-        OsmlSign.attention,
-        "1 folder couldn't be read in full, so not all of its files are "
-        'included.',
-        signInk: .warning,
+      OsmlLayoutBuilder(
+        builder: (_, layout) => _leftOut(
+          indent: layout.responsive(compact: 32, medium: 30),
+          width: layout.responsive(compact: 280, medium: 425),
+        ),
       ),
-      SizedBox(height: 6),
-      Padding(
-        padding: EdgeInsets.only(left: 32),
-        child: _Words('3 other files ignored', color: .textMuted),
-      ),
-      SizedBox(height: 24),
-      Row(
+      const SizedBox(height: 24),
+      const Row(
         children: [
           Expanded(child: _Words('Import without review', isBold: true)),
           Switch(label: 'Import without review', isOn: false, onChanged: _drop),
         ],
       ),
-      SizedBox(height: 18),
+      const SizedBox(height: 18),
     ],
   ),
+);
+
+/// What an upload of a folder leaves out, [indent] from the left and in lines
+/// of at most [width].
+Widget _leftOut({required double indent, required double width}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    _Remark(
+      OsmlSign.attention,
+      "1 folder couldn't be read in full, so not all of its files are "
+      'included.',
+      signInk: .warning,
+      indent: indent,
+      signAt: 12,
+      width: width,
+    ),
+    const SizedBox(height: 6),
+    Padding(
+      padding: EdgeInsets.only(left: indent),
+      child: const _Words('3 other files ignored', color: .textMuted),
+    ),
+  ],
 );
 
 void _drop(bool _) {}
@@ -165,6 +185,7 @@ Widget albumMenu(ui.Image cover) => Sheet(
             cover,
             coverSize: 48,
             title: 'Long Division',
+            lineGap: 1.5,
             detail: 'The Quiet Engines · 2021',
           ),
         ),
@@ -223,6 +244,9 @@ class _Remark extends StatelessWidget {
     this.words, {
     this.ink = OsmlColor.text,
     OsmlColor? signInk,
+    required this.indent,
+    required this.signAt,
+    required this.width,
   }) : _signInk = signInk ?? ink;
 
   final OsmlSign sign;
@@ -230,17 +254,32 @@ class _Remark extends StatelessWidget {
   final OsmlColor ink;
   final OsmlColor _signInk;
 
+  /// Where the words begin, and where the middle of the sign is.
+  final double indent;
+  final double signAt;
+
+  /// How wide a line of the words may be, at the text scale 1.
+  final double width;
+
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       SizedBox(
-        width: 32,
+        width: 2 * signAt,
         child: Center(
           child: Sign(sign, label: sign.name, ink: _signInk),
         ),
       ),
-      Expanded(child: _Words(words, color: ink)),
+      SizedBox(width: indent - 2 * signAt),
+      Flexible(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.textScalerOf(context).scale(width),
+          ),
+          child: _Words(words, color: ink),
+        ),
+      ),
     ],
   );
 }
@@ -249,12 +288,16 @@ class _Track extends StatelessWidget {
   const _Track(
     this.cover, {
     this.coverSize = 40,
+    this.lineGap = 0,
     required this.title,
     required this.detail,
   });
 
   final ui.Image cover;
   final double coverSize;
+
+  /// The room between the lines of [title] and [detail].
+  final double lineGap;
   final String title;
   final String detail;
 
@@ -267,6 +310,7 @@ class _Track extends StatelessWidget {
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: lineGap,
           children: [
             _Words(title, isBold: true),
             _Words(detail, step: .detail, color: .textMuted),

@@ -121,13 +121,15 @@ enum OsmlType {
   /// The heading of a section on wide.
   heading(OsmlTypeface.headline, 22, FontWeight.w700),
 
-  /// The title of an album, an artist or a dialog on compact.
+  /// The title of an album, an artist, a dialog or a sheet on compact, and of a
+  /// sheet wider than the narrow one on wide.
   displaySmall(OsmlTypeface.headline, 28, FontWeight.w700),
 
   /// The title of a page on compact.
   displayCompact(OsmlTypeface.headline, 32, FontWeight.w700),
 
-  /// The title of a page on wide, and of the playing track on compact.
+  /// The title of a page or a narrow sheet on wide, and of the playing track on
+  /// compact.
   display(OsmlTypeface.headline, 38, FontWeight.w700),
 
   /// The title of an album or an artist on wide, and of Home's playing track.

@@ -251,6 +251,28 @@ void _buttonTests() {
       await goBack(tester);
     }
   });
+
+  testWidgets('buttons that fit only without the space between them each have '
+      'a line', (tester) async {
+    final stage = PanelStage(tester);
+    await stage.show(window: wideWindow, heights: wideBar);
+    await stage.open(
+      (_) => Sheet(
+        name: 'Upload',
+        buttons: [
+          // The narrow sheet has 368 pixels for them.
+          stage.part('Cancel', size: const Size(180, 48)),
+          stage.part('Main', size: const Size(180, 48)),
+        ],
+        child: _line,
+      ),
+    );
+
+    expect(
+      targetOf(tester, 'Main').bottom,
+      lessThan(targetOf(tester, 'Cancel').top),
+    );
+  });
 }
 
 void _nameTests() {

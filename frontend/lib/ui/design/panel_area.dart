@@ -31,6 +31,7 @@ class PanelArea {
   /// The open panels, the top one last.
   final _panels = <_EnteredPanel>[];
   final _pageCover = ValueNotifier(PageCover.none);
+  final _isPlayerCovered = ValueNotifier(false);
 
   /// Both are 0 until the frame tells them, and while its bar is covered.
   ValueListenable<ClearHeights> get clearHeights => _clearHeights;
@@ -38,6 +39,11 @@ class PanelArea {
   /// What the open panels ask for together: [PageCover.blurred] when one of
   /// them does.
   ValueListenable<PageCover> get pageCover => _pageCover;
+
+  /// Whether an open panel lies over the part of the bar above its tabs, where
+  /// the mini player is. Whoever draws the bar hides that part from a screen
+  /// reader for as long.
+  ValueListenable<bool> get isPlayerCovered => _isPlayerCovered;
 
   /// Takes the heights of the frame's bar, also while that is covered.
   void setHeights({required double bar, required double tabs}) {
@@ -59,31 +65,37 @@ class PanelArea {
   ///
   /// [cancel] closes the panel as its Cancel does and answers whether it went:
   /// false when it may not be left now. [remove] takes it away in any case.
+  /// [coversPlayer] is what the panel means for [isPlayerCovered].
   OpenPanel enter({
     required bool blursPage,
+    bool coversPlayer = false,
     required bool Function() cancel,
     required VoidCallback remove,
   }) {
     final panel = _EnteredPanel(
       this,
       blursPage: blursPage,
+      coversPlayer: coversPlayer,
       cancel: cancel,
       remove: remove,
     );
     _panels.add(panel);
-    _updatePageCover();
+    _updateCovers();
     return panel;
   }
 
   void _leave(_EnteredPanel panel) {
-    if (_panels.remove(panel)) _updatePageCover();
+    if (_panels.remove(panel)) _updateCovers();
   }
 
-  void _updatePageCover() => _pageCover.value = switch (_panels) {
-    [] => PageCover.none,
-    _ when _panels.any((panel) => panel.blursPage) => PageCover.blurred,
-    _ => PageCover.sharp,
-  };
+  void _updateCovers() {
+    _pageCover.value = switch (_panels) {
+      [] => PageCover.none,
+      _ when _panels.any((panel) => panel.blursPage) => PageCover.blurred,
+      _ => PageCover.sharp,
+    };
+    _isPlayerCovered.value = _panels.any((panel) => panel.coversPlayer);
+  }
 
   /// Cancels every open panel, the top one first, and answers whether all are
   /// gone. One that may not be left stays, and those below it are still asked.
@@ -117,12 +129,14 @@ class _EnteredPanel implements OpenPanel {
   _EnteredPanel(
     this._area, {
     required this.blursPage,
+    required this.coversPlayer,
     required this.cancel,
     required this.remove,
   });
 
   final PanelArea _area;
   final bool blursPage;
+  final bool coversPlayer;
   final bool Function() cancel;
   final VoidCallback remove;
   bool _isBeingCancelled = false;

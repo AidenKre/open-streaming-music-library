@@ -16,11 +16,18 @@ import 'tokens.dart';
 enum PanelPlace {
   /// In the middle of what the bar with its tabs leaves free, over a blurred
   /// page.
-  centred,
+  centred(blursPage: true, coversPlayer: false),
 
   /// Down on the tabs, over the rest of the bar and a sharp page, which is
   /// dimmed a little less in the dark theme.
-  bottom,
+  bottom(blursPage: false, coversPlayer: true);
+
+  const PanelPlace({required bool blursPage, required bool coversPlayer})
+    : _blursPage = blursPage,
+      _coversPlayer = coversPlayer;
+
+  final bool _blursPage;
+  final bool _coversPlayer;
 }
 
 /// A panel over the page, above a scrim that dims it: a sheet or a dialog. It
@@ -30,7 +37,8 @@ enum PanelPlace {
 /// edge of what [place] leaves clear of the [PanelArea.clearHeights], and
 /// follow it. Below that edge everything takes presses and is read by a screen
 /// reader as if no panel were open; where nothing is left clear, the scrim
-/// covers the whole window. Above it a screen reader finds only the top panel.
+/// covers the whole window. Above it a screen reader finds only the top panel,
+/// as the frame hides from it what the [area] says is covered.
 ///
 /// Back, Escape, a press on the scrim and the dismiss of a screen reader cancel
 /// the panel: it closes with null. While a [PopScope] in it forbids that, they
@@ -86,7 +94,8 @@ class PanelRoute<T> extends PopupRoute<T> {
     super.install();
     _openerScope ??= FocusManager.instance.primaryFocus?.nearestScope;
     _openPanel = area.enter(
-      blursPage: place == PanelPlace.centred,
+      blursPage: place._blursPage,
+      coversPlayer: place._coversPlayer,
       cancel: _cancelNow,
       remove: () => navigator!.removeRoute(this),
     );
@@ -243,7 +252,8 @@ class _OverScrim extends StatelessWidget {
           place: place,
           builder: (context, clear) => Padding(
             padding: EdgeInsets.only(bottom: clear),
-            // With a bar the covered page hides itself, and the bar is read.
+            // With a bar the frame hides what is covered of it and of the page,
+            // and the rest of the bar is read.
             child: BlockSemantics(
               blocking: isTop && clear == 0,
               child: GestureDetector(

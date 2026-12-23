@@ -296,6 +296,24 @@ void _screenReaderTests() {
     await goBack(tester);
     expect(stage.spoken, {'page', 'opener', 'player', 'tabs'});
   });
+
+  testWidgets(
+    'while a panel from the bottom lies over the mini player a screen '
+    'reader finds the tabs and not the player',
+    (tester) async {
+      final stage = PanelStage(tester);
+      await stage.show();
+
+      await stage.open(stage.panelOf(['first']), place: PanelPlace.bottom);
+      expect(stage.spoken, {'first', 'tabs'});
+      await stage.open(stage.panelOf(['second']), from: 'first');
+      expect(stage.spoken, {'second', 'tabs'});
+
+      await goBack(tester);
+      await goBack(tester);
+      expect(stage.spoken, {'page', 'opener', 'player', 'tabs'});
+    },
+  );
 }
 
 void _areaTests() {
@@ -393,6 +411,23 @@ void _focusTests() {
     expect(FocusScope.of(stage.contextOf('page')).hasFocus, isTrue);
     await pressKey(tester, LogicalKeyboardKey.tab);
     expect(stage.focused, 'page');
+  });
+
+  testWidgets('a panel that opens as another one closes keeps the focus', (
+    tester,
+  ) async {
+    final stage = PanelStage(tester);
+    await stage.show(heights: null);
+    await stage.open(stage.panelOf(['first']));
+
+    Navigator.of(stage.contextOf('first')).pop();
+    await stage.open(stage.panelOf(['second']));
+    // Tab would also go from the page into the panel.
+    expect(FocusScope.of(stage.contextOf('page')).hasFocus, isFalse);
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    expect(stage.focused, 'second');
+    expect(FocusScope.of(stage.contextOf('page')).hasFocus, isFalse);
   });
 }
 

@@ -49,6 +49,11 @@ class _Scene {
 
 final _scenes = [
   _Scene('short', sheet: (_) => folderQuestion()),
+  _Scene(
+    'over_settings',
+    page: settingsOnCompact,
+    sheet: (_) => folderQuestion(),
+  ),
   _Scene('scrolling', sheet: (cover) => changedDownloads(cover, count: 8)),
   _Scene('keyboard', keyboard: 336, sheet: (_) => deletionReview()),
   _Scene(

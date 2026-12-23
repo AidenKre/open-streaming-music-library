@@ -328,6 +328,23 @@ const albumsOnCompact = SamplePage(
   ],
 );
 
+/// The top of the settings, as far down as no sheet of the approved pages lies
+/// over it.
+const settingsOnCompact = SamplePage(
+  frames: [Rect.fromLTWH(10, 4, 96, 44), Rect.fromLTWH(16, 58, 358, 44)],
+  fills: [(Rect.fromLTWH(16, 118, 85, 30), .text)],
+  words: [
+    ('<  BACK', Offset(25, 17), .label, .textMuted),
+    ('SETTINGS', Offset(142, 5), .displayCompact, .text),
+    (r'o\ Search settings', Offset(34, 71), .body, .textMuted),
+    ('Playback', Offset(24, 124), .detail, .textInverse),
+    ('Downloads', Offset(113, 124), .detail, .text),
+    ('Home', Offset(211, 124), .detail, .text),
+    ('Appearance', Offset(266, 124), .detail, .text),
+    ('More', Offset(372, 124), .detail, .text),
+  ],
+);
+
 /// The mini player with the tabs, 112 high.
 const barOnCompact = SamplePage(
   fills: [

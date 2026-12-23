@@ -24,6 +24,17 @@ class TornSheet extends StatelessWidget {
   final Widget child;
   final bool _fromBottom;
 
+  /// The room at the top of a sheet that its torn edge and the marks along it
+  /// reach into. Content that scrolls begins below it.
+  static const edgeRoom = SizedBox(height: 8);
+
+  /// How far the paper is torn at its top, how large the marks along a torn
+  /// edge are, and how far below the top edge their middle is. [edgeRoom]
+  /// follows from these.
+  static const _tornTop = 3.2;
+  static const _markSize = 9.5;
+  static const _marksBelowTop = 1.0;
+
   @override
   Widget build(BuildContext context) {
     final color = context.osml.color;
@@ -65,7 +76,7 @@ class _SheetPainter extends CustomPainter {
         sheet,
         seed: fromBottom ? 47 : 17,
         amplitude: 1.2,
-        tornTop: 3.2,
+        tornTop: TornSheet._tornTop,
         tornBottom: fromBottom ? null : 3.6,
       ),
       Paint()..color = paper,
@@ -105,7 +116,7 @@ class _SheetPainter extends CustomPainter {
     final marks = InkMarks(canvas, weight: FontWeight.w400);
     void strike(String characters, Offset from, Offset to, int seed) =>
         marks.strikeLine(
-          MarkLine(characters, gap: 6, size: 9.5, missing: 0.2),
+          MarkLine(characters, gap: 6, size: TornSheet._markSize, missing: 0.2),
           from,
           to,
           ink: edgeInk,
@@ -114,8 +125,8 @@ class _SheetPainter extends CustomPainter {
 
     strike(
       "^.'`,~v-",
-      sheet.topLeft + const Offset(4, 1),
-      sheet.topRight + const Offset(-4, 1),
+      sheet.topLeft + const Offset(4, TornSheet._marksBelowTop),
+      sheet.topRight + const Offset(-4, TornSheet._marksBelowTop),
       18,
     );
     if (!fromBottom) {

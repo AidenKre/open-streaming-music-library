@@ -24,7 +24,7 @@ const ClearHeights compactBar = (bar: 112, tabs: 56);
 const ClearHeights wideBar = (bar: 62, tabs: 0);
 
 /// A frame as the app has one: a page in a navigator of its own, which a panel
-/// covers, and below it a bar, which none covers.
+/// covers, and below it a bar.
 class PanelFrame extends StatefulWidget {
   const PanelFrame({
     super.key,
@@ -173,7 +173,18 @@ class PanelStage {
   Widget _barOf(ClearHeights heights) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Expanded(child: part('player')),
+      Expanded(
+        child: Builder(
+          builder: (context) => ValueListenableBuilder(
+            valueListenable: PageFrameScope.panelAreaOf(
+              context,
+            ).isPlayerCovered,
+            builder: (_, isCovered, player) =>
+                ExcludeSemantics(excluding: isCovered, child: player),
+            child: part('player'),
+          ),
+        ),
+      ),
       SizedBox(height: heights.tabs, child: part('tabs')),
     ],
   );

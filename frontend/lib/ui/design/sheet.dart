@@ -30,7 +30,8 @@ enum SheetWidth {
 }
 
 /// A torn sheet of paper with tape at its upper corners, in a [PanelRoute],
-/// which says by its [PanelRoute.place] where the sheet stands:
+/// which says by its [PanelRoute.place] where the sheet stands; outside of one
+/// it is centred:
 ///
 /// - centred, on a phone with 10 pixels of page at each side, otherwise as wide
 ///   as [width];
@@ -81,12 +82,12 @@ class Sheet extends StatelessWidget {
       builder: (context, layout) => LayoutBuilder(
         builder: (context, room) => ConstrainedBox(
           constraints: BoxConstraints(maxHeight: room.maxHeight * 0.85),
-          child: switch (ModalRoute.of(context)) {
-            PanelRoute(place: .bottom) => SizedBox(
+          child: switch (_placeOf(context)) {
+            .bottom => SizedBox(
               width: room.maxWidth - 2 * 6,
               child: _paperFromBottom(layout),
             ),
-            _ => SizedBox(
+            .centred => SizedBox(
               width: _centredWidth(room.maxWidth - 2 * 10, layout),
               child: _centredPaper(_Margins.of(layout, width), layout),
             ),
@@ -95,6 +96,12 @@ class Sheet extends StatelessWidget {
       ),
     ),
   );
+
+  static PanelPlace _placeOf(BuildContext context) =>
+      switch (ModalRoute.of(context)) {
+        PanelRoute(:final place) => place,
+        _ => .centred,
+      };
 
   double _centredWidth(double most, OsmlLayout layout) =>
       layout.atLeast(.medium) ? math.min(width._pixels, most) : most;
@@ -105,12 +112,12 @@ class Sheet extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: _tornEdge),
+          TornSheet.edgeRoom,
           Flexible(
             child: _ScrollingContent(
               padding: EdgeInsets.fromLTRB(
                 margins.side,
-                margins.top - _tornEdge,
+                margins.top,
                 margins.side,
                 0,
               ),
@@ -166,10 +173,6 @@ class Sheet extends StatelessWidget {
   );
 }
 
-/// How far the torn upper edge and its marks reach into the paper. Content that
-/// scrolls stays out of there.
-const _tornEdge = 8.0;
-
 /// Where the content of a centred sheet stands on the paper, and how its name
 /// is printed.
 class _Margins {
@@ -188,7 +191,7 @@ class _Margins {
       ? switch (width) {
           .narrow => const _Margins(
             side: 36,
-            top: 23,
+            top: 15,
             bottom: 22,
             belowName: 24,
             nameStep: .display,
@@ -197,15 +200,17 @@ class _Margins {
           .medium || .wide => const _Margins(
             side: 40,
             besideButtons: 36,
-            top: 40,
+            top: 32,
             bottom: 40,
             belowName: 28,
           ),
         }
-      : const _Margins(side: 18, top: 28, bottom: 20, belowName: 18);
+      : const _Margins(side: 18, top: 20, bottom: 20, belowName: 18);
 
   final double side;
   final double besideButtons;
+
+  /// Below the [TornSheet.edgeRoom].
   final double top;
   final double bottom;
   final double belowName;
