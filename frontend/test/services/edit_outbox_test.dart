@@ -277,7 +277,7 @@ void main() {
       final values = jsonDecode(row.valuesJson) as Map<String, dynamic>;
       expect(values, {'title': 'A', 'artist': 'B'});
       expect(row.writeMode, 'db_and_master'); // escalated, never downgrades
-      expect(row.baseRevision, 5); // first base of the batch
+      expect(row.baseRevision, 5); // first base of the row
 
       // Optimistic local write applied to the denormalized columns.
       final meta = await db
@@ -1797,7 +1797,7 @@ void main() {
       );
       await outbox.flush();
 
-      // An empty batch has no field to verify server-side, so a 409 on it must
+      // An empty edit has no field to verify server-side, so a 409 on it must
       // never be treated as "already applied" — that would silently drop the
       // master retag with no visible surface. It must land in the normal
       // conflict path instead.
@@ -1949,7 +1949,7 @@ void main() {
         revision: 5,
       ); // optimistic value lingers
       // A take-server resolution made offline: the refetch couldn't run, so the
-      // marker survives. Its values/base belong to the batch the user DISCARDED.
+      // marker survives. Its values/base belong to the edit the user DISCARDED.
       await db.customStatement(
         'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
         'base_revision, status, original_values_json, updated_at) VALUES '
@@ -1970,8 +1970,8 @@ void main() {
         baseRevision: 9,
       );
 
-      // The new batch must not resurrect the discarded values, inherit the
-      // discarded batch's write mode, or coalesce onto its stale base.
+      // The new edit must not resurrect the discarded values, inherit the
+      // discarded edit's write mode, or coalesce onto its stale base.
       final row = await db.select(db.pendingEdits).getSingle();
       expect(row.status, 'pending');
       expect(
@@ -1984,14 +1984,14 @@ void main() {
       expect(
         row.baseRevision,
         9,
-        reason: 'the new edit coalesced onto the discarded batch\'s stale base',
+        reason: 'the new edit coalesced onto the discarded edit\'s stale base',
       );
       expect(
         row.writeMode,
         'db_only',
         reason:
-            'the discarded batch\'s master-write escalation leaked into '
-            'the new batch',
+            'the discarded edit\'s master-write escalation leaked into '
+            'the new edit',
       );
     },
   );
@@ -1999,7 +1999,7 @@ void main() {
   test('re-editing a track with a rejected edit starts fresh', () async {
     final db = await _boundDb();
     await seedTrackRow(db, 'u1', title: 'Mine', revision: 5);
-    // A permanently-rejected batch: the optimistic write was already
+    // A permanently-rejected edit: the optimistic write was already
     // reverted, but the row itself (with its stale, refused values) is left
     // around as a visible rejection until dismissed.
     await db.customStatement(
@@ -2029,7 +2029,7 @@ void main() {
       jsonDecode(row.valuesJson),
       {'album': 'Greatest Hits'},
       reason:
-          'the rejected batch\'s discarded title/artist:null values '
+          'the rejected edit\'s discarded title/artist:null values '
           'were coalesced into a save the user never made',
     );
     expect(row.baseRevision, 9);
@@ -2037,7 +2037,7 @@ void main() {
       row.writeMode,
       'db_only',
       reason:
-          'the rejected batch\'s master-write escalation leaked into '
+          'the rejected edit\'s master-write escalation leaked into '
           'the new edit',
     );
   });
@@ -2088,7 +2088,7 @@ void main() {
         rows.single.baseRevision,
         9,
         reason:
-            'enqueue rebased onto the stale conflicted batch instead of '
+            'enqueue rebased onto the stale conflicted edit instead of '
             'starting fresh',
       );
     },
