@@ -397,12 +397,21 @@ def build_world(settings: Settings) -> World:
     return world
 
 
+def build_marked_world(settings: Settings) -> World:
+    """``build_world`` with the disk marks written as start-up writes them."""
+    from app.services.disk_marks import write_disk_marks_once
+
+    world = build_world(settings)
+    write_disk_marks_once(world.db, settings.music_library_dir, settings.user_import_dir)
+    return world
+
+
 @pytest.fixture
 def user_delete_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     """The populated two-user data dir under ``tmp_path``, with the working
     directory moved there."""
     monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
+    return build_marked_world(cli_settings(tmp_path))
 
 
 @pytest.fixture

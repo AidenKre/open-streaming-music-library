@@ -39,18 +39,8 @@ from app.database import (
 )
 from app.library import Library, library_root
 from app.library_folders import FolderChoice
-from app.routers.app_info import router as app_info_router
-from app.routers.auth import router as auth_router
-from app.routers.catalog import router as catalog_router
-from app.routers.deletions import router as deletions_router
-from app.routers.duplicates import router as duplicates_router
-from app.routers.history import router as history_router
-from app.routers.jobs import router as jobs_router
-from app.routers.lastfm import router as lastfm_router
-from app.routers.streaming import router as streaming_router
+from app.routers.all_routers import ALL_ROUTERS
 from app.routers.tracks import TagEditCounts
-from app.routers.tracks import router as tracks_router
-from app.routers.uploads import router as uploads_router
 from app.services import (
     CoverArtContext,
     CoverArtManager,
@@ -72,6 +62,7 @@ from app.services import (
 )
 from app.services import file_watcher as file_watcher_module
 from app.services import upload_receipt as upload_receipts
+from app.services.account_removal import AccountRemovalWorker
 from app.services.conversion import (
     ConversionOrchestrator,
     reconcile_conversion_jobs,
@@ -136,11 +127,7 @@ from app.services.track_source import (
 from app.services.transcoder import resolve_default_quality
 from app.services.transfer_count import TransferCount
 from app.services.upload_receipt import ReceiptRuntime
-from app.services.user_delete import (
-    RECORDED_ROOT_KEYS,
-    DeletePaths,
-    resume_user_deletes,
-)
+from app.services.user_delete import DeletePaths, start_user_deletes
 from app.services.waiting_work import WaitingWork
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
@@ -180,17 +167,8 @@ class _BackgroundWorker(Protocol):
 # The POSIX instance lock (taken in startup_event) lets
 # one process own the data folder; run with --workers 1.
 app = FastAPI(lifespan=lifespan)
-app.include_router(uploads_router)
-app.include_router(deletions_router)
-app.include_router(duplicates_router)
-app.include_router(history_router)
-app.include_router(auth_router)
-app.include_router(lastfm_router)
-app.include_router(catalog_router)
-app.include_router(streaming_router)
-app.include_router(app_info_router)
-app.include_router(tracks_router)
-app.include_router(jobs_router)
+for router in ALL_ROUTERS:
+    app.include_router(router)
 # The auth boundary is the outermost user middleware. Starlette
 # wraps the last-added middleware outermost, so add any future middleware
 # before this line.
@@ -507,6 +485,7 @@ def _startup_locked() -> None:
         _start_upload_janitor(database, uploads_root, start_up_janitor)
     if settings.enable_deletion_worker:
         _start_deletion_worker(database)
+    _start_account_removal(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
     # The work monitor: last of the sources it counts, after the workers that drain them.
@@ -556,9 +535,7 @@ def _open_database() -> Database:
         raise RuntimeError("Database initialization failed")
     app.state.server_instance_id = database.get_server_instance_id()
     app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
-    for key in RECORDED_ROOT_KEYS:
-        database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
-    resume_user_deletes(database, DeletePaths.from_settings(settings))
+    start_user_deletes(database, settings)
     # Build the dummy hash now so the first unknown-user login is not slower.
     prepare_dummy_hash(settings)
     if settings.osml_insecure_fast_password_hashing:
@@ -1071,6 +1048,17 @@ def _start_deletion_worker(database: Database) -> None:
     deletion_worker.start()
 
 
+def _start_account_removal(database: Database) -> None:
+    worker = AccountRemovalWorker(
+        database,
+        DeletePaths.from_settings(settings),
+        cover_lock=app.state.cover_art_manager.held,
+        caches=(app.state.encoded_cache, app.state.default_cache),
+    )
+    app.state.account_removal_worker = worker
+    worker.start()
+
+
 def _start_identity_workers() -> None:
     if settings.enable_identity_worker:
         shared = IdentityWorkerShared()
@@ -1260,6 +1248,7 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("work_monitor", None),
     ("lastfm_sender", None),
     ("deletion_worker", None),
+    ("account_removal_worker", None),
     ("upload_janitor_thread", None),
     ("upload_commit_worker", "upload_commit_registry"),
     ("upload_validation_worker", "upload_validation_registry"),

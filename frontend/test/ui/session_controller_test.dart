@@ -408,7 +408,7 @@ void main() {
       test('only the sign-in was not saved: the sentence', () async {
         expect(
           await after(LocalResetException([notSaved()])),
-          'Could not save the sign-in on this device.',
+          'Your sign-in could not be saved on this device.',
         );
       });
 
@@ -425,7 +425,7 @@ void main() {
               notSaved(),
             ]),
           ),
-          'Could not save the sign-in on this device.',
+          'Your sign-in could not be saved on this device.',
         );
       });
 
@@ -638,7 +638,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Could not save the sign-in on this device.'),
+        find.text('Your sign-in could not be saved on this device.'),
         findsOneWidget,
       );
       await tester.tap(find.text('OK'));

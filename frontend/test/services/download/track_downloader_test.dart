@@ -168,7 +168,7 @@ void main() {
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
     expect(row.filePath, isNotNull);
-    expect(File(row.filePath!).existsSync(), isTrue);
+    expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
     expect(row.downloadedBitrateKbps, 320);
     expect(row.fileSizeBytes, 5);
   });
@@ -358,7 +358,7 @@ void main() {
         expect(outcome.kind, DownloadOutcomeKind.success);
         final row = await _row(db, 'abc');
         expect(row.damagedFilePath, isNull);
-        expect(File(row.filePath!).existsSync(), isTrue);
+        expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
         expect(damaged.existsSync(), isFalse);
       },
     );
@@ -423,7 +423,11 @@ void main() {
       );
       final row = await _row(db, 'abc');
       expect((row.filePath, row.damagedFilePath), (path, null));
-      expect(File(path).lengthSync(), 3, reason: 'the new bytes, kept');
+      expect(
+        disk(tempDir, path).lengthSync(),
+        3,
+        reason: 'the new bytes, kept',
+      );
     });
   });
 
@@ -555,8 +559,8 @@ void main() {
 
           final path = await downloadWith(extension);
 
-          expect(path, p.join(tempDir.path, 'tracks', 'abc.audio'));
-          expect(File(path!).readAsBytesSync(), [1, 2, 3]);
+          expect(path, 'abc.audio');
+          expect(disk(tempDir, path!).readAsBytesSync(), [1, 2, 3]);
           expect(filesOutsideDownloads(), before);
           expect(
             Directory(
@@ -569,19 +573,13 @@ void main() {
     }
 
     test('a plain extension is kept', () async {
-      expect(
-        await downloadWith('m4a'),
-        p.join(tempDir.path, 'tracks', 'abc.m4a'),
-      );
+      expect(await downloadWith('m4a'), 'abc.m4a');
     });
 
     // On a case-insensitive disk `abc.M4A` and `abc.m4a` are one file,
     // while the superseded set and the clean-up compare paths as strings.
     test('an upper-case extension is saved in lower case', () async {
-      expect(
-        await downloadWith('M4A'),
-        p.join(tempDir.path, 'tracks', 'abc.m4a'),
-      );
+      expect(await downloadWith('M4A'), 'abc.m4a');
     });
 
     test('an upper-case extension over a damaged copy of the same name keeps '
@@ -610,12 +608,12 @@ void main() {
       expect(outcome.kind, DownloadOutcomeKind.success);
       final row = await _row(db, 'abc');
       expect(
-        File(row.filePath!).existsSync(),
+        disk(tempDir, row.filePath!).existsSync(),
         isTrue,
         reason: 'the new download, not cleaned up as the damaged copy',
       );
-      expect(File(row.filePath!).readAsBytesSync(), [1, 2, 3]);
-      expect((row.filePath, row.damagedFilePath), (damaged.path, null));
+      expect(disk(tempDir, row.filePath!).readAsBytesSync(), [1, 2, 3]);
+      expect((row.filePath, row.damagedFilePath), ('abc.m4a', null));
     });
   });
 
@@ -1689,7 +1687,7 @@ void main() {
             for (final r in await db.select(db.ownedFileCleanupEntries).get())
               r.path,
           ],
-          [p.join(tracks.path, 'u1.m4a')],
+          ['u1.m4a'],
         );
 
         // Until the reset finishes no binding exists (a pending reset runs
