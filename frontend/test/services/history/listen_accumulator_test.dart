@@ -66,7 +66,7 @@ void main() {
   });
 
   test('backward positions within an interval are not credited (a stray '
-      'step back is ignored; re-specified after the branch audit)', () {
+      'step back is ignored)', () {
     anchorAt(10, 0);
     at(12, 2);
     at(11, 3); // backwards, no boundary, not settling: ignored
@@ -113,7 +113,7 @@ void main() {
     expect(acc.creditedMicros, (3.77 * _s).round());
   });
 
-  group('branch audit (5B): stale anchors, late stalls, stray ticks', () {
+  group('stale anchors, late stalls, stray ticks', () {
     void settle(double positionSeconds, double monotonicSeconds) => acc.sample(
       positionMicros: (positionSeconds * _s).round(),
       monotonicMicros: (monotonicSeconds * _s).round(),
@@ -121,7 +121,7 @@ void main() {
     );
 
     test('short → long advance: a stale anchor with one extrapolated tick '
-        'still re-anchors (M2)', () {
+        'still re-anchors', () {
       anchorAt(3, 0); // the previous (3 s) item's end, not clamped
       at(3.2, 0.2); // one extrapolated tick earns 0.2 s
       at(0.2, 0.3); // the real position: behind the anchor
@@ -129,8 +129,7 @@ void main() {
       expect(acc.creditedMicros, 30 * _s);
     });
 
-    test('a stray cause-less tick near 0 before a loop restart is ignored '
-        '(M3)', () {
+    test('a stray cause-less tick near 0 before a loop restart is ignored', () {
       anchorAt(0, 0);
       at(10, 10);
       at(0.05, 10.1); // ordering race: a tick of the next loop

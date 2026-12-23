@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
+from app.core.api_errors import operation_conflict
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
@@ -49,7 +50,6 @@ from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage
 from app.services.upload_errors import (
     UploadError,
     commit_disk_full,
-    operation_conflict,
     tag_write_failed,
     tag_write_unsupported,
     upload_commit_failed,
@@ -147,7 +147,7 @@ def accept(
             now=now,
         )
     except OperationConflict as exc:
-        raise operation_conflict() from exc
+        raise operation_conflict(UploadError) from exc
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "replay":

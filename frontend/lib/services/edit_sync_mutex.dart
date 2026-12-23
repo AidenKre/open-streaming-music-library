@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// A minimal FIFO async mutex (we only need this one place). Serializes the
 /// outbox's local **optimistic write** and its **flush** against the `/changes`
