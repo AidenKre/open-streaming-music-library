@@ -199,7 +199,7 @@ final class OpenRanking extends Destination {
   final StatsRange range;
 
   @override
-  List<Object?> get fields => [kind];
+  List<Object?> get fields => [kind, range];
 }
 
 final class OpenChangeServer extends Destination {

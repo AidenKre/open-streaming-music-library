@@ -116,7 +116,9 @@ class Capabilities {
 
   /// The person's first language and region (`en_US`). Asked every time: they
   /// can change it while the app runs.
-  String get localeName => _localeName ?? (throw UnimplementedError());
+  String get localeName =>
+      _localeName ??
+      ServicesBinding.instance.platformDispatcher.locale.toString();
 
   /// Flutter's accessibility features leave out the system's reduce-motion
   /// setting, so the app's own runner has to tell it.

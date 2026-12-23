@@ -121,7 +121,21 @@ class ListeningStatsRepository {
     StatsRange range,
     int boundaryLocalId,
     int capturedNowUtcMs,
-  ) => throw UnimplementedError();
+  ) async {
+    final window = range.resolve(capturedNowUtcMs, offsetAt: _offsetAt);
+    final points = await _secondsByInstant(
+      _vars(range, boundaryLocalId, capturedNowUtcMs),
+    );
+    final plan = window.bucketPlan(
+      earliestListenUtcMs: points.firstOrNull?.instant,
+    );
+    final zone = window.isLocal ? _offsetAt : (int _) => Duration.zero;
+    return {
+      for (final bucket in _bucketsOf(plan, points))
+        if (bucket.listeningSeconds > 0)
+          localDateOf(bucket.startUtcMs, offsetAt: zone),
+    };
+  }
 
   Future<ListeningStats> _load(
     StatsRange range,
@@ -131,13 +145,12 @@ class ListeningStatsRepository {
     final window = range.resolve(capturedNowUtcMs, offsetAt: _offsetAt);
     final vars = _vars(range, boundaryLocalId, capturedNowUtcMs);
     final totals = await _totals(vars);
-    final plan = window.bucketPlan(
-      earliestListenUtcMs: totals.read<int?>('earliest'),
-    );
-    final points = window.isLocal ? await _secondsByInstant(vars, plan) : null;
+    final firstListenUtcMs = totals.read<int?>('earliest');
+    final plan = window.bucketPlan(earliestListenUtcMs: firstListenUtcMs);
+    final points = window.isLocal ? await _secondsByInstant(vars) : null;
     final buckets = points == null
         ? await _buckets(window, plan, vars)
-        : _localBuckets(plan, points);
+        : _bucketsOf(plan, points);
     final activeDays = points == null
         ? totals.read<int>('days')
         : _localDayCount(points);
@@ -162,7 +175,7 @@ class ListeningStatsRepository {
         qualifiedPlays: totals.read<int>('q'),
         uniqueTracks: totals.read<int>('uniq'),
         activeDays: activeDays,
-        firstListenUtcMs: null,
+        firstListenUtcMs: firstListenUtcMs,
       ),
       unavailable: ListeningSubtotal(
         listeningSeconds: totals.read<double>('u_secs'),
@@ -199,23 +212,20 @@ class ListeningStatsRepository {
     ];
   }
 
-  /// The counted listens of a local range, one row per quarter hour of UTC,
+  /// The counted listens of a range, one row per quarter hour of UTC,
   /// ascending: every zone offset in use puts local midnights and hours on
-  /// quarter-hour boundaries, so no row straddles two days or buckets. Empty
-  /// when the plan has no bucket.
+  /// quarter-hour boundaries, so no row straddles two days or buckets.
   Future<List<({int instant, double secs})>> _secondsByInstant(
     List<Variable> vars,
-    StatsBucketPlan plan,
   ) async {
-    if (plan.spans.isEmpty) return const [];
     final rows = await _db
         .customSelect(
           'SELECT (occurred_at / 900000) * 900000 AS instant, '
           'SUM(seconds_played) AS secs '
           'FROM history_events '
-          'WHERE $_baseFilter AND $_inRange AND occurred_at >= ?6 '
+          'WHERE $_baseFilter AND $_inRange '
           'GROUP BY occurred_at / 900000 ORDER BY instant',
-          variables: [...vars, Variable.withInt(plan.spans.first.startUtcMs)],
+          variables: vars.sublist(0, 4),
           readsFrom: {_db.historyEvents},
         )
         .get();
@@ -227,7 +237,7 @@ class ListeningStatsRepository {
 
   /// The seconds of [points] in the plan's buckets, which tile the window:
   /// each instant falls in the one bucket that holds it.
-  List<ListeningBucket> _localBuckets(
+  List<ListeningBucket> _bucketsOf(
     StatsBucketPlan plan,
     List<({int instant, double secs})> points,
   ) {

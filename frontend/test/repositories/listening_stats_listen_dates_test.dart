@@ -145,13 +145,19 @@ void _dateTests() {
       final db = testDatabase();
       await CatalogSeed(db).listen(utcMs(2026, 6, 30, 20), 31);
 
-      Future<Set<DateTime>> months(ZoneOffsetAt zone) => _repo(
-        db,
-        zone,
-      ).datesWithListens(LocalYearRange(2026), _boundary, _now);
+      Future<Set<DateTime>> months(ZoneOffsetAt zone, StatsRange year) =>
+          _repo(db, zone).datesWithListens(year, _boundary, _now);
 
-      expect(await months(_east), {DateTime.utc(2026, 7)});
-      expect(await months(_west), {DateTime.utc(2026, 6)});
+      expect(await months(_east, LocalYearRange(2026)), {
+        DateTime.utc(2026, 7),
+      });
+      expect(await months(_west, LocalYearRange(2026)), {
+        DateTime.utc(2026, 6),
+      });
+      // A UTC year has UTC months, whatever the zone.
+      expect(await months(_west, StatsRange.year(2026)), {
+        DateTime.utc(2026, 6),
+      });
     });
   });
 }
