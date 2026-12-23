@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/app_theme.dart';
+import 'package:frontend/ui/shell/app_root.dart';
 
 /// How long the screen stays still after each `SCENARIO_SHOT` line.
 const scenarioHold = Duration(seconds: 2);
@@ -33,8 +34,10 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
   throw FormatException("No scenario is called '$name'. Known: $known");
 }
 
-/// [screen] under its overrides, in the theme of the app and with no debug
-/// banner.
+/// [screen] under its overrides, in the themes of the app and with no debug
+/// banner. It stands in an [AppRoot], which shows the questions and toasts and
+/// hands the destinations to the opener of [screen]. Nothing moves by itself,
+/// so that a picture is the same each time.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: screen.overrides,
   child: MaterialApp(
@@ -57,10 +60,10 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
 /// after it.
 ///
 /// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
-/// step that throws, or an error reported to `FlutterError.onError` while the
-/// run lasts. It never completes with an error, and it puts
-/// `FlutterError.onError` back before completing. Outside a debug build
-/// nothing is opened or started.
+/// step that throws, a destination without an opener, or an error reported to
+/// `FlutterError.onError` while the run lasts. It never completes with an
+/// error, and it puts `FlutterError.onError` back before completing. Outside a
+/// debug build nothing is opened or started.
 Future<void> runScenario(
   List<String> args, {
   required List<Scenario> scenarios,

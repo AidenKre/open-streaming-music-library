@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:frontend/ui/design/pressable.dart';
 
-/// Does what a tap on the button inside the widget keyed [key] does. Throws
-/// [StateError] when the screen has no such button or it is disabled.
+/// Does what a tap does on the first button at or inside the widget keyed
+/// [key]: one of the design layer, which is any [Pressable], or one of
+/// Material's. Throws [StateError], naming [key], when the screen has no such
+/// button or it is disabled.
 void pressButton(Key key) {
   final keyed = _first(
     WidgetsBinding.instance.rootElement,
