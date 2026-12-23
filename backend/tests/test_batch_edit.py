@@ -191,8 +191,6 @@ def test_a_resend_returns_the_first_result_and_changes_nothing(rig: Rig) -> None
         json={"base_revision": rig.track(album[0].uuid_id).revision, "title": "Later"},
     )
     assert later.status_code == 200, later.text
-    [(stored,)] = rig.sql("SELECT result FROM operation_receipts")
-    assert json.loads(stored) == {t["uuid_id"]: t["revision"] for t in first.json()["tracks"]}
     before = rig.snapshot()
 
     for resend in (body, body | {"tracks": body["tracks"][::-1]}):
@@ -201,6 +199,15 @@ def test_a_resend_returns_the_first_result_and_changes_nothing(rig: Rig) -> None
         assert response.status_code == 200, response.text
         assert response.json() == first.json()
         assert rig.snapshot() == before
+
+
+def test_the_receipt_keeps_the_new_revisions_as_its_result(rig: Rig) -> None:
+    album = [rig.add("Airbag"), rig.add("Lucky")]
+    response = rig.post(rig.body(album, genre="Jazz"))
+    assert response.status_code == 200, response.text
+
+    [(stored,)] = rig.sql("SELECT result FROM operation_receipts")
+    assert json.loads(stored) == {t.uuid_id: rig.track(t.uuid_id).revision for t in album}
 
 
 def _other_value(body: Body) -> Body:
