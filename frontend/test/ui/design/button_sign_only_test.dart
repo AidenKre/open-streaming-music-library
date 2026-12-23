@@ -12,7 +12,6 @@ import 'buttons.dart';
 import 'print_piece.dart';
 
 final _button = find.byType(Button);
-final _frame = find.byWidgetPredicate((part) => part is Box || part is Slab);
 
 Button _make({
   OsmlSign sign = .more,
@@ -107,14 +106,29 @@ void _signTests() {
     }
   });
 
-  testWidgets("the '...' of a button is set in the letters of the approved "
-      'pages, thinner than a sign beside a label', (tester) async {
-    await pumpPiece(tester, _make());
+  testWidgets(
+    "the '...' of a button is set in the letters of the approved "
+    'pages, thinner than a sign beside a label, and in thick ones on a slab',
+    (tester) async {
+      await pumpPiece(tester, _make());
 
-    final style = textStylesIn(tester, _button).single;
-    expect(style.fontSize, closeTo(12.66, 0.1));
-    expect(style.fontWeight!.value, closeTo(560, 30));
-  });
+      final style = textStylesIn(tester, _button).single;
+      expect(style.fontSize, closeTo(12.66, 0.1));
+      expect(style.fontWeight!.value, closeTo(560, 30));
+
+      for (final isBusy in [false, true]) {
+        await pumpPiece(tester, _make(kind: .primary, isBusy: isBusy));
+        expect(
+          [
+            for (final style in textStylesIn(tester, _button))
+              style.fontWeight!.value,
+          ],
+          everyElement(greaterThanOrEqualTo(750)),
+          reason: 'on a slab, busy $isBusy',
+        );
+      }
+    },
+  );
 }
 
 void _measureTests() {
@@ -124,16 +138,18 @@ void _measureTests() {
   ) async {
     await pumpPiece(tester, _make());
     // The album page has it 50 pixels wide, the player page 48.
-    final drawn = tester.getSize(_frame);
+    final drawn = tester.getSize(buttonGround);
     expect(drawn.width, inInclusiveRange(47.9, 50.1));
     expect(drawn.height, 44);
 
     await pumpPiece(tester, _make(sign: .back));
-    expect(tester.getSize(_frame), const Size(44, 44));
+    expect(tester.getSize(buttonGround), const Size(44, 44));
 
     await pumpPiece(tester, _make(), textScale: 1.3);
-    expect(tester.getSize(_frame).height, 44);
-    final frame = tester.getRect(_frame).shift(-tester.getTopLeft(_button));
+    expect(tester.getSize(buttonGround).height, 44);
+    final frame = tester
+        .getRect(buttonGround)
+        .shift(-tester.getTopLeft(_button));
     final letters = lettersIn(tester, _button).place;
     expect(letters.left - frame.left, greaterThanOrEqualTo(6));
     expect(frame.right - letters.right, greaterThanOrEqualTo(6));
@@ -149,7 +165,7 @@ void _measureTests() {
     ]) {
       await pumpPiece(tester, _make(size: size), tokens: plainInks);
 
-      expect(tester.getSize(_frame).height, height, reason: size.name);
+      expect(tester.getSize(buttonGround).height, height, reason: size.name);
       letters[size] = lettersIn(tester, _button).place.width;
       final painting = await paintingOf(tester);
       // The first ink of this theme.
@@ -161,33 +177,9 @@ void _measureTests() {
   });
 }
 
-/// The ink of a sign and of the frame around it, null where there is none.
-typedef _Inks = ({OsmlColor sign, OsmlColor? frame});
-
 void _inkTests() {
   for (final kind in ButtonKind.values) {
-    final (_Inks enabled, _Inks disabled) = switch (kind) {
-      .primary => (
-        (sign: .textInverse, frame: null),
-        (sign: .textMuted, frame: .border),
-      ),
-      .outlined => (
-        (sign: .text, frame: .borderStrong),
-        (sign: .textMuted, frame: .border),
-      ),
-      .quiet => (
-        (sign: .textMuted, frame: .border),
-        (sign: .textDisabled, frame: .border),
-      ),
-      .destructive => (
-        (sign: .error, frame: .error),
-        (sign: .textMuted, frame: .border),
-      ),
-      .textOnly => (
-        (sign: .firstInk, frame: null),
-        (sign: .textMuted, frame: null),
-      ),
-    };
+    final (:enabled, :disabled) = buttonInks(kind);
     testWidgets('with only a sign, the ${kind.name} button has the inks and '
         'the ground of its kind, also while it is busy, and quieter ones while '
         'it is disabled', (tester) async {
@@ -201,7 +193,7 @@ void _inkTests() {
         final reason = 'enabled ${button.enabled}, busy ${button.isBusy}';
         expect(
           {for (final style in textStylesIn(tester, _button)) style.color},
-          {OsmlTokens.dark.color(inks.sign)},
+          {OsmlTokens.dark.color(inks.label)},
           reason: reason,
         );
         expect(

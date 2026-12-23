@@ -24,6 +24,7 @@ enum ButtonLettering {
     letterSpacing: 0.54,
     weight: FontWeight(540),
     sign: SignSize.extraSmall,
+    signAlone: SignSize.extraSmall,
     signGap: 8.5,
     side: 12,
     lift: 2,
@@ -34,6 +35,7 @@ enum ButtonLettering {
     letterSpacing: 0.64,
     weight: FontWeight(540),
     sign: SignSize.extraSmall,
+    signAlone: SignSize.extraSmall,
     signGap: 10,
     side: 12,
     lift: 1,
@@ -45,6 +47,7 @@ enum ButtonLettering {
     fontSize: 14.24,
     weight: FontWeight(520),
     sign: SignSize.small,
+    signAlone: SignSize.small,
     signGap: 9,
     side: 12,
     inCapitals: false,
@@ -55,6 +58,7 @@ enum ButtonLettering {
     fontSize: 14.24,
     weight: FontWeight(520),
     sign: SignSize.small,
+    signAlone: SignSize.small,
     signGap: 9,
     side: 0,
     lift: 2,
@@ -66,7 +70,7 @@ enum ButtonLettering {
     double letterSpacing = 0,
     required FontWeight weight,
     required SignSize sign,
-    SignSize? signAlone,
+    required SignSize signAlone,
     required double signGap,
     required double side,
     double lift = 0,
@@ -76,7 +80,7 @@ enum ButtonLettering {
        _letterSpacing = letterSpacing,
        _weight = weight,
        _sign = sign,
-       _signAlone = signAlone ?? sign,
+       _signAlone = signAlone,
        _signGap = signGap,
        _side = side,
        _lift = lift,
@@ -88,7 +92,7 @@ enum ButtonLettering {
   final FontWeight _weight;
   final SignSize _sign;
 
-  /// For a sign without a label, which is as large as the letters would be.
+  /// The size of a sign that stands without a label.
   final SignSize _signAlone;
   final double _signGap;
 

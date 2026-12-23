@@ -2,14 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
-import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -221,10 +219,7 @@ const _tolerance = 3.0;
 void _expectAsApproved(WidgetTester tester, Finder shown, DrawnPart part) {
   final (:at, part: _, :typed, :letters, :rise, :frame) = part;
   expect(tester.getRect(shown), rectMoreOrLessEquals(at, epsilon: 0.1));
-  final shownFrame = find.descendant(
-    of: shown,
-    matching: find.byWidgetPredicate((part) => part is Box || part is Slab),
-  );
+  final shownFrame = find.descendant(of: shown, matching: buttonGround);
   expect(shownFrame, frame == null ? findsNothing : findsOneWidget);
   if (frame != null) {
     expect(

@@ -1,7 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/round_button.dart';
+import 'package:frontend/ui/design/slab.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import 'print_piece.dart';
 
@@ -33,6 +36,40 @@ final everyButton = <String, MakeButton>{
     onTap: onTap ?? () {},
   ),
 };
+
+/// The frame or the slab of a button.
+final buttonGround = find.byWidgetPredicate(
+  (part) => part is Box || part is Slab,
+);
+
+/// The ink of the label of a button, or of the sign in its place, and of the
+/// frame around it, null where there is none.
+typedef ButtonInks = ({OsmlColor label, OsmlColor? frame});
+
+/// The inks of a button of [kind].
+({ButtonInks enabled, ButtonInks disabled}) buttonInks(ButtonKind kind) =>
+    switch (kind) {
+      .primary => (
+        enabled: (label: .textInverse, frame: null),
+        disabled: (label: .textMuted, frame: .border),
+      ),
+      .outlined => (
+        enabled: (label: .text, frame: .borderStrong),
+        disabled: (label: .textMuted, frame: .border),
+      ),
+      .quiet => (
+        enabled: (label: .textMuted, frame: .border),
+        disabled: (label: .textDisabled, frame: .border),
+      ),
+      .destructive => (
+        enabled: (label: .error, frame: .error),
+        disabled: (label: .textMuted, frame: .border),
+      ),
+      .textOnly => (
+        enabled: (label: .firstInk, frame: null),
+        disabled: (label: .textMuted, frame: null),
+      ),
+    };
 
 /// The characters typed in [part] from left to right, without spaces, and the
 /// rectangle around them from its top left corner. A text that is printed twice

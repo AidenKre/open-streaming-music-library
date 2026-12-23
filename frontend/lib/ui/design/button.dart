@@ -109,7 +109,7 @@ class Button extends StatelessWidget {
        assert(label != '', 'A button needs a label.');
 
   /// A button for what is known by its sign, such as [OsmlSign.more]. The sign
-  /// is set like the letters of a label and in the ink of one, in every size.
+  /// stands in the place of the label, in its ink.
   const Button.signOnly({
     super.key,
     required OsmlSign this.sign,
@@ -135,9 +135,10 @@ class Button extends StatelessWidget {
   /// its letters and two letters away from it, [OsmlSign.forward] after it.
   final OsmlSign? sign;
 
-  /// Whether a press opens a menu. The label is then set as body text, 12
-  /// pixels from the left, and [OsmlSign.down] stands at the right end, in the
-  /// first ink where the label is in [OsmlColor.text].
+  /// Whether it is drawn as a button that opens a menu: the label is set as
+  /// body text, 12 pixels from the left, and [OsmlSign.down] stands at the
+  /// right end, in the first ink where the label is in [OsmlColor.text]. A
+  /// [Button.signOnly] never is, also where its press opens one.
   final bool opensMenu;
 
   /// Whether it can be pressed. One that cannot takes no press and no focus.
