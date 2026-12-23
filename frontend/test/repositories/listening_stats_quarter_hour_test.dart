@@ -1,37 +1,22 @@
 // Local statistics read listens in quarter-hour UTC slots. UTC+5:45 puts local
 // midnight at 18:15 UTC, inside a UTC half hour and a UTC hour.
-import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/test_database.dart';
 import '../helpers/test_zones.dart';
-
-Future<void> _listen(AppDatabase db, int at, double seconds) => db
-    .into(db.historyEvents)
-    .insert(
-      HistoryEventsCompanion.insert(
-        eventUuid: 'local-$at',
-        kind: 'play',
-        entityType: 'track',
-        entityRef: 't-1',
-        occurredAt: at,
-        secondsPlayed: Value(seconds),
-        trackLength: const Value(200.0),
-        pendingUpload: false,
-      ),
-    );
+import 'catalog_seed.dart';
 
 void _midnightTests() {
   group('quarter-hour slots at a local midnight', () {
     test('listens a minute apart around it land on their own days', () async {
       final db = testDatabase();
-      await _listen(db, utcMs(2026, 6, 16, 18, 5), 31); // 16 Jun 23:50
-      await _listen(db, utcMs(2026, 6, 16, 18, 14), 47); // 16 Jun 23:59
-      await _listen(db, utcMs(2026, 6, 16, 18, 15), 53); // 17 Jun 00:00
+      final seed = CatalogSeed(db);
+      await seed.listen(utcMs(2026, 6, 16, 18, 5), 31); // 16 Jun 23:50
+      await seed.listen(utcMs(2026, 6, 16, 18, 14), 47); // 16 Jun 23:59
+      await seed.listen(utcMs(2026, 6, 16, 18, 15), 53); // 17 Jun 00:00
       final repo = ListeningStatsRepository(
         db,
         BrowseRepository(db),

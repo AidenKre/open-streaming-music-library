@@ -569,8 +569,8 @@ class _DockedQueue extends StatelessWidget {
 
 /// The app round a page: the tabs and the player, and on a wide window the bar
 /// at the top. The bottom slot of the page takes the place of the player.
-class SampleFrame extends StatefulWidget {
-  const SampleFrame({
+class SampleApp extends StatefulWidget {
+  const SampleApp({
     super.key,
     required this.spec,
     required this.cover,
@@ -589,10 +589,10 @@ class SampleFrame extends StatefulWidget {
   final Widget? bell;
 
   @override
-  State<SampleFrame> createState() => _SampleFrameState();
+  State<SampleApp> createState() => _SampleAppState();
 }
 
-class _SampleFrameState extends State<SampleFrame> {
+class _SampleAppState extends State<SampleApp> {
   final _place = BottomSlotPlace();
 
   @override

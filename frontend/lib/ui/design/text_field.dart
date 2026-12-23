@@ -24,6 +24,9 @@ const _roomBeforeNote = 12.0;
 /// Above the label of a field.
 const _overLabel = 1.0;
 
+/// From the left of the frame to the first letter of the label.
+const _besideLabel = 3.4;
+
 /// From the frame to the line below it.
 const _underFrame = 6.0;
 
@@ -362,11 +365,16 @@ class _TextFieldState extends State<TextField> {
         if (widget.label case final label?)
           Padding(
             padding: .only(
-              left: aside,
+              left: _besideLabel,
               top: _overLabel,
               bottom: measures.underLabel,
             ),
-            child: _Label(label, hasFocus: _focusNode.hasFocus),
+            child: ExcludeSemantics(
+              child: SpacedCapitals(
+                label,
+                ink: _focusNode.hasFocus ? .firstInk : .textMuted,
+              ),
+            ),
           ),
         Semantics(
           container: true,
@@ -719,20 +727,4 @@ class _RoomForCaret extends CustomClipper<Rect> {
 
   @override
   bool shouldReclip(_RoomForCaret oldClipper) => false;
-}
-
-/// The name of a field in small capitals.
-class _Label extends StatelessWidget {
-  const _Label(this.label, {required this.hasFocus});
-
-  final String label;
-  final bool hasFocus;
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Padding(
-      padding: .only(left: SpacedCapitals.spacingIn(context)),
-      child: SpacedCapitals(label, ink: hasFocus ? .firstInk : .textMuted),
-    ),
-  );
 }

@@ -47,13 +47,20 @@ class Rig:
         self,
         name: str,
         *,
-        artist: str = "Radiohead",
-        album: str = "OK Computer",
+        artist: str | None = "Radiohead",
+        album: str | None = "OK Computer",
+        album_artist: str | None = None,
+        year: int | None = None,
         owner_id: int | None = None,
     ) -> Track:
         owner = self.owner if owner_id is None else owner_id
         track = track_of(
-            self.folder / str(owner) / f"{name}.flac", name, artist=artist, album=album
+            self.folder / str(owner) / f"{name}.flac",
+            name,
+            artist=artist,
+            album=album,
+            album_artist=album_artist,
+            year=year,
         )
         assert self.db.add_track(track, owner_id=owner)
         return self.track(track.uuid_id, owner)
@@ -72,6 +79,11 @@ class Rig:
         if "album_id" not in parts and "artist_id" not in parts:
             body["album_id"] = tracks[0].metadata.album_id
         return body | parts
+
+    def rename(self, tracks: list[Track], new_name: str, **parts: object) -> Body:
+        """The batch that renames the first track's artist, listing ``tracks``."""
+        parts = {"artist_id": tracks[0].metadata.artist_id} | parts
+        return self.body(tracks, new_artist_name=new_name, **parts)
 
     def post(self, body: Body) -> httpx.Response:
         return self.client.post(URL, json=body)
@@ -127,15 +139,19 @@ class FileRig(Rig):
         self,
         name: str,
         *,
-        album: str = "OK Computer",
+        artist: str = "Radiohead",
+        album: str | None = "OK Computer",
+        album_artist: str | None = None,
         suffix: str = ".flac",
         missing: bool = False,
     ) -> Track:
-        """A Radiohead track titled ``name``; its file's audio is the name."""
+        """A track titled ``name``; its file's audio is the name."""
         track = track_of(
-            self.folder / "Radiohead" / album / f"{name}{suffix}",
+            self.folder / (album_artist or artist) / (album or "") / f"{name}{suffix}",
             name,
+            artist=artist,
             album=album,
+            album_artist=album_artist,
             write=None if missing else f"{name}|{{}}".encode(),
         )
         assert self.db.add_track(track, owner_id=self.owner)

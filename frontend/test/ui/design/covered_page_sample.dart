@@ -1,15 +1,20 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/tokens.dart';
+
+import 'panel_stage.dart';
 
 /// One line, with the top left corner of its letters.
 typedef SampleWords = (String words, Offset at, OsmlType step, OsmlColor color);
 
-/// Something for a panel to cover: the words, boxes and covers of an approved
-/// page, where they stand on it. The words are painted, so that they are in no
-/// list of the places on a render.
+/// The words, boxes and covers of an approved page, where they stand on it, for
+/// renders of what is drawn behind or over a page. The words are painted, so
+/// that they are in no list of the places on a render.
 class SamplePage {
   const SamplePage({
     this.frames = const [],
@@ -36,12 +41,18 @@ class SamplePage {
   final List<SampleWords> words;
 
   /// The page with its top left corner at that of the window, [top] of it out
-  /// of sight.
-  Widget build(OsmlTokens osml, ui.Image cover, {double top = 0}) => ClipRect(
+  /// of sight, and [onGround] between its ground and all that stands on it.
+  Widget build(
+    OsmlTokens osml,
+    ui.Image cover, {
+    double top = 0,
+    Widget? onGround,
+  }) => ClipRect(
     child: Stack(
       fit: StackFit.expand,
       children: [
         ColoredBox(color: osml.color(.background)),
+        ?onGround,
         for (final (rect, color) in plates)
           Positioned.fromRect(
             rect: rect.translate(0, -top),
@@ -76,6 +87,53 @@ class SamplePage {
       ],
     ),
   );
+}
+
+/// The page in a [SampleFrame].
+const samplePageKey = ValueKey('page');
+
+/// The frame of the app in a [window] of [compactWindow] or [wideWindow], with
+/// [page] and the bar of that size.
+class SampleFrame extends StatelessWidget {
+  const SampleFrame({
+    super.key,
+    required this.window,
+    required this.page,
+    required this.cover,
+  });
+
+  final Size window;
+  final SamplePage page;
+  final ui.Image cover;
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    final (heights, bar) = window == compactWindow
+        ? (compactBar, barOnCompact)
+        : (wideBar, barOnWide);
+    return PanelFrame(
+      heights: heights,
+      page: KeyedSubtree(key: samplePageKey, child: page.build(osml, cover)),
+      bar: bar.build(osml, cover, top: window.height - heights.bar),
+    );
+  }
+}
+
+/// Opens a panel from the page of the [SampleFrame].
+Future<void> openOverSample(
+  WidgetTester tester, {
+  required PanelPlace place,
+  required WidgetBuilder builder,
+}) {
+  unawaited(
+    showPanel<void>(
+      tester.element(find.byKey(samplePageKey)),
+      place: place,
+      builder: builder,
+    ),
+  );
+  return tester.pumpAndSettle();
 }
 
 class _SamplePainter extends CustomPainter {
@@ -328,28 +386,65 @@ const albumsOnCompact = SamplePage(
   ],
 );
 
-/// The mini player with the tabs, 112 high.
-const barOnCompact = SamplePage(
-  fills: [
-    (Rect.fromLTWH(0, 736, 172, 3), .firstInk),
-    (Rect.fromLTWH(0, 788, 390, 56), .panel),
-    (Rect.fromLTWH(106, 790, 88, 40), .text),
-  ],
-  covers: [Rect.fromLTWH(14, 739.5, 44, 43.5)],
+/// The top of the settings, as far down as no sheet of the approved pages lies
+/// over it.
+const settingsOnCompact = SamplePage(
+  frames: [Rect.fromLTWH(10, 4, 96, 44), Rect.fromLTWH(16, 58, 358, 44)],
+  fills: [(Rect.fromLTWH(16, 118, 85, 30), .text)],
   words: [
-    ('Night Drive', Offset(66, 742.5), .title, .text),
-    ('Mira Velde', Offset(66, 762.5), .detail, .textMuted),
-    ('<<-', Offset(254, 754), .body, .text),
-    ('||', Offset(299, 752), .title, .text),
-    ('->>', Offset(342, 754), .body, .text),
-    (r'/^\', Offset(35, 792), .title, .textMuted),
+    ('<  BACK', Offset(25, 17), .label, .textMuted),
+    ('SETTINGS', Offset(142, 5), .displayCompact, .text),
+    (r'o\ Search settings', Offset(34, 71), .body, .textMuted),
+    ('Playback', Offset(24, 124), .detail, .textInverse),
+    ('Downloads', Offset(113, 124), .detail, .text),
+    ('Home', Offset(211, 124), .detail, .text),
+    ('Appearance', Offset(266, 124), .detail, .text),
+    ('More', Offset(372, 124), .detail, .text),
+  ],
+);
+
+/// What stands on the mini player and the tabs, whichever tab is chosen: the
+/// music that plays, the ground of the tabs and the last two of them.
+const _compactBarFills = <(Rect, OsmlColor)>[
+  (Rect.fromLTWH(0, 736, 172, 3), .firstInk),
+  (Rect.fromLTWH(0, 788, 390, 56), .panel),
+];
+const _compactBarCovers = [Rect.fromLTWH(14, 739.5, 44, 43.5)];
+const _compactBarWords = <SampleWords>[
+  ('Night Drive', Offset(66, 742.5), .title, .text),
+  ('Mira Velde', Offset(66, 762.5), .detail, .textMuted),
+  ('<<-', Offset(254, 754), .body, .text),
+  ('||', Offset(299, 752), .title, .text),
+  ('->>', Offset(342, 754), .body, .text),
+  (r'o\', Offset(234.5, 792), .title, .textMuted),
+  ('Search', Offset(220, 810), .detail, .textMuted),
+  (':=', Offset(331.5, 792), .title, .text),
+  ('Queue 7', Offset(313, 810), .detail, .text),
+];
+
+/// The mini player with the tabs, Library chosen, 112 high.
+const barOnCompact = SamplePage(
+  fills: [..._compactBarFills, (Rect.fromLTWH(106, 790, 88, 40), .text)],
+  covers: _compactBarCovers,
+  words: [
+    ..._compactBarWords,
+    (r'/^\', Offset(34.8, 792), .title, .textMuted),
     ('Home', Offset(33, 810), .detail, .textMuted),
-    ('[#]', Offset(132, 792), .title, .textInverse),
+    ('[#]', Offset(131.8, 792), .title, .textInverse),
     ('Library', Offset(118, 810), .detail, .textInverse),
-    (r'o\', Offset(235, 792), .title, .textMuted),
-    ('Search', Offset(220, 810), .detail, .textMuted),
-    (':=', Offset(332, 792), .title, .text),
-    ('Queue 7', Offset(313, 810), .detail, .text),
+  ],
+);
+
+/// The mini player with the tabs, Home chosen, 112 high.
+const homeBarOnCompact = SamplePage(
+  fills: [..._compactBarFills, (Rect.fromLTWH(10, 790, 78, 40), .text)],
+  covers: _compactBarCovers,
+  words: [
+    ..._compactBarWords,
+    (r'/^\', Offset(34.8, 792), .title, .textInverse),
+    ('Home', Offset(33, 810), .detail, .textInverse),
+    ('[#]', Offset(131.8, 792), .title, .textMuted),
+    ('Library', Offset(118, 810), .detail, .textMuted),
   ],
 );
 

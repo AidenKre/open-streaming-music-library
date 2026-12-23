@@ -7,13 +7,13 @@ import 'package:frontend/ui/design/line_look.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/slider.dart';
-import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/state_renders.dart';
+import 'approved_places.dart';
 import 'slider_rig.dart';
 
 const _phone = Size(390, 844);
@@ -242,8 +242,8 @@ void main() {
 
 void _approvedPageTests() {
   for (final page in _approvedPages) {
-    for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-      if (tokens == OsmlTokens.light && !page.isApprovedInLight) continue;
+    final themes = approvedThemes(isApprovedInLight: page.isApprovedInLight);
+    for (final MapEntry(key: theme, value: tokens) in themes.entries) {
       testWidgets('the lines of the ${page.name} page at ${page.screen.width} '
           'in the $theme theme', (tester) async {
         await captureRenders(

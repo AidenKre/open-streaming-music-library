@@ -5,7 +5,10 @@ import 'package:flutter/widgets.dart';
 /// stands in its middle at its own size: it gets the constraints of the parent
 /// unchanged.
 class TouchTarget extends StatelessWidget {
-  const TouchTarget({super.key, required this.child});
+  const TouchTarget({super.key, this.minHeight, required this.child});
+
+  /// The least height where that is not 48.
+  final double? minHeight;
 
   final Widget child;
 
@@ -13,6 +16,9 @@ class TouchTarget extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     alignment: Alignment.center,
     fit: StackFit.passthrough,
-    children: [const SizedBox.square(dimension: 48), child],
+    children: [
+      SizedBox(width: 48, height: minHeight ?? 48),
+      child,
+    ],
   );
 }

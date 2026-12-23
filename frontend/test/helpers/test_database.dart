@@ -33,6 +33,14 @@ class _TestAppDatabase extends AppDatabase {
   Future<void> close() => _closing ??= super.close();
 }
 
+extension WrittenRows on AppDatabase {
+  /// How many rows this database has written since it was opened.
+  Future<int> rowsWritten() async {
+    final row = await customSelect('SELECT total_changes() AS n').getSingle();
+    return row.read<int>('n');
+  }
+}
+
 extension AlbumReads on AppDatabase {
   /// The first value of [watchAlbums].
   Future<List<QueryRow>> getAlbums({

@@ -495,6 +495,33 @@ void _featureBoundaryTests() {
       isEmpty,
     );
   });
+
+  test('Settings imports no other feature, which may import it', () {
+    const settings = 'features/settings/settings_viewmodel.dart';
+    const others = [
+      'features/search/search.dart',
+      'features/search/search_viewmodel.dart',
+    ];
+
+    expect(
+      _offences({
+        ..._search,
+        'features/settings/view/settings_page.dart': _importing([
+          settings,
+          ...others,
+        ]),
+        settings:
+            "export 'package:frontend/features/search/search_viewmodel.dart';",
+        _publicViewModel: _importing([settings]),
+      }),
+      unorderedEquals([
+        for (final target in others)
+          'features/settings/view/settings_page.dart imports $target',
+        '$settings exports features/search/search_viewmodel.dart',
+      ]),
+    );
+    expect(appSources.files.keys.where(settingsFeature.holds), isNotEmpty);
+  });
 }
 
 void _designLayerTests() {
@@ -736,6 +763,7 @@ void _platformTests() {
         'ui/h.dart': 'final a = SystemChannels.platform.invokeMethod(b);',
         'scenarios/i.dart': 'const a = kIsWasm;',
         'ui/j.dart': 'final a = binding.accessibilityFeatures;',
+        'ui/k.dart': 'final a = [view.locale, view.locales, c.localeName];',
       }),
       [
         'main.dart uses defaultTargetPlatform',
@@ -746,6 +774,8 @@ void _platformTests() {
         'ui/g.dart uses theme.platform',
         'scenarios/i.dart uses kIsWasm',
         'ui/j.dart uses binding.accessibilityFeatures',
+        'ui/k.dart uses view.locale',
+        'ui/k.dart uses view.locales',
       ],
     );
   });
@@ -1266,6 +1296,8 @@ void _libTests() {
       'Platform',
       '.platform',
       'accessibilityFeatures',
+      '.locale',
+      '.locales',
       'operator ==',
       'HttpClient',
       '.now',

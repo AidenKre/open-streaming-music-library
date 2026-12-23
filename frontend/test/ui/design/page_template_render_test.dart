@@ -185,7 +185,7 @@ Future<void> _draw(
       textScales: const [1, 1.3],
       builder: (_) => osmlApp(
         osmlThemes[theme]!,
-        SampleFrame(
+        SampleApp(
           spec: scene.spec(pages),
           cover: cover,
           bell: scene.bell,
@@ -240,7 +240,7 @@ void _expectApart(WidgetTester tester) {
 
 /// All in sight that can be pressed.
 List<({String name, Rect rect})> _targetsOn(WidgetTester tester) {
-  final places = placesOn(tester.element(find.byType(SampleFrame)));
+  final places = placesOn(tester.element(find.byType(SampleApp)));
   return [
     for (final target
         in (places['targets']! as List<Object>).cast<Map<String, Object>>())

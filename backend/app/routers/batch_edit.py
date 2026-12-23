@@ -5,6 +5,8 @@ from fastapi import APIRouter, Depends, Request
 from app.core.api_errors import operation_conflict
 from app.core.bounded_body import json_body
 from app.database import (
+    AlbumNameInUse,
+    BatchPlanChanged,
     BatchRevisionConflict,
     BatchTargetMismatch,
     BatchTargetNotFound,
@@ -22,6 +24,7 @@ from app.services.storage_ledger import InsufficientStorage
 from app.services.track_edit_errors import (
     TagEditDiskFull,
     TrackEditError,
+    album_name_in_use,
     batch_edit_disk_full,
     batch_edit_storage_refused,
     batch_revision_conflict,
@@ -48,6 +51,8 @@ def batch_edit_tracks(
     ),
 ) -> BatchEditResponse:
     """Apply one edit to every track of one album or one artist, all or nothing.
+    With ``new_artist_name`` the edit renames the artist, on every track that has the
+    old name as Artist or Album artist; a name another artist has merges the two.
     Holds the lock of every listed track that is the caller's,
     taken within ``TAG_EDIT_WAIT_S``, around ``TrackEditor.apply_batch_edit``;
     a batch that writes files holds one ``tag_edit_slot`` around the locks.
@@ -62,12 +67,14 @@ def batch_edit_tracks(
       "current_revision"}, ...]}``, ordered by uuid;
     - 409 ``operation_conflict`` (not retryable): the batch id was used for a
       different request;
+    - 409 ``album_name_in_use`` (not retryable): in a merge both artists have an
+      album of one name, and the name it would get is taken too;
     - 422: a listed track is not under the target, or the edit would leave a
       track with no title, artist, album or album artist;
     - 413: the body is over ``BATCH_EDIT_BODY_LIMIT`` (about 3,500 tracks), so
       a larger target cannot be batch edited;
     - 503 ``server_busy`` (retryable): a listed track's lock or the slot was not
-      free in time;
+      free in time, or the merge's names changed while its files were copied;
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
     - for any one file, what the single edit answers (``file_write_errors``)."""
@@ -81,7 +88,7 @@ def batch_edit_tracks(
             track_locks.lock_all(owned, TAG_EDIT_WAIT_S),
         ):
             return http_request.app.state.track_editor.apply_batch_edit(library, request, slot=slot)
-    except LocksBusy as err:
+    except (LocksBusy, BatchPlanChanged) as err:
         raise server_busy().to_http() from err
     except TrackNotFound as err:
         raise track_not_found() from err
@@ -93,6 +100,8 @@ def batch_edit_tracks(
         raise batch_revision_conflict(err.conflicts) from err
     except OperationConflict as err:
         raise operation_conflict(TrackEditError).to_http() from err
+    except AlbumNameInUse as err:
+        raise album_name_in_use(err.name).to_http() from err
     except BatchTargetMismatch as err:
         raise batch_target_mismatch() from err
     except EmptyTrackEdit as err:

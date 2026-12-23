@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import 'cut_paper.dart';
 import 'osml_theme.dart';
 import 'rough_cut.dart';
 import 'tokens.dart';
@@ -99,8 +100,11 @@ class _OsmlScrollbarState extends State<OsmlScrollbar> {
                 right: (_barWidth - _trackWidth) / 2,
                 width: _trackWidth,
                 child: CustomPaint(
-                  painter: _TrackPainter(
-                    context.osml.color(strongTrack ? .borderStrong : .border),
+                  painter: CutPaperPainter(
+                    color: context.osml.color(
+                      strongTrack ? .borderStrong : .border,
+                    ),
+                    cut: (seed: 6, amplitude: 0.3),
                   ),
                 ),
               ),
@@ -251,21 +255,6 @@ class _TrackpadPanRecognizer extends VerticalDragGestureRecognizer {
   @override
   bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
       isOverBar(event.position) && super.isPointerPanZoomAllowed(event);
-}
-
-class _TrackPainter extends CustomPainter {
-  const _TrackPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) => canvas.drawPath(
-    cutRoughly(Offset.zero & size, seed: 6, amplitude: 0.3),
-    Paint()..color = color,
-  );
-
-  @override
-  bool shouldRepaint(_TrackPainter old) => color != old.color;
 }
 
 /// Paints the thumb in the middle of the area that takes a press for it.

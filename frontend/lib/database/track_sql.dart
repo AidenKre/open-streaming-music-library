@@ -9,7 +9,7 @@ const trackSelectColumns =
     'tm.codec, tm.duration, tm.bitrate_kbps, tm.sample_rate_hz, '
     'tm.channels, tm.has_album_art, tm.cover_art_id, t.file_path, '
     't.created_at, t.last_updated, '
-    't.revision, '
+    't.revision, t.master_size_bytes, t.bit_depth, '
     't.downloaded_bitrate_kbps, t.file_size_bytes, t.downloaded_quality, '
     't.downloaded_at_revision, t.downloaded_codec, '
     't.stale_dismissed_at_revision, '
