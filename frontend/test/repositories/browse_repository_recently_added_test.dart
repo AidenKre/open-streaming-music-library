@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -8,6 +6,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
+import '../helpers/follow_stream.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'recently_added_keys.dart';
@@ -441,21 +440,18 @@ void _liveTests() {
           await _seed.album(id * 10, artistId: id, name: 'Album $id');
           await _track(uuid, artistId: id, albumId: id * 10, createdAt: id);
         }
-        final lists = StreamIterator(
+        final nextList = followStream(
           _repo
               .watchRecentlyAdded(_newest(kind))
               .map((rows) => rows.map(recentlyAddedKey).toList()),
         );
-        addTearDown(lists.cancel);
 
-        expect(await lists.moveNext(), isTrue);
-        expect(lists.current, before);
+        expect(await nextList(), before);
 
         await _db.transaction(
           () => _track('c', artistId: 1, albumId: 10, createdAt: 3),
         );
-        expect(await lists.moveNext(), isTrue);
-        expect(lists.current, after);
+        expect(await nextList(), after);
       });
     }
   });
