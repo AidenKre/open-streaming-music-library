@@ -3,11 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/queue_player.dart';
 
-/// Every transport and queue input: the mini player, the full
-/// player and the OS media session (lock screen, notification, macOS Now
-/// Playing, headset/media keys) all enter here, so they share one path and
-/// one set of rules. The rules themselves (toggle decision, seek clamping,
-/// offline policy) live in the playback model; this only forwards intents.
+/// The transport and queue input of the mini player, the full player and the
+/// queue list. The rules themselves (toggle decision, seek clamping, offline
+/// policy) live in the playback model; this only forwards intents.
 /// The model behind it can change without touching views.
 abstract interface class PlayerControls {
   Future<void> togglePlayPause();

@@ -103,6 +103,24 @@ void _dragTests() {
     expect(harness.position, _tenSeconds);
     expect(harness.player.calls, isEmpty);
   });
+
+  test('a drag outside the track stops at its ends', () async {
+    const end = Duration(minutes: 3);
+    final harness = _playingAtTenSeconds();
+
+    harness.commands
+      ..startSeek()
+      ..dragSeek(const Duration(seconds: -5));
+    expect(harness.position, Duration.zero);
+
+    harness.commands.dragSeek(const Duration(minutes: 4));
+    expect(harness.position, end);
+
+    harness.commands.releaseSeek();
+    expect(harness.player.calls, ['seek 180000']);
+    await harness.report(playingAt(end));
+    expect(harness.position, end);
+  });
 }
 
 void _heldTargetTests() {
