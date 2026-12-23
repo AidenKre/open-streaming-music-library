@@ -1,8 +1,9 @@
 part of 'database.dart';
 
-/// What a catalog page's search maintenance reads before the page is written
-/// ([AppDatabase.readSearchBeforePage]) and hands to
-/// [AppDatabase.applySearchDeltaOfPage] after it, in the same transaction.
+/// What the search maintenance of many tracks written at once, a catalog page
+/// or an edit, reads before the write ([AppDatabase.readSearchBeforePage]) and
+/// hands to [AppDatabase.applySearchDeltaOfPage] after it, in the same
+/// transaction.
 final class PageSearchBefore {
   const PageSearchBefore._({
     required this.trackIds,
@@ -129,8 +130,8 @@ mixin _SearchIndex on _$AppDatabase {
 
   /// Reconcile one track's `fts_tracks` entry after its row was updated,
   /// upserted, or deleted: delete [before]'s terms (if the row existed) and
-  /// index the current ones (if it still exists). The shared per-row path
-  /// used by the optimistic edit write and single-track refetch.
+  /// index the current ones (if it still exists). The path of the single-track
+  /// refetch.
   Future<void> applyTrackFtsDelta(String uuidId, TrackFtsEntry? before) async {
     final after = await readTrackFtsEntry(uuidId);
     if (before != null) {
@@ -150,11 +151,11 @@ mixin _SearchIndex on _$AppDatabase {
     }
   }
 
-  /// Run inside a catalog page's transaction, before its writes: the indexed
-  /// values of the page's tracks (one query per 500 ids; a contentless index
-  /// must be given the exact old values to delete them) and what the parent
-  /// indexes hold for the artist and album ids the page writes. A page with
-  /// no entries reads nothing.
+  /// Run inside the transaction of a catalog page or an edit, before its
+  /// writes: the indexed values of the page's tracks (one query per 500 ids; a
+  /// contentless index must be given the exact old values to delete them) and
+  /// what the parent indexes hold for the artist and album ids the page
+  /// writes. A page with no entries reads nothing.
   Future<PageSearchBefore> readSearchBeforePage({
     required Set<String> trackIds,
     required Set<int> artistIds,

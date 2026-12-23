@@ -2156,7 +2156,7 @@ void main() {
   // each page commits on its own, so a run that fails after a page of
   // tombstones committed must still publish what it changed (queue sessions,
   // deleted uuids) and rebuild search.
-  group('TR-DELETE-01: tombstones committed before a failure '
+  group('tombstones committed before a failure '
       'are published', () {
     late int sessionId;
 
@@ -2745,7 +2745,7 @@ void main() {
   // late completion is fenced against an absent or current track generation so
   // it cannot restore a row or path; through the app's wiring: the tombstone
   // sync publishes the deleted UUIDs and the download manager fences them.
-  group('8B.2b D25: downloads of a tombstoned track', () {
+  group('downloads of a tombstoned track', () {
     List<String> audioFiles() {
       final dir = Directory('${tempDir.path}/tracks');
       if (!dir.existsSync()) return const [];
