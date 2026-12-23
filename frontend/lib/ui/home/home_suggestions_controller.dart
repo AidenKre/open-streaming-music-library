@@ -128,9 +128,9 @@ class HomeSuggestionsController extends ChangeNotifier
     // and a paused `ref.listen` would miss these inputs.
     final container = _ref.container;
     _inputs.add(
-      container.listen<AsyncValue<HomeLayoutPreferences>>(
-        homeLayoutPreferencesProvider,
-        (_, next) => _onPreferences(next),
+      container.listen<AsyncValue<AppSettings>>(
+        settingsProvider,
+        (_, next) => _onSettings(next),
         fireImmediately: true,
       ),
     );
@@ -161,7 +161,7 @@ class HomeSuggestionsController extends ChangeNotifier
   late final HomeControls _home;
   final _rails = {for (final r in SuggestionRail.values) r: _Rail()};
   late bool _downloadedFilter;
-  Set<String>? _hidden; // null until the stored preference is known
+  Set<SuggestionRail>? _hidden; // null until the settings are known
   bool _homeVisible = true;
   bool _disposed = false;
   bool _hasStats = false;
@@ -172,8 +172,7 @@ class HomeSuggestionsController extends ChangeNotifier
   HomeSuggestionsService get _service =>
       _ref.read(homeSuggestionsServiceProvider);
 
-  bool _isHidden(SuggestionRail r) =>
-      _hidden?.contains(homeSectionIdOf(r)) ?? true;
+  bool _isHidden(SuggestionRail r) => _hidden?.contains(r) ?? true;
   Iterable<SuggestionRail> get _visibleRails =>
       SuggestionRail.values.where((r) => !_isHidden(r));
 
@@ -234,21 +233,24 @@ class HomeSuggestionsController extends ChangeNotifier
     unawaited(_refresh(_visibleRails.toList(), _Cause.filter));
   }
 
-  void _onPreferences(AsyncValue<HomeLayoutPreferences> next) {
-    if (_disposed || (next.isLoading && !next.hasValue && !next.hasError)) {
+  void _onSettings(AsyncValue<AppSettings> settings) {
+    if (_disposed ||
+        (settings.isLoading && !settings.hasValue && !settings.hasError)) {
       return;
     }
-    final now = next.value?.hidden ?? const <String>{};
+    final now = {
+      for (final r in SuggestionRail.values)
+        if (!settings.get(shownSettingOf(r))) r,
+    };
     final before = _hidden;
-    _hidden = {...now};
+    _hidden = now;
     if (before == null) {
       unawaited(_refresh(_visibleRails.toList(), _Cause.first));
       return;
     }
     final unhidden = <SuggestionRail>[];
     for (final r in SuggestionRail.values) {
-      final id = homeSectionIdOf(r);
-      if (now.contains(id) && !before.contains(id)) {
+      if (now.contains(r) && !before.contains(r)) {
         final st = _rails[r]!;
         st.generation++;
         st.cancelSubscription();
@@ -256,7 +258,7 @@ class HomeSuggestionsController extends ChangeNotifier
         st.pending = false;
         st.state = const SuggestionRailLoading();
         _notify();
-      } else if (!now.contains(id) && before.contains(id)) {
+      } else if (!now.contains(r) && before.contains(r)) {
         unhidden.add(r);
       }
     }
