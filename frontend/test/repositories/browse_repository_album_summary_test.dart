@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -7,6 +5,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
+import '../helpers/follow_stream.dart';
 import '../helpers/sync_tombstone.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
@@ -269,16 +268,6 @@ void _watchTracksTests() {
   });
 }
 
-/// The summaries one subscription to [_air] gives, one for each call.
-Future<AlbumSummary?> Function() _summaries() {
-  final summaries = StreamIterator(_repo.watchAlbumSummary(_air));
-  addTearDown(summaries.cancel);
-  return () async {
-    expect(await summaries.moveNext(), isTrue);
-    return summaries.current;
-  };
-}
-
 Future<void> _writeTrack(String uuid, TracksCompanion values) => (_db.update(
   _db.tracks,
 )..where((track) => track.uuidId.equals(uuid))).write(values);
@@ -288,7 +277,7 @@ void _liveTests() {
     test('follows a download that finishes, breaks and is deleted', () async {
       await _track('a');
       await _track('b');
-      final next = _summaries();
+      final next = followStream(_repo.watchAlbumSummary(_air));
       expect((await next())!.downloadedCount, 0);
 
       await _writeTrack(
@@ -326,7 +315,7 @@ void _liveTests() {
 
     test('follows a new name, year, artist name and cover', () async {
       await _track('a', art: 70);
-      final next = _summaries();
+      final next = followStream(_repo.watchAlbumSummary(_air));
       expect((await next())!.album.name, 'Air');
 
       await _db
@@ -354,7 +343,7 @@ void _liveTests() {
         'one', () async {
       await _track('a');
       await _track('b');
-      final next = _summaries();
+      final next = followStream(_repo.watchAlbumSummary(_air));
       expect((await next())!.trackCount, 2);
 
       await applySyncTombstone(_db, ['a']);

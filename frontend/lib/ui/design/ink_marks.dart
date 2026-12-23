@@ -17,6 +17,7 @@ class MarkLine {
     required this.gap,
     required this.size,
     this.missing = 0,
+    this.offLine = 0,
   });
 
   final String characters;
@@ -28,6 +29,9 @@ class MarkLine {
 
   /// The part of the marks that is left out, from 0 to 1.
   final double missing;
+
+  /// How far above or below the line a mark may stand.
+  final double offLine;
 }
 
 /// Prints single characters on a canvas as marks of ink.
@@ -75,12 +79,32 @@ class InkMarks {
     final gaps = math.max(1, (along.distance / line.gap).round());
     for (var i = 0; i <= gaps; i++) {
       if (noiseAt(i, seed, 7) < line.missing) continue;
+      final off = (noiseAt(i, seed, 5) - 0.5) * 2 * line.offLine;
       strike(
         pickCharacter(line.characters, noiseAt(i, seed, 3)),
-        from + along * (i / gaps),
+        from + along * (i / gaps) + Offset(0, off),
         line.size,
         ink,
       );
+    }
+  }
+
+  /// Fills [area] with rows of [characters] in turn, the middle of the first
+  /// mark at its top left corner. Marks with their middle in [hidden] are left
+  /// out.
+  void strikeScreen(
+    String characters,
+    Rect area, {
+    required Color ink,
+    Rect hidden = Rect.zero,
+  }) {
+    for (var row = 0; row * 7 < area.height; row++) {
+      final start = row.isOdd ? 2.6 : 0.0;
+      for (var i = 0; i * 5.2 < area.width + 5.2; i++) {
+        final center = area.topLeft + Offset(start + i * 5.2, row * 7);
+        if (hidden.contains(center)) continue;
+        strike(characters[(i + row) % characters.length], center, 10, ink);
+      }
     }
   }
 

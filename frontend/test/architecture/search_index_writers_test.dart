@@ -58,10 +58,13 @@ const _known = {
   // per-row delta.
   'lib/services/sync_service.dart: delete( _db.trackmetadata':
       'per-page track delta / refetch applyTrackFtsDelta',
-  // The optimistic edit (and its revert): applyTrackFtsDelta in the same
+  // The optimistic edit (and its revert): applySearchDeltaOfPage in the same
   // transaction. It never touches artists or albums.
   'lib/database/edit_outbox_queries.dart: UPDATE trackmetadata':
-      'applyTrackFtsDelta',
+      'applySearchDeltaOfPage',
+  // The name and year of a queued album edit: withAlbumEditsLifted rebuilds
+  // the parent indexes when a row changed.
+  'lib/database/album_edit_rows.dart: UPDATE albums': 'parent rebuild',
   // Reset: resetLocalData empties every search table ('delete-all') in the
   // transaction that deletes every table.
   r'lib/database/database.dart: DELETE FROM ${':
