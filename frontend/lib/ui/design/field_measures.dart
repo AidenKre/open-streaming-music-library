@@ -13,7 +13,7 @@ class FieldMeasures {
     this.hasPatchUnderLabel = false,
     this.underLabel = 7,
     this.typeSize,
-    this.lineHeight = regularLineHeight,
+    this.lineHeight = _bodyLineHeight,
     this.caret = const Size(9, 22),
     this.caretAmplitude = 0.5,
     this.caretGap = 2,
@@ -72,8 +72,7 @@ class FieldMeasures {
     roomAfterNote: 30,
   );
 
-  /// What [lineHeight] is for a text in the size of the body text.
-  static const regularLineHeight = 1.55;
+  static const _bodyLineHeight = 1.55;
 
   /// Of the frame around one line.
   final double height;
@@ -92,6 +91,10 @@ class FieldMeasures {
   /// Of what is typed; null for that of the body text.
   final double? typeSize;
   final double lineHeight;
+
+  /// Of the hint and the note, which are in the size of the body text.
+  double get untypedLineHeight => _bodyLineHeight;
+
   final Size caret;
 
   /// How far the edges of the caret wander.

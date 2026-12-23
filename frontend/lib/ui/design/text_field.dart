@@ -572,7 +572,7 @@ class _TextFieldState extends State<TextField> {
     final untyped = osml
         .type(.body)
         .copyWith(
-          height: FieldMeasures.regularLineHeight,
+          height: measures.untypedLineHeight,
           // Otherwise a higher line would move its letters down.
           leadingDistribution: .even,
           color: osml.color(.textMuted),
