@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -233,6 +234,27 @@ void _blurTests() {
     expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
   });
 
+  testWidgets('the picture is blurred once, however often it is painted, and '
+      'once more after a resize', (tester) async {
+    final stage = _Stage(tester);
+    await stage.show(const Size(200, 100));
+    final imagesMade = _countNewImages();
+
+    await stage.open(blursPage: true);
+    const pictureAndBlurred = 2;
+    expect(imagesMade(), pictureAndBlurred);
+    for (final color in const [_red, _green, _blue]) {
+      await stage.changeTo(color);
+    }
+    expect(imagesMade(), pictureAndBlurred);
+
+    final (drawn, _) = stage.drawn;
+    await stage.show(const Size(160, 120));
+    await stage.changeTo(_red);
+    expect(stage.drawn.$1, drawn + 1);
+    expect(imagesMade(), 2 * pictureAndBlurred);
+  });
+
   testWidgets('after a resize the blurred picture is that of the page as it '
       'is now', (tester) async {
     final stage = _Stage(tester);
@@ -246,6 +268,15 @@ void _blurTests() {
     // Far from every edge, where the blur leaves the colour as it is.
     expect(await stage.coloursAt(const [Offset(40, 30)]), [_red]);
   });
+}
+
+/// How many images were made since the call.
+int Function() _countNewImages() {
+  var made = 0;
+  final before = ui.Image.onCreate;
+  ui.Image.onCreate = (_) => made++;
+  addTearDown(() => ui.Image.onCreate = before);
+  return () => made;
 }
 
 Future<OpenPanel> _openPanel(WidgetTester tester, PanelArea area) async {
