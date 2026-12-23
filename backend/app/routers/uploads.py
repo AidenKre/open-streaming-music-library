@@ -29,14 +29,14 @@ from app.models.uploads import (
     UploadItemPage,
     UploadUsageOut,
 )
+from app.routers.request_slot import request_slot
 from app.services import uploads as upload_rules
-from app.services.track_edit_errors import server_busy
 from app.services.track_locks import TAG_EDIT_WAIT_S
 from app.services.upload_cover import read_upload_cover
 from app.services.upload_errors import UploadError, range_not_satisfiable
 from app.services.upload_limits import effective_upload_limits
 from app.services.upload_receipt import ClientGone, receive_content
-from app.services.work_pool import WorkSource, acquire_for
+from app.services.work_pool import WorkSource
 
 router = APIRouter(prefix="/tracks/uploads")
 
@@ -212,15 +212,7 @@ def get_upload_item_cover(
     with _api_errors():
         # An item that is not there is answered at once, not after a wait for a slot.
         upload_rules.open_review_source(library, str(item_uuid), uploads_root)[0].close()
-        slot = acquire_for(
-            state.work_pool,
-            WorkSource.UPLOAD_COVER,
-            should_stop=state.import_stop.is_set,
-            timeout_s=TAG_EDIT_WAIT_S,
-        )
-        if slot is None:
-            raise server_busy().to_http()
-        with slot:
+        with request_slot(state, WorkSource.UPLOAD_COVER, wait_s=TAG_EDIT_WAIT_S) as slot:
             # It looks at the item again: the review may have ended during the wait.
             cover = read_upload_cover(library, str(item_uuid), uploads_root, slot)
     if cover is None:

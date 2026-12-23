@@ -6,12 +6,10 @@ preview does not serve answers here as it does there."""
 import contextlib
 import itertools
 from collections.abc import Callable, Iterator
-from io import BytesIO
 from pathlib import Path
 
 import pytest
 from httpx import Response
-from PIL import Image
 
 from app.services import cover_art_manager, metadata
 from app.services.ffmpeg_runner import CaptureOverflow, CaptureResult
@@ -23,7 +21,7 @@ from tests.rows import must
 from tests.shared_app import SharedApp, restored_after, start_shared_app
 from tests.tool_stand_ins import CaptureRunner
 from tests.upload_commit_fixtures import ready_item
-from tests.upload_recovery_fixtures import png
+from tests.upload_recovery_fixtures import picture, png
 from tests.upload_test_fixtures import ApiClient, UploadApi
 from tests.upload_validation_fixtures import detected, item_row
 
@@ -36,12 +34,6 @@ NOT_FOUND = {
     }
 }
 NO_COVER = {"detail": "Cover art not found"}
-
-
-def picture(image_format: str) -> bytes:
-    out = BytesIO()
-    Image.new("RGB", (16, 16), "red").save(out, image_format)
-    return out.getvalue()
 
 
 class WatchedRunner(CaptureRunner):
