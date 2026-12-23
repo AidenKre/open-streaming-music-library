@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart' show OrderParameter;
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -15,6 +14,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/click_recorder.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Where a queue came from (typed, not a free string). Its
 /// [sourceType] is what the queue session row records.

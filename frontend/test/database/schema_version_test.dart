@@ -2183,7 +2183,7 @@ void main() {
 
   group('a fresh install: submissions, upload intents '
       'and the cleanup queue', () {
-    test('durable_submissions.state accepts only the SC-14 states', () async {
+    test('durable_submissions.state accepts only the known states', () async {
       final db = testDatabase();
       for (final s in [
         'prepared',

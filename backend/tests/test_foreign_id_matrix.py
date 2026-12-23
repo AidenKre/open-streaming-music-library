@@ -57,6 +57,8 @@ LISTED_BODY_IDS = {
     ("POST", "/jobs", "body"),
     ("POST", "/tracks/warm", "body"),
     ("POST", "/history", "body"),
+    # The batch edit's album or artist id and track uuids.
+    ("POST", "/tracks/batch-edit", "body"),
     # The allocation's batch and item uuids.
     ("POST", "/tracks/uploads", "body"),
     # The commit's acknowledged library tracks and staged items.
@@ -865,7 +867,7 @@ def _resolve_duplicate_body(w: World) -> None:
     sql(
         w.db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-        " result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        " result) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
         (w.sam_id, sams_op, "0" * 64, UNKNOWN_UPLOAD),
     )
     [mine] = [_item_reporting(w, w.alex_id, w.mine.uuid_id, b"alex body three")]
@@ -1156,7 +1158,33 @@ def _now_playing_lastfm(w: World) -> None:
     assert (r.status_code, r.content) == (202, unknown.content)
 
 
+def _batch_edit(w: World) -> None:
+    # sam's album, artist and track answer alex byte-for-byte like unknown ones.
+    mine = w.alex.get_track_by_uuid(w.mine.uuid_id)
+
+    def post(uuid_id: str, revision: int, **target: int) -> httpx.Response:
+        body = {
+            "batch_id": str(uuid.uuid4()),
+            "tracks": [{"uuid_id": uuid_id, "base_revision": revision}],
+            "genre": "Stolen",
+            **target,
+        }
+        return w.request("POST", "/tracks/batch-edit", json=body)
+
+    for key, sams in (("album_id", w.album_id), ("artist_id", w.artist_id)):
+        foreign = post(mine.uuid_id, mine.revision, **{key: sams})
+        unknown = post(mine.uuid_id, mine.revision, **{key: 999_999})
+        assert (foreign.status_code, foreign.content) == (404, unknown.content), foreign.text
+    foreign = post(w.theirs.uuid_id, w.theirs.revision, album_id=w.my_album_id)
+    unknown = post(str(uuid.uuid4()), w.theirs.revision, album_id=w.my_album_id)
+    assert (foreign.status_code, foreign.content) == (404, unknown.content), foreign.text
+    assert w.sam.get_track_by_uuid(w.theirs.uuid_id) == w.theirs
+    r = post(mine.uuid_id, mine.revision, album_id=w.my_album_id)  # control
+    assert r.status_code == 200, r.text
+
+
 PROBES = {
+    ("POST", "/tracks/batch-edit", "body"): _batch_edit,
     ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"): _get_track,
     ("PATCH", "/tracks/{uuid_id:uuid}", "uuid_id"): _patch_track,
     ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"): _stream,
