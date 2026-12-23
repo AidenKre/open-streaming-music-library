@@ -1,6 +1,7 @@
-// The app's layers, what each may import and what its code may hold. To add or
-// change a rule, edit the table in [layeringRules]; import_rules.dart says what
-// each kind of rule checks, and layering_rules_test.dart holds lib/ to them.
+// The app's layers, what each may import, what its code may hold and what shape
+// a view model has. To add or change a rule, edit the table in [layeringRules];
+// import_rules.dart says what each kind of rule checks, and
+// layering_rules_test.dart holds lib/ to them.
 import '../helpers/lib_sources.dart';
 import 'import_rules.dart';
 import 'source_tree.dart';
@@ -43,13 +44,6 @@ final _unstyledPackages = Layer(
         'package:flutter/material.dart',
       }.contains(target),
 );
-final _modelPackages = Layer(
-  'packages but the Riverpod of widgets',
-  (target) =>
-      _packages.holds(target) &&
-      (target == 'package:flutter_riverpod/legacy.dart' ||
-          !target.startsWith('package:flutter_riverpod/')),
-);
 final _headlessPackages = Layer(
   'packages without widgets',
   (target) =>
@@ -61,6 +55,12 @@ final _headlessPackages = Layer(
         'package:flutter/widgets.dart',
       }.contains(target) &&
       !target.startsWith('package:flutter_riverpod/'),
+);
+final _modelPackages = Layer(
+  'packages without widgets, or the legacy Riverpod',
+  (target) =>
+      _headlessPackages.holds(target) ||
+      target == 'package:flutter_riverpod/legacy.dart',
 );
 
 /// The files of `models/` that use no Riverpod package. The others declare
@@ -83,7 +83,7 @@ List<Rule> layeringRules(SourceTree lib) {
     LayerRule(
       _model,
       mayImport: [_model, _modelPackages],
-      because: 'the model does not know the screens, nor their Riverpod',
+      because: 'the model knows no screens and no widgets, nor their Riverpod',
     ),
     ..._scenarioRules,
     NamesRule(
@@ -97,6 +97,7 @@ List<Rule> layeringRules(SourceTree lib) {
         'kIsWasm',
         'Platform',
         '.platform',
+        'accessibilityFeatures',
       },
       allowed: const {'SystemChannels.platform'},
       because: 'the app asks Capabilities what it can do here',
@@ -125,7 +126,7 @@ List<Rule> layeringRules(SourceTree lib) {
     LayerRule(
       _models,
       mayImport: [Layer.anything()],
-      mayExport: [_plainModels(lib), _unstyledPackages],
+      mayExport: [_plainModels(lib), _packages],
       because: 'what a view may import of models/ hands it nothing else',
     ),
     ..._playbackRules,
@@ -206,8 +207,32 @@ List<Rule> _featureRules(SourceTree lib) {
       barred: _stateHolders,
       because: 'state in a feature is held by a ViewModel',
     ),
+    ..._shapeRules(viewModels, views, plainModels),
   ];
 }
+
+/// What a view model is made of, and how long it and a view may be.
+List<Rule> _shapeRules(Layer viewModels, Layer views, Layer plainModels) => [
+  const StateHolderShapeRule(
+    'ViewModel',
+    because: 'a view reads a state provider and calls a commands provider',
+  ),
+  StateTypesRule(
+    'ViewModel',
+    mayHold: [plainModels],
+    because: 'a state hands a view plain data, never a type of the model',
+  ),
+  FileLengthRule(
+    viewModels,
+    atMost: 400,
+    because: 'a longer view model does the work of several',
+  ),
+  FileLengthRule(
+    views,
+    atMost: 300,
+    because: 'a longer view is split into sections',
+  ),
+];
 
 /// The classes, and their constructors as a shorthand: nothing is resolved, so
 /// the `.all(2)` of a border is held to be that of an inset.
@@ -439,10 +464,9 @@ Set<String> viewModelFiles(SourceTree lib) {
   final found = <String>{};
   void addWithImports(SourceFile file) {
     if (!found.add(file.path)) return;
-    final feature = file.path.split('/').take(2).join('/');
     for (final target in file.targets) {
       final imported = lib.files[target];
-      if (imported != null && target.startsWith('$feature/')) {
+      if (imported != null && imported.feature == file.feature) {
         addWithImports(imported);
       }
     }
@@ -488,7 +512,7 @@ Set<String> oldViewFiles(SourceTree lib) => {
         !file.classes.any(
           (type) =>
               lib.ancestorsOf(type).contains('ChangeNotifier') ||
-              type.interfaces.any((name) => name.endsWith('Controls')),
+              type.interfaces.any((base) => base.name.endsWith('Controls')),
         ))
       file.path,
 };

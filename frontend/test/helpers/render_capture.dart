@@ -8,6 +8,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+import 'app_fonts.dart';
 
 /// The environment variable naming the folder renders are written to.
 const renderDirVariable = 'OSML_RENDER_DIR';
@@ -39,11 +42,31 @@ String _number(double value) =>
 /// unset or empty, nothing is written and no font is loaded. Otherwise each
 /// pump is saved as a PNG, [pixelRatio] pixels per logical pixel, under
 /// [renderFileName] in that folder of [fileSystem], which is created if
-/// missing. Returns the paths written.
+/// missing. Returns the paths of the pictures.
 ///
-/// Before the first saved pump, every family in the test asset bundle's
-/// `FontManifest.json` is loaded, and `Roboto` from the Flutter SDK's material
-/// fonts (under `FLUTTER_ROOT`), which text with no family of its own uses.
+/// Before the first saved pump the app's fonts are loaded, and `Roboto` from
+/// the Flutter SDK's material fonts (under `FLUTTER_ROOT`), which text with no
+/// family of its own uses.
+///
+/// Beside each picture stands a list of the places on it, under the same name
+/// with `.json`. Everything is in logical pixels of the picture, a rectangle
+/// as `[left, top, width, height]`:
+///
+/// - `width` and `height` of the picture;
+/// - `targets`, all that can be pressed or dragged and every text field, as
+///   `{"name": "button Play", "rect": [...]}`. The name is a kind word and the
+///   label a screen reader gets, its lines joined by a space. The kind is the
+///   role the target has for a screen reader: `field`, `seek` (a slider),
+///   `tab` or `button`, also a disabled one; what can be pressed and has none
+///   of these is a `row`. What only scrolls is no target;
+/// - `covers`, the rectangles of the pictures ([RawImage]);
+/// - `texts`, every laid out line of text, typed text too, as
+///   `{"text": "Night", "rect": [...]}` with the rectangle of its letters,
+///   without the space a line breaks at. An ellipsis is in the rectangle but
+///   not in the text.
+///
+/// What is out of sight is left out: scrolled away, or on a hidden tab. What
+/// the edge of the screen or of a scroll view cuts has its whole rectangle.
 Future<List<String>> captureRenders(
   WidgetTester tester, {
   required String page,
@@ -103,16 +126,9 @@ Future<List<String>> captureRenders(
           width: width,
           textScale: textScale,
         );
-        final render =
-            boundary.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final bytes = await tester.runAsync(() async {
-          final image = await render.toImage(pixelRatio: pixelRatio);
-          final data = await image.toByteData(format: ui.ImageByteFormat.png);
-          return data!.buffer.asUint8List();
-        });
         final path = '$folder/$name';
-        fileSystem.file(path).writeAsBytesSync(bytes!);
+        final file = fileSystem.file(path);
+        await _write(tester, boundary.currentContext!, file, pixelRatio);
         written.add(path);
       }
     }
@@ -125,19 +141,28 @@ Future<List<String>> captureRenders(
   return written;
 }
 
+/// Writes the picture of the boundary at [context], and the list of its places
+/// beside it.
+Future<void> _write(
+  WidgetTester tester,
+  BuildContext context,
+  File picture,
+  double pixelRatio,
+) async {
+  final render = context.findRenderObject()! as RenderRepaintBoundary;
+  final bytes = await tester.runAsync(() async {
+    final image = await render.toImage(pixelRatio: pixelRatio);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return data!.buffer.asUint8List();
+  });
+  picture.writeAsBytesSync(bytes!);
+  picture.fileSystem
+      .file(p.setExtension(picture.path, '.json'))
+      .writeAsStringSync(jsonEncode(_placesOn(context)));
+}
+
 Future<void> _loadFonts() async {
-  final manifest =
-      jsonDecode(await rootBundle.loadString('FontManifest.json'))
-          as List<dynamic>;
-  for (final entry in manifest) {
-    final family = (entry as Map<String, dynamic>)['family'] as String;
-    final loader = FontLoader(family);
-    for (final font in entry['fonts'] as List<dynamic>) {
-      final asset = (font as Map<String, dynamic>)['asset'] as String;
-      loader.addFont(rootBundle.load(asset));
-    }
-    await loader.load();
-  }
+  await loadAppFonts();
 
   final robotoLoader = FontLoader('Roboto');
   for (final face in ['Regular', 'Medium', 'Bold']) {
@@ -155,4 +180,145 @@ String _flutterRoot() {
     throw StateError('FLUTTER_ROOT is not set; cannot load Roboto');
   }
   return root;
+}
+
+/// What stands on [picture], in the form [captureRenders] describes.
+Map<String, Object> _placesOn(BuildContext picture) {
+  final ground = picture.findRenderObject()! as RenderBox;
+  final targets = <Object>[];
+  final covers = <Object>[];
+  final texts = <Object>[];
+
+  void addLines(RenderObject object, String text, _BoxesOf boxesOf) {
+    for (final line in _linesOf(text, boxesOf)) {
+      final rect = _placeOf(line.letters, object, ground);
+      if (rect != null) texts.add({'text': line.text, 'rect': rect});
+    }
+  }
+
+  final elements = collectAllElementsFrom(
+    picture as Element,
+    skipOffstage: true,
+  );
+  for (final element in elements.whereType<RenderObjectElement>()) {
+    if (!Visibility.of(element)) continue;
+    final object = element.renderObject;
+    final target = _targetNameOf(object);
+    if (target != null) {
+      final rect = _placeOf(object.semanticBounds, object, ground);
+      if (rect != null) targets.add({'name': target, 'rect': rect});
+    }
+    switch (object) {
+      case RenderImage():
+        final rect = _placeOf(object.paintBounds, object, ground);
+        if (rect != null) covers.add(rect);
+      case RenderParagraph():
+        final text = object.text.toPlainText(includeSemanticsLabels: false);
+        addLines(object, text, object.getBoxesForSelection);
+      case RenderEditable():
+        addLines(object, object.plainText, object.getBoxesForSelection);
+    }
+  }
+  return {
+    'width': ground.size.width,
+    'height': ground.size.height,
+    'targets': targets,
+    'covers': covers,
+    'texts': texts,
+  };
+}
+
+/// Where [part] of [object] stands on [ground], as `[left, top, width,
+/// height]` to a tenth of a pixel; null when nothing of it is in sight.
+List<double>? _placeOf(Rect part, RenderObject object, RenderBox ground) {
+  var inSight = part;
+  for (var child = object; child != ground; child = child.parent!) {
+    final parent = child.parent!;
+    if (!parent.paintsChild(child)) return null;
+    final transform = Matrix4.identity();
+    parent.applyPaintTransform(child, transform);
+    inSight = MatrixUtils.transformRect(transform, inSight);
+    final clip = parent.describeApproximatePaintClip(child);
+    if (clip != null) inSight = inSight.intersect(clip);
+    if (inSight.isEmpty) return null;
+  }
+  if (inSight.intersect(ground.paintBounds).isEmpty) return null;
+
+  final whole = MatrixUtils.transformRect(object.getTransformTo(ground), part);
+  return [
+    for (final side in [whole.left, whole.top, whole.width, whole.height])
+      (side * 10).round() / 10,
+  ];
+}
+
+/// The kind word and the label of the target [object] is for a screen reader,
+/// null when it is none.
+String? _targetNameOf(RenderObject object) {
+  final node = object.debugSemantics;
+  if (node == null || !node.attached || node.isMergedIntoParent) return null;
+  final data = node.getSemanticsData();
+  final kind = _kindOf(data);
+  if (kind == null) return null;
+  return '$kind ${data.label.replaceAll('\n', ' ')}'.trimRight();
+}
+
+String? _kindOf(SemanticsData data) {
+  final flags = data.flagsCollection;
+  if (flags.isTextField) return 'field';
+  if (flags.isSlider) return 'seek';
+  if (data.role == SemanticsRole.tab) return 'tab';
+  if (flags.isButton) return 'button';
+  const presses = [
+    SemanticsAction.tap,
+    SemanticsAction.longPress,
+    SemanticsAction.increase,
+    SemanticsAction.decrease,
+  ];
+  return presses.any(data.hasAction) ? 'row' : null;
+}
+
+/// The boxes a render object laid out for a part of its text.
+typedef _BoxesOf = List<TextBox> Function(TextSelection selection);
+
+/// The laid out lines of [text]. Neither render object says where its lines
+/// break, so a letter left of the end of the one before it begins a line.
+Iterable<({String text, Rect letters})> _linesOf(
+  String text,
+  _BoxesOf boxesOf,
+) sync* {
+  var line = '';
+  Rect? letters;
+  for (final (:character, :box) in _lettersOf(text, boxesOf)) {
+    final wraps =
+        box != null && letters != null && box.left < letters.right - 0.5;
+    if (wraps || character.endsWith('\n')) {
+      if (letters != null) yield (text: line.trim(), letters: letters);
+      line = '';
+      letters = null;
+    }
+    line += character;
+    if (box != null) letters = letters?.expandToInclude(box) ?? box;
+  }
+  if (letters != null) yield (text: line.trim(), letters: letters);
+}
+
+/// Each character of [text] and where its letter stands, null for a space. One
+/// that an ellipsis or a limit of lines cuts off is left out.
+Iterable<({String character, Rect? box})> _lettersOf(
+  String text,
+  _BoxesOf boxesOf,
+) sync* {
+  var end = 0;
+  for (final character in text.characters) {
+    final start = end;
+    end += character.length;
+    if (character.trim().isEmpty) {
+      yield (character: character, box: null);
+      continue;
+    }
+    final box = boxesOf(
+      TextSelection(baseOffset: start, extentOffset: end),
+    ).firstOrNull?.toRect();
+    if (box != null) yield (character: character, box: box);
+  }
 }
