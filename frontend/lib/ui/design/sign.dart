@@ -132,8 +132,8 @@ enum SignSize {
   /// typed like a word: '...'.
   word(12.66, letterSpacing: 1.4),
 
-  /// Beside the words of any other button and of a menu, in most round buttons,
-  /// and for what clears a field.
+  /// Beside the words of any other button and of a menu, alone in a button
+  /// without a ground, in most round buttons, and for what clears a field.
   small(13.7),
 
   /// On its own, over a word, and as a tick box, also that of a chip.

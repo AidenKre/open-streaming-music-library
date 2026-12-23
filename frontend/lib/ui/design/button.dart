@@ -44,9 +44,9 @@ enum ButtonSize {
     inset: 0,
   ),
 
-  /// Smaller letters, with the sign in the first ink where the label is in
-  /// [OsmlColor.text]. On a wide layout they are a little larger. A
-  /// [ButtonKind.textOnly] button, and one that opens a menu, stay as they are.
+  /// Smaller letters, a little larger on a wide layout. A sign beside a label
+  /// in [OsmlColor.text] is in the first ink. A [ButtonKind.textOnly] button,
+  /// and one that opens a menu, stay as they are.
   small(
     lettering: ButtonLettering.small,
     letteringOnWide: ButtonLettering.smallOnWide,
@@ -132,7 +132,8 @@ class Button extends StatelessWidget {
 
   /// Drawn before the label. The signs that lead to another page,
   /// [OsmlSign.back], [OsmlSign.closeDown] and [OsmlSign.forward], are set like
-  /// its letters and two letters away from it, [OsmlSign.forward] after it.
+  /// its letters and two letters away from it, [OsmlSign.forward] after it. In
+  /// a [Button.signOnly] it stands alone in the place of the label.
   final OsmlSign? sign;
 
   /// Whether it is drawn as a button that opens a menu: the label is set as
