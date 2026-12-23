@@ -25,7 +25,7 @@ def test_a_batch_of_many_tracks_reconciles_each_parent_once(
     ]
     for track in added:
         assert db.add_track(track, owner_id=owner)
-    # The tracks go into an album that is there: one that is not would be their own, renamed.
+    # Without an album of that name the save would rename the tracks' own album instead.
     there = track_of(
         tmp_path / "music" / "admin" / "Creep.flac",
         "Creep",

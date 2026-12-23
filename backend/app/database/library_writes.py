@@ -385,15 +385,15 @@ class LibraryWrites(IdentityWrites, Revisions):
         for uuid_id, fields in edits.items():
             if fields.keys().isdisjoint(("artist", "album", "album_artist")):
                 continue
+            # The album's name is its row's: the tags may spell it otherwise.
             row = conn.execute(
-                "SELECT m.artist, m.album, m.album_artist, m.year, m.album_id, a.name "
+                "SELECT m.artist, a.name AS album, m.album_artist, m.year, m.album_id "
                 "FROM trackmetadata m JOIN albums a ON a.id = m.album_id WHERE m.uuid_id = ?",
                 (uuid_id,),
             ).fetchone()
             if row is None:
                 continue
-            # A name that is not edited is the row's: the tags may spell it otherwise.
-            tags = dict(row) | {"album": row["name"]} | fields
+            tags = dict(row) | fields
             artist, name = _library_identity(tags["artist"], tags["album"], tags["album_artist"])
             places.setdefault(row["album_id"], []).append(
                 None

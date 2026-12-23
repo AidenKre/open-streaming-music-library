@@ -480,6 +480,40 @@ def test_an_album_moved_into_an_existing_one_leaves_no_row(rig: Rig) -> None:
     ]
 
 
+def test_singles_given_another_artist_and_year_keep_their_id(rig: Rig) -> None:
+    singles = [rig.add(name, album=None, year=1992) for name in ("Pop", "Drill")]
+    _, album_id = _row_ids(singles[0])
+
+    answer = _saved(rig.post(rig.body(singles, artist="On a Friday", year=1991)))
+
+    assert answer["renamed_albums"] == []
+    assert {rig.track(t.uuid_id).metadata.album_id for t in singles} == {album_id}
+    [(row_id, name, year, artist)] = rig.sql(
+        "SELECT al.id, al.name, al.year, ar.name FROM albums al JOIN artists ar"
+        " ON ar.id = al.artist_id"
+    )
+    assert (row_id, name, year, artist) == (album_id, None, 1991, "On a Friday")
+
+
+def test_an_album_split_between_two_artists_is_not_renamed(rig: Rig) -> None:
+    own = rig.add("Airbag")
+    guest = rig.add("Rabbit", artist="Thom Yorke", album_artist="Radiohead")
+    old_artist, old_album = _row_ids(own)
+    assert _row_ids(guest) == (old_artist, old_album)
+
+    answer = _saved(rig.post(rig.body([own, guest], artist="On a Friday", album="Drill")))
+
+    # The guest's track stays with its album artist, so neither part is the whole album.
+    assert (answer["changed_count"], answer["renamed_albums"]) == (2, [])
+    assert old_album not in _albums(rig)
+    own_row, guest_row = [_row_ids(rig.track(t.uuid_id)) for t in (own, guest)]
+    assert guest_row[0] == old_artist != own_row[0]
+    assert _albums(rig) == {
+        own_row[1]: ("Drill", own_row[0]),
+        guest_row[1]: ("Drill", old_artist),
+    }
+
+
 # --- many edits in a row -----------------------------------------------------------
 
 

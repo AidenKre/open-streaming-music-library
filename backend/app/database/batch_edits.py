@@ -3,7 +3,7 @@ before any write, the tags a rename gives, and the form of its receipt's result.
 
 import json
 from collections.abc import Iterable
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 from typing import Literal, NamedTuple
 
 from app.core.invariant import not_none
@@ -105,6 +105,11 @@ def saved_batch(replay: Replay) -> SavedBatch:
     )
 
 
+def _artist_tags_matching(track: Row, key: str | None) -> list[str]:
+    """Which of the track's tags that name an artist have this ``tag_match_key``."""
+    return [tag for tag in ("artist", "album_artist") if tag_match_key(track[tag]) == key]
+
+
 def _target(conn: Connection, request: TrackBatchEditRequest, owner_id: int) -> dict[str, int]:
     """The revision of every track the batch is about, by uuid."""
     if request.new_artist_name is None:
@@ -129,11 +134,7 @@ def _target(conn: Connection, request: TrackBatchEditRequest, owner_id: int) -> 
         "WHERE l.owner_id = ?",
         (owner_id,),
     )
-    return {
-        t["uuid_id"]: t["revision"]
-        for t in tracks
-        if key in (tag_match_key(t["artist"]), tag_match_key(t["album_artist"]))
-    }
+    return {t["uuid_id"]: t["revision"] for t in tracks if _artist_tags_matching(t, key)}
 
 
 def checked_batch(conn: Connection, request: TrackBatchEditRequest, owner_id: int) -> list[str]:
@@ -185,9 +186,7 @@ def rename_fields(
             "SELECT artist, album_artist, album_id FROM trackmetadata WHERE uuid_id = ?",
             (uuid_id,),
         ).fetchone()
-        fields[uuid_id] = {
-            tag: new_name for tag in ("artist", "album_artist") if tag_match_key(track[tag]) == key
-        }
+        fields[uuid_id] = dict.fromkeys(_artist_tags_matching(track, key), new_name)
         if track["album_id"] in albums:
             fields[uuid_id]["album"] = albums[track["album_id"]]
     return fields
