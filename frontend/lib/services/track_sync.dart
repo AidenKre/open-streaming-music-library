@@ -312,8 +312,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
           error: e.toString(),
           libraryError: library ? e.toString() : latest?.libraryError,
           // The server's own sentence when it said a retry cannot help; a
-          // refusal without a message gives null (the view's generic text),
-          // never the error code.
+          // refusal without a message gives null, never the error code.
           libraryRefusal: library
               ? (e is ApiException && e.retryable == false
                     ? _refusalMessage(e)

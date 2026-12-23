@@ -47,7 +47,8 @@ abstract interface class EffectsCommands {
 }
 
 /// The unacknowledged effects, oldest first. They wait here until a host
-/// takes them, so none is lost before one is mounted.
+/// takes them, so none is lost before one is mounted. One that comes after the
+/// queue itself was disposed is dropped: no host is left to take it.
 class EffectsQueue extends Notifier<List<QueuedEffect>>
     implements EffectsCommands {
   int _lastId = 0;
@@ -73,6 +74,7 @@ class EffectsQueue extends Notifier<List<QueuedEffect>>
   }
 
   void _enqueue(Effect effect) {
+    if (!ref.mounted) return;
     _lastId++;
     state = [...state, QueuedEffect(_lastId, effect)];
   }

@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
-class AlbumUI {
+class AlbumUI extends ValueEqual {
   final int id;
   final String? name;
   final String? artist;
@@ -32,4 +33,15 @@ class AlbumUI {
       coverArtId: row.readNullable<int>('cover_art_id'),
     );
   }
+
+  @override
+  List<Object?> get fields => [
+    id,
+    name,
+    artist,
+    artistId,
+    year,
+    isSingleGrouping,
+    coverArtId,
+  ];
 }
