@@ -13,14 +13,14 @@ import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
 /// nothing otherwise. A server whose library looks restored from an older
 /// backup gets its own text and a Reset… that opens the "Reset and
 /// disconnect?" sheet instead of Retry; the app never resets on its own.
+/// A refusal shows the server's own sentence and keeps Retry: once the server
+/// is repaired, trying again helps.
 /// Observes the model status; input goes to the session controller.
 class LibrarySyncStatusView extends ConsumerWidget {
   const LibrarySyncStatusView({super.key, this.showProgress = true});
 
   /// False: nothing shows while syncing; failure and restored are unchanged.
   final bool showProgress;
-
-  static const serverRestoredMessage = ServerRestoredLine.sentence;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
