@@ -261,6 +261,11 @@ void _lengthTests() {
         (any: true, downloaded: true),
         reason: 'the last row of list $i is downloaded',
       );
+      expect(
+        await _tracks(list, downloadedOnly: true),
+        uuid(_many),
+        reason: 'the downloads of list $i',
+      );
     }
   });
 }
