@@ -330,11 +330,14 @@ Set<String> viewModelFiles(SourceTree lib) {
   return found;
 }
 
-/// The files of `ui/` that declare no controller. A controller is a class that
-/// is a `ChangeNotifier` or implements a `...Controls` interface.
+/// The files of `ui/`, outside the design layer and the shared widgets, that
+/// declare no controller. A controller is a class that is a `ChangeNotifier` or
+/// implements a `...Controls` interface.
 Set<String> oldViewFiles(SourceTree lib) => {
   for (final file in lib.files.values)
     if (file.path.startsWith('ui/') &&
+        !_design.holds(file.path) &&
+        !_common.holds(file.path) &&
         !file.classes.any(
           (type) =>
               lib.ancestorsOf(type).contains('ChangeNotifier') ||

@@ -467,6 +467,7 @@ void _sharedWidgetTests() {
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/providers/a.dart';
 import 'package:frontend/services/b.dart';
