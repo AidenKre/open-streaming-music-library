@@ -10,38 +10,68 @@ import 'package:frontend/services/activity/upload_activity.dart';
 import 'package:frontend/services/deletion/deletion_activity.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The adapter of [kind], which gives its items whose condition holds now.
-Provider<List<ActivityItem>> _sourceOf(ActivityKind kind) => switch (kind) {
-  ActivityKind.upload => uploadActivityProvider,
-  ActivityKind.deletion => deletionActivityProvider,
-  ActivityKind.conversion => conversionActivityProvider,
-  ActivityKind.download => downloadActivityProvider,
-  ActivityKind.offline => offlineActivityProvider,
-  ActivityKind.serverBlocked => serverBlockedActivityProvider,
-  ActivityKind.librarySync => librarySyncActivityProvider,
-  ActivityKind.staleDownloads => staleDownloadsActivityProvider,
-  ActivityKind.editsToAnswer => editsToAnswerActivityProvider,
-  ActivityKind.waitingEdits => waitingEditsActivityProvider,
-  ActivityKind.possibleDuplicates => possibleDuplicatesActivityProvider,
+/// The adapter of [kind]: its items whose condition holds now and, if it
+/// withdraws any, the ids it withdraws now.
+({Provider<List<ActivityItem>> items, Provider<Set<String>>? withdrawnIds})
+_adapterOf(ActivityKind kind) => switch (kind) {
+  ActivityKind.upload => (items: uploadActivityProvider, withdrawnIds: null),
+  ActivityKind.deletion => (
+    items: deletionActivityProvider,
+    withdrawnIds: null,
+  ),
+  ActivityKind.conversion => (
+    items: conversionActivityProvider,
+    withdrawnIds: null,
+  ),
+  ActivityKind.download => (
+    items: downloadActivityProvider,
+    withdrawnIds: null,
+  ),
+  ActivityKind.offline => (
+    items: offlineActivityProvider,
+    withdrawnIds: offlineWithdrawnIdsProvider,
+  ),
+  ActivityKind.serverBlocked => (
+    items: serverBlockedActivityProvider,
+    withdrawnIds: null,
+  ),
+  ActivityKind.librarySync => (
+    items: librarySyncActivityProvider,
+    withdrawnIds: librarySyncWithdrawnIdsProvider,
+  ),
+  ActivityKind.staleDownloads => (
+    items: staleDownloadsActivityProvider,
+    withdrawnIds: staleDownloadsWithdrawnIdsProvider,
+  ),
+  ActivityKind.editsToAnswer => (
+    items: editsToAnswerActivityProvider,
+    withdrawnIds: null,
+  ),
+  ActivityKind.waitingEdits => (
+    items: waitingEditsActivityProvider,
+    withdrawnIds: null,
+  ),
+  ActivityKind.possibleDuplicates => (
+    items: possibleDuplicatesActivityProvider,
+    withdrawnIds: null,
+  ),
 };
 
-/// The adapter of every kind, in the order of [ActivityKind].
+/// The items of every kind's adapter, in the order of [ActivityKind].
 final activitySourcesProvider = Provider<List<Provider<List<ActivityItem>>>>(
-  (ref) => [for (final kind in ActivityKind.values) _sourceOf(kind)],
+  (ref) => [for (final kind in ActivityKind.values) _adapterOf(kind).items],
 );
-
-/// The ids an adapter withdraws now, for each adapter that withdraws any.
-final Map<Provider<List<ActivityItem>>, Provider<Set<String>>> _withdrawnBy = {
-  offlineActivityProvider: offlineWithdrawnIdsProvider,
-  librarySyncActivityProvider: librarySyncWithdrawnIdsProvider,
-  staleDownloadsActivityProvider: staleDownloadsWithdrawnIdsProvider,
-};
 
 /// The ids of the items that may not stand in the feed now, not even as over,
 /// from the adapters in [activitySourcesProvider].
-final activityWithdrawnIdsProvider = Provider<Set<String>>(
-  (ref) => {
-    for (final source in ref.watch(activitySourcesProvider))
-      if (_withdrawnBy[source] case final withdrawn?) ...ref.watch(withdrawn),
-  },
-);
+final activityWithdrawnIdsProvider = Provider<Set<String>>((ref) {
+  final sources = ref.watch(activitySourcesProvider);
+  return {
+    for (final kind in ActivityKind.values)
+      if (_adapterOf(kind) case (
+        :final items,
+        :final withdrawnIds?,
+      ) when sources.contains(items))
+        ...ref.watch(withdrawnIds),
+  };
+});

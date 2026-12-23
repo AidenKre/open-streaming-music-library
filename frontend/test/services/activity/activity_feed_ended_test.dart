@@ -57,6 +57,12 @@ class _Feed {
     await _container.pump();
   }
 
+  /// Leaves the report as it is, the same list.
+  Future<void> withdraw(Set<String> ids) async {
+    _container.read(_withdrawn.notifier).set(ids);
+    await _container.pump();
+  }
+
   void dismiss(String id) =>
       _container.read(activityFeedCommandsProvider).dismissFromBanner(id);
 }
@@ -96,7 +102,7 @@ void _withdrawnTests() {
       await feed.report(['a']);
       await feed.report([]);
       expect(feed.items, [_over('a')]);
-      await feed.report([], withdrawn: {'a'});
+      await feed.withdraw({'a'});
       expect(feed.items, isEmpty);
     },
   );
