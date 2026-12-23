@@ -39,6 +39,18 @@ enum OsmlColor {
 
   final Color _dark;
   final Color _light;
+
+  /// Every colour a text may have on the bare page.
+  static const List<OsmlColor> textsOnPage = [
+    text,
+    textMuted,
+    firstInk,
+    secondInk,
+    tap,
+    error,
+    success,
+    warning,
+  ];
 }
 
 /// The distances, smallest first, in logical pixels; the same in every theme.
@@ -126,8 +138,10 @@ enum OsmlType {
     fontSize: _size,
     fontWeight: _weight,
     height: 1.3,
-    // Under a Material widget a text would take over the spacing set there.
+    // Under a Material widget a text would take over the spacing set there, and
+    // in a Material app outside of one a yellow underline.
     letterSpacing: 0,
+    decoration: TextDecoration.none,
   );
 }
 

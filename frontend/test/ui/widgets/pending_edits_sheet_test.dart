@@ -50,7 +50,7 @@ void _waitingTests() {
     await _openSheet(
       tester,
       waitingFor: sentences,
-      conflicts: const [EditIssue(uuidId: 'u1', trackName: 'Naima')],
+      conflicts: const [EditIssue(entryId: 1, name: 'Naima')],
     );
     expect(
       tester.getTopLeft(find.text(sentences.first)).dy,
