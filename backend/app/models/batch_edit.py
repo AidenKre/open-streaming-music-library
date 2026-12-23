@@ -67,6 +67,12 @@ class TrackBatchEditRequest(EditableFields):
             raise ValueError("new_artist_name needs artist_id and no other edit")
         return self
 
+    def renamed_artist(self) -> tuple[int, str]:
+        """The id and the new name of the artist a rename is about."""
+        if self.artist_id is None or self.new_artist_name is None:
+            raise ValueError("the batch renames no artist")
+        return self.artist_id, self.new_artist_name
+
     def receipt_model(self) -> BaseModel:
         """The hashed request: every target id, base revision, edited field and the
         write mode, the same for any order of ``tracks``."""

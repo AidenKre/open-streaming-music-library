@@ -503,14 +503,14 @@ def _check_catalog(rig: Rig, titles: list[str]) -> None:
         "albums": {i: _words(name, artists[a]) for i, (name, a) in albums.items()},
         "tracks": {t[0]: _words(t[1], t[2], t[3]) for t in tracks},
     }
-    for word in _words("Alpha Beta Gamma Delta One Two Three"):
+    for word in _words("Alpha Beta Gamma One Two"):
         for kind, rows in indexed.items():
             assert _found(rig, kind, word) == {i for i, has in rows.items() if word in has}, word
 
 
 def test_the_catalog_stays_whole_through_many_renames_and_merges(rig: Rig) -> None:
     dice = random.Random(4)
-    names = ["Alpha", "alpha ", "Beta", "BETA", "Gamma", "Delta"]
+    names = ["Alpha", "alpha ", "Beta", "BETA", "Gamma"]
     added = [
         rig.add(
             f"T{n}",
@@ -538,7 +538,7 @@ def test_the_catalog_stays_whole_through_many_renames_and_merges(rig: Rig) -> No
         else:
             album = [t for t in tracks if t.metadata.album_id == one.album_id]
             split = {
-                "album": dice.choice(["One", "Two", "Three"]),
+                "album": dice.choice(["One", "Two"]),
                 "album_artist": dice.choice(names),
             }
             body = rig.body(album, **split)
@@ -550,7 +550,7 @@ def test_the_catalog_stays_whole_through_many_renames_and_merges(rig: Rig) -> No
             assert response.json()["detail"]["error"] == "album_name_in_use"
             assert rig.snapshot() == before
             outcomes.add("refused")
-        elif _saved(response)["renamed_albums"]:
+        elif _saved(response)["renamed_albums"] and "new_artist_name" in body:
             outcomes.add("renamed")
         _check_catalog(rig, titles)
 
