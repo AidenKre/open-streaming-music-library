@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
+import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -80,7 +81,8 @@ Future<int?> trackStatusVia(
 
 final sourceFailureClassifierProvider = Provider<SourceFailureClassifier>(
   (ref) => SourceFailureClassifier(
-    fileExists: (path) => File(path).exists(),
+    fileExists: (path) =>
+        File(ref.read(localSourcePolicyProvider).fileOf(path)).exists(),
     trackKnownLocally: (uuid) async =>
         (await ref.read(databaseProvider).getTrackByUuid(uuid)).isNotEmpty,
     fetchTrackStatus: (uuid) =>

@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/quality_presets.dart';
+import 'package:path/path.dart' as p;
 
 /// Decides whether a queue entry plays from its download. The rule the
 /// target resolver decides with (plus its file check). The engine uses it
@@ -20,9 +25,23 @@ import 'package:frontend/services/quality_presets.dart';
 /// dropped and the file is tried again). Kept in memory only, so a platform
 /// failure can never leave a persistent mark.
 class LocalSourcePolicy {
-  LocalSourcePolicy({this.codecs = const CodecSupport.unknown()});
+  LocalSourcePolicy({
+    this.codecs = const CodecSupport.unknown(),
+    this.filesFolder,
+  });
 
   final CodecSupport codecs;
+
+  /// The app's files folder; without it a stored path is read as written.
+  final Directory? filesFolder;
+
+  /// The file to open for [stored]. Every other method here, and every source
+  /// identity, keeps the stored value.
+  String fileOf(String stored) {
+    final folder = filesFolder;
+    if (folder == null) return stored;
+    return downloadFileIn(p.join(folder.path, downloadsFolderName), stored);
+  }
 
   /// Suspected downloads: track uuid -> the path that failed.
   final Map<String, String> _suspects = {};
@@ -81,5 +100,8 @@ class LocalSourcePolicy {
 
 /// Owned by the playback scope, like the engine.
 final localSourcePolicyProvider = Provider<LocalSourcePolicy>(
-  (ref) => LocalSourcePolicy(codecs: ref.watch(codecSupportProvider)),
+  (ref) => LocalSourcePolicy(
+    codecs: ref.watch(codecSupportProvider),
+    filesFolder: ref.watch(filesDirectoryProvider),
+  ),
 );
