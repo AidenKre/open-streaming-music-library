@@ -353,7 +353,7 @@ void main() {
     expect(read()!.availability, UploadsAvailability.available);
   });
 
-  test('a cached block never enables network actions (SC-03)', () async {
+  test('a cached block never enables network actions', () async {
     final c = container(
       feature: () async =>
           const AdvertisedFeature(UploadsFeature(version: 1), fromCache: true),
