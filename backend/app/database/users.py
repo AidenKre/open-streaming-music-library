@@ -18,6 +18,18 @@ class UsernameTaken(Exception):
     """Another user already owns the requested username key."""
 
 
+# A cover no track and no unfinished upload import names.
+_UNNAMED_ART = (
+    "NOT EXISTS (SELECT 1 FROM trackmetadata m WHERE m.cover_art_id = cover_arts.id) "
+    "AND NOT EXISTS (SELECT 1 FROM upload_commit_journal j WHERE j.cover_art_id = cover_arts.id)"
+)
+
+
+def _import_removed_key(user_id: int) -> str:
+    # Stored in the settings until the user row goes.
+    return f"import_folder_removed:{user_id}"
+
+
 def _purged_tables(table_order: list[str]) -> list[str]:
     """The tables a purge empties: the user row and the art capture go last, and
     the search tables are emptied by their own deletes."""
@@ -226,10 +238,46 @@ class UsersPart(DatabaseCore):
             self._mark_deleting_in(conn, user_id, now)
             return True
 
+    def user_rows_remain(self, user_id: int, table_order: list[str]) -> bool:
+        """Whether ``purge_user_rows`` would delete anything. It takes no write lock."""
+        with self._connection() as conn:
+            for table in _purged_tables(table_order):
+                # Reason: Table names come from the registry's own order; the user id is bound.
+                sql = f"SELECT 1 FROM {table} WHERE {owner_predicate(table)} LIMIT 1"  # noqa: S608
+                if conn.execute(sql, (user_id,)).fetchone():
+                    return True
+            return (
+                conn.execute(
+                    # Reason: The spliced text is a fixed fragment; the user id is bound.
+                    "SELECT 1 FROM user_delete_art_capture c JOIN cover_arts "  # noqa: S608
+                    f"ON cover_arts.id = c.cover_art_id WHERE c.user_id = ? AND {_UNNAMED_ART} "
+                    "LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                is not None
+            )
+
+    def import_folder_removed(self, user_id: int) -> bool:
+        """Raises on a failed read: that must never count as "not yet"."""
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM app_settings WHERE key = ?", (_import_removed_key(user_id),)
+            ).fetchone()
+        return row is not None
+
+    def record_import_folder_removed(self, user_id: int) -> None:
+        with self._connection(commit=True) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, '1')",
+                (_import_removed_key(user_id),),
+            )
+
     def purge_user_rows(self, user_id: int, table_order: list[str]) -> int:
         """Step 3 of ``users delete``: one transaction; any error rolls back.
         Answers the number of rows deleted."""
         with self._connection(commit=True, immediate=True) as conn:
+            # Again: covers gained since the mark, also by an unfinished upload import.
+            self._capture_art_in(conn, user_id)
             # FTS first: the album derivation joins artists.
             for row in conn.execute(
                 "SELECT tm.track_id, tm.title, tm.artist, tm.album, tm.album_artist "
@@ -257,12 +305,17 @@ class UsersPart(DatabaseCore):
                 "SELECT cover_art_id FROM user_delete_art_capture WHERE user_id = ?",
                 (user_id,),
             ).fetchall():
-                removed += self._delete_cover_art_if_unreferenced_in(conn, art_id)
+                removed += conn.execute(
+                    # Reason: The spliced text is a fixed fragment; the id is bound.
+                    f"DELETE FROM cover_arts WHERE id = ? AND {_UNNAMED_ART}",  # noqa: S608
+                    (art_id,),
+                ).rowcount
             return removed
 
     def delete_user_row(self, user_id: int) -> int:
         with self._connection(commit=True) as conn:
             conn.execute("DELETE FROM user_delete_art_capture WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM app_settings WHERE key = ?", (_import_removed_key(user_id),))
             return conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount
 
     @staticmethod
@@ -272,12 +325,18 @@ class UsersPart(DatabaseCore):
             (now, user_id),
         )
         conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
+        UsersPart._capture_art_in(conn, user_id)
+
+    @staticmethod
+    def _capture_art_in(conn: sqlite3.Connection, user_id: int) -> None:
         conn.execute(
             "INSERT OR IGNORE INTO user_delete_art_capture (user_id, cover_art_id) "
-            "SELECT DISTINCT ?, tm.cover_art_id FROM trackmetadata tm "
+            "SELECT ?, tm.cover_art_id FROM trackmetadata tm "
             "JOIN tracks t ON t.id = tm.track_id "
-            "WHERE t.owner_id = ? AND tm.cover_art_id IS NOT NULL",
-            (user_id, user_id),
+            "WHERE t.owner_id = ? AND tm.cover_art_id IS NOT NULL "
+            "UNION SELECT ?, cover_art_id FROM upload_commit_journal "
+            "WHERE owner_id = ? AND cover_art_id IS NOT NULL",
+            (user_id, user_id, user_id, user_id),
         )
 
     @staticmethod

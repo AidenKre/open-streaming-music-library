@@ -213,9 +213,9 @@ SERVER_WIDE = {
 # and ``CoverArtManager.release_for_commit``.
 COVER_ART_RELEASE = {"delete_cover_art"}
 
-# The offline admin CLI: user-lifecycle operations keyed by
+# The admin CLI and account removal: user-lifecycle operations keyed by
 # the user id, spanning that user's rows by design. Only ``app/cli.py`` and the
-# user-delete service call them; no route does.
+# account removal services call them; no route does.
 USER_ADMIN = {
     "list_users",
     "set_user_disabled",
@@ -224,6 +224,9 @@ USER_ADMIN = {
     "list_user_track_uuids_for_delete",
     "get_cover_art_file_paths",
     "delete_user_row",
+    "user_rows_remain",
+    "import_folder_removed",
+    "record_import_folder_removed",
 }
 
 # The audio-identity worker: its queue and
