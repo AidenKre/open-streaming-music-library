@@ -52,25 +52,30 @@ class _ShellBannerRegionState extends State<ShellBannerRegion> {
       ],
     );
     final total = _heights.values.fold<double>(0, (a, b) => a + b);
-    if (total <= widget.maxHeight) return content;
+    final isCapped = total > widget.maxHeight;
     final count = _heights.values.where((h) => h > 0).length;
-    return SizedBox(
-      height: widget.maxHeight,
+    // The heights are known a frame late: until then, and while the banners
+    // fit, they stand in the same scroll view without the label.
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: widget.maxHeight),
       child: Material(
-        color: widget.ground,
+        type: isCapped ? MaterialType.canvas : MaterialType.transparency,
+        color: isCapped ? widget.ground : null,
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
-              child: Text(
-                'Notifications ($count)',
-                style: widget.countStyle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            if (isCapped)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+                child: Text(
+                  'Notifications ($count)',
+                  style: widget.countStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            Expanded(
+            Flexible(
               child: SingleChildScrollView(primary: false, child: content),
             ),
           ],
