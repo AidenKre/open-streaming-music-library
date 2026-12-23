@@ -7,6 +7,7 @@ the next start.
 """
 
 import logging
+import sqlite3
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -228,6 +229,23 @@ def test_the_row_is_renamed_has_no_password_hash_and_the_name_is_free(
     again = _register(app_client, "Sam")
     assert again["user"]["id"] != user_id
     assert _folder(app_client, again["user"]["id"]) != _folder(app_client, user_id)
+
+
+def test_the_mark_is_one_transaction(app_client: AppClient) -> None:
+    sam = _register(app_client, "Sam")
+    before = _accounts(app_client)
+    sql_rows(
+        app_client,
+        "CREATE TRIGGER stop_mark BEFORE DELETE ON auth_sessions "
+        "BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+    )
+
+    with pytest.raises(sqlite3.IntegrityError):
+        app_client.app.state.database.close_account(
+            sam["user"]["id"], 1, session_hash=sha256_hex(sam["token"])
+        )
+
+    assert _accounts(app_client) == before
 
 
 def test_a_login_that_verified_just_before_the_mark_is_refused(
