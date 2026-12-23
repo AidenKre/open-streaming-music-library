@@ -7,6 +7,7 @@ import 'motion.dart';
 import 'noise.dart';
 import 'osml_theme.dart';
 import 'typed_character.dart';
+import 'typed_frame.dart';
 
 /// The characters of a cover place, thin to heavy. Neighbours take the next.
 const _screens = [
@@ -253,7 +254,13 @@ class _RowPainter extends _ShimmerPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    _outline(canvas, const Rect.fromLTWH(2, 5, 36, 36));
+    paintFrame(
+      canvas,
+      const Rect.fromLTWH(2, 5, 36, 36),
+      marks: .loading,
+      ink: inkAt(0, opacity: 0.8),
+      seed: 80 + seed,
+    );
 
     const start = 54.0;
     final room = size.width - 120;
@@ -273,36 +280,6 @@ class _RowPainter extends _ShimmerPainter {
       23,
       inkAt(0.5, opacity: 0.55),
     );
-  }
-
-  /// A typed box, with some of the characters of its top and foot missing.
-  void _outline(Canvas canvas, Rect box) {
-    final ink = inkAt(0, opacity: 0.8);
-    void type(String character, Offset at) => typeCharacter(
-      canvas,
-      character,
-      at,
-      size: character == '+' ? 11 : 10.5,
-      weight: character == '+' ? FontWeight.w500 : FontWeight.w400,
-      color: ink,
-    );
-
-    for (final (side, y) in [box.top, box.bottom].indexed) {
-      final noise = 80 + seed + side;
-      for (var i = 0; i < 5; i++) {
-        if (noiseAt(i, noise, 7) < 0.04 || noiseAt(i, noise, 3) >= 0.5) {
-          continue;
-        }
-        type('-', Offset(box.left + 7 + 5.5 * i, y));
-      }
-    }
-    for (final x in [box.left, box.right]) {
-      for (final y in [9.0, 18.0, 27.0]) {
-        type(':', Offset(x, box.top + y));
-      }
-      type('+', Offset(x, box.top));
-      type('+', Offset(x, box.bottom));
-    }
   }
 }
 

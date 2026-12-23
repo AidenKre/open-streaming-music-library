@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import 'contrast.dart';
 import 'noise.dart';
 import 'tokens.dart';
 
@@ -44,8 +45,10 @@ enum ToneCharacters {
 
 /// How a second ink is laid over what is printed on [paper]: it adds light to
 /// dark paper and takes light from light paper.
-BlendMode overprintOn(Color paper) =>
-    paper.computeLuminance() > 0.5 ? .multiply : .screen;
+BlendMode overprintOn(Color paper) => switch (brightnessOf(paper)) {
+  .light => .multiply,
+  .dark => .screen,
+};
 
 /// Prints what [draw] types in [area] into an image with [pixelRatio] pixels
 /// per logical pixel.

@@ -32,6 +32,7 @@ DECLARATION_ONLY = (
     "frontend/lib/models/media_kind.dart",
     "frontend/lib/models/server_blocked_reason.dart",
     "frontend/lib/services/local_resettable.dart",
+    "frontend/lib/ui/design/line_look.dart",
     "frontend/lib/ui/shell/shell_tab.dart",
 )
 

@@ -285,7 +285,8 @@ class PendingEdits extends Table {
   TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// The server's current revision, recorded on a 409 so a "keep mine"
-  /// resolution can rebase onto it.
+  /// resolution can rebase onto it. A batch has one per track
+  /// ([PendingBatchTracks.serverRevision]).
   IntColumn get serverRevision => integer().nullable()();
 
   /// Snapshot of the track's editable columns captured at the first edit joined
@@ -294,12 +295,12 @@ class PendingEdits extends Table {
   /// `year` of the album's or artist's own row before the edit.
   TextColumn get originalValuesJson => text().nullable()();
 
-  /// Short human-readable reason recorded when a flush is permanently rejected
-  /// (422 / track gone), surfaced in the pending-edits banner until dismissed.
+  /// The sentence shown with the edit in the pending-edits banner: why it was
+  /// rejected, until dismissed, or what a pending one waits for.
   TextColumn get rejectionReason => text().nullable()();
 
-  /// True from the moment a batch is sent until its answer is known. Its
-  /// tracks stay as they were sent for that long.
+  /// True from the moment a batch is sent until its answer is known, also when
+  /// the answer was lost. Its request stays as it was sent for that long.
   BoolColumn get sent => boolean().withDefault(const Constant(false))();
 
   /// True while the album's own row shows this batch's name and year.
@@ -323,11 +324,16 @@ class PendingBatchTracks extends Table {
       integer().references(PendingEdits, #id, onDelete: KeyAction.cascade)();
   TextColumn get uuidId => text()();
 
-  /// The track's revision when the edit was made; null = unknown.
+  /// The revision the edit builds on; null = unknown.
   IntColumn get baseRevision => integer().nullable()();
 
-  /// The track's editable columns before the edit (JSON).
-  TextColumn get originalValuesJson => text()();
+  /// The server's current revision of the track, when the last answer named it
+  /// in a conflict.
+  IntColumn get serverRevision => integer().nullable()();
+
+  /// The track's editable columns before the edit (JSON); null for a track the
+  /// batch was not made with and this device does not show the edit on.
+  TextColumn get originalValuesJson => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {editId, uuidId};

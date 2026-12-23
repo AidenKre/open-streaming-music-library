@@ -45,7 +45,7 @@ OWNED = {
     "apply_track_metadata_edit",
     "apply_batch_metadata_edit",
     # The batch edit's receipt and checks, read before any file is copied.
-    "find_saved_batch_edit",
+    "plan_batch_edit",
     "get_track_file_path",
     "get_track_file",
     # Journal recovery: is a path some track's master (ANY_OWNER from recovery).

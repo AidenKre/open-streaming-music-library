@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.database.batch_edits import SavedTrack
+from app.database.batch_edits import SavedBatch
 from app.database.operation_receipts import OperationConflict
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.deletions import DeletionJobRequest
@@ -46,7 +46,7 @@ def test_an_album_edit_changes_every_track_of_the_album_under_their_locks(
 
     def spy(
         request: TrackBatchEditRequest, *, owner_id: int, now: int, timeout: float = 5
-    ) -> dict[str, SavedTrack]:
+    ) -> SavedBatch:
         held.extend(locks.lock_for(t.uuid_id).locked() for t in album)
         return real(request, owner_id=owner_id, now=now, timeout=timeout)
 
@@ -56,7 +56,12 @@ def test_an_album_edit_changes_every_track_of_the_album_under_their_locks(
     response = rig.post(body)
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"batch_id": body["batch_id"], "tracks": _answer(rig, album)}
+    assert response.json() == {
+        "batch_id": body["batch_id"],
+        "changed_count": 3,
+        "renamed_albums": [],
+        "tracks": _answer(rig, album),
+    }
     for before in album:
         after = rig.track(before.uuid_id)
         assert (after.metadata.genre, after.metadata.date, after.metadata.year) == (
@@ -119,7 +124,8 @@ def test_a_failure_on_the_last_track_leaves_every_track_unchanged(rig: Rig) -> N
 def test_a_resend_returns_the_first_result_and_changes_nothing(rig: Rig) -> None:
     album = [rig.add("Airbag"), rig.add("Lucky")]
     old_album_id = album[0].metadata.album_id
-    # The rename removes the album the request names; the resend still answers.
+    rig.add("I Promise", album="OKNOTOK")
+    # The edit removes the album the request names; the resend still answers.
     body = rig.body(album, album="OKNOTOK")
     first = rig.post(body)
     assert first.status_code == 200, first.text
@@ -141,12 +147,21 @@ def test_a_resend_returns_the_first_result_and_changes_nothing(rig: Rig) -> None
 
 def test_the_receipt_keeps_the_new_revisions_as_its_result(rig: Rig) -> None:
     album = [rig.add("Airbag"), rig.add("Lucky")]
-    response = rig.post(rig.body(album, genre="Jazz"))
+    response = rig.post(rig.body(album, album="OKNOTOK"))
     assert response.status_code == 200, response.text
 
     [(stored,)] = rig.sql("SELECT result FROM operation_receipts")
     assert json.loads(stored) == {
-        t.uuid_id: {"revision": rig.track(t.uuid_id).revision, "copied": False} for t in album
+        "tracks": {
+            t.uuid_id: {"revision": rig.track(t.uuid_id).revision, "copied": False} for t in album
+        },
+        "renamed_albums": [
+            {
+                "album_id": album[0].metadata.album_id,
+                "old_name": "OK Computer",
+                "new_name": "OKNOTOK",
+            }
+        ],
     }
 
 

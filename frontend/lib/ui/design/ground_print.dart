@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 
 import 'contrast.dart';
+import 'ink_marks.dart';
 import 'noise.dart';
 import 'press.dart';
 import 'tokens.dart';
@@ -82,9 +83,8 @@ void _grain(
   final perPixel = wide ? 498e-6 : 577e-6;
   final count = (size.width * size.height * perPixel).round();
   for (var i = 0; i < count; i++) {
-    final character = (noiseAt(i, 4, seed) * characters.length).floor();
     press.type(
-      characters[character],
+      pickCharacter(characters, noiseAt(i, 4, seed)),
       Offset(
         noiseAt(i, 1, seed) * size.width,
         noiseAt(i, 2, seed) * size.height,
@@ -104,10 +104,9 @@ void _streaks(Press press, Size size, Color color, {required bool wide}) {
     for (var y = 4; y < size.height; y += 9) {
       if (smoothNoiseAt(y / 110, index * 7.3, 31) < 0.42) continue;
       if (noiseAt(y, index, 32) < 0.25) continue;
-      final character = (noiseAt(y, index, 33) * characters.length).floor();
       final aside = (noiseAt(y, index, 34) - 0.5) * 1.6;
       press.type(
-        characters[character],
+        pickCharacter(characters, noiseAt(y, index, 33)),
         Offset(place * size.width + aside, y.toDouble()),
         size: 10,
         weight: 400,
