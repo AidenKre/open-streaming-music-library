@@ -1,39 +1,41 @@
 import 'package:flutter/widgets.dart';
 
+const _unset = Color(0x00000000);
+
 /// The colours, each declared here and nowhere else, with its value in every
 /// theme.
 enum OsmlColor {
-  background(dark: Color(0xFF09090B)),
-  panel(dark: Color(0xFF101014)),
-  panelAlt(dark: Color(0xFF18181E)),
-  selection(dark: Color(0xFF1A1E2C)),
-  border(dark: Color(0xFF33343E)),
-  borderStrong(dark: Color(0xFF6A6B7A)),
-  text(dark: Color(0xFFDAD7D0)),
-  textMuted(dark: Color(0xFF9A98A2)),
+  background(dark: Color(0xFF09090B), light: _unset),
+  panel(dark: Color(0xFF101014), light: _unset),
+  panelAlt(dark: Color(0xFF18181E), light: _unset),
+  selection(dark: Color(0xFF1A1E2C), light: _unset),
+  border(dark: Color(0xFF33343E), light: _unset),
+  borderStrong(dark: Color(0xFF6A6B7A), light: _unset),
+  text(dark: Color(0xFFDAD7D0), light: _unset),
+  textMuted(dark: Color(0xFF9A98A2), light: _unset),
 
   /// Text on a filled ground of [text] or a print ink.
-  textInverse(dark: Color(0xFF09090B)),
+  textInverse(dark: Color(0xFF09090B), light: _unset),
 
   /// The blue print ink.
-  firstInk(dark: Color(0xFF7898D4)),
+  firstInk(dark: Color(0xFF7898D4), light: _unset),
 
   /// The mauve print ink.
-  secondInk(dark: Color(0xFFB27AAA)),
+  secondInk(dark: Color(0xFFB27AAA), light: _unset),
 
   /// [firstInk] as the ground of a large printed area.
-  firstInkPlate(dark: Color(0xFF4F72C4)),
+  firstInkPlate(dark: Color(0xFF4F72C4), light: _unset),
 
   /// [secondInk] as the ground of a large printed area.
-  secondInkPlate(dark: Color(0xFF9C5296)),
+  secondInkPlate(dark: Color(0xFF9C5296), light: _unset),
 
   /// What shows under a press.
-  tap(dark: Color(0xFFA9C4EE)),
-  error(dark: Color(0xFFD08C9E)),
-  success(dark: Color(0xFF8FB0B4)),
-  warning(dark: Color(0xFFC3B6CE));
+  tap(dark: Color(0xFFA9C4EE), light: _unset),
+  error(dark: Color(0xFFD08C9E), light: _unset),
+  success(dark: Color(0xFF8FB0B4), light: _unset),
+  warning(dark: Color(0xFFC3B6CE), light: _unset);
 
-  const OsmlColor({required Color dark}) : _dark = dark;
+  const OsmlColor({required Color dark, required Color light}) : _dark = dark;
 
   final Color _dark;
 }
@@ -134,6 +136,9 @@ class OsmlTokens {
   /// The dark 'overprint zine' theme.
   static const dark = OsmlTokens(color: _darkColor);
 
+  /// The light theme: the same inks, deepened, on white paper.
+  static const light = OsmlTokens(color: _lightColor);
+
   final Color Function(OsmlColor token) color;
 
   double space(OsmlSpace step) => step._pixels;
@@ -146,3 +151,5 @@ class OsmlTokens {
 }
 
 Color _darkColor(OsmlColor token) => token._dark;
+
+Color _lightColor(OsmlColor token) => throw UnimplementedError();
