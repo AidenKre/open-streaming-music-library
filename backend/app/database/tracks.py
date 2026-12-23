@@ -4,6 +4,7 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
+import json
 import re
 import sqlite3
 import unicodedata
@@ -23,6 +24,7 @@ from app.database.batch_edits import (
     SavedTrack,
     batch_result,
     checked_batch,
+    end_batch_edit_job,
     rename_fields,
     saved_batch,
 )
@@ -483,6 +485,7 @@ class TracksPart(DatabaseCore):
             self._set_operation_result_in(
                 conn, owner_id=owner, operation_uuid=request.batch_id, result=batch_result(saved)
             )
+            end_batch_edit_job(conn, request, owner)
             return saved
 
     def _save_batch_track_in(
@@ -774,16 +777,14 @@ class TracksPart(DatabaseCore):
         """The given uuids that are the owner's tracks, in input order
         (duplicates kept); unknown and foreign uuids are dropped."""
         _require_owner(owner_id)
-        if not uuid_ids:
-            return []
-        placeholders = ",".join("?" * len(uuid_ids))
         with self._connection() as conn:
-            rows = conn.execute(
-                # Reason: only a list of placeholders is spliced; values are bound.
-                f"SELECT uuid_id FROM tracks WHERE owner_id = ? AND uuid_id IN ({placeholders})",  # noqa: S608
-                [owner_id, *uuid_ids],
-            ).fetchall()
-        owned = {row[0] for row in rows}
+            # One bound value: a batch lists more tracks than a statement takes values.
+            found = conn.execute(
+                "SELECT uuid_id FROM tracks WHERE owner_id = ?"
+                " AND uuid_id IN (SELECT value FROM json_each(?))",
+                (owner_id, json.dumps(uuid_ids)),
+            )
+            owned = {row[0] for row in found}
         return [u for u in uuid_ids if u in owned]
 
     def get_all_track_uuids(self, *, owner_id: Owner) -> list[str]:

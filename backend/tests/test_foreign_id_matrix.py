@@ -26,6 +26,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.library import Library
+from app.models.batch_edit import TrackBatchEditRequest
 from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.auth_helpers import create_session
@@ -728,6 +729,28 @@ def _preview_upload_item(w: World) -> None:
     assert (r.status_code, r.content) == (200, b"alex audio")
 
 
+def _upload_item_cover(w: World) -> None:
+    # The picture inside sam's review-ready file is no picture for alex.
+    from app.services import metadata
+    from app.services.ffmpeg_runner import CaptureResult
+    from tests.tool_stand_ins import CaptureRunner
+    from tests.upload_commit_fixtures import ready_item
+
+    root = w.client.app.state.upload_receipt.uploads_root
+    theirs = ready_item(w.db, root, owner_id=w.sam_id)["item_uuid"]
+    mine = ready_item(w.db, root, owner_id=w.alex_id)["item_uuid"]
+    picture = png()
+    with pytest.MonkeyPatch.context() as patch:
+        runner = CaptureRunner({"ffmpeg": CaptureResult(0, picture, "")})
+        patch.setattr(metadata, "run_capture", runner)
+        foreign = w.request("GET", f"/tracks/uploads/items/{theirs}/cover")
+        unknown = w.request("GET", f"/tracks/uploads/items/{UNKNOWN_UPLOAD}/cover")
+        r = w.request("GET", f"/tracks/uploads/items/{mine}/cover")  # control
+    assert (foreign.status_code, unknown.status_code) == (404, 404), foreign.text
+    assert foreign.json() == unknown.json()
+    assert (r.status_code, r.content) == (200, picture)
+
+
 def _commit_body(**acks: list[str]) -> dict[str, object]:
     return {
         "operation_uuid": str(uuid.uuid4()),
@@ -1183,8 +1206,24 @@ def _batch_edit(w: World) -> None:
     assert r.status_code == 200, r.text
 
 
+def _get_batch_edit(w: World) -> None:
+    ids = {}
+    for library, track, album in (
+        (w.alex, w.mine, w.my_album_id),
+        (w.sam, w.theirs, w.album_id),
+    ):
+        ids[library] = str(uuid.uuid4())
+        listed = [{"uuid_id": track.uuid_id, "base_revision": track.revision}]
+        body = {"batch_id": ids[library], "tracks": listed, "album_id": album, "genre": "Rock"}
+        assert library.accept_batch_edit(TrackBatchEditRequest.model_validate(body)) is None
+    path = "/tracks/batch-edit/{}"
+    _same_as_unknown(w, "GET", path, ids[w.sam], "batch_edit_not_found")
+    assert w.request("GET", path.format(ids[w.alex])).status_code == 200  # control
+
+
 PROBES = {
     ("POST", "/tracks/batch-edit", "body"): _batch_edit,
+    ("GET", "/tracks/batch-edit/{batch_id:uuid}", "batch_id"): _get_batch_edit,
     ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"): _get_track,
     ("PATCH", "/tracks/{uuid_id:uuid}", "uuid_id"): _patch_track,
     ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"): _stream,
@@ -1212,6 +1251,7 @@ PROBES = {
     ("PUT", "/tracks/uploads/items/{item_uuid:uuid}/content", "item_uuid"): _put_upload_content,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/retry", "item_uuid"): _retry_upload_item,
     ("GET", "/tracks/uploads/items/{item_uuid:uuid}/preview", "item_uuid"): _preview_upload_item,
+    ("GET", "/tracks/uploads/items/{item_uuid:uuid}/cover", "item_uuid"): _upload_item_cover,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "item_uuid"): _commit_upload_item,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "body"): _commit_upload_item_body,
     (

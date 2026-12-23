@@ -16,7 +16,7 @@ from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.invariant import not_none
 from app.core.log_text import escape_unprintable
-from app.core.media_types import COVER_ART_TYPES
+from app.core.media_types import COVER_ART_TYPES, PictureType
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
 from app.database.database import Database
@@ -177,6 +177,28 @@ def _no_room_or_refused(error: Exception) -> bool:
     return isinstance(error, DatabaseRefused) or is_disk_full(error)
 
 
+def open_cover_art(image_bytes: bytes) -> tuple[Image.Image, PictureType]:
+    """The decoded picture and its type, for a picture that may be cover art.
+
+    Raises ValueError if image_bytes is not a valid image, is in a format not kept
+    as cover art or has too many pixels."""
+    try:
+        img = Image.open(BytesIO(image_bytes), formats=tuple(COVER_ART_TYPES))
+        if img.size[0] * img.size[1] > COVER_ART_MAX_PIXELS:
+            raise CoverArtTooManyPixels(
+                "Invalid image bytes: the picture has more pixels than cover art may have"
+            )
+        img.load()
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as e:
+        raise ValueError(f"Invalid image bytes: {e}") from e
+
+    # A JPEG with a multi-picture header opens as "MPO"; its first frame is a plain JPEG.
+    image_format = "JPEG" if img.format == "MPO" else img.format
+    if image_format not in COVER_ART_TYPES:
+        raise ValueError("Invalid image bytes: the picture's format is not one kept as cover art")
+    return img, COVER_ART_TYPES[image_format]
+
+
 class CoverArtManager:
     def __init__(self, ctx: CoverArtContext) -> None:
         self.ctx = ctx
@@ -205,23 +227,7 @@ class CoverArtManager:
 
         Raises ValueError if image_bytes is not a valid image.
         """
-        try:
-            img = Image.open(BytesIO(image_bytes), formats=tuple(COVER_ART_TYPES))
-            if img.size[0] * img.size[1] > COVER_ART_MAX_PIXELS:
-                raise CoverArtTooManyPixels(
-                    "Invalid image bytes: the picture has more pixels than cover art may have"
-                )
-            img.load()
-        except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as e:
-            raise ValueError(f"Invalid image bytes: {e}") from e
-
-        # A JPEG with a multi-picture header opens as "MPO"; its first frame is a plain JPEG.
-        image_format = "JPEG" if img.format == "MPO" else img.format
-        if image_format not in COVER_ART_TYPES:
-            raise ValueError(
-                "Invalid image bytes: the picture's format is not one kept as cover art"
-            )
-        ext = COVER_ART_TYPES[image_format].extension
+        img, kind = open_cover_art(image_bytes)
 
         sha256 = hashlib.sha256(image_bytes).hexdigest()
         phash = imagehash.phash(img)
@@ -234,7 +240,7 @@ class CoverArtManager:
                 self._restore_missing_file(existing.file_path, image_bytes)
                 return CoverArtAddResult(cover_art_id=existing.id, was_created=False)
 
-            file_path = self.ctx.cover_art_dir / f"{sha256}{ext}"
+            file_path = self.ctx.cover_art_dir / f"{sha256}{kind.extension}"
             created_file = False
             try:
                 if not _is_whole(file_path, image_bytes):
