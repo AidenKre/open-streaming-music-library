@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/features/album/viewmodel/album_state.dart';
+import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_ui.dart';
