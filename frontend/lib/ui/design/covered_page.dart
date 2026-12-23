@@ -1,10 +1,10 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show PaintingContextCallback;
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'panel_area.dart';
+import 'state_after_build.dart';
 
 /// Shows [child], and while a panel of [area] is open one still picture of it,
 /// as [PanelArea.pageCover] says. The frame puts it around all that lies behind
@@ -23,7 +23,7 @@ class CoveredPage extends StatefulWidget {
   State<CoveredPage> createState() => _CoveredPageState();
 }
 
-class _CoveredPageState extends State<CoveredPage> {
+class _CoveredPageState extends State<CoveredPage> with StateAfterBuild {
   final _snapshot = SnapshotController();
   final _painter = _PicturePainter();
   PageCover _cover = PageCover.none;
@@ -52,18 +52,7 @@ class _CoveredPageState extends State<CoveredPage> {
     super.dispose();
   }
 
-  /// Panels enter and leave while the tree is built, when [setState] is
-  /// refused.
-  void _followArea() {
-    final scheduler = SchedulerBinding.instance;
-    if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      scheduler.addPostFrameCallback((_) {
-        if (mounted) setState(_takeCover);
-      });
-    } else {
-      setState(_takeCover);
-    }
-  }
+  void _followArea() => setStateAfterBuild(_takeCover);
 
   void _takeCover() {
     _cover = widget.area.pageCover.value;

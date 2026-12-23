@@ -75,8 +75,7 @@ _Part _chosenTab(
   bool fine = false,
 }) => (
   at: at,
-  build: (_) => Transform.rotate(
-    angle: -1.5 * pi / 180,
+  build: (_) => SlabTurn(
     child: Slab(
       ink: .second,
       nearSecondPrint: true,

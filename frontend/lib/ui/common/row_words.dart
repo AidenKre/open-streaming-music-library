@@ -95,16 +95,3 @@ class RowWords extends StatelessWidget {
     return Tooltip(message: explanation, child: line);
   }
 }
-
-/// How wide [span] is typed in one line at [context].
-double typedWidth(BuildContext context, TextSpan span) {
-  final painter = TextPainter(
-    text: span,
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
-    maxLines: 1,
-  )..layout();
-  final width = painter.width;
-  painter.dispose();
-  return width;
-}

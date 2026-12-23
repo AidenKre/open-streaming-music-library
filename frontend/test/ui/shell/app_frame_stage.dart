@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +9,9 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/pressable.dart';
+import 'package:frontend/ui/design/touch_target.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/queue_place.dart';
 
@@ -94,6 +98,9 @@ class FrameStage {
 
   /// How large each stand-in was last told to set a text of 10 pixels.
   final textSizes = <String, double>{};
+
+  /// Runs each time the page is built, while it is.
+  VoidCallback? whileBuildingPage;
 
   /// How often the page was made anew.
   int pagesMade = 0;
@@ -268,17 +275,51 @@ class FrameStage {
     String from = 'page',
     bool Function()? mayBeLeft,
   }) async {
-    final sheet = areaAt(from).enter(
-      blursPage: false,
-      coversPlayer: false,
-      cancel: () {
-        heard.add('cancel');
-        return mayBeLeft?.call() ?? true;
-      },
-      remove: () => heard.add('remove'),
-    );
+    final sheet = enter(areaAt(from), mayBeLeft: mayBeLeft);
     await _tester.pumpAndSettle();
     return sheet;
+  }
+
+  /// Puts a sheet in [area] that is not drawn, in the midst of a build too.
+  OpenPanel enter(
+    PanelArea area, {
+    bool coversPlayer = false,
+    bool Function()? mayBeLeft,
+  }) => area.enter(
+    blursPage: false,
+    coversPlayer: coversPlayer,
+    cancel: () {
+      heard.add('cancel');
+      return mayBeLeft?.call() ?? true;
+    },
+    remove: () => heard.add('remove'),
+  );
+
+  /// Opens a real panel from the page, with the button 'done' in it.
+  Future<void> showPanelAt(PanelPlace place) {
+    unawaited(
+      showPanel<void>(
+        _tester.element(named('page')),
+        place: place,
+        builder: (_) => _button('done', size: const Size(200, 100)),
+      ),
+    );
+    return _tester.pumpAndSettle();
+  }
+
+  /// The place of the part that has the keyboard focus.
+  Rect get focusedPlace => FocusManager.instance.primaryFocus!.rect;
+
+  /// Asks for the keyboard focus for the stand-in [name], and answers whether
+  /// it has it.
+  Future<bool> takesFocus(String name) async {
+    final drawing = find.descendant(
+      of: named(name),
+      matching: find.byType(TouchTarget),
+    );
+    final node = Focus.of(_tester.element(drawing))..requestFocus();
+    await _tester.pump();
+    return node.hasPrimaryFocus;
   }
 }
 
@@ -332,6 +373,7 @@ class _PageState extends State<_Page> {
   @override
   Widget build(BuildContext context) {
     final stage = widget.stage;
+    stage.whileBuildingPage?.call();
     stage.textSizes['page'] = MediaQuery.textScalerOf(context).scale(10);
 
     return Padding(
