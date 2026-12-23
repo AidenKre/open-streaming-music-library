@@ -1,0 +1,121 @@
+import 'package:frontend/features/player/viewmodel/seekable_length.dart';
+import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
+
+/// The player as every view of it draws it, but for the position.
+final class PlayerState extends ValueEqual {
+  const PlayerState({
+    required this.track,
+    required this.nothingPlayingHint,
+    required this.playing,
+    required this.loading,
+    required this.shuffleOn,
+    required this.repeatMode,
+    required this.volume,
+    required this.visualizerRuns,
+  });
+
+  /// Null while nothing plays.
+  final PlayerTrack? track;
+
+  /// What to say under 'Nothing playing'; null while a track plays or when
+  /// there is nothing to say.
+  final NothingPlayingHint? nothingPlayingHint;
+
+  /// Whether the user wants sound, also while it still loads: what the play
+  /// button shows.
+  final bool playing;
+
+  /// Whether the engine loads or buffers.
+  final bool loading;
+
+  final bool shuffleOn;
+  final QueueRepeatMode repeatMode;
+
+  /// Between 0 and 1.
+  final double volume;
+
+  final bool visualizerRuns;
+
+  @override
+  List<Object?> get fields => [
+    track,
+    nothingPlayingHint,
+    playing,
+    loading,
+    shuffleOn,
+    repeatMode,
+    volume,
+    visualizerRuns,
+  ];
+}
+
+/// The current track. What is not known of it is null.
+final class PlayerTrack extends ValueEqual {
+  const PlayerTrack({
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.coverArtId,
+    required this.length,
+    required this.unsupportedCodec,
+  });
+
+  /// As a person reads it: a track without a title has its stand-in here.
+  final String title;
+  final String? artist;
+  final String? album;
+
+  /// Null when it has no cover.
+  final int? coverArtId;
+  final Duration? length;
+
+  /// The sentence that says this device cannot decode the track; null when it
+  /// can.
+  final String? unsupportedCodec;
+
+  /// False while the length is unknown or zero.
+  bool get canSeek => isSeekableLength(length);
+
+  @override
+  List<Object?> get fields => [
+    title,
+    artist,
+    album,
+    coverArtId,
+    length,
+    unsupportedCodec,
+  ];
+}
+
+/// Why nothing plays, or what still can. The first that holds is shown.
+enum NothingPlayingHint {
+  /// Offline, with downloaded tracks.
+  downloadsPlayOffline(
+    'Offline: your downloaded music still plays',
+    short: 'Downloaded music plays offline',
+  ),
+
+  /// The first complete sync is not done.
+  libraryLoading(
+    'Choose music once the library has loaded',
+    short: 'Choose music once it loads',
+  ),
+
+  libraryEmpty(
+    'The library is empty: upload or download music first',
+    short: 'The library is empty',
+  );
+
+  const NothingPlayingHint(this.sentence, {required this.short});
+
+  final String sentence;
+
+  /// The sentence for a compact window.
+  final String short;
+}
+
+/// Says that this device cannot decode [codec], named as the user reads it.
+String unsupportedCodecSentence(String codec) =>
+    'Unsupported codec: this device can\u2019t play $codec, '
+    'so a transcoded copy plays';

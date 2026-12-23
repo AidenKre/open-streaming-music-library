@@ -6,12 +6,15 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/models/instance_stamp.dart';
 import 'package:http/http.dart' as http;
 
 import 'authenticated_client.dart';
+import 'health_result.dart';
 import 'retry_policy.dart';
 
+export 'health_result.dart';
 export 'retry_policy.dart';
 
 /// The `error` code of the server's one "database busy" answer (503).
@@ -74,14 +77,19 @@ class ApiException implements Exception {
     return detail is Map<String, dynamic> ? detail : null;
   }
 
-  /// The server's own sentence for an answer it calls final: its `message`,
-  /// only when the body says `retryable: false`; null for a retryable answer,
-  /// one that does not say, and one without a message (unknown is not "final").
-  String? get finalRefusalMessage {
-    if (retryable != false) return null;
-    final value = details?['message'];
-    return value is String && value.trim().isNotEmpty ? value : null;
+  /// The sentence for a person in the answer's body; null when it has none.
+  /// Never the error code, which a person must not read.
+  String? get serverSentence {
+    for (final key in const ['message', 'msg']) {
+      final value = details?[key];
+      if (value is String && value.trim().isNotEmpty) return value;
+    }
+    return null;
   }
+
+  /// [serverSentence] of an answer the server calls final (`retryable: false`);
+  /// null for a retryable one and one that does not say (unknown is not final).
+  String? get finalRefusalMessage => retryable == false ? serverSentence : null;
 
   /// FastAPI field-validation errors, parsed through the shared envelope.
   List<dynamic>? get validationErrors => _detail is List ? _detail : null;
@@ -99,13 +107,7 @@ class ApiException implements Exception {
       ];
       if (messages.isNotEmpty) return messages.join('; ');
     }
-    if (detail is Map) {
-      for (final key in const ['message', 'msg', 'error']) {
-        final value = detail[key];
-        if (value is String && value.isNotEmpty) return value;
-      }
-    }
-    return null;
+    return serverSentence ?? errorCode;
   }
 
   @override
@@ -144,38 +146,6 @@ class UploadTransferAborted implements Exception {
 }
 
 typedef DelayFn = Future<void> Function(Duration);
-
-/// Result of a health check. `unreachable` means the network call itself
-/// failed (transport-level) — eligible for offline mode. `serverError` means
-/// the server answered with a non-2xx (e.g. 500) or an unexpected body — the
-/// server is up but misbehaving, so the user should see an inline error
-/// rather than enter offline mode. At app launch every answer that is not
-/// OSML's healthy answer is treated like `unreachable` (see
-/// `SessionService.resumeSavedSession`).
-enum HealthStatus { ok, serverError, unreachable }
-
-class HealthResult {
-  final HealthStatus status;
-  final String? message;
-
-  /// The status of an `ApiException` answer: the HTTP status of a non-2xx
-  /// answer, and the 2xx status of a body that is not valid JSON or not a
-  /// JSON object. Null for a well-formed JSON object that is not OSML's, for
-  /// an empty body, and for transport failures.
-  final int? statusCode;
-
-  /// The answer was 2xx and its body is not JSON at all (a web page), or is
-  /// empty (a bare `{}` counts as empty: the client cannot tell the two
-  /// apart).
-  final bool bodyNotJson;
-  const HealthResult(
-    this.status, [
-    this.message,
-    this.statusCode,
-    this.bodyNotJson = false,
-  ]);
-  bool get isOk => status == HealthStatus.ok;
-}
 
 /// A fresh [ApiClient] with the usual test seams
 /// applied (no-op delay, seeded jitter, no per-attempt timeout override).
@@ -975,7 +945,11 @@ class ApiClient {
     }
   }
 
-  String coverArtUrl(int coverArtId) => '$baseUrl/cover_art/$coverArtId';
+  /// The original picture, or with a [size] the server's thumbnail of it.
+  String coverArtUrl(int coverArtId, {CoverSize? size}) {
+    final original = '$baseUrl/cover_art/$coverArtId';
+    return size == null ? original : '$original?size=${size.pixels}';
+  }
 
   /// Runs [attempt] exactly once, wrapped in the per-attempt timeout. Logs
   /// the attempt and rethrows the raw classification signals
