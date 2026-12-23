@@ -127,7 +127,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     db = testDatabase(closeAtEnd: false);
     dir = await Directory.systemTemp.createTemp('osml-token-verify-');
-    store = CredentialStore(secure: FakeSecureBackend(), directory: dir);
+    store = FakeKeychainStore(FakeSecureBackend(), dir);
     await store.save(testCredentials);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-A');
     server = (_) async => throw const SocketException('connection refused');

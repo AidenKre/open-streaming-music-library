@@ -6,29 +6,28 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:file_selector/file_selector.dart' as fs;
-import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/recap_export_platform.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../helpers/devices.dart';
+
 void main() {
   group('capabilities', () {
-    // (platform, web, canSave, canShare, confirmsReplace)
-    for (final (target, web, save, share, replace) in [
-      (TargetPlatform.macOS, false, true, true, true),
-      (TargetPlatform.windows, false, true, true, true),
+    // (name, device, canSave, canShare, confirmsReplace)
+    for (final (name, device, save, share, replace) in [
+      ('macOS', macDevice, true, true, true),
+      ('windows', windowsDevice, true, true, true),
       // GTK's save panel (file_selector_linux) does not ask before replacing a
       // file, so Linux never counts as confirming.
-      (TargetPlatform.linux, false, true, false, false),
-      (TargetPlatform.iOS, false, false, true, false),
-      (TargetPlatform.android, false, false, true, false),
-      (TargetPlatform.macOS, true, false, false, false),
+      ('linux', linuxDevice, true, false, false),
+      ('iOS', iPhoneDevice, false, true, false),
+      ('android', androidDevice, false, true, false),
+      ('web', webDevice, false, false, false),
     ]) {
-      test('${target.name}${web ? ' (web)' : ''}', () {
-        final platform = NativeRecapExportPlatform(
-          platform: target,
-          isWeb: web,
-        );
+      test(name, () {
+        final platform = NativeRecapExportPlatform(capabilities: device);
         expect(platform.canSave, save);
         expect(platform.canShare, share);
         expect(platform.confirmsReplace, replace);
@@ -41,8 +40,7 @@ void main() {
     fs.FileSaveLocation? answer;
 
     NativeRecapExportPlatform native() => NativeRecapExportPlatform(
-      platform: TargetPlatform.macOS,
-      isWeb: false,
+      capabilities: macDevice,
       getSaveLocation: ({suggestedName, acceptedTypeGroups = const []}) async {
         calls.add((suggestedName, acceptedTypeGroups));
         return answer;
@@ -101,8 +99,7 @@ void main() {
     late ShareResultStatus status;
 
     NativeRecapExportPlatform native() => NativeRecapExportPlatform(
-      platform: TargetPlatform.macOS,
-      isWeb: false,
+      capabilities: macDevice,
       share: (params) async {
         calls.add(params);
         return ShareResult('raw', status);
@@ -152,24 +149,22 @@ void main() {
       'shared /tmp (review r1 F2)', () async {
     final tmp = Directory('/shared/tmp');
     final cache = Directory('/home/me/.cache/app');
-    NativeRecapExportPlatform on(TargetPlatform target) =>
+    NativeRecapExportPlatform on(Capabilities device) =>
         NativeRecapExportPlatform(
-          platform: target,
-          isWeb: false,
+          capabilities: device,
           temporaryDirectory: () async => tmp,
           applicationCacheDirectory: () async => cache,
         );
 
-    expect(await on(TargetPlatform.linux).temporaryDirectory(), cache);
-    expect(await on(TargetPlatform.macOS).temporaryDirectory(), tmp);
-    expect(await on(TargetPlatform.windows).temporaryDirectory(), tmp);
+    expect(await on(linuxDevice).temporaryDirectory(), cache);
+    expect(await on(macDevice).temporaryDirectory(), tmp);
+    expect(await on(windowsDevice).temporaryDirectory(), tmp);
   });
 
   test('the temporary directory comes from the injected source', () async {
     final dir = Directory.systemTemp;
     final native = NativeRecapExportPlatform(
-      platform: TargetPlatform.macOS,
-      isWeb: false,
+      capabilities: macDevice,
       temporaryDirectory: () async => dir,
     );
     expect(await native.temporaryDirectory(), dir);
