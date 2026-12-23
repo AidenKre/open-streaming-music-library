@@ -96,12 +96,14 @@ class LibraryActions implements LibraryActionControls {
   @override
   Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
     collection,
-    (uuids, intent) => PlayCollection(
-      collection,
-      uuids,
-      shuffle: ShuffleStart.canonical,
-      intent: intent,
-    ),
+    (uuids, intent) => collection is TracksScope
+        ? PlaySelection(uuids, intent: intent)
+        : PlayCollection(
+            collection,
+            uuids,
+            shuffle: ShuffleStart.canonical,
+            intent: intent,
+          ),
   );
 
   @override
@@ -261,7 +263,16 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
 ToastMessage? playbackOutcomeToast(
   PlaybackOutcome outcome, {
   required void Function() tryAgain,
-}) => throw UnimplementedError();
+}) {
+  final message = playbackOutcomeMessage(outcome);
+  if (message == null) return null;
+  return ToastMessage(
+    message,
+    action: outcome is Failed
+        ? ToastAction(label: 'Try again', onPressed: tryAgain)
+        : null,
+  );
+}
 
 /// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known

@@ -221,6 +221,7 @@ final class Failed extends PlaybackOutcome {
 /// (canonical, or a full random permutation from the injected generator
 /// written before activation) and keeps the current repeat mode. The caller
 /// resolves the membership; the playback model never queries the library.
+/// [PlaySelection] is the same with a canonical start.
 class PlaybackRequests {
   PlaybackRequests(this._ref);
   final Ref _ref;
@@ -285,35 +286,44 @@ class PlaybackRequests {
           ),
         ),
         Enqueue() => await _enqueue(request),
-        PlayCollection() => await _playCollection(request),
-        PlaySelection() => throw UnimplementedError(),
+        // A scope that is no collection fails here, before anything is
+        // admitted or prepared.
+        PlayCollection() => await _playMembers(
+          CollectionSource.of(request.collection),
+          request.uuids,
+          request.shuffle,
+        ),
+        PlaySelection() => await _playMembers(
+          const SelectionSource(),
+          request.uuids,
+          ShuffleStart.canonical,
+        ),
       };
     } catch (error) {
       return Failed(error);
     }
   }
 
-  Future<PlaybackOutcome> _playCollection(PlayCollection request) {
-    // A scope that is no collection fails here, before anything is admitted
-    // or prepared.
-    final source = CollectionSource.of(request.collection);
-    final random = request.shuffle == ShuffleStart.random;
+  Future<PlaybackOutcome> _playMembers(
+    QueueSource source,
+    List<String> uuids,
+    ShuffleStart shuffle,
+  ) {
+    final random = shuffle == ShuffleStart.random;
     return _replace(
-      empty: request.uuids.isEmpty,
+      empty: uuids.isEmpty,
       prepare: (_, repeat) => _queue.createSessionFromExplicitList(
         sourceType: source.sourceType,
         sourceArtistId: source.artistId,
         sourceAlbumId: source.albumId,
-        trackUuids: request.uuids,
+        trackUuids: uuids,
         currentIndex: 0,
         repeatMode: repeat,
         shuffleEnabled: random,
         playOrder: random
             ? _ref
                   .read(queueOrderManagerProvider)
-                  .initializeShuffled(
-                    List.generate(request.uuids.length, (i) => i),
-                  )
+                  .initializeShuffled(List.generate(uuids.length, (i) => i))
             : null,
         activate: false,
       ),
