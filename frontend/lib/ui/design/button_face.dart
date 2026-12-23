@@ -106,6 +106,10 @@ enum ButtonLettering {
   /// Whether signs are in the first ink beside a label in [OsmlColor.text].
   final bool _signsStandOut;
 
+  /// How much of the room at each side of the label goes before the label
+  /// breaks its lines.
+  EdgeInsets get give => ShrinkingSides.giveOf(_side);
+
   /// How a label is typed, in the thick letters that a slab needs where it
   /// [isHeavy].
   TextStyle styleIn(OsmlTokens osml, {required bool isHeavy}) => osml

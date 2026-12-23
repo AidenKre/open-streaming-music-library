@@ -11,7 +11,7 @@ class ButtonLines extends MultiChildRenderObjectWidget {
     required this.shareWidth,
     required this.spacing,
     this.minHeight = 0,
-    this.give = 0,
+    this.give = EdgeInsets.zero,
     this.firstOnTop = false,
     required super.children,
   });
@@ -26,10 +26,9 @@ class ButtonLines extends MultiChildRenderObjectWidget {
   /// How high each of them is at least.
   final double minHeight;
 
-  /// How much narrower than it likes to be a button may get before each has a
-  /// line of its own, for its sides shrink first. Only where they
-  /// [shareWidth].
-  final double give;
+  /// How much of its sides a button may lose before each has a line of its own,
+  /// as `ButtonSize.give`. Only where they [shareWidth].
+  final EdgeInsets give;
 
   /// Whether the first is on top when each has a line of its own. Otherwise the
   /// last one is.
@@ -64,7 +63,7 @@ class _RenderButtonLines extends RenderBox
     required bool shareWidth,
     required double spacing,
     required double minHeight,
-    required double give,
+    required EdgeInsets give,
     required bool firstOnTop,
   }) : _shareWidth = shareWidth,
        _spacing = spacing,
@@ -95,8 +94,8 @@ class _RenderButtonLines extends RenderBox
     markNeedsLayout();
   }
 
-  double _give;
-  set give(double value) {
+  EdgeInsets _give;
+  set give(EdgeInsets value) {
     if (value == _give) return;
     _give = value;
     markNeedsLayout();
@@ -127,7 +126,7 @@ class _RenderButtonLines extends RenderBox
     }
     final widths = [for (final button in buttons) button.size.width];
     final fit = _shareWidth
-        ? widths.every((width) => width - _give <= share)
+        ? widths.every((width) => width - _give.horizontal <= share)
         : widths.fold(gaps, (sum, width) => sum + width) <= width;
 
     if (_shareWidth || !fit) {

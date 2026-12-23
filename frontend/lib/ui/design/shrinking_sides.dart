@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+/// How narrow a side gets, unless it is narrower from the start.
+double _narrowestOf(double widest) => math.min(6, widest);
+
 /// Room of [widest] at the left and at the right of [child]. Where the child
 /// would have to break its lines for that, both sides shrink, down to 6 pixels.
 /// In a wider place the child stands in the middle.
@@ -27,6 +30,10 @@ class ShrinkingSides extends StatelessWidget {
   final Widget? mark;
 
   final Widget child;
+
+  /// How much of each side can go where the sides are [widest] at most.
+  static EdgeInsets giveOf(double widest) =>
+      EdgeInsets.symmetric(horizontal: widest - _narrowestOf(widest));
 
   @override
   Widget build(BuildContext context) => _Sides(
@@ -97,7 +104,7 @@ class _RenderShrinkingSides extends RenderBox
 
   RenderBox get _child => childForSlot(.child)!;
 
-  double get _narrowest => math.min(6, _widest);
+  double get _narrowest => _narrowestOf(_widest);
 
   EdgeInsets _sidesIn(double width) {
     final needed = _child.getMaxIntrinsicWidth(double.infinity);

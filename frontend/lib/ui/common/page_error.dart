@@ -64,50 +64,27 @@ class PageError extends StatelessWidget {
 
 /// The taped sheet of an error, which takes the focus so that its title can be
 /// read. It does nothing when it is pressed, so it is no button.
-class _FocusableSheet extends StatefulWidget {
+class _FocusableSheet extends StatelessWidget {
   const _FocusableSheet({required this.builder});
 
   /// Gets whether the focus is on the sheet or on a part of it.
   final Widget Function(bool hasFocus) builder;
 
   @override
-  State<_FocusableSheet> createState() => _FocusableSheetState();
-}
-
-class _FocusableSheetState extends State<_FocusableSheet> {
-  @override
-  void initState() {
-    super.initState();
-    FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
-  }
-
-  @override
-  void dispose() {
-    FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
-    super.dispose();
-  }
-
-  void _highlightModeChanged(FocusHighlightMode _) => setState(() {});
-
-  @override
   Widget build(BuildContext context) => Semantics(
     container: true,
-    child: Focus(child: Builder(builder: _buildSheet)),
-  );
-
-  /// [context] is below the [Focus], so this runs again when the focus moves.
-  Widget _buildSheet(BuildContext context) {
-    final focus = Focus.of(context);
-    return GestureDetector(
-      excludeFromSemantics: true,
-      onTap: focus.requestFocus,
+    child: Focus(
       child: Tape.onSheet(
         ink: .error,
-        child: FocusRing(
-          isShown: focus.hasPrimaryFocus && isFocusShown,
-          child: TornSheet.failure(child: widget.builder(focus.hasFocus)),
+        child: KeyboardFocusRing(
+          builder: (_, focus) => GestureDetector(
+            behavior: .opaque,
+            excludeFromSemantics: true,
+            onTap: focus.requestFocus,
+            child: TornSheet.failure(child: builder(focus.hasFocus)),
+          ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

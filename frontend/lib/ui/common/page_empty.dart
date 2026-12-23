@@ -51,17 +51,6 @@ class PageEmpty extends StatelessWidget {
   final EmptyStatus status;
   final ValueChanged<PageAction> onAction;
 
-  /// What an empty page without a message of its own says below its headline.
-  String? get _defaultSentence {
-    if (status.actions.contains(PageAction.uploadFiles)) {
-      return 'Upload files to fill your library.';
-    }
-    if (status.actions.contains(PageAction.browseServer)) {
-      return 'Nothing is downloaded to this device yet.';
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(
     builder: (context, layout) => SmudgedColumn(
@@ -101,7 +90,7 @@ class PageEmpty extends StatelessWidget {
   Widget _content(BuildContext context, _Measures measures) {
     final osml = context.osml;
     final message = status.message;
-    final sentence = message ?? _defaultSentence;
+    final sentence = message ?? emptySentenceFor(status.actions);
     return Column(
       children: [
         SizedBox(height: measures.top),

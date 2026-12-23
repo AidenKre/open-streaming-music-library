@@ -80,6 +80,17 @@ enum ButtonSize {
   /// How far the frame or slab stands inside the target at the top and at the
   /// bottom.
   final double _inset;
+
+  /// How much of the room at each side of a label goes before the label breaks
+  /// its lines, on every layout. A [ButtonKind.textOnly] button, and one that
+  /// opens a menu, have sides of their own.
+  EdgeInsets get give {
+    assert(
+      _lettering.give == _letteringOnWide.give,
+      'The sides of a size give the same on every layout.',
+    );
+    return _lettering.give;
+  }
 }
 
 /// Does one thing when it is pressed: 'PLAY', '[ ] SELECT', 'Change  >'.

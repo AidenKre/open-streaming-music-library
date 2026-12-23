@@ -182,7 +182,7 @@ class _Covers extends StatelessWidget {
                 width: size,
                 child: Column(
                   children: [
-                    Tape.onCover(
+                    Tape.onLoadingCover(
                       ink: .borderStrong,
                       seed: i,
                       child: CropMarks(

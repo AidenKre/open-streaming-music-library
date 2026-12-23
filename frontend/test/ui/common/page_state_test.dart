@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -6,17 +8,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/crossed_cover_place.dart';
 import 'package:frontend/ui/common/page_state.dart';
+import 'package:frontend/ui/common/page_state_buttons.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/focus_ring.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/smudge.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/painted_pixels.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
 import '../design/page_stage.dart';
+import '../design/print_piece.dart';
 import 'page_state_stage.dart';
 
 void main() {
@@ -101,6 +107,32 @@ void _actionTests() {
 }
 
 void _orderTests() {
+  testWidgets('two buttons stand side by side until the sides of the wider one '
+      'are as narrow as they get, and no label breaks', (tester) async {
+    const actions = [PageAction.playOffline, PageAction.browseServer];
+    double? narrowestSide;
+    var isStacked = false;
+    for (var width = 340.0; !isStacked; width--) {
+      await pumpPiece(
+        tester,
+        StateButtons(actionButtons(actions, onAction: (_) {}), minHeight: 44),
+        width: width,
+      );
+      final [left, right] = [
+        for (final action in actions)
+          tester.getRect(buttonCalled(drawnAs(action).label)),
+      ];
+      isStacked = right.top >= left.bottom;
+
+      final lines = linesOf(tester, find.byType(StateButtons));
+      expect(lines, hasLength(2), reason: 'at $width');
+      if (!isStacked) {
+        narrowestSide = (right.width - lines.last.rect.width) / 2;
+      }
+    }
+    expect(narrowestSide, closeTo(6, 1));
+  });
+
   testWidgets(
     'buttons that have a line each stand in their order from the top',
     (tester) async {
@@ -195,35 +227,46 @@ void _numberTests() {
   });
 }
 
-const _emptyLibrary = 'Upload files to fill your library.';
-const _emptyFilter = 'Nothing is downloaded to this device yet.';
+/// What an empty page without a message says where it offers [action].
+String? _sentenceFor(PageAction action) => switch (action) {
+  .uploadFiles => 'Upload files to fill your library.',
+  .browseServer => 'Nothing is downloaded to this device yet.',
+  .playOffline || .shuffleDownloaded || .retrySync => null,
+};
 
 /// The text of the page as if it had one line.
 String _textOf(WidgetTester tester) => linesOnPage(tester).join(' ');
 
 void _sentenceTests() {
   testWidgets('without a message an empty page says NO MUSIC YET and what goes '
-      'with its action; with one it says that alone', (tester) async {
+      'with the first of its actions that has a sentence; with one it says '
+      'that alone', (tester) async {
+    const message = 'No singles';
+    final sentences = {
+      message,
+      ...PageAction.values.map(_sentenceFor).nonNulls,
+    };
     final stage = PageStateStage(tester);
-    for (final (status, headline, sentence) in const [
-      (EmptyStatus(actions: [.uploadFiles]), true, _emptyLibrary),
-      (EmptyStatus(actions: [.browseServer]), true, _emptyFilter),
-      (EmptyStatus(), true, null),
-      (EmptyStatus(actions: [.retrySync]), true, null),
+    for (final (status, sentence) in [
+      for (final action in PageAction.values)
+        (EmptyStatus(actions: [action]), _sentenceFor(action)),
+      (const EmptyStatus(), null),
       (
-        EmptyStatus(message: 'No singles', actions: [.uploadFiles]),
-        false,
-        'No singles',
+        const EmptyStatus(actions: [.retrySync, .browseServer, .uploadFiles]),
+        _sentenceFor(.browseServer),
       ),
+      (const EmptyStatus(message: message, actions: [.uploadFiles]), message),
     ]) {
       await stage.show(status);
 
       final reason = '${status.fields}';
       final text = _textOf(tester);
-      expect(text.contains('NO MUSIC YET'), headline, reason: reason);
-      for (final other in [_emptyLibrary, _emptyFilter, 'No singles']) {
-        expect(text.contains(other), other == sentence, reason: reason);
-      }
+      expect(
+        text.contains('NO MUSIC YET'),
+        status.message == null,
+        reason: reason,
+      );
+      expect(sentences.where(text.contains), [?sentence], reason: reason);
     }
   });
 
@@ -345,6 +388,12 @@ void _cardTests() {
     expect(ring.center.dx, closeTo(card.center.dx, 6));
     expect(ring.width, closeTo(card.width, 16));
 
+    // The focus stays where it is, and only its ring goes.
+    await tester.tapAt(card.centerLeft + const Offset(10, 0));
+    await tester.pump();
+    expect(_shownRings, findsNothing);
+    expect(_cutTexts(tester), isEmpty);
+
     primaryFocus!.unfocus();
     await tester.pump();
     expect(_cutTexts(tester), hasLength(1));
@@ -408,6 +457,38 @@ List<Rect> _rectsOf(WidgetTester tester, Finder parts) => [
   for (var i = 0; i < parts.evaluate().length; i++) tester.getRect(parts.at(i)),
 ];
 
+/// Expects a strip of tape in the middle of the top edge of each of [covers],
+/// the first rising to the right and each one after it turned clockwise by a
+/// little more.
+Future<void> _expectTapeInTheMiddle(
+  PageStateStage stage,
+  List<Rect> covers,
+) async {
+  final pixels = await stage.pixels;
+  final ground = OsmlTokens.dark.color(.background);
+  for (final (index, cover) in covers.indexed) {
+    // Between the crop marks, above what shimmers on the cover.
+    Rect? tapeIn(double left, double right) => pixels.boundsOf(
+      Rect.fromLTRB(left, cover.top - 20, right, cover.top - 3),
+      (color) => colourDistance(color, ground) > 0.05,
+    );
+    final middle = cover.center.dx;
+    final strip = tapeIn(cover.left + 12, cover.right - 12)!;
+    expect(strip.center.dx, closeTo(middle, 2), reason: 'cover $index');
+    expect(strip.width, closeTo(0.4 * cover.width, 4), reason: 'cover $index');
+
+    final aside = 0.13 * cover.width;
+    final leftEnd = tapeIn(middle - aside - 4, middle - aside + 4)!;
+    final rightEnd = tapeIn(middle + aside - 4, middle + aside + 4)!;
+    final degrees = -3 + 1.5 * index;
+    expect(
+      rightEnd.top - leftEnd.top,
+      closeTo(2 * aside * math.tan(degrees * math.pi / 180), 1.5),
+      reason: 'cover $index',
+    );
+  }
+}
+
 void _shapeTests() {
   testWidgets('covers that load are one row, as many as fit the width, each '
       'with its names below it', (tester) async {
@@ -442,6 +523,7 @@ void _shapeTests() {
           reason: reason,
         );
       }
+      await _expectTapeInTheMiddle(stage, covers);
       expect(_rows, findsNothing);
       expect({
         for (final cover in tester.widgetList<CoverShimmer>(_covers))
