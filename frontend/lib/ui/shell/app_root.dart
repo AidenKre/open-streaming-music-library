@@ -7,6 +7,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/toast.dart';
@@ -30,7 +31,9 @@ import 'package:frontend/ui/design/window_margins.dart';
 /// also when both say the same. Its lower edge is 12 pixels above the
 /// [FrameRegistration.bottomHeight], or above the safe area or the on-screen
 /// keyboard where that is higher. It leaves 10 pixels between each side and the
-/// safe area there, and is at most 754 pixels wide.
+/// safe area there, and is at most 754 pixels wide. On a wide layout it stands
+/// 30 pixels above and 58 from the right side, over the list of a page with two
+/// columns.
 ///
 /// The active prompt is a route of the root navigator, in the
 /// [FrameRegistration.area]. It closes when the prompt is no longer the active
@@ -212,24 +215,25 @@ class _ToastPlace extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final margins = windowMargins(
-      MediaQuery.of(context),
-      barHeight: frameHeight,
-    );
-    return Positioned(
-      left: margins.left + 10,
-      right: margins.right + 10,
-      bottom: margins.bottom + 12,
-      child: Align(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 754),
-          child: SizedBox(width: double.infinity, child: child),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Positioned.fill(
+    child: OsmlLayoutBuilder(
+      builder: (context, layout) {
+        final isWide = layout.atLeast(.wide);
+        return Padding(
+          padding:
+              windowMargins(MediaQuery.of(context), barHeight: frameHeight) +
+              EdgeInsets.fromLTRB(10, 0, isWide ? 58 : 10, isWide ? 30 : 12),
+          child: Align(
+            alignment: isWide ? .bottomRight : .bottomCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 754),
+              child: SizedBox(width: double.infinity, child: child),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 /// What opens the destinations for an [AppRoot].

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import '../design/buttons.dart' show buttonNamed;
 import '../design/panel_stage.dart' show goBack, onScrim;
-import 'app_frame_stage.dart' show buttonNamed;
 import 'app_root_stage.dart';
 
 void main() {

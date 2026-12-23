@@ -5,10 +5,11 @@ import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/toast.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../design/buttons.dart' show buttonNamed;
 import '../design/panel_stage.dart' show compactWindow;
 import '../design/print_piece.dart' show linesOf;
 import '../design/toast_stage.dart' show letPass;
-import 'app_frame_stage.dart' show buttonNamed, setWindow;
+import 'app_frame_stage.dart' show setWindow;
 import 'app_root_stage.dart';
 
 final _toast = find.byType(Toast);
@@ -162,6 +163,33 @@ void _placeTests() {
     expect(toast.left, closeTo(50 + 10, 0.1));
     expect(toast.right, closeTo(812 - 30 - 10, 0.1));
     expect(toast.bottom, closeTo(375 - 21 - 12, 0.1));
+  });
+
+  testWidgets('a toast in a wide window stands where the approved album page '
+      'has it, over the list at the right', (tester) async {
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+    setWindow(tester, const Size(1280, 800));
+    stage.bottomHeight = 62;
+    stage.effects.showToast(const ToastMessage('Queue cleared.'));
+    await stage.settle();
+
+    final toast = tester.getRect(_toast);
+    expect(toast.left, closeTo(468, 0.1));
+    expect(toast.right, closeTo(1222, 0.1));
+    expect(toast.bottom, closeTo(708, 0.1));
+  });
+
+  testWidgets('beside a toast a press reaches the page', (tester) async {
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+    stage.bottomHeight = 112;
+    stage.effects.showToast(const ToastMessage('Queue cleared.'));
+    await stage.settle();
+
+    expect(stage.toast, 'Queue cleared.');
+    expect(stage.canPress('page'), isTrue);
+    expect(stage.canPress('pause'), isTrue);
   });
 }
 
