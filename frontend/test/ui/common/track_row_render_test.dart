@@ -314,22 +314,7 @@ void _expectFits(WidgetTester tester, RowScreen screen, int index) {
   final whole = Offset.zero & screen.size;
   expect(whole.expandToInclude(place), whole, reason: 'row $index');
 
-  final room = (Offset.zero & place.size).inflate(1);
-  final lines = linesOf(tester, row);
-  for (final (at, line) in lines.indexed) {
-    expect(
-      room.expandToInclude(line.rect),
-      room,
-      reason: '"${line.text}" of row $index leaves the row',
-    );
-    for (final other in lines.skip(at + 1)) {
-      expect(
-        line.rect.deflate(3).overlaps(other.rect.deflate(3)),
-        isFalse,
-        reason: '"${line.text}" and "${other.text}" of row $index',
-      );
-    }
-  }
+  expectLinesFit(tester, row, name: 'row $index');
 
   final hasActions = screen == .wide && index < 2;
   expect(

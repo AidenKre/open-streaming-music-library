@@ -105,6 +105,16 @@ enum ButtonLettering {
 
   /// Whether signs are in the first ink beside a label in [OsmlColor.text].
   final bool _signsStandOut;
+
+  /// How a label is typed, in the thick letters that a slab needs where it
+  /// [isHeavy].
+  TextStyle styleIn(OsmlTokens osml, {required bool isHeavy}) => osml
+      .type(.body)
+      .copyWith(
+        fontSize: _fontSize,
+        letterSpacing: _letterSpacing,
+        fontWeight: isHeavy ? const FontWeight(750) : _weight,
+      );
 }
 
 /// The label of a button with its signs, or its sign alone.
@@ -204,14 +214,9 @@ class ButtonFace extends StatelessWidget {
       ),
       textAlign: opensMenu ? TextAlign.start : TextAlign.center,
       textWidthBasis: TextWidthBasis.longestLine,
-      style: osml
-          .type(.body)
-          .copyWith(
-            fontSize: lettering._fontSize,
-            letterSpacing: lettering._letterSpacing,
-            fontWeight: isHeavy ? const FontWeight(750) : lettering._weight,
-            color: osml.color(ink),
-          ),
+      style: lettering
+          .styleIn(osml, isHeavy: isHeavy)
+          .copyWith(color: osml.color(ink)),
     );
   }
 

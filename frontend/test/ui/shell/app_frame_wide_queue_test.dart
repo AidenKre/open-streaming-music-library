@@ -8,6 +8,7 @@ import 'package:frontend/ui/shell/queue_place.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
+import '../design/buttons.dart';
 import 'app_frame_stage.dart';
 
 const _phone = Size(390, 844);

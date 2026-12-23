@@ -2,6 +2,7 @@ import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/ui/row_download.dart';
+import 'package:frontend/ui/design/percent_text.dart';
 import 'package:frontend/ui/design/sign.dart';
 
 import 'row_words.dart';
@@ -51,7 +52,7 @@ extension TrackRowWords on TrackRow {
         DownloadRunning(:final progress) => RowWord.state(
           progress == null
               ? 'Downloading'
-              : 'Downloading ${(progress * 100).round()}%',
+              : 'Downloading ${percentText(progress)}',
         ),
         DownloadSaved(:final quality) => RowWord.state(
           joinKnownFacts([savedWord, if (!isBrief) quality])!,

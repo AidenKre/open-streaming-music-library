@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
+from app.core.api_errors import server_busy
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
 from app.database import (
     EmptyTrackEdit,
@@ -17,6 +18,7 @@ from app.database import (
 from app.library import Library, current_library
 from app.models import ClientTrack, PatchTrackResponse
 from app.models.write_mode import WriteMode
+from app.routers.request_slot import request_slot
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.keyed_locks import LocksBusy
 from app.services.storage_ledger import InsufficientStorage
@@ -26,14 +28,13 @@ from app.services.track_edit_errors import (
     TagEditDiskFull,
     empty_edit,
     revision_conflict,
-    server_busy,
     tag_edit_disk_full,
     tag_edit_storage_refused,
     track_not_found,
 )
 from app.services.track_editor import MasterSwapPending, TrackEditor
 from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
-from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
+from app.services.work_pool import Slot, WorkSource
 
 router = APIRouter()
 
@@ -85,19 +86,10 @@ def tag_edit_slot(
     if not counts.take(library.owner_id):
         raise server_busy().to_http()
     try:
-        pool: WorkPool = http_request.app.state.work_pool
-        slot = acquire_for(
-            pool,
-            WorkSource.TAG_EDIT,
-            should_stop=http_request.app.state.import_stop.is_set,
-            timeout_s=TAG_EDIT_WAIT_S,
-        )
-        if slot is None:
-            raise server_busy().to_http()
-        try:
+        with request_slot(
+            http_request.app.state, WorkSource.TAG_EDIT, wait_s=TAG_EDIT_WAIT_S
+        ) as slot:
             yield slot
-        finally:
-            slot.release()
     finally:
         counts.give_back(library.owner_id)
 

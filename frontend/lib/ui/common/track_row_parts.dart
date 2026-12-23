@@ -7,9 +7,9 @@ import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/typed_width.dart';
 
 import 'playing_bars.dart';
-import 'row_words.dart';
 import 'track_row.dart';
 import 'track_row_words.dart';
 
@@ -182,9 +182,9 @@ class TrackRowDownload extends StatelessWidget {
   /// Whether its sign is typed before the words.
   final bool hasSign;
 
-  /// How wide it is at [context].
+  /// How wide it is at [context], in whole pixels as a [Text] is.
   double widthAt(BuildContext context) =>
-      typedWidth(context, _spanIn(context.osml));
+      typedWidth(context, _spanIn(context.osml)).ceilToDouble();
 
   TextSpan _spanIn(OsmlTokens osml) => TextSpan(
     text: [

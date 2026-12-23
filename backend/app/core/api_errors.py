@@ -25,8 +25,9 @@ def api_error(
 
 class ApiError(Exception):
     """A typed API error a service raises. Each feature has its own subclass
-    (UploadError, DeletionError, LastfmError) and its own codes; a route turns
-    it into its HTTP answer with ``to_http()``, usually through ``answer_errors``."""
+    (UploadError, DeletionError, LastfmError) and its own codes; one of no single
+    feature is an ApiError itself. A route turns it into its HTTP answer with
+    ``to_http()``, usually through ``answer_errors``."""
 
     def __init__(
         self,
@@ -91,6 +92,23 @@ def database_busy_error() -> HTTPException:
     )
     exc.headers = {"Retry-After": "1"}
     return exc
+
+
+def server_busy() -> ApiError:
+    """The answer to a request whose turn did not come in time."""
+    return ApiError(
+        503,
+        "server_busy",
+        "The server is busy. Nothing was changed.",
+        retryable=True,
+        headers={"Retry-After": "5"},
+        retry_after_s=5,
+    )
+
+
+def cover_art_not_found() -> HTTPException:
+    """The one answer for a picture that is not there."""
+    return HTTPException(status_code=404, detail="Cover art not found")
 
 
 async def database_busy_handler(request: Request, exc: Exception) -> Response:
