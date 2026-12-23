@@ -47,7 +47,7 @@ void main() {
     overrides: overrides.cast(),
   );
 
-  testWidgets('Phase 4 shows Downloads and Settings only', (tester) async {
+  testWidgets('shows Downloads and Settings only', (tester) async {
     await tester.pumpWidget(shell());
     final tooltips = [
       for (final b in tester.widgetList<IconButton>(find.byType(IconButton)))
