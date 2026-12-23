@@ -13,8 +13,8 @@ enum FrameMarks {
   /// [broken] without its heavier marks, for one of many fields in a form.
   brokenLightly(level: '- - - -', upright: ':'),
 
-  /// Of a button inside a field.
-  button(level: '------=--~-', upright: '||||:|!|'),
+  /// Nearly closed, for a frame that shows no state.
+  plain(level: '------=--~-', upright: '||||:|!|'),
 
   /// With every second mark left out, for the place of a cover that loads.
   loading(level: '- ', upright: ':');
@@ -31,6 +31,8 @@ enum FrameMarks {
 /// '+' on each corner.
 ///
 /// [seed] picks the marks, so that frames below each other are not typed alike.
+/// An [ink] that changes from frame to frame may only take a few values, for
+/// the marks are laid out once in each and kept.
 void paintFrame(
   Canvas canvas,
   Rect frame, {
@@ -42,7 +44,7 @@ void paintFrame(
   final upright = MarkLine(marks._upright, gap: 9, size: 10.5);
   const fromCorner = Offset(7, 0);
   const belowCorner = Offset(0, 9);
-  final edges = InkMarks(canvas, weight: FontWeight.w400);
+  final edges = InkMarks.kept(canvas, weight: FontWeight.w400);
   for (final (side, (line, from, to)) in [
     (level, frame.topLeft + fromCorner, frame.topRight - fromCorner),
     (level, frame.bottomLeft + fromCorner, frame.bottomRight - fromCorner),
@@ -53,7 +55,7 @@ void paintFrame(
   }
   edges.dispose();
 
-  final corners = InkMarks(canvas, weight: FontWeight.w500);
+  final corners = InkMarks.kept(canvas, weight: FontWeight.w500);
   for (final corner in [
     frame.topLeft,
     frame.topRight,

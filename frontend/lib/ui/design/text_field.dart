@@ -4,8 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'block_caret.dart';
+import 'box.dart';
+import 'contrast.dart';
 import 'field_clear_button.dart';
-import 'field_frame.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'sign.dart';
@@ -22,11 +23,18 @@ const _roomBeforeNote = 12.0;
 /// Above the label of a field.
 const _overLabel = 1.0;
 
+/// From the frame to the line below it.
+const _underFrame = 6.0;
+
 const _selectionStrength = 0.4;
 
 /// How large a [TextField] is drawn. Each is higher where the text scale or
 /// several lines need it.
 enum TextFieldSize {
+  /// 38 pixels high, for the search in the head of a wide list. It is drawn as
+  /// [regular] otherwise.
+  low,
+
   /// 44 pixels high, for a form with many fields and for the search in a list.
   /// Under a label it stands on a patch of [OsmlColor.panel] also without the
   /// focus.
@@ -52,7 +60,8 @@ enum TextFieldSize {
 /// it lifts, so that a page can be scrolled from here. A press outside takes
 /// the focus away, but for that of a finger.
 ///
-/// A screen reader finds a text field named [label], or [hint] without one.
+/// A screen reader finds a text field named [label], or [hint] without one. It
+/// says the [helper] with it, and the [hint] of an empty field with a [label].
 class TextField extends StatefulWidget {
   const TextField({
     super.key,
@@ -60,6 +69,7 @@ class TextField extends StatefulWidget {
     this.hint,
     required this.text,
     required this.onChanged,
+    this.helper,
     this.error,
     this.size = TextFieldSize.regular,
     this.enabled = true,
@@ -80,6 +90,7 @@ class TextField extends StatefulWidget {
          (label ?? hint ?? '') != '',
          'A field without a label is named by its hint.',
        ),
+       assert(helper != '', 'A field without a helper has null.'),
        assert(error != '', 'A field in error says what is wrong.'),
        assert(
          !isMultiLine || (!isObscured && onSubmit == null),
@@ -101,6 +112,10 @@ class TextField extends StatefulWidget {
   /// Called once with the whole text for each change the user makes, and with
   /// '' for a press on the clear button.
   final ValueChanged<String> onChanged;
+
+  /// What the text has to be, in a line below the frame: 'At least 8
+  /// characters.' An [error] takes its place.
+  final String? helper;
 
   /// What is wrong with the text, a sentence in a line below the frame, which
   /// is then in [OsmlColor.error]. A screen reader says it when it appears.
@@ -171,6 +186,7 @@ class _Measures {
     required this.height,
     required this.marksUnderLabel,
     required this.seedUnderLabel,
+    this.hasPatchUnderLabel = false,
     this.underLabel = 7,
     this.typeSize,
     this.lineHeight = _lineHeight,
@@ -185,11 +201,12 @@ class _Measures {
   });
 
   factory _Measures.of(TextFieldSize size, OsmlLayout layout) => switch (size) {
-    .regular => const _Measures(
-      height: 44,
+    .low || .regular => _Measures(
+      height: size == .low ? 38 : 44,
       marksUnderLabel: .brokenLightly,
       seedUnderLabel: 3,
-      caret: Size(8, 24),
+      hasPatchUnderLabel: true,
+      caret: const Size(8, 24),
       caretAmplitude: 0.4,
     ),
     .tall => const _Measures(
@@ -240,6 +257,9 @@ class _Measures {
 
   /// Added to the length of the label, so that each field has its own frame.
   final int seedUnderLabel;
+
+  /// Whether a field with a label stands on a patch also without the focus.
+  final bool hasPatchUnderLabel;
 
   final double underLabel;
 
@@ -350,44 +370,62 @@ class _TextFieldState extends State<TextField> {
         Semantics(
           container: true,
           label: _name,
+          hint: _spokenHint,
           enabled: widget.enabled,
           onTap: widget.enabled
               ? () => _typing.currentState!.requestKeyboard()
               : null,
           child: _buildFrame(measures),
         ),
-        if (widget.error case final error?)
+        if (widget.error ?? widget.helper case final line?)
           Padding(
-            padding: .only(left: aside, top: osml.space(.xs)),
-            child: Semantics(
-              container: true,
-              liveRegion: true,
-              child: Text(
-                error,
-                style: osml.type(.detail).copyWith(color: osml.color(.error)),
-              ),
-            ),
+            padding: .only(left: aside, top: _underFrame),
+            child: _buildLine(osml, line, isError: widget.error != null),
           ),
       ],
     );
   }
 
+  /// What a screen reader says after the name of the field.
+  String? get _spokenHint {
+    final parts = [
+      if (widget.label != null && _isEmpty) ?widget.hint,
+      if (widget.error == null) ?widget.helper,
+    ];
+    return parts.isEmpty ? null : parts.join('\n');
+  }
+
+  /// The [line] below the frame. A helper is spoken with the field instead.
+  Widget _buildLine(OsmlTokens osml, String line, {required bool isError}) {
+    final text = Text(
+      line,
+      style: osml
+          .type(.detail)
+          .copyWith(color: osml.color(isError ? .error : .textMuted)),
+    );
+    return isError
+        ? Semantics(container: true, liveRegion: true, child: text)
+        : ExcludeSemantics(child: text);
+  }
+
   Widget _buildFrame(_Measures measures) {
     final hasFocus = _focusNode.hasFocus;
-    final (marks, seed) = switch (widget.label) {
-      _ when hasFocus => (FrameMarks.closed, 23),
-      null => (FrameMarks.broken, 21),
+    final (marks, seed, hasPatch) = switch (widget.label) {
+      _ when hasFocus => (FrameMarks.closed, 23, true),
+      null => (FrameMarks.broken, 21, false),
       final label => (
         measures.marksUnderLabel,
         label.length + measures.seedUnderLabel,
+        measures.hasPatchUnderLabel,
       ),
     };
 
-    return FieldFrame(
+    return Box(
       marks: marks,
-      ink: _frameInk,
+      color: _frameInk,
       seed: seed,
-      hasPatch: hasFocus || marks == .brokenLightly,
+      filled: hasPatch,
+      cut: (seed: 14, amplitude: 0.8),
       child: Stack(
         children: [
           // Takes the presses beside the clear button.
@@ -629,6 +667,7 @@ class _TextFieldState extends State<TextField> {
         if (press.kind != .touch) _focusNode.unfocus();
       },
       inputFormatters: widget.inputFormatters,
+      keyboardAppearance: brightnessOf(osml.color(.background)),
       keyboardType: widget.isMultiLine ? .multiline : widget.keyboard,
       textInputAction: widget.isMultiLine ? .newline : widget.action,
       obscureText: widget.isObscured,

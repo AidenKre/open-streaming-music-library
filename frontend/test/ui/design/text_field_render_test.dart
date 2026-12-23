@@ -23,6 +23,12 @@ const _states = [
     autofocus: true,
   ),
   TextField(
+    label: 'With a helper',
+    text: 'sunday-ride',
+    onChanged: _ignore,
+    helper: 'At least 8 characters.',
+  ),
+  TextField(
     label: 'In error',
     text: 'music.example',
     onChanged: _ignore,

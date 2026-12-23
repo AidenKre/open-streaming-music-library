@@ -15,6 +15,7 @@ import '../../helpers/pressables.dart';
 import '../../helpers/text_fields.dart';
 import '../../helpers/typed_parts.dart';
 
+const _atLeast8 = 'At least 8 characters.';
 const _noServer = 'No server answers at this address. Check it and try again.';
 
 final _field = named('field');
@@ -24,6 +25,7 @@ TextField _textField({
   String? label,
   String? hint = 'Search music',
   String text = '',
+  String? helper,
   String? error,
   TextFieldSize size = TextFieldSize.regular,
   OsmlSign? sign,
@@ -35,6 +37,7 @@ TextField _textField({
   hint: hint,
   text: text,
   onChanged: (_) {},
+  helper: helper,
   error: error,
   size: size,
   sign: sign,
@@ -50,6 +53,7 @@ void main() {
   _noteTests();
   _framedClearButtonNoteTests();
   _frameTests();
+  _helperTests();
   _patchTests();
   _caretTests();
   _caretShapeTests();
@@ -68,26 +72,15 @@ void _setScreen(WidgetTester tester, Size size) {
 void _sizeTests() {
   testWidgets('a field is as high as its size says, empty or not, and only the '
       'large one is higher in a wide layout', (tester) async {
-    for (final (width, heights) in [
-      (
-        390.0,
-        {
-          TextFieldSize.regular: 44,
-          TextFieldSize.tall: 48,
-          TextFieldSize.large: 46,
-        },
-      ),
-      (
-        1280.0,
-        {
-          TextFieldSize.regular: 44,
-          TextFieldSize.tall: 48,
-          TextFieldSize.large: 50,
-        },
-      ),
-    ]) {
+    for (final width in [390.0, 1280.0]) {
       _setScreen(tester, Size(width, 800));
-      for (final MapEntry(key: size, value: height) in heights.entries) {
+      for (final size in TextFieldSize.values) {
+        final height = switch (size) {
+          .low => 38.0,
+          .regular => 44.0,
+          .tall => 48.0,
+          .large => width == 390 ? 46.0 : 50.0,
+        };
         for (final text in ['', 'mira']) {
           await showFields(tester, width: 300, [
             _textField(
@@ -99,7 +92,7 @@ void _sizeTests() {
           ]);
           expect(
             tester.getSize(_field),
-            Size(300, height.toDouble()),
+            Size(300, height),
             reason: '${size.name} at $width with "$text"',
           );
         }
@@ -431,11 +424,39 @@ void _frameTests() {
   });
 }
 
+void _helperTests() {
+  testWidgets(
+    'the helper stands in the muted ink below the frame, and an error '
+    'takes its place',
+    (tester) async {
+      const tokens = OsmlTokens.dark;
+      Future<Rect> placeOf(String line, {String? error}) async {
+        await showFields(tester, [
+          _textField(label: 'Password', helper: _atLeast8, error: error),
+        ]);
+        return tester.getRect(wordsIn(_field, line));
+      }
+
+      final helper = await placeOf(_atLeast8);
+      // The regular frame is 44 pixels high, and the label stands above it.
+      final label = tester.getRect(wordsIn(_field, 'PASSWORD'));
+      expect(helper.top, closeTo(label.bottom + 7 + 44 + 6, 1));
+      expect(_inkIn(await fieldPixels(tester), helper, tokens), isNull);
+
+      final error = await placeOf('Too short.', error: 'Too short.');
+      expect(error.topLeft, helper.topLeft);
+      expect(_inkIn(await fieldPixels(tester), error, tokens), OsmlColor.error);
+      expect(find.text(_atLeast8, findRichText: true), findsNothing);
+    },
+  );
+}
+
 void _patchTests() {
-  testWidgets('a field stands on a patch while it has the focus, and a regular '
-      'one with a label always', (tester) async {
+  testWidgets('a field stands on a patch while it has the focus, and a low or '
+      'regular one with a label always', (tester) async {
     final ground = OsmlTokens.dark.color(.background);
     for (final (:size, :label, :atRest) in [
+      (size: TextFieldSize.low, label: 'Title', atRest: true),
       (size: TextFieldSize.regular, label: 'Title', atRest: true),
       (size: TextFieldSize.regular, label: null, atRest: false),
       (size: TextFieldSize.tall, label: 'Title', atRest: false),
@@ -693,6 +714,42 @@ void _screenReaderTests() {
       );
     }
     expect(spokenNode('Clear'), isSemantics(isButton: true));
+  });
+
+  testWidgets('a field says its hint after its label while it is empty, and '
+      'its helper until there is an error', (tester) async {
+    for (final (:text, :helper, :error, :spoken) in [
+      (text: '', helper: null, error: null, spoken: 'Several genres'),
+      (text: 'Rock', helper: null, error: null, spoken: ''),
+      (text: 'Rock', helper: _atLeast8, error: null, spoken: _atLeast8),
+      (
+        text: '',
+        helper: _atLeast8,
+        error: null,
+        spoken: 'Several genres\n$_atLeast8',
+      ),
+      (text: 'Rock', helper: _atLeast8, error: 'Too short.', spoken: ''),
+    ]) {
+      await showFields(tester, [
+        _textField(
+          label: 'Genre',
+          hint: 'Several genres',
+          text: text,
+          helper: helper,
+          error: error,
+        ),
+      ]);
+      final reason = '"$text", $helper, $error';
+      expect(
+        spokenNode('Genre'),
+        isSemantics(isTextField: true, hint: spoken),
+        reason: reason,
+      );
+      expect(spokenLabels(tester), ['Genre', ?error], reason: reason);
+    }
+
+    await showFields(tester, [_textField()]);
+    expect(spokenNode('Search music'), isSemantics(hint: ''));
   });
 
   testWidgets('an error is spoken when it appears', (tester) async {

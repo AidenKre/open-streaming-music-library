@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'field_frame.dart';
+import 'box.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'sign.dart';
@@ -75,9 +75,7 @@ class FieldClearButton extends StatelessWidget {
     ),
   );
 
-  Widget _buildFramed(BuildContext context) => FieldFrame(
-    marks: .button,
-    ink: .borderStrong,
+  Widget _buildFramed(BuildContext context) => Box(
     seed: 10,
     child: Padding(
       // Capitals have nothing below the line, so they stand a little higher.

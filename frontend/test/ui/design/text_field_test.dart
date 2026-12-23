@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/text_field.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/osml_themes.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/text_fields.dart';
 
@@ -17,6 +18,7 @@ void main() {
   _filterTests();
   _severalLinesTests();
   _keyboardTests();
+  _keyboardThemeTests();
   _actionTests();
 }
 
@@ -352,6 +354,28 @@ void _keyboardTests() {
       }, asked.keyboard);
     });
   }
+}
+
+void _keyboardThemeTests() {
+  testWidgets('the keyboard is as dark as the theme', (tester) async {
+    for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
+      await showFields(tester, tokens: tokens, [
+        TextField(
+          key: const ValueKey('name'),
+          label: 'Name',
+          text: '',
+          onChanged: (_) {},
+        ),
+      ]);
+      await tester.showKeyboard(_name);
+
+      expect(
+        tester.testTextInput.setClientArgs!['keyboardAppearance'],
+        'Brightness.$theme',
+      );
+      await showFields(tester, []);
+    }
+  });
 }
 
 void _actionTests() {

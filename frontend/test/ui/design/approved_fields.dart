@@ -78,7 +78,7 @@ const _moving = {
   't39': Duration(milliseconds: 3900),
 };
 
-/// Every approved page with a text field that this part has to look like.
+/// Approved pages that show each size and state of a text field.
 final fieldPages = [
   FieldPage('login', _phone, _signIn(16, 254, 358), times: _moving),
   FieldPage('login', _desktop, _signIn(416, 322, 448), times: _moving),
@@ -207,6 +207,20 @@ final fieldPages = [
       DrawnField(
         Rect.fromLTWH(16, 114, 358, 44),
         hint: 'Search albums',
+        sign: .search,
+        hasClearButton: true,
+      ),
+    ],
+    themes: ['dark', 'light'],
+  ),
+  const FieldPage(
+    'albums',
+    _desktop,
+    [
+      DrawnField(
+        Rect.fromLTWH(1012, 64, 228, 38),
+        hint: 'Search albums',
+        size: .low,
         sign: .search,
         hasClearButton: true,
       ),

@@ -36,18 +36,29 @@ class MarkLine {
 
 /// Prints single characters on a canvas as marks of ink.
 class InkMarks {
-  InkMarks(this._canvas, {required FontWeight weight}) : _weight = weight;
+  /// For inks that vary freely: [dispose] frees the marks.
+  InkMarks(this._canvas, {required FontWeight weight})
+    : _weight = weight,
+      _painters = {};
+
+  /// For a few inks that are printed again and again: each mark is laid out
+  /// once for all prints, and [dispose] leaves it.
+  InkMarks.kept(this._canvas, {required FontWeight weight})
+    : _weight = weight,
+      _painters = _kept;
+
+  static final _kept = <(String, FontWeight, Color), TextPainter>{};
 
   /// The size each character is laid out in, once for all its marks.
   static const _fontSize = 10.0;
 
   final Canvas _canvas;
   final FontWeight _weight;
-  final _painters = <(String, Color), TextPainter>{};
+  final Map<(String, FontWeight, Color), TextPainter> _painters;
 
   /// Prints [character] in the type size [size] with its middle at [center].
   void strike(String character, Offset center, double size, Color ink) {
-    final painter = _painters[(character, ink)] ??= TextPainter(
+    final painter = _painters[(character, _weight, ink)] ??= TextPainter(
       text: TextSpan(
         text: character,
         style: TextStyle(
@@ -109,6 +120,7 @@ class InkMarks {
   }
 
   void dispose() {
+    if (identical(_painters, _kept)) return;
     for (final painter in _painters.values) {
       painter.dispose();
     }
