@@ -9,17 +9,17 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/now_playing_publisher.dart';
+import 'package:frontend/playback/playback_wiring.dart';
 import 'package:frontend/playback/queue_warm_listener.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/lastfm/lastfm_now_playing.dart';
 import 'package:frontend/services/session_readiness.dart';
-import 'package:frontend/ui/playback_wiring.dart';
 import 'package:frontend/ui/player_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'fake_player_controls.dart';
+import '../ui/fake_player_controls.dart';
 
 /// OS media-session input: the audio_service bridge's callbacks are
 /// bound by playbackWiringProvider to PlayerControls, not by the playback

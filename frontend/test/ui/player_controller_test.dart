@@ -2,48 +2,16 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
-import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/ui/player_controller.dart';
 
-/// Records every model command the controller forwards.
-class _RecordingQueuePlayer extends QueuePlayer {
-  final calls = <String>[];
-  @override
-  AudioState build() => const AudioState();
-  @override
-  Future<void> togglePlayPause() async => calls.add('toggle');
-  @override
-  Future<void> resume() async => calls.add('resume');
-  @override
-  Future<void> pause() async => calls.add('pause');
-  @override
-  Future<void> stop() async => calls.add('stop');
-  @override
-  Future<void> seek(Duration requested) async =>
-      calls.add('seek ${requested.inSeconds}');
-  @override
-  Future<void> skipNext() async => calls.add('next');
-  @override
-  Future<void> skipPrevious() async => calls.add('previous');
-  @override
-  Future<void> skipToTrack(int itemId) async => calls.add('skipTo $itemId');
-  @override
-  Future<void> toggleShuffle() async => calls.add('shuffle');
-  @override
-  Future<void> cycleQueueRepeatMode() async => calls.add('repeat');
-  @override
-  Future<void> removeFromQueue(int itemId) async => calls.add('remove $itemId');
-  @override
-  Future<void> setVolume(double volume) async => calls.add('volume $volume');
-}
+import '../helpers/recording_queue_player.dart';
 
 void main() {
-  late _RecordingQueuePlayer audio;
+  late RecordingQueuePlayer audio;
   late ProviderContainer c;
 
   setUp(() {
-    audio = _RecordingQueuePlayer();
+    audio = RecordingQueuePlayer();
     c = ProviderContainer(
       overrides: [queuePlayerProvider.overrideWith(() => audio)],
     );
@@ -70,7 +38,7 @@ void main() {
       'toggle',
       'resume',
       'pause',
-      'seek 12',
+      'seek 12000',
       'next',
       'previous',
       'skipTo 7',

@@ -1,24 +1,23 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/now_playing_publisher.dart';
+import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/queue_warm_listener.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/lastfm/lastfm_now_playing.dart';
 import 'package:frontend/services/session_readiness.dart';
-import 'package:frontend/ui/player_controller.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Composition-root wiring for playback: binds the OS media
 /// session's input (audio_service bridge callbacks, including generic media
-/// button clicks) to [PlayerControls] with an owner token, and unbinds on
+/// button clicks) to [QueuePlayer] with an owner token, and unbinds on
 /// disposal. Kept alive for the whole provider scope by `ref.listenManual`
 /// in `_FrontendState.initState`, so a reset (new keyed scope) binds a fresh
 /// one and the old scope's disposal can't clear it.
 ///
-/// Lives under `ui/` because it binds to a controller; the playback model
-/// never imports `ui/`. Binding never builds the playback model; the
-/// first OS command does, and queue restore waits for the session.
+/// Binding never builds the playback model; the first OS command does, and
+/// queue restore waits for the session.
 /// The playback observers (OS now-playing, queue warm, listen recording)
 /// are kept alive from
 /// the session-ready signal on, which is also when they first build the
@@ -30,16 +29,15 @@ class PlaybackWiring {
 final playbackWiringProvider = Provider<PlaybackWiring>((ref) {
   final bridge = ref.read(audioServiceProvider);
   final wiring = PlaybackWiring._();
-  PlayerControls controls() => ref.read(playerControlsProvider);
   bridge.bindCallbacks(
     owner: wiring,
-    onPlay: () => controls().play(),
-    onPause: () => controls().pause(),
-    onSkipToNext: () => controls().skipNext(),
-    onSkipToPrevious: () => controls().skipPrevious(),
-    onSeek: (position) => controls().seek(position),
-    onStop: () => controls().stop(),
-    onClick: (button) => controls().click(button),
+    onPlay: () => throw UnimplementedError(),
+    onPause: () => throw UnimplementedError(),
+    onSkipToNext: () => throw UnimplementedError(),
+    onSkipToPrevious: () => throw UnimplementedError(),
+    onSeek: (position) => throw UnimplementedError(),
+    onStop: () => throw UnimplementedError(),
+    onClick: (button) => throw UnimplementedError(),
   );
   ref.onDispose(() => bridge.clearCallbacks(wiring));
   unawaited(

@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -49,7 +50,6 @@ import 'package:riverpod/riverpod.dart';
 ///  10. Observers ([NowPlayingPublisher], queue warm, the listen tracker
 ///     and recorder) never mutate it; listen accounting reads engine
 ///     observations only.
-///  11. User input reaches it through interface-backed controllers.
 ///  12. Quiesce closes admission synchronously; quiesced is terminal.
 ///  13. Every listener task has an error sink; recovery is bounded. A typed
 ///     engine command failure that diverged the engine is rebuilt from
