@@ -3,12 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/tick_box.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/mouse.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/typed_parts.dart';
+import '../design/print_piece.dart';
 import 'track_row_stage.dart';
 
 /// Shows [row] in a column [width] pixels wide on a screen of [screenWidth].
@@ -78,6 +80,7 @@ void main() {
 
   _fullRowTests();
   _damagedTests();
+  _titleTests();
 }
 
 void _fullRowTests() {
@@ -113,25 +116,97 @@ void _fullRowTests() {
   }
 }
 
+TrackRow _damagedRow() => TrackRow(
+  id: 't7',
+  number: 7,
+  title: 'Salt Line',
+  length: const Duration(minutes: 3, seconds: 21),
+  download: const DownloadDamaged(),
+  onTap: (_) {},
+  onMore: (_, _) {},
+  onDownload: (_) {},
+);
+
 void _damagedTests() {
   testWidgets('a damaged download without room for both words is told by '
       '"Download again" alone', (tester) async {
-    TrackRow row() => TrackRow(
-      id: 't7',
-      number: 7,
-      title: 'Salt Line',
-      length: const Duration(minutes: 3, seconds: 21),
-      download: const DownloadDamaged(),
-      onTap: (_) {},
-      onMore: (_, _) {},
-      onDownload: (_) {},
-    );
-
-    await _showIn(tester, row(), width: 758, screenWidth: 1280);
+    await _showIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
     expect(typedOnRow(tester), contains('Damaged v_ Download again'));
 
-    await _showIn(tester, row(), width: 494, screenWidth: 840);
+    await _showIn(tester, _damagedRow(), width: 494, screenWidth: 840);
     expect(typedOnRow(tester), '07 Salt Line Download again 3:21 [...]');
     expect(spokenRow(tester, 'Salt Line').label, contains('Damaged'));
+  });
+
+  testWidgets('a damaged download has both words uncut where they fit, in '
+      'larger text too', (tester) async {
+    setTextScale(tester, 1.3);
+    await _showIn(tester, _damagedRow(), width: 758, screenWidth: 1280);
+    expect(typedOnRow(tester), contains('Damaged v_ Download again'));
+  });
+}
+
+void _titleTests() {
+  testWidgets(
+    'a long title on one line ends before the actions, at both text sizes',
+    (tester) async {
+      final reports = RowReports();
+      final row = TrackRow(
+        id: 't7',
+        number: 7,
+        title: 'Velvet Notes (Extended Session Take, Remastered 2024)',
+        length: const Duration(minutes: 2, seconds: 43),
+        actions: [
+          reports.action('Play next'),
+          reports.action('Queue', sign: .add),
+        ],
+        onTap: reports.tap,
+        onMore: reports.more,
+        onDownload: reports.download,
+      );
+      final mouse = await mouseAt(tester, _aside);
+      addTearDown(mouse.removePointer);
+      for (final textScale in [1.0, 1.3]) {
+        setTextScale(tester, textScale);
+        await _showIn(tester, row, width: 494, screenWidth: 840);
+        await mouse.moveTo(rowPlace(tester).center);
+        await tester.pump();
+
+        final shown = find.byType(TrackRow);
+        final title = linesOf(
+          tester,
+          shown,
+        ).singleWhere((line) => line.text.startsWith('Velvet'));
+        expect(
+          title.rect.shift(tester.getTopLeft(shown)).right,
+          lessThanOrEqualTo(placeOf(tester, 'PLAY NEXT').left),
+          reason: 'at $textScale',
+        );
+      }
+    },
+  );
+
+  testWidgets('a title on one line begins at the same place with a tick box '
+      'and without, at both text sizes', (tester) async {
+    Future<double> leftOfTitle(TickBoxLook? tickBox) async {
+      final row = TrackRow(
+        id: 't7',
+        number: 7,
+        title: 'Salt Line',
+        tickBox: tickBox,
+        onTap: (_) {},
+      );
+      await _showIn(tester, row, width: 758, screenWidth: 1280);
+      return placeOf(tester, 'Salt Line').left;
+    }
+
+    for (final textScale in [1.0, 1.3]) {
+      setTextScale(tester, textScale);
+      expect(
+        await leftOfTitle(.empty),
+        moreOrLessEquals(await leftOfTitle(null), epsilon: 0.1),
+        reason: 'at $textScale',
+      );
+    }
   });
 }

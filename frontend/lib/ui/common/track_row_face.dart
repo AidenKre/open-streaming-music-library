@@ -5,8 +5,8 @@ import 'package:frontend/ui/design/rule.dart';
 import 'row_buttons.dart';
 import 'row_ground.dart';
 import 'track_row.dart';
-import 'track_row_line.dart';
-import 'track_row_lines.dart';
+import 'track_row_on_one_line.dart';
+import 'track_row_on_two_lines.dart';
 import 'track_row_parts.dart';
 
 /// How a [TrackRow] is drawn.
@@ -107,8 +107,8 @@ class TrackRowFace extends StatelessWidget {
   );
 
   Widget _body() => isWide && !_hasCover
-      ? TrackRowLine(row, isActive: _isActive)
-      : TrackRowLines(row, isWide: isWide, isActive: _isActive);
+      ? TrackRowOnOneLine(row, isActive: _isActive)
+      : TrackRowOnTwoLines(row, isWide: isWide, isActive: _isActive);
 
   /// '...', or its room while it is hidden, so that nothing moves when it
   /// comes.

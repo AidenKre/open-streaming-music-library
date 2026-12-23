@@ -104,12 +104,7 @@ AlbumRow _row(TrackUI track, AlbumReading reading, {required bool isSelected}) {
         ? null
         : track.artist,
     download: download,
-    offersDownload:
-        !offline &&
-        switch (download) {
-          NotDownloaded() || DownloadDamaged() => true,
-          DownloadWaiting() || DownloadRunning() || DownloadSaved() => false,
-        },
+    offersDownload: !offline && download.canBeDownloaded,
     canPlay: reading.codecs.availabilityOf([track], offline: offline).canPlay,
     isPlaying: track.uuidId == reading.playing,
     isConverting: reading.converting.contains(track.uuidId),

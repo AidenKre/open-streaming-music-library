@@ -15,8 +15,8 @@ import 'track_row_words.dart';
 ///
 /// The actions lie over the columns, so nothing moves when they come. The title
 /// alone makes room for them.
-class TrackRowLine extends StatelessWidget {
-  const TrackRowLine(this.row, {super.key, required this.isActive});
+class TrackRowOnOneLine extends StatelessWidget {
+  const TrackRowOnOneLine(this.row, {super.key, required this.isActive});
 
   final TrackRow row;
 
@@ -63,10 +63,14 @@ class TrackRowLine extends StatelessWidget {
       if (row.hasActions)
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: 0.65 * width),
-          child: RowActionButtons(
-            row.actions,
-            isShown: isActive,
-            isSmall: true,
+          child: Padding(
+            // They stand 2 pixels above the middle of the row.
+            padding: const EdgeInsets.only(bottom: 4),
+            child: RowActionButtons(
+              row.actions,
+              isShown: isActive,
+              isSmall: true,
+            ),
           ),
         ),
     ],
@@ -166,7 +170,10 @@ class _States extends StatelessWidget {
         const [],
         download: TrackRowDownload(row, hasSign: false),
       ),
-      _ => _row(words),
+      NotDownloaded() ||
+      DownloadWaiting() ||
+      DownloadRunning() ||
+      DownloadSaved() => _row(words),
     };
   }
 
@@ -186,6 +193,8 @@ class _States extends StatelessWidget {
       _playingGap +
       (_hasBars ? 16 * MediaQuery.textScalerOf(context).scale(1) : 0);
 
+  /// Beside [words] the [download] takes its whole width, so there has to be
+  /// room for both.
   Widget _row(List<RowWord> words, {Widget? download}) => Row(
     children: [
       if (words.isNotEmpty)
@@ -204,8 +213,13 @@ class _States extends StatelessWidget {
             ),
           ),
         ),
-      if (words.isNotEmpty && download != null) const SizedBox(width: _gap),
-      if (download != null) Flexible(child: download),
+      if (download != null)
+        if (words.isEmpty)
+          Flexible(child: download)
+        else ...[
+          const SizedBox(width: _gap),
+          download,
+        ],
     ],
   );
 }

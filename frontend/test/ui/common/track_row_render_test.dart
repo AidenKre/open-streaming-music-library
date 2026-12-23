@@ -141,11 +141,13 @@ class _ApprovedPlaces extends StatelessWidget {
   );
 }
 
+Finder _rowAt(int index) => find.descendant(
+  of: find.byKey(ValueKey(index)),
+  matching: find.byType(TrackRow),
+);
+
 void _expectInPlace(WidgetTester tester, int index, DrawnRow row) {
-  final shown = find.descendant(
-    of: find.byKey(ValueKey(index)),
-    matching: find.byType(TrackRow),
-  );
+  final shown = _rowAt(index);
   expect(tester.getRect(shown), rectMoreOrLessEquals(row.at, epsilon: 0.1));
   for (final MapEntry(key: words, value: place) in row.words.entries) {
     expect(
@@ -166,7 +168,8 @@ void _expectInPlace(WidgetTester tester, int index, DrawnRow row) {
   }
 }
 
-/// Checks what each row lies on, and that the playing one alone has bars.
+/// Checks what each row lies on, that the playing one alone has bars, and that
+/// the number stands out on the playing and on the next one alone.
 Future<void> _expectGrounds(
   WidgetTester tester,
   DrawnRows page,
@@ -175,7 +178,7 @@ Future<void> _expectGrounds(
 ) async {
   final pixels = await PaintedPixels.of(tester, find.byKey(_pageKey));
   final paper = tokens.color(page.paper);
-  final barInk = tokens.color(.firstInk);
+  final firstInk = tokens.color(.firstInk);
   for (final (index, row) in rows.indexed) {
     expect(
       pixels.inkOn(paper, page.blank.shift(row.at.topLeft)),
@@ -186,8 +189,24 @@ Future<void> _expectGrounds(
     if (page.bars case final bars? when row.ground != .hovered) {
       final hasBars = pixels
           .pixelsIn(bars.shift(row.at.topLeft))
-          .any((pixel) => colourDistance(pixel.color, barInk) < 0.1);
+          .any((pixel) => colourDistance(pixel.color, firstInk) < 0.1);
       expect(hasBars, row.row.isPlaying, reason: 'the bars of row $index');
+    }
+    if (row.row.number case final number?) {
+      final shown = _rowAt(index);
+      final typed = placeOf(
+        tester,
+        row.row.cover == null ? '$number'.padLeft(2, '0') : '$number',
+        row: shown,
+      );
+      final isInked = pixels
+          .pixelsIn(typed)
+          .any((pixel) => colourDistance(pixel.color, firstInk) < 0.1);
+      expect(
+        isInked,
+        row.row.isPlaying || row.row.isNext,
+        reason: 'the ink of the number of row $index',
+      );
     }
   }
 }

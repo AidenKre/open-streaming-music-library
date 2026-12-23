@@ -12,8 +12,8 @@ import 'track_row_words.dart';
 /// All that [row] says from its title on, in two lines. On a wide layout, and
 /// in a row with a number and a cover, a part of it stands beside them at the
 /// right.
-class TrackRowLines extends StatelessWidget {
-  const TrackRowLines(
+class TrackRowOnTwoLines extends StatelessWidget {
+  const TrackRowOnTwoLines(
     this.row, {
     super.key,
     required this.isWide,

@@ -48,17 +48,15 @@ extension TrackRowWords on TrackRow {
   /// What pressing Download does, as it is typed and spoken.
   String get downloadLabel => switch (download) {
     DownloadDamaged() => 'Download again',
-    _ => 'Download',
+    NotDownloaded() ||
+    DownloadWaiting() ||
+    DownloadRunning() ||
+    DownloadSaved() => 'Download',
   };
 
-  /// Whether Download is offered. What is under way or saved needs none.
+  /// Whether Download is offered.
   bool get offersDownload =>
-      onDownload != null &&
-      tickBox == null &&
-      switch (download) {
-        NotDownloaded() || DownloadDamaged() => true,
-        DownloadWaiting() || DownloadRunning() || DownloadSaved() => false,
-      };
+      onDownload != null && tickBox == null && download.canBeDownloaded;
 
   bool get hasActions => actions.isNotEmpty && tickBox == null;
 

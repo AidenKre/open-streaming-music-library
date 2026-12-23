@@ -5,6 +5,12 @@ import 'package:frontend/models/app/value_equal.dart';
 sealed class RowDownload extends ValueEqual {
   const RowDownload();
 
+  /// Whether a download can be started. What is under way or saved needs none.
+  bool get canBeDownloaded => switch (this) {
+    NotDownloaded() || DownloadDamaged() => true,
+    DownloadWaiting() || DownloadRunning() || DownloadSaved() => false,
+  };
+
   @override
   List<Object?> get fields => const [];
 }

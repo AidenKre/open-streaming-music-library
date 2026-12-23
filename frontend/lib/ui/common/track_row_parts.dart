@@ -38,7 +38,9 @@ class TrackRowTitle extends StatelessWidget {
 
   FontWeight get _weight {
     if (row.isPlaying || row.tickBox == .ticked) return const FontWeight(650);
-    return row.cover == null ? FontWeight.w400 : const FontWeight(520);
+    if (row.isNext) return FontWeight.w600;
+    if (row.cover == null) return FontWeight.w400;
+    return FontWeight(row.number == null ? 520 : 420);
   }
 
   @override
@@ -111,11 +113,13 @@ class TrackRowLead extends StatelessWidget {
 
   double get _coverSize => row.number == null ? 40 : 36;
 
-  /// The number takes the room up to the title, which begins at the same place
-  /// with a tick box and without.
-  double get _numberWidth {
+  /// The number takes the room up to the title. That begins at the same place
+  /// with a tick box, which grows more with the text than the bars it replaces.
+  double _numberWidthAt(BuildContext context) {
     if (row.cover != null) return 22;
-    return row.tickBox == null ? 48 : 34;
+    const besideBars = 48.0;
+    if (row.tickBox == null) return besideBars;
+    return besideBars - (_tickWidth - _barsWidth) * _scaleOf(context);
   }
 
   static double _scaleOf(BuildContext context) =>
@@ -125,7 +129,7 @@ class TrackRowLead extends StatelessWidget {
   double widthAt(BuildContext context) =>
       (row.tickBox == null ? 0 : _tickWidth * _scaleOf(context)) +
       (_hasBars ? _barsWidth * _scaleOf(context) : 0) +
-      (_hasNumber ? _numberWidth : 0) +
+      (_hasNumber ? _numberWidthAt(context) : 0) +
       (row.cover == null ? 0 : _coverSize + _coverGap);
 
   @override
@@ -159,7 +163,7 @@ class TrackRowLead extends StatelessWidget {
                   )
                 : null,
           ),
-        if (_hasNumber) TrackRowNumber(row, width: _numberWidth),
+        if (_hasNumber) TrackRowNumber(row, width: _numberWidthAt(context)),
         if (row.cover case final cover?)
           Padding(
             padding: const EdgeInsets.only(right: _coverGap),

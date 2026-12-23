@@ -113,7 +113,9 @@ class TrackRow extends StatelessWidget {
 
   final List<RowAction> actions;
 
-  /// Whether '...' always stands there, or only together with the [actions].
+  /// Whether '...' always stands there. When false it comes only while the row
+  /// is hovered or focused, so this has to be true wherever people use touch.
+  /// `Capabilities.needsMenuButton` does not answer that: it is false on touch.
   final bool alwaysShowsMore;
 
   final ValueChanged<String> onTap;

@@ -125,16 +125,28 @@ final approvedRows = [
   DrawnRows(
     'queue',
     _wide,
-    (cover) => _queue(cover, at: const Offset(892, 302), width: 320, pitch: 44),
+    (cover) => _queue(
+      cover,
+      at: const Offset(892, 302),
+      width: 320,
+      pitch: 44,
+      insets: const EdgeInsets.only(left: 8, right: 6),
+    ),
     paper: .panelAlt,
-    blank: const Rect.fromLTWH(220, 24, 40, 10),
+    blank: const Rect.fromLTWH(220, 5, 40, 10),
   ),
   DrawnRows(
     'queue',
     _compact,
-    (cover) => _queue(cover, at: const Offset(6, 319), width: 340, pitch: 50),
+    (cover) => _queue(
+      cover,
+      at: const Offset(6, 319),
+      width: 340,
+      pitch: 50,
+      insets: const EdgeInsets.only(left: 18, right: 14),
+    ),
     paper: .panelAlt,
-    blank: const Rect.fromLTWH(230, 28, 40, 10),
+    blank: const Rect.fromLTWH(230, 8, 40, 10),
   ),
 ];
 
@@ -143,23 +155,42 @@ const _blankOnCompact = Rect.fromLTWH(245, 30, 50, 8);
 
 const _artist = 'Mira Velde';
 const _album = 'Salt and Signal';
-const _playing = 'Night Drive';
 
-typedef _Track = ({int number, String title, int seconds, bool isSaved});
+typedef _Track = ({
+  int number,
+  String title,
+  int seconds,
+  bool isPlaying,
+  bool isSaved,
+});
+
+_Track _track(
+  int number,
+  String title,
+  int seconds, {
+  bool isPlaying = false,
+  bool isSaved = false,
+}) => (
+  number: number,
+  title: title,
+  seconds: seconds,
+  isPlaying: isPlaying,
+  isSaved: isSaved,
+);
 
 /// The tracks of the album on the approved pages.
-const List<_Track> _salt = [
-  (number: 1, title: 'Salt Line', seconds: 201, isSaved: false),
-  (number: 2, title: _playing, seconds: 252, isSaved: false),
-  (number: 3, title: 'Velvet Notes', seconds: 163, isSaved: false),
-  (number: 4, title: 'Soft Moon', seconds: 216, isSaved: true),
-  (number: 5, title: 'Hollow Road', seconds: 269, isSaved: false),
-  (number: 6, title: 'Second Sky', seconds: 291, isSaved: true),
-  (number: 7, title: 'Amber Garden', seconds: 205, isSaved: true),
-  (number: 8, title: 'Distant Tide', seconds: 258, isSaved: false),
-  (number: 9, title: 'Iron Radio', seconds: 141, isSaved: false),
-  (number: 10, title: 'Dust Static', seconds: 194, isSaved: true),
-  (number: 11, title: 'Blue Engine', seconds: 247, isSaved: false),
+final _salt = [
+  _track(1, 'Salt Line', 201),
+  _track(2, 'Night Drive', 252, isPlaying: true),
+  _track(3, 'Velvet Notes', 163),
+  _track(4, 'Soft Moon', 216, isSaved: true),
+  _track(5, 'Hollow Road', 269),
+  _track(6, 'Second Sky', 291, isSaved: true),
+  _track(7, 'Amber Garden', 205, isSaved: true),
+  _track(8, 'Distant Tide', 258),
+  _track(9, 'Iron Radio', 141),
+  _track(10, 'Dust Static', 194, isSaved: true),
+  _track(11, 'Blue Engine', 247),
 ];
 
 /// The length of each of [_salt], as it is typed.
@@ -212,7 +243,7 @@ DrawnRow _wideAlbumRow(
   required Rect at,
   required String saved,
 }) {
-  final isPlaying = track.title == _playing;
+  final isPlaying = track.isPlaying;
   final isHovered = track.number == 3;
   final Rect(:left, :top, :right) = at;
   return (
@@ -249,8 +280,8 @@ DrawnRow _wideAlbumRow(
       },
       _lengths[track.number - 1]: Offset(right - 102, top + 13),
       if (isHovered) ...{
-        'PLAY NEXT': Offset(right - 255, top + 14),
-        'QUEUE': Offset(right - 154, top + 14),
+        'PLAY NEXT': Offset(right - 255, top + 13),
+        'QUEUE': Offset(right - 154, top + 13),
       },
       '[...]': Offset(right - 56, top + 13),
     },
@@ -264,7 +295,7 @@ DrawnRow _wideAlbumRow(
 }
 
 DrawnRow _compactAlbumRow(_Track track, {required double top, String? title}) {
-  final isPlaying = track.title == _playing;
+  final isPlaying = track.isPlaying;
   final name = title ?? track.title;
   final below = top + 26;
   return (
@@ -309,7 +340,7 @@ List<DrawnRow> _tracksOnWide(Widget cover) => [
           artist: _artist,
           album: _album,
           length: Duration(seconds: track.seconds),
-          isPlaying: track.title == _playing,
+          isPlaying: track.isPlaying,
           download: track.isSaved
               ? const DownloadSaved(quality: '192 kbps')
               : const NotDownloaded(),
@@ -324,7 +355,7 @@ List<DrawnRow> _tracksOnWide(Widget cover) => [
           track.title: Offset(102, top + 7),
           _artist: Offset(102, top + 28),
           _album: Offset(222, top + 28),
-          if (track.title == _playing)
+          if (track.isPlaying)
             'Playing': Offset(1081, top + 17)
           else
             _lengths[index]: Offset(track.number == 3 ? 882 : 1108, top + 17),
@@ -351,7 +382,7 @@ List<DrawnRow> _tracksOnCompact(Widget cover) => [
           artist: _artist,
           album: _album,
           length: Duration(seconds: track.seconds),
-          isPlaying: track.title == _playing,
+          isPlaying: track.isPlaying,
           actions: _actions(),
           onTap: _ignore,
           onLongPress: _ignoreMenu,
@@ -420,11 +451,14 @@ const _queued = [
 ];
 
 /// The rows the listener added, without the x that the page sets beside each.
+/// [insets] is how far their texts stay from both ends. The approved page marks
+/// the first row by ink and weight alone, without the word 'NEXT'.
 List<DrawnRow> _queue(
   Widget cover, {
   required Offset at,
   required double width,
   required double pitch,
+  required EdgeInsets insets,
 }) => [
   for (final (index, track) in _queued.indexed)
     // The texts keep their distance from the middle, however high the row is.
@@ -441,25 +475,19 @@ List<DrawnRow> _queue(
           title: track.title,
           artist: track.artist,
           length: Duration(seconds: track.seconds),
+          isNext: index == 0,
           onTap: _ignore,
           onLongPress: _ignoreMenu,
           onRightClick: _ignoreMenu,
         ),
         words: {
-          '${index + 1}': Offset(at.dx + (width == 340 ? 18 : 8), middle - 9),
-          track.title: Offset(at.dx + (width == 340 ? 88 : 78), middle - 18),
-          track.artist: Offset(at.dx + (width == 340 ? 88 : 78), middle + 1),
-          track.length: Offset(
-            at.dx + width - (width == 340 ? 50 : 42),
-            middle - 9,
-          ),
+          '${index + 1}': Offset(at.dx + insets.left, middle - 9),
+          track.title: Offset(at.dx + insets.left + 70, middle - 18),
+          track.artist: Offset(at.dx + insets.left + 70, middle + 1),
+          if (index == 0) 'NEXT': Offset(at.dx + insets.left + 192, middle + 1),
+          track.length: Offset(at.dx + width - insets.right - 36, middle - 9),
         },
         ground: .page,
-        cover: Rect.fromLTWH(
-          at.dx + (width == 340 ? 40 : 30),
-          middle - 18,
-          36,
-          36,
-        ),
+        cover: Rect.fromLTWH(at.dx + insets.left + 22, middle - 18, 36, 36),
       ),
 ];

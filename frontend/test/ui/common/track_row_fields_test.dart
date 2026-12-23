@@ -84,6 +84,7 @@ void main() {
     _codecTests(screen);
   }
   _choiceTests();
+  _weightTests();
   _lineTests();
 }
 
@@ -159,28 +160,45 @@ void _coverTests(RowScreen screen) {
 void _codecTests(RowScreen screen) {
   testWidgets('a codec that does not play here is explained under a mouse and '
       'by a screen reader, ${screen.name}', (tester) async {
-    const explanation =
-        'This device can’t play Opus. Online it streams transcoded; offline it '
-        'is skipped.';
-    await showRow(tester, _row(unsupportedCodec: 'Opus'), screen: screen);
-    final shown = find.textContaining(explanation, findRichText: true);
-    expect(shown, findsNothing);
-    final spoken = [
-      for (final node in tester.semantics.simulatedAccessibilityTraversal())
-        if (node.getSemanticsData() case final data)
-          '${data.label} ${data.tooltip} ${data.hint} ${data.value}',
-    ];
-    expect(spoken.join(), contains(explanation));
-
-    final mouse = await mouseAt(
-      tester,
-      placeOf(tester, 'Unsupported codec').center,
-    );
-    addTearDown(mouse.removePointer);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
-    expect(shown, findsWidgets);
+    await _expectCodecExplained(tester, screen, cover: null);
   });
+
+  testWidgets('a codec that does not play here is explained in a row with a '
+      'cover too, ${screen.name}', (tester) async {
+    await _expectCodecExplained(tester, screen, cover: const SizedBox.expand());
+  });
+}
+
+Future<void> _expectCodecExplained(
+  WidgetTester tester,
+  RowScreen screen, {
+  required Widget? cover,
+}) async {
+  const explanation =
+      'This device can’t play Opus. Online it streams transcoded; offline it '
+      'is skipped.';
+  await showRow(
+    tester,
+    _row(cover: cover, unsupportedCodec: 'Opus'),
+    screen: screen,
+  );
+  final shown = find.textContaining(explanation, findRichText: true);
+  expect(shown, findsNothing);
+  final spoken = [
+    for (final node in tester.semantics.simulatedAccessibilityTraversal())
+      if (node.getSemanticsData() case final data)
+        '${data.label} ${data.tooltip} ${data.hint} ${data.value}',
+  ];
+  expect(spoken.join(), contains(explanation));
+
+  final mouse = await mouseAt(
+    tester,
+    placeOf(tester, 'Unsupported codec').center,
+  );
+  addTearDown(mouse.removePointer);
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 2));
+  expect(shown, findsWidgets);
 }
 
 void _choiceTests() {
@@ -203,6 +221,28 @@ void _choiceTests() {
     final spoken = spokenRow(tester, 'Salt Line').label.toLowerCase();
     expect(spoken, contains('playing'));
     expect(spoken, isNot(contains('next')));
+  });
+}
+
+void _weightTests() {
+  testWidgets('in a queue the title of the next track is heavier than the '
+      'others', (tester) async {
+    Future<int> weightOfTitle({required bool isNext}) async {
+      await showRow(
+        tester,
+        _row(number: 1, cover: const SizedBox.expand(), isNext: isNext),
+      );
+      final title = find.descendant(
+        of: find.byType(TrackRow),
+        matching: find.text('Salt Line', findRichText: true),
+      );
+      return tester.widget<RichText>(title).text.style!.fontWeight!.value;
+    }
+
+    expect(
+      await weightOfTitle(isNext: true),
+      greaterThan(await weightOfTitle(isNext: false)),
+    );
   });
 }
 
