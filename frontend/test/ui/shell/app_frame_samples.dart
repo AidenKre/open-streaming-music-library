@@ -7,6 +7,7 @@ import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
@@ -18,8 +19,15 @@ import 'package:frontend/ui/shell/frame_tabs.dart';
 
 void _ignore() {}
 
-class _Line extends StatelessWidget {
-  const _Line(this.words, this.step, {this.color = .text, this.weight});
+/// One line of text, cut where it does not fit.
+class SampleLine extends StatelessWidget {
+  const SampleLine(
+    this.words,
+    this.step, {
+    super.key,
+    this.color = .text,
+    this.weight,
+  });
 
   final String words;
   final OsmlType step;
@@ -121,9 +129,9 @@ class SampleMiniPlayer extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Line('Night Drive', .body, weight: .w600),
+                      SampleLine('Night Drive', .body, weight: .w600),
                       SizedBox(height: 2),
-                      _Line('Mira Velde', .detail, color: .textMuted),
+                      SampleLine('Mira Velde', .detail, color: .textMuted),
                     ],
                   ),
                 ),
@@ -184,12 +192,12 @@ class SampleSelectBar extends StatelessWidget {
         const Positioned(
           left: 52,
           top: 19,
-          child: _Line('3 selected', .body, weight: .w600),
+          child: SampleLine('3 selected', .body, weight: .w600),
         ),
         const Positioned(
           left: 52,
           top: 37,
-          child: _Line('Albums', .detail, color: .textMuted),
+          child: SampleLine('Albums', .detail, color: .textMuted),
         ),
         for (final (place, label, sign) in _buttons)
           Positioned.fromRect(
@@ -210,16 +218,25 @@ class SampleSelectBar extends StatelessWidget {
   );
 }
 
-/// The banner that says that there is no connection, 58 high.
+/// A banner, 58 high. Without other words it says that there is no connection.
 class SampleBanner extends StatelessWidget {
-  const SampleBanner({super.key});
+  const SampleBanner({
+    super.key,
+    this.title = 'Offline',
+    this.detail = 'Only 70 downloaded tracks can play',
+    this.margin = const EdgeInsets.symmetric(horizontal: 10),
+  });
+
+  final String title;
+  final String detail;
+  final EdgeInsets margin;
 
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
     return Container(
       color: osml.color(.background),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: margin,
       child: ColoredBox(
         color: osml.color(.panel),
         child: Stack(
@@ -227,16 +244,12 @@ class SampleBanner extends StatelessWidget {
             Container(
               constraints: const BoxConstraints(minHeight: 58),
               padding: const EdgeInsets.fromLTRB(44, 9, 50, 6),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Line('Offline', .body, weight: .w600),
-                  SizedBox(height: 2),
-                  _Line(
-                    'Only 70 downloaded tracks can play',
-                    .detail,
-                    color: .textMuted,
-                  ),
+                  SampleLine(title, .body, weight: .w600),
+                  const SizedBox(height: 2),
+                  SampleLine(detail, .detail, color: .textMuted),
                 ],
               ),
             ),
@@ -358,4 +371,58 @@ class SampleFramePage extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A frame around [page], and over it, once it is open, a plain dialog in the
+/// [place] of an approved one. The dimmed ground of the dialog ends where the
+/// panel area of the frame says.
+class SampleDialog extends StatefulWidget {
+  const SampleDialog({
+    super.key,
+    required this.place,
+    required this.frameOf,
+    required this.page,
+  });
+
+  final RelativeRect place;
+  final Widget Function(Widget page) frameOf;
+  final Widget page;
+
+  @override
+  State<SampleDialog> createState() => SampleDialogState();
+}
+
+class SampleDialogState extends State<SampleDialog> {
+  final _pageKey = GlobalKey();
+  PanelArea? _area;
+
+  void open() {
+    final area = PageFrameScope.panelAreaOf(_pageKey.currentContext!)
+      ..enter(blursPage: true, cancel: () => true, remove: () {});
+    setState(() => _area = area);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final osml = context.osml;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.frameOf(KeyedSubtree(key: _pageKey, child: widget.page)),
+        if (_area case final area?) ...[
+          Positioned.fill(
+            key: const ValueKey('dimmed'),
+            bottom: area.clearHeights.value.bar,
+            child: ColoredBox(
+              color: osml.color(.background).withValues(alpha: 0.8),
+            ),
+          ),
+          Positioned.fromRelativeRect(
+            rect: widget.place,
+            child: ColoredBox(color: osml.color(.panelAlt)),
+          ),
+        ],
+      ],
+    );
+  }
 }

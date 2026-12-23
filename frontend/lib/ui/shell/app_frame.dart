@@ -1,4 +1,6 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -11,46 +13,94 @@ import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/shell_banner_region.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
-/// Builds the mini player. It calls [openPlayer] for a tap that opens the
-/// player; its buttons do their work without it.
-typedef MiniPlayerBuilder =
+/// Builds what a frame shows of the player. It calls [openPlayer] for a tap
+/// that opens the player; its buttons do their work without it.
+typedef PlayerPartBuilder =
     Widget Function(BuildContext context, VoidCallback openPlayer);
 
-/// What stands around the pages of someone who is signed in. From the top: a
-/// top bar if [showsTopBar], the page area with [child], the [banners], the
-/// mini player and the tabs.
+/// Where a frame has a place for the queue, whether it is open or not.
+enum QueuePlace {
+  /// In a tab of its own: the frame is below the wide class.
+  tab,
+
+  /// Docked beside the page.
+  docked,
+
+  /// Nowhere: the frame is wide, but a page beside the queue would be too
+  /// narrow.
+  none,
+}
+
+/// What stands around the pages of someone who is signed in.
 ///
-/// [child] finds in its [PageFrameScope] a place for a page bar, the
-/// [PanelArea] of this frame and, without a top bar, the [bell]. A page bar
-/// stands in the place of the mini player for as long as its page gives it.
+/// Below the wide class, from the top: a top bar if [showsTopBar], the page
+/// area with [child], the [banners], the mini player and the tabs.
+///
+/// From the wide class on, from the top:
+///
+/// - the top bar, which is always there. In one line it has the mark, the links
+///   Home, Library, Search and Settings, the [topBarActions], the [bell], the
+///   [shuffleButton] and the [connection]. Where the line is too narrow for
+///   all of them the [connection] is left out, and then the [shuffleButton]
+///   too; neither is ever cut;
+/// - the page area with [child], and at its right the [dockedQueue] while
+///   [isQueueOpen], where that leaves the page 760 pixels or more. The
+///   [banners] lie over the right column of the page area and end at the
+///   bottom bar. How high they are is in the bottom padding that [child] finds
+///   in its [MediaQuery], so that it can keep what they cover within reach;
+/// - the bottom bar, 62 pixels high above the safe area, with the
+///   [playerControls] and the buttons 'Now playing' and 'Queue'.
+///
+/// The marked link is that of the shown tab, or Settings while the page of
+/// [OpenSettings] is open on that tab, also below another page. A press on
+/// Settings opens that page through the effects queue, and does nothing while
+/// it is the page on top. There is no tab for the queue: whenever a wide frame
+/// is given that one as [tab], it selects Home in the shared navigation and
+/// then calls [onAskForQueue].
+///
+/// At every width, [child] keeps its state when the width changes. It finds in
+/// its [PageFrameScope] a place for a page bar, the [PanelArea] of this frame
+/// and, without a top bar, the [bell]. A page bar stands in the place of the
+/// mini player, or of the whole bottom bar, for as long as its page gives it.
 /// An [OsmlLayoutBuilder] in [child] has the layout of the frame's width.
 ///
-/// The page area ends where the banners begin. [child] finds in its
-/// [MediaQuery] only the insets that no bar of the frame has taken: that at
-/// the top is left to it when there is no top bar.
+/// Below the wide class the page area ends where the banners begin. [child]
+/// finds in its [MediaQuery] only the insets that no bar of the frame has
+/// taken: that at the top is left to it when there is no top bar.
 ///
-/// While the on-screen keyboard is up, the banners, the mini player and the
-/// tabs are hidden and the page area ends at the keyboard. The top bar goes too
-/// where it would leave no room for a line of input below it. The banners take
-/// at most 30% of the height of the frame, and in a low one only what is left
-/// beside a line of input in the page; when they need more they scroll, and a
-/// line above them says how many there are.
+/// While the on-screen keyboard is up, the banners and all bars below them are
+/// hidden and the page area ends at the keyboard. The top bar goes too where it
+/// would leave no room for a line of input below it. The banners take at most
+/// 30% of the height of the frame, and in a low one only what is left beside a
+/// line of input in the page; when they need more they scroll, and a line above
+/// them says how many there are.
 ///
-/// While a panel is open, all but the mini player or page bar and the tabs is
-/// covered. A press on a tab and a tap that opens the player first close the
-/// open panels, and do nothing more when one of them stays.
-class AppFrame extends StatefulWidget {
+/// While a panel is open, all but the bars at the bottom is covered. A press on
+/// a tab, on 'Now playing' or on 'Queue' and a tap that opens the player first
+/// close the open panels, and do nothing more when one of them stays.
+class AppFrame extends ConsumerStatefulWidget {
   const AppFrame({
     super.key,
     required this.tab,
     required this.onSelectTab,
     this.queueCount,
     this.showsTopBar = false,
+    required this.markLettering,
+    required this.markLabel,
     this.topBarActions = const [],
     this.bell,
+    this.shuffleButton,
+    this.connection,
     this.banners = const [],
     required this.miniPlayer,
+    required this.playerControls,
     required this.onOpenPlayer,
+    required this.onPressNowPlaying,
+    required this.onPressQueue,
+    this.isQueueOpen = false,
+    this.dockedQueue = const SizedBox.shrink(),
+    required this.onAskForQueue,
+    required this.onQueuePlaceChanged,
     required this.onBottomHeightChanged,
     required this.child,
   });
@@ -58,43 +108,82 @@ class AppFrame extends StatefulWidget {
   /// The tab that is marked as the shown one.
   final ShellTab tab;
 
-  /// Called for a press on any tab, also on the shown one.
+  /// Called for a press on any tab or on the link of one, also on the shown
+  /// one.
   final ValueChanged<ShellTab> onSelectTab;
 
-  /// The number after the name of the queue's tab, which is left out when this
-  /// is 0 or, as unknown, null.
+  /// The number after the name of the queue, on its tab and on its button. It
+  /// is left out when this is 0 or, as unknown, null.
   final int? queueCount;
 
-  /// Whether the frame has a top bar, for a page without a first line of its
-  /// own. It holds the [topBarActions] and, at its right end, the [bell].
+  /// Whether a frame below the wide class has a top bar, for a page without a
+  /// first line of its own. It holds the [topBarActions] and, at its right end,
+  /// the [bell].
   final bool showsTopBar;
+
+  /// The app's name as the mark draws it, and as a screen reader says it.
+  final String markLettering;
+  final String markLabel;
 
   final List<Widget> topBarActions;
 
   final Widget? bell;
+
+  /// Plays the whole library. Only a wide frame shows it.
+  final Widget? shuffleButton;
+
+  /// Says whether the server is reached. Only a wide frame shows it.
+  final Widget? connection;
 
   /// The top one first. One that has nothing to say has no height, and is not
   /// counted. Two of the same type need keys.
   final List<Widget> banners;
 
   /// Takes no room while what it builds has no height.
-  final MiniPlayerBuilder miniPlayer;
+  final PlayerPartBuilder miniPlayer;
 
+  /// Stands in the bottom bar of a wide frame. It is as high as the bar and as
+  /// wide as the buttons beside it leave.
+  final PlayerPartBuilder playerControls;
+
+  /// Called for a tap on the [miniPlayer] or [playerControls] that opens the
+  /// player.
   final VoidCallback onOpenPlayer;
 
-  /// Is told how much of the bottom of the window the banners, the mini player
-  /// or page bar and the tabs take together, with the safe area below them: at
-  /// first and after each change, once the frame is drawn. It is 0 while the
-  /// keyboard hides them.
+  /// Called for a press on 'Now playing'. Null while nothing plays: then there
+  /// is no such button, and 'Queue' is a quiet one unless the queue is docked.
+  final VoidCallback? onPressNowPlaying;
+
+  /// Called for a press on 'Queue', whether the queue is open or not.
+  final VoidCallback onPressQueue;
+
+  /// Whether the queue is to stand beside the page. It has no effect where
+  /// there is no place for it; the button 'Queue' is the primary one only while
+  /// the queue is really there.
+  final bool isQueueOpen;
+
+  final Widget dockedQueue;
+
+  /// Asks for [isQueueOpen], in place of the queue's tab that a wide frame does
+  /// not have. It is called once for each time, after [onQueuePlaceChanged].
+  final VoidCallback onAskForQueue;
+
+  /// Is told where there is a place for the queue: at first and after each
+  /// change, once the frame is drawn.
+  final ValueChanged<QueuePlace> onQueuePlaceChanged;
+
+  /// Is told how much of the bottom of the window the banners and all bars
+  /// below them take together, with the safe area: at first and after each
+  /// change, once the frame is drawn. It is 0 while the keyboard hides them.
   final ValueChanged<double> onBottomHeightChanged;
 
   final Widget child;
 
   @override
-  State<AppFrame> createState() => _AppFrameState();
+  ConsumerState<AppFrame> createState() => _AppFrameState();
 }
 
-class _AppFrameState extends State<AppFrame> {
+class _AppFrameState extends ConsumerState<AppFrame> {
   static const _topBarHeight = 56.0;
 
   /// The room that a page needs for a line of input.
@@ -141,7 +230,9 @@ class _AppFrameState extends State<AppFrame> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, constraints) => OsmlLayoutBuilder(
-      builder: (context, _) => _buildParts(context, constraints.maxHeight),
+      builder: (context, layout) => layout.atLeast(.wide)
+          ? throw UnimplementedError()
+          : _buildParts(context, constraints.maxHeight),
     ),
   );
 
