@@ -4,9 +4,10 @@
 //    Library tools section through the registry (no SettingsPage edit) that
 //    opens SessionDestination.manageLibrary. Available when the
 //    `library_tools` block is present.
-//  * Server deletion lives in a separated UI (Manage library, never player
-//    menus): a grep over lib/ shows that no other file reaches the deletion
-//    jobs or the review, or says that it deletes from the server.
+//  * Server deletion is offered on Manage library and Possible duplicates,
+//    never in a player menu: two greps over lib/ show that only the files
+//    allowed below name the deletion jobs, their API or the review sheet, or
+//    say that something is deleted from the server.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,7 +111,7 @@ void main() {
     final dartFiles = libSources();
 
     test('only the allowed files reach the delete-jobs model, its API or '
-        'the review flow', () {
+        'the review sheet', () {
       final symbols = RegExp(
         r'deleteJobsManagerProvider|DeleteJobsManager\b|libraryToolsApiProvider|'
         r'DeletionReviewControls|showDeletionReview|createJob\(|'
