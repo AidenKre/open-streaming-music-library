@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:math';
 
 import 'package:drift/drift.dart' show TableUpdate, UpdateKind, Variable;
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/download/download_guards.dart';
 import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
@@ -157,6 +159,10 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     /// the downloader's go to two cleanup queues.
     TrackDownloader? downloader,
     int deleteChunkSize = 200,
+
+    /// The codes of a full device and the timer of the stall watch and the
+    /// delete's wait.
+    DownloadGuards guards = const DownloadGuards(),
   }) : _db = db,
        _coverArtStore = coverArtStore,
        _filesFolder = directoryProvider ?? appFilesDirectory,
@@ -191,12 +197,14 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
           ownedFileCleanup: _ownedCleanup,
           onOwnedCleanupPending: onOwnedCleanupPending,
           onNetworkFailure: onNetworkFailure,
+          guards: guards,
         );
     _pool = WorkerPool(
       queue: _queue,
       downloader: _downloader,
       isOffline: isOfflineFn ?? (() => false),
       onCompleted: _status.bumpVersion,
+      timer: guards.startTimer,
     );
   }
 
@@ -457,7 +465,8 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// goes too when no remaining download uses it (see [_dropDownloads]).
   ///
   /// Cancels any queued/active download for [uuidId] first so a late
-  /// `_commitDownload` can't restore the row after we null it out.
+  /// `_commitDownload` can't restore the row after we null it out. One that
+  /// outlasts the fence's wait stays fenced; see [WorkerPool.fenceUuid].
   Future<void> deleteDownload(String uuidId) async {
     await _pool.fenceUuid(uuidId);
     final token = (await ServerBindingRepository(
@@ -482,19 +491,28 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       _db,
     ).current())?.localBindingId;
     var pending = false;
-    final chunkSize = _deleteChunkSize;
     try {
-      for (var i = 0; i < uuidList.length; i += chunkSize) {
-        final chunk = uuidList.sublist(
-          i,
-          i + chunkSize > uuidList.length ? uuidList.length : i + chunkSize,
-        );
+      for (final chunk in _deleteChunks(uuidList)) {
         if (await _dropDownloads(chunk, token)) pending = true;
       }
     } finally {
       // Chunks committed before a failing one are published all the same.
       if (pending) _onOwnedCleanupPending?.call();
       _status.bumpVersion();
+    }
+  }
+
+  /// [uuids] in chunks of [_deleteChunkSize], the overdue ones in chunks of
+  /// their own at the end: only theirs leave their files to the runner.
+  Iterable<List<String>> _deleteChunks(List<String> uuids) sync* {
+    final overdue = uuids.where(_pool.isOverdue).toSet();
+    for (final part in [
+      [...uuids.where((uuid) => !overdue.contains(uuid))],
+      [...overdue],
+    ]) {
+      for (var i = 0; i < part.length; i += _deleteChunkSize) {
+        yield part.sublist(i, min(i + _deleteChunkSize, part.length));
+      }
     }
   }
 
@@ -527,7 +545,11 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       return _ownedCleanup.enqueueInTransaction(paths, localBindingId: token);
     });
     try {
-      final kept = await _attemptCleanup(ids, token);
+      // A download still running may hold a file's path lock: its clean-up is
+      // left to the runner, which waits for the lock in the delete's place.
+      final kept = uuids.any(_pool.isOverdue)
+          ? ids.isNotEmpty
+          : await _attemptCleanup(ids, token);
       await _coverArtStore.removeEachIfUnused(
         covers,
         _db.coverArtUsedByDownload,
@@ -564,6 +586,13 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// The bound server is verified again after another server's 401: the 401
   /// pause ends too ([WorkerPool.resumeAfterBoundServerBack]).
   void resumeAfterBoundServerBack() => _pool.resumeAfterBoundServerBack();
+
+  /// No room was left on the device: nothing is scheduled until
+  /// [resumeAfterNoSpace] or the next app start.
+  bool get pausedForSpace => _pool.spacePaused;
+
+  /// The person resumes downloads paused for lack of space.
+  void resumeAfterNoSpace() => _pool.resumeAfterNoSpace();
 
   /// Stable view used by the downloading page.
   UnmodifiableListView<DownloadJob> snapshot() => _queue.snapshot();

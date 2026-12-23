@@ -146,6 +146,16 @@ class LocalCoverArtStore implements LocalResettable {
   Future<bool> holds(int coverArtId) =>
       _serialized(coverArtId, () async => has(coverArtId));
 
+  /// [download], then removes the cover again if [inUse] says no download
+  /// uses it: a delete may have gone on while the request was under way.
+  Future<void> downloadIfUsed(
+    int coverArtId,
+    Future<bool> Function(int id) inUse,
+  ) async {
+    await download(coverArtId);
+    await removeEachIfUnused([coverArtId], inUse);
+  }
+
   /// Deletes the stored cover unless [inUse] says something still uses it.
   /// The question and the delete run as one step against [holds]: a
   /// download committed meanwhile either counts as a use or, asking after
