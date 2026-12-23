@@ -1,0 +1,146 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/activity/activity_item.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/services/deletion/delete_job.dart';
+import 'package:frontend/services/deletion/deletion_activity.dart';
+
+import '../../helpers/activity_fakes.dart';
+
+/// The adapter's items for [jobs].
+List<ActivityItem> _itemsFor(List<DeleteJob> jobs) {
+  final fakes = ActivityFakes();
+  final container = fakes.container();
+  fakes.deletions.put(jobs);
+  return container.read(deletionActivityProvider);
+}
+
+void _itemTests() {
+  group('deletion items', () {
+    test('words and grades each phase; a completed job has no item', () {
+      const expected = {
+        DeleteJobPhase.submitting: (ActivitySeverity.info, 'Deleting 3 tracks'),
+        DeleteJobPhase.accepted: (ActivitySeverity.info, 'Deleting 3 tracks'),
+        DeleteJobPhase.running: (ActivitySeverity.info, 'Deleting 3 tracks'),
+        DeleteJobPhase.unconfirmed: (
+          ActivitySeverity.warning,
+          'Checking on a deletion of 3 tracks',
+        ),
+        DeleteJobPhase.unknown: (
+          ActivitySeverity.warning,
+          'Result unknown for a deletion of 3 tracks',
+        ),
+        DeleteJobPhase.partial: (
+          ActivitySeverity.warning,
+          'Some of 3 tracks were not deleted',
+        ),
+        DeleteJobPhase.rejected: (
+          ActivitySeverity.error,
+          'Could not delete 3 tracks',
+        ),
+        DeleteJobPhase.failed: (
+          ActivitySeverity.error,
+          'Could not delete 3 tracks',
+        ),
+      };
+      for (final MapEntry(key: phase, value: (severity, title))
+          in expected.entries) {
+        expect(_itemsFor([deleteJob('op', phase, targets: 3)]), [
+          ActivityItem(
+            id: 'deletion:op',
+            kind: ActivityKind.deletion,
+            severity: severity,
+            title: title,
+            destination: const OpenDeletionJobs(),
+          ),
+        ], reason: phase.name);
+      }
+      expect(_itemsFor([deleteJob('op', DeleteJobPhase.completed)]), isEmpty);
+    });
+
+    test('counts its targets, else its items, else says tracks', () {
+      final items = _itemsFor([
+        deleteJob('one', DeleteJobPhase.submitting),
+        deleteJob(
+          'listed',
+          DeleteJobPhase.running,
+          targets: 0,
+          items: [DeleteItemStatus.pending, DeleteItemStatus.pending],
+        ),
+        deleteJob('bare', DeleteJobPhase.accepted, targets: 0),
+      ]);
+      expect(
+        [for (final item in items) item.title],
+        ['Deleting 1 track', 'Deleting 2 tracks', 'Deleting tracks'],
+      );
+    });
+  });
+}
+
+void _progressTests() {
+  group('deletion progress', () {
+    test('is the share of finished items', () {
+      final item = _itemsFor([
+        deleteJob(
+          'op',
+          DeleteJobPhase.running,
+          targets: 8,
+          items: [
+            DeleteItemStatus.deleted,
+            DeleteItemStatus.alreadyDeleted,
+            DeleteItemStatus.conflict,
+            DeleteItemStatus.busy,
+            DeleteItemStatus.failed,
+            DeleteItemStatus.running,
+            DeleteItemStatus.pending,
+            DeleteItemStatus.unrecognized,
+          ],
+        ),
+      ]).single;
+      expect(item.progress, 5 / 8);
+    });
+
+    test('is null, never 0, without items or outside the running phases', () {
+      for (final job in [
+        deleteJob('op', DeleteJobPhase.submitting, targets: 2),
+        deleteJob('op', DeleteJobPhase.accepted, targets: 2),
+        deleteJob('op', DeleteJobPhase.running, targets: 2),
+        deleteJob(
+          'op',
+          DeleteJobPhase.failed,
+          items: [DeleteItemStatus.failed],
+        ),
+      ]) {
+        expect(_itemsFor([job]).single.progress, isNull, reason: '$job');
+      }
+    });
+
+    test('follows the manager', () {
+      final fakes = ActivityFakes();
+      final container = fakes.container();
+      container.listen(deletionActivityProvider, (_, _) {});
+      expect(container.read(deletionActivityProvider), isEmpty);
+      for (final (status, progress) in [
+        (DeleteItemStatus.pending, 0.0),
+        (DeleteItemStatus.deleted, 0.5),
+      ]) {
+        fakes.deletions.put([
+          deleteJob(
+            'op',
+            DeleteJobPhase.running,
+            targets: 2,
+            items: [status, DeleteItemStatus.pending],
+          ),
+        ]);
+        expect(
+          container.read(deletionActivityProvider).single.progress,
+          progress,
+        );
+      }
+    });
+  });
+}
+
+void main() {
+  _itemTests();
+  _progressTests();
+}
