@@ -165,8 +165,7 @@ class EditOutbox implements LossReporter {
     required int? baseRevision,
   }) async {
     // An empty edit is still queued when it escalates to a master-file write
-    // (re-tag the file from current DB values); only a no-op DB-only edit
-    // exits.
+    // (re-tag the file from current DB values); a DB-only one is a no-op.
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return;
     final token = await _captureToken();
     // Held under the shared mutex so a concurrent `/changes` pull can't land its

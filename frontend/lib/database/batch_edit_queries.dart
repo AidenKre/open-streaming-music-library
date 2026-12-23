@@ -91,7 +91,7 @@ mixin _BatchEditQueries
         tracks,
       )..where((t) => t.uuidId.isIn(chunk))).get();
       for (final row in rows) {
-        if ((row.revision ?? 0) > revisions[row.uuidId]!) newer.add(row.uuidId);
+        if (row.revision > revisions[row.uuidId]!) newer.add(row.uuidId);
       }
     }
     return newer;
