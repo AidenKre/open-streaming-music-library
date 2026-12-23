@@ -25,6 +25,14 @@ def test_a_batch_of_many_tracks_reconciles_each_parent_once(
     ]
     for track in added:
         assert db.add_track(track, owner_id=owner)
+    # The tracks go into an album that is there: one that is not would be their own, renamed.
+    there = track_of(
+        tmp_path / "music" / "admin" / "Creep.flac",
+        "Creep",
+        artist="On a Friday",
+        album="Pablo Honey",
+    )
+    assert db.add_track(there, owner_id=owner)
     stored = [must(db.get_track_by_uuid(t.uuid_id, owner_id=owner)) for t in added]
     old = stored[0].metadata
     calls: Counter[tuple[str, int | None]] = Counter()

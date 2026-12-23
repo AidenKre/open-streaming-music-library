@@ -213,6 +213,8 @@ class TrackEditor:
         )
         return BatchEditResponse(
             batch_id=str(request.batch_id),
+            changed_count=len(saved),
+            renamed_albums=[],
             tracks=[
                 BatchEditedTrack(
                     uuid_id=uuid_id,

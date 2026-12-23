@@ -36,6 +36,14 @@ class BatchTargetMismatch(Exception):
     """A batch edit lists a track that is not under its album or artist."""
 
 
+class AlbumNameInUse(Exception):
+    """A merge would give an album the name ``name``, which another album has."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__("album name in use")
+
+
 class PreparedCopy(NamedTuple):
     """A track's file with the edit's tags, made before the save."""
 
@@ -78,6 +86,8 @@ def checked_batch(conn: Connection, request: TrackBatchEditRequest, owner_id: in
     batch that cannot be saved whole: ``TrackNotFound`` / ``TrackPendingDeletion``
     for a listed track, ``BatchRevisionConflict``, ``BatchTargetNotFound``,
     ``BatchTargetMismatch``, in this order."""
+    if request.new_artist_name is not None:
+        raise NotImplementedError
     listed = {str(t.uuid_id): t.base_revision for t in request.tracks}
     stored = {}
     for uuid_id in sorted(listed):
