@@ -53,6 +53,22 @@ final _chip = find.byKey(FilterBar.downloadedChipKey);
 final _refresh = find.byTooltip('Refresh');
 final _spinner = find.byType(CircularProgressIndicator);
 
+/// The library that [_album] and [_artist] are in.
+Future<AppDatabase> _libraryDatabase() async {
+  final db = testDatabase();
+  await seedLibrary(db, const [
+    SeedTrack(
+      uuid: 'u1',
+      title: 'First',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Second',
+    ),
+  ]);
+  return db;
+}
+
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -60,18 +76,7 @@ void main() {
   late List<bool> created;
 
   setUp(() async {
-    db = testDatabase();
-    // The library that [_album] and [_artist] are in.
-    await seedLibrary(db, const [
-      SeedTrack(
-        uuid: 'u1',
-        title: 'First',
-        artistId: 1,
-        artist: 'Ann',
-        albumId: 2,
-        album: 'Second',
-      ),
-    ]);
+    db = await _libraryDatabase();
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
     created = [];

@@ -48,23 +48,28 @@ const _title = 'Recently played';
 final _body = find.byKey(const ValueKey('feed.rail.home.recents.body'));
 final _chip = find.byKey(FilterBar.downloadedChipKey);
 
+/// The library that [_album] and [_artist] are in.
+Future<AppDatabase> _libraryDatabase() async {
+  final db = testDatabase(closeAtEnd: false);
+  await seedLibrary(db, const [
+    SeedTrack(
+      uuid: 'u1',
+      title: 'First',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Second',
+    ),
+  ]);
+  return db;
+}
+
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
 
   setUp(() async {
-    db = testDatabase(closeAtEnd: false);
-    // The library that [_album] and [_artist] are in.
-    await seedLibrary(db, const [
-      SeedTrack(
-        uuid: 'u1',
-        title: 'First',
-        artistId: 1,
-        artist: 'Ann',
-        albumId: 2,
-        album: 'Second',
-      ),
-    ]);
+    db = await _libraryDatabase();
     harness = await BrowseHarness.create(db);
   });
   tearDown(() async {
