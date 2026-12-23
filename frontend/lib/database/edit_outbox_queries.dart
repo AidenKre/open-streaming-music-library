@@ -110,10 +110,86 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// no longer has is left out. Returns false, with nothing queued, when no
   /// track is left.
   Future<bool> queueBatchEdit(BatchEdit batch, {required int now}) =>
-      throw UnimplementedError();
+      transaction(() async {
+        final before = await readEditableColumnsOf({
+          for (final track in batch.tracks) track.uuidId,
+        });
+        if (before.isEmpty) return false;
+        final target = batch.target;
+        final id = await into(pendingEdits).insert(
+          PendingEditsCompanion.insert(
+            batchId: Value(batch.batchId),
+            albumId: Value(target is AlbumScope ? target.albumId : null),
+            artistId: Value(target.artistId),
+            valuesJson: jsonEncode(batch.values),
+            writeMode: batch.writeMode.wire,
+            originalValuesJson: Value(jsonEncode(await _rowOf(target))),
+            updatedAt: now,
+          ),
+        );
+        await this.batch((b) {
+          b.insertAll(pendingBatchTracks, [
+            for (final track in batch.tracks)
+              if (before[track.uuidId] case final values?)
+                PendingBatchTracksCompanion.insert(
+                  editId: id,
+                  uuidId: track.uuidId,
+                  baseRevision: Value(track.baseRevision),
+                  originalValuesJson: jsonEncode(values),
+                ),
+          ]);
+        });
+        await applyOptimisticTrackEdits(before.keys.toSet(), batch.values);
+        if (target is AlbumScope) await withAlbumEditsLifted(() async {});
+        return true;
+      });
+
+  /// What an album's or artist's own row says now, by the names of the
+  /// editable fields.
+  Future<Map<String, Object?>> _rowOf(CollectionScope target) async {
+    final artist = await (select(
+      artists,
+    )..where((t) => t.id.equals(target.artistId))).getSingleOrNull();
+    if (target is! AlbumScope) return {'artist': artist?.name};
+    final album = await (select(
+      albums,
+    )..where((t) => t.id.equals(target.albumId))).getSingleOrNull();
+    return {'album': album?.name, 'artist': artist?.name, 'year': album?.year};
+  }
 
   /// The batches that wait to be sent, in the order they were made.
-  Future<List<BatchEdit>> queuedBatches() => throw UnimplementedError();
+  Future<List<BatchEdit>> queuedBatches() => transaction(() async {
+    final entries =
+        await (select(pendingEdits)
+              ..where((t) => t.batchId.isNotNull())
+              ..where((t) => t.status.equals(PendingEditStatus.pending))
+              ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+            .get();
+    return [
+      for (final entry in entries)
+        BatchEdit(
+          batchId: entry.batchId!,
+          target: switch (entry.albumId) {
+            null => ArtistScope(artistId: entry.artistId!),
+            final albumId => AlbumScope(
+              artistId: entry.artistId!,
+              albumId: albumId,
+            ),
+          },
+          tracks: [
+            for (final track in await _tracksOfBatch(entry.id))
+              BatchEditTrack(
+                uuidId: track.uuidId,
+                baseRevision: track.baseRevision,
+              ),
+          ],
+          values: entry.values,
+          writeMode: entry.writeMode == EditWriteMode.dbAndMaster.wire
+              ? EditWriteMode.dbAndMaster
+              : EditWriteMode.dbOnly,
+        ),
+    ];
+  });
 
   /// Undoes what [entry] wrote on this device: each touched field of its
   /// tracks goes back to its value from before, and so does the album's own
@@ -124,10 +200,92 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// undoing that one too ends at the right value. A field that no longer
   /// holds [entry]'s value keeps what it has: a `/changes` pull wrote server
   /// truth there, which is at/below the watermark and would never be re-sent.
-  Future<void> takeBackEdit(PendingEdit entry) => throw UnimplementedError();
+  Future<void> takeBackEdit(PendingEdit entry) => transaction(() async {
+    final (own, later) = await _trackEditsFrom(entry.id);
+    final now = await readEditableColumnsOf(own.keys.toSet());
+    // Tracks that go back to the same values are written together.
+    final restored = <String, Set<String>>{};
+    for (final edit in own.values) {
+      final open = {...edit.values.keys};
+      for (final next in later[edit.uuidId] ?? const <_TrackEdit>[]) {
+        final handedOver = {
+          for (final field in open)
+            if (next.before[field] == edit.values[field])
+              field: edit.before[field],
+        };
+        if (handedOver.isNotEmpty) await _rebaseSnapshot(next, handedOver);
+        open.removeAll(next.values.keys);
+      }
+      final shown = now[edit.uuidId];
+      if (shown == null) continue; // track row already gone locally
+      final back = {
+        for (final field in open)
+          if (shown[field] == edit.values[field]) field: edit.before[field],
+      };
+      (restored[jsonEncode(back)] ??= {}).add(edit.uuidId);
+    }
+    for (final MapEntry(key: values, value: uuids) in restored.entries) {
+      await applyOptimisticTrackEdits(uuids, _decodeFields(values));
+    }
+    if (entry.albumId != null) {
+      await withAlbumEditsLifted(() async {}, leavingOut: entry.id);
+    }
+  });
 
+  /// What entry [id] did to each of its tracks, and what the entries after it
+  /// that are not rejected did to theirs, in order; both by track. A rejected
+  /// one was undone already.
+  Future<(Map<String, _TrackEdit>, Map<String, List<_TrackEdit>>)>
+  _trackEditsFrom(int id) async {
+    final rows = await customSelect(
+      'SELECT * FROM ($_editedTracks) WHERE uuid_id IS NOT NULL '
+      'AND original_values_json IS NOT NULL '
+      "AND (id = ?1 OR (id > ?1 AND status <> '${PendingEditStatus.rejected}'))"
+      ' ORDER BY id',
+      variables: [Variable.withInt(id)],
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).get();
+    final own = <String, _TrackEdit>{};
+    final later = <String, List<_TrackEdit>>{};
+    for (final row in rows) {
+      final edit = (
+        entryId: row.read<int>('id'),
+        inBatch: row.read<bool>('in_batch'),
+        uuidId: row.read<String>('uuid_id'),
+        values: _decodeFields(row.read<String>('values_json')),
+        before: _decodeFields(row.read<String>('original_values_json')),
+      );
+      if (edit.entryId == id) {
+        own[edit.uuidId] = edit;
+      } else {
+        (later[edit.uuidId] ??= []).add(edit);
+      }
+    }
+    return (own, later);
+  }
+
+  Future<void> _rebaseSnapshot(
+    _TrackEdit edit,
+    Map<String, Object?> fields,
+  ) async {
+    final json = jsonEncode({...edit.before, ...fields});
+    if (edit.inBatch) {
+      await (update(pendingBatchTracks)..where(
+            (t) => t.editId.equals(edit.entryId) & t.uuidId.equals(edit.uuidId),
+          ))
+          .write(PendingBatchTracksCompanion(originalValuesJson: Value(json)));
+    } else {
+      await (update(pendingEdits)..where((t) => t.id.equals(edit.entryId)))
+          .write(PendingEditsCompanion(originalValuesJson: Value(json)));
+    }
+  }
+
+  /// In the order they were given.
   Future<List<PendingBatchTrack>> _tracksOfBatch(int id) =>
-      (select(pendingBatchTracks)..where((t) => t.editId.equals(id))).get();
+      (select(pendingBatchTracks)
+            ..where((t) => t.editId.equals(id))
+            ..orderBy([(t) => OrderingTerm.asc(t.rowId)]))
+          .get();
 
   /// Removes an entry and the tracks of a batch with it.
   Future<void> deleteEdit(int id) async {
@@ -137,12 +295,33 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
 
   /// The entry a new edit of the track joins: its latest one, unless a batch
   /// with the track was queued after it.
-  Future<PendingEdit?> trackEditToJoin(String uuidId) =>
-      throw UnimplementedError();
+  Future<PendingEdit?> trackEditToJoin(String uuidId) async {
+    final row = await customSelect(
+      'SELECT e.* FROM pending_edits e WHERE e.uuid_id = ?1 '
+      'AND NOT EXISTS (SELECT 1 FROM ($_editedTracks) later '
+      'WHERE later.uuid_id = ?1 AND later.id > e.id AND later.in_batch '
+      "AND later.status <> '${PendingEditStatus.rejected}') "
+      'ORDER BY e.id DESC LIMIT 1',
+      variables: [Variable.withString(uuidId)],
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).getSingleOrNull();
+    return row == null ? null : pendingEdits.mapFromRow(row);
+  }
 
-  /// The pending track edits in the order they were made. One that follows an
-  /// unsettled edit of the same track waits behind it and is left out.
-  Future<List<PendingEdit>> trackEditsToSend() => throw UnimplementedError();
+  /// The pending track edits in the order they were made. One that follows
+  /// another edit of its track waits behind it and is left out; a rejected
+  /// edit holds nothing up.
+  Future<List<PendingEdit>> trackEditsToSend() async {
+    final rows = await customSelect(
+      'SELECT e.* FROM pending_edits e WHERE e.uuid_id IS NOT NULL '
+      "AND e.status = '${PendingEditStatus.pending}' "
+      'AND NOT EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
+      'WHERE earlier.uuid_id = e.uuid_id AND earlier.id < e.id '
+      "AND earlier.status <> '${PendingEditStatus.rejected}') ORDER BY e.id",
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).get();
+    return [for (final row in rows) await pendingEdits.mapFromRow(row)];
+  }
 
   /// Raises a track's stored `revision` to [revision]; never lowers it, so a
   /// concurrently-synced higher revision is not regressed. No app code calls
@@ -201,7 +380,18 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// `take_server` marker's write mode is a leftover from the batch it's
   /// discarding, and a `rejected` row's edit was already reverted, so neither
   /// should leak into a fresh save.
-  Future<String?> pendingWriteMode(String uuidId) => throw UnimplementedError();
+  Future<String?> pendingWriteMode(String uuidId) async {
+    final rows = await customSelect(
+      'SELECT DISTINCT write_mode FROM ($_editedTracks) WHERE uuid_id = ? '
+      "AND status IN ('${PendingEditStatus.pending}', "
+      "'${PendingEditStatus.conflicted}')",
+      variables: [Variable.withString(uuidId)],
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).get();
+    final modes = [for (final row in rows) row.read<String>('write_mode')];
+    final master = EditWriteMode.dbAndMaster.wire;
+    return modes.contains(master) ? master : modes.firstOrNull;
+  }
 
   /// Records the revision the user's OWN successful edit produced (raising
   /// `revision` exactly like [updateTrackRevision]) and, when the downloaded

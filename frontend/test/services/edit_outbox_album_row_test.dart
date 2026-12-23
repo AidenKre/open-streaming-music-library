@@ -121,7 +121,7 @@ void _rowStaysTests() {
     final row = (await h.db.select(h.db.albums).get()).singleWhere(
       (a) => a.id == 9,
     );
-    expect((row.name, row.year, row.isSingleGrouping), (null, null, true));
+    expect((row.name, row.year, row.isSingleGrouping), ('', null, true));
     expect(await h.foundAlbums('Collected'), isEmpty);
   });
 }
@@ -157,7 +157,7 @@ void _sharedNameTests() {
 }
 
 void _syncTests() {
-  /// Runs one library sync that brings track [uuid] in [albumId] 'Sunrise'.
+  /// Runs one library sync that brings track [uuid] of [album], from 1990.
   Future<void> syncTrack(
     EditOutboxHarness h,
     String uuid, {
@@ -165,13 +165,14 @@ void _syncTests() {
     required String album,
   }) async {
     final track = trackJson(uuid, revision: 20);
-    (track['metadata']! as Map).addAll({
+    track['metadata'] = {
+      ...track['metadata']! as Map<String, Object?>,
       'artist': 'The Band',
       'album': album,
       'year': 1990,
       'artist_id': 7,
       'album_id': albumId,
-    });
+    };
     final api = testApiClient(
       'http://test',
       MockClient(

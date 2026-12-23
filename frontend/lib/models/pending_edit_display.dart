@@ -45,7 +45,12 @@ String editTrackName({TrackUI? track, String? originalValuesJson}) {
 String editCollectionName({
   required bool isAlbum,
   required String? originalValuesJson,
-}) => throw UnimplementedError();
+}) {
+  final original = _decodeObject(originalValuesJson);
+  final artist = original?['artist'] as String?;
+  if (!isAlbum) return artist ?? unknownArtistName;
+  return _name(original?['album'] as String? ?? 'Singles', artist);
+}
 
 String _name(String title, String? artist) =>
     artist == null || artist.isEmpty ? title : '$title — $artist';
