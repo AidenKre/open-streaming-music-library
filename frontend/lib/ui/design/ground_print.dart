@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 
+import 'contrast.dart';
 import 'noise.dart';
 import 'press.dart';
 import 'tokens.dart';
@@ -9,7 +10,8 @@ import 'tokens.dart';
 /// What the ground of a page is printed in.
 ///
 /// [grain] is the share of [ink] in the strongest speck on the open page. It is
-/// as large as it can be with every text still readable on that speck.
+/// as large as it can be with every one of [OsmlColor.textsOnPage] still
+/// readable on that speck.
 typedef GroundInks = ({
   Color paper,
   Color ink,
@@ -27,11 +29,12 @@ GroundInks groundInksOf(OsmlTokens osml) => (
 );
 
 double _strongestGrain(OsmlTokens osml) {
-  const List<OsmlColor> texts = [.text, .textMuted, .error, .success, .warning];
   final paper = osml.color(.background);
   bool isReadableOn(double share) {
     final speck = Color.lerp(paper, osml.color(.text), share)!;
-    return texts.every((text) => _contrast(osml.color(text), speck) >= 4.5);
+    return OsmlColor.textsOnPage.every(
+      (text) => contrastRatio(osml.color(text), speck) >= 4.5,
+    );
   }
 
   var percent = 25;
@@ -39,12 +42,6 @@ double _strongestGrain(OsmlTokens osml) {
     percent--;
   }
   return percent / 100;
-}
-
-/// The contrast ratio of WCAG 2.
-double _contrast(Color a, Color b) {
-  final (first, second) = (a.computeLuminance(), b.computeLuminance());
-  return (max(first, second) + 0.05) / (min(first, second) + 0.05);
 }
 
 /// Prints the ground of a page of a [size].

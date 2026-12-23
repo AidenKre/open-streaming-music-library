@@ -39,6 +39,18 @@ enum OsmlColor {
 
   final Color _dark;
   final Color _light;
+
+  /// Every colour a text may have on the bare page.
+  static const List<OsmlColor> textsOnPage = [
+    text,
+    textMuted,
+    firstInk,
+    secondInk,
+    tap,
+    error,
+    success,
+    warning,
+  ];
 }
 
 /// The distances, smallest first, in logical pixels; the same in every theme.

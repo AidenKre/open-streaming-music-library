@@ -2,11 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/contrast.dart';
 import 'package:frontend/ui/design/page_ground.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/contrast.dart';
 import '../../helpers/image_ledger.dart';
 import '../../helpers/osml_themes.dart';
 import 'print_stage.dart';
@@ -401,16 +401,9 @@ void _contrastTests() {
     _phone: const EdgeInsets.symmetric(horizontal: 14),
     _desktop: const EdgeInsets.symmetric(horizontal: 40),
   };
-  const inks = [
-    OsmlColor.text,
-    OsmlColor.textMuted,
-    OsmlColor.error,
-    OsmlColor.success,
-    OsmlColor.warning,
-  ];
   for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
-    testWidgets('text, muted text and the state colours keep 4.5:1 on every '
-        'pixel of the ground where text can stand, $theme', (tester) async {
+    testWidgets('text in each of its colours keeps 4.5:1 on every pixel of the '
+        'ground where text can stand, $theme', (tester) async {
       for (final MapEntry(key: screen, value: margin) in pages.entries) {
         useScreen(tester, size: screen);
         await _show(tester, tokens: tokens, key: ValueKey(screen));
@@ -420,7 +413,7 @@ void _contrastTests() {
         );
         expect(printed.length, greaterThan(1), reason: 'there is grain');
 
-        for (final ink in inks) {
+        for (final ink in OsmlColor.textsOnPage) {
           final least = printed
               .map((color) => contrastRatio(tokens.color(ink), color))
               .reduce((a, b) => a < b ? a : b);

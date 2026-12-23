@@ -22,9 +22,20 @@ enum SmudgeStrokes { level, slanted }
 /// smudges share the images, and these are disposed when the last smudge goes
 /// or changes.
 class Smudge extends StatelessWidget {
-  const Smudge({super.key, this.strokes = .level, this.seed = 0, this.phase});
+  const Smudge({
+    super.key,
+    this.strokes = .level,
+    this.place,
+    this.seed = 0,
+    this.phase,
+  });
 
   final SmudgeStrokes strokes;
+
+  /// Where the middle of the patch lies in the noise that shapes it, in logical
+  /// pixels: another place gives other blobs. Null for a place that goes with
+  /// the [strokes].
+  final Offset? place;
 
   /// Another seed gives the patch another shape.
   final int seed;
@@ -39,7 +50,7 @@ class Smudge extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = context.osml.color(.text);
     return PrintedBox(
-      look: (Smudge, strokes, seed, ink, phase == null),
+      look: (Smudge, strokes, place, seed, ink, phase == null),
       phase: phase,
       plates: (size) => [_plate(size, ink)],
     );
@@ -51,8 +62,7 @@ class Smudge extends StatelessWidget {
     final patch = Rect.fromCircle(center: middle, radius: radius);
     final phase = this.phase;
     final frame = frameAt(phase, turns: _waves);
-    // Which part of which noise gives the drawn shape.
-    final (place, pattern, characters) = switch (strokes) {
+    final (ownPlace, pattern, characters) = switch (strokes) {
       .level => (const Offset(300, 640), 53 + 10 * seed, ToneCharacters.level),
       .slanted => (
         const Offset(1000, 250),
@@ -64,7 +74,7 @@ class Smudge extends StatelessWidget {
     double tone(Offset at) {
       final from = at - middle;
       if (from.distance > radius) return 0;
-      final spot = place + from;
+      final spot = (place ?? ownPlace) + from;
       final worn =
           smoothNoiseAt(spot.dx / 26, spot.dy / 20, pattern) -
           0.4 -

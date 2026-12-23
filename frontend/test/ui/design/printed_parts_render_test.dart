@@ -27,7 +27,8 @@ typedef _Part = ({Rect at, Widget Function(double? phase) build});
 
 typedef _Page = ({String name, Size size, bool moves, List<_Part> parts});
 
-_Part _patch(Rect at) => (at: at, build: (phase) => TonerPatch(phase: phase));
+_Part _patch(Rect at, {required Size slide}) =>
+    (at: at, build: (phase) => TonerPatch(slide: slide, phase: phase));
 
 /// Plates under a cover that is turned by [degrees].
 _Part _plates(Rect at, {required double reach, double degrees = -1.2}) => (
@@ -44,7 +45,7 @@ _Part _plates(Rect at, {required double reach, double degrees = -1.2}) => (
 
 _Part _smudge(Offset center, double radius, SmudgeStrokes strokes) => (
   at: Rect.fromCircle(center: center, radius: radius),
-  build: (_) => Smudge(strokes: strokes),
+  build: (_) => Smudge(strokes: strokes, place: center),
 );
 
 /// The main button of a page, with its sign and its name.
@@ -90,7 +91,7 @@ final _pages = <_Page>[
     size: _compact,
     moves: true,
     parts: [
-      _patch(const Rect.fromLTWH(312, 142, 66, 82)),
+      _patch(const Rect.fromLTWH(312, 142, 66, 82), slide: const Size(4, 4)),
       _plates(
         const Rect.fromLTWH(26, 146, 136, 136),
         reach: 0.42,
@@ -109,7 +110,7 @@ final _pages = <_Page>[
     size: _wide,
     moves: true,
     parts: [
-      _patch(const Rect.fromLTWH(714, 260, 134, 124)),
+      _patch(const Rect.fromLTWH(714, 260, 134, 124), slide: const Size(6, 5)),
       _plates(
         const Rect.fromLTWH(64, 100, 236, 236),
         reach: 0.8,
@@ -127,7 +128,7 @@ final _pages = <_Page>[
     size: _compact,
     moves: true,
     parts: [
-      _patch(const Rect.fromLTWH(130, -36, 150, 56)),
+      _patch(const Rect.fromLTWH(130, -36, 150, 56), slide: const Size(10, 2)),
       _plates(const Rect.fromLTWH(97, 54, 196, 196), reach: 0.5),
     ],
   ),
@@ -136,7 +137,7 @@ final _pages = <_Page>[
     size: _wide,
     moves: true,
     parts: [
-      _patch(const Rect.fromLTWH(40, 750, 440, 80)),
+      _patch(const Rect.fromLTWH(40, 750, 440, 80), slide: const Size(14, 4)),
       _plates(const Rect.fromLTWH(72, 104, 380, 380), reach: 1.1, degrees: -1),
     ],
   ),
@@ -145,7 +146,7 @@ final _pages = <_Page>[
     size: _compact,
     moves: false,
     parts: [
-      _patch(const Rect.fromLTWH(262, 4, 116, 30)),
+      _patch(const Rect.fromLTWH(262, 4, 116, 30), slide: const Size(5, 2)),
       _button(const Rect.fromLTWH(18, 506, 136, 44), '|>', 'Play'),
     ],
   ),

@@ -17,13 +17,19 @@ import 'printed_box.dart';
 /// or changes.
 class TonerPatch extends StatelessWidget {
   /// A round patch that ends at the sides of the box.
-  const TonerPatch({super.key, this.seed = 0, this.phase}) : corner = null;
+  const TonerPatch({
+    super.key,
+    this.seed = 0,
+    this.slide = const Size(10, 7),
+    this.phase,
+  }) : corner = null;
 
   /// The quarter of a patch, fullest in [corner] of the box.
   const TonerPatch.corner(
     Alignment this.corner, {
     super.key,
     this.seed = 0,
+    this.slide = const Size(10, 7),
     this.phase,
   });
 
@@ -32,6 +38,9 @@ class TonerPatch extends StatelessWidget {
 
   /// Another seed prints other characters.
   final int seed;
+
+  /// How far each print moves to either side, and up and down, from its middle.
+  final Size slide;
 
   /// The place in the loop in which the two prints slide over each other, from
   /// 0 to 1, where 1 looks as 0 does. A loop is drawn for 10 seconds. Null, for
@@ -44,7 +53,15 @@ class TonerPatch extends StatelessWidget {
     final firstPlateInk = context.osml.color(.firstInkPlate);
     final blend = overprintOn(context.osml.color(.background));
     return PrintedBox(
-      look: (TonerPatch, corner, seed, secondPlateInk, firstPlateInk, blend),
+      look: (
+        TonerPatch,
+        corner,
+        seed,
+        slide,
+        secondPlateInk,
+        firstPlateInk,
+        blend,
+      ),
       phase: phase,
       plates: (size) => [
         _plate(
@@ -52,27 +69,21 @@ class TonerPatch extends StatelessWidget {
           blend: blend,
           shift:
               (corner == null ? const Offset(2, 8) : const Offset(7, 12)) +
-              _slide(size, 2.4),
+              _moved(2.4),
           ink: (color: secondPlateInk, degrees: 75, seed: 10 * seed + 2),
         ),
         _plate(
           size,
           blend: blend,
-          shift: const Offset(4, 3) + _slide(size, 0),
+          shift: const Offset(4, 3) + _moved(0),
           ink: (color: firstPlateInk, degrees: 15, seed: 10 * seed + 1),
         ),
       ],
     );
   }
 
-  Offset _slide(Size size, double ahead) => slideAt(
-    phase ?? 0,
-    ahead: ahead,
-    radii: Size(
-      (size.width * 0.045).clamp(4, 14),
-      (size.height * 0.045).clamp(2, 7),
-    ),
-  );
+  Offset _moved(double ahead) =>
+      slideAt(phase ?? 0, ahead: ahead, radii: slide);
 
   Plate _plate(
     Size size, {

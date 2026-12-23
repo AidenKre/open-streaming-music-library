@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/contrast.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/contrast.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/painted_pixels.dart';
 import 'print_stage.dart';

@@ -1,22 +1,18 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/contrast.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-import '../../helpers/contrast.dart';
 import '../../helpers/osml_themes.dart';
 
 /// What the pages are printed on.
 const List<OsmlColor> _grounds = [.background, .panel, .panelAlt, .selection];
 
 /// The colours that are told apart by their hue.
-const List<OsmlColor> _inks = [
-  .firstInk,
-  .secondInk,
-  .tap,
-  .error,
-  .success,
-  .warning,
-];
+final _inks = OsmlColor.textsOnPage.toSet().difference({
+  OsmlColor.text,
+  OsmlColor.textMuted,
+});
 
 /// What may stand on what, in every theme, with the least contrast between the
 /// two. `steps` are all the type steps a text may have there; null where only
@@ -31,7 +27,7 @@ const _pairs =
       })
     >[
       (
-        inks: [.text, .textMuted, ..._inks],
+        inks: OsmlColor.textsOnPage,
         grounds: _grounds,
         least: 4.5,
         steps: OsmlType.values,

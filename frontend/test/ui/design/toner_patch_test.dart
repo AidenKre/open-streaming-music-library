@@ -11,6 +11,7 @@ void main() {
 
   _roundTests();
   _cornerTests();
+  _slideTests();
 }
 
 void _roundTests() {
@@ -93,3 +94,47 @@ void _cornerTests() {
     }
   });
 }
+
+void _slideTests() {
+  const patches = <String, Widget Function(Size slide, double phase)>{
+    'round': _round,
+    'corner': _corner,
+  };
+  for (final MapEntry(key: what, value: patch) in patches.entries) {
+    testWidgets('the blue print of a $what patch moves as far as its slide '
+        'says, whatever the size of the box', (tester) async {
+      useScreen(tester);
+      for (final (box, slide) in const [
+        (Rect.fromLTWH(60, 80, 240, 120), Size(10, 7)),
+        (Rect.fromLTWH(60, 80, 240, 120), Size(4, 2)),
+        (Rect.fromLTWH(60, 80, 120, 160), Size(10, 7)),
+      ]) {
+        Future<Offset> blueAt(double phase) async {
+          await tester.pumpWidget(
+            PrintStage(
+              children: [
+                Positioned.fromRect(rect: box, child: patch(slide, phase)),
+              ],
+            ),
+          );
+          final pixels = await stagePixels(tester);
+          return pixels.boundsOf(box.inflate(40), isBlue)!.center;
+        }
+
+        final across = await blueAt(0) - await blueAt(0.5);
+        final down = await blueAt(0.25) - await blueAt(0.75);
+        final reason = '$slide in $box';
+        expect(across.dx, closeTo(2 * slide.width, 1.5), reason: reason);
+        expect(across.dy, closeTo(0, 1.5), reason: reason);
+        expect(down.dx, closeTo(0, 1.5), reason: reason);
+        expect(down.dy, closeTo(2 * slide.height, 1.5), reason: reason);
+      }
+    });
+  }
+}
+
+Widget _round(Size slide, double phase) =>
+    TonerPatch(slide: slide, phase: phase);
+
+Widget _corner(Size slide, double phase) =>
+    TonerPatch.corner(.topLeft, slide: slide, phase: phase);

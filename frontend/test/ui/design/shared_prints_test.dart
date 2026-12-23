@@ -45,13 +45,17 @@ final _prints =
         others: const [
           TonerPatch.corner(.topLeft),
           TonerPatch.corner(.bottomLeft),
+          TonerPatch(slide: Size(4, 2)),
         ],
       ),
       (
         what: 'corner patch',
         images: 2,
         build: (seed) => TonerPatch.corner(.topRight, seed: seed),
-        others: const [TonerPatch.corner(.bottomRight)],
+        others: const [
+          TonerPatch.corner(.bottomRight),
+          TonerPatch.corner(.topRight, slide: Size(4, 2)),
+        ],
       ),
       (
         what: 'pair of cover plates',
@@ -68,6 +72,7 @@ final _prints =
         build: (seed) => Smudge(seed: seed),
         others: const [
           Smudge(strokes: .slanted),
+          Smudge(place: Offset(300, 600)),
           Smudge(phase: 0.3),
           OsmlTheme(tokens: OsmlTokens.light, child: Smudge()),
         ],
