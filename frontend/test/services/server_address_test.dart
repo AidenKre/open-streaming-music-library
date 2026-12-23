@@ -30,27 +30,35 @@ const _table = [
 ];
 
 void main() {
-  for (final (platform, apple) in [
-    (TargetPlatform.iOS, true),
-    (TargetPlatform.macOS, true),
-    (TargetPlatform.android, false),
-    (TargetPlatform.linux, false),
-    (TargetPlatform.windows, false),
-  ]) {
-    test('typed addresses on ${platform.name}', () {
-      debugDefaultTargetPlatformOverride = platform;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final requiresHttps = container.read(httpsRequiredProvider);
-      expect(requiresHttps, apple);
-      for (final (typed, cleaned, takenByApple) in _table) {
-        expect(
-          cleanServerAddress(typed, requiresHttps: requiresHttps),
-          !apple || takenByApple ? cleaned : null,
-          reason: typed,
-        );
-      }
-    });
+  test('typed addresses on an iPhone', () {
+    _expectTable(TargetPlatform.iOS, apple: true);
+  });
+  test('typed addresses on a Mac', () {
+    _expectTable(TargetPlatform.macOS, apple: true);
+  });
+  test('typed addresses on Android', () {
+    _expectTable(TargetPlatform.android, apple: false);
+  });
+  test('typed addresses on Linux', () {
+    _expectTable(TargetPlatform.linux, apple: false);
+  });
+  test('typed addresses on Windows', () {
+    _expectTable(TargetPlatform.windows, apple: false);
+  });
+}
+
+void _expectTable(TargetPlatform platform, {required bool apple}) {
+  debugDefaultTargetPlatformOverride = platform;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  final container = ProviderContainer();
+  addTearDown(container.dispose);
+  final requiresHttps = container.read(httpsRequiredProvider);
+  expect(requiresHttps, apple);
+  for (final (typed, cleaned, takenByApple) in _table) {
+    expect(
+      cleanServerAddress(typed, requiresHttps: requiresHttps),
+      !apple || takenByApple ? cleaned : null,
+      reason: typed,
+    );
   }
 }
