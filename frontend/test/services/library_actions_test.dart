@@ -229,7 +229,7 @@ void _collectionQueueTests() {
       expect(audio.calls, [
         {
           'method': 'addToQueue',
-          'uuids': ['n1', 'n2', 'a1'],
+          'uuids': ['a1', 'n1', 'n2'],
         },
       ]);
     },
@@ -448,7 +448,7 @@ void _playAndShuffleTests() {
           {
             'method': 'playCollection',
             'collection': artist,
-            'uuids': ['n1', 'n2', 'a1'],
+            'uuids': ['a1', 'n1', 'n2'],
             'shuffle': ShuffleStart.random,
           },
         ]);
@@ -468,7 +468,7 @@ void _playAndShuffleTests() {
         expect(
           [for (final c in audio.calls) c['uuids']],
           [
-            ['n2', 'a1'],
+            ['a1', 'n2'],
             ['n2'],
           ],
         );

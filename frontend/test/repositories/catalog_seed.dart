@@ -34,6 +34,7 @@ class CatalogSeed {
 
   /// A synced track. [art] sets `has_album_art` + `cover_art_id`;
   /// [downloaded] records a local file, [damaged] marks it damaged too.
+  /// [unknown] names the metadata keys left without a value.
   Future<void> track(
     String uuid, {
     int? artistId,
@@ -42,19 +43,23 @@ class CatalogSeed {
     String? title,
     String? artistName,
     String? albumName,
+    int? year,
+    int createdAt = 1700000000,
     int? art,
     bool downloaded = false,
     bool damaged = false,
+    Set<String> unknown = const {},
   }) async {
     final dto = ClientTrackDto.fromJson({
       'uuid_id': uuid,
-      'created_at': 1700000000,
+      'created_at': createdAt,
       'last_updated': 1700000100,
       'revision': 1,
       'metadata': {
         'title': title ?? 'Track $uuid',
         'artist': artistName ?? 'artist-$artistId',
         'album': albumName ?? 'album-$albumId',
+        'year': year,
         'artist_id': artistId,
         'album_id': albumId,
         'track_number': trackNumber,
@@ -65,6 +70,7 @@ class CatalogSeed {
         'channels': 2,
         'has_album_art': art != null,
         'cover_art_id': art,
+        for (final key in unknown) key: null,
       },
     });
     await db.into(db.tracks).insert(tracksCompanionFromDto(dto));

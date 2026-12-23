@@ -4,6 +4,9 @@
 import 'package:drift/drift.dart' show QueryExecutor, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -55,6 +58,19 @@ void main() {
     await BrowseRepository(db).watchTracks(limit: 100).first;
     await expectServedByIndex('FROM trackmetadata');
   });
+
+  for (final filter in LibraryFilter.values) {
+    test('a page of the Tracks list by album, filter ${filter.name}, is read '
+        'in the order of the index', () async {
+      final query = ListQuery(
+        kind: MediaKind.tracks,
+        sort: LibrarySort.album,
+        filter: filter,
+      );
+      await BrowseRepository(db).watchTrackRows(query, limit: 100).first;
+      await expectServedByIndex('FROM trackmetadata');
+    });
+  }
 
   test('the queue of a tap in the whole library is filled in the order of '
       'the index', () async {

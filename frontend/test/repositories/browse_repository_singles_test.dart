@@ -4,6 +4,8 @@ import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/test_database.dart';
@@ -84,18 +86,23 @@ Future<void> _add(
   await _db.applyTrackFtsDelta(uuid, null);
 }
 
+final _allSingles = ListQuery(kind: MediaKind.singles);
+
 Future<List<String>> _singles({
   int? artistId,
-  String? query,
+  String query = '',
   LibrarySort sort = LibrarySort.title,
   int? limit,
   int offset = 0,
 }) async {
   final rows = await _repo
-      .watchSingles(
-        artistId: artistId,
-        query: query,
-        sort: sort,
+      .watchTrackRows(
+        ListQuery(
+          kind: MediaKind.singles,
+          artistId: artistId,
+          sort: sort,
+          searchText: query,
+        ),
         limit: limit,
         offset: offset,
       )
@@ -113,7 +120,7 @@ void _groupingRuleTests() {
       await _add('lp1', title: 'D', albumId: 6, albumName: 'Long Play');
       await _add('lp2', title: 'E', albumId: 6, albumName: 'Long Play');
 
-      final rows = await _repo.watchSingles().first;
+      final rows = await _repo.watchTrackRows(_allSingles).first;
 
       expect(rows.map((t) => t.uuidId), ['loose1', 'loose2']);
       expect(rows.first.title, 'A');
@@ -133,7 +140,7 @@ void _groupingRuleTests() {
         for (final album in albums)
           if (album.isSingleGrouping) album.id,
       };
-      final rows = await _repo.watchSingles().first;
+      final rows = await _repo.watchTrackRows(_allSingles).first;
 
       expect(rows.map((t) => t.uuidId), ['flagged']);
       expect(rows.map((t) => t.albumId).toSet(), groupings);
@@ -199,11 +206,11 @@ void _queryTests() {
       expect(await _singles(query: 'emile'), ['plain', 'capital']);
     });
 
-    test('a null or blank query keeps every single', () async {
+    test('a blank query keeps every single', () async {
       await _add('known', title: 'A', artist: 'B');
       await _add('unknown');
 
-      for (final query in [null, '', '   ']) {
+      for (final query in ['', '   ']) {
         expect(await _singles(query: query), [
           'known',
           'unknown',
@@ -289,7 +296,7 @@ void _sortTests() {
     test('title is the default order', () async {
       await seed();
 
-      final rows = await _repo.watchSingles().first;
+      final rows = await _repo.watchTrackRows(_allSingles).first;
 
       expect(rows.map((t) => t.uuidId), ['b', 'a', 'c', 'd']);
     });
@@ -299,7 +306,13 @@ void _sortTests() {
         await _add(uuid, title: 'Same', artist: 'Same', year: 2000);
       }
 
-      for (final sort in LibrarySort.values) {
+      for (final sort in [
+        LibrarySort.title,
+        LibrarySort.artist,
+        LibrarySort.year,
+        LibrarySort.dateAdded,
+        LibrarySort.recentlyPlayed,
+      ]) {
         expect(await _singles(sort: sort), [
           't1',
           't2',
@@ -356,9 +369,9 @@ void _liveTests() {
     test('emits again when a track or its grouping changes', () async {
       await _add('a', title: 'Old', year: 2020);
       final lists = StreamIterator(
-        _repo.watchSingles().map(
-          (rows) => [for (final track in rows) track.title],
-        ),
+        _repo
+            .watchTrackRows(_allSingles)
+            .map((rows) => [for (final track in rows) track.title]),
       );
       addTearDown(lists.cancel);
 
@@ -390,7 +403,9 @@ void _liveTests() {
         await _add('a', title: 'Old');
         final lists = StreamIterator(
           _repo
-              .watchSingles(query: 'new')
+              .watchTrackRows(
+                ListQuery(kind: MediaKind.singles, searchText: 'new'),
+              )
               .map((rows) => [for (final track in rows) track.title]),
         );
         addTearDown(lists.cancel);
