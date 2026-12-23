@@ -59,7 +59,7 @@ only while the server allows signup (`OSML_SIGNUP_ENABLED`) and has room for
 another user (`OSML_MAX_USERS`).
 
 On iPhone, iPad and Mac, another computer must be reached over `https://`.
-Plain `http://` works there only for a server on the same computer
+On a Mac, plain `http://` also works for a server on the same Mac
 (`localhost`, `127.0.0.1` or `::1`), for example `http://localhost:8000`.
 Android also accepts `http://` to another computer, for example
 `http://192.168.1.20:8000`; it is not encrypted on the network.

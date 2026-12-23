@@ -1,6 +1,6 @@
-// The user types the server address. This pins in the three platform files
-// which platforms let the app reach an `http://` server; changing any of them
-// fails here.
+// This pins the plain-HTTP settings of the three platform files; changing any
+// of them fails here. On Apple they govern system loads such as the audio
+// player's; the app's own requests are limited by its address rule.
 //
 // - Android: `android:usesCleartextTraffic="true"` on the main manifest's
 //   application element. A `networkSecurityConfig` would replace that
