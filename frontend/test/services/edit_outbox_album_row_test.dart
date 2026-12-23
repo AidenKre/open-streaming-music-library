@@ -42,7 +42,7 @@ void _renameTests() {
     expect(await h.albumRows(), {..._asSynced, 3: ('Sunrise', 1971)});
     expect(await h.foundAlbums('Elsewhere'), isEmpty);
 
-    await h.outbox.takeBackBatch(id);
+    await h.takeBack(id);
     expect(await listed(), ['Morning']);
     expect(await h.albumRows(), _asSynced);
     expect(await h.foundAlbums('Morning'), {3});
@@ -102,7 +102,7 @@ void _rowStaysTests() {
       expect(await h.albumRows(), _asSynced);
       expect(await h.foundAlbums('Morning'), {3});
 
-      await h.outbox.takeBackBatch(id);
+      await h.takeBack(id);
       expect(await h.shown('a', 'album'), 'Morning');
       expect(await h.albumRows(), _asSynced);
     });
@@ -131,10 +131,10 @@ void _sharedNameTests() {
       final second = await h.editAll(otherAlbum, ['c'], {'album': 'new'});
       expect(await h.albumRows(), {3: ('New', 1970), 2: ('Evening', 1980)});
 
-      await h.outbox.takeBackBatch(first);
+      await h.takeBack(first);
       expect(await h.albumRows(), {3: ('Morning', 1970), 2: ('new', 1980)});
       expect(await h.foundAlbums('new'), {2});
-      await h.outbox.takeBackBatch(second);
+      await h.takeBack(second);
       expect(await h.albumRows(), _asSynced);
     });
 
@@ -143,7 +143,7 @@ void _sharedNameTests() {
       await h.editAll(otherAlbum, ['c'], {'album': 'Morning'});
       expect(await h.albumRows(), {3: ('New', 1970), 2: ('Morning', 1980)});
 
-      await h.outbox.takeBackBatch(first);
+      await h.takeBack(first);
       expect(await h.albumRows(), _asSynced);
       expect(await h.shown('c', 'album'), 'Morning');
     });
@@ -187,7 +187,7 @@ void _syncTests() {
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'album': 'Sunrise'});
     await syncTrack(h, 'n', albumId: 3, album: 'Good Morning');
     expect(await h.albumRows(), {..._asSynced, 3: ('Sunrise', 1990)});
-    await h.outbox.takeBackBatch(id);
+    await h.takeBack(id);
     expect(await h.albumRows(), {..._asSynced, 3: ('Good Morning', 1990)});
     expect(await h.foundAlbums('Good'), {3});
   });

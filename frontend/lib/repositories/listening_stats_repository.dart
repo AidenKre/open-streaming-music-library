@@ -332,13 +332,14 @@ class ListeningStatsRepository {
   /// history row; NULL = not ranked), ranked by seconds, qualified plays,
   /// then key. Seconds are summed as integer microseconds so equal recorded
   /// time ties exactly whatever the split (double sums differ in the last bit).
-  /// With [after] only rows strictly after that keyset position are returned.
+  /// With [after] only rows strictly after that keyset position are returned;
+  /// a null [limit] returns all of them.
   /// The one ranking definition: the top lists and the paged lists share it.
   Future<List<QueryRow>> _ranking(
     List<Variable> vars,
     String keyExpr, {
     RankCursor<Object>? after,
-    int limit = _topLimit,
+    int? limit = _topLimit,
   }) {
     final keyVar = switch (after?.key) {
       final int k => Variable.withInt(k),
@@ -363,7 +364,8 @@ class ListeningStatsRepository {
           'ORDER BY micros DESC, q DESC, k ASC LIMIT ?6',
           variables: [
             ...vars,
-            Variable.withInt(limit),
+            // SQLite reads a negative LIMIT as "no limit".
+            Variable.withInt(limit ?? -1),
             if (after != null) ...[
               Variable.withInt(after.listeningMicros),
               Variable.withInt(after.qualifiedPlays),
@@ -477,6 +479,36 @@ class ListeningStatsRepository {
         _browse.getAlbumsByIds(ids, downloadedArtOnly: _downloadedArtOnly()),
     idOf: (a) => a.id,
   );
+
+  /// The uuids of the whole track ranking inside [range]'s window, in rank
+  /// order.
+  Future<List<String>> rankedTrackUuids(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) => _rankedKeys(_vars(range, boundaryLocalId, capturedNowUtcMs), _trackKey);
+
+  /// The ids of the whole artist ranking (current catalog parent ids).
+  Future<List<int>> rankedArtistIds(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) => _rankedKeys(_vars(range, boundaryLocalId, capturedNowUtcMs), _artistKey);
+
+  /// The ids of the whole album ranking (current catalog parent ids).
+  Future<List<int>> rankedAlbumIds(
+    StatsRange range,
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) => _rankedKeys(_vars(range, boundaryLocalId, capturedNowUtcMs), _albumKey);
+
+  Future<List<K>> _rankedKeys<K extends Object>(
+    List<Variable> vars,
+    String keyExpr,
+  ) async => [
+    for (final row in await _ranking(vars, keyExpr, limit: null))
+      row.read<K>('k'),
+  ];
 
   /// The shared paged-ranking body: the same variables as [_load], the one
   /// ranking query, then hydration and the row-to-entry mapping.
