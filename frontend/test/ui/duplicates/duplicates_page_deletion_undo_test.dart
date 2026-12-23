@@ -56,7 +56,7 @@ void main() {
   Finder inRow(Finder f) =>
       find.descendant(of: find.byKey(const Key('pair-$key')), matching: f);
 
-  testWidgets('#2 #3 a pair with a deletion shows its outcome and no Delete', (
+  testWidgets('a pair with a deletion shows its outcome and no Delete', (
     tester,
   ) async {
     fake.canDeleteCopy = true;
@@ -75,7 +75,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('#5 no Undo when the row was not set aside', (tester) async {
+  testWidgets('no Undo when the row was not set aside', (tester) async {
     fake.setAsideResult = false;
     await open(tester);
     await tester.tap(find.byKey(const Key('aside-$key')));
@@ -84,7 +84,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('#6 the Undo snackbar does not outlive the page', (tester) async {
+  testWidgets('the Undo snackbar does not outlive the page', (tester) async {
     await open(tester);
     await tester.tap(find.byKey(const Key('aside-$key')));
     await tester.pump();
@@ -97,7 +97,7 @@ void main() {
   });
 
   // Two copies that read the same show no ID.
-  testWidgets('#9 no copy shows an ID', (tester) async {
+  testWidgets('no copy shows an ID', (tester) async {
     await open(tester);
     expect(inRow(find.text('Song')), findsNWidgets(2));
     expect(inRow(find.textContaining('ID ')), findsNothing);

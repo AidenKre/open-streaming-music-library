@@ -2,10 +2,9 @@
 // share. Model code: nothing from ui/.
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Why a library-tools page can't read from the server now.
 enum LibraryToolsUnreachable {

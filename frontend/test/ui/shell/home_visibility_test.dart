@@ -14,6 +14,7 @@ import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 
+import '../../helpers/app_lifecycle.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
@@ -116,14 +117,10 @@ void main() {
   ) async {
     await pumpShell(tester);
     log.visible.clear();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    sendAppToBackground(tester);
     await tester.pump();
     expect(transitions(), [false]);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    bringAppBack(tester);
     await tester.pump();
     expect(transitions(), [false, true]);
     await teardownTree(tester);
