@@ -31,7 +31,11 @@ class _FailFirstRecents extends RecentlyPlayedRepository {
     if (queries++ == 0) {
       return Stream.error(StateError('recents query failed'));
     }
-    return super.watchRecent(limit: limit, downloadedOnly: downloadedOnly);
+    return super.watchRecent(
+      limit: limit,
+      downloadedOnly: downloadedOnly,
+      kind: kind,
+    );
   }
 }
 

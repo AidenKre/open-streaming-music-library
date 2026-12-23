@@ -144,6 +144,31 @@ void _deviceOffsetTests() {
   });
 }
 
+void _localDateTests() {
+  test('23:30 and 00:30 local are two dates in each of two zones', () {
+    Duration east(int _) => const Duration(hours: 10);
+    Duration west(int _) => const Duration(hours: -7);
+    // East: 16 Jun 23:30 and 17 Jun 00:30, both on 16 Jun in UTC.
+    expect(
+      localDateOf(_utc(2026, 6, 16, 13, 30), offsetAt: east),
+      DateTime.utc(2026, 6, 16),
+    );
+    expect(
+      localDateOf(_utc(2026, 6, 16, 14, 30), offsetAt: east),
+      DateTime.utc(2026, 6, 17),
+    );
+    // West: 23 Jun 23:30 and 24 Jun 00:30, both on 24 Jun in UTC.
+    expect(
+      localDateOf(_utc(2026, 6, 24, 6, 30), offsetAt: west),
+      DateTime.utc(2026, 6, 23),
+    );
+    expect(
+      localDateOf(_utc(2026, 6, 24, 7, 30), offsetAt: west),
+      DateTime.utc(2026, 6, 24),
+    );
+  });
+}
+
 void _howLongAgoTests() {
   // Eight hours behind UTC, so the evening is on the next UTC day.
   String ago(int then, int now) => howLongAgo(
@@ -242,6 +267,7 @@ void main() {
   _clockTests();
   _daylightSavingTests();
   _deviceOffsetTests();
+  _localDateTests();
   _howLongAgoTests();
   _howLongAgoClockChangeTests();
 }

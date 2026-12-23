@@ -1,7 +1,6 @@
 // The local-calendar ranges. Every expected instant is written out as a UTC
 // date and hour, independently of the model's arithmetic.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/first_weekday.dart';
 import 'package:frontend/models/listening_stats.dart';
 
@@ -58,29 +57,6 @@ void _dayTests() {
       expect(leap.next, first);
       expect(leap.next.firstDate, DateTime.utc(2028, 3, 1));
       expect(leap, isNot(first));
-    });
-
-    test('23:30 and 00:30 local are two dates in each of two zones', () {
-      final east = fixedZone(const Duration(hours: 10));
-      final west = fixedZone(const Duration(hours: -7));
-      // East: 16 Jun 23:30 and 17 Jun 00:30, both on 16 Jun in UTC.
-      expect(
-        localDateOf(utcMs(2026, 6, 16, 13, 30), offsetAt: east),
-        DateTime.utc(2026, 6, 16),
-      );
-      expect(
-        localDateOf(utcMs(2026, 6, 16, 14, 30), offsetAt: east),
-        DateTime.utc(2026, 6, 17),
-      );
-      // West: 23 Jun 23:30 and 24 Jun 00:30, both on 24 Jun in UTC.
-      expect(
-        localDateOf(utcMs(2026, 6, 24, 6, 30), offsetAt: west),
-        DateTime.utc(2026, 6, 23),
-      );
-      expect(
-        localDateOf(utcMs(2026, 6, 24, 7, 30), offsetAt: west),
-        DateTime.utc(2026, 6, 24),
-      );
     });
   });
 }

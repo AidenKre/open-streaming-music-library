@@ -112,8 +112,9 @@ class RecentlyPlayedRepository {
   ///
   /// Opens no transaction of its own and awaits nothing started outside the
   /// call, so it is safe inside `HistorySnapshotService.readPage`'s
-  /// transaction. Hydration is batched: one query per kind per round, never
-  /// one per card. Throws [ArgumentError] when [limit] is not positive.
+  /// transaction. Hydration is batched: one query per kind per round and one
+  /// for the artists' plays, never one per card. Throws [ArgumentError] when
+  /// [limit] is not positive.
   Future<List<ResolvedRecent>> page({
     required int boundaryLocalId,
     RecentRef? after,
@@ -262,13 +263,15 @@ class RecentlyPlayedRepository {
     final rows = await _db
         .customSelect(
           // Grouped by track first, so the artist is looked up once for each
-          // track and not for each play.
+          // track and not for each play, and only for the listed artists.
           'SELECT k, SUM(n) AS plays FROM ('
           'SELECT $currentArtistKeySql AS k, COUNT(*) AS n '
           'FROM history_events '
           'WHERE $playRowFilterSql AND $qualifiedPlaySql '
+          'AND entity_ref IN (SELECT uuid_id FROM trackmetadata '
+          'WHERE artist_id IN (${ids.join(', ')})) '
           'GROUP BY entity_ref) '
-          'WHERE k IN (${ids.join(', ')}) GROUP BY k',
+          'WHERE k IS NOT NULL GROUP BY k',
           variables: [
             Variable.withInt(boundaryLocalId ?? _afterEveryEvent),
             Variable.withReal(double.maxFinite),
