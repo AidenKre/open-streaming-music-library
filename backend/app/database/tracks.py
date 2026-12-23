@@ -4,18 +4,25 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
-import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from sqlite3 import Connection
-from typing import Any, Literal, NamedTuple
+from typing import Any, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
+from app.database.batch_edits import (
+    BATCH_EDIT_KIND,
+    PreparedCopy,
+    SavedTrack,
+    batch_result,
+    checked_batch,
+    saved_batch,
+)
 from app.database.core import (
     CoverArtGone,
     DatabaseCore,
@@ -25,7 +32,6 @@ from app.database.core import (
     _row_to_track,
     _track_select_columns,
 )
-from app.database.errors import TrackPendingDeletion
 from app.database.operation_receipts import Replay
 from app.database.track_writes import (
     SIZE_UNCHANGED,
@@ -94,28 +100,6 @@ class RevisionConflict(Exception):
         super().__init__(
             f"revision conflict on {uuid_id}: base={base_revision} current={current_revision}"
         )
-
-
-class BatchRevisionConflict(Exception):
-    """Tracks of a batch edit whose base revision is not the stored one, as
-    ``(uuid_id, current_revision)`` ordered by uuid. A track of the target that
-    the batch does not list counts: its base is unknown."""
-
-    def __init__(self, conflicts: list[tuple[str, int]]) -> None:
-        self.conflicts = conflicts
-        super().__init__(f"revision conflict on {len(conflicts)} tracks")
-
-
-class BatchTargetNotFound(Exception):
-    """The owner has no live track under the batch edit's album or artist."""
-
-    def __init__(self, entity: Literal["album", "artist"]) -> None:
-        self.entity = entity
-        super().__init__(f"{entity} not found")
-
-
-class BatchTargetMismatch(Exception):
-    """A batch edit lists a track that is not under its album or artist."""
 
 
 # Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019").
@@ -411,87 +395,100 @@ class TracksPart(DatabaseCore):
             )
             return EditApplied(revision, entry)
 
+    def find_saved_batch_edit(
+        self, request: TrackBatchEditRequest, *, owner_id: int
+    ) -> dict[str, SavedTrack] | None:
+        """What ``apply_batch_metadata_edit`` stored for this batch, or None when it
+        was not saved yet and passes every check that comes before the save's writes
+        (the same errors). Writes nothing: asked before the files are copied."""
+        owner = _require_owner(owner_id)
+        with self._connection() as conn:
+            replay = self._find_operation_in(
+                conn,
+                owner_id=owner,
+                operation_uuid=request.batch_id,
+                kind=BATCH_EDIT_KIND,
+                request_model=request.receipt_model(),
+            )
+            if replay is not None:
+                return saved_batch(replay)
+            checked_batch(conn, request, owner)
+            return None
+
     def apply_batch_metadata_edit(
         self,
         request: TrackBatchEditRequest,
         *,
         owner_id: int,
         now: int,
+        copies: Mapping[str, PreparedCopy] | None = None,
         timeout: float = 5,
-    ) -> dict[str, int]:
+    ) -> dict[str, SavedTrack]:
         """One edit on every live track of one album or artist, in one
         ``BEGIN IMMEDIATE`` transaction: every check comes before any write, and
-        any error rolls back everything, the receipt included. Returns each
-        changed track's new revision by uuid.
+        any error rolls back everything, the receipt included. ``copies`` holds,
+        by uuid, the files already written: the save points a moved track at its
+        new path and journals each swap that is still to be made. Returns every
+        changed track by uuid.
 
-        The receipt (kind ``track_batch_edit``, operation uuid = the batch id,
-        result = these revisions as JSON) is read first: a replay returns the
-        stored result, also when the target is gone by then; another request
-        under the id raises ``OperationConflict``. Then, in this order:
-        ``TrackNotFound`` / ``TrackPendingDeletion`` for a listed track,
-        ``BatchRevisionConflict``, ``BatchTargetNotFound``,
-        ``BatchTargetMismatch``, and ``EmptyTrackEdit`` from the edit itself."""
+        The receipt (kind ``BATCH_EDIT_KIND``, operation uuid = the batch id) is
+        read first: a replay returns the stored result, also when the target is
+        gone by then; another request under the id raises ``OperationConflict``.
+        Then the errors of ``checked_batch``, and ``EmptyTrackEdit`` and
+        ``TrackPathTaken`` from the edit itself."""
         owner = _require_owner(owner_id)
         fields = normalize_edit_fields(request.edit_fields())
-        batch = str(request.batch_id)
+        copies = copies or {}
         with self._connection(commit=True, timeout=timeout, immediate=True) as conn:
             outcome = self._with_operation_in(
                 conn,
                 owner_id=owner,
-                operation_uuid=batch,
-                kind="track_batch_edit",
+                operation_uuid=request.batch_id,
+                kind=BATCH_EDIT_KIND,
                 request_model=request.receipt_model(),
                 now=now,
             )
             if isinstance(outcome, Replay):
-                return json.loads(not_none(outcome.result, "the batch edit's result"))
-            uuids = self._checked_batch_in(conn, request, owner)
+                if copies:
+                    raise RuntimeError("the batch was saved while its files were copied")
+                return saved_batch(outcome)
             parents = _ParentChanges()
-            revisions = {
-                u: self._update_track_metadata(conn, u, fields, parents=parents) for u in uuids
+            saved = {
+                u: self._save_batch_track_in(
+                    conn, u, fields, copies.get(u), parents=parents, owner_id=owner
+                )
+                for u in checked_batch(conn, request, owner)
             }
             self._reconcile_parents_in(conn, parents)
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=batch, result=json.dumps(revisions)
+                conn, owner_id=owner, operation_uuid=request.batch_id, result=batch_result(saved)
             )
-            return revisions
+            return saved
 
-    @staticmethod
-    def _checked_batch_in(
-        conn: Connection, request: TrackBatchEditRequest, owner_id: int
-    ) -> list[str]:
-        """The uuids a batch edit changes, ordered. Writes nothing; raises for a
-        batch that cannot be saved whole."""
-        listed = {str(t.uuid_id): t.base_revision for t in request.tracks}
-        stored = {}
-        for uuid_id in sorted(listed):
-            row = conn.execute(
-                "SELECT t.revision, l.id AS live FROM tracks t "
-                "LEFT JOIN live_tracks l ON l.id = t.id WHERE t.uuid_id = ? AND t.owner_id = ?",
-                (uuid_id, owner_id),
-            ).fetchone()
-            if row is None:
-                raise TrackNotFound(uuid_id)
-            if row["live"] is None:
-                raise TrackPendingDeletion(uuid_id)
-            stored[uuid_id] = row["revision"]
-        # The id that was not given is NULL, which matches no track.
-        target = dict(
-            conn.execute(
-                "SELECT t.uuid_id, t.revision FROM live_tracks l "
-                "JOIN tracks t ON t.id = l.id JOIN trackmetadata m ON m.uuid_id = t.uuid_id "
-                "WHERE l.owner_id = ? AND (m.album_id = ? OR m.artist_id = ?)",
-                (owner_id, request.album_id, request.artist_id),
-            )
+    def _save_batch_track_in(
+        self,
+        conn: Connection,
+        uuid_id: str,
+        fields: dict,
+        copy: PreparedCopy | None,
+        *,
+        parents: _ParentChanges,
+        owner_id: int,
+    ) -> SavedTrack:
+        if copy is None:
+            revision = self._update_track_metadata(conn, uuid_id, fields, parents=parents)
+            return SavedTrack(revision, copied=False)
+        moved_to = copy.path if copy.staged is None else None
+        revision = self._update_track_metadata(
+            conn, uuid_id, fields, moved_to, copy.file_size, parents=parents
         )
-        conflicts = [(u, r) for u, r in sorted((target | stored).items()) if listed.get(u) != r]
-        if conflicts:
-            raise BatchRevisionConflict(conflicts)
-        if not target:
-            raise BatchTargetNotFound("album" if request.album_id is not None else "artist")
-        if not listed.keys() <= target.keys():
-            raise BatchTargetMismatch()
-        return sorted(target)
+        if copy.staged is None:
+            self._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
+            return SavedTrack(revision, copied=True)
+        entry = self._insert_journal_row_in(
+            conn, "inplace", uuid_id, copy.path, None, copy.staged, owner_id=owner_id
+        )
+        return SavedTrack(revision, copied=True, journal_id=entry)
 
     # ── Edit journal (crash-safety for master-file writes) ──────────────────
 

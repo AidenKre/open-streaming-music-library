@@ -38,9 +38,15 @@ class Albums extends Table {
 }
 
 // Cleanup of a dropped download asks whether any track still holds the path;
-// both columns are looked up by equality.
+// both columns are looked up by equality. The second index leaves the
+// undamaged rows out: a list of usable downloads asks for `damaged_file_path IS
+// NULL`, and with them in it SQLite would read that list through this index and
+// sort it whole, instead of reading the index of the list's order.
 @TableIndex(name: 'idx_tracks_file_path', columns: {#filePath})
-@TableIndex(name: 'idx_tracks_damaged_file_path', columns: {#damagedFilePath})
+@TableIndex.sql(
+  'CREATE INDEX idx_tracks_damaged_file_path '
+  'ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL',
+)
 class Tracks extends Table {
   TextColumn get uuidId => text()();
   TextColumn get filePath => text().nullable()();

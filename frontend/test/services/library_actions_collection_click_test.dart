@@ -594,7 +594,7 @@ void _offlineQueueTests() {
       await download('a1', codec: 'mp3');
       expect(await actions().addToQueue(artist), isA<Accepted>());
       expect(player.enqueued, [
-        ['n1', 'a1'],
+        ['a1', 'n1'],
       ]);
       expect(await clicks(), [('artist', 'srv-1:1')]);
     });

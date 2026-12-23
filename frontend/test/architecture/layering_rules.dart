@@ -1,7 +1,7 @@
-// The app's layers, what each may import and what shape a view model has. To
-// add or change a rule, edit the table in [layeringRules]; import_rules.dart
-// says what each kind of rule checks, and layering_rules_test.dart holds lib/
-// to them.
+// The app's layers, what each may import, what its code may hold and what shape
+// a view model has. To add or change a rule, edit the table in [layeringRules];
+// import_rules.dart says what each kind of rule checks, and
+// layering_rules_test.dart holds lib/ to them.
 import '../helpers/lib_sources.dart';
 import 'import_rules.dart';
 import 'source_tree.dart';
@@ -12,6 +12,7 @@ final appSources = SourceTree(libSources(), package: 'frontend');
 final _features = Layer.folder('features/');
 final _models = Layer.folder('models/');
 final _appModels = Layer.folder('models/app/');
+final _playback = Layer.folder('playback/');
 final _design = Layer.folder('ui/design/');
 final _common = Layer.folder('ui/common/');
 
@@ -85,6 +86,38 @@ List<Rule> layeringRules(SourceTree lib) {
       because: 'the model knows no screens and no widgets, nor their Riverpod',
     ),
     ..._scenarioRules,
+    NamesRule(
+      Layer.anythingBut(
+        Layer.files('the capabilities', ['services/capabilities.dart']),
+      ),
+      barred: const {
+        'defaultTargetPlatform',
+        'TargetPlatform',
+        'kIsWeb',
+        'kIsWasm',
+        'Platform',
+        '.platform',
+        'accessibilityFeatures',
+      },
+      allowed: const {'SystemChannels.platform'},
+      because: 'the app asks Capabilities what it can do here',
+    ),
+    NamesRule(
+      Layer.anything(),
+      barred: const {'ApiClient.instance', 'ApiClient.init'},
+      because:
+          'an API client belongs to one signed-in scope, never to the '
+          'process',
+    ),
+    NamesRule(
+      Layer(
+        'features/ and models/app/',
+        (target) => _features.holds(target) || _appModels.holds(target),
+      ),
+      barred: const {'operator =='},
+      allowed: const {'ValueEqual.operator =='},
+      because: 'a value class extends ValueEqual and lists its fields',
+    ),
     LayerRule(
       _appModels,
       mayImport: [_models, _headlessPackages],
@@ -96,13 +129,7 @@ List<Rule> layeringRules(SourceTree lib) {
       mayExport: [_plainModels(lib), _packages],
       because: 'what a view may import of models/ hands it nothing else',
     ),
-    LayerRule(
-      Layer.folder('playback/'),
-      mayImport: [
-        Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
-      ],
-      because: 'playback is handed its tracks and looks up no collection',
-    ),
+    ..._playbackRules,
     for (final (:importer, :target, :because) in soleImporters)
       LayerRule(
         Layer.anythingBut(Layer.files(importer, [importer])),
@@ -138,6 +165,29 @@ List<Rule> _featureRules(SourceTree lib) {
           'a view draws the state of a ViewModel, which reaches the model and '
           'the shared navigation, prompts and messages for it, in the look of '
           'the design layer',
+    ),
+    NamesRule(
+      _features,
+      barred: const {
+        'GestureDetector',
+        'Navigator',
+        'showGeneralDialog',
+        'TextStyle',
+      },
+      because:
+          'a feature takes its controls, dialogs and text styles from the '
+          'design layer and its ViewModel navigates',
+    ),
+    NumbersRule(
+      _features,
+      calls: _colorsAndInsets,
+      arguments: const {'fontSize'},
+      because: 'a feature takes its colours and sizes from the theme',
+    ),
+    NamesRule(
+      _features,
+      barred: const {'filePath', 'damagedFilePath'},
+      because: 'where a file lies on disk is for the model to know',
     ),
     LayerRule(
       viewModels,
@@ -184,6 +234,25 @@ List<Rule> _shapeRules(Layer viewModels, Layer views, Layer plainModels) => [
   ),
 ];
 
+/// The classes, and their constructors as a shorthand: nothing is resolved, so
+/// the `.all(2)` of a border is held to be that of an inset.
+const _colorsAndInsets = {
+  'Color',
+  '.new',
+  '.from',
+  '.fromARGB',
+  '.fromRGBO',
+  'EdgeInsets',
+  'EdgeInsetsDirectional',
+  'EdgeInsetsGeometry',
+  '.all',
+  '.directional',
+  '.fromLTRB',
+  '.fromSTEB',
+  '.only',
+  '.symmetric',
+};
+
 /// The design layer and the widgets that features share.
 List<Rule> _sharedUiRules(SourceTree lib) => [
   LayerRule(
@@ -206,6 +275,72 @@ List<Rule> _sharedUiRules(SourceTree lib) => [
   ),
 ];
 
+/// What playback may look up, and who may start it.
+final List<Rule> _playbackRules = [
+  LayerRule(
+    _playback,
+    mayImport: [
+      Layer.anythingBut(Layer.files('library queries', [libraryQueries])),
+    ],
+    because: 'playback is handed its tracks and looks up no collection',
+  ),
+  NamesRule(
+    _playback,
+    barred: const {
+      'BrowseRepository',
+      'browseRepositoryProvider',
+      'getTracksForScope',
+      'getTracksByUuids',
+      'getTracks',
+      'watchTracks',
+      'watchAlbums',
+      'watchArtists',
+    },
+    because: 'playback is handed its tracks and looks up no collection',
+  ),
+  NamesRule(
+    Layer(
+      'playback/ but the failure classifier',
+      (target) =>
+          _playback.holds(target) &&
+          target != 'playback/source_failure_classifier.dart',
+    ),
+    barred: const {'databaseProvider'},
+    because:
+        'playback reads the database only to tell whether a track that '
+        'failed is still known',
+  ),
+  NamesRule(
+    Layer.anythingBut(
+      Layer.files('the click recorder and its caller', [
+        'playback/playback_requests.dart',
+        'services/history/click_recorder.dart',
+      ]),
+    ),
+    barred: const {'clickRecorderProvider'},
+    because: 'only PlaybackRequests records a click',
+  ),
+  NamesRule(
+    Layer.anythingBut(
+      Layer.files('the click recorder', [
+        'services/history/click_recorder.dart',
+      ]),
+    ),
+    barred: const {'ClickRecorder'},
+    because: 'the one click recorder is had from its provider',
+  ),
+  NamesRule(
+    Layer.anythingBut(
+      Layer.files('the player and its caller', [
+        'playback/playback_requests.dart',
+        'playback/queue_player.dart',
+      ]),
+    ),
+    barred: const {'admitReplacement', 'activatePreparedSession'},
+    because: 'playback starts only through PlaybackRequests',
+  ),
+];
+
 /// The debug-only scripted runs.
 final List<Rule> _scenarioRules = [
   LayerRule(
@@ -217,6 +352,19 @@ final List<Rule> _scenarioRules = [
     scenarioCode,
     mayImport: [Layer.anythingBut(_io)],
     because: 'a scripted run stands on made-up data',
+  ),
+  NamesRule(
+    scenarioCode,
+    barred: const {
+      'ApiClient',
+      'HttpClient',
+      'AppDatabase',
+      '.now',
+      '.timestamp',
+      'SystemClock',
+      'Stopwatch',
+    },
+    because: 'a scripted run shows the same thing each time, without a server',
   ),
   BaseClassRule(
     scenarioCode,

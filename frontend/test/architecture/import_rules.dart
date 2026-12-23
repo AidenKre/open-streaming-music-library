@@ -43,6 +43,9 @@ abstract class Rule {
   Iterable<Offence> offencesIn(SourceTree tree);
 }
 
+Iterable<SourceFile> _filesIn(Layer layer, SourceTree tree) =>
+    tree.files.values.where((file) => layer.holds(file.path));
+
 /// The files of [layer] import only what is in [mayImport] and export only
 /// what is in [mayExport], which is the same unless given.
 class LayerRule extends Rule {
@@ -62,8 +65,7 @@ class LayerRule extends Rule {
     bool isIn(List<Layer> layers, String target) =>
         layers.any((layer) => layer.holds(target));
 
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       for (final target in file.imports) {
         if (!isIn(mayImport, target)) {
           yield Offence(file.path, 'imports $target', because);
@@ -124,8 +126,7 @@ class BaseClassRule extends Rule {
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
     final exception = use == null ? '' : ' that is no $use';
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       for (final type in file.classes) {
         final bases = tree.ancestorsOf(type, upTo: use);
         for (final base in bases.intersection(barred)) {
@@ -154,8 +155,7 @@ class OfferedValuesRule extends Rule {
 
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
-    for (final file in tree.files.values) {
-      if (!layer.holds(file.path)) continue;
+    for (final file in _filesIn(layer, tree)) {
       for (final value in file.values) {
         for (final type in value.types.intersection(barred)) {
           yield Offence(file.path, 'offers the $type ${value.name}', because);
@@ -163,6 +163,84 @@ class OfferedValuesRule extends Rule {
       }
     }
   }
+}
+
+/// No file in [layer] uses one of the [barred] names, but for the [allowed]
+/// ones. A barred `Platform` is found alone and after a dot (`io.Platform`),
+/// `DateTime.now` only as a whole, and `.platform` after any dot, but not
+/// alone. The [allowed] are whole entries of [SourceFile.names].
+class NamesRule extends Rule {
+  const NamesRule(
+    this.layer, {
+    required this.barred,
+    this.allowed = const {},
+    required super.because,
+  });
+
+  final Layer layer;
+  final Set<String> barred;
+  final Set<String> allowed;
+
+  /// A file `uses io.Platform`, each entry of [SourceFile.names] told once.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final file in _filesIn(layer, tree)) {
+      for (final name in file.names.toSet().difference(allowed)) {
+        if (_isBarred(name)) yield Offence(file.path, 'uses $name', because);
+      }
+    }
+  }
+
+  bool _isBarred(String name) {
+    final dot = name.lastIndexOf('.');
+    return barred.contains(name) ||
+        dot >= 0 &&
+            (barred.contains(name.substring(dot)) ||
+                barred.contains(name.substring(dot + 1)));
+  }
+}
+
+/// No file in [layer] writes a number other than 0 (see [SourceNumber]) in one
+/// of [calls], or for an argument named in [arguments], whatever is called.
+/// `Color` in [calls] stands for everything called on the class, `.all` for the
+/// shorthand and for a call on what has no plain name (`rows[0].all(8)`), but
+/// not for `Border.all`.
+class NumbersRule extends Rule {
+  const NumbersRule(
+    this.layer, {
+    this.calls = const {},
+    this.arguments = const {},
+    required super.because,
+  });
+
+  final Layer layer;
+  final Set<String> calls;
+  final Set<String> arguments;
+
+  /// A file `passes 8 to EdgeInsets.all` or `passes 14 as fontSize`, each told
+  /// once.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final file in _filesIn(layer, tree)) {
+      final passed = {
+        for (final number in file.numbers)
+          if (!_isZero(number.literal)) ?_barredUseOf(number),
+      };
+      for (final use in passed) {
+        yield Offence(file.path, 'passes $use', because);
+      }
+    }
+  }
+
+  String? _barredUseOf(SourceNumber number) {
+    final (:literal, :call, :argument) = number;
+    if (calls.contains(call) || call.split('.').any(calls.contains)) {
+      return '$literal to $call';
+    }
+    return arguments.contains(argument) ? '$literal as $argument' : null;
+  }
+
+  bool _isZero(String literal) => num.parse(literal.replaceAll('_', '')) == 0;
 }
 
 /// Each class that extends [base], directly or through a class of the app,
