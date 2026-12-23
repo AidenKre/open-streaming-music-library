@@ -134,7 +134,7 @@ class BrowseRepository {
         .watchArtistFacts(
           artistIds,
           albumOrder: CollectionOrdering.artistAlbums,
-          coveredAlbums: ArtistFacts.coveredAlbums,
+          maxCovers: ArtistFacts.maxCovers,
           downloadedOnly: downloadedOnly,
         )
         .map(

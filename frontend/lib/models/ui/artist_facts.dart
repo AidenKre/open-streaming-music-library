@@ -12,9 +12,9 @@ final class ArtistFacts extends ValueEqual {
     required List<int> coverArtIds,
   }) : coverArtIds = List.unmodifiable(coverArtIds);
 
-  /// The albums [coverArtIds] is about: the artist's first ones, from the
+  /// How many albums [coverArtIds] is about: the artist's first ones, from the
   /// oldest year, with unknown years last.
-  static const coveredAlbums = 6;
+  static const maxCovers = 6;
 
   final int albumCount;
 
@@ -26,7 +26,7 @@ final class ArtistFacts extends ValueEqual {
   /// is not known.
   final double? duration;
 
-  /// The covers of the first [coveredAlbums] albums, in their order. An album
+  /// The covers of the first [maxCovers] albums, in their order. An album
   /// without a cover is left out, and no later one takes its place.
   final List<int> coverArtIds;
 
@@ -36,7 +36,7 @@ final class ArtistFacts extends ValueEqual {
     trackCount: row.read<int>('track_count'),
     duration: row.readNullable<double>('duration'),
     coverArtIds: [
-      for (var place = 1; place <= coveredAlbums; place++)
+      for (var place = 1; place <= maxCovers; place++)
         ?row.readNullable<int>('cover_$place'),
     ],
   );

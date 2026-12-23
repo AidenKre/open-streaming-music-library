@@ -470,13 +470,13 @@ mixin _BrowseQueries on _$AppDatabase {
   /// Reactive rows of the facts of [artistIds], for `ArtistFacts.fromQueryRow`,
   /// each with the artist's `id`; no row for an id without an artist. The
   /// albums and tracks are those of the lists of [_parentRows] and
-  /// [_trackRows]. `cover_1` to `cover_[coveredAlbums]` are the covers of the
+  /// [_trackRows]. `cover_1` to `cover_[maxCovers]` are the covers of the
   /// first albums in [albumOrder]. The ids are one variable, a JSON list: a
   /// long list would pass SQLite's limit on variables.
   Stream<List<QueryRow>> watchArtistFacts(
     Iterable<int> artistIds, {
     required List<AlbumOrderParameter> albumOrder,
-    required int coveredAlbums,
+    required int maxCovers,
     bool downloadedOnly = false,
   }) {
     final filter = _downloadedFilter(downloadedOnly);
@@ -498,13 +498,13 @@ mixin _BrowseQueries on _$AppDatabase {
       'placed.id',
       downloadedOnly: downloadedOnly,
     );
-    final places = [for (var n = 1; n <= coveredAlbums; n++) n];
+    final places = [for (var n = 1; n <= maxCovers; n++) n];
     return customSelect(
       'WITH asked AS (SELECT DISTINCT value AS id FROM json_each(?)), '
       'placed AS (SELECT a.id, a.artist_id, ROW_NUMBER() OVER '
       '(PARTITION BY a.artist_id ORDER BY $order) AS place $albumRows), '
       'covered AS (SELECT artist_id, place, '
-      'CASE WHEN place <= $coveredAlbums THEN ($cover) END AS cover_art_id '
+      'CASE WHEN place <= $maxCovers THEN ($cover) END AS cover_art_id '
       'FROM placed), '
       'own_albums AS (SELECT artist_id, COUNT(*) AS album_count, '
       '${places.map((n) => 'MAX(cover_art_id) FILTER (WHERE place = $n) '

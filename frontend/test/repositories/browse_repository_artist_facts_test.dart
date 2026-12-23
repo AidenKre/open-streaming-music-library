@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -8,6 +6,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
+import '../helpers/follow_stream.dart';
 import '../helpers/library_seed.dart' show markDownloaded;
 import '../helpers/query_probes.dart';
 import '../helpers/sync_tombstone.dart';
@@ -288,17 +287,13 @@ void _askedTests() {
   });
 }
 
-/// The facts of artist 1 one subscription gives, one for each call.
-Future<ArtistFacts?> Function() _following({required bool downloadedOnly}) {
-  final facts = StreamIterator(
-    _repo.watchArtistFacts([1], downloadedOnly: downloadedOnly),
-  );
-  addTearDown(facts.cancel);
-  return () async {
-    expect(await facts.moveNext(), isTrue);
-    return facts.current[1];
-  };
-}
+/// Follows the facts of artist 1.
+Future<ArtistFacts?> Function() _following({required bool downloadedOnly}) =>
+    followStream(
+      _repo
+          .watchArtistFacts([1], downloadedOnly: downloadedOnly)
+          .map((facts) => facts[1]),
+    );
 
 void _liveTests() {
   group('live artist facts', () {
