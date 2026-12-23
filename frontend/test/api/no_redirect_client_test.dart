@@ -20,7 +20,8 @@ import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
 /// The transport under the wrapper: records each request and answers it with
-/// a redirect to another host.
+/// a redirect to another host, or with what that host would send when the
+/// request lets the redirect be followed.
 class _Redirecting extends http.BaseClient {
   int status = 302;
   bool closed = false;
@@ -30,6 +31,9 @@ class _Redirecting extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     seen.add(request);
     await request.finalize().drain<void>();
+    if (request.followRedirects) {
+      return http.StreamedResponse(Stream.value([1, 2, 3]), 200);
+    }
     return http.StreamedResponse(
       const Stream.empty(),
       status,
@@ -60,6 +64,12 @@ void main() {
     expect(wire.seen, hasLength(1));
     expect(wire.seen.single.followRedirects, isFalse);
     expect(wire.seen.single.url.host, 's');
+  }
+
+  Directory temporaryDirectory() {
+    final dir = Directory.systemTemp.createTempSync('osml-no-redirect-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    return dir;
   }
 
   Matcher refusedWith(int status) => throwsA(
@@ -99,18 +109,19 @@ void main() {
     });
 
     test('a cover image saved with a download is not stored', () async {
-      final store = LocalCoverArtStore(Directory('no-such-directory'), api);
+      final store = LocalCoverArtStore(temporaryDirectory(), api);
       expect(await store.download(7), isFalse);
+      expect(store.has(7), isFalse);
       expectOneUnfollowed();
     });
 
     test('a track download fails', () async {
       final db = testDatabase();
-      Future<Directory> noDirectory() async => Directory('no-such-directory');
+      final dir = temporaryDirectory();
       final downloader = TrackDownloader(
         db: db,
-        coverArtStore: LocalCoverArtStore(Directory('no-such-directory'), api),
-        directoryProvider: noDirectory,
+        coverArtStore: LocalCoverArtStore(dir, api),
+        directoryProvider: () async => dir,
         apiClient: api,
       );
       final outcome = await downloader.download(
