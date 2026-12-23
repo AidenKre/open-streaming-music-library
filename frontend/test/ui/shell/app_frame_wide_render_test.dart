@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/slab.dart';
@@ -219,7 +220,9 @@ class _SceneFrame extends ConsumerWidget {
       page: SampleWidePage(
         title: scene.link.toUpperCase(),
         cover: cover,
-        selectBar: scene.hasSelectBar ? const SampleWideSelectBar() : null,
+        selectBar: scene.hasSelectBar
+            ? sampleSelectBar(secondLine: 'Albums  ·  32 tracks')
+            : null,
       ),
     );
   }
@@ -293,7 +296,7 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
 void _expectBottomBar(WidgetTester tester, _Scene scene) {
   if (scene.hasSelectBar) {
     expect(
-      tester.getRect(find.byType(SampleWideSelectBar)),
+      tester.getRect(find.byType(SelectBar)),
       rectMoreOrLessEquals(
         const Rect.fromLTRB(0, 726, 1280, 800),
         epsilon: _tolerance,

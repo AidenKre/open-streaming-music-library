@@ -3,8 +3,9 @@ import 'dart:ui' show Rect, VoidCallback;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/ui/design/sign.dart';
 
-/// Something a row offers while a pointer is over it or the keyboard focus is
-/// in it: 'Play next', '+ Queue'.
+/// Something that can be done with a row, offered while a pointer is over it or
+/// the keyboard focus is in it, or with all that is selected: 'Play next',
+/// '+ Queue'.
 @immutable
 class RowAction {
   const RowAction({

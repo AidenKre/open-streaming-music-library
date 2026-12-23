@@ -1,7 +1,8 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/ink_marks.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/rough_cut.dart';
+
+import 'ink_marks.dart';
+import 'osml_theme.dart';
+import 'rough_cut.dart';
 
 /// The paper under a bar at the bottom of the window, torn along its top. The
 /// tear reaches a few pixels past the top of [child].
