@@ -1,5 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+
+import 'job_row_face.dart';
+import 'job_row_words.dart';
 
 /// How a job stands. Each has a sign in an ink of its own, and a word that a
 /// screen reader says after the title.
@@ -85,5 +90,16 @@ class JobRow extends StatelessWidget {
   final List<Button> buttons;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: spokenText,
+      value: percent,
+      child: OsmlLayoutBuilder(
+        builder: (_, layout) =>
+            JobRowFace(this, isWide: layout.atLeast(.medium)),
+      ),
+    ),
+  );
 }
