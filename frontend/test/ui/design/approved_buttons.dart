@@ -147,7 +147,8 @@ List<DrawnPart> _controls(
     ),
 ];
 
-DrawnPart _downloaded({required bool isChosen}) => (
+/// The chip that narrows the Library to what is on this device, on a phone.
+DrawnPart approvedDownloadedChip({required bool isChosen}) => (
   at: const Rect.fromLTWH(196, 166, 178, 44),
   part: Chip(label: 'Downloaded', isChosen: isChosen, onTap: _ignore),
   typed: isChosen ? '[√]Downloaded' : '[]Downloaded',
@@ -498,11 +499,11 @@ final _albums = DrawnButtons('albums', compact, [
     typed: 'Recentlyaddedv',
     opensMenu: true,
   ),
-  _downloaded(isChosen: false),
+  approvedDownloadedChip(isChosen: false),
 ]);
 
 final _tracksOffline = DrawnButtons('banners', compact, [
-  _downloaded(isChosen: true),
+  approvedDownloadedChip(isChosen: true),
 ], isApprovedInLight: false);
 
 final _settings = DrawnButtons('settings', compact, [

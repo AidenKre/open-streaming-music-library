@@ -9,6 +9,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/state_renders.dart';
+import '../design/approved_buttons.dart';
 import '../design/approved_places.dart';
 import '../design/buttons.dart';
 import '../design/print_piece.dart';
@@ -28,12 +29,6 @@ const _chipStates = <_ChipState>[
   (name: 'on', isOn: true, isFocused: false, enter: enterWithoutInput),
   (name: 'focused', isOn: false, isFocused: true, enter: enterByTab),
 ];
-
-/// Where the approved Library has the chip on a phone.
-const _approvedChip = Rect.fromLTWH(196, 166, 178, 44);
-
-/// Where its letters begin there and how wide they are.
-const _approvedLetters = (left: 202.0, width: 126.0);
 
 void main() {
   setUpAll(loadAppFonts);
@@ -59,7 +54,7 @@ void _chipTests() {
               Stack(
                 children: [
                   Positioned.fromRect(
-                    rect: _approvedChip,
+                    rect: approvedDownloadedChip(isChosen: state.isOn).at,
                     child: DownloadedChip(isOn: state.isOn, onTap: () {}),
                   ),
                 ],
@@ -75,19 +70,21 @@ void _chipTests() {
 
 void _expectChip(WidgetTester tester, _ChipState state, double textScale) {
   expect(tester.takeException(), isNull);
+  final approved = approvedDownloadedChip(isChosen: state.isOn);
+  final approvedLetters = approved.letters!;
   final (:typed, :place) = lettersIn(tester, _chip);
-  expect(typed, state.isOn ? '[√]Downloaded' : '[]Downloaded');
-  final letters = place.shift(_approvedChip.topLeft);
+  expect(typed, approved.typed);
+  final letters = place.shift(approved.at.topLeft);
   expect(
     letters.left,
-    closeTo(_approvedLetters.left, approvedLetterTolerance),
+    closeTo(approvedLetters.left, approvedLetterTolerance),
     reason: 'at $textScale',
   );
-  expect(letters.right, lessThanOrEqualTo(_approvedChip.right));
+  expect(letters.right, lessThanOrEqualTo(approved.at.right));
   if (textScale == 1) {
     expect(
       letters.width,
-      closeTo(_approvedLetters.width, approvedLetterTolerance),
+      closeTo(approvedLetters.width, approvedLetterTolerance),
     );
   }
   final ring = find.descendant(of: _chip, matching: find.byType(FocusRing));
