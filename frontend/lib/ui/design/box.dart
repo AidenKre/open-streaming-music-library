@@ -46,36 +46,11 @@ class Box extends StatelessWidget {
             cut: cut ?? (seed: seed, amplitude: 1.4),
           )
         : null,
-    foregroundPainter: _FramePainter(
+    foregroundPainter: FramePainter(
       marks: marks,
       ink: context.osml.color(color),
       seed: seed,
     ),
     child: child,
   );
-}
-
-class _FramePainter extends CustomPainter {
-  const _FramePainter({
-    required this.marks,
-    required this.ink,
-    required this.seed,
-  });
-
-  final FrameMarks marks;
-  final Color ink;
-  final int seed;
-
-  @override
-  void paint(Canvas canvas, Size size) => paintFrame(
-    canvas,
-    Offset.zero & size,
-    marks: marks,
-    ink: ink,
-    seed: seed,
-  );
-
-  @override
-  bool shouldRepaint(_FramePainter old) =>
-      marks != old.marks || ink != old.ink || seed != old.seed;
 }

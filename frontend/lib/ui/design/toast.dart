@@ -204,8 +204,10 @@ class _ToastPaper extends StatelessWidget {
           color: color(.panelAlt),
           cut: (seed: 63, amplitude: 1),
         ),
-        foregroundPainter: _FramePainter(
+        foregroundPainter: FramePainter(
+          marks: .closed,
           ink: color(.firstInk).withValues(alpha: 0.8),
+          seed: 64,
         ),
         child: child,
       ),
@@ -231,22 +233,4 @@ class _UnderPrintPainter extends CustomPainter {
   @override
   bool shouldRepaint(_UnderPrintPainter old) =>
       shadow != old.shadow || hatchInk != old.hatchInk;
-}
-
-class _FramePainter extends CustomPainter {
-  const _FramePainter({required this.ink});
-
-  final Color ink;
-
-  @override
-  void paint(Canvas canvas, Size size) => paintFrame(
-    canvas,
-    Offset.zero & size,
-    marks: .closed,
-    ink: ink,
-    seed: 64,
-  );
-
-  @override
-  bool shouldRepaint(_FramePainter old) => ink != old.ink;
 }

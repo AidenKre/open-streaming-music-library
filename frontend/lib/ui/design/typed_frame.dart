@@ -66,3 +66,29 @@ void paintFrame(
   }
   corners.dispose();
 }
+
+/// Types a frame along the edges of its box, as [paintFrame] does.
+class FramePainter extends CustomPainter {
+  const FramePainter({
+    required this.marks,
+    required this.ink,
+    required this.seed,
+  });
+
+  final FrameMarks marks;
+  final Color ink;
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) => paintFrame(
+    canvas,
+    Offset.zero & size,
+    marks: marks,
+    ink: ink,
+    seed: seed,
+  );
+
+  @override
+  bool shouldRepaint(FramePainter old) =>
+      marks != old.marks || ink != old.ink || seed != old.seed;
+}
