@@ -1,0 +1,75 @@
+import 'package:flutter/foundation.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// A yes-or-no question, as view model state.
+@immutable
+final class ConfirmPrompt {
+  const ConfirmPrompt({
+    required this.title,
+    required this.body,
+    required this.confirmLabel,
+    this.destructive = false,
+    required this.onConfirm,
+    required this.onCancel,
+  });
+
+  final String title;
+  final String body;
+  final String confirmLabel;
+  final bool destructive;
+  final void Function() onConfirm;
+  final void Function() onCancel;
+}
+
+/// Every published prompt is answered exactly once: by [confirm], by [cancel],
+/// or as a cancel when another prompt replaces it.
+abstract interface class PromptCommands {
+  /// Makes [prompt] the active one. Publishing the active prompt again does
+  /// nothing.
+  void publish(ConfirmPrompt prompt);
+
+  /// Closes [prompt], then calls its confirm. Does nothing unless it is the
+  /// active one.
+  void confirm(ConfirmPrompt prompt);
+
+  /// Closes [prompt], then calls its cancel. Does nothing unless it is the
+  /// active one.
+  void cancel(ConfirmPrompt prompt);
+}
+
+class ActivePrompt extends Notifier<ConfirmPrompt?> implements PromptCommands {
+  @override
+  ConfirmPrompt? build() => null;
+
+  @override
+  void publish(ConfirmPrompt prompt) {
+    final replaced = state;
+    if (identical(replaced, prompt)) return;
+    state = prompt;
+    replaced?.onCancel();
+  }
+
+  @override
+  void confirm(ConfirmPrompt prompt) {
+    if (!_isActive(prompt)) return;
+    state = null;
+    prompt.onConfirm();
+  }
+
+  @override
+  void cancel(ConfirmPrompt prompt) {
+    if (!_isActive(prompt)) return;
+    state = null;
+    prompt.onCancel();
+  }
+
+  bool _isActive(ConfirmPrompt prompt) => identical(state, prompt);
+}
+
+final activePromptProvider = NotifierProvider<ActivePrompt, ConfirmPrompt?>(
+  ActivePrompt.new,
+);
+
+final promptCommandsProvider = Provider<PromptCommands>(
+  (ref) => ref.watch(activePromptProvider.notifier),
+);

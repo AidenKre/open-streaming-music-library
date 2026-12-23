@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:ui' show AppLifecycleState;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
@@ -35,22 +35,16 @@ class AppLifecycleService {
       unawaited(_ref.read(listenRecorderProvider).appLifecycleChanged(state));
     }
   }
+
+  bool _isForeground(AppLifecycleState state) => switch (state) {
+    AppLifecycleState.resumed => true,
+    AppLifecycleState.inactive =>
+      _ref.read(capabilitiesProvider).unfocusedWindowIsInFront,
+    AppLifecycleState.hidden ||
+    AppLifecycleState.paused ||
+    AppLifecycleState.detached => false,
+  };
 }
-
-bool _isForeground(AppLifecycleState state) => switch (state) {
-  AppLifecycleState.resumed => true,
-  AppLifecycleState.inactive => _isDesktop,
-  AppLifecycleState.hidden ||
-  AppLifecycleState.paused ||
-  AppLifecycleState.detached => false,
-};
-
-bool get _isDesktop => switch (defaultTargetPlatform) {
-  TargetPlatform.macOS ||
-  TargetPlatform.windows ||
-  TargetPlatform.linux => true,
-  _ => false,
-};
 
 final appLifecycleServiceProvider = Provider<AppLifecycleService>(
   AppLifecycleService.new,
