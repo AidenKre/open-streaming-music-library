@@ -272,7 +272,9 @@ def test_a_boot_without_proven_marks_deletes_nobody_and_says_so_once(
     with TestClient(main.app) as client:
         assert client.get("/app/info").status_code == 200
 
-    said = [r.getMessage() for r in caplog.records if "No account is deleted" in r.getMessage()]
+    said = [
+        r.getMessage() for r in caplog.records if "Account deletion is stopped" in r.getMessage()
+    ]
     assert len(said) == 1, said
     assert MARK_FILE in said[0] and str(tmp_path) not in said[0]
     for uid in (user_delete_world.sam, user_delete_world.alex):
@@ -301,4 +303,4 @@ def test_a_disk_gone_between_two_resumed_deletes_stops_and_says_so_once(
     user_delete.resume_user_deletes(user_delete_world.db, paths)
 
     assert len(ran) == 1
-    assert caplog.text.count("No account is deleted") == 1
+    assert caplog.text.count("Account deletion is stopped") == 1

@@ -74,7 +74,7 @@ def test_a_later_start_never_writes_the_files_again(
     assert db.read_setting(MARK_KEY) == value
     assert not (tmp_path / "music" / MARK_FILE).exists()
     assert (tmp_path / "import-users" / MARK_FILE).read_text() == "another disk"
-    assert caplog.text.count("No account is deleted") == 1  # also with none waiting
+    assert caplog.text.count("Account deletion is stopped") == 1  # also with none waiting
 
 
 def test_each_value_is_random(tmp_path: Path) -> None:

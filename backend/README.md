@@ -210,7 +210,7 @@ backend/
 
 ### The music disk
 
-The server wrote one random value into both `.server-mark` files and keeps the same value in its database. While a mark is missing or different (the disk is not mounted, or another disk is at that path), it deletes no account: it says so in its log at each start, naming the mark, and `users delete` refuses. Deleting an account would otherwise leave its music behind without an owner.
+The server wrote one random value into both `.server-mark` files and keeps the same value in its database. While a mark is missing or different (the disk is not mounted, or another disk is at that path), it deletes no account and stops a deletion under way: it says so in its log, naming the mark, at each start, and `users delete` refuses. Deleting an account would otherwise leave its music behind without an owner.
 
 After moving the music to another disk on purpose:
 

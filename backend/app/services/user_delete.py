@@ -1,8 +1,9 @@
 """Offline hard delete of one user (``users delete``).
 
 Five idempotent steps; the ``users`` row goes last so a rerun always finds
-the user. Only ever run with the server stopped. No account is deleted while
-the disk marks are not proven (``disk_marks``).
+the user. Only ever run with the server stopped. The disk marks
+(``disk_marks``) are checked before every step, and a deletion stops while they
+are not proven.
 """
 
 import logging
@@ -140,7 +141,7 @@ def require_disk_marks(db: Database, paths: DeletePaths) -> None:
     problem = disk_mark_problem(db, paths.music_library_dir, paths.user_import_dir)
     if problem:
         raise DiskNotProven(
-            f"No account is deleted: {problem}. Check that the music disk is mounted. If the "
+            f"Account deletion is stopped: {problem}. Check that the music disk is mounted. If the "
             "music was moved on purpose, stop the server and run `library write-marks`."
         )
 
@@ -224,6 +225,8 @@ def run_user_delete(db: Database, user_id: int, paths: DeletePaths) -> None:
     others = [u for u in db.list_user_folders() if u["id"] != user_id]
     check_delete_guards(user, paths, others=others)
     for step in STEPS:
+        # A disk that went away looks like folders already removed.
+        require_disk_marks(db, paths)
         step(db, user, paths)
 
 

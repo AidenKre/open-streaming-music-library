@@ -6,9 +6,12 @@ from pathlib import Path
 import pytest
 
 from app.core.instance_lock import acquire_instance_lock
+from app.database.database import Database
+from app.services import user_delete
 from app.services.disk_marks import MARK_FILE, MARK_KEY, disk_mark_problem
 from app.services.user_delete import DeletePaths, DiskNotProven, run_user_delete
-from tests.cli_fixtures import CliResult, run_cli
+from tests.cli_fixtures import CliResult, run_cli, sql
+from tests.rows import must
 from tests.user_delete_world import World, dump, exists
 
 
@@ -61,7 +64,7 @@ def test_users_delete_refuses_with_a_missing_or_different_mark(
 
     assert result.code == 1
     assert f"in the {folder} {reason}" in result.err
-    assert result.err.count("No account is deleted") == 1
+    assert result.err.count("Account deletion is stopped") == 1
     assert asked == []
     _sam_untouched(user_delete_world, before)
 
@@ -78,7 +81,7 @@ def test_a_disk_gone_while_the_name_is_typed_deletes_nothing(
     result = _delete(user_delete_world, tmp_path, confirm)
 
     assert result.code == 1
-    assert "No account is deleted" in result.err
+    assert "Account deletion is stopped" in result.err
     _sam_untouched(user_delete_world, before)
 
 
@@ -94,6 +97,38 @@ def test_the_delete_itself_refuses_before_it_marks_the_user(user_delete_world: W
         )
 
     _sam_untouched(user_delete_world, before)
+
+
+def test_a_disk_gone_during_a_delete_keeps_the_rows_and_a_rerun_finishes(
+    user_delete_world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = user_delete_world
+    paths = DeletePaths.from_settings(world.settings)
+    music, away = paths.music_library_dir, tmp_path / "away"
+    count = "SELECT count(*) FROM tracks WHERE owner_id = ?"
+    steps = list(user_delete.STEPS)
+
+    def lose_the_disk_first(*args: *tuple[Database, dict, DeletePaths]) -> None:
+        music.rename(away)
+        user_delete.remove_files(*args)
+
+    patched = [lose_the_disk_first if s is user_delete.remove_files else s for s in steps]
+    monkeypatch.setattr(user_delete, "STEPS", patched)
+
+    with pytest.raises(DiskNotProven):
+        run_user_delete(world.db, world.sam, paths)
+
+    assert must(world.db.get_user(world.sam))["deleting_at"] is not None
+    assert sql(world.db, count, (world.sam,)) == [(2,)]
+
+    away.rename(music)
+    monkeypatch.setattr(user_delete, "STEPS", steps)
+    run_user_delete(world.db, world.sam, paths)
+
+    assert world.db.get_user(world.sam) is None
+    assert sql(world.db, count, (world.sam,)) == [(0,)]
+    assert not exists(world.files["sam_music"])
+    assert world.files["alex_master"].exists()
 
 
 def test_write_marks_stores_a_new_value_and_users_delete_works_again(
