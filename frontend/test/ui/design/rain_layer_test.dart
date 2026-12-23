@@ -10,6 +10,8 @@ import 'rain_stage.dart';
 const _red = Color(0xFFFF0000);
 const _green = Color(0xFF00FF00);
 const _blue = Color(0xFF0000FF);
+const _black = Color(0xFF000000);
+const _white = Color(0xFFFFFFFF);
 
 void main() {
   setUpAll(loadAppFonts);
@@ -24,17 +26,23 @@ RainLayer _layer({
   bool isFalling = true,
   Color firstInk = _blue,
   Color secondInk = _red,
+  Color background = _black,
   double? edge = 300,
 }) => RainLayer(
   isFalling: isFalling,
   firstInk: firstInk,
   secondInk: secondInk,
+  background: background,
   edge: edge,
 );
 
-RainStage _stage(WidgetTester tester, {RainLayer? layer}) => RainStage(
+RainStage _stage(
+  WidgetTester tester, {
+  RainLayer? layer,
+  Size size = const Size(300, 400),
+}) => RainStage(
   tester,
-  size: const Size(300, 400),
+  size: size,
   rain: ({required isFalling}) => layer ?? _layer(isFalling: isFalling),
 );
 
@@ -133,6 +141,7 @@ void _changeTests() {
   for (final (change, layer) in [
     ('another first ink', _layer(firstInk: _green)),
     ('another second ink', _layer(secondInk: _green)),
+    ('another background', _layer(background: _white)),
     ('a higher edge', _layer(edge: 180)),
     ('no edge any more', _layer(edge: null)),
   ]) {
@@ -154,6 +163,24 @@ void _changeTests() {
       expect((await paintingOf(tester)).looksLike(wanted), isTrue);
     });
   }
+
+  testWidgets('a layer that is laid out larger, and not built again, rains '
+      'over all of its new area', (tester) async {
+    const time = Duration(milliseconds: 1300);
+    const larger = Size(400, 500);
+    final layer = _layer(edge: null);
+    await _stage(tester, layer: layer, size: larger).show();
+    await tester.pump(time);
+    final wanted = await paintingOf(tester);
+
+    final stage = _stage(tester, layer: layer);
+    await stage.show();
+    await tester.pump(time);
+    stage.size = larger;
+    await stage.show();
+
+    expect((await paintingOf(tester)).looksLike(wanted), isTrue);
+  });
 
   testWidgets('rain that is switched off leaves nothing on the page', (
     tester,

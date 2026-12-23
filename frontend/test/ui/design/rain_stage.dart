@@ -16,9 +16,9 @@ class RainStage {
   }
 
   final WidgetTester _tester;
-  final Size size;
+  Size size;
 
-  /// Builds the piece; [show] puts it on the sheet.
+  /// Builds the piece; [show] puts it on the sheet in its [size].
   Widget Function({required bool isFalling}) rain;
 
   final _area = PanelArea();

@@ -35,6 +35,13 @@ const _scenes = <_Scene>[
   ),
   (state: 'home', size: _wide, page: homeOnWide, bar: barOnWide, barHeight: 62),
   (
+    state: 'home_queue',
+    size: _wide,
+    page: homeOnWideWithQueue,
+    bar: barOnWide,
+    barHeight: 62,
+  ),
+  (
     state: 'sign_in',
     size: _compact,
     page: signInOnCompact,
@@ -57,6 +64,7 @@ Widget _window(_Scene scene, OsmlTokens tokens, ui.Image cover) {
   final top = scene.size.height - scene.barHeight;
   final firstInk = tokens.color(.firstInk);
   final secondInk = tokens.color(.secondInk);
+  final background = tokens.color(.background);
   return Stack(
     fit: StackFit.expand,
     children: [
@@ -67,6 +75,7 @@ Widget _window(_Scene scene, OsmlTokens tokens, ui.Image cover) {
           isFalling: true,
           firstInk: firstInk,
           secondInk: secondInk,
+          background: background,
           edge: scene.bar == null ? null : top,
         ),
       ),
@@ -81,6 +90,7 @@ Widget _window(_Scene scene, OsmlTokens tokens, ui.Image cover) {
                 isFalling: true,
                 firstInk: firstInk,
                 secondInk: secondInk,
+                background: background,
               ),
             ],
           ),

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 import 'rain_clock.dart';
+import 'rain_marks.dart';
 import 'rain_painter.dart';
 import 'rainfall.dart';
 
@@ -18,6 +19,7 @@ class RainLayer extends StatefulWidget {
     required this.isFalling,
     required this.firstInk,
     required this.secondInk,
+    required this.background,
     this.edge,
   });
 
@@ -26,6 +28,9 @@ class RainLayer extends StatefulWidget {
 
   final Color firstInk;
   final Color secondInk;
+
+  /// The colour of the page, which says how much ink a mark needs to be seen.
+  final Color background;
 
   /// How far below the top of the layer the rain lands, on what stands in front
   /// of it there. Null where it falls out at the foot.
@@ -58,6 +63,7 @@ class _RainLayerState extends State<RainLayer> with RainClock {
               inkMarks: _inkMarks,
               firstInk: widget.firstInk,
               secondInk: widget.secondInk,
+              background: widget.background,
             )
           : null,
     ),
@@ -71,6 +77,7 @@ class _RainLayerPainter extends RainPainter {
     required super.inkMarks,
     required super.firstInk,
     required super.secondInk,
+    required super.background,
   }) : super(repaint: time);
 
   final ValueListenable<Duration> time;
@@ -82,7 +89,7 @@ class _RainLayerPainter extends RainPainter {
   Iterable<RainMark> marksOn(Size size) {
     var rain = _rain;
     if (rain == null || rain.page != size) {
-      rain = _rain = Rainfall(size, edge: edge);
+      rain = _rain = Rainfall(size, leastInk: leastInk, edge: edge);
     }
     return [
       for (final drop in rain.dropsAt(time.value)) ...drop,

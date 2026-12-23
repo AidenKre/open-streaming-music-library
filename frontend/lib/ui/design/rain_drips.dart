@@ -5,7 +5,6 @@ import 'ink_marks.dart';
 import 'rain_clock.dart';
 import 'rain_marks.dart';
 import 'rain_painter.dart';
-import 'rainfall.dart';
 
 /// Water that now and then drips from the two ends of the upper edge of a bar
 /// and runs down its front. It is laid over the bar, in the same box.
@@ -19,6 +18,7 @@ class RainDrips extends StatefulWidget {
     required this.isFalling,
     required this.firstInk,
     required this.secondInk,
+    required this.background,
   });
 
   /// Without rain nothing drips.
@@ -26,6 +26,9 @@ class RainDrips extends StatefulWidget {
 
   final Color firstInk;
   final Color secondInk;
+
+  /// The colour of the page, which says how much ink a drip needs to be seen.
+  final Color background;
 
   @override
   State<RainDrips> createState() => _RainDripsState();
@@ -35,8 +38,11 @@ class _RainDripsState extends State<RainDrips> with RainClock {
   final _inkMarks = InkMarks();
   final _drips = {
     for (final end in _BarEnd.values)
-      end: ValueNotifier(end.dripAt(Duration.zero)),
+      end: ValueNotifier(const <_DripCharacter>[]),
   };
+
+  /// Zero until the bar is laid out.
+  var _barHeight = 0.0;
 
   @override
   bool get isFalling => widget.isFalling;
@@ -51,7 +57,7 @@ class _RainDripsState extends State<RainDrips> with RainClock {
   /// nothing moves there.
   void _takeDrips() {
     for (final MapEntry(key: end, value: shown) in _drips.entries) {
-      final drip = end.dripAt(rainTime.value);
+      final drip = end.dripAt(rainTime.value, _barHeight);
       if (!listEquals(drip, shown.value)) shown.value = drip;
     }
   }
@@ -67,28 +73,33 @@ class _RainDripsState extends State<RainDrips> with RainClock {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Stack(
-      children: [
-        for (final MapEntry(key: end, value: shown) in _drips.entries)
-          Positioned.fromRect(
-            rect: end.stripOf(constraints.biggest),
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: widget.isFalling
-                    ? _DripPainter(
-                        end: end,
-                        barWidth: constraints.maxWidth,
-                        drip: shown,
-                        inkMarks: _inkMarks,
-                        firstInk: widget.firstInk,
-                        secondInk: widget.secondInk,
-                      )
-                    : null,
+    builder: (context, constraints) {
+      _barHeight = constraints.maxHeight;
+      _takeDrips();
+      return Stack(
+        children: [
+          for (final MapEntry(key: end, value: shown) in _drips.entries)
+            Positioned.fromRect(
+              rect: end.stripOf(constraints.biggest),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: widget.isFalling
+                      ? _DripPainter(
+                          end: end,
+                          barWidth: constraints.maxWidth,
+                          drip: shown,
+                          inkMarks: _inkMarks,
+                          firstInk: widget.firstInk,
+                          secondInk: widget.secondInk,
+                          background: widget.background,
+                        )
+                      : null,
+                ),
               ),
             ),
-          ),
-      ],
-    ),
+        ],
+      );
+    },
   );
 }
 
@@ -129,14 +140,17 @@ enum _BarEnd {
     return ((x / rainCell.width).floor() + 0.5) * rainCell.width;
   }
 
-  /// The drip that hangs or runs here at [time]; empty between two of them.
-  List<_DripCharacter> dripAt(Duration time) {
+  /// The drip that hangs or runs here at [time], down to the foot of a bar of
+  /// [barHeight]; empty between two of them.
+  List<_DripCharacter> dripAt(Duration time, double barHeight) {
     final period = rainLoop.inSeconds / dripsInLoop;
     // The two ends begin apart, so that they seldom drip together.
     final first = noise(index, 738, 405);
     final age = (rainSecondsAt(time) / period + first) % 1 * period;
     const swelling = 0.9;
-    return age < swelling ? _hangingFor(age) : _runningFor(age - swelling);
+    return age < swelling
+        ? _hangingFor(age)
+        : _runningFor(age - swelling, barHeight);
   }
 
   static final double _cornerY = rainCell.height / 2;
@@ -160,21 +174,21 @@ enum _BarEnd {
       ),
   ];
 
-  /// The drop runs faster and faster. When the wet corner dries it has come
-  /// down 200 pixels, which is past the foot of a bar.
-  List<_DripCharacter> _runningFor(double age) {
-    if (age >= 0.5) return const [];
+  /// The drop runs faster and faster until it is past the foot of the bar. The
+  /// corner stays wet for half a second.
+  List<_DripCharacter> _runningFor(double age, double barHeight) {
     final headY = _cornerY + rainCell.height + 750 * age * age;
     final headRow = (headY / rainCell.height).floor();
     return [
-      (
-        character: '!',
-        y: (headRow + 0.5) * rainCell.height,
-        size: 13,
-        weight: FontWeight(720),
-        strength: 1,
-      ),
-      if (headRow > 1)
+      if (headRow * rainCell.height < barHeight)
+        (
+          character: '!',
+          y: (headRow + 0.5) * rainCell.height,
+          size: 13,
+          weight: FontWeight(720),
+          strength: 1,
+        ),
+      if (headRow > 1 && (headRow - 1) * rainCell.height < barHeight)
         (
           character: ':',
           y: (headRow - 0.5) * rainCell.height,
@@ -182,25 +196,27 @@ enum _BarEnd {
           weight: FontWeight(520),
           strength: 0,
         ),
-      (
-        character: "'",
-        y: _cornerY,
-        size: 12,
-        weight: FontWeight.w500,
-        strength: 0,
-      ),
+      if (age < 0.5)
+        (
+          character: "'",
+          y: _cornerY,
+          size: 12,
+          weight: FontWeight.w500,
+          strength: 0,
+        ),
     ];
   }
 }
 
 class _DripPainter extends RainPainter {
-  const _DripPainter({
+  _DripPainter({
     required this.end,
     required this.barWidth,
     required this.drip,
     required super.inkMarks,
     required super.firstInk,
     required super.secondInk,
+    required super.background,
   }) : super(repaint: drip);
 
   final _BarEnd end;
@@ -219,7 +235,7 @@ class _DripPainter extends RainPainter {
           turn: 0,
           weight: part.weight,
           isFirstInk: end.isFirstInk,
-          opacity: rainInkOf(part.strength, isFirstInk: end.isFirstInk),
+          opacity: leastInk.orMore(part.strength, isFirstInk: end.isFirstInk),
         )),
     ];
   }

@@ -28,18 +28,23 @@ RainDrips _drips({
   bool isFalling = true,
   Color firstInk = const Color(0xFF0000FF),
   Color secondInk = const Color(0xFFFF0000),
-}) => RainDrips(isFalling: isFalling, firstInk: firstInk, secondInk: secondInk);
+}) => RainDrips(
+  isFalling: isFalling,
+  firstInk: firstInk,
+  secondInk: secondInk,
+  background: const Color(0xFF000000),
+);
 
-RainStage _stage(WidgetTester tester) {
+RainStage _stage(WidgetTester tester, {Size bar = _bar}) {
   // Just the sheet with the bar, as the test looks at many pictures of it.
   tester.view
     ..devicePixelRatio = 1
     ..physicalSize = Size(
-      _bar.width + 2 * pieceMargin,
-      _bar.height + 2 * pieceMargin,
+      bar.width + 2 * pieceMargin,
+      bar.height + 2 * pieceMargin,
     );
   addTearDown(tester.view.reset);
-  return RainStage(tester, size: _bar, rain: _drips);
+  return RainStage(tester, size: bar, rain: _drips);
 }
 
 void _dripTests() {
@@ -74,6 +79,29 @@ void _dripTests() {
 
     expect(wetEnds, {_leftEnd, _rightEnd});
     expect(stepsWithoutFrame, greaterThan(30));
+  });
+
+  testWidgets('a drip runs down to the foot of a high bar at both ends', (
+    tester,
+  ) async {
+    const high = Size(300, 227);
+    final stage = _stage(tester, bar: high);
+    await stage.show();
+    final wetFeet = <Rect>{};
+
+    for (var past = Duration.zero; past < _round; past += rainStep) {
+      if (await stage.framesIn(rainStep) == 0) continue;
+      final painting = await paintingOf(tester);
+      wetFeet.addAll([
+        for (final end in const [_leftEnd, _rightEnd])
+          if (Rect.fromLTRB(end.left, high.height - 20, end.right, high.height)
+              case final foot
+              when painting.boundsOf(isInked, within: foot) != null)
+            foot,
+      ]);
+    }
+
+    expect(wetFeet, hasLength(2));
   });
 
   testWidgets('new inks show at once on a drip that runs', (tester) async {

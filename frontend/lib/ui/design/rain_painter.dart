@@ -1,16 +1,17 @@
 import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
-import 'rainfall.dart';
+import 'rain_marks.dart';
 
 /// Prints marks of rain in the two inks, those in its box only. It takes no
 /// press.
 abstract class RainPainter extends CustomPainter {
-  const RainPainter({
+  RainPainter({
     required super.repaint,
     required this.inkMarks,
     required this.firstInk,
     required this.secondInk,
+    required this.background,
   });
 
   /// Kept by the widget, so that a character is laid out once for all frames.
@@ -18,6 +19,15 @@ abstract class RainPainter extends CustomPainter {
 
   final Color firstInk;
   final Color secondInk;
+
+  /// What the marks are printed on.
+  final Color background;
+
+  late final leastInk = LeastInk.on(
+    background,
+    firstInk: firstInk,
+    secondInk: secondInk,
+  );
 
   Iterable<RainMark> marksOn(Size size);
 
@@ -49,5 +59,7 @@ abstract class RainPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant RainPainter oldDelegate) =>
-      firstInk != oldDelegate.firstInk || secondInk != oldDelegate.secondInk;
+      firstInk != oldDelegate.firstInk ||
+      secondInk != oldDelegate.secondInk ||
+      background != oldDelegate.background;
 }

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/rain_marks.dart';
 import 'package:frontend/ui/design/rainfall.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
@@ -150,18 +151,23 @@ void _hueTests() {
   });
 }
 
+LeastInk _leastInkOf(OsmlTokens osml) => LeastInk.on(
+  osml.color(.background),
+  firstInk: osml.color(.firstInk),
+  secondInk: osml.color(.secondInk),
+);
+
 void _rainTests() {
   const List<OsmlColor> texts = [.text, .textMuted, .error, .success, .warning];
 
   test('a text keeps its contrast over a drop of rain on the background, in '
       'both themes', () {
-    final rain = Rainfall(const Size(390, 844));
-    final marks = [
-      for (var second = 0; second < 20; second++)
-        for (final drop in rain.dropsAt(Duration(seconds: second))) ...drop,
-    ];
-
     for (final MapEntry(key: theme, value: osml) in osmlThemes.entries) {
+      final rain = Rainfall(const Size(390, 844), leastInk: _leastInkOf(osml));
+      final marks = [
+        for (var second = 0; second < 20; second++)
+          for (final drop in rain.dropsAt(Duration(seconds: second))) ...drop,
+      ];
       for (final ink in const [OsmlColor.firstInk, OsmlColor.secondInk]) {
         final densest = [
           for (final mark in marks)
@@ -178,6 +184,27 @@ void _rainTests() {
             reason: '${text.name} over a drop of ${ink.name}, $theme',
           );
         }
+      }
+    }
+  });
+
+  test('the least ink of a mark of rain can just be told from the background, '
+      'in both themes', () {
+    for (final MapEntry(key: theme, value: osml) in osmlThemes.entries) {
+      for (final ink in const [OsmlColor.firstInk, OsmlColor.secondInk]) {
+        final least = _leastInkOf(osml).orMore(0, isFirstInk: ink == .firstInk);
+        final contrast = _contrast(
+          Color.alphaBlend(
+            osml.color(ink).withValues(alpha: least),
+            osml.color(.background),
+          ),
+          osml.color(.background),
+        );
+        expect(
+          contrast,
+          inInclusiveRange(4.5, 5),
+          reason: '${ink.name}, $theme',
+        );
       }
     }
   });

@@ -5,19 +5,6 @@ import 'ink_marks.dart';
 import 'rain_clock.dart';
 import 'rain_marks.dart';
 
-/// A character struck once: with its middle at [center] of the page, in the
-/// type size [size] and turned clockwise by [turn] radians, in the first or the
-/// second of the two print inks.
-typedef RainMark = ({
-  String character,
-  Offset center,
-  double size,
-  double turn,
-  FontWeight weight,
-  bool isFirstInk,
-  double opacity,
-});
-
 /// Where the rain stands on a page after it has fallen for a time. A page of
 /// the same size always has the same rain, and after 20 seconds it begins
 /// again without a seam.
@@ -25,9 +12,11 @@ typedef RainMark = ({
 /// Every character is struck twice, in one ink and, a little off and paler, in
 /// the other. The marks are in the order they are struck in.
 class Rainfall {
-  Rainfall(this.page, {this.edge});
+  Rainfall(this.page, {required this.leastInk, this.edge});
 
   final Size page;
+
+  final LeastInk leastInk;
 
   /// How far below the top of the page the rain lands, over the whole width.
   /// Without one it falls out at the foot of the page.
@@ -62,9 +51,11 @@ class Rainfall {
     ];
     final middle = edge - rainCell.height / 2;
     return [
-      ..._lineOfWater(landings, now, middle),
+      // Its other print is struck 3 pixels lower and has to be in sight too.
+      ..._lineOfWater(landings, now, middle - 3),
       for (final landing in landings)
-        if (landing.age < _splashSeconds) ..._splashOf(landing, middle),
+        if (landing.age < _splashSeconds)
+          ..._splashOf(landing, middle, leastInk),
     ];
   }
 
@@ -96,7 +87,7 @@ class Rainfall {
       turn: _lean,
       weight: FontWeight(weight.round()),
       isFirstInk: drop.isFirstInk,
-      opacity: 0.2 * rainInkOf(strength, isFirstInk: drop.isFirstInk),
+      opacity: 0.2 * leastInk.orMore(strength, isFirstInk: drop.isFirstInk),
     ));
   }
 
@@ -128,7 +119,7 @@ class Rainfall {
         turn: 0,
         weight: FontWeight(520 + 60 * level),
         isFirstInk: isFirstInk,
-        opacity: rainInkOf(
+        opacity: leastInk.orMore(
           0.6 + 0.4 * math.min(1, depth),
           isFirstInk: isFirstInk,
         ),
@@ -141,7 +132,7 @@ class Rainfall {
         turn: 0,
         weight: const FontWeight(520),
         isFirstInk: isFirstInk,
-        opacity: rainInkOf(0, isFirstInk: isFirstInk),
+        opacity: leastInk.orMore(0, isFirstInk: isFirstInk),
       ));
     }
   }
@@ -285,8 +276,12 @@ List<_Drop> _dropsOf(Size page, double? edge) {
 }
 
 /// Seven small characters thrown up and to both sides, each fading as it
-/// shrinks. [y] is the middle of the line of water.
-Iterable<RainMark> _splashOf(_Landing landing, double y) sync* {
+/// shrinks. [y] is where the drop has met the edge.
+Iterable<RainMark> _splashOf(
+  _Landing landing,
+  double y,
+  LeastInk leastInk,
+) sync* {
   const characters = ";:,'`\u00B7.";
   final (:drop, :x, :age) = landing;
   final force = 0.7 + 0.6 * drop.nearness;
@@ -312,10 +307,10 @@ Iterable<RainMark> _splashOf(_Landing landing, double y) sync* {
         turn: 0,
         weight: const FontWeight(860),
         isFirstInk: isFirstInk,
-        opacity: rainInkOf(1 - 0.3 * part, isFirstInk: isFirstInk),
+        opacity: leastInk.orMore(1 - 0.3 * part, isFirstInk: isFirstInk),
       ),
       outOfRegister: const Offset(1.65, 1.65),
-      paler: 0.9,
+      inkShare: 0.9,
     );
   }
 }
