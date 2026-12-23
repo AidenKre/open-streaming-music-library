@@ -22,11 +22,11 @@ import '../../helpers/duplicate_check_fixtures.dart';
 DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
     b.banners.singleWhere((x) => x.kind == kind);
 
+/// Unix seconds of 14:02 on a day, local time (the wording is local).
+final at1402 = DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
+
 void main() {
   _batchTimeTests();
-
-  /// Unix seconds of 14:02 today, local time (the wording is local).
-  final at1402 = DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
 
   group('staged matches', () {
     test('exact, same batch: "Same audio as x.flac in this upload"; a '

@@ -42,6 +42,7 @@ void main() {
   _viewModelFilesTests();
   _baseClassTests();
   _featureBoundaryTests();
+  _designLayerTests();
   _lowerLayerTests();
   _scenarioTests();
   _soleImporterTests();
@@ -377,7 +378,7 @@ void _featureBoundaryTests() {
   });
 }
 
-void _lowerLayerTests() {
+void _designLayerTests() {
   test('the design layer imports only itself and packages without a look', () {
     const rain = 'ui/design/effects/rain.dart';
     const forbidden = [
@@ -422,7 +423,9 @@ void _lowerLayerTests() {
     }
     expect(_offences({file: 'const _gap = 8;'}), isEmpty);
   });
+}
 
+void _lowerLayerTests() {
   test('the model imports neither ui/ nor features/', () {
     const forbidden = [
       'ui/login_page.dart',
