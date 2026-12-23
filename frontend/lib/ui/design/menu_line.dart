@@ -28,7 +28,7 @@ class MenuLine extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                width: 12 + scale(34),
+                width: 22 + scale(24),
                 height: scale(body.fontSize!) * body.height!,
                 child: OverflowBox(maxHeight: double.infinity, child: mark),
               ),
