@@ -113,7 +113,7 @@ class BrowseRepository {
   }) {
     return _db
         .watchArtists(
-          orderBy: CollectionOrdering.artists,
+          orderBy: CollectionOrdering.artistsByName,
           limit: limit,
           downloadedOnly: _gridDownloadedOnly(downloadedOnly, offline),
         )
