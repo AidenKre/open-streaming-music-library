@@ -179,7 +179,10 @@ class ItemMenuHarness {
   /// The question that is open after [press].
   Future<ConfirmPrompt> question(ItemMenuSubject subject) async {
     await press(subject, ItemActionKind.deleteDownload);
-    return container.read(activePromptProvider)!;
+    // Read into a variable: in the return of an async function Dart reads the
+    // provider as a FutureOr, which Riverpod answers with null.
+    final prompt = container.read(activePromptProvider);
+    return prompt!;
   }
 
   /// Every call the menu made on the model, whatever piece it was made on.
