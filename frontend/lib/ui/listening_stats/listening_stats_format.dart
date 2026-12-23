@@ -1,8 +1,7 @@
 import 'package:frontend/models/listening_stats.dart';
 import 'package:intl/intl.dart';
 
-/// Listening time as hours and minutes, rounded down. The
-/// model keeps exact seconds; this is the one place they are rounded.
+/// Listening time as hours and minutes, rounded down.
 String formatListeningTime(double seconds) {
   if (seconds <= 0) return '0 min';
   if (seconds < 60) return 'Under 1 min';

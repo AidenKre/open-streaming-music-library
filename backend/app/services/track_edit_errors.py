@@ -60,6 +60,15 @@ def name_in_use() -> TrackEditError:
     )
 
 
+def album_name_in_use(album_name: str) -> TrackEditError:
+    return TrackEditError(
+        409,
+        "album_name_in_use",
+        f'The album name "{album_name}" is already in use. Nothing was changed.',
+        retryable=False,
+    )
+
+
 def server_busy() -> TrackEditError:
     return TrackEditError(
         503,

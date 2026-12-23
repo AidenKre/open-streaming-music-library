@@ -1,4 +1,6 @@
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -8,10 +10,17 @@ import 'package:frontend/services/library_actions.dart';
 class FakeLibraryActions implements LibraryActionControls {
   final calls = <String>[];
 
-  /// What [playFromList] and [playQuery] (the row taps) answer.
+  /// The lists of `playList`, `shuffleList` and `playFrom`, in order.
+  final lists = <PlayableList>[];
+
+  /// What [watchCanPlay] answers for every list.
+  bool canPlay = true;
+
+  /// What [playFromList], [playQuery] and [playFrom] (the row taps) answer.
   PlaybackOutcome playOutcome = const Accepted(1);
 
-  /// What [play], [shuffle], [playNext] and [addToQueue] answer.
+  /// What [play], [shuffle], [playList], [shuffleList], [playNext] and
+  /// [addToQueue] answer.
   PlaybackOutcome scopeOutcome = const Accepted(1);
 
   /// What a play or queue action waits for after it was recorded; it throws
@@ -74,6 +83,30 @@ class FakeLibraryActions implements LibraryActionControls {
     ' downloadedOnly=$downloadedOnly',
     playOutcome,
   );
+
+  @override
+  Future<PlaybackOutcome> playList(PlayableList list) async {
+    calls.add('playList');
+    lists.add(list);
+    return scopeOutcome;
+  }
+
+  @override
+  Future<PlaybackOutcome> shuffleList(PlayableList list) async {
+    calls.add('shuffleList');
+    lists.add(list);
+    return scopeOutcome;
+  }
+
+  @override
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) async {
+    calls.add('playFrom ${track.uuidId}');
+    lists.add(QueryList(query));
+    return playOutcome;
+  }
+
+  @override
+  Stream<bool> watchCanPlay(PlayableList list) => Stream.value(canPlay);
 
   @override
   Future<void> download(LibraryScope scope) =>

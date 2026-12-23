@@ -10,6 +10,7 @@ import 'source_tree.dart';
 final appSources = SourceTree(libSources(), package: 'frontend');
 
 final _features = Layer.folder('features/');
+final settingsFeature = Layer.folder('features/settings/');
 final _models = Layer.folder('models/');
 final _appModels = Layer.folder('models/app/');
 final _playback = Layer.folder('playback/');
@@ -98,6 +99,8 @@ List<Rule> layeringRules(SourceTree lib) {
         'Platform',
         '.platform',
         'accessibilityFeatures',
+        '.locale',
+        '.locales',
       },
       allowed: const {'SystemChannels.platform'},
       because: 'the app asks Capabilities what it can do here',
@@ -200,6 +203,13 @@ List<Rule> _featureRules(SourceTree lib) {
     PrivateSubfoldersRule(
       'features/',
       because: 'a feature is used only through the files directly in it',
+    ),
+    LayerRule(
+      settingsFeature,
+      mayImport: [settingsFeature, Layer.anythingBut(_features)],
+      because:
+          'a feature hands its rows to the Settings page, which knows none of '
+          'them',
     ),
     BaseClassRule(
       _features,

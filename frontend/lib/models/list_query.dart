@@ -42,6 +42,19 @@ final class ListQuery extends ValueEqual {
   final String searchText;
   final LibraryFilter filter;
 
+  /// The same list with only what is downloaded.
+  ListQuery get onlyDownloaded => ListQuery(
+    kind: kind,
+    artistId: artistId,
+    sort: sort,
+    searchText: searchText,
+    filter: LibraryFilter.downloaded,
+  );
+
   @override
   List<Object?> get fields => [kind, artistId, sort, searchText, filter];
 }
+
+/// Whether a list has a track, and whether it has one with a usable file on
+/// this device.
+typedef TracksInList = ({bool any, bool downloaded});

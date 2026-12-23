@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart'
     show addTearDown, pumpEventQueue;
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
@@ -48,8 +49,9 @@ Page pageOf(List<String> uuids, {bool more = false}) {
 }
 
 class CaptureCall {
-  CaptureCall(this.downloadedOnly);
-  final bool downloadedOnly;
+  CaptureCall(this.filterKey);
+  final RecentsFilterKey filterKey;
+  bool get downloadedOnly => filterKey.downloadedOnly;
   final done = Completer<HistorySnapshotToken>();
 }
 
@@ -117,7 +119,7 @@ class FakePager implements RecentsSnapshotPager {
     boundaryLocalId: ++_boundary,
     historyContentVersion: 0,
     capturedNowUtcMs: 0,
-    filterKey: (downloadedOnly: c.downloadedOnly),
+    filterKey: c.filterKey,
   );
 
   /// Completes capture [i] with a fresh token and lets the controller react.
@@ -134,8 +136,11 @@ class FakePager implements RecentsSnapshotPager {
   }
 
   @override
-  Future<HistorySnapshotToken> capture({required bool downloadedOnly}) {
-    final c = CaptureCall(downloadedOnly);
+  Future<HistorySnapshotToken> capture({
+    required bool downloadedOnly,
+    MediaKind? kind,
+  }) {
+    final c = CaptureCall((downloadedOnly: downloadedOnly, kind: kind));
     captures.add(c);
     return c.done.future;
   }
