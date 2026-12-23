@@ -9,6 +9,7 @@ import 'page_header.dart';
 import 'page_scroll.dart';
 import 'page_slim_head_bar.dart';
 import 'page_spec.dart';
+import 'refresh_button.dart';
 import 'scrollbar.dart';
 import 'text_scale_cap.dart';
 
@@ -31,6 +32,8 @@ const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
 /// rises. Without a scope it starts at its top; without a place for it, it
 /// draws the bottom slot itself, along its lower edge and below the end of the
 /// body.
+///
+/// All refresh buttons on the page are busy together, as [RefreshScope] says.
 ///
 /// While the slim head stays shown, or stays hidden, scrolling builds neither
 /// that nor the header again.
@@ -129,29 +132,31 @@ class _PageTemplateState extends State<PageTemplate> {
     };
     final hasPlace = PageFrameScope.placeOf(context) != null;
     return OsmlTextScaleCap(
-      child: PopScope(
-        canPop: widget.spec.onBack == null,
-        onPopInvokedWithResult: _wasAskedToPop,
-        // It must not be below the layout builder, see there.
-        child: PageBottomSlot(
-          slot: slot,
-          child: OsmlLayoutBuilder(
-            builder: (context, layout) => _InsidePadding(
-              builder: (padding) => Column(
-                children: [
-                  Expanded(
-                    child: _buildScrollView(
-                      isWide: layout.atLeast(.wide),
-                      top: padding.top,
-                      bottom: slot == null || hasPlace ? padding.bottom : 0,
+      child: RefreshScope(
+        child: PopScope(
+          canPop: widget.spec.onBack == null,
+          onPopInvokedWithResult: _wasAskedToPop,
+          // It must not be below the layout builder, see there.
+          child: PageBottomSlot(
+            slot: slot,
+            child: OsmlLayoutBuilder(
+              builder: (context, layout) => _InsidePadding(
+                builder: (padding) => Column(
+                  children: [
+                    Expanded(
+                      child: _buildScrollView(
+                        isWide: layout.atLeast(.wide),
+                        top: padding.top,
+                        bottom: slot == null || hasPlace ? padding.bottom : 0,
+                      ),
                     ),
-                  ),
-                  if (slot != null && !hasPlace)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: padding.bottom),
-                      child: slot,
-                    ),
-                ],
+                    if (slot != null && !hasPlace)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: padding.bottom),
+                        child: slot,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -176,6 +181,7 @@ class _PageTemplateState extends State<PageTemplate> {
           PageHead(
             padding: top,
             extents: _scroll!.head,
+            hasOwnEnd: widget.spec.headerEnd != null,
             parts: _headParts(isWide: isWide),
           ),
           const PageHeadCover(),
@@ -201,7 +207,7 @@ class _PageTemplateState extends State<PageTemplate> {
     return {
       .above: linesOf(above),
       if (staying.isNotEmpty) .staying: linesOf(staying),
-      .below: linesOf(below),
+      .below: linesOf([...below, ?spec.headerEnd]),
       if (spec.slimHead case final slimHead? when !isWide)
         .slim: ValueListenableBuilder(
           valueListenable: _isSlim,
@@ -212,7 +218,8 @@ class _PageTemplateState extends State<PageTemplate> {
             slimHead,
             exit: spec.exit,
             onExit: _exit,
-            select: spec.select,
+            refresh: spec.refreshPlace == .besideSelect ? spec.refresh : null,
+            select: slimHead.select ?? spec.select,
           ),
         ),
     };

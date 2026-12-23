@@ -6,6 +6,7 @@ import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -13,6 +14,7 @@ import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
+import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/select_button.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
@@ -47,7 +49,14 @@ const _albums = [
   ('Lamp Row', 'Halcyon Pier'),
 ];
 
+const _albumTitle = 'Salt and Signal';
+const _albumArtist = 'Mira Velde';
+const _trackCount = 'Tracks · 11';
+
 void _ignore() {}
+
+const _select = SelectButton(isSelecting: false, onTap: _ignore);
+final _refresh = RefreshButton(onRefresh: () async {});
 
 /// The pages of the renders, with the words of the approved ones.
 class SamplePages {
@@ -78,28 +87,25 @@ class SamplePages {
   PageTools get _libraryTools =>
       const PageTools(tabs: _Tabs(), search: _Search(), sort: _SortAndFilter());
 
-  /// The compact album at its top, whose title is in its body.
-  PageSpec get album => PageSpec(
+  /// The compact album, which draws its cover, its title and the line of its
+  /// tracks itself.
+  PageSpec album({PageStart? start}) => PageSpec(
     exit: .back,
     tonerPatch: const TonerPatch(),
-    body: [_largeCover, ..._albumTracks],
+    refresh: _refresh,
+    refreshPlace: .besideSelect,
+    headerEnd: _AlbumHead(cover),
+    slimHead: _slimHeadWith(select: _select),
+    start: start,
+    body: _albumTracks,
   );
 
-  /// The album at its first track.
-  PageSpec get albumAtTracks => PageSpec(
-    exit: .back,
-    tonerPatch: const TonerPatch(),
-    select: const SelectButton(isSelecting: false, onTap: _ignore),
-    slimHead: _slimHead,
-    start: const StartAtRow(0, rowHeight: 48, before: 390),
-    body: [_largeCover, ..._albumTracks],
-  );
-
-  PageSlimHead get _slimHead => PageSlimHead(
-    title: 'Salt and Signal',
-    secondLine: 'Mira Velde',
+  PageSlimHead _slimHeadWith({SelectButton? select}) => PageSlimHead(
+    title: _albumTitle,
+    secondLine: _albumArtist,
     cover: RawImage(image: cover, fit: BoxFit.fill),
-    listLine: 'Tracks · 11',
+    listLine: _trackCount,
+    select: select,
   );
 
   PageSpec get home => PageSpec(
@@ -131,10 +137,10 @@ class SamplePages {
   /// An album with its name in the header, before the toner patch.
   PageSpec largeTitle({Future<void> Function()? onRefresh}) => PageSpec(
     title: const PageTitle(
-      'Salt and Signal',
+      _albumTitle,
       kind: .item,
       lineAbove: 'Library · Album',
-      lineBelow: 'Mira Velde',
+      lineBelow: _albumArtist,
     ),
     tonerPatch: const TonerPatch(),
     exit: .back,
@@ -145,15 +151,15 @@ class SamplePages {
   /// Every part a page can have.
   PageSpec get everyPart => PageSpec(
     title: const PageTitle(
-      'Salt and Signal',
+      _albumTitle,
       kind: .item,
       lineAbove: 'Library · Album',
-      lineBelow: 'Mira Velde',
+      lineBelow: _albumArtist,
     ),
     tonerPatch: const TonerPatch(),
     exit: .back,
     headerButtons: const [_SettingsSign()],
-    refresh: RefreshButton(onRefresh: () async {}),
+    refresh: _refresh,
     actions: const [
       Button(label: 'Play', kind: .primary, sign: .play, onTap: _ignore),
       Button(label: 'Shuffle', sign: .shuffle, onTap: _ignore),
@@ -167,20 +173,8 @@ class SamplePages {
     ),
     select: const SelectButton(isSelecting: true, onTap: _ignore),
     bottomSlot: const _SelectBar(),
-    slimHead: _slimHead,
+    slimHead: _slimHeadWith(),
     body: _albumTracks,
-  );
-
-  Widget get _largeCover => SliverToBoxAdapter(
-    child: SizedBox(
-      height: 390,
-      child: Center(
-        child: SizedBox.square(
-          dimension: 354,
-          child: RawImage(image: cover, fit: BoxFit.fill),
-        ),
-      ),
-    ),
   );
 
   List<Widget> get _albumTracks => [
@@ -224,6 +218,53 @@ class _Words extends StatelessWidget {
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     style: context.osml.type(step).copyWith(color: context.osml.color(color)),
+  );
+}
+
+/// What a compact album draws of its header: the cover, its title, its buttons
+/// and the line of its tracks, which is that of its slim head.
+class _AlbumHead extends StatelessWidget {
+  const _AlbumHead(this.cover);
+
+  final ui.Image cover;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 4, 16, 0),
+    child: Column(
+      crossAxisAlignment: .start,
+      children: [
+        SizedBox.square(
+          dimension: 354,
+          child: RawImage(image: cover, fit: BoxFit.fill),
+        ),
+        const SizedBox(height: 26),
+        const Display(_albumTitle, step: .displaySmall),
+        const _Words(_albumArtist),
+        const SizedBox(height: 6),
+        const Row(
+          spacing: 12,
+          children: [
+            Button(label: 'Play', kind: .primary, sign: .play, onTap: _ignore),
+            Button(label: 'Shuffle', sign: .shuffle, onTap: _ignore),
+          ],
+        ),
+        const SizedBox(height: 54),
+        Row(
+          spacing: 8,
+          children: [
+            const Expanded(child: SpacedCapitals(_trackCount, ink: .firstInk)),
+            _refresh,
+            _select,
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Padding(
+          padding: EdgeInsets.only(right: 2),
+          child: Rule(color: .borderStrong, seed: 10),
+        ),
+      ],
+    ),
   );
 }
 

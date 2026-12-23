@@ -23,6 +23,7 @@ class PageSpec {
     this.actions = const [],
     this.tools,
     this.select,
+    this.headerEnd,
     this.bottomSlot,
     this.slimHead,
     this.start,
@@ -41,7 +42,8 @@ class PageSpec {
        assert(
          refresh == null ||
              refreshPlace != RefreshPlace.besideSelect ||
-             select != null,
+             select != null ||
+             slimHead != null,
          'There is no Select for the refresh button to stand beside.',
        );
 
@@ -88,8 +90,18 @@ class PageSpec {
 
   final PageTools? tools;
 
-  /// Stands at the right end of the last line of the header.
+  /// Stands at the right end of the last line of the header, and of the slim
+  /// head.
   final SelectButton? select;
+
+  /// The end of the header, below its lines and as wide as the page, for a page
+  /// that draws that itself: the cover of an album, its title and buttons, and
+  /// the line of its list with Select.
+  ///
+  /// With it the [slimHead] is shown as soon as the lower edge of this has come
+  /// up to that of the slim head, so that the line of the list stays where it
+  /// is.
+  final Widget? headerEnd;
 
   /// Takes the place of the mini player, such as the bar of the select mode.
   final Widget? bottomSlot;
@@ -167,7 +179,7 @@ enum RefreshPlace {
   /// On the title's line, right after the title and before the toner patch.
   afterTitle,
 
-  /// Left of [PageSpec.select].
+  /// Left of [PageSpec.select], and in the slim head left of the Select there.
   besideSelect,
 }
 
@@ -194,9 +206,9 @@ class PageTools {
 }
 
 /// What stays at the top of a compact page once its whole header has scrolled
-/// away: [PageSpec.exit], the [title] and the [buttons] on one line, and below
-/// it the [listLine] with [PageSpec.select] at its right end. It has no bell,
-/// and a wide layout does not show it.
+/// away, or as [PageSpec.headerEnd] says: [PageSpec.exit], the [title] and the
+/// [buttons] on one line, and below it the [listLine] with Select at its right
+/// end. It has no bell, and a wide layout does not show it.
 @immutable
 class PageSlimHead {
   const PageSlimHead({
@@ -205,6 +217,7 @@ class PageSlimHead {
     this.cover,
     this.buttons = const [],
     this.listLine,
+    this.select,
   }) : assert(
          secondLine == null || title != null,
          'A second line stands below a title.',
@@ -225,6 +238,10 @@ class PageSlimHead {
 
   /// What the list holds, in spaced capitals: 'Tracks · 11'.
   final String? listLine;
+
+  /// Takes the place of [PageSpec.select] here, for a page that has none of
+  /// that because its Select is in [PageSpec.headerEnd].
+  final SelectButton? select;
 }
 
 /// Where a page opens. A place past the end of the page is its end.

@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/page_slim_head_bar.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/select_button.dart';
@@ -12,6 +14,7 @@ import 'package:frontend/ui/design/select_button.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/painted_pixels.dart';
 import '../../helpers/pressables.dart';
+import '../../helpers/typed_parts.dart';
 import 'page_stage.dart';
 
 final _listLine = find
@@ -59,7 +62,9 @@ void main() {
   _stayingToolsTests();
   _groundTests();
   _buildTests();
-  _keptStateTests();
+  _refreshTests();
+  _headerEndTests();
+  _reachTests();
   _paddingTests();
   _focusTests();
 }
@@ -275,7 +280,10 @@ void _buildTests() {
   });
 }
 
-void _keptStateTests() {
+final _refreshButtons = find.byType(RefreshButton);
+final _selectButtons = find.byType(SelectButton);
+
+void _refreshTests() {
   testWidgets('a refresh goes on while its button is scrolled away', (
     tester,
   ) async {
@@ -310,6 +318,246 @@ void _keptStateTests() {
     await tester.pump(Duration.zero);
     await press();
     expect(runs, hasLength(2));
+  });
+
+  testWidgets('a refresh button beside Select is in the slim head too, and a '
+      'press on any on the page makes all busy', (tester) async {
+    final runs = <Completer<void>>[];
+    RefreshButton refresh() => RefreshButton(
+      onRefresh: () {
+        runs.add(Completer());
+        return runs.last.future;
+      },
+    );
+    final stage = PageStage(tester);
+    await stage.show(
+      PageSpec(
+        exit: .back,
+        actions: [refresh()],
+        refresh: refresh(),
+        refreshPlace: .besideSelect,
+        select: SelectButton(isSelecting: false, onTap: () {}),
+        slimHead: const PageSlimHead(title: 'Tides', listLine: 'Tracks · 11'),
+        body: [pageRows(400)],
+      ),
+    );
+    expect(_refreshButtons, findsNWidgets(3));
+    void expectSigns(String sign, String reason) {
+      for (var index = 0; index < 3; index++) {
+        expect(
+          typedIn(tester, _refreshButtons.at(index)),
+          sign,
+          reason: reason,
+        );
+      }
+    }
+
+    for (final (index, (where, offset)) in [
+      ('the header', 0.0),
+      ('the slim head', 2000.0),
+    ].indexed) {
+      await stage.scrollTo(offset);
+      expectSigns('<~>', 'before a press in $where');
+      final button = _refreshButtons.hitTestable().last;
+      final place = tester.getRect(button);
+      final select = tester.getRect(_selectButtons.hitTestable());
+      expect(select.left - place.right, closeTo(8, 0.1), reason: where);
+      expect(place.center.dy, closeTo(select.center.dy, 0.1), reason: where);
+
+      await tester.tap(button);
+      await tester.pump();
+      expectSigns('~', 'after a press in $where');
+      expect(runs, hasLength(index + 1), reason: where);
+
+      runs.last.complete();
+      await tester.pump(Duration.zero);
+    }
+  });
+}
+
+/// An album whose cover and list line are drawn by the page itself.
+PageSpec _albumWithOwnEnd({PageStart? start}) {
+  final select = SelectButton(isSelecting: false, onTap: () {});
+  return PageSpec(
+    exit: .back,
+    headerEnd: Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        part('large cover', height: 390),
+        part('buttons', height: 100),
+        Align(alignment: Alignment.centerRight, child: select),
+      ],
+    ),
+    slimHead: PageSlimHead(
+      title: 'Tides',
+      cover: part('cover'),
+      listLine: 'Tracks · 11',
+      select: select,
+    ),
+    start: start,
+    body: [pageRows(400)],
+  );
+}
+
+void _headerEndTests() {
+  testWidgets('a page that draws the end of its header has Select only there '
+      'and in the slim head, which is not shown while the cover is in sight', (
+    tester,
+  ) async {
+    final stage = PageStage(tester);
+    await stage.show(_albumWithOwnEnd(), frame: _withBell);
+    final largeCover = targetOf(tester, 'large cover');
+    final firstRow = tester.getTopLeft(rowAt(0)).dy;
+    expect(largeCover.top, closeTo(tester.getRect(exitButton()).bottom, 8));
+    expect(
+      tester.getRect(_selectButtons.hitTestable()).top,
+      greaterThanOrEqualTo(targetOf(tester, 'buttons').bottom),
+    );
+
+    for (final offset in [0.0, 200.0, largeCover.bottom - 1]) {
+      await stage.scrollTo(offset);
+      expect(isSeen('cover'), isFalse, reason: 'at $offset');
+      expect(_selectButtons.hitTestable(), findsOneWidget);
+    }
+
+    // The slim head ends right where the first row then begins.
+    await stage.scrollTo(2000);
+    final slimHeight = tester.getRect(find.byType(PageSlimHeadBar)).bottom;
+    for (final (offset, isThere) in [
+      (firstRow - slimHeight - 1, false),
+      (firstRow - slimHeight + 1, true),
+      (firstRow + 5000, true),
+      (firstRow - slimHeight - 1, false),
+    ]) {
+      await stage.scrollTo(offset);
+      expect(isSeen('cover'), isThere, reason: 'at $offset');
+      expect(_selectButtons.hitTestable(), findsOneWidget);
+      if (offset < firstRow) {
+        expect(tester.getTopLeft(rowAt(0)).dy, closeTo(firstRow - offset, 0.1));
+      }
+    }
+  });
+
+  testWidgets('a page that draws the end of its header opens at its first row '
+      'with the slim head right above that', (tester) async {
+    final stage = PageStage(tester);
+    await stage.show(
+      _albumWithOwnEnd(start: const StartAtRow(0, rowHeight: rowHeight)),
+    );
+    await tester.pump();
+
+    final slimHead = tester.getRect(find.byType(PageSlimHeadBar));
+    expect(isSeen('cover'), isTrue);
+    expect(stage.firstRowSeen.row, 0);
+    expect(stage.firstRowSeen.top, closeTo(slimHead.bottom, 0.5));
+  });
+
+  testWidgets('the end of a header scrolls away under the tools that stay', (
+    tester,
+  ) async {
+    final stage = PageStage(tester);
+    await stage.show(
+      PageSpec(
+        tools: PageTools(tabs: part('tabs'), stays: true),
+        headerEnd: const MetaData(
+          metaData: 'end',
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(height: 200),
+        ),
+        body: [pageRows(400)],
+      ),
+    );
+    final end = find.byWidgetPredicate(
+      (widget) => widget is MetaData && widget.metaData == 'end',
+    );
+    expect(
+      tester.getRect(end).top,
+      greaterThanOrEqualTo(targetOf(tester, 'tabs').bottom),
+    );
+    await stage.scrollTo(100);
+
+    expect(end.hitTestable(at: const Alignment(0, 0.8)), findsOneWidget);
+    expect(end.hitTestable(at: const Alignment(0, -0.2)), findsNothing);
+    expect(isSeen('tabs'), isTrue);
+  });
+}
+
+/// The controls that get the focus with [presses] presses of Shift and Tab,
+/// from the end of the page.
+Future<List<BuildContext>> _tabBackThrough(
+  WidgetTester tester, {
+  required int presses,
+}) async {
+  primaryFocus?.unfocus();
+  await tester.pump();
+  final focused = <BuildContext>[];
+  for (var press = 0; press < presses; press++) {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    focused.add(primaryFocus!.context!);
+  }
+  return focused;
+}
+
+/// Each Back and Select that a screen reader comes to.
+List<String> _spokenControls(WidgetTester tester) => [
+  for (final label in spokenLabels(tester))
+    if (label == 'Back' || label == 'Select') label,
+];
+
+bool _isInSlimHead(BuildContext context) =>
+    context.findAncestorWidgetOfExactType<PageSlimHeadBar>() != null;
+
+void _reachTests() {
+  for (final (name, spec) in [
+    ('a page', _album),
+    ('a page that draws the end of its header', _albumWithOwnEnd),
+  ]) {
+    testWidgets('the slim head of $name is read and gets the focus only while '
+        'it is shown', (tester) async {
+      final stage = PageStage(tester);
+      await stage.show(spec());
+      expect(_spokenControls(tester), ['Back', 'Select']);
+      expect(
+        (await _tabBackThrough(tester, presses: 5)).where(_isInSlimHead),
+        isEmpty,
+      );
+
+      await stage.scrollTo(2000);
+      expect(_spokenControls(tester), ['Back', 'Select']);
+      final focused = await _tabBackThrough(tester, presses: 2);
+      expect(focused.where(_isInSlimHead), hasLength(2));
+    });
+  }
+
+  testWidgets('a button behind the slim head is not read, and the focus on it '
+      'scrolls the page back until it is seen', (tester) async {
+    final stage = PageStage(tester);
+    await stage.show(_albumWithOwnEnd());
+    final firstRow = tester.getTopLeft(rowAt(0)).dy;
+    final slimHeight = tester.getSize(find.byType(PageSlimHeadBar)).height;
+    final select = find.descendant(
+      of: find.byType(Column),
+      matching: _selectButtons,
+    );
+    for (final offset in [2000.0, firstRow - slimHeight + 1]) {
+      await stage.scrollTo(offset);
+      expect(isSeen('cover'), isTrue, reason: 'at $offset');
+      expect(_spokenControls(tester), ['Back', 'Select']);
+      final hidden = select.evaluate().singleWhere(
+        (element) => !_isInSlimHead(element),
+      );
+      await Scrollable.ensureVisible(
+        hidden,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
+      await tester.pumpAndSettle();
+      expect(isSeen('cover'), isFalse, reason: 'at $offset');
+      final seen = _selectButtons.hitTestable().evaluate().single;
+      expect(_isInSlimHead(seen), isFalse, reason: 'at $offset');
+    }
   });
 }
 

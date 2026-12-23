@@ -12,8 +12,9 @@ const _label = 'Refresh';
 ///
 /// From a press until [onRefresh] completes it is busy: it takes no press and
 /// no focus, and [OsmlSign.pending] stands in the place of its sign. It keeps
-/// its size and its place.
-class RefreshButton extends StatefulWidget {
+/// its size and its place. All those below one [RefreshScope] are busy
+/// together.
+class RefreshButton extends StatelessWidget {
   const RefreshButton({
     super.key,
     this.enabled = true,
@@ -29,18 +30,59 @@ class RefreshButton extends StatefulWidget {
   final Future<void> Function() onRefresh;
 
   @override
-  State<RefreshButton> createState() => _RefreshButtonState();
+  Widget build(BuildContext context) => _SharedRefresh.of(context) == null
+      ? RefreshScope(child: Builder(builder: _build))
+      : _build(context);
+
+  Widget _build(BuildContext context) {
+    final _SharedRefresh(:isBusy, :run) = _SharedRefresh.of(context)!;
+    return Pressable(
+      enabled: enabled && !isBusy,
+      onTap: () => run(onRefresh),
+      builder: (_, states) => Semantics(
+        button: true,
+        child: Box(
+          color: enabled ? .borderStrong : .border,
+          seed: _label.length,
+          child: PressedGround(
+            isPressed: states.contains(WidgetState.pressed),
+            child: SizedBox.square(
+              dimension: 44,
+              child: Center(
+                child: Sign(
+                  isBusy ? .pending : .refresh,
+                  label: _label,
+                  ink: enabled ? .text : .textMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _RefreshButtonState extends State<RefreshButton> {
+/// Makes every [RefreshButton] in [child] busy while one of them refreshes,
+/// also one that comes in the meantime. A button without one above has its own.
+class RefreshScope extends StatefulWidget {
+  const RefreshScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<RefreshScope> createState() => _RefreshScopeState();
+}
+
+class _RefreshScopeState extends State<RefreshScope> {
   bool _isBusy = false;
 
-  Future<void> _refresh() async {
+  Future<void> _run(Future<void> Function() refresh) async {
     // A second press can come before the frame that shows the first.
     if (_isBusy) return;
     setState(() => _isBusy = true);
     try {
-      await widget.onRefresh();
+      await refresh();
     } catch (error, stack) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -56,28 +98,24 @@ class _RefreshButtonState extends State<RefreshButton> {
   }
 
   @override
-  Widget build(BuildContext context) => Pressable(
-    enabled: widget.enabled && !_isBusy,
-    onTap: _refresh,
-    builder: (_, states) => Semantics(
-      button: true,
-      child: Box(
-        color: widget.enabled ? .borderStrong : .border,
-        seed: _label.length,
-        child: PressedGround(
-          isPressed: states.contains(WidgetState.pressed),
-          child: SizedBox.square(
-            dimension: 44,
-            child: Center(
-              child: Sign(
-                _isBusy ? .pending : .refresh,
-                label: _label,
-                ink: widget.enabled ? .text : .textMuted,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      _SharedRefresh(isBusy: _isBusy, run: _run, child: widget.child);
+}
+
+class _SharedRefresh extends InheritedWidget {
+  const _SharedRefresh({
+    required this.isBusy,
+    required this.run,
+    required super.child,
+  });
+
+  final bool isBusy;
+  final Future<void> Function(Future<void> Function() refresh) run;
+
+  static _SharedRefresh? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType();
+
+  @override
+  bool updateShouldNotify(_SharedRefresh oldWidget) =>
+      isBusy != oldWidget.isBusy;
 }

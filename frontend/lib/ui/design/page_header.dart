@@ -4,13 +4,13 @@ import 'osml_theme.dart';
 import 'page_head_line.dart';
 import 'page_spec.dart';
 import 'page_title_block.dart';
+import 'refresh_button.dart';
 import 'rule.dart';
 import 'tokens.dart';
 
-/// Keep the state of the parts that have another place on a wide layout: a
-/// refresh that goes on, and what is being typed.
+/// Keep the state of the parts that have another place on a wide layout, such
+/// as what is being typed.
 class PageHeaderKeys {
-  final refresh = GlobalKey();
   final tabs = GlobalKey();
   final search = GlobalKey();
   final sort = GlobalKey();
@@ -73,8 +73,8 @@ class PageHeader {
   static Widget? _keyed(Widget? part, GlobalKey key) =>
       part == null ? null : KeyedSubtree(key: key, child: part);
 
-  Widget? _refreshAt(RefreshPlace place) =>
-      _spec.refreshPlace == place ? _keyed(_spec.refresh, keys.refresh) : null;
+  RefreshButton? _refreshAt(RefreshPlace place) =>
+      _spec.refreshPlace == place ? _spec.refresh : null;
 
   bool get _titleIsFirst => switch (_title) {
     null => false,
@@ -202,9 +202,9 @@ class PageHeader {
   );
 
   List<Widget> get _selectParts => [
-    if (_refreshAt(.besideSelect) case final refresh?)
-      InHeadLine(child: refresh),
-    if (_spec.select case final select?) InHeadLine(child: select),
+    if (_spec.select case final select?)
+      for (final button in [?_refreshAt(.besideSelect), select])
+        InHeadLine(child: button),
   ];
 
   Widget? get _wideSearch => switch (_search) {

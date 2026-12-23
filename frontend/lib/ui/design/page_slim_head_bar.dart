@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'osml_theme.dart';
 import 'page_head_line.dart';
 import 'page_spec.dart';
+import 'refresh_button.dart';
 import 'rule.dart';
 import 'select_button.dart';
 import 'spaced_capitals.dart';
@@ -15,13 +16,19 @@ class PageSlimHeadBar extends StatelessWidget {
     super.key,
     required this.exit,
     required this.onExit,
+    required this.refresh,
     required this.select,
   });
 
   final PageSlimHead slimHead;
   final PageExit? exit;
   final VoidCallback onExit;
+
+  /// Stands left of [select].
+  final RefreshButton? refresh;
   final SelectButton? select;
+
+  List<Widget> get _listButtons => [?refresh, ?select];
 
   @override
   Widget build(BuildContext context) => Column(
@@ -38,7 +45,7 @@ class PageSlimHeadBar extends StatelessWidget {
           ],
         ),
       ),
-      if (slimHead.listLine != null || select != null)
+      if (slimHead.listLine != null || _listButtons.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(left: 18, right: 16, bottom: 4),
           child: Row(
@@ -50,7 +57,7 @@ class PageSlimHeadBar extends StatelessWidget {
                   final line => SpacedCapitals(line, ink: .firstInk),
                 },
               ),
-              if (select case final select?) InHeadLine(child: select),
+              for (final button in _listButtons) InHeadLine(child: button),
             ],
           ),
         ),

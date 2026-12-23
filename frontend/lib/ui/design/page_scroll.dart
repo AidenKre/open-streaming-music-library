@@ -22,10 +22,17 @@ class PageHeadExtents {
   /// page without one.
   double? withSlimHead;
 
+  /// Whether the page itself draws the end of the header.
+  bool hasOwnEnd = false;
+
   /// Whether the slim head is shown at the scroll [offset]: once all of the
-  /// header is out of sight, but for what stays of it.
-  bool isSlimAt(double offset) =>
-      withSlimHead != null && offset > header - staying;
+  /// header is out of sight, but for what stays of it, or with an end of the
+  /// page's own once that has come up to the lower edge of the slim head.
+  bool isSlimAt(double offset) => switch (withSlimHead) {
+    null => false,
+    final height when hasOwnEnd => offset > 0 && offset >= header - height,
+    _ => offset > header - staying,
+  };
 
   double _offsetOf(PageStart place) => switch (place) {
     StartAtOffset(:final offset) => offset,

@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'page_scroll.dart';
+import 'page_spec.dart';
 
 /// The parts of the head of a page. The first three are the header, from top to
 /// bottom.
@@ -28,6 +29,7 @@ class PageHead
     super.key,
     required this.padding,
     required this.extents,
+    required this.hasOwnEnd,
     required this.parts,
   });
 
@@ -36,6 +38,9 @@ class PageHead
 
   /// Is told how high the head is, in each layout.
   final PageHeadExtents extents;
+
+  /// Whether the header ends with [PageSpec.headerEnd].
+  final bool hasOwnEnd;
 
   final Map<PageHeadPart, Widget> parts;
 
@@ -47,20 +52,22 @@ class PageHead
 
   @override
   RenderPageHead createRenderObject(BuildContext context) =>
-      RenderPageHead(padding, extents);
+      RenderPageHead(padding, extents, hasOwnEnd: hasOwnEnd);
 
   @override
   void updateRenderObject(BuildContext context, RenderPageHead renderObject) =>
       renderObject
         ..padding = padding
-        ..extents = extents;
+        ..extents = extents
+        ..hasOwnEnd = hasOwnEnd;
 }
 
 class RenderPageHead extends RenderSliver
     with
         SlottedContainerRenderObjectMixin<PageHeadPart, RenderBox>,
         RenderSliverHelpers {
-  RenderPageHead(this._padding, this._extents);
+  RenderPageHead(this._padding, this._extents, {required bool hasOwnEnd})
+    : _hasOwnEnd = hasOwnEnd;
 
   double _padding;
   set padding(double value) {
@@ -73,6 +80,13 @@ class RenderPageHead extends RenderSliver
   set extents(PageHeadExtents value) {
     if (value == _extents) return;
     _extents = value;
+    markNeedsLayout();
+  }
+
+  bool _hasOwnEnd;
+  set hasOwnEnd(bool value) {
+    if (value == _hasOwnEnd) return;
+    _hasOwnEnd = value;
     markNeedsLayout();
   }
 
@@ -123,6 +137,7 @@ class RenderPageHead extends RenderSliver
       ..padding = _padding
       ..header = header
       ..staying = staying
+      ..hasOwnEnd = _hasOwnEnd
       ..withSlimHead = childForSlot(.slim) == null ? null : withSlimHead;
 
     final offset = constraints.scrollOffset;
@@ -204,9 +219,8 @@ class RenderPageHead extends RenderSliver
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    // The header can be scrolled back into sight, the slim head cannot.
-    for (final part in PageHeadPart.values) {
-      if (part == .slim && !_isSlim) continue;
+    // The header and the slim head both have Back and Select, to be read once.
+    for (final part in _shownParts) {
       if (childForSlot(part) case final child?) visitor(child);
     }
   }
@@ -241,10 +255,16 @@ class RenderPageHead extends RenderSliver
       _placeOf(child).paintOffset.dy;
 
   /// For a part that stays this is where it is now, so that the focus on a
-  /// button in it does not scroll the page.
+  /// button in it does not scroll the page. The rest of the header would still
+  /// be behind the slim head if the focus only brought it to the top.
   @override
-  double childScrollOffset(RenderObject child) =>
-      constraints.scrollOffset + childMainAxisPosition(child as RenderBox);
+  double childScrollOffset(RenderObject child) {
+    final offset =
+        constraints.scrollOffset + childMainAxisPosition(child as RenderBox);
+    return _isSlim && !paintsChild(child)
+        ? offset - _extents.withSlimHead!
+        : offset;
+  }
 
   @override
   void applyPaintTransform(RenderObject child, Matrix4 transform) =>
