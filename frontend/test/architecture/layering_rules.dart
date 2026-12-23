@@ -42,13 +42,6 @@ final _unstyledPackages = Layer(
         'package:flutter/material.dart',
       }.contains(target),
 );
-final _modelPackages = Layer(
-  'packages but the Riverpod of widgets',
-  (target) =>
-      _packages.holds(target) &&
-      (target == 'package:flutter_riverpod/legacy.dart' ||
-          !target.startsWith('package:flutter_riverpod/')),
-);
 final _headlessPackages = Layer(
   'packages without widgets',
   (target) =>
@@ -60,6 +53,12 @@ final _headlessPackages = Layer(
         'package:flutter/widgets.dart',
       }.contains(target) &&
       !target.startsWith('package:flutter_riverpod/'),
+);
+final _modelPackages = Layer(
+  'packages without widgets, or the legacy Riverpod',
+  (target) =>
+      _headlessPackages.holds(target) ||
+      target == 'package:flutter_riverpod/legacy.dart',
 );
 
 /// The files of `models/` that use no Riverpod package. The others declare
@@ -124,7 +123,7 @@ List<Rule> layeringRules(SourceTree lib) {
     LayerRule(
       _model,
       mayImport: [_model, _modelPackages],
-      because: 'the model does not know the screens, nor their Riverpod',
+      because: 'the model knows no screens, no widgets, nor their Riverpod',
     ),
     ..._scenarioRules,
     LayerRule(

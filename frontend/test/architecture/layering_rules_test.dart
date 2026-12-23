@@ -439,6 +439,22 @@ void _lowerLayerTests() {
       ]);
     }
     expect(_offences({'main.dart': _importing(forbidden)}), isEmpty);
+
+    const widgets = [
+      'package:flutter/cupertino.dart',
+      'package:flutter/material.dart',
+      'package:flutter/rendering.dart',
+      'package:flutter/widgets.dart',
+    ];
+    expect(
+      _offences({
+        'services/a.dart': [
+          "import 'package:flutter/services.dart';",
+          for (final uri in widgets) "import '$uri';",
+        ].join(),
+      }),
+      [for (final uri in widgets) 'services/a.dart imports $uri'],
+    );
   });
 
   test('models/app/ imports only models/ and packages without widgets', () {

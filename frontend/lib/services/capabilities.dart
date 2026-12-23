@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// How the app learns which audio codecs the device decodes.
@@ -99,9 +100,31 @@ class Capabilities {
       !_isWeb &&
       _platform != TargetPlatform.linux &&
       _platform != TargetPlatform.fuchsia;
+
+  /// Flutter's accessibility features leave out the system's reduce-motion
+  /// setting, so the app's own runner has to tell it.
+  bool get flutterOmitsReduceMotion => throw UnimplementedError();
 }
 
 /// Overridden with the value `main` made.
 final capabilitiesProvider = Provider<Capabilities>(
   (ref) => Capabilities.ofThisDevice(),
+);
+
+/// Whether the operating system asks apps to reduce motion. Nothing else reads
+/// that setting.
+class SystemReduceMotion extends Notifier<bool> {
+  /// To the macOS runner. It answers `reducesMotion`, and calls `changed` with
+  /// the new answer.
+  @visibleForTesting
+  static const channel = MethodChannel('osml/reduce_motion');
+
+  @override
+  bool build() => throw UnimplementedError();
+
+  void accessibilityFeaturesChanged() => throw UnimplementedError();
+}
+
+final systemReduceMotionProvider = NotifierProvider<SystemReduceMotion, bool>(
+  SystemReduceMotion.new,
 );
