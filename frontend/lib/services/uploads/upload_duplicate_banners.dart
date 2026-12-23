@@ -1,5 +1,6 @@
 // The per-item duplicate banners: built from the item's `duplicate_check`
 // only. Model code: pure, nothing from ui/.
+import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
 
@@ -68,7 +69,10 @@ class DuplicateBanners {
     /// The batches shown as this same upload (a review across an upload's
     /// batches); a staged match in one of them counts as within this upload.
     Set<String> sameUpload = const {},
+    DeviceTimeFormatter times = const DeviceTimeFormatter(),
   }) {
+    DuplicateRow stagedRow(DuplicateMatch m) =>
+        _stagedRow(m, item.batchUuid, sameUpload, times);
     final check = item.duplicateCheck;
     final thisFile = _joinKnown([
       _codec(item.detectedMetadata?.codec),
@@ -122,12 +126,8 @@ class DuplicateBanners {
 
     final fpLibSorted = sorted(fpLib);
     final fpStagedSorted = sorted(fpStaged);
-    final exactStagedRows = [
-      for (final m in exactStaged) _stagedRow(m, item.batchUuid, sameUpload),
-    ];
-    final fpStagedRows = [
-      for (final m in fpStagedSorted) _stagedRow(m, item.batchUuid, sameUpload),
-    ];
+    final exactStagedRows = [for (final m in exactStaged) stagedRow(m)];
+    final fpStagedRows = [for (final m in fpStagedSorted) stagedRow(m)];
     final banners = <DuplicateBanner>[
       if (exactLib.isNotEmpty)
         DuplicateBanner(
@@ -243,6 +243,7 @@ DuplicateRow _stagedRow(
   DuplicateMatch m,
   String ownBatchUuid,
   Set<String> sameUpload,
+  DeviceTimeFormatter times,
 ) {
   final s = m.subject as StagedItemSubject;
   final name = s.filename;
@@ -258,10 +259,7 @@ DuplicateRow _stagedRow(
       (s.batchUuid == ownBatchUuid || sameUpload.contains(s.batchUuid))) {
     where = 'in this upload';
   } else if (s.batchCreatedAt != null) {
-    final t = DateTime.fromMillisecondsSinceEpoch(s.batchCreatedAt! * 1000);
-    final hh = t.hour.toString().padLeft(2, '0');
-    final mm = t.minute.toString().padLeft(2, '0');
-    where = 'in your upload from $hh:$mm';
+    where = 'in your upload from ${times.time(s.batchCreatedAt! * 1000)}';
   } else {
     where = 'in another upload';
   }

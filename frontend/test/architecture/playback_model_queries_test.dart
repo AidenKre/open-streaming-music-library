@@ -1,6 +1,7 @@
 // The playback model never resolves
 // membership. PlayCollection carries resolved, ordered UUIDs; nothing under
-// lib/playback/ reaches the library through BrowseRepository or the database.
+// lib/playback/ names BrowseRepository or its queries, or the database (the
+// layering rules judge what it imports).
 // And there is one click emit site: PlaybackRequests.submit.
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,7 +30,6 @@ void main() {
       RegExp(r'\bwatchTracks\b'),
       RegExp(r'\bwatchAlbums\b'),
       RegExp(r'\bwatchArtists\b'),
-      RegExp(r'repositories/browse_repository\.dart'),
     ];
     final hits = [
       for (final MapEntry(key: path, value: code) in _playbackCode().entries)
