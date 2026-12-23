@@ -1,37 +1,7 @@
 /// Listening stats (and Year in music, which shares its queries).
 ///
-/// **Time zone: UTC today; the device's time zone is a postponed feature.**
-/// Every calendar boundary is in UTC: This year and a chosen year, the day
-/// and month buckets of the charts (Last 7 / 30 days end now and reach back
-/// 7 or 30 times 24 hours; their day buckets are UTC days), the active-day
-/// count and the recap year. The pages, the recap image and its JSON export
-/// say so ("All times are UTC.", "All times UTC.", `time_zone: 'UTC'`).
-/// Not built: boundaries in
-/// the device's time zone.
-///
-/// What it would take (roughly 300-500 lines with
-/// tests, plus a decision on whether Listening stats and Year in
-/// music switch together):
-/// - a zone seam (a provider converting local dates to instants and back):
-///   a test process cannot set the local zone, and SQLite's `'localtime'`
-///   uses the process zone;
-/// - `ListeningStatsRepository` (`lib/repositories/listening_stats_repository.dart`):
-///   the year list (`listeningYears`, `strftime('%Y', ..., 'unixepoch')`),
-///   the day and month buckets (`_buckets`: `occurred_at / 86400000` and
-///   `strftime('%Y-%m', ...)` in SQL, matched to spans in Dart by
-///   `~/ 86400000` and `_monthKey`) and the active days (`_totals`,
-///   `occurred_at / 86400000`) group by UTC; they would group by boundary
-///   instants passed from Dart (daylight saving included);
-/// - the windows: `StatsRange` / `StatsWindow.bucketPlan`, `UtcYearRange`,
-///   `_yearWindow` and `utcYearOf` (`lib/models/listening_stats.dart`,
-///   `annual_recap.dart`, `annual_recap_service.dart`) build `DateTime.utc`;
-/// - the labels: on this page the snapshot line ("All times are UTC.
-///   Snapshot taken ..."), the chart captions ("Listening time per UTC
-///   day/month") and About these numbers; the helpers in
-///   `listening_stats/listening_stats_format.dart` (`bucketLabel`,
-///   `formatUtcInstant`, `recapMonthName`); in Year in music "YYYY · UTC",
-///   "Generated <time> UTC", the image footer, and the JSON export's
-///   `time_zone` field and note (schema 1).
+/// This page and Year in music show UTC ranges: every calendar boundary is in
+/// UTC. The pages, the recap image and its JSON export say so.
 library;
 
 import 'package:flutter/material.dart';

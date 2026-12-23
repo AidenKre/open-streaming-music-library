@@ -9,9 +9,9 @@ import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
-import 'package:frontend/ui/utils/cover_art_prefetcher.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/collection_action_header.dart';
+import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/downloaded_only_badge.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 
@@ -113,6 +113,7 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
   }) {
     return GridView.builder(
       controller: controller,
+      scrollCacheExtent: coverScrollCacheExtent,
       // Ends above the shell's floating bottom chrome.
       padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -127,15 +128,6 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
           return buildPaginationTrailing();
         }
         final album = albums[index];
-        if (index % 6 == 0) {
-          final end = (index + 12).clamp(0, albums.length);
-          final ids = albums
-              .sublist(index, end)
-              .map((a) => a.coverArtId)
-              .whereType<int>()
-              .toList();
-          prefetchCoverArt(ref, ids);
-        }
         return AlbumCard(
           album: album,
           onTap: () => openAlbumDetail(context, album),

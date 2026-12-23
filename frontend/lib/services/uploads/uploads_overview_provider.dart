@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadUsage;
@@ -24,6 +23,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart'
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// [listenable]'s value, re-read whenever it changes.
 T _live<T>(Ref ref, ValueListenable<T> listenable) {

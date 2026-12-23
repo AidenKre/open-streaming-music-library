@@ -24,12 +24,12 @@ from app.core.disk_full import DISK_FULL_CATEGORY
 from app.database.tracks import TracksPart
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
+from app.models.write_mode import WriteMode
 from app.services import metadata as metadata_mod
 from app.services import track_editor as editor_mod
 from app.services.ffmpeg_runner import FfmpegError
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
-from app.services.track_edit import WriteMode
 from app.services.track_edit_errors import TagEditDiskFull
 from app.services.track_editor import (
     TAG_WRITE_HEADROOM_BYTES,

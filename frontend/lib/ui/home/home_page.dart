@@ -68,27 +68,28 @@ final homeEntryPointsProvider = Provider<List<HomeEntryPoint>>(
   ],
 );
 
-/// One Home section. A section with a [hidePreferenceKey] can be
-/// hidden in Settings (`HomeLayoutPreferences`); one without is always shown.
+/// One Home section. A section with a [shownSetting] can be hidden in Settings;
+/// one without is always shown.
 @immutable
 class HomeSectionSpec {
-  const HomeSectionSpec({required this.id, this.build, this.hidePreferenceKey});
+  const HomeSectionSpec({required this.id, this.build, this.shownSetting});
 
   final String id;
 
   /// Builds the section ([HomeSectionIds.search] is the feed header and
   /// needs none).
   final FeedSection Function(BuildContext context, WidgetRef ref)? build;
-  final String? hidePreferenceKey;
+  final Setting<bool>? shownSetting;
 }
 
 /// Home's sections, listed in [HomeSectionIds.order] (a test guards it),
 /// without the hidden ones.
 final homeSectionsProvider = Provider<List<HomeSectionSpec>>((ref) {
-  final preferences = ref.watch(homeLayoutPreferencesProvider);
-  // A hideable section stays out while the preference is unknown.
-  final known = preferences.hasValue || preferences.hasError;
-  final hidden = preferences.value?.hidden ?? const <String>{};
+  final settings = ref.watch(settingsProvider);
+  // A hideable section stays out while its setting is unknown.
+  final known = settings.hasValue || settings.hasError;
+  bool shown(Setting<bool>? setting) =>
+      setting == null || (known && settings.get(setting));
   return [
     for (final spec in [
       homeSearchSectionSpec,
@@ -99,16 +100,14 @@ final homeSectionsProvider = Provider<List<HomeSectionSpec>>((ref) {
       homeRediscoverSectionSpec,
       homeMoreFromArtistsSectionSpec,
     ])
-      if (spec.hidePreferenceKey == null ||
-          (known && !hidden.contains(spec.hidePreferenceKey)))
-        spec,
+      if (shown(spec.shownSetting)) spec,
   ];
 });
 
 /// Rediscover: a frozen-snapshot rail over [HomeSuggestionsControls].
 final homeRediscoverSectionSpec = HomeSectionSpec(
   id: HomeSectionIds.rediscover,
-  hidePreferenceKey: HomeSectionIds.rediscover,
+  shownSetting: shownSettingOf(SuggestionRail.rediscover),
   build: (context, ref) => _suggestionsSection(
     ref,
     SuggestionRail.rediscover,
@@ -121,7 +120,7 @@ final homeRediscoverSectionSpec = HomeSectionSpec(
 /// More from your artists: unplayed music from recently listened artists.
 final homeMoreFromArtistsSectionSpec = HomeSectionSpec(
   id: HomeSectionIds.moreFromArtists,
-  hidePreferenceKey: HomeSectionIds.moreFromArtists,
+  shownSetting: shownSettingOf(SuggestionRail.moreFromArtists),
   build: (context, ref) => _suggestionsSection(
     ref,
     SuggestionRail.moreFromArtists,

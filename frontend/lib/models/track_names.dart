@@ -2,6 +2,10 @@
 /// internal ID is never shown to a person.
 const unknownTrackName = 'Unknown track';
 
+/// Shown when an action finds that the library does not have its track any
+/// more.
+const trackGoneMessage = 'This track is no longer in your library.';
+
 /// A track's title as a person reads it: [unknownTrackName] when this device
 /// has no title (null, empty or only spaces), never the track's ID.
 String trackTitleOrUnknown(String? title) =>
