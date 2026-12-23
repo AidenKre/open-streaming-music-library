@@ -8,6 +8,9 @@ import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/sign.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/torn_sheet.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -23,6 +26,8 @@ void main() {
   _cancelTests();
   _nextPromptTests();
   _bodyTests();
+  _marginTests();
+  _warningTests();
   _emphasisTests();
   _focusTests();
   _areaTests();
@@ -43,10 +48,12 @@ class _Asking {
   ConfirmPrompt prompt({
     String title = 'Delete 3 tracks?',
     String body = 'Removed from the server.',
+    String? warning,
     bool destructive = true,
   }) => ConfirmPrompt(
     title: title,
     body: body,
+    warning: warning,
     confirmLabel: 'Delete',
     destructive: destructive,
     onConfirm: () => answers.add('confirm of the prompt itself'),
@@ -58,25 +65,33 @@ class _Asking {
     VoidCallback? onConfirm,
     VoidCallback? onCancel,
   }) {
-    push(prompt, onConfirm: onConfirm, onCancel: onCancel);
+    asker(prompt, onConfirm: onConfirm, onCancel: onCancel)();
     return _tester.pumpAndSettle();
   }
 
-  /// Without a callback the answer is noted.
-  void push(
+  /// What asks [prompt], also while the tester is busy with a tap. Without a
+  /// callback the answer is noted.
+  VoidCallback asker(
     ConfirmPrompt prompt, {
     VoidCallback? onConfirm,
     VoidCallback? onCancel,
-  }) => unawaited(
-    Navigator.of(stage.contextOf('opener'), rootNavigator: true).push(
-      ConfirmPromptRoute(
-        area: stage.area,
-        prompt: prompt,
-        onConfirm: onConfirm ?? () => answers.add('confirm'),
-        onCancel: onCancel ?? () => answers.add('cancel'),
+  }) {
+    final navigator = Navigator.of(
+      stage.contextOf('opener'),
+      rootNavigator: true,
+    );
+    final area = stage.area;
+    return () => unawaited(
+      navigator.push(
+        ConfirmPromptRoute(
+          area: area,
+          prompt: prompt,
+          onConfirm: onConfirm ?? () => answers.add('confirm'),
+          onCancel: onCancel ?? () => answers.add('cancel'),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Future<void> press(String label) async {
     await _tester.tap(_button(label));
@@ -115,9 +130,10 @@ void _answerTests() {
 }
 
 void _pressedTwiceTests() {
-  testWidgets('a second press on a button, before the next frame, while the '
-      'dialog fades or by key, answers nothing more and leaves the panel below '
-      'open', (tester) async {
+  testWidgets('a second press on a button, by touch, by key or by a screen '
+      'reader, answers nothing more and leaves the panel below open', (
+    tester,
+  ) async {
     final asking = _Asking(tester);
     final stage = asking.stage;
     await stage.show();
@@ -150,7 +166,6 @@ void _pressedTwiceTests() {
       }
     }
 
-    // Unlike a tap, a second key arrives also before the next frame.
     for (final (tabs, answer) in const [(0, 'cancel'), (1, 'confirm')]) {
       await asking.ask(asking.prompt());
       for (var tab = 0; tab < tabs; tab++) {
@@ -159,6 +174,18 @@ void _pressedTwiceTests() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await endsWith(answer, 'Enter twice, for $answer');
+    }
+
+    // Before the next frame, a second press of a screen reader still arrives.
+    for (final (label, answer) in const [
+      ('Cancel', 'cancel'),
+      ('Delete', 'confirm'),
+    ]) {
+      await asking.ask(asking.prompt());
+      final target = find.semantics.byLabel(label);
+      tester.semantics.tap(target);
+      tester.semantics.tap(target);
+      await endsWith(answer, '$label twice by a screen reader');
     }
   });
 }
@@ -205,7 +232,7 @@ void _nextPromptTests() {
       'Escape': () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
     };
     for (final MapEntry(key: way, value: answer) in ways.entries) {
-      void askNext() => asking.push(asking.prompt(title: 'And the files?'));
+      final askNext = asking.asker(asking.prompt(title: 'And the files?'));
       await asking.ask(asking.prompt(), onConfirm: askNext, onCancel: askNext);
       await answer();
       await tester.pumpAndSettle();
@@ -279,6 +306,82 @@ void _bodyTests() {
 
     await asking.press('Delete');
     expect(asking.answers, ['confirm']);
+  });
+}
+
+void _marginTests() {
+  testWidgets('the body stands further from the title in a destructive prompt, '
+      'and further from the buttons in any other', (tester) async {
+    final asking = _Asking(tester);
+    await asking.stage.show();
+
+    for (final (destructive, below, above) in const [
+      (true, 96, 32),
+      (false, 88, 40),
+    ]) {
+      await asking.ask(
+        asking.prompt(body: 'Salt Line', destructive: destructive),
+      );
+
+      final reason = 'destructive: $destructive';
+      final line = _lines(tester)['Salt Line']!;
+      final paper = tester.getRect(find.byType(TornSheet));
+      final cancel = tester.getRect(_button('Cancel'));
+      expect(line.top - paper.top, closeTo(below, 1), reason: reason);
+      expect(cancel.top - line.bottom, closeTo(above, 1), reason: reason);
+      await asking.press('Cancel');
+    }
+  });
+}
+
+void _warningTests() {
+  testWidgets('a warning stands below the body in the error ink, behind a sign '
+      'that is read with it, and without one there is neither', (tester) async {
+    const words = 'Gone for good.';
+    final asking = _Asking(tester);
+    await asking.stage.show();
+    final sign = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(Sign),
+    );
+
+    for (final destructive in [true, false]) {
+      final reason = 'destructive: $destructive';
+      await asking.ask(
+        asking.prompt(
+          body: 'Salt Line',
+          warning: words,
+          destructive: destructive,
+        ),
+      );
+
+      final lines = _lines(tester);
+      final body = lines['Salt Line']!;
+      final warning = lines[words]!;
+      expect(warning.top, greaterThan(body.bottom), reason: reason);
+      expect(warning.left - body.left, closeTo(22, 1), reason: reason);
+      expect(
+        tester.widget<Text>(find.text(words)).style!.color,
+        OsmlTokens.dark.color(.error),
+        reason: reason,
+      );
+      final Sign(sign: drawn, :ink) = tester.widget<Sign>(sign);
+      expect((drawn, ink), (OsmlSign.close, OsmlColor.error), reason: reason);
+      expect(tester.getRect(sign).right, lessThan(warning.left));
+      expect(
+        find.semantics.byLabel('Warning\n$words'),
+        findsOne,
+        reason: reason,
+      );
+      await asking.press('Cancel');
+
+      await asking.ask(
+        asking.prompt(body: 'Salt Line', destructive: destructive),
+      );
+      expect(sign, findsNothing, reason: reason);
+      expect(_lines(tester), isNot(contains(words)), reason: reason);
+      await asking.press('Cancel');
+    }
   });
 }
 

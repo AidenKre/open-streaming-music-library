@@ -7,6 +7,7 @@ final class ConfirmPrompt {
   const ConfirmPrompt({
     required this.title,
     required this.body,
+    this.warning,
     required this.confirmLabel,
     this.destructive = false,
     required this.onConfirm,
@@ -15,6 +16,10 @@ final class ConfirmPrompt {
 
   final String title;
   final String body;
+
+  /// The sentence that must not be missed, such as that the answer cannot be
+  /// undone. It stands out below [body]; null for none.
+  final String? warning;
   final String confirmLabel;
   final bool destructive;
   final void Function() onConfirm;

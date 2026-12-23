@@ -25,9 +25,9 @@ void _drop() {}
 typedef _Scene = ({SamplePage onCompact, ConfirmPrompt prompt});
 
 const _tracks =
-    'Salt Line · 3:21\n'
-    'Velvet Notes · 2:43\n'
-    'Hollow Road · 4:29\n';
+    'Salt Line\nSalt and Signal · 3:21\n'
+    'Velvet Notes\nSalt and Signal · 2:43\n'
+    'Hollow Road\nSalt and Signal · 4:29';
 
 final _scenes = <String, _Scene>{
   'plain': (
@@ -37,7 +37,8 @@ final _scenes = <String, _Scene>{
       body:
           'This permanently rewrites the master audio file’s tags on the '
           'backend server’s disk. If the artist or album changed, the server '
-          'may move the file.\n\nThe app cannot undo this.',
+          'may move the file.',
+      warning: 'The app cannot undo this.',
       confirmLabel: 'Edit file',
       onConfirm: _drop,
       onCancel: _drop,
@@ -50,9 +51,8 @@ final _scenes = <String, _Scene>{
 /// The question before three tracks are deleted, which it names [times] times.
 ConfirmPrompt _deletion({required int times}) => ConfirmPrompt(
   title: 'Delete 3 tracks?',
-  body:
-      '${_tracks * times}\n'
-      'Removed from the server and from every device for good.',
+  body: List.filled(times, _tracks).join('\n'),
+  warning: 'Removed from the server and from every device for good.',
   confirmLabel: 'Delete',
   destructive: true,
   onConfirm: _drop,
