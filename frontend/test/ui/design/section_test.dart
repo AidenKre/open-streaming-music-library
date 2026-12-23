@@ -43,6 +43,7 @@ void main() {
   _clippingTests();
   _placeTests();
   _stepTests();
+  _spacingTests();
   _inkTests();
   _pressTests();
   _screenReaderTests();
@@ -170,6 +171,39 @@ void _stepTests() {
         reason: '${heading.name} on $page',
       );
     }
+  });
+
+  testWidgets('a plain heading grows with the text, the room between its '
+      'letters too', (tester) async {
+    for (final (textScale, width) in [(1.0, 141.0), (1.3, 183.3)]) {
+      await pumpPiece(
+        tester,
+        const Section('Recently played', heading: SectionHeading.plain),
+        width: 354,
+        textScale: textScale,
+      );
+
+      expect(
+        _read(tester).heading.single.rect.width,
+        closeTo(width, 0.3),
+        reason: 'text at $textScale',
+      );
+    }
+  });
+}
+
+void _spacingTests() {
+  testWidgets('the room between the letters of a plain heading grows with the '
+      'text', (tester) async {
+    await pumpPiece(
+      tester,
+      const Section('Recently played'),
+      width: 354,
+      textScale: 1.3,
+    );
+
+    final letters = _read(tester).heading.single.rect;
+    expect(letters.width, closeTo(141 * 1.3, 0.5));
   });
 }
 

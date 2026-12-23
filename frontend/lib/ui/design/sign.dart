@@ -48,6 +48,7 @@ enum OsmlSign {
   convert('~>'),
   sort('^v'),
   undo('<-'),
+  refresh('<~>'),
   more('...'),
 
   /// [more] in a row too low for a frame around it.

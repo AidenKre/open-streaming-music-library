@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/sheet.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
@@ -134,46 +133,6 @@ Widget deletionReview() => const Sheet(
   ),
 );
 
-/// The menu of an album, as a sheet from the bottom.
-Widget albumMenu(ui.Image cover) => Sheet(
-  name: 'Long Division',
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(left: 18),
-        child: SizedBox(
-          height: 48,
-          child: PanelTrack(
-            cover,
-            coverSize: 48,
-            title: 'Long Division',
-            lineGap: 1.5,
-            detail: 'The Quiet Engines · 2021',
-          ),
-        ),
-      ),
-      const Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 18, 0),
-        child: SizedBox(height: 14, child: Rule(color: .borderStrong)),
-      ),
-      const _MenuRow([(OsmlSign.play, 'Play')]),
-      const _MenuRow([(OsmlSign.shuffle, 'Shuffle')]),
-      const _MenuRow([
-        (OsmlSign.queue, '+ Queue'),
-        (OsmlSign.playNext, 'Play next'),
-      ]),
-      const _MenuRow([(OsmlSign.unticked, 'Select')], isChosen: true),
-      const _MenuRow([(OsmlSign.download, 'Download')]),
-      const _MenuRow([(OsmlSign.close, 'Delete downloads')], ink: .error),
-      const _MenuRow([(OsmlSign.artist, 'Go to artist')]),
-      const _MenuRow([(OsmlSign.info, 'Get info')]),
-      const _MenuRow([(OsmlSign.convert, 'Convert')]),
-      const SizedBox(height: 14),
-    ],
-  ),
-);
-
 class _ChangedDownload extends StatelessWidget {
   const _ChangedDownload(this.cover, {required this.title, required this.what});
 
@@ -214,70 +173,6 @@ class _ChangedDownload extends StatelessWidget {
       ),
     );
   }
-}
-
-/// One line of a menu: boxes side by side, each with a sign and a word.
-class _MenuRow extends StatelessWidget {
-  const _MenuRow(
-    this.actions, {
-    this.ink = OsmlColor.firstInk,
-    this.isChosen = false,
-  });
-
-  final List<(OsmlSign, String)> actions;
-  final OsmlColor ink;
-  final bool isChosen;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 3, 18, 3),
-    child: Row(
-      spacing: 6,
-      children: [
-        for (final (sign, words) in actions)
-          Expanded(
-            child: Semantics(
-              container: true,
-              button: true,
-              child: Box(
-                color: ink == .error ? .error : .borderStrong,
-                seed: 70 + words.length,
-                child: ColoredBox(
-                  color: isChosen
-                      ? context.osml.color(.selection)
-                      : const Color(0x00000000),
-                  child: SizedBox(
-                    height: 38,
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 34,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Sign(
-                              sign,
-                              label: sign.name,
-                              size: .small,
-                              ink: ink,
-                            ),
-                          ),
-                        ),
-                        PanelWords(
-                          words,
-                          color: ink == .error ? .error : .text,
-                          isBold: isChosen,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
 }
 
 /// A button as the approved pages draw it: printed, or a box.
