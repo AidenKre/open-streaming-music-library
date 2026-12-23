@@ -169,17 +169,15 @@ class _TapePainter extends CustomPainter {
       Paint()..color = ink.withValues(alpha: 0.26),
     );
 
-    final marks = InkMarks(canvas, weight: FontWeight.w400);
-    final markInk = ink.withValues(alpha: 0.85);
-    final room = length - 10;
-    final gaps = (room / 6).round();
-    for (var i = 0; i <= gaps; i++) {
-      // One mark in six is a semicolon.
-      final character = (noiseAt(i, seed, 3) * 6).floor() == 4 ? ';' : ':';
-      final x = room * (i / gaps - 0.5);
-      marks.strike(character, Offset(x, 0), 10, markInk);
-    }
-    marks.dispose();
+    InkMarks(canvas, weight: FontWeight.w400)
+      ..strikeLine(
+        const MarkLine('::::;:', gap: 6, size: 10),
+        strip.centerLeft + const Offset(5, 0),
+        strip.centerRight - const Offset(5, 0),
+        ink: ink.withValues(alpha: 0.85),
+        seed: seed,
+      )
+      ..dispose();
     canvas.restore();
   }
 
