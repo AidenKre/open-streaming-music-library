@@ -96,7 +96,7 @@ void main() {
   });
 
   test('an overlong row dated in the future is not counted as a future '
-      'listen (review F1)', () async {
+      'listen', () async {
     await listen(50);
     await listen(1e9, at: _now + _hour);
     await listen(100, at: _now + _hour);

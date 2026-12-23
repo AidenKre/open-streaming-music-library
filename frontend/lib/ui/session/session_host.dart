@@ -15,7 +15,7 @@ import 'package:frontend/ui/uploads/uploads_page.dart';
 
 /// Session-level destinations: pushed above the whole shell by the
 /// session host, inside the live-session provider scope, so every one of
-/// them has the session's dependencies. Later phases add their own values
+/// them has the session's dependencies. Other features add their own values
 /// (no pre-built placeholders).
 enum SessionDestination {
   settings,

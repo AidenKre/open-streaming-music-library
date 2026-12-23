@@ -174,7 +174,7 @@ void main() {
     });
 
     testWidgets('listen recording failures and the checkpoint limitation are '
-        'shown (Phase 5 §7)', (tester) async {
+        'shown', (tester) async {
       await page(
         tester,
         const HistoryDiagnostics(
@@ -206,9 +206,7 @@ void main() {
       expect(find.textContaining('offline'), findsNothing);
     });
 
-    testWidgets('a restored server explains the recovery path (D17)', (
-      tester,
-    ) async {
+    testWidgets('a restored server explains the recovery path', (tester) async {
       await page(tester, const HistoryDiagnostics(serverRegressed: true));
       expect(find.textContaining('restored'), findsWidgets);
       expect(find.textContaining('Disconnect'), findsOneWidget);
