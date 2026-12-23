@@ -20,6 +20,7 @@ void main() {
 
   _libraryTests();
   _albumTests();
+  _besideQueueTests();
   _aloneTests();
 }
 
@@ -54,14 +55,42 @@ void _albumTests() {
           state,
           theme: theme,
           expectPlaced: (window, textScale) {
-            _expectAsApproved(tester, window, state);
+            final approved = approvedIn(window);
+            _expectState(tester, window, playShuffleRow, state);
+            _expectAsApproved(tester, approved);
             if (state == .ready && textScale == 1) {
-              _expectApprovedLook(tester, window);
+              _expectApprovedLook(tester, approved);
             }
           },
         ),
       );
     }
+  }
+}
+
+void _besideQueueTests() {
+  for (final theme in osmlThemes.keys) {
+    testWidgets(
+      'on the album page beside the docked queue the two buttons are as narrow '
+      'as the approved ones, and with the text at 130% below each other, '
+      '$theme',
+      (tester) => _draw(
+        tester,
+        .besideQueue,
+        .ready,
+        theme: theme,
+        windows: const [wideWindow],
+        expectPlaced: (_, textScale) {
+          if (textScale == 1) {
+            _expectAsApproved(tester, approvedBesideQueue);
+            _expectApprovedLook(tester, approvedBesideQueue);
+            return;
+          }
+          final [play, shuffle] = targetsOf(tester, playShuffleRow);
+          expect(shuffle.rect.top, greaterThan(play.rect.bottom));
+        },
+      ),
+    );
   }
 }
 
@@ -85,16 +114,18 @@ void _aloneTests() {
   }
 }
 
-/// Draws the row in [state] at [place], in every window and at both text sizes.
+/// Draws the row in [state] at [place], in each of [windows] and at both text
+/// sizes.
 Future<void> _draw(
   WidgetTester tester,
   RowPlace place,
   RowState state, {
   required String theme,
+  List<Size> windows = const [compactWindow, wideWindow],
   required void Function(Size window, double textScale) expectPlaced,
 }) async {
   final cover = sampleCover();
-  for (final window in const [compactWindow, wideWindow]) {
+  for (final window in windows) {
     for (final textScale in const [1.0, 1.3]) {
       await captureRenders(
         tester,
@@ -133,7 +164,7 @@ void _expectState(
   expect(shuffle.rect.left, greaterThan(play.rect.right));
   expect(shuffle.rect.top, play.rect.top);
   for (final (:name, :rect) in [play, shuffle]) {
-    final approved = approvedPlaces(window)[name]!;
+    final approved = approvedIn(window).buttons[name]!;
     expect(rect.width, closeTo(approved.width, 0.5), reason: name);
   }
 
@@ -158,13 +189,12 @@ void _expectBelowFilters(WidgetTester tester, Size window, RowState state) {
   expect(tester.getRect(first.first).top, greaterThan(row.bottom));
 }
 
-void _expectAsApproved(WidgetTester tester, Size window, RowState state) {
-  _expectState(tester, window, playShuffleRow, state);
+void _expectAsApproved(WidgetTester tester, ApprovedRow approved) {
   final corner = tester.getTopLeft(playShuffleRow);
   for (final (:name, :rect) in targetsOf(tester, playShuffleRow)) {
     expect(
       rect.shift(corner),
-      rectMoreOrLessEquals(approvedPlaces(window)[name]!, epsilon: 0.5),
+      rectMoreOrLessEquals(approved.buttons[name]!, epsilon: 0.5),
       reason: name,
     );
   }
@@ -172,16 +202,16 @@ void _expectAsApproved(WidgetTester tester, Size window, RowState state) {
 
 /// Checks the slab of Play and the letters of both, of the ready row at the
 /// plain text size.
-void _expectApprovedLook(WidgetTester tester, Size window) {
+void _expectApprovedLook(WidgetTester tester, ApprovedRow approved) {
   final slab = find.descendant(of: playShuffleRow, matching: find.byType(Slab));
   expect(
     tester.getRect(slab),
-    rectMoreOrLessEquals(approvedPlaces(window)['button Play']!, epsilon: 0.5),
+    rectMoreOrLessEquals(approved.buttons['button Play']!, epsilon: 0.5),
   );
   final (:typed, :place) = lettersIn(tester, playShuffleRow);
   expect(typed, '|>PLAY>x>SHUFFLE');
   final letters = place.shift(tester.getTopLeft(playShuffleRow));
-  final approved = approvedLetters(window);
-  expect(letters.left, closeTo(approved.left, approvedLetterTolerance));
-  expect(letters.right, closeTo(approved.right, approvedLetterTolerance));
+  final (:left, :right) = approved.letters;
+  expect(letters.left, closeTo(left, approvedLetterTolerance));
+  expect(letters.right, closeTo(right, approvedLetterTolerance));
 }

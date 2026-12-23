@@ -2,23 +2,28 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/typed_parts.dart';
 import '../design/print_piece.dart';
+import '../design/print_stage.dart' show useScreen;
 import 'play_shuffle_stage.dart';
 
 const _longReason =
     'Nothing here plays offline. Download an album, or go online again.';
 
-/// Shows a row, or changes the one that is shown, in at most [room] of a
-/// compact page. What it reports is added to [reports].
+/// Shows a row, or changes the one that is shown, in at most [room] of a page
+/// [width] pixels wide. What it reports is added to [reports].
 Future<void> _show(
   WidgetTester tester, {
+  String playLabel = 'Play',
+  String shuffleLabel = 'Shuffle',
   bool enabled = true,
   String? disabledBecause,
   bool isBusy = false,
   List<String>? reports,
+  double width = 390,
   double room = 356,
   double textScale = 1,
 }) => pumpPiece(
@@ -29,6 +34,8 @@ Future<void> _show(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: room),
         child: PlayShuffleRow(
+          playLabel: playLabel,
+          shuffleLabel: shuffleLabel,
           enabled: enabled,
           disabledBecause: disabledBecause,
           isBusy: isBusy,
@@ -38,7 +45,7 @@ Future<void> _show(
       ),
     ),
   ),
-  width: 390,
+  width: width,
   textScale: textScale,
 );
 
@@ -204,6 +211,14 @@ void _spokenTests() {
     await _show(tester, disabledBecause: offlineReason);
     await expectSpoken(['Play', 'Shuffle', offlineReason], isOn: false);
   });
+
+  testWidgets('the two are spoken as the caller says and still read PLAY and '
+      'SHUFFLE', (tester) async {
+    await _show(tester, playLabel: 'Play albums', shuffleLabel: 'Mix albums');
+
+    expect(spokenLabels(tester), ['Play albums', 'Mix albums']);
+    expect(typedIn(tester, playShuffleRow), '|>PLAY>x>SHUFFLE');
+  });
 }
 
 void _roomTests() {
@@ -226,13 +241,35 @@ void _roomTests() {
     await _show(tester, room: 286, textScale: 1.3);
     _expectWhole(tester, room: 286);
 
+    await _show(tester, room: 260, textScale: 1.3);
+    _expectWhole(tester, room: 260);
+    final tight = _buttons(tester);
+    expect(tight['button Shuffle']!.top, tight['button Play']!.top);
+
     await _show(tester, room: 180, textScale: 1.3);
     _expectWhole(tester, room: 180);
     final below = _buttons(tester);
     expect(
-      below['button Shuffle']!.top,
-      greaterThanOrEqualTo(below['button Play']!.bottom),
+      below['button Shuffle']!.top - below['button Play']!.bottom,
+      closeTo(OsmlTokens.dark.space(.sm), 0.1),
     );
+  });
+
+  testWidgets('a row that is shown takes the widths of a layout that becomes '
+      'wide', (tester) async {
+    useScreen(tester, size: const Size(1400, 800), pixelRatio: 1);
+    await _show(tester);
+    expect(_buttons(tester)['button Play']!.width, closeTo(136, 0.1));
+
+    await _show(tester, width: 1280);
+    final buttons = _buttons(tester);
+    final (play, shuffle) = (
+      buttons['button Play']!,
+      buttons['button Shuffle']!,
+    );
+    expect(play.width, closeTo(132, 0.1));
+    expect(shuffle.width, closeTo(150, 0.1));
+    expect(shuffle.left - play.right, closeTo(14, 0.1));
   });
 }
 

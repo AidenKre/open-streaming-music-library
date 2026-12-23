@@ -10,6 +10,7 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import '../design/covered_page_sample.dart';
 import '../design/page_samples.dart';
 import '../design/page_stage.dart' show compactWindow, wideWindow;
+import '../shell/app_frame_wide_samples.dart' show SampleDockedQueue;
 
 void _ignore() {}
 
@@ -50,6 +51,9 @@ enum RowPlace {
   library,
   album,
 
+  /// The wide album page with the queue docked at its right.
+  besideQueue,
+
   /// A row in each state, one below the other, on the bare ground.
   alone;
 
@@ -67,6 +71,7 @@ enum RowPlace {
       state: state,
       cover: cover,
     ),
+    .besideQueue => _AlbumWithRow(_besideQueue, state: state, cover: cover),
     .alone => const _EveryState(),
   };
 }
@@ -103,6 +108,10 @@ typedef _AlbumPlaces = ({
 
   /// The line with Play, Shuffle and what the page has beside them.
   Rect buttons,
+  double gap,
+
+  /// The buttons beside the two. On compact there is only that of the menu.
+  List<({String label, double width})> neighbours,
   double listTop,
 });
 
@@ -113,6 +122,8 @@ const _AlbumPlaces _onCompact = (
   barTop: 736,
   column: 0,
   buttons: Rect.fromLTWH(18, 506, 356, 44),
+  gap: 12,
+  neighbours: [],
   listTop: 662,
 );
 
@@ -123,23 +134,61 @@ const _AlbumPlaces _onWide = (
   barTop: 738,
   column: 464,
   buttons: Rect.fromLTWH(470, 216, 746, 44),
+  gap: 14,
+  neighbours: [
+    (label: 'Play next', width: 136),
+    (label: '+ Queue', width: 120),
+  ],
   listTop: 336,
 );
 
-/// The two buttons of the approved album page, by their spoken names.
-Map<String, Rect> approvedPlaces(Size window) => window == wideWindow
-    ? const {
-        'button Play': Rect.fromLTWH(470, 216, 132, 44),
-        'button Shuffle': Rect.fromLTWH(616, 216, 150, 44),
-      }
-    : const {
-        'button Play': Rect.fromLTWH(18, 506, 136, 44),
-        'button Shuffle': Rect.fromLTWH(166, 506, 146, 44),
-      };
+const _AlbumPlaces _besideQueue = (
+  window: wideWindow,
+  page: albumBesideQueue,
+  bar: barOnWide,
+  barTop: 738,
+  column: 328,
+  buttons: Rect.fromLTWH(334, 216, 482, 44),
+  gap: 10,
+  neighbours: [
+    (label: 'Play next', width: 120),
+    (label: '+ Queue', width: 100),
+  ],
+  listTop: 336,
+);
 
-/// Where the letters of the two begin and end on that page.
-({double left, double right}) approvedLetters(Size window) =>
-    window == wideWindow ? (left: 504.3, right: 741) : (left: 54.3, right: 289);
+/// The two buttons of an approved album page, by their spoken names, and where
+/// their letters begin and end.
+typedef ApprovedRow = ({
+  Map<String, Rect> buttons,
+  ({double left, double right}) letters,
+});
+
+const ApprovedRow _approvedOnCompact = (
+  buttons: {
+    'button Play': Rect.fromLTWH(18, 506, 136, 44),
+    'button Shuffle': Rect.fromLTWH(166, 506, 146, 44),
+  },
+  letters: (left: 54.3, right: 289),
+);
+const ApprovedRow _approvedOnWide = (
+  buttons: {
+    'button Play': Rect.fromLTWH(470, 216, 132, 44),
+    'button Shuffle': Rect.fromLTWH(616, 216, 150, 44),
+  },
+  letters: (left: 504.3, right: 741),
+);
+const ApprovedRow approvedBesideQueue = (
+  buttons: {
+    'button Play': Rect.fromLTWH(334, 216, 104, 44),
+    'button Shuffle': Rect.fromLTWH(448, 216, 128, 44),
+  },
+  letters: (left: 354.3, right: 562),
+);
+
+/// The row of the album page in [window], without a docked queue.
+ApprovedRow approvedIn(Size window) =>
+    window == wideWindow ? _approvedOnWide : _approvedOnCompact;
 
 /// The approved album page with a row in the place of its own Play and Shuffle.
 /// What stands below them is moved down as far as the row is higher. The empty
@@ -147,13 +196,17 @@ Map<String, Rect> approvedPlaces(Size window) => window == wideWindow
 class _AlbumWithRow extends StatelessWidget {
   const _AlbumWithRow(this.places, {required this.state, required this.cover});
 
+  /// The frames and the slab reach a little below the buttons. The page has
+  /// nothing there.
+  static const _belowButtons = 6.0;
+
   final _AlbumPlaces places;
   final RowState state;
   final ui.Image cover;
 
   @override
   Widget build(BuildContext context) {
-    final (:window, page: _, :bar, :barTop, :column, :buttons, :listTop) =
+    final _AlbumPlaces(:window, :bar, :barTop, :column, :buttons, :listTop) =
         places;
     final end = state == .empty ? listTop : barTop;
     return OsmlLayoutBuilder(
@@ -175,16 +228,30 @@ class _AlbumWithRow extends StatelessWidget {
                   padding: EdgeInsets.only(
                     left: buttons.left - column,
                     right: window.width - buttons.right,
+                    bottom: _belowButtons,
                   ),
                   child: _buttons,
                 ),
                 _part(
                   context,
-                  Rect.fromLTRB(column, buttons.bottom, window.width, end),
+                  Rect.fromLTRB(
+                    column,
+                    buttons.bottom + _belowButtons,
+                    window.width,
+                    end,
+                  ),
                 ),
               ],
             ),
           ),
+          if (places == _besideQueue)
+            Positioned(
+              left: 866,
+              top: 64,
+              right: 0,
+              height: barTop - 64,
+              child: const SampleDockedQueue(),
+            ),
           Positioned(
             left: 0,
             top: barTop,
@@ -198,28 +265,23 @@ class _AlbumWithRow extends StatelessWidget {
   }
 
   /// The row with what the page has beside it.
-  Widget get _buttons {
-    final isWide = places.window == wideWindow;
-    return Row(
-      crossAxisAlignment: .start,
-      spacing: isWide ? 14 : 12,
-      children: [
-        Flexible(child: state.row),
-        if (isWide) ...[
-          _button('Play next', width: 136),
-          _button('+ Queue', width: 120),
-        ] else
-          const SizedBox(
-            width: 50,
-            child: Button.signOnly(sign: .more, label: 'More', onTap: _ignore),
-          ),
-      ],
-    );
-  }
-
-  Widget _button(String label, {required double width}) => ConstrainedBox(
-    constraints: BoxConstraints(minWidth: width),
-    child: Button(label: label, enabled: !state.isOff, onTap: _ignore),
+  Widget get _buttons => Row(
+    crossAxisAlignment: .start,
+    spacing: places.gap,
+    children: [
+      Flexible(child: state.row),
+      for (final (:label, :width) in places.neighbours)
+        ConstrainedBox(
+          constraints: BoxConstraints(minWidth: width, maxHeight: 44),
+          child: Button(label: label, enabled: !state.isOff, onTap: _ignore),
+        ),
+      if (places.neighbours.isEmpty)
+        const SizedBox(
+          width: 50,
+          height: 44,
+          child: Button.signOnly(sign: .more, label: 'More', onTap: _ignore),
+        ),
+    ],
   );
 
   /// The [part] of the approved page.

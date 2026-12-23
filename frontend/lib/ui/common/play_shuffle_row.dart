@@ -1,8 +1,6 @@
-import 'dart:math' as math;
-
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
@@ -14,28 +12,38 @@ typedef _Widths = ({double play, double shuffle, double gap});
 const _Widths _onCompact = (play: 136, shuffle: 146, gap: 12);
 const _Widths _onWide = (play: 132, shuffle: 150, gap: 14);
 
-/// Also the height of their touch targets, which are otherwise higher.
-const _buttonHeight = 44.0;
+/// On a wide layout where [_onWide] has no room, as beside the docked queue.
+const _Widths _onWideInLessRoom = (play: 104, shuffle: 128, gap: 10);
 
 /// Plays all that a page shows: the buttons Play and Shuffle beside each other,
 /// Play the main one.
 ///
 /// Play is 136 pixels wide and Shuffle 146, 12 apart; on a wide layout they are
-/// 132 and 150 and 14 apart. In less room they are narrower, and where that is
-/// not enough Shuffle stands below Play. In a wider place they begin at its
-/// left and stay as they are. The row has no margins.
+/// 132 and 150 and 14 apart, or where that has no room 104 and 128 and 10
+/// apart. In less room still they are narrower, and where that is not enough
+/// Shuffle stands below Play. In a wider place they begin at its left and stay
+/// as they are. The row has no margins.
 ///
-/// A screen reader finds two buttons, 'Play' and 'Shuffle', and after them the
-/// reason why they are off, where there is one.
+/// A screen reader finds two buttons, [playLabel] and [shuffleLabel], and after
+/// them the reason why they are off, where there is one.
 class PlayShuffleRow extends StatelessWidget {
   const PlayShuffleRow({
     super.key,
+    this.playLabel = 'Play',
+    this.shuffleLabel = 'Shuffle',
     this.enabled = true,
     this.disabledBecause,
     this.isBusy = false,
     required this.onPlay,
     required this.onShuffle,
   }) : assert(disabledBecause != '', 'A row that is off says why.');
+
+  /// What the button that reads PLAY is spoken as: 'Play albums'.
+  final String playLabel;
+
+  /// What the button that reads SHUFFLE is spoken as. On a page that has
+  /// another such button it says what this one shuffles: 'Shuffle albums'.
+  final String shuffleLabel;
 
   /// Whether there is anything to play. In a row that is off without a reason,
   /// such as that of an empty list, both buttons are off and nothing says why.
@@ -66,23 +74,10 @@ class PlayShuffleRow extends StatelessWidget {
         spacing: osml.space(.sm),
         children: [
           OsmlLayoutBuilder(
-            builder: (_, layout) => _TwoButtons(
-              widths: layout.responsive(compact: _onCompact, wide: _onWide),
-              lineSpacing: osml.space(.sm),
-              play: Button(
-                label: 'Play',
-                sign: .play,
-                kind: .primary,
-                enabled: isOn,
-                isBusy: isBusy,
-                onTap: onPlay,
-              ),
-              shuffle: Button(
-                label: 'Shuffle',
-                sign: .shuffle,
-                enabled: isOn,
-                isBusy: isBusy,
-                onTap: onShuffle,
+            builder: (_, layout) => LayoutBuilder(
+              builder: (_, room) => _buttons(
+                layout.atLeast(.wide) ? _wideIn(room.maxWidth) : _onCompact,
+                isOn: isOn,
               ),
             ),
           ),
@@ -100,117 +95,37 @@ class PlayShuffleRow extends StatelessWidget {
       ),
     );
   }
-}
 
-/// [play] and [shuffle] beside each other, or below each other where their
-/// labels have no room beside each other.
-class _TwoButtons extends MultiChildRenderObjectWidget {
-  _TwoButtons({
-    required this.widths,
-    required this.lineSpacing,
-    required Widget play,
-    required Widget shuffle,
-  }) : super(children: [play, shuffle]);
-
-  final _Widths widths;
-
-  /// The room between the two where they stand below each other.
-  final double lineSpacing;
-
-  @override
-  _RenderTwoButtons createRenderObject(BuildContext context) =>
-      _RenderTwoButtons(widths, lineSpacing);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderTwoButtons renderObject,
-  ) => renderObject
-    ..widths = widths
-    ..lineSpacing = lineSpacing;
-}
-
-class _ButtonPlace extends ContainerBoxParentData<RenderBox> {}
-
-class _RenderTwoButtons extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _ButtonPlace>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _ButtonPlace> {
-  _RenderTwoButtons(this._widths, this._lineSpacing);
-
-  _Widths _widths;
-  set widths(_Widths value) {
-    if (value == _widths) return;
-    _widths = value;
-    markNeedsLayout();
+  static _Widths _wideIn(double room) {
+    final (:play, :shuffle, :gap) = _onWide;
+    return play + gap + shuffle <= room ? _onWide : _onWideInLessRoom;
   }
 
-  double _lineSpacing;
-  set lineSpacing(double value) {
-    if (value == _lineSpacing) return;
-    _lineSpacing = value;
-    markNeedsLayout();
-  }
-
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _ButtonPlace) child.parentData = _ButtonPlace();
-  }
-
-  @override
-  void performLayout() {
-    final room = constraints.maxWidth;
-    final play = firstChild!;
-    final shuffle = lastChild!;
-    final beside = _widthsBeside(play, shuffle, room - _widths.gap);
-
-    _layOut(play, beside?.play ?? math.min(_widths.play, room));
-    _layOut(shuffle, beside?.shuffle ?? math.min(_widths.shuffle, room));
-    final shuffleAt = beside == null
-        ? Offset(0, _buttonHeight + _lineSpacing)
-        : Offset(play.size.width + _widths.gap, 0);
-    (shuffle.parentData! as _ButtonPlace).offset = shuffleAt;
-
-    final both = (Offset.zero & play.size).expandToInclude(
-      shuffleAt & shuffle.size,
-    );
-    size = constraints.constrain(both.size);
-  }
-
-  /// How wide the two are beside each other in [room], or null where a label
-  /// would be broken. What is missing is taken from the sides of both labels,
-  /// the same part of each.
-  ({double play, double shuffle})? _widthsBeside(
-    RenderBox play,
-    RenderBox shuffle,
-    double room,
-  ) {
-    final missing = _widths.play + _widths.shuffle - room;
-    if (missing <= 0) return (play: _widths.play, shuffle: _widths.shuffle);
-    final playSpare = _spareOf(play, _widths.play);
-    final shuffleSpare = _spareOf(shuffle, _widths.shuffle);
-    final spare = playSpare + shuffleSpare;
-    if (missing > spare) return null;
-    return (
-      play: _widths.play - missing * playSpare / spare,
-      shuffle: _widths.shuffle - missing * shuffleSpare / spare,
-    );
-  }
-
-  /// How much narrower than [width] a [button] can be with its label whole.
-  double _spareOf(RenderBox button, double width) =>
-      math.max(0, width - button.getMinIntrinsicWidth(double.infinity));
-
-  void _layOut(RenderBox button, double width) => button.layout(
-    BoxConstraints.tightFor(width: width, height: _buttonHeight),
-    parentUsesSize: true,
+  Widget _buttons(_Widths widths, {required bool isOn}) => ButtonLines.fromLeft(
+    widths: [widths.play, widths.shuffle],
+    spacing: widths.gap,
+    children: [
+      for (final button in [
+        Button(
+          label: 'Play',
+          spokenLabel: playLabel,
+          sign: .play,
+          kind: .primary,
+          enabled: isOn,
+          isBusy: isBusy,
+          onTap: onPlay,
+        ),
+        Button(
+          label: 'Shuffle',
+          spokenLabel: shuffleLabel,
+          sign: .shuffle,
+          enabled: isOn,
+          isBusy: isBusy,
+          onTap: onShuffle,
+        ),
+      ])
+        // Their touch targets would be higher and move what stands below.
+        SizedBox(height: 44, child: button),
+    ],
   );
-
-  @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
 }
