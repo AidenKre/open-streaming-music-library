@@ -425,7 +425,7 @@ class TracksPart(DatabaseCore):
         changed track's new revision by uuid.
 
         The receipt (kind ``track_batch_edit``, operation uuid = the batch id,
-        the result stored in ``result``) is read first: a replay returns the
+        result = these revisions as JSON) is read first: a replay returns the
         stored result, also when the target is gone by then; another request
         under the id raises ``OperationConflict``. Then, in this order:
         ``TrackNotFound`` / ``TrackPendingDeletion`` for a listed track,
