@@ -540,6 +540,21 @@ void _pickedListTests() {
         [('clicked', 'track', 'n2')],
       );
     });
+
+    test('a single track plays as a picked list of one, with a click on '
+        'it', () async {
+      await start(reconciled: true, shuffleOn: true);
+      final track = (await picked(['a1'])).tracks.single;
+      expect(await actions().play(TrackScope(track)), isA<Accepted>());
+
+      final snapshot = await container
+          .read(queueRepositoryProvider)
+          .getSessionSnapshot(player.activated.single);
+      expect(await playOrder(player.activated.single), ['a1']);
+      expect(snapshot!.session.sourceType, 'selection');
+      expect(snapshot.session.shuffleEnabled, isFalse);
+      expect(await clicks(), [('track', 'a1')]);
+    });
   });
 }
 

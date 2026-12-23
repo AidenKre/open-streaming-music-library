@@ -17,21 +17,34 @@ const _album = AlbumScope(artistId: 1, albumId: 2);
 const _startFailed = "Couldn't start playback.";
 const _deleteFailed = "Couldn't delete the downloads.";
 
+/// Live data the view model watches.
+class _LiveCount extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void add() => state++;
+}
+
+final _liveCountProvider = NotifierProvider<_LiveCount, int>(_LiveCount.new);
+
 /// A view model whose state is whether it is busy.
 class _PageViewModel extends ViewModel<bool> {
-  late LibraryActionRunner runner;
+  late final runner = LibraryActionRunner(
+    () => ref,
+    onBusy: (busy) {
+      state = busy;
+      _busy.add(busy);
+      _onBusy?.call(busy);
+    },
+  );
+
+  /// The live count each `build` saw.
+  final built = <int>[];
 
   @override
   bool build() {
-    runner = LibraryActionRunner(
-      ref,
-      onBusy: (busy) {
-        state = busy;
-        _busy.add(busy);
-        _onBusy?.call(busy);
-      },
-    );
-    return false;
+    built.add(ref.watch(_liveCountProvider));
+    return runner.busy;
   }
 }
 
@@ -142,6 +155,30 @@ void _busyTests() {
     expect(_actions.calls, ['shuffle album(1,2)']);
     expect(_busy, [true, false, true, false]);
     expect(_toasts(), isEmpty);
+  });
+
+  test('a start held open while the view model is built again still blocks '
+      'every other one, and its end is heard', () async {
+    final held = Completer<PlaybackOutcome>();
+    final first = _runner.run((_) => held.future);
+    _container.read(_liveCountProvider.notifier).add();
+    await _container.pump();
+
+    final page = _container.read(_pageProvider.notifier);
+    expect(page.built, [0, 1]);
+    expect(_page.read(), isTrue);
+    expect(
+      await page.runner.run((actions) => actions.addToQueue(_album)),
+      isNull,
+    );
+    expect(_actions.calls, isEmpty);
+
+    held.complete(const Accepted(1));
+    await first;
+    expect(_page.read(), isFalse);
+    expect(_busy, [true, false]);
+    await page.runner.run((actions) => actions.addToQueue(_album));
+    expect(_actions.calls, ['addToQueue album(1,2)']);
   });
 
   for (final (label, action)

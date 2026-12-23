@@ -18,16 +18,16 @@ import 'package:riverpod/riverpod.dart';
 /// `BrowseRepository.getTracksForScope`, passing only whether streams are
 /// unavailable now (offline, or the server check failed), and return the
 /// outcome of `PlaybackRequests.submit`. Play and Shuffle replace the queue
-/// with an album or artist, and Play also with a picked list; Play Next and Add
-/// to Queue enqueue any scope.
+/// with an album or artist, and Play also with a picked list or one track; Play
+/// Next and Add to Queue enqueue any scope.
 abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playNext(LibraryScope scope);
 
   Future<PlaybackOutcome> addToQueue(LibraryScope scope);
 
   /// Replace the queue with an album or artist [collection] in its canonical
-  /// order, or with a picked [TracksScope] in the order given (shuffle off for
-  /// the new session).
+  /// order, or with a picked [TracksScope] in the order given; a [TrackScope]
+  /// is a picked list of one (shuffle off for the new session).
   Future<PlaybackOutcome> play(LibraryScope collection);
 
   /// Replace the queue with [collection] from a random member, followed by a
@@ -96,14 +96,15 @@ class LibraryActions implements LibraryActionControls {
   @override
   Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
     collection,
-    (uuids, intent) => collection is TracksScope
-        ? PlaySelection(uuids, intent: intent)
-        : PlayCollection(
-            collection,
-            uuids,
-            shuffle: ShuffleStart.canonical,
-            intent: intent,
-          ),
+    (uuids, intent) => switch (collection) {
+      TracksScope() || TrackScope() => PlaySelection(uuids, intent: intent),
+      AlbumScope() || ArtistScope() => PlayCollection(
+        collection,
+        uuids,
+        shuffle: ShuffleStart.canonical,
+        intent: intent,
+      ),
+    },
   );
 
   @override
@@ -300,8 +301,8 @@ String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't delete the download."
     : "Couldn't delete the downloads.";
 
-/// Awaits a library menu's Download or Delete: null when it went through
-/// (downloads show their progress elsewhere), else [failure].
+/// Awaits a download or delete action: null when it went through (downloads
+/// show their progress elsewhere), else [failure].
 Future<String?> downloadActionMessage(
   Future<void> Function() action,
   String failure,

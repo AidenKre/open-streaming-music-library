@@ -13,24 +13,42 @@ import 'package:riverpod/riverpod.dart';
 /// action goes to the effects queue as a toast, also when the view model has
 /// ended by then.
 ///
-/// A view model makes one in `build`; a `build` that runs again makes a new
-/// one, which is not busy.
+/// A view model keeps one in a `late final` field, so that an action under way
+/// still blocks others after `build` has run again, and `build` takes the busy
+/// value of its new state from [busy]:
+///
+/// ```dart
+/// late final _runner = LibraryActionRunner(
+///   () => ref,
+///   onBusy: (busy) => state = state.copyWith(busy: busy),
+/// );
+///
+/// @override
+/// PageState build() =>
+///     PageState(rows: ref.watch(rowsProvider), busy: _runner.busy);
+/// ```
 class LibraryActionRunner {
+  /// [ref] gives the view model's current ref: each `build` has a new one.
   /// [onBusy] hears true when an action starts and false when it has ended,
-  /// for as long as [ref] is mounted.
-  LibraryActionRunner(Ref ref, {required void Function(bool busy) onBusy})
-    : _ref = ref,
-      _onBusy = onBusy,
-      _actions = ref.read(libraryActionsProvider),
-      _effects = ref.read(effectsCommandsProvider);
+  /// until the view model ends.
+  LibraryActionRunner(
+    Ref Function() ref, {
+    required void Function(bool busy) onBusy,
+  }) : _ref = ref,
+       _onBusy = onBusy,
+       _actions = ref().read(libraryActionsProvider),
+       _effects = ref().read(effectsCommandsProvider);
 
-  final Ref _ref;
+  final Ref Function() _ref;
   final ValueChanged<bool> _onBusy;
 
-  // Read once: an action can end, or be tried again, after [_ref] is unmounted.
+  // Read once: an action can end, or be tried again, after the view model has
+  // ended.
   final LibraryActionControls _actions;
   final EffectsCommands _effects;
 
+  /// Whether an action is under way.
+  bool get busy => _busy;
   bool _busy = false;
 
   /// Runs a play or queue [action] and returns its outcome: [Failed] when it
@@ -101,6 +119,6 @@ class LibraryActionRunner {
 
   void _setBusy(bool busy) {
     _busy = busy;
-    if (_ref.mounted) _onBusy(busy);
+    if (_ref().mounted) _onBusy(busy);
   }
 }
