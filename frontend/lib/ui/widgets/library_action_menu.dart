@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 
@@ -74,11 +75,11 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
   final damaged = scope is TrackScope && scope.track.isDownloadDamaged;
   final canPlay = availability.canPlay;
   // Awaited, and a failure is reported (not silent).
-  Future<String?> download() => downloadActionMessage(
+  Future<String?> download() => failureMessageOf(
     () => actions.download(scope),
     damaged ? redownloadFailedMessage : downloadFailedMessage(scope),
   );
-  Future<String?> deleteDownloads() => downloadActionMessage(
+  Future<String?> deleteDownloads() => failureMessageOf(
     () => actions.deleteDownloads(scope),
     deleteDownloadsFailedMessage(scope),
   );
@@ -125,7 +126,7 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
     ] else if (availability.canDownload)
       LibraryMenuDownload(
         onDownload: download,
-        onDownloadAtQuality: (q) => downloadActionMessage(
+        onDownloadAtQuality: (q) => failureMessageOf(
           () => actions.downloadAtQuality(scope, q),
           downloadFailedMessage(scope),
         ),
@@ -146,6 +147,29 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
 Future<void> showLibraryActionMenu(
   BuildContext context,
   List<LibraryMenuEntry> entries,
+) => _showMenuSheet(
+  context,
+  (report) => _MenuRows(entries: entries, report: report),
+);
+
+/// [showLibraryActionMenu] for a caller that watches nothing itself: what
+/// [entries] watches through its `ref` updates the open sheet.
+Future<void> showLiveLibraryActionMenu(
+  BuildContext context,
+  List<LibraryMenuEntry> Function(WidgetRef ref) entries,
+) => _showMenuSheet(
+  context,
+  (report) => Consumer(
+    builder: (_, ref, _) => _MenuRows(entries: entries(ref), report: report),
+  ),
+);
+
+/// Shows the text an action returns, if any.
+typedef _Report = Future<void> Function(Future<String?> pending);
+
+Future<void> _showMenuSheet(
+  BuildContext context,
+  Widget Function(_Report report) rows,
 ) {
   // The caller's messenger, captured before the sheet closes.
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -158,52 +182,55 @@ Future<void> showLibraryActionMenu(
 
   return showModalBottomSheet<void>(
     context: SessionHost.sheetContext(context),
-    builder: (ctx) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final entry in entries)
-              switch (entry) {
-                LibraryMenuAction(
-                  :final icon,
-                  :final label,
-                  :final onSelected,
-                  :final onSubmit,
-                ) =>
-                  ListTile(
-                    leading: Icon(icon),
-                    title: Text(label),
-                    enabled: onSelected != null,
-                    onTap: onSelected == null
-                        ? null
-                        : () async {
-                            Navigator.pop(ctx);
-                            if (onSubmit != null) {
-                              await report(onSubmit());
-                            } else {
-                              onSelected();
-                            }
-                          },
-                  ),
-                LibraryMenuDownload(
-                  :final onDownload,
-                  :final onDownloadAtQuality,
-                ) =>
-                  SplitDownloadTile(
-                    onDownload: () {
-                      Navigator.pop(ctx);
-                      unawaited(report(onDownload()));
+    builder: (_) => SafeArea(child: SingleChildScrollView(child: rows(report))),
+  );
+}
+
+class _MenuRows extends StatelessWidget {
+  const _MenuRows({required this.entries, required this.report});
+
+  final List<LibraryMenuEntry> entries;
+  final _Report report;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final entry in entries)
+        switch (entry) {
+          LibraryMenuAction(
+            :final icon,
+            :final label,
+            :final onSelected,
+            :final onSubmit,
+          ) =>
+            ListTile(
+              leading: Icon(icon),
+              title: Text(label),
+              enabled: onSelected != null,
+              onTap: onSelected == null
+                  ? null
+                  : () async {
+                      Navigator.pop(context);
+                      if (onSubmit != null) {
+                        await report(onSubmit());
+                      } else {
+                        onSelected();
+                      }
                     },
-                    onDownloadAtQuality: (quality) {
-                      Navigator.pop(ctx);
-                      unawaited(report(onDownloadAtQuality(quality)));
-                    },
-                  ),
+            ),
+          LibraryMenuDownload(:final onDownload, :final onDownloadAtQuality) =>
+            SplitDownloadTile(
+              onDownload: () {
+                Navigator.pop(context);
+                unawaited(report(onDownload()));
               },
-          ],
-        ),
-      ),
-    ),
+              onDownloadAtQuality: (quality) {
+                Navigator.pop(context);
+                unawaited(report(onDownloadAtQuality(quality)));
+              },
+            ),
+        },
+    ],
   );
 }

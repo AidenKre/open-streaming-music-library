@@ -5,6 +5,7 @@ nothing from ``app.services`` at its top.
 """
 
 import sqlite3
+from pathlib import Path
 from sqlite3 import Connection
 
 from app.core.invariant import not_none
@@ -24,13 +25,14 @@ class LibraryWrites(IdentityWrites, Revisions):
     ``DatabaseCore``."""
 
     @staticmethod
-    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> bool:
-        cursor = conn.execute(
+    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> Path | None:
+        """The stored path of the row deleted; None when a track still uses it or it is gone."""
+        rows = conn.execute(
             "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
-            "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)",
+            "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) RETURNING file_path",
             (cover_art_id, cover_art_id),
-        )
-        return cursor.rowcount > 0
+        ).fetchall()
+        return Path(rows[0]["file_path"]) if rows else None
 
     def _insert_track_in(
         self,
@@ -70,19 +72,24 @@ class LibraryWrites(IdentityWrites, Revisions):
         revision = self._next_revision(conn)
         track.revision = revision
         track.owner_id = owner_id
+        track.master_size = file_size
+        track.bits_per_sample = self._bit_depth(track.audio_identity)
         tracks_entry = (
             track.uuid_id,
             *track_path_values(track.file_path),
             track.created_at,
             track.last_updated,
             revision,
+            revision,
             owner_id,
             file_size,
+            track.bits_per_sample,
         )
         tracks_sql_query = (
             "INSERT INTO tracks "
             "(uuid_id, file_path, file_path_fold, file_folder_fold, created_at, last_updated, "
-            "revision, owner_id, file_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "revision, change_revision, owner_id, file_size, bits_per_sample) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         try:
             temp = conn.cursor().execute(tracks_sql_query, tracks_entry)
@@ -477,10 +484,12 @@ class LibraryWrites(IdentityWrites, Revisions):
         *,
         file_path: str | None = None,
         file_size: "int | _SizeUnchanged | None",
+        bits_per_sample: int | None = None,
     ) -> int:
         """Pure-DB sibling of ``_update_track_metadata``: writes only the
         intrinsic audio fields a conversion (re)probed (the duration only when
-        ``audio`` has one), plus ``file_path`` if the extension changed. Shares
+        ``audio`` has one), plus ``file_path`` if the extension changed, and
+        ``bits_per_sample`` (None until the new file is analysed). Shares
         ``_bump_track_revision`` but does no artist/album reconciliation and no
         FTS update (codec/bitrate aren't FTS-indexed) -- those columns are
         untouched by a conversion. These columns are deliberately NOT part of
@@ -506,4 +515,7 @@ class LibraryWrites(IdentityWrites, Revisions):
             self._set_track_path_in(conn, uuid_id, file_path, file_size=_with_path(file_size))
         elif file_size is not SIZE_UNCHANGED:
             conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
+        conn.execute(
+            "UPDATE tracks SET bits_per_sample = ? WHERE uuid_id = ?", (bits_per_sample, uuid_id)
+        )
         return self._bump_track_revision(conn, uuid_id)
