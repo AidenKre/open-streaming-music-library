@@ -117,8 +117,15 @@ class CatalogSeed {
         ),
       );
 
-  /// One listen of [seconds] that started at [at].
-  Future<void> listen(int at, double seconds, {String track = 't-1'}) => db
+  /// One listen of [seconds] that started at [at], to a [track] of [length]
+  /// seconds.
+  Future<void> listen(
+    int at,
+    double seconds, {
+    String track = 't-1',
+    double length = 200,
+    bool pending = false,
+  }) => db
       .into(db.historyEvents)
       .insert(
         HistoryEventsCompanion.insert(
@@ -128,8 +135,8 @@ class CatalogSeed {
           entityRef: track,
           occurredAt: at,
           secondsPlayed: Value(seconds),
-          trackLength: const Value(200.0),
-          pendingUpload: false,
+          trackLength: Value(length),
+          pendingUpload: pending,
         ),
       );
 }

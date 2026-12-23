@@ -4,17 +4,20 @@ import 'package:frontend/models/app/value_equal.dart';
 
 /// The unit of the numbers of a bar chart.
 enum ChartUnit {
-  minutes(60),
-  hours(3600),
-  days(86400);
+  minutes(60, decimals: 0),
+  hours(3600, decimals: 1),
+  days(86400, decimals: 1);
 
-  const ChartUnit(this.seconds);
+  const ChartUnit(this.seconds, {required this.decimals});
   final int seconds;
+
+  /// How many decimals its numbers have.
+  final int decimals;
 }
 
 /// The scale of a bar chart of listening times, from 0 to [top]. The whole
-/// chart has one [unit], so its numbers stay under 100: only days, the largest
-/// unit, go above.
+/// chart has one [unit], the first in which every bar is under 100; only in the
+/// last unit can a bar be longer.
 final class ChartScale extends ValueEqual {
   const ChartScale._(this.unit, this.top);
 
@@ -25,14 +28,14 @@ final class ChartScale extends ValueEqual {
     if (largest <= 0) return null;
     final unit = ChartUnit.values.firstWhere(
       (unit) => largest < 100 * unit.seconds,
-      orElse: () => ChartUnit.days,
+      orElse: () => ChartUnit.values.last,
     );
     return ChartScale._(unit, _roundedTop(largest / unit.seconds, unit));
   }
 
   static double _roundedTop(double largest, ChartUnit unit) {
-    if (unit == ChartUnit.minutes && largest <= 10) {
-      // Whole minutes: half of an odd top would read as another number.
+    if (unit.decimals == 0 && largest <= 10) {
+      // Even tops only: without decimals, half of 3 would read 2.
       return const [2.0, 4.0, 6.0, 8.0, 10.0].firstWhere((t) => t >= largest);
     }
     var magnitude = 1.0;
@@ -59,11 +62,9 @@ final class ChartScale extends ValueEqual {
 
   /// Rounded, but what is under 100 never reads as 100.
   String _text(double value) {
-    final (decimals, underLimit) = unit == ChartUnit.minutes
-        ? (0, 99.0)
-        : (1, 99.9);
+    final underLimit = 100 - 1 / math.pow(10, unit.decimals);
     final shown = value < 100 ? math.min(value, underLimit) : value;
-    return shown.toStringAsFixed(decimals);
+    return shown.toStringAsFixed(unit.decimals);
   }
 
   @override
