@@ -2,6 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+/// [child] on the ground of [tokens].
+Widget onGround(OsmlTokens tokens, Widget child) => OsmlTheme(
+  tokens: tokens,
+  child: ColoredBox(color: tokens.color(.background), child: child),
+);
+
 /// An app that shows [child] on the ground of [tokens] and moves the focus by
 /// key. It has nothing of Material.
 Widget osmlApp(OsmlTokens tokens, Widget child) => WidgetsApp(
@@ -11,8 +17,5 @@ Widget osmlApp(OsmlTokens tokens, Widget child) => WidgetsApp(
     settings: settings,
     pageBuilder: (context, _, _) => builder(context),
   ),
-  home: OsmlTheme(
-    tokens: tokens,
-    child: ColoredBox(color: tokens.color(.background), child: child),
-  ),
+  home: onGround(tokens, child),
 );

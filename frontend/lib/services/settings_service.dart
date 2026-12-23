@@ -15,6 +15,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 export 'package:frontend/services/app_settings.dart';
 
+/// Shown when this device's saved preferences could not be read.
+const settingsUnreadableMessage =
+    "This device's saved settings could not be read.";
+
+/// Shown when [SettingsNotifier.set] failed; the old value then stays.
+const settingNotSavedMessage = "Couldn't save this setting.";
+
 /// Loads and changes [AppSettings]. The device-only settings go through [set];
 /// the stream quality, whose default is the server's, has its own methods.
 class SettingsNotifier extends AsyncNotifier<AppSettings> {
