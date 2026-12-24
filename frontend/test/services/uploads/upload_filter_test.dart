@@ -339,17 +339,21 @@ void _dismissTests() {
     final done = _watch(UploadFilter.done, limit: 2);
     await tester.pump();
 
-    await _store.dismiss(_token, 'i-0');
+    // The write is a transaction, which needs real turns to end.
+    await tester.runAsync(() => _store.dismiss(_token, 'i-0'));
     await tester.pump(UploadIntentStore.countGap);
+    all.stop();
+    done.stop();
+    // Ending a watched query leaves a timer that is due at once.
+    await tester.pump(UploadIntentStore.countGap);
+
     for (final list in [all, done]) {
       expect(list.pages, [
         ['i-0', 'i-1'],
         ['i-1', 'i-2'],
       ]);
       expect(list.counts, [4, 3]);
-      list.stop();
     }
-    await tester.pump();
   });
 }
 

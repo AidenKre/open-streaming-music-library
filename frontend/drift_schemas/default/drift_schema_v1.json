@@ -2112,6 +2112,20 @@
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
+          },
+          {
+            "name": "dismissed",
+            "getter_name": "dismissed",
+            "moor_type": "bool",
+            "nullable": false,
+            "customConstraints": null,
+            "defaultConstraints": "CHECK (\"dismissed\" IN (0, 1))",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "CHECK (\"dismissed\" IN (0, 1))"
+            },
+            "default_dart": "const CustomExpression('0')",
+            "default_client_dart": null,
+            "dsl_features": []
           }
         ],
         "is_virtual": false,
@@ -3329,6 +3343,10 @@
             "order_by": null
           },
           {
+            "column": "dismissed",
+            "order_by": null
+          },
+          {
             "column": "created_at",
             "order_by": null
           },
@@ -3377,6 +3395,10 @@
           },
           {
             "column": "parent_item_uuid",
+            "order_by": null
+          },
+          {
+            "column": "dismissed",
             "order_by": null
           },
           {
@@ -3558,7 +3580,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"upload_intents\" (\"item_uuid\" TEXT NOT NULL, \"batch_uuid\" TEXT NOT NULL, \"parent_item_uuid\" TEXT NULL, \"selection_index\" INTEGER NOT NULL, \"display_name\" TEXT NOT NULL, \"expected_sha256\" TEXT NULL, \"expected_length\" INTEGER NULL, \"last_state\" TEXT NOT NULL, \"last_error_code\" TEXT NULL, \"operation_uuid\" TEXT NULL, \"transfer_operation_uuid\" TEXT NULL, \"review_generation\" INTEGER NULL, \"draft_json\" TEXT NULL, \"local_binding_id\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"run_id\" TEXT NULL, \"source_path\" TEXT NULL, \"source_mtime_ms\" INTEGER NULL, \"last_error_retryable\" INTEGER NULL CHECK (\"last_error_retryable\" IN (0, 1)), PRIMARY KEY(item_uuid));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"upload_intents\" (\"item_uuid\" TEXT NOT NULL, \"batch_uuid\" TEXT NOT NULL, \"parent_item_uuid\" TEXT NULL, \"selection_index\" INTEGER NOT NULL, \"display_name\" TEXT NOT NULL, \"expected_sha256\" TEXT NULL, \"expected_length\" INTEGER NULL, \"last_state\" TEXT NOT NULL, \"last_error_code\" TEXT NULL, \"operation_uuid\" TEXT NULL, \"transfer_operation_uuid\" TEXT NULL, \"review_generation\" INTEGER NULL, \"draft_json\" TEXT NULL, \"local_binding_id\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"run_id\" TEXT NULL, \"source_path\" TEXT NULL, \"source_mtime_ms\" INTEGER NULL, \"last_error_retryable\" INTEGER NULL CHECK (\"last_error_retryable\" IN (0, 1)), \"dismissed\" INTEGER NOT NULL DEFAULT 0 CHECK (\"dismissed\" IN (0, 1)), PRIMARY KEY(item_uuid));"
         }
       ]
     },
@@ -3972,7 +3994,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, created_at, batch_uuid, selection_index, item_uuid, last_state, last_error_code, expected_sha256)"
+          "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, dismissed, created_at, batch_uuid, selection_index, item_uuid, last_state, last_error_code, expected_sha256)"
         }
       ]
     },
@@ -3981,7 +4003,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_top_counts ON upload_intents (local_binding_id, parent_item_uuid, last_state, last_error_code, batch_uuid, expected_sha256)"
+          "sql": "CREATE INDEX idx_upload_intents_top_counts ON upload_intents (local_binding_id, parent_item_uuid, dismissed, last_state, last_error_code, batch_uuid, expected_sha256)"
         }
       ]
     }

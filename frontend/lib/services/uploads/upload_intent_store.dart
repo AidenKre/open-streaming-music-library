@@ -499,7 +499,16 @@ class UploadIntentStore {
   /// it is. The row still counts for its run, and keeps its age for
   /// [pruneEnded].
   Future<void> dismiss(String bindingToken, String itemUuid) =>
-      throw UnimplementedError();
+      _binding.runFenced(bindingToken, () async {
+        await (_db.update(_db.uploadIntents)..where(
+              (t) =>
+                  t.itemUuid.equals(itemUuid) &
+                  t.localBindingId.equals(bindingToken) &
+                  t.parentItemUuid.isNull() &
+                  t.lastState.isIn(endedStates),
+            ))
+            .write(const UploadIntentsCompanion(dismissed: Value(true)));
+      });
 
   SimpleSelectStatement<$UploadIntentsTable, UploadIntent> _query(
     String bindingToken,
@@ -793,11 +802,11 @@ class UploadIntentStore {
   }
 
   /// The top-level rows of this binding under [filter] (a ZIP's files are
-  /// listed under their archive, never as rows), in the display order, [limit]
-  /// rows from [offset]: one statement through `idx_upload_intents_order`,
-  /// whose columns are the order, so no sort is needed. The index also holds
-  /// what the filter looks at, so SQLite reads only the rows it returns from
-  /// the table.
+  /// listed under their archive, never as rows) that are not dismissed, in the
+  /// display order, [limit] rows from [offset]: one statement through
+  /// `idx_upload_intents_order`, whose columns are the order, so no sort is
+  /// needed. The index also holds what the filter looks at, so SQLite reads
+  /// only the rows it returns from the table.
   SimpleSelectStatement<$UploadIntentsTable, UploadIntent> _pageQuery(
     String bindingToken,
     int offset,
@@ -806,7 +815,9 @@ class UploadIntentStore {
   ) => _db.select(_db.uploadIntents)
     ..where((t) {
       final listed =
-          t.localBindingId.equals(bindingToken) & t.parentItemUuid.isNull();
+          t.localBindingId.equals(bindingToken) &
+          t.parentItemUuid.isNull() &
+          t.dismissed.equalsExp(const Constant(false));
       return filter == UploadFilter.all ? listed : listed & _isUnder(filter);
     })
     ..orderBy([
@@ -985,21 +996,22 @@ class UploadIntentStore {
       "AND expected_sha256 IS NULL "
       'THEN $otherDevice ELSE last_state END';
 
-  /// The grouped statement behind [watchTopLevelCounts]: the top-level rows
-  /// of one sign-in (`parent_item_uuid IS NULL`) by [_groupSql]. It reads
+  /// The grouped statement behind [watchTopLevelCounts]: the rows of one
+  /// sign-in that [_pageQuery] lists, by [_groupSql]. It reads
   /// no row of `upload_intents`: `idx_upload_intents_top_counts` and
   /// `idx_upload_intents_run` hold every column it uses.
   static final topLevelCountsSql =
       'SELECT '
       '${_groupSql(otherDevice: "'$otherDeviceGroupPrefix' || batch_uuid")} '
       'AS grp, COUNT(*) AS n FROM upload_intents '
-      'WHERE local_binding_id = ?1 AND parent_item_uuid IS NULL GROUP BY grp';
+      'WHERE local_binding_id = ?1 AND parent_item_uuid IS NULL '
+      'AND dismissed = 0 GROUP BY grp';
 
-  /// Group key to the number of top-level intents (the list's rows: a ZIP's
-  /// files are counted under their archive) of this binding, from one grouped
-  /// query: the keys are the Uploads header's own groups, see
-  /// [refusedReviewGroup] and [otherDeviceGroupPrefix]. Emits again only when
-  /// the map differs from the last one.
+  /// Group key to the number of the list's rows (a ZIP's files are counted
+  /// under their archive) of this binding, from one grouped query: the keys
+  /// are the Uploads header's own groups, see [refusedReviewGroup] and
+  /// [otherDeviceGroupPrefix]. Emits again only when the map differs from the
+  /// last one.
   Stream<Map<String, int>> watchTopLevelCounts(String bindingToken) =>
       _throttled(
             _db.customSelect(

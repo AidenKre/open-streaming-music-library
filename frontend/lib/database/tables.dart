@@ -556,6 +556,7 @@ class OwnedFileCleanupEntries extends Table {
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #createdAt,
     #batchUuid,
     #selectionIndex,
@@ -570,6 +571,7 @@ class OwnedFileCleanupEntries extends Table {
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #lastState,
     #lastErrorCode,
     #batchUuid,
@@ -631,6 +633,10 @@ class UploadIntents extends Table {
 
   /// The server's "may be retried" flag for a failed item; NULL = unknown.
   BoolColumn get lastErrorRetryable => boolean().nullable()();
+
+  /// The person took the ended upload off this device's list. The row stays:
+  /// its run counts it, and the server's list does not bring it back.
+  BoolColumn get dismissed => boolean().withDefault(const Constant(false))();
 
   @override
   List<String> get customConstraints => const ['PRIMARY KEY(item_uuid)'];

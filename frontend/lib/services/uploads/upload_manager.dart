@@ -1310,7 +1310,10 @@ class UploadManager {
   }
 
   /// Takes one ended file off this device's list; the server is not told.
-  Future<void> dismiss(String itemUuid) => throw UnimplementedError();
+  Future<void> dismiss(String itemUuid) async {
+    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    if (token != null) await _intents.dismiss(token, itemUuid);
+  }
 
   /// Offers a file for an item whose source was lost (`needs_reselect`) or
   /// changed (`source_changed`). Only the identical bytes are accepted; the
