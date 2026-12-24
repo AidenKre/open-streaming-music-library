@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -87,6 +88,7 @@ class EditOutboxHarness {
     AppDatabase db,
     EditServer server, {
     ManualTimers? timers,
+    List<Override> overrides = const [],
   }) => EditOutboxHarness(
     db,
     container: testContainer(
@@ -106,6 +108,7 @@ class EditOutboxHarness {
           ref.onDispose(outbox.dispose);
           return outbox;
         }),
+        ...overrides,
       ],
     ),
   );
@@ -115,10 +118,16 @@ class EditOutboxHarness {
     AppDatabase db,
     EditServer server, {
     ManualTimers? timers,
+    List<Override> overrides = const [],
   }) async {
     await seedTestBinding(db);
     await seedLibrary(db, outboxLibrary);
-    return EditOutboxHarness.online(db, server, timers: timers);
+    return EditOutboxHarness.online(
+      db,
+      server,
+      timers: timers,
+      overrides: overrides,
+    );
   }
 
   final AppDatabase db;

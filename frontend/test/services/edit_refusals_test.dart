@@ -2,15 +2,19 @@
 // a whole album.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/services/app_info_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _sameStateTests();
+  _goneTests();
+  _editableFieldsTests();
   _unreadableTests();
 }
 
@@ -104,6 +108,56 @@ void _sameStateTests() {
     for (final (name, answer, expected) in _refusals) {
       final states = await _refuseBoth(testDatabase(), answer);
       expect(states, (track: expected, batch: expected), reason: name);
+    }
+  });
+}
+
+void _goneTests() {
+  test('an edit of a track and one of an album that the server no longer has '
+      'are rejected, each in its own words', () async {
+    for (final status in [404, 410]) {
+      final states = await _refuseBoth(testDatabase(), (
+        status,
+        {'detail': 'gone'},
+      ));
+      expect(states, (
+        track: ('rejected', trackGoneRejectionReason),
+        batch: ('rejected', collectionGoneRejectionReason(firstAlbum)),
+      ), reason: '$status');
+    }
+  });
+}
+
+void _editableFieldsTests() {
+  test('a value that is not valid makes the app ask again what may be edited, '
+      'for one track and for a batch', () async {
+    final edits = <String, Future<void> Function(EditOutboxHarness h)>{
+      'track': (h) => h.editTrack('c', {'genre': 'Folk'}),
+      'batch': (h) => h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'}),
+    };
+    for (final MapEntry(key: name, value: edit) in edits.entries) {
+      var asked = 0;
+      final server = EditServer()..answerOnce((422, _invalidYear));
+      server.http.onPatchTrack = (_, _) => (422, _invalidYear);
+      final h = await EditOutboxHarness.onServer(
+        testDatabase(),
+        server,
+        overrides: [
+          appInfoProvider.overrideWith((ref) async {
+            asked++;
+            return defaultAppInfo();
+          }),
+        ],
+      );
+      await readTestProvider(h.container, appInfoProvider);
+      await edit(h);
+      await h.outbox.flush();
+      await h.container.pump();
+      expect(asked, 2, reason: name);
+      expect(
+        (await h.entries()).single.rejectionReason,
+        'The server did not accept this edit. One of its values is not valid.',
+      );
     }
   });
 }

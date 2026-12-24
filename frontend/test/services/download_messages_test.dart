@@ -17,6 +17,19 @@ void main() {
   });
 
   _promptTests();
+  _redownloadTests();
+}
+
+void _redownloadTests() {
+  test(
+    'large counts of re-downloads that could not be queued have a comma',
+    () {
+      expect(
+        redownloadResultMessage((failed: 1200, total: 5012)),
+        "Couldn't queue re-download for 1,200 of 5,012 tracks.",
+      );
+    },
+  );
 }
 
 void _promptTests() {
