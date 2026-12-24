@@ -28,30 +28,27 @@ class AlbumPlayButtons extends StatelessWidget {
           spacing: gap,
           runSpacing: gap,
           children: [
-            _sized(
-              play,
-              _button(
-                'Play',
-                spokenLabel: 'Play album',
-                kind: .primary,
-                sign: .play,
-                onTap: commands.pressPlay,
-              ),
+            _button(
+              'Play',
+              width: play,
+              spokenLabel: 'Play album',
+              kind: .primary,
+              sign: .play,
+              onTap: commands.pressPlay,
             ),
-            _sized(
-              shuffle,
-              _button(
-                'Shuffle',
-                spokenLabel: 'Shuffle album',
-                sign: .shuffle,
-                onTap: commands.pressShuffle,
-              ),
+            _button(
+              'Shuffle',
+              width: shuffle,
+              spokenLabel: 'Shuffle album',
+              sign: .shuffle,
+              onTap: commands.pressShuffle,
             ),
-            _sized(
-              playNext,
-              _button('Play next', onTap: commands.pressPlayNext),
+            _button(
+              'Play next',
+              width: playNext,
+              onTap: commands.pressPlayNext,
             ),
-            _sized(queue, _button('+ Queue', onTap: commands.pressAddToQueue)),
+            _button('+ Queue', width: queue, onTap: commands.pressAddToQueue),
             AlbumMoreButton(onTap: commands.pressMore),
           ],
         ),
@@ -60,30 +57,29 @@ class AlbumPlayButtons extends StatelessWidget {
     );
   }
 
-  /// [button] at least [width] pixels wide.
-  Widget _sized(double width, Button button) => ConstrainedBox(
+  /// At least [width] pixels wide.
+  Widget _button(
+    String label, {
+    required double width,
+    String? spokenLabel,
+    ButtonKind kind = .outlined,
+    OsmlSign? sign,
+    required VoidCallback onTap,
+  }) => ConstrainedBox(
     constraints: BoxConstraints(
       minWidth: width,
       minHeight: albumButtonHeight,
       maxHeight: albumButtonHeight,
     ),
-    child: button,
-  );
-
-  Button _button(
-    String label, {
-    String? spokenLabel,
-    ButtonKind kind = .outlined,
-    OsmlSign? sign,
-    required VoidCallback onTap,
-  }) => Button(
-    label: label,
-    spokenLabel: spokenLabel,
-    kind: kind,
-    sign: sign,
-    enabled: state.canPlay,
-    isBusy: state.isBusy,
-    onTap: onTap,
+    child: Button(
+      label: label,
+      spokenLabel: spokenLabel,
+      kind: kind,
+      sign: sign,
+      enabled: state.canPlay,
+      isBusy: state.isBusy,
+      onTap: onTap,
+    ),
   );
 }
 

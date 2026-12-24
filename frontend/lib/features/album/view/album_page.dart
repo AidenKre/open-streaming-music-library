@@ -124,7 +124,7 @@ class AlbumPage extends ConsumerWidget {
                   tracks: _tracks(state, commands, rowHeight: _wideRowHeight),
                 )
               else
-                ..._narrowBody(
+                _narrowBody(
                   state,
                   commands,
                   besideRows: layout.responsive(
@@ -144,32 +144,30 @@ class AlbumPage extends ConsumerWidget {
     onOpenSettings: commands.pressSettings,
   );
 
-  List<Widget> _narrowBody(
+  Widget _narrowBody(
     AlbumState state,
     AlbumCommands commands, {
     required double besideRows,
-  }) => [
-    LeastScrollHeight(
-      covered: _underSlimHead,
-      sliver: SliverMainAxisGroup(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.only(
-              left: albumCompactLeft,
-              right: albumCompactRight,
-            ),
-            sliver: SliverToBoxAdapter(child: _syncLine(state, commands)),
+  }) => LeastScrollHeight(
+    covered: _underSlimHead,
+    sliver: SliverMainAxisGroup(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.only(
+            left: albumCompactLeft,
+            right: albumCompactRight,
           ),
-          SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: besideRows),
-            sliver: SliverMainAxisGroup(
-              slivers: _tracks(state, commands, rowHeight: null),
-            ),
+          sliver: SliverToBoxAdapter(child: _syncLine(state, commands)),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: besideRows),
+          sliver: SliverMainAxisGroup(
+            slivers: _tracks(state, commands, rowHeight: null),
           ),
-        ],
-      ),
+        ),
+      ],
     ),
-  ];
+  );
 
   List<Widget> _tracks(
     AlbumState state,
