@@ -95,11 +95,13 @@ void _ownMoveTests(_App app, _Server server) {
       final h = app();
       await h.editTrack('a', {'album_artist': 'Solo'});
       await h.outbox.flush();
+      await h.editTrack('a', {'title': 'New'}, baseRevision: 2);
+      await h.outbox.flush();
       await h.editAll(
         firstAlbum,
         ['b', 'a'],
         {'genre': 'Jazz'},
-        revisions: {'a': 2},
+        revisions: {'a': 3},
       );
       await h.outbox.flush();
       expect(await h.entries(), isEmpty);
@@ -158,6 +160,8 @@ void _pullTests(_App app, _Server server) {
       'cannot read where the server moved a track; the next sync sends '
       'it', () async {
     final h = app();
+    await h.sync();
+    server().http.requests.clear();
     await h.editTrack('a', {'album': 'Other'});
     final waiting = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
     final free = await h.editAll(otherAlbum, ['c'], {'genre': 'Rock'});

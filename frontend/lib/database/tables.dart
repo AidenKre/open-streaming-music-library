@@ -251,7 +251,8 @@ class QueueSessionPlayOrder extends Table {
 @TableIndex(name: 'idx_pending_edits_uuid', columns: {#uuidId})
 class PendingEdits extends Table {
   /// The entry's place in the order. An edit that joins a waiting entry takes
-  /// that entry's place.
+  /// that entry's place, and the edit a track gets when it leaves a batch the
+  /// first one, below 1.
   IntColumn get id => integer().autoIncrement()();
 
   /// The edited track; null for a batch.
