@@ -1,5 +1,6 @@
 // A cover printed in typed characters: how large the print and its characters
 // are, which character stands where, and in which colour.
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show Color, Offset, Rect;
 
@@ -15,6 +16,7 @@ void main() {
   _colourTests();
   _characterTests();
   _inkTests();
+  _contrastTests();
   _cutTests();
 }
 
@@ -383,6 +385,54 @@ void _inkTests() {
       expect({for (final at in dots) at.dy.floor() % 6}, rows);
     });
   }
+}
+
+void _contrastTests() {
+  test('in two inks a soft edge, too, is typed with a stroke along it', () {
+    final picture = _picture((u, _) => _grey(u < 0.5 ? 0.9 : 0.76));
+    _Print print(bool Function(InkCharacter character) inked) =>
+        _printed(picture, drawing: printInTwoInks, inked: inked);
+
+    final strokes = print((it) => it == ('|', 600.0)).unlike(print(_none));
+
+    expect(strokes.length, greaterThan(1000));
+    // Its cell is beside the middle, and the masks reach out of it.
+    for (final at in strokes) {
+      expect(at.dx, closeTo(124, 6));
+    }
+  });
+
+  test('in two inks a narrow line of a middle shade in the dark is typed more '
+      'strongly than a wide part of it', () {
+    List<double> strengthsIn(Rect area, bool Function(double u) isMiddle) => [
+      for (final color in _printed(
+        _picture(
+          (u, _) => _grey(
+            u > 0.75
+                ? 0.9
+                : isMiddle(u)
+                ? 0.5
+                : 0.2,
+          ),
+        ),
+        drawing: printInTwoInks,
+        inked: _isInItsCell,
+        asDots: true,
+      ).colours(area))
+        if (color != _paper) color.r,
+    ];
+
+    // The line is the column of characters from 40 to 44.
+    final line = strengthsIn(
+      const Rect.fromLTWH(40, 0, 4, 248),
+      (u) => u >= 40 / 248 && u < 44 / 248,
+    );
+    final wide = strengthsIn(_farFromTheLight, (_) => true);
+
+    expect(line, isNotEmpty);
+    expect(wide, isNotEmpty);
+    expect(line.reduce(min), greaterThan(wide.reduce(max) + 0.15));
+  });
 }
 
 /// A part of the left half whose surroundings are all in that half.

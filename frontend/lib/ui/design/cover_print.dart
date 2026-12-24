@@ -46,8 +46,8 @@ InkCharacter _speckOf(String character) => (character, 400);
 Uint8List printInFullColour(CoverPrintJob job) => _print(job, _fullColour);
 
 /// Prints the picture of [job] as [printInFullColour] does, but in its inks on
-/// the bare paper, with more contrast: dark shades are left out. What is not
-/// typed in the text colour lies a little to the lower right.
+/// the bare paper, with more contrast: dark shades are left out. The parts with
+/// colour lie a little to the lower right.
 Uint8List printInTwoInks(CoverPrintJob job) => _print(job, _twoInks);
 
 Uint8List _print(CoverPrintJob job, _Process process) {
@@ -471,9 +471,9 @@ class _Sheet {
     }
   }
 
-  /// The pixels of the print: the paper, on it a faint wash of the colour of
-  /// each cell, and on that the ink, which has the colour of the cell it lies
-  /// in.
+  /// The pixels of the print: the paper, on it the wash of each cell, if the
+  /// process has one, and on that the ink, which has the colour of the cell it
+  /// lies in.
   Uint8List inked() {
     final pixels = Uint8List(_side * _side * 4)
       ..fillRange(0, _side * _side * 4, 255);
