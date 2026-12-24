@@ -460,9 +460,7 @@ void main() {
           downloaded: true,
         ),
       ]);
-      await tester.pumpWidget(
-        h.wrapSignedIn(const SearchPage(), offline: true),
-      );
+      await tester.pumpWidget(_offlineSearch(h));
       await search(tester, 'Nebula');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
@@ -496,9 +494,7 @@ void main() {
           album: 'Far',
         ),
       ]);
-      await tester.pumpWidget(
-        h.wrapSignedIn(const SearchPage(), offline: true),
-      );
+      await tester.pumpWidget(_offlineSearch(h));
       await search(tester, 'Quasar');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
@@ -1010,3 +1006,6 @@ class _FlakySearchRepo extends BrowseRepository {
     );
   }
 }
+
+Widget _offlineSearch(BrowseHarness harness) =>
+    harness.wrapSignedIn(const SearchPage(), offline: true);

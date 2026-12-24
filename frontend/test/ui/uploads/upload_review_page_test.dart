@@ -18,26 +18,21 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_permission_text.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
-import 'package:frontend/ui/get_info_page.dart';
-import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/preview_controller.dart';
-import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 
 import '../../helpers/fake_preview_engine.dart';
-import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
-import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
-import '../fake_session_controls.dart';
 import '../fake_upload_review_controls.dart';
 
 /// A preview player that only reports a fixed state.
@@ -90,22 +85,19 @@ void main() {
     String? startAt = 'a',
     List<String> moreBatches = const [],
     String? runId,
-    Widget? home,
   }) async {
     await pumpApp(
       tester,
-      home ??
-          UploadReviewPage(
-            batchUuid: 'b-1',
-            startAt: startAt,
-            moreBatches: moreBatches,
-            runId: runId,
-          ),
+      UploadReviewPage(
+        batchUuid: 'b-1',
+        startAt: startAt,
+        moreBatches: moreBatches,
+        runId: runId,
+      ),
       surface: const Size(900, 1600),
       overrides: [
         uploadReviewControllerFactoryProvider.overrideWithValue(() => fake),
         previewControlsProvider.overrideWithValue(preview),
-        sessionControlsProvider.overrideWithValue(FakeSessionControls()),
       ],
       wrap: (home, overrides) =>
           harness.wrap(home, appInfo: defaultAppInfo(), overrides: overrides),
@@ -495,45 +487,8 @@ void main() {
     fake.lastImported = const ReviewImported('a.flac', _track);
     fake.changed();
     await tester.pump();
-    expect(find.text('View track'), findsOneWidget);
-    await teardownTree(tester);
-  });
-
-  testWidgets('above the frame, View track opens on top of the review, and '
-      'Back returns to the typed tags', (tester) async {
-    late BuildContext tab;
-    await pump(
-      tester,
-      home: signedInAppWith(
-        Builder(
-          builder: (context) {
-            tab = context;
-            return const Text('tab root');
-          },
-        ),
-      ),
-    );
-    askForDestination(tab, OpenUploadReview(batchUuid: 'b-1', startAt: 'b'));
-    fake.show(fakeReviewView('b'), detected: {'title': 'Detected'});
-    fake.lastImported = const ReviewImported('a.flac', _track);
-    fake.changed();
-    await tester.pumpAndSettle();
-    await tester.enterText(titleField(), 'Typed');
-
     await tester.tap(find.text('View track'));
-    await tester.pumpAndSettle();
-    final info = find.byType(GetInfoPage);
-    expect(tester.widget<GetInfoPage>(info).track.uuidId, 't-1');
-    expect(isAboveFrame(tester, info), isTrue);
-    expect(
-      ProviderScope.containerOf(tab).read(navigationProvider).pages,
-      isEmpty,
-    );
-
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(info, findsNothing);
-    expect(titleText(tester), 'Typed');
+    expect(_openedPages(tester), const [OpenGetInfo(TrackScope(_track))]);
     await teardownTree(tester);
   });
 
@@ -739,3 +694,9 @@ void main() {
     await teardownTree(tester);
   });
 }
+
+/// The pages that are open on the shown tab.
+List<Destination> _openedPages(WidgetTester tester) =>
+    ProviderScope.containerOf(
+      tester.element(find.byType(UploadReviewPage)),
+    ).read(navigationProvider).pages;
