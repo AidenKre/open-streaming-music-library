@@ -159,7 +159,7 @@ void _rowTests() {
     final h = await AlbumHarness.create();
     final state = await h.open(moth);
     expect(state.rows, const [
-      AlbumRow(
+      AlbumTrackRow(
         id: 'm2',
         number: null,
         title: 'Unknown track',
@@ -172,7 +172,7 @@ void _rowTests() {
         isConverting: false,
         isSelected: false,
       ),
-      AlbumRow(
+      AlbumTrackRow(
         id: 'm1',
         number: 1,
         title: 'Dust',

@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
@@ -15,7 +14,6 @@ import '../../helpers/painted_pixels.dart';
 import '../../helpers/render_capture.dart';
 import '../design/approved_places.dart' show approvedFrameTimes;
 import '../design/motion_stage.dart' show runFor;
-import '../design/print_piece.dart';
 import '../design/sample_pictures.dart';
 import 'approved_track_rows.dart';
 import 'track_row_sheets.dart';
@@ -42,9 +40,7 @@ void _approvedTests() {
       testWidgets('the track rows of the ${page.name} page at '
           '${page.screen.width.round()} stand where the approved ones do, '
           '$theme', (tester) async {
-        final rows = page.rows(
-          (picture) => RawImage(image: sampleCover(picture), fit: BoxFit.fill),
-        );
+        final rows = page.rows(samplePicture);
         for (final MapEntry(key: name, value: time)
             in approvedFrameTimes.entries) {
           if (!page.moves && time > Duration.zero) break;
@@ -234,86 +230,13 @@ Future<void> _testSheet(
   String name, {
   required RowScreen screen,
   required String theme,
-}) async {
-  final cover = sampleCover();
-  for (final textScale in [1.0, 1.3]) {
-    await _drawSheet(
-      tester,
-      'track_row_$name',
-      rowSheets[name]!(cover),
-      screen: screen,
-      theme: theme,
-      textScale: textScale,
-    );
-  }
-}
-
-/// Draws [rows] with the keyboard on the first and a mouse over the second.
-Future<void> _drawSheet(
-  WidgetTester tester,
-  String page,
-  List<TrackRow> rows, {
-  required RowScreen screen,
-  required String theme,
-  required double textScale,
-}) async {
-  TestGesture? mouse;
-  await captureRenders(
-    tester,
-    page: page,
-    state: theme,
-    widths: [screen.size.width],
-    height: screen.size.height,
-    textScales: [textScale],
-    builder: (_) => osmlApp(
-      osmlThemes[theme]!,
-      OsmlLayoutBuilder(
-        builder: (_, _) => Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: screen.width,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
-            ),
-          ),
-        ),
-      ),
-    ),
-    beforeCapture: (tester) async {
-      await tester.pump();
-      mouse = await mouseAt(
-        tester,
-        tester.getCenter(find.byType(TrackRow).at(1)),
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      await tester.pump();
-
-      expect(tester.takeException(), isNull);
-      for (var index = 0; index < rows.length; index++) {
-        _expectFits(tester, screen, index);
-      }
-    },
-  );
-  await mouse?.removePointer();
-}
-
-/// Checks that the row at [index] is on the screen, that all it types is on the
-/// row, and that no text runs into another.
-void _expectFits(WidgetTester tester, RowScreen screen, int index) {
-  final row = find.byType(TrackRow).at(index);
-  final place = tester.getRect(row);
-  final whole = Offset.zero & screen.size;
-  expect(whole.expandToInclude(place), whole, reason: 'row $index');
-
-  expectLinesFit(tester, row, name: 'row $index');
-
-  final hasActions = screen == .wide && index < 2;
-  expect(
-    typedOnRow(tester, row: row).contains('PLAY NEXT'),
-    hasActions,
-    reason: 'row $index',
-  );
-}
+}) => drawRowSheet(
+  tester,
+  'track_row_$name',
+  rowSheets[name]!(sampleCover()),
+  screen: screen.size,
+  width: screen.width,
+  theme: theme,
+  expectRow: (index, row) =>
+      expectActionsWhereActive(tester, index, row, isWide: screen == .wide),
+);

@@ -73,9 +73,9 @@ final uploadRunCountsProvider = StreamProvider<Map<String, Map<String, int>>>((
   }();
 });
 
-/// The current binding's top-level intent counts by the store's derived group
-/// keys (a ZIP's files are counted under their archive): one grouped query;
-/// empty without a binding.
+/// The current binding's counts of the list's rows by the store's derived
+/// group keys (a ZIP's files are counted under their archive, a dismissed
+/// upload not at all): one grouped query; empty without a binding.
 final uploadStateCountsProvider = StreamProvider<Map<String, int>>((ref) {
   final store = ref.read(uploadIntentStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
@@ -97,8 +97,8 @@ class UploadsListReads {
   final UploadIntentStore _store;
   final ServerBindingRepository _binding;
 
-  /// The number of top-level rows under [filter], live: the sum of their
-  /// grouped counts (every top-level row is in exactly one group), emitted
+  /// The number of listed rows under [filter], live: the sum of their
+  /// grouped counts (every listed row is in exactly one group), emitted
   /// again only when the number differs.
   Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) async* {
     final token = (await _binding.current())?.localBindingId;
@@ -195,7 +195,7 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
 });
 
 /// What the Uploads page shows; null until the counts have loaded. It reads
-/// no intent row: the totals are the grouped counts of the top-level rows.
+/// no intent row: the totals are the grouped counts of the list's rows.
 final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // Listened (not watched) so the block starts loading with the intents
   // without rebuilding this provider while they are still on their way.

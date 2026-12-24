@@ -279,9 +279,10 @@ class PendingEdits extends Table {
 
   /// `pending` (awaiting flush), `conflicted` (server returned 409),
   /// `rejected` (permanently refused: a 422 or the track is gone; shown with
-  /// [rejectionReason] until dismissed), or `take_server` (resolution chosen;
+  /// [rejectionReason] until dismissed), `take_server` (resolution chosen;
   /// the authoritative single-track refetch hasn't succeeded yet — retried
-  /// after each sync).
+  /// after each sync), or `sent` (a batch the server accepted and saves in the
+  /// background: its result is asked for, and it is not sent again).
   TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// The server's current revision, recorded on a 409 so a "keep mine"
@@ -300,7 +301,7 @@ class PendingEdits extends Table {
   /// rejected, until dismissed, or what a pending one waits for.
   TextColumn get rejectionReason => text().nullable()();
 
-  /// True from the moment a batch is sent until its answer is known, also when
+  /// True from the moment a batch is sent until its result is known, also when
   /// the answer was lost. Its request stays as it was sent for that long.
   BoolColumn get sent => boolean().withDefault(const Constant(false))();
 
@@ -562,6 +563,7 @@ class OwnedFileCleanupEntries extends Table {
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #createdAt,
     #batchUuid,
     #selectionIndex,
@@ -576,6 +578,7 @@ class OwnedFileCleanupEntries extends Table {
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #lastState,
     #lastErrorCode,
     #batchUuid,
@@ -637,6 +640,10 @@ class UploadIntents extends Table {
 
   /// The server's "may be retried" flag for a failed item; NULL = unknown.
   BoolColumn get lastErrorRetryable => boolean().nullable()();
+
+  /// The person took the ended upload off this device's list. The row stays:
+  /// its run counts it, and the server's list does not bring it back.
+  BoolColumn get dismissed => boolean().withDefault(const Constant(false))();
 
   @override
   List<String> get customConstraints => const ['PRIMARY KEY(item_uuid)'];

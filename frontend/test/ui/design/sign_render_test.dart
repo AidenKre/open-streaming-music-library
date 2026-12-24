@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/row_parts.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/switch.dart';
@@ -72,16 +73,16 @@ class _ApprovedSigns extends StatelessWidget {
             child: FittedBox(child: Text(text, style: word)),
           ),
         for (final MapEntry(key: place, value: box) in page.tickBoxes.entries)
-          _centredAt(
-            place.center,
-            Opacity(
-              // As the row fades that cannot be picked.
-              opacity: box.look == .unpickable ? 0.5 : 1,
-              child: TickBox(
+          Positioned(
+            left: place.left,
+            top: place.center.dy,
+            child: FractionalTranslation(
+              translation: const Offset(0, -0.5),
+              child: Opacity(
                 key: ValueKey(place),
-                look: box.look,
-                label: box.label,
-                onTap: () {},
+                // As the row fades that cannot be picked.
+                opacity: box.look == .unpickable ? 0.5 : 1,
+                child: RowTickBox(box.look, label: box.label),
               ),
             ),
           ),
@@ -205,7 +206,7 @@ class _ControlSheet extends StatelessWidget {
       Row(
         children: [
           for (final look in TickBoxLook.values)
-            TickBox(look: look, label: look.name, onTap: () {}),
+            RowTickBox(look, label: look.name),
         ],
       ),
     ],

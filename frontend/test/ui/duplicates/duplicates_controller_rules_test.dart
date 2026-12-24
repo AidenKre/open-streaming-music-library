@@ -20,6 +20,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
@@ -28,6 +29,7 @@ import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/duplicate_fixtures.dart';
+import '../../helpers/preview_harness.dart' show SettablePreviewPlayer;
 import 'duplicates_test_support.dart';
 
 void main() {
@@ -329,11 +331,11 @@ void main() {
   });
 
   test('nit: Play on the paused copy resumes it', () async {
-    late DuplicatesPreviewModel model;
+    late SettablePreviewPlayer model;
     await h.open(
       extra: [
         previewPlayerProvider.overrideWith(
-          () => model = DuplicatesPreviewModel(),
+          () => model = SettablePreviewPlayer(),
         ),
       ],
     );

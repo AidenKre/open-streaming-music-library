@@ -1,9 +1,7 @@
-import 'package:flutter/widgets.dart';
-
-import 'pressable.dart';
 import 'sign.dart';
 import 'tokens.dart';
 
+/// How a tick box looks, and what a screen reader says of it.
 enum TickBoxLook {
   ticked(
     OsmlSign.ticked,
@@ -45,37 +43,6 @@ enum TickBoxLook {
   /// Whether a screen reader says that it is ticked.
   final bool isTicked;
 
-  /// Whether it takes a press and the focus.
+  /// Whether a press on the row or the card that has it picks that.
   final bool canBePicked;
-}
-
-/// A tick box with no word beside it, for a row or a cover that is picked.
-///
-/// A screen reader finds a checkbox named [label], ticked or not, and a
-/// disabled one where it cannot be picked.
-class TickBox extends StatelessWidget {
-  const TickBox({
-    super.key,
-    required this.look,
-    required this.label,
-    required this.onTap,
-  });
-
-  final TickBoxLook look;
-
-  /// What is picked with it: 'Night Drive'.
-  final String label;
-
-  /// Never called where [TickBoxLook.canBePicked] is false.
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Pressable(
-    enabled: look.canBePicked,
-    onTap: onTap,
-    builder: (_, _) => Semantics(
-      checked: look.isTicked,
-      child: Sign(look.sign, label: label, weight: look.weight, ink: look.ink),
-    ),
-  );
 }

@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'area_route.dart';
+import 'inside_window.dart';
 import 'window_margins.dart';
 
 /// Something small beside [anchor], a rectangle of the window, over a page that
@@ -103,36 +103,26 @@ class AnchoredRoute extends AreaRoute<void> {
   );
 }
 
-/// Puts a menu below [anchor], or above it where there is no room below, inside
-/// [margins] of the window.
-class _AtAnchor extends SingleChildLayoutDelegate {
-  const _AtAnchor(this.anchor, {required this.margins});
+/// Below [anchor], or above it where there is no room below.
+class _AtAnchor extends InsideWindow {
+  const _AtAnchor(this.anchor, {required super.margins});
 
   final Rect anchor;
-  final EdgeInsets margins;
 
   static const _toAnchor = 4.0;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen().deflate(margins);
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final room = margins.deflateRect(Offset.zero & size);
-    final farthest = room.bottomRight - childSize.bottomRight(Offset.zero);
+  Offset wantedIn(Rect room, Size size) {
     final below = anchor.bottom + _toAnchor;
-    final above = anchor.top - _toAnchor - childSize.height;
+    final above = anchor.top - _toAnchor - size.height;
+    final lowest = room.bottom - size.height;
     final double top;
-    if (below <= farthest.dy) {
+    if (below <= lowest) {
       top = below;
     } else {
-      top = above >= room.top ? above : farthest.dy;
+      top = above >= room.top ? above : lowest;
     }
-    return Offset(
-      math.max(room.left, math.min(anchor.left, farthest.dx)),
-      math.max(room.top, math.min(top, farthest.dy)),
-    );
+    return Offset(anchor.left, top);
   }
 
   @override

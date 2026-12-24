@@ -134,9 +134,32 @@ void _localeTests() {
   });
 }
 
+void _fileManagerTests() {
+  test(
+    'each computer has its own file manager, a phone and a browser none',
+    () {
+      Map<TargetPlatform, FileManager?> managers({required bool isWeb}) => {
+        for (final platform in TargetPlatform.values)
+          platform: Capabilities(platform: platform, isWeb: isWeb).fileManager,
+      };
+
+      expect(managers(isWeb: false), {
+        _macOS: FileManager.finder,
+        _windows: FileManager.explorer,
+        _linux: FileManager.freedesktop,
+        _iOS: null,
+        _android: null,
+        _fuchsia: null,
+      });
+      expect(managers(isWeb: true).values, everyElement(isNull));
+    },
+  );
+}
+
 void main() {
   _readsTests();
   _localeTests();
+  _fileManagerTests();
 
   for (final MapEntry(key: name, value: (answer, :app, :web))
       in _answers.entries) {

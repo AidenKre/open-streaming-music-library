@@ -33,6 +33,8 @@ void _itemTests() {
           severity: ActivitySeverity.info,
           title: 'Downloading 2 tracks',
           destination: OpenDownloads(),
+          endedTitle: 'Downloads ended',
+          isWork: true,
         ),
         ActivityItem(
           id: 'download:failed',
@@ -40,6 +42,8 @@ void _itemTests() {
           severity: ActivitySeverity.error,
           title: '1 download failed',
           destination: OpenDownloads(),
+          endedTitle: 'No failed downloads left',
+          isWork: false,
         ),
       ]);
     });

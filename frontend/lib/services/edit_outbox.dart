@@ -18,6 +18,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/batch_edit_follower.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
 import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
@@ -41,8 +42,9 @@ enum EditSavePlan { noChanges, confirmMasterWrite, ready }
 /// edit writes optimistically to the local DB and queues here. A track has one
 /// row, or one more after each batch (one edit of every track of an album or
 /// an artist) queued since; its rows flush via PATCH — online or on reconnect —
-/// through one path. Batches are sent by a [BatchEditSender]. An edit waits
-/// behind each earlier one that is still open and shares a track with it.
+/// through one path. A [BatchEditSender] sends the batches, and a
+/// [BatchEditFollower] asks about those the server saves in the background. An
+/// edit waits behind each earlier open one that shares a track with it.
 ///
 /// Every state write is fenced by the session binding: a
 /// user-initiated write captures `local_binding_id` when it starts, a flush
@@ -61,6 +63,7 @@ class EditOutbox implements LossReporter {
     required this.mutex,
     required this.ref,
     ServerBindingRepository? binding,
+    this.timer = Timer.new,
   }) : binding = binding ?? ServerBindingRepository(db);
 
   final AppDatabase db;
@@ -68,14 +71,24 @@ class EditOutbox implements LossReporter {
   final AsyncMutex mutex;
   final Ref ref;
   final ServerBindingRepository binding;
+  final Timer Function(Duration, void Function()) timer;
 
-  late final _batches = BatchEditSender(
+  late final BatchEditSender _batches = BatchEditSender(
     db: db,
     api: api,
     mutex: mutex,
     binding: binding,
     ref: ref,
     sendTrackEdits: (token) => flushLocked(bindingToken: token),
+    onSaving: () => _follower.wake(),
+    onFilesLeft: (batchId) => _follower.askForFiles(batchId),
+  );
+
+  late final BatchEditFollower _follower = BatchEditFollower(
+    sender: _batches,
+    onVerifiedConnection: _onVerifiedConnection,
+    onOutOfTheWay: () => unawaited(flush()),
+    timer: timer,
   );
 
   /// The current binding token, captured when a user-initiated write starts
@@ -304,8 +317,14 @@ class EditOutbox implements LossReporter {
   Future<bool> _flushTrackEdits(String token) =>
       mutex.run(() => flushLocked(bindingToken: token));
 
-  /// Sends the queued batches. Must not be called with the mutex held.
-  Future<void> sendBatches() => _onVerifiedConnection(_batches.send);
+  /// Sends the queued batches and asks about those the server saves in the
+  /// background. Must not be called with the mutex held.
+  Future<void> sendBatches() => _onVerifiedConnection(
+    (token) => Future.wait([_follower.ask(), _batches.send(token)]),
+  );
+
+  /// No question about a batch is asked any more.
+  Future<void> dispose() => _follower.quiesce();
 
   /// Sends the edit [entryId], which waits with the server's sentence, again
   /// now. A batch is otherwise not sent again until the next start of the app
@@ -553,10 +572,9 @@ class EditOutbox implements LossReporter {
     // pull could already have overwritten it with server truth (e.g. a
     // conversion), which would then trivially "match" the server.
     await binding.runFenced(bindingToken, () async {
-      final localRevision = await _localRevision(row.uuidId!);
       final carryForward =
-          localRevision == row.baseRevision &&
-          await _audioAndArtUnchanged(row.uuidId!, dto);
+          await db.revisionOf(row.uuidId!) == row.baseRevision &&
+          await db.hasAudioAndArtOf(dto);
       await db.settleTrackEdit(
         row,
         revision: dto.revision,
@@ -568,30 +586,6 @@ class EditOutbox implements LossReporter {
       name: 'EditOutbox',
     );
     return true;
-  }
-
-  Future<int?> _localRevision(String uuidId) async {
-    final track = await (db.select(
-      db.tracks,
-    )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull();
-    return track?.revision;
-  }
-
-  /// True when [dto]'s intrinsic audio fields and artwork match the local
-  /// `trackmetadata` row -- i.e. nothing a downloaded file embeds besides tags
-  /// changed server-side.
-  Future<bool> _audioAndArtUnchanged(String uuidId, ClientTrackDto dto) async {
-    final local = await (db.select(
-      db.trackmetadata,
-    )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull();
-    if (local == null) return false;
-    final m = dto.metadata;
-    return local.codec == m.codec &&
-        local.bitrateKbps == m.bitrateKbps &&
-        local.sampleRateHz == m.sampleRateHz &&
-        local.channels == m.channels &&
-        local.hasAlbumArt == m.hasAlbumArt &&
-        local.coverArtId == m.coverArtId;
   }
 
   /// "Keep my edit": rebase onto the server's current revision and re-queue. A
@@ -732,17 +726,15 @@ class EditOutbox implements LossReporter {
     );
   }
 
-  Stream<List<PendingEdit>> watchConflicts() {
-    return (db.select(
-      db.pendingEdits,
-    )..where((t) => t.status.equals(PendingEditStatus.conflicted))).watch();
-  }
+  Stream<List<PendingEdit>> watchConflicts() =>
+      _watchThoseIn(PendingEditStatus.conflicted);
 
-  Stream<List<PendingEdit>> watchRejected() {
-    return (db.select(
-      db.pendingEdits,
-    )..where((t) => t.status.equals(PendingEditStatus.rejected))).watch();
-  }
+  Stream<List<PendingEdit>> watchRejected() =>
+      _watchThoseIn(PendingEditStatus.rejected);
+
+  Stream<List<PendingEdit>> _watchThoseIn(String status) => (db.select(
+    db.pendingEdits,
+  )..where((t) => t.status.equals(status))).watch();
 
   /// The server's sentences the pending edits wait with, each once.
   Stream<List<String>> watchWaitingSentences() {
@@ -766,13 +758,15 @@ class EditOutbox implements LossReporter {
 }
 
 final editOutboxProvider = Provider<EditOutbox>((ref) {
-  return EditOutbox(
+  final outbox = EditOutbox(
     db: ref.read(databaseProvider),
     api: ref.read(tracksApiProvider),
     mutex: ref.read(editSyncMutexProvider),
     ref: ref,
     binding: ref.read(serverBindingRepositoryProvider),
   );
+  ref.onDispose(outbox.dispose);
+  return outbox;
 });
 
 /// Live (pending, conflicted, rejected) counts driving the global
@@ -798,3 +792,8 @@ final conflictedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
 final rejectedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
   return ref.watch(editOutboxProvider).watchRejected();
 });
+
+/// Live list of the batches the server saves in the background.
+final sentBatchEditsProvider = StreamProvider<List<PendingEdit>>(
+  (ref) => ref.watch(databaseProvider).watchSentBatches(),
+);

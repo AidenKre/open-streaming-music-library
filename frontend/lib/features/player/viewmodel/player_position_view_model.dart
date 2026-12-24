@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:frontend/features/player/viewmodel/player_commands.dart';
-import 'package:frontend/features/player/viewmodel/seekable_length.dart';
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:riverpod/riverpod.dart';
@@ -36,14 +36,9 @@ class PlayerPositionViewModel extends ViewModel<Duration>
   @override
   void dragSeek(Duration position) {
     final playing = ref.read(_playingProvider);
-    final length = playing.length;
-    if (length == null || !isSeekableLength(length)) return;
+    if (!isSeekableLength(playing.length)) return;
     // Past the end the player stops short of the target and never reaches it.
-    _drag?.movedTo = switch (position) {
-      _ when position.isNegative => Duration.zero,
-      _ when position > length => length,
-      _ => position,
-    };
+    _drag?.movedTo = positionWithin(position, playing.length);
     _show();
   }
 
