@@ -213,8 +213,15 @@ void _placeTests() {
   testWidgets('a page is looked at in each state, in every width and size of '
       'text, in the fonts of the app and as in its frame', (tester) async {
     final seen = _Seen();
+    final withoutSize = <String>[];
 
-    await _smoke(tester, seen.draw, slot: seen.slot);
+    await _smoke(tester, (context, place) {
+      if (place.width > 0) return seen.draw(context, place);
+      withoutSize.add(place.state);
+      return const SizedBox();
+    }, slot: seen.slot);
+
+    expect(withoutSize.toSet(), _states.keys.toSet());
 
     const widths = [
       (390.0, false),
@@ -284,6 +291,22 @@ void _drawingTests() {
       );
     });
   }
+
+  testWidgets('a page that takes more room than a window without a size has '
+      'fails', (tester) async {
+    await expectLater(
+      () => _smoke(
+        tester,
+        _onlyAt(
+          'selecting',
+          0,
+          100,
+          (place) => SizedBox(width: place.width - 1),
+        ),
+      ),
+      _failsNaming(['selecting', 'without a size', 'negative minimum width']),
+    );
+  });
 
   testWidgets('a page that cannot be built fails with the error', (
     tester,
