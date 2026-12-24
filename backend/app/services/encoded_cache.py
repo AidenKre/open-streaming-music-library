@@ -7,6 +7,7 @@ budget, oldest files (by mtime) are evicted.
 
 import contextlib
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -124,6 +125,13 @@ class EncodedCache:
             for entry in self.ctx.cache_dir.iterdir():
                 if entry.is_file() and entry.name.endswith(CACHE_FILE_SUFFIX):
                     entry.unlink(missing_ok=True)
+
+    def remove_other_qualities(self, current: Callable[[], str | None]) -> None:
+        """Delete every file of another quality than ``current()``, all of them when
+        it gives None. It is asked again for each file, so a change during the scan
+        never deletes a file of the newer quality. A file that cannot be deleted is
+        skipped."""
+        raise NotImplementedError
 
     def total_size_bytes(self) -> int:
         total = 0

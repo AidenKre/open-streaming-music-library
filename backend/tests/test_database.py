@@ -42,6 +42,7 @@ from app.models.track_meta_data import TrackMetaData
 from tests.database_fixtures import make_db
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_removal import tombstone_uuids
 
 # The audio columns a conversion commits in the conversion job tests.
@@ -2655,7 +2656,7 @@ class _LockedQueryConnection:
         return self
 
     def execute(self, *args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
 
 class TestCatalogReadsRaiseDatabaseErrors:

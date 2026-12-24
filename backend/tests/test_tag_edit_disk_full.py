@@ -41,6 +41,7 @@ from app.services.track_editor import (
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
 PLENTY = 10 * 1024**3
@@ -276,7 +277,7 @@ def test_a_failed_commit_releases_the_reservation(
     library = _lib(db)
 
     def full(*_args: object, **_kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(library, "apply_track_metadata_edit", full)
     with pytest.raises(TagEditDiskFull):
@@ -350,7 +351,7 @@ def test_a_full_disk_at_the_commit_leaves_the_tags_the_revision_and_the_size_unc
     master_bytes = Path(track.file_path).read_bytes()
 
     def full(*_args: object, **_kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     # The journal row is the last write of the edit's transaction.
     monkeypatch.setattr(TracksPart, "_insert_journal_row_in", staticmethod(full))
@@ -441,7 +442,7 @@ FULL_POINTS = {
         ),
     ),
     "the flush": ("fsync_file", _flush_fails(OSError(errno.ENOSPC, "No space left on device"))),
-    "the commit": ("commit", _commit_fails(sqlite3.OperationalError("database or disk is full"))),
+    "the commit": ("commit", _commit_fails(sqlite_error("database or disk is full"))),
 }
 OTHER_POINTS = {
     "the staged write": (
@@ -549,7 +550,7 @@ def test_a_full_disk_at_the_relocating_commit_moves_the_copy_back_after_its_row(
             (r["intent"], r["old_path"]) for r in db.list_journal_entries(owner_id=owner)
         ]
         seen["moved"] = (tmp_path / "music" / "admin" / "Elsewhere" / "song.flac").exists()
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(TracksPart, "apply_track_metadata_edit", full)
 
@@ -589,9 +590,7 @@ def test_a_full_disk_at_the_journal_delete_after_the_commit_answers_success(
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
     db = app_client.app.state.database
     owner = app_client.app.state.admin_library.owner_id
-    failing = _journal_delete_fails(
-        monkeypatch, sqlite3.OperationalError("database or disk is full")
-    )
+    failing = _journal_delete_fails(monkeypatch, sqlite_error("database or disk is full"))
 
     response = _master_patch(app_client, track, EDITS[edit])
 
@@ -628,7 +627,7 @@ def test_a_busy_database_at_the_journal_delete_after_the_commit_answers_success(
 ) -> None:
     track = _add_http_track(app_client, tmp_path)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _stage_by_copy)
-    _journal_delete_fails(monkeypatch, sqlite3.OperationalError("database is locked"))
+    _journal_delete_fails(monkeypatch, sqlite_error("database is locked"))
 
     response = _master_patch(app_client, track, EDITS[edit])
 
@@ -648,7 +647,7 @@ def _release_fails(client: AppClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every release of a reservation raises a full disk."""
 
     def release(_reservation_id: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(client.app.state.storage_ledger, "release", release)
 
@@ -781,14 +780,14 @@ def _read_row_fails_once(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def read(self: TracksPart, *args: object, **kwargs: object) -> NoReturn:
         monkeypatch.setattr(TracksPart, "get_track_by_uuid", real)
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(TracksPart, "get_track_by_uuid", read)
 
 
 def _notify_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     def notify(_self: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(editor_mod.TrackEditor, "_notify_identity", notify)
 

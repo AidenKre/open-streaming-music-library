@@ -28,6 +28,7 @@ from app.services import deletion_worker
 from app.services.path_sanitize import PathEscapesRoot
 from tests.deletion_trace import DeletionRig
 from tests.deletion_world import add_art, build_world, sql
+from tests.sqlite_helpers import sqlite_error
 
 _REAL_REPLACE, _REAL_LINK, _REAL_UNLINK = os.replace, os.link, os.unlink
 
@@ -81,7 +82,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[DeletionRig
 
 
 def _locked() -> sqlite3.OperationalError:
-    return sqlite3.OperationalError("database is locked")
+    return sqlite_error("database is locked")
 
 
 def _denied() -> PermissionError:

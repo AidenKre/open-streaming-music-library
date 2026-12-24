@@ -27,18 +27,34 @@ from tests.conftest import AppClient
 from tests.identity_editor_fixtures import _identity, _settle
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
-from tests.sqlite_helpers import trace_connections
+from tests.sqlite_helpers import sqlite_error, trace_connections
 
 NOT_ENOUGH_SPACE = {
     "error": "insufficient_storage",
     "message": "Not enough space. Nothing was changed.",
     "retryable": True,
 }
-FILE_IN_THE_WAY = {
-    "error": "name_in_use",
-    "message": "A file is already where a track's file would go. Nothing was changed.",
-    "retryable": False,
-}
+
+
+def _stopped_by(
+    track: Track, error: str, message: str, *, retryable: bool = False
+) -> dict[str, object]:
+    """The answer to a batch that the file of ``track`` stopped."""
+    return {
+        "error": error,
+        "message": message,
+        "retryable": retryable,
+        "uuid_id": track.uuid_id,
+    }
+
+
+def _file_in_the_way(track: Track) -> dict[str, object]:
+    return _stopped_by(
+        track,
+        "name_in_use",
+        f'A file is already where the file of "{track.metadata.title}" would go.'
+        " Nothing was changed.",
+    )
 
 
 @pytest.fixture
@@ -171,7 +187,7 @@ def _full_at_a_copy(rig: FileRig, album: list[Track]) -> None:
 
 def _full_at_the_save(rig: FileRig, album: list[Track]) -> None:
     def full(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     # The receipt's result is the last write of the save.
     rig.patch.setattr(type(rig.db), "_set_operation_result_in", staticmethod(full))
@@ -271,7 +287,7 @@ def test_a_full_disk_while_the_moves_are_recorded_leaves_no_copy_behind(rig: Fil
     def full(rows: list[object], **_kwargs: object) -> NoReturn:
         staged.append(len(rig.staged()))
         assert len(rows) == len(album)
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     rig.patch.setattr(rig.db, "insert_journal_entries", full)
 
@@ -347,16 +363,8 @@ def _refusal(response: httpx.Response) -> tuple[int, object]:
         (_storage_limit, 507, "storage_limit_exceeded"),
         (_unknown_free_space, 507, "free_space_unknown"),
         (_unusable_folder, 503, "library_folder_unusable"),
-        (_unreadable_file, 500, "track_file_unreadable"),
-        (_failed_tag_write, 500, "Master file write failed: tag write failed"),
-        (
-            _unfinished_operation,
-            500,
-            "Master file write failed: an earlier file operation on this track could not be"
-            " finished",
-        ),
     ],
-    ids=["limit", "free_space", "folder", "unreadable", "tag_write", "unfinished"],
+    ids=["limit", "free_space", "folder"],
 )
 def test_one_bad_track_refuses_the_batch_with_the_single_edits_answer(
     rig: FileRig, break_track: Callable[[FileRig, Track], None], status: int, error: str
@@ -377,6 +385,67 @@ def test_one_bad_track_refuses_the_batch_with_the_single_edits_answer(
     assert response.status_code == status
     assert (detail["error"] if isinstance(detail, dict) else detail) == error
     assert rig.state() == before
+
+
+@pytest.mark.parametrize(
+    ("break_track", "error", "message", "retryable"),
+    [
+        (
+            _unreadable_file,
+            "track_file_unreadable",
+            "The server doesn't have permission to read this music. "
+            "The server's admin needs to fix it.",
+            False,
+        ),
+        (
+            _failed_tag_write,
+            "master_write_failed",
+            'The file of "Lucky" could not be written: tag write failed. Nothing was changed.',
+            True,
+        ),
+        (
+            _unfinished_operation,
+            "master_write_failed",
+            'The file of "Lucky" could not be written: an earlier file operation on this track'
+            " could not be finished. Nothing was changed.",
+            True,
+        ),
+    ],
+    ids=["unreadable", "tag_write", "unfinished"],
+)
+def test_a_batch_that_one_file_stops_names_the_track(
+    rig: FileRig,
+    break_track: Callable[[FileRig, Track], None],
+    error: str,
+    message: str,
+    retryable: bool,
+) -> None:
+    album = [rig.add_file("Airbag"), rig.add_file("Lucky"), rig.add_file("Electioneering")]
+    break_track(rig, album[1])
+    before = rig.state()
+
+    response = rig.write(album, genre="Rock")
+
+    assert (response.status_code, response.json()["detail"]) == (
+        500,
+        _stopped_by(album[1], error, message, retryable=retryable),
+    )
+    assert rig.state() == before
+
+
+def test_a_track_without_a_title_that_stops_a_batch_is_named_by_its_uuid(rig: FileRig) -> None:
+    album = [rig.add_file("Airbag"), rig.add_file("Lucky")]
+    rig.sql(f"UPDATE trackmetadata SET title = NULL WHERE uuid_id = '{album[1].uuid_id}'")
+    _failed_tag_write(rig, album[1])
+
+    response = rig.write(album, genre="Rock")
+
+    assert response.json()["detail"] == _stopped_by(
+        album[1],
+        "master_write_failed",
+        "The file of a track could not be written: tag write failed. Nothing was changed.",
+        retryable=True,
+    )
 
 
 def _stale(rig: FileRig, body: Body) -> None:
@@ -415,7 +484,8 @@ def test_a_batch_the_save_would_refuse_is_refused_before_any_copy(
 
 def _two_of_the_batch(rig: FileRig) -> tuple[list[Track], int | None]:
     tracks = [rig.add_file("Intro", album="Kid A"), rig.add_file("INTRO", album="Amnesiac")]
-    return tracks, tracks[0].metadata.artist_id
+    # A batch takes its tracks by uuid: the later one finds the path taken.
+    return sorted(tracks, key=lambda t: t.uuid_id, reverse=True), tracks[0].metadata.artist_id
 
 
 def _a_track_outside_the_batch(rig: FileRig) -> tuple[list[Track], int | None]:
@@ -437,11 +507,12 @@ def test_a_path_two_tracks_would_have_refuses_the_batch_before_any_copy(
     response = rig.write(tracks, album="Sessions", **target)
 
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == {
-        "error": "name_in_use",
-        "message": "Another track in your library already has this file name.",
-        "retryable": False,
-    }
+    assert response.json()["detail"] == _stopped_by(
+        tracks[0],
+        "name_in_use",
+        f'Another track already has the file name "{tracks[0].metadata.title}" would get.'
+        " Nothing was changed.",
+    )
     assert rig.writer.sources == []
     assert rig.state() == before
 
@@ -482,7 +553,7 @@ def test_anything_that_lies_at_one_new_place_refuses_the_batch_before_any_copy(
     response = rig.write(album, album="OKNOTOK")
 
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == FILE_IN_THE_WAY
+    assert response.json()["detail"] == _file_in_the_way(album[1])
     assert rig.writer.sources == []
     assert rig.state() == before
 
@@ -509,7 +580,7 @@ def test_a_failed_placement_takes_every_placed_copy_back(rig: FileRig) -> None:
     response = rig.post(body)
 
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == FILE_IN_THE_WAY
+    assert response.json()["detail"] == _file_in_the_way(album[-1])
     assert len(rig.writer.sources) == 3
     assert stray.read_bytes() == b"stray"
     rig.patch.setattr(track_editor, "write_metadata_tags", rig.writer)
@@ -529,7 +600,7 @@ def test_a_file_that_comes_to_lie_where_the_new_folder_goes_refuses_the_batch_th
     response = rig.write(album, album="OKNOTOK")
 
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == FILE_IN_THE_WAY
+    assert response.json()["detail"] == _file_in_the_way(album[0])
     assert len(rig.writer.sources) == 3
     assert in_the_way.read_bytes() == b"stray"
     assert (rig.snapshot(), rig.staged()) == (before, [])
@@ -663,7 +734,7 @@ def _fail_nth_write(rig: FileRig, nth: int) -> list[str]:
         def call(*args: object, **kwargs: object) -> object:
             made.append(name)
             if len(made) == nth:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
             return real(*args, **kwargs)
 
         return call

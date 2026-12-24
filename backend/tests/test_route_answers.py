@@ -40,6 +40,7 @@ from app.services.track_editor import MasterSwapPending, MasterWriteError, NameI
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
+from tests.sqlite_helpers import sqlite_error
 from tests.test_api import add_tracks_to_client
 from tests.test_jobs_api import _add_track_with_file as _add_convertible_track
 from tests.test_track_source import _install_coordinator
@@ -356,7 +357,7 @@ def test_cover_art_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatc
         monkeypatch,
         _db(client),
         "get_owned_cover_art",
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
     )
 
     r = client.get("/cover_art/1")
@@ -620,7 +621,7 @@ def test_get_track_ok(client: AppClient) -> None:
         ),
         (TagWriteError("tags"), 500, {"detail": "Master file write failed: tags"}),
         (MasterWriteError("move"), 500, {"detail": "Master file write failed: move"}),
-        (sqlite3.OperationalError("database is locked"), 503, BUSY),
+        (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
         "not-found",
@@ -843,7 +844,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
                 }
             },
         ),
-        (sqlite3.OperationalError("database is locked"), 503, BUSY),
+        (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
         "not-found",
@@ -969,7 +970,7 @@ def test_jobs_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatch) ->
         monkeypatch,
         _db(client),
         "list_conversion_jobs",
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
     )
 
     r = client.get("/jobs")

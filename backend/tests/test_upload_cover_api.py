@@ -4,14 +4,17 @@ the file found, under the limits of an import, and never stored. An item the
 preview does not serve answers here as it does there."""
 
 import contextlib
+import errno
 import itertools
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from httpx import Response
 
-from app.services import cover_art_manager, metadata
+from app.routers import uploads as uploads_router
+from app.services import cover_art_manager, metadata, uploads
 from app.services.ffmpeg_runner import CaptureOverflow, CaptureResult, CaptureTimeout
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.cover_art_manager_fixtures import files_under
@@ -350,6 +353,35 @@ def test_without_a_free_slot_in_time_the_answer_is_server_busy(env: Env) -> None
     assert env.tool.calls == []
     assert set(env.pool.snapshot().waiting.values()) == {0}
     assert env.cover(staged["item_uuid"]).status_code == 200  # the slot is free again
+
+
+def test_a_picture_waits_for_its_slot_as_long_as_its_own_limit(env: Env) -> None:
+    env.patch.setattr(uploads_router, "UPLOAD_COVER_WAIT_S", 3.5)
+    waits: list[object] = []
+    env.on_acquire(lambda asked: waits.append(asked["timeout_s"]))
+
+    response = env.cover(env.ready()["item_uuid"])
+
+    assert (response.status_code, waits) == (200, [3.5])
+
+
+def test_the_tool_alone_opens_the_uploaded_file(env: Env) -> None:
+    staged = env.ready()
+    opened: list[object] = []
+
+    def refuse(path: object, *args: object) -> NoReturn:
+        opened.append(path)
+        raise PermissionError(errno.EACCES, "refused", str(path))
+
+    # The preview reads the file itself, so it cannot answer; the picture still can.
+    env.patch.setattr(uploads, "open", refuse, raising=False)
+
+    response = env.cover(staged["item_uuid"])
+    preview = env.client.get(f"/tracks/uploads/items/{staged['item_uuid']}/preview")
+
+    assert (response.status_code, response.content) == (200, png())
+    assert (preview.status_code, preview.json()) == (404, NOT_FOUND)
+    assert opened == [staged["source"]]
 
 
 def test_an_unexpected_failure_of_the_read_gives_the_slot_back(env: Env) -> None:

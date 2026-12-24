@@ -38,7 +38,7 @@ from app.services.waiting_work import RoomNeeded, WaitingWork
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
-from tests.sqlite_helpers import table_count
+from tests.sqlite_helpers import sqlite_error, table_count
 from tests.tool_call_capture import bound_to
 
 # conversion.py's text for a converted master its move could not place.
@@ -493,7 +493,7 @@ def test_a_commit_that_meets_a_full_database_disk_reads_the_disk_full_text(
     )
 
     def full(*a: object, **k: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "complete_conversion_job", full)
 
@@ -552,7 +552,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
 
     def full(*a: object, **k: object) -> NoReturn:
         calls.append(a)
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "delete_journal_entry", full)
 
@@ -601,7 +601,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
     )
 
     def busy(*a: object, **k: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "delete_journal_entry", busy)
 
@@ -956,7 +956,7 @@ def _refused_failure(
         writes.append((job, text, k.get("expect")))
         if refused[0]:
             refused[0] -= 1
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_mark(job, text, **k)
 
     monkeypatch.setattr(db, "mark_conversion_job_failed", mark)

@@ -11,9 +11,8 @@ rename that differs only in case.
 
 Each failing step is followed by every recovery path: the next start alone, and
 the same track's next edit, its next conversion request and the idle pass, each
-followed by the next start. Expected values are written here from the rules of
-the write order, not read off the code. The rig (``tests/replace_matrix_rig.py``)
-says what is real and what is faked.
+followed by the next start. Expected values are written from the rules of the write
+order, not read off the code. ``tests/replace_matrix_rig.py`` says what is faked.
 """
 
 import errno
@@ -57,6 +56,7 @@ from tests.replace_matrix_rig import (
     meet_at_runtime,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 from tests.track_removal import delete_track
 
@@ -97,7 +97,7 @@ FLUSH_CALLS = 2 if sys.platform == "darwin" else 1
 
 
 def busy() -> sqlite3.OperationalError:
-    return sqlite3.OperationalError("database is locked")
+    return sqlite_error("database is locked")
 
 
 def refused() -> OSError:
@@ -1106,7 +1106,7 @@ def test_a_failed_read_while_remembering_the_old_file_still_answers_success(
             frame = frame.f_back
         if not failed and "settle_old_masters" in callers:
             failed.append(True)
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_list(*args, **kwargs)
 
     monkeypatch.setattr(world.db._real, "list_journal_entries", busy_once)

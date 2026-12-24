@@ -42,6 +42,11 @@ class EditFieldSpec:
     ``year``/``date`` are special-cased by the tag writer (both target the
     file's single ``date`` tag), not here."""
 
+    @property
+    def file_tag(self) -> str:
+        """The tag of the file that holds the field."""
+        raise NotImplementedError
+
 
 # In display order — /app/info advertises fields in this order.
 EDIT_FIELD_SPECS: tuple[EditFieldSpec, ...] = (

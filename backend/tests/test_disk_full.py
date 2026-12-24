@@ -16,6 +16,7 @@ from app.services.ffmpeg_runner import FfmpegError
 from app.services.metadata import TagWriteError
 from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import _staging_error
+from tests.sqlite_helpers import sqlite_error
 
 
 def test_constants_have_the_agreed_text() -> None:
@@ -33,8 +34,13 @@ def test_oserror_with_another_errno_is_not_full() -> None:
 
 
 def test_sqlite_full_is_full_and_locked_is_not() -> None:
-    assert is_disk_full(sqlite3.OperationalError("database or disk is full"))
-    assert not is_disk_full(sqlite3.OperationalError("database is locked"))
+    assert is_disk_full(sqlite_error("database or disk is full"))
+    assert not is_disk_full(sqlite_error("database is locked"))
+
+
+def test_sqlites_result_code_says_a_full_disk_whatever_the_sentence() -> None:
+    assert is_disk_full(sqlite_error("another sentence", code=sqlite3.SQLITE_FULL))
+    assert not is_disk_full(sqlite_error("no such column: database or disk is full"))
 
 
 def test_ffmpeg_error_of_the_category_is_full() -> None:

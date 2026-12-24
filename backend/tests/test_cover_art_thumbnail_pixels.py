@@ -149,6 +149,43 @@ def test_a_transparent_grey_picture_has_the_greys_of_its_profile(
     assert _is_near(transparent, THUMBNAIL_BACKGROUND), transparent
 
 
+def _deep_grey(fill: int) -> Image.Image:
+    return Image.new("I;16", (300, 300), fill)
+
+
+def test_a_grey_picture_of_16_bits_keeps_its_greys(tmp_path: Path) -> None:
+    raw = _deep_grey(2570)
+    raw.paste(20_000, (150, 0, 300, 150))
+    raw.paste(40_000, (0, 150, 150, 300))
+    raw.paste(60_000, (150, 150, 300, 300))
+    source = tmp_path / "deep.png"
+    raw.save(source, "PNG")
+
+    with _thumbnail(source, 128) as thumb:
+        greys = [_rgb(thumb, xy) for xy in ((20, 20), (108, 20), (20, 108), (108, 108))]
+
+    # 65535 is white, 255.
+    for shown, grey in zip(greys, (10, 78, 156, 233), strict=True):
+        assert _is_near(shown, (grey, grey, grey)), greys
+
+
+def test_the_transparent_colour_of_a_grey_picture_of_16_bits_shows_the_background(
+    tmp_path: Path,
+) -> None:
+    raw = _deep_grey(20_000)
+    # Both are 78 in 8 bits; only one of them is the transparent colour.
+    raw.paste(20_001, (0, 0, 150, 300))
+    source = tmp_path / "deep.png"
+    raw.save(source, "PNG", transparency=20_000)
+
+    with _thumbnail(source, 128) as thumb:
+        opaque = _rgb(thumb, (20, 64))
+        transparent = _rgb(thumb, (110, 64))
+
+    assert _is_near(opaque, (78, 78, 78)), opaque
+    assert _is_near(transparent, THUMBNAIL_BACKGROUND), transparent
+
+
 def test_only_a_profile_that_can_be_used_changes_the_colours(tmp_path: Path) -> None:
     raw = Image.new("RGB", (300, 300), (200, 90, 30))
     whole = red_and_blue_swapped()

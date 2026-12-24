@@ -16,7 +16,6 @@ and nothing is written.
 """
 
 import os
-import sqlite3
 from pathlib import Path
 from typing import NoReturn
 
@@ -36,6 +35,7 @@ from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import _editor, _world
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_editor_fixtures import _add_track, _lib, _make_audio
 
 pytestmark = pytest.mark.requires_ffmpeg
@@ -62,7 +62,7 @@ def _delete_locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) 
     def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(db, "delete_journal_entry", flaky)

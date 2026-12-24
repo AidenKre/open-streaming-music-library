@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
-import sqlite3
 import stat
 import threading
 from collections.abc import Callable
@@ -28,6 +27,7 @@ from app.services.path_sanitize import PathEscapesRoot
 from tests.name_clash_rig import Rig
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sql_rows, sqlite_error
 
 
 class _MetaFields(TypedDict, total=False):
@@ -466,7 +466,7 @@ class TestOrganizer:
     ) -> None:
         music_dir = Path(tmp_path / "music")
         added = []
-        add_cover_art = Mock(side_effect=sqlite3.OperationalError("database is locked"))
+        add_cover_art = Mock(side_effect=sqlite_error("database is locked"))
         release_cover_art = Mock(return_value=True)
         organize = self._create_organizing_moving_organizer(
             music_dir=music_dir,
@@ -689,7 +689,7 @@ class TestOrganizer:
     ) -> None:
         music_dir = Path(tmp_path / "music")
         add_cover_art = Mock(return_value=CoverArtAddResult(cover_art_id=11, was_created=True))
-        release_cover_art = Mock(side_effect=sqlite3.OperationalError("database is locked"))
+        release_cover_art = Mock(side_effect=sqlite_error("database is locked"))
         organize = self._create_organizing_moving_organizer(
             music_dir=music_dir,
             add_to_database=lambda _: False,
@@ -726,7 +726,7 @@ class TestOrganizer:
         results = iter(
             [
                 CoverArtAddResult(cover_art_id=5, was_created=False),
-                sqlite3.OperationalError("database is locked"),
+                sqlite_error("database is locked"),
             ]
         )
 
@@ -1042,11 +1042,7 @@ class TestImportedTextIsNfc:
             return org.organize(source)
 
     def _rows(self, db: OwnedTestDatabase, query: str) -> list[Any]:
-        conn = sqlite3.connect(db.context.database_path)
-        try:
-            return conn.execute(query).fetchall()
-        finally:
-            conn.close()
+        return sql_rows(db, query)
 
     def test_an_nfd_artist_joins_the_nfc_artist_row_and_folder(self, tmp_path: Path) -> None:
         from app.services.import_outcome import ImportOutcome
@@ -1402,7 +1398,7 @@ class TestNamesNeverReplaceAFile:
         from app.services.import_outcome import ImportOutcome
 
         def broken(folder: Path) -> NoReturn:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
 
         org, released = self._organizer(tmp_path, folder_tracks=broken)
         source = self._source(tmp_path)

@@ -12,6 +12,10 @@ from app.services.upload_errors import upload_cover_unread
 from app.services.uploads import open_review_source
 from app.services.work_pool import Slot
 
+# Longest wait for the slot one picture is read in. Below the app's own time limit per
+# attempt (10 s); then the answer is server_busy.
+UPLOAD_COVER_WAIT_S = 5.0
+
 
 class UploadCover(NamedTuple):
     data: bytes
