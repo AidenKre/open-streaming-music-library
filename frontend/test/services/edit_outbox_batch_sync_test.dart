@@ -137,7 +137,8 @@ void _whileSendingTests() {
 }
 
 /// Edits of tracks, albums and the artist, with syncs, starts of the app and
-/// lost or busy answers in between.
+/// lost or busy answers in between. Another album artist moves a track, so an
+/// album or the artist can lose all it was edited with.
 void _propertyTests() {
   const targets = [
     (firstAlbum, ['b', 'a']),
@@ -214,7 +215,7 @@ void _propertyTests() {
       }
       expect(await h.entries(), isEmpty);
       expect(server.conflicts, 0);
-      expect(server.saved, unorderedEquals(batches));
+      expect(batches, containsAll(server.saved));
       for (final f in fields) {
         expect(server.valuesOf(f), {
           for (final MapEntry(key: uuid, value: own) in mine.entries)
