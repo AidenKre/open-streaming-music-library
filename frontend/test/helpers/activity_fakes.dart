@@ -9,7 +9,6 @@ import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
@@ -21,7 +20,7 @@ import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/library_sync_status.dart';
-import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -128,9 +127,7 @@ class ConditionFakes {
   List<Override> get overrides => [
     offlineModeProvider.overrideWith(() => _offline),
     settingsProvider.overrideWith(() => _settings),
-    libraryToolsServerBlockedProvider.overrideWith(
-      (ref) => ref.watch(_blocked),
-    ),
+    serverBlockedProvider.overrideWith((ref) => ref.watch(_blocked)),
     librarySyncStatusProvider.overrideWith((ref) => ref.watch(_syncStatus)),
     librarySyncRefusalProvider.overrideWith((ref) => ref.watch(_syncRefusal)),
     downloadedStatsProvider.overrideWith((ref) => _downloaded.stream),

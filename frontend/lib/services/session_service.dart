@@ -17,6 +17,7 @@ import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/download/track_downloader.dart'
     show DownloadsLeftByReset, downloadsLeftByResetMessage;
+import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
@@ -217,6 +218,12 @@ class SessionService {
 }
 
 final sessionServiceProvider = Provider<SessionService>(SessionService.new);
+
+/// Why the session's network features are paused, live. A different server or a
+/// sign-out by the server also turns the app offline: this says why.
+final serverBlockedProvider = Provider<ServerBlockedReason>(
+  (ref) => liveValue(ref, ref.watch(sessionServiceProvider).serverBlocked),
+);
 
 /// Where session events are written, one line per event (no secrets): the
 /// developer log and, when the app gives one, the session log file (never

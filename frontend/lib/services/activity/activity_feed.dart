@@ -4,9 +4,12 @@ import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:riverpod/riverpod.dart';
 
 abstract interface class ActivityFeedCommands {
-  /// Closes the banner of [id], which stays in the feed. A cleared item has no
-  /// banner: it leaves at once. An unknown [id] does nothing.
+  /// Closes the banner of [id], which stays in the feed. Does nothing when it
+  /// has none: it is over, or not in the feed.
   void dismissFromBanner(String id);
+
+  /// Takes those of [ids] that are over out of the feed; the others stay.
+  void removeEnded(Iterable<String> ids);
 }
 
 /// Every job and condition as one list, read from the sources of
@@ -50,6 +53,9 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
   List<ActivityItem> _reports() => [
     for (final source in ref.read(activitySourcesProvider)) ...ref.read(source),
   ];
+
+  @override
+  void removeEnded(Iterable<String> ids) => throw UnimplementedError();
 
   @override
   void dismissFromBanner(String id) {

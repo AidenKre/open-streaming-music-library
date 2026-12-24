@@ -74,7 +74,10 @@ void _editTests() {
     );
 
     edits(const []);
-    expect(await feed.titles(), ['1 conflict • 1 rejected', '2 edits pending']);
+    expect(await feed.titles(), [
+      '1 edit in conflict • 1 edit rejected',
+      '2 edits pending',
+    ]);
     expect((await feed.items()).last.destination, isNull);
 
     edits(['The disk is full.']);

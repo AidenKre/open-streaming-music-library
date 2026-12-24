@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/activity/activity_item.dart';
@@ -36,7 +38,7 @@ ActivityItem _deletion(ActivitySeverity severity, String title) => ActivityItem(
   severity: severity,
   title: title,
   destination: const OpenDeletionJobs(),
-  endedTitle: 'Deletion ended',
+  endedTitle: 'Deleted 40 tracks',
   isWork: true,
 );
 
@@ -100,6 +102,71 @@ void _severityRiseTests() {
   });
 }
 
+ActivityItem _failed(
+  int? count, {
+  ActivitySeverity severity = ActivitySeverity.error,
+}) => ActivityItem(
+  id: 'download:failed',
+  kind: ActivityKind.download,
+  severity: severity,
+  title: 'Failed',
+  endedTitle: 'None left',
+  isWork: false,
+  problemCount: count,
+);
+
+void _problemCountTests() {
+  test('a closed banner is there again when more problems are reported than '
+      'the last time, not for as many or fewer', () async {
+    final container = _container();
+    Future<bool> closedAfter(int count) async {
+      await _report(container, _failed(count));
+      return container.read(activityFeedProvider).single.dismissedFromBanner;
+    }
+
+    await _report(container, _failed(2));
+    await _dismiss(container, 'download:failed');
+    expect(await closedAfter(2), isTrue);
+    expect(await closedAfter(1), isTrue);
+    // The one that went was tried again and failed again.
+    expect(await closedAfter(2), isFalse);
+    expect(await closedAfter(1), isFalse);
+  });
+
+  test('through any mix of reports a banner stays closed exactly until its '
+      'severity or its number of problems rises', () async {
+    final random = Random(11);
+    final container = _container();
+    var last = _failed(1);
+    var isClosed = false;
+    await _report(container, last);
+    for (var step = 0; step < 300; step++) {
+      if (random.nextInt(3) == 0) {
+        await _dismiss(container, 'download:failed');
+        isClosed = true;
+      }
+      final next = _failed(
+        random.nextInt(4) == 0 ? null : 1 + random.nextInt(3),
+        severity:
+            ActivitySeverity.values[random.nextInt(4) == 0
+                ? random.nextInt(3)
+                : last.severity.index],
+      );
+      await _report(container, next);
+      final (before, now) = (last.problemCount, next.problemCount);
+      if (next.severity.index > last.severity.index) isClosed = false;
+      if (before != null && now != null && now > before) isClosed = false;
+      last = next;
+      expect(
+        container.read(activityFeedProvider).single,
+        next.flagged(cleared: false, dismissedFromBanner: isClosed),
+        reason: 'step $step',
+      );
+    }
+  });
+}
+
 void main() {
   _severityRiseTests();
+  _problemCountTests();
 }

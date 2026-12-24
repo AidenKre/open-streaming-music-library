@@ -1,4 +1,42 @@
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/library_scope.dart';
+
+/// What an error answer of the server means for the queued edit it is about.
+sealed class EditRefusal {
+  const EditRefusal();
+}
+
+/// The server never accepts this edit, for [reason].
+class EditRejected extends EditRefusal {
+  const EditRejected(this.reason);
+
+  /// What the person reads.
+  final String reason;
+}
+
+/// The server does not have the track, album or artist of the edit, or one of
+/// the tracks a batch lists.
+final class EditTargetGone extends EditRejected {
+  const EditTargetGone(super.reason);
+}
+
+/// The server has a newer version of what the edit changes.
+final class EditInConflict extends EditRefusal {
+  const EditInConflict();
+}
+
+/// The answer settles nothing, and the same edit may be accepted later.
+final class EditWaits extends EditRefusal {
+  const EditWaits(this.sentence);
+
+  /// What the server says the edit waits for; null when it does not say.
+  final String? sentence;
+}
+
+/// The server answered the edit of [collection], or of a single track when that
+/// is null, with [e].
+EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
+    throw UnimplementedError();
 
 /// The reason of an edit whose body the server refused as too large (413).
 const editTooLargeRejectionReason =

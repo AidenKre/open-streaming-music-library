@@ -45,11 +45,6 @@ final uploadRunsWaitingForServerProvider = Provider<Set<String>>(
   ),
 );
 
-/// Why the session's network features are paused, live.
-final uploadsServerBlockedProvider = Provider<ServerBlockedReason>(
-  (ref) => liveValue(ref, ref.watch(sessionServiceProvider).serverBlocked),
-);
-
 /// The current binding's intent counts per run and state, live: one grouped
 /// query; empty without a binding.
 final uploadRunCountsProvider = StreamProvider<Map<String, Map<String, int>>>((
@@ -217,7 +212,7 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
     runsWaitingForServer: ref.watch(uploadRunsWaitingForServerProvider),
     availability: uploadsAvailability(
       offline: ref.watch(offlineModeProvider),
-      blocked: ref.watch(uploadsServerBlockedProvider),
+      blocked: ref.watch(serverBlockedProvider),
       feature: feature,
       // Loading only before the first answer: a refresh keeps the value.
       featureLoading:

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/deletion_activity.dart';
 
@@ -51,7 +52,7 @@ void _itemTests() {
             severity: severity,
             title: title,
             destination: const OpenDeletionJobs(),
-            endedTitle: 'Deletion ended',
+            endedTitle: 'Deleted 3 tracks',
             isWork: true,
           ),
         ], reason: phase.name);
@@ -142,7 +143,31 @@ void _progressTests() {
   });
 }
 
+void _endedTests() {
+  test('a deletion that completed says how many tracks it deleted', () async {
+    final fakes = ActivityFakes();
+    final container = fakes.container()
+      ..listen(activityFeedProvider, (_, _) {});
+    fakes.deletions.put([
+      deleteJob('many', DeleteJobPhase.running, targets: 1200),
+      deleteJob('one', DeleteJobPhase.unconfirmed),
+      deleteJob('bare', DeleteJobPhase.accepted, targets: 0),
+    ]);
+    await container.pump();
+    fakes.deletions.put([
+      for (final op in ['many', 'one', 'bare'])
+        deleteJob(op, DeleteJobPhase.completed),
+    ]);
+    await container.pump();
+    expect(
+      [for (final item in container.read(activityFeedProvider)) item.title],
+      ['Deleted 1,200 tracks', 'Deleted 1 track', 'Deleted tracks'],
+    );
+  });
+}
+
 void main() {
+  _endedTests();
   _itemTests();
   _progressTests();
 }

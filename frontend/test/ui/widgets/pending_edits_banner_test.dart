@@ -53,7 +53,7 @@ void main() {
     await tester.pump(); // first stream emission
 
     // A rejection is not silent: the banner surfaces it and invites review.
-    expect(find.textContaining('1 rejected'), findsOneWidget);
+    expect(find.textContaining('1 edit rejected'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
 
     await tester.tap(find.byType(InkWell));

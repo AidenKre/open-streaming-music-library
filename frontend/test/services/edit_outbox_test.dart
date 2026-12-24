@@ -1080,7 +1080,7 @@ void main() {
       expect(row.status, 'rejected');
       expect(
         row.rejectionReason,
-        'Rejected by the server (invalid or locked field)',
+        'The server did not accept this edit. One of its values is not valid.',
       );
     },
   );

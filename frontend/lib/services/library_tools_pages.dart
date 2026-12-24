@@ -3,9 +3,7 @@
 import 'dart:async';
 
 import 'package:frontend/api/gated_send.dart';
-import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:riverpod/riverpod.dart';
 
 /// Why a library-tools page can't read from the server now.
 enum LibraryToolsUnreachable {
@@ -71,13 +69,6 @@ String deletionHistoryUnreachableText(LibraryToolsUnreachable reason) =>
       LibraryToolsUnreachable.signedOut =>
         'Deletion history is not available: you are signed out.',
     };
-
-/// The session's server block, live. A different server or a 401 sign-out
-/// turns the app offline, so a page on its offline path needs the
-/// session's reason to say why.
-final libraryToolsServerBlockedProvider = Provider<ServerBlockedReason>(
-  (ref) => liveValue(ref, ref.watch(sessionServiceProvider).serverBlocked),
-);
 
 /// One pending wait (no polling) for the library-tools binding to verify
 /// again, after a page read failed fast as not connected. [arm] while a
