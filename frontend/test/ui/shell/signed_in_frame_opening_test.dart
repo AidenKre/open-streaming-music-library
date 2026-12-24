@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/item_menu/view/item_menu_view.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -17,6 +19,7 @@ import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
@@ -240,6 +243,21 @@ void _throughQueueTests() {
     expect(isAboveFrame(tester, album), isFalse);
     expect(navigationStateOf(tester).tab, ShellTab.home);
     expect(navigationStateOf(tester).pages, [_keptAlbum]);
+    await teardownTree(tester);
+  });
+
+  testWidgets('a menu from the effects queue lies over the mini player and '
+      'ends above the tabs', (tester) async {
+    await _stage.show(tester);
+    await _stage.play(tester);
+    effectsOf(
+      tester,
+    ).open(OpenItemMenu(LibraryItemSubject(_keptAlbum.album), Rect.zero));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(find.byType(ItemMenu)).dy,
+      tester.getTopLeft(find.byType(FrameTabs)).dy,
+    );
     await teardownTree(tester);
   });
 }
