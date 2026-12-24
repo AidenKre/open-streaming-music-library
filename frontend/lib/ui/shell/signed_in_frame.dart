@@ -1,5 +1,31 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/home/home_page.dart';
+import 'package:frontend/ui/search_page.dart';
+import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/shell/app_frame.dart';
+import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/destination_answer.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
+import 'package:frontend/ui/shell/home_visibility.dart';
+import 'package:frontend/ui/shell/hosted_frame_registration.dart';
+import 'package:frontend/ui/shell/old_page_surroundings.dart';
+import 'package:frontend/ui/shell/tab_navigators.dart';
+import 'package:frontend/ui/shell/tab_root_place.dart';
+import 'package:frontend/ui/widgets/mini_player.dart';
+import 'package:frontend/ui/widgets/offline_banner.dart';
+import 'package:frontend/ui/widgets/pending_edits_banner.dart';
+import 'package:frontend/ui/widgets/server_blocked_banner.dart';
+import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
+import 'package:frontend/ui/widgets/top_bar_actions.dart';
 
 /// What someone who is signed in has on screen: an `AppFrame` around the tabs
 /// of the shared navigation, with the old pages and parts in it. It belongs
@@ -40,7 +66,148 @@ class SignedInFrame extends ConsumerStatefulWidget {
   ConsumerState<SignedInFrame> createState() => _SignedInFrameState();
 }
 
-class _SignedInFrameState extends ConsumerState<SignedInFrame> {
+class _SignedInFrameState extends ConsumerState<SignedInFrame>
+    implements DestinationOpener {
+  final _tabs = GlobalKey<TabNavigatorsState>();
+  final _searchPage = GlobalKey<SearchPageState>();
+  double _bottomHeight = 0;
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  void initState() {
+    super.initState();
+    ref.listenManual(navigationProvider.select((now) => now.tab), (_, tab) {
+      if (tab == .search) _focusSearch();
+    });
+  }
+
+  /// Once the page is on screen, unless something is above its root by then.
+  void _focusSearch() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    final now = ref.read(navigationProvider);
+    final isAtRoot = now.tab == .search && now.pages.isEmpty;
+    if (isAtRoot && ModalRoute.of(context)!.isCurrent) {
+      _searchPage.currentState?.focusSearchField();
+    }
+  });
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) =>
+      ref.read(destinationSwitchProvider)(destination).takesPlaceOfScreen;
+
+  @override
+  void open(Destination destination) =>
+      openDestination(context, ref, destination);
+
+  void _openPlayer() => open(const OpenPlayer());
+
+  void _openQueue() => open(const OpenQueue());
+
+  @override
+  Widget build(BuildContext context) {
+    final (tab, page) = ref.watch(
+      navigationProvider.select((now) => (now.tab, now.pages.lastOrNull)),
+    );
+    final hasTrack = ref.watch(
+      currentTrackProvider.select((track) => track != null),
+    );
+    return HomeVisibility(
+      // The ground of the frame, on which the old buttons draw their ink.
+      child: Material(
+        color: context.osml.color(.background),
+        child: AppFrame(
+          tab: tab,
+          onSelectTab: (tab) => _tabs.currentState!.pressTab(tab),
+          queueCount: ref.watch(queueFollowingCountProvider),
+          topBar: _topBarOver(page),
+          markLettering: widget.markLettering,
+          markLabel: widget.markLabel,
+          topBarActions: _buildTopBarActions(),
+          banners: const [
+            PendingEditsBanner(),
+            StaleDownloadsBanner(),
+            _NoServerBanner(),
+          ],
+          miniPlayer: _buildPlayer,
+          playerControls: _buildPlayer,
+          onOpenPlayer: _openPlayer,
+          onPressNowPlaying: hasTrack ? _openPlayer : null,
+          onPressQueue: _openQueue,
+          onAskForQueue: _openQueue,
+          onQueuePlaceChanged: (_) {},
+          onBottomHeightChanged: (height) =>
+              setState(() => _bottomHeight = height),
+          child: HostedFrameRegistration(
+            opener: this,
+            bottomHeight: _bottomHeight,
+            // A page hides from a screen reader what is drawn before it, which
+            // without this would be the top bar as well.
+            child: Semantics(
+              container: true,
+              child: OldPageSurroundings(
+                child: TabNavigators(
+                  key: _tabs,
+                  rootOf: (tab) => TabRootPlace(tab: tab, child: _rootOf(tab)),
+                  mountedTabs: const {.home, .library, .search},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Null stands for the root of a tab.
+  FrameTopBar _topBarOver(Destination? page) {
+    if (page == null) return .always;
+    return switch (ref.watch(destinationSwitchProvider)(page)) {
+      OpensPage(:final topBar) => topBar,
+      OpensAboveFrame() || ShowsTabRoot() || RunsAction() => .always,
+    };
+  }
+
+  /// The old buttons in the ink of the frame's own words.
+  List<Widget> _buildTopBarActions() {
+    final style = IconButton.styleFrom(
+      foregroundColor: context.osml.color(.text),
+    );
+    return [
+      for (final action in buildTopBarActions(context, ref))
+        IconButtonTheme(
+          data: IconButtonThemeData(style: style),
+          child: action,
+        ),
+    ];
+  }
+
+  Widget _buildPlayer(BuildContext context, VoidCallback openPlayer) =>
+      MiniPlayer(onOpenPlayer: openPlayer);
+
+  Widget _rootOf(ShellTab tab) => switch (tab) {
+    .home => HomePage(onSearchActivated: () => open(const OpenSearch())),
+    .library => const ArtistsBrowsePage(hasAppBar: false),
+    .search => SearchPage(key: _searchPage),
+    // The queue is in the old player, so this tab is never shown.
+    .queue => const SizedBox.shrink(),
+  };
+}
+
+/// Says why there is no server: that it is blocked or, if it is not, that the
+/// app is offline.
+class _NoServerBanner extends ConsumerWidget {
+  const _NoServerBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionControlsProvider);
+    final isOffline = ref.watch(offlineModeProvider);
+    return ListenableBuilder(
+      listenable: session,
+      builder: (_, _) => switch (session.serverBlocked) {
+        ServerBlockedReason.none =>
+          isOffline ? const OfflineBanner() : const SizedBox.shrink(),
+        _ => const ServerBlockedBanner(),
+      },
+    );
+  }
 }

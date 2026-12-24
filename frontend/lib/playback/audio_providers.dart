@@ -48,3 +48,8 @@ final queueCurrentPlayPositionProvider = Provider<int>(
 final queueCurrentItemIdProvider = Provider<int?>(
   (ref) => ref.watch(queuePlayerProvider.select((s) => s.queue.currentItemId)),
 );
+
+/// How many tracks come after the current one; null without a queue.
+final queueFollowingCountProvider = Provider<int?>(
+  (ref) => ref.watch(queuePlayerProvider.select((s) => s.queue.followingCount)),
+);

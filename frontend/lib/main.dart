@@ -44,8 +44,6 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
-
 const _appName = 'Aiden Music';
 
 Future<void> main() async {

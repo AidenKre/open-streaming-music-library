@@ -7,13 +7,12 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/services/activity/playback_problem_toasts.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
-import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_area.dart';
-import 'package:frontend/ui/design/sign.dart';
-import 'package:frontend/ui/design/toast.dart';
-import 'package:frontend/ui/design/window_margins.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/shell/shown_toast.dart';
 
 /// Shows [child] and, above it, what a view model asks for from anywhere: it
 /// opens the destinations and shows the toasts of the effects queue, and asks
@@ -69,6 +68,13 @@ class _AppRootState extends ConsumerState<AppRoot> {
   /// The last question that was put on the navigator.
   _Question? _question;
 
+  /// Open while there is a frame, so nobody hears of a problem after signing
+  /// out.
+  ProviderSubscription<void>? _playbackProblems;
+
+  /// Below the [OsmlTheme], for what goes on the root navigator.
+  final _themedKey = GlobalKey();
+
   FrameRegistration? get _frame => _frames.lastOrNull?.widget;
 
   /// Work on the navigator waits for a microtask, which never runs in the
@@ -104,6 +110,15 @@ class _AppRootState extends ConsumerState<AppRoot> {
   void _followFrames() => scheduleMicrotask(() {
     if (!mounted) return;
     setState(() {});
+    if (_frame == null) {
+      _playbackProblems?.close();
+      _playbackProblems = null;
+    } else {
+      _playbackProblems ??= ref.listenManual(
+        playbackProblemToastsProvider,
+        (_, _) {},
+      );
+    }
     _takeEffect();
   });
 
@@ -174,7 +189,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
       prompt: prompt,
       onConfirm: () => commands.confirm(prompt),
       onCancel: () => commands.cancel(prompt),
-    );
+    )..takeThemesFrom(_themedKey.currentContext!);
     _question = (prompt: prompt, route: route);
     unawaited(Navigator.of(context, rootNavigator: true).push(route));
   }
@@ -184,64 +199,32 @@ class _AppRootState extends ConsumerState<AppRoot> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
+  Widget build(BuildContext context) {
+    final theme = ref.watch(
+      settingsProvider.select((settings) => settings.get(Setting.theme)),
+    );
+    return OsmlTheme(
+      tokens: switch (theme) {
+        .dark => OsmlTokens.dark,
+        .light => OsmlTokens.light,
+      },
+      child: _buildHosts(),
+    );
+  }
+
+  Widget _buildHosts() => Stack(
+    key: _themedKey,
     fit: StackFit.passthrough,
     children: [
       widget.child,
       if (_toast case (:final id, :final message))
-        _ToastPlace(
+        ShownToast(
+          id: id,
+          message: message,
           frameHeight: _frame?.bottomHeight ?? 0,
-          child: Toast(
-            key: ValueKey(id),
-            title: message.message,
-            detail: message.detail,
-            action: switch (message.action) {
-              final action? => (
-                label: action.label,
-                sign: _signOf(action.kind),
-                onTap: action.onPressed,
-              ),
-              null => null,
-            },
-            onEnd: () => _endToast(id),
-          ),
+          onEnd: () => _endToast(id),
         ),
     ],
-  );
-}
-
-OsmlSign? _signOf(ToastActionKind kind) => switch (kind) {
-  .undo => .undo,
-  .tryAgain => null,
-};
-
-/// Where a toast stands in the [Stack] of the window, of which the frame takes
-/// [frameHeight] at the bottom.
-class _ToastPlace extends StatelessWidget {
-  const _ToastPlace({required this.frameHeight, required this.child});
-
-  final double frameHeight;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Positioned.fill(
-    child: OsmlLayoutBuilder(
-      builder: (context, layout) {
-        final isWide = layout.atLeast(.wide);
-        return Padding(
-          padding:
-              windowMargins(MediaQuery.of(context), barHeight: frameHeight) +
-              EdgeInsets.fromLTRB(10, 0, isWide ? 58 : 10, isWide ? 30 : 12),
-          child: Align(
-            alignment: isWide ? .bottomRight : .bottomCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 754),
-              child: SizedBox(width: double.infinity, child: child),
-            ),
-          ),
-        );
-      },
-    ),
   );
 }
 

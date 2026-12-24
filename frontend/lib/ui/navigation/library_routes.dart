@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/navigation/ask_for_destination.dart';
+import 'package:frontend/ui/session/session_host.dart';
 
 /// How the old pages open another page: each function names a destination.
 ///
@@ -47,5 +50,10 @@ void openSeeAllRecents(
   required bool initialDownloaded,
 }) => _open(context, OpenRecentlyPlayed(downloadedOnly: initialDownloaded));
 
-void _open(BuildContext context, Destination destination) =>
-    throw UnimplementedError();
+void _open(BuildContext context, Destination destination) {
+  if (SessionHost.openOnTop(context, destination)) return;
+  ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(navigationCommandsProvider).open(destination);
+}

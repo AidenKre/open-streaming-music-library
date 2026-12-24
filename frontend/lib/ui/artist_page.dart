@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/ui/design/goes_to_top.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
@@ -26,12 +29,25 @@ class ArtistsPage extends ConsumerStatefulWidget {
 class _ArtistPageState extends ConsumerState<ArtistsPage>
     with
         CursorPaginationMixin<ArtistUI>,
-        RootBrowseMixin<ArtistsPage, ArtistUI> {
+        RootBrowseMixin<ArtistsPage, ArtistUI>,
+        GoesToTop {
   @override
   final scrollController = ScrollController();
 
   @override
   int get pageSize => 30;
+
+  @override
+  void scrollToTop() {
+    if (!scrollController.hasClients) return;
+    unawaited(
+      scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -114,7 +130,7 @@ class _ArtistPageState extends ConsumerState<ArtistsPage>
     return GridView.builder(
       controller: controller,
       scrollCacheExtent: coverScrollCacheExtent,
-      // Ends above the shell's floating bottom chrome.
+      // Ends above what the frame lays over it.
       padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 200,

@@ -2,17 +2,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// The space the shell's floating chrome covers over its tabs' content:
-/// [top] is the floating top bar's measured height, which the
-/// tab ROOTS pad by (kept while a pushed route covers them, so a root
-/// never jumps when it reappears); [bottom] is the MEASURED bottom stack
-/// (banners, mini player, navigation, bottom safe area).
+/// The space at each end of an old page that the frame lies over: at the
+/// [bottom] the banners on wide, at the [top] nothing.
 ///
 /// Every nested surface applies [bottom] as terminal padding (see [padEnd]),
-/// so content scrolls behind the glass while its last item stays reachable.
-/// Only the roots (Home, Search) use [top]: pushed routes own an AppBar and
-/// must not pad by it. Outside the shell (session routes, tests) both are
-/// zero.
+/// so content scrolls behind what lies there while its last item stays
+/// reachable. Only the roots (Home, Search) use [top]: other pages own an
+/// AppBar and must not pad by it. Outside the frame (session routes, tests)
+/// both are zero.
 @immutable
 class ShellChromeInsets extends InheritedWidget {
   const ShellChromeInsets({
@@ -28,14 +25,14 @@ class ShellChromeInsets extends InheritedWidget {
   static ShellChromeInsets? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ShellChromeInsets>();
 
-  /// [base] plus the bottom chrome: a scrolling surface inside the shell
-  /// uses it as its padding so its last item ends above the glass.
+  /// [base] plus [bottom]: a scrolling surface inside the frame uses it as its
+  /// padding so its last item ends above what lies over it.
   static EdgeInsets padEnd(
     BuildContext context, [
     EdgeInsets base = EdgeInsets.zero,
   ]) => base + EdgeInsets.only(bottom: of(context).bottom);
 
-  /// The insets as padding (zero outside the shell).
+  /// The insets as padding (zero outside the frame).
   static EdgeInsets of(BuildContext context) {
     final insets = maybeOf(context);
     if (insets == null) return EdgeInsets.zero;

@@ -146,7 +146,7 @@ Widget pageToPush(BuildContext context, Destination destination) {
 OpensPage _oldPage(Widget page, {ShellTab? tab}) =>
     OpensPage(page, tab: tab, topBar: FrameTopBar.never);
 
-/// An action whose sheets and dialogs open above the shell, on the session's
+/// An action whose sheets and dialogs open above the frame, on the session's
 /// navigator.
 RunsAction _above(
   void Function(BuildContext above, WidgetRef ref) run, {
@@ -228,7 +228,7 @@ void _openItemMenu(BuildContext context, WidgetRef ref, LibraryScope scope) {
 }
 
 /// The track list's conversion rows, by its rules. [menu] is the sheet's ref;
-/// the flows run on [ref] and above the shell, which outlive it.
+/// the flows run on [ref] and above the frame, which outlive it.
 List<LibraryMenuEntry> _conversionEntries(
   BuildContext context,
   WidgetRef ref,

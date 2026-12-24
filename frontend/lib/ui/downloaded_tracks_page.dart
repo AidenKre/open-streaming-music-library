@@ -90,11 +90,11 @@ class _DownloadedTracksPageState extends ConsumerState<DownloadedTracksPage>
             child: paginationFailedEmpty
                 ? buildPaginationFailure()
                 : paginationLoadedEmpty
-                // Centred above the shell's floating chrome.
+                // Centred above what the frame lays over it.
                 ? const ListStatusMessage('No downloaded tracks yet.')
                 : ListView.builder(
                     controller: scrollController,
-                    // Ends above the shell's floating bottom chrome.
+                    // Ends above what the frame lays over it.
                     padding: ShellChromeInsets.padEnd(context),
                     itemCount:
                         paginatedItems.length + (paginationHasTrailing ? 1 : 0),

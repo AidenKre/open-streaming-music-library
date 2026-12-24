@@ -727,27 +727,21 @@ class _QueueViewState extends ConsumerState<_QueueView> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (showQueueTypeBoundary)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Divider(
-                  key: const ValueKey('queue_type_separator'),
-                  height: 1,
-                  thickness: 1,
-                  color: colors.outlineVariant,
-                ),
+            if (showQueueTypeBoundary) const _QueueTypeSeparator(),
+            SizedBox(
+              height: _itemExtent,
+              child: TrackTile(
+                track: entry.track,
+                isHighlighted: isCurrent,
+                isDimmed: isPast || isUnavailableOffline,
+                onTap: () => _list.tapRow(entry.itemId),
+                trailing: !isCurrent
+                    ? IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => _list.remove(entry.itemId),
+                      )
+                    : null,
               ),
-            TrackTile(
-              track: entry.track,
-              isHighlighted: isCurrent,
-              isDimmed: isPast || isUnavailableOffline,
-              onTap: () => _list.tapRow(entry.itemId),
-              trailing: !isCurrent
-                  ? IconButton(
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => _list.remove(entry.itemId),
-                    )
-                  : null,
             ),
           ],
         );
@@ -779,4 +773,19 @@ class _QueueViewState extends ConsumerState<_QueueView> {
 
     return entry.queueType != previous.queueType;
   }
+}
+
+class _QueueTypeSeparator extends StatelessWidget {
+  const _QueueTypeSeparator();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    child: Divider(
+      key: const ValueKey('queue_type_separator'),
+      height: 1,
+      thickness: 1,
+      color: Theme.of(context).colorScheme.outlineVariant,
+    ),
+  );
 }

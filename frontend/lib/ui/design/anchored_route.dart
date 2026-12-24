@@ -77,13 +77,12 @@ class AnchoredRoute extends AreaRoute<void> {
   );
 
   @override
-  Widget buildTransitions(
+  Widget buildOverPage(
     BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
+    Animation<double> opening,
     Widget child,
   ) => FadeTransition(
-    opacity: animation,
+    opacity: opening,
     child: Stack(
       fit: StackFit.expand,
       children: [

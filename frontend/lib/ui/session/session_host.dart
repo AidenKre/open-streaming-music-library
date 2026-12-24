@@ -63,8 +63,11 @@ class SessionHost extends ConsumerStatefulWidget {
 
   /// Puts [page] on top of all that is on the nearest session host. Does
   /// nothing where there is none.
-  static void push(BuildContext context, Widget page) =>
-      throw UnimplementedError();
+  static void push(BuildContext context, Widget page) => unawaited(
+    _SessionNavigatorScope.of(context)?.navigatorKey.currentState?.push(
+      MaterialPageRoute<void>(builder: (_) => page),
+    ),
+  );
 
   /// Opens [destination] for a caller that itself lies above the root: when
   /// [context] is on a route of the nearest session host other than the first,
@@ -72,24 +75,35 @@ class SessionHost extends ConsumerStatefulWidget {
   /// put on top of it, and Back returns to the caller. The answer is then true.
   ///
   /// For any other caller nothing happens and the answer is false.
-  static bool openOnTop(BuildContext context, Destination destination) =>
-      throw UnimplementedError();
+  static bool openOnTop(BuildContext context, Destination destination) {
+    final scope = _SessionNavigatorScope.of(context);
+    final caller = ModalRoute.of(context);
+    if (scope == null || caller == null || caller.isFirst) return false;
+    if (caller.navigator != scope.navigatorKey.currentState) return false;
+    push(context, scope.pageOf(context, destination));
+    return true;
+  }
 
   /// Closes all that lies above the root of the nearest session host, with the
   /// dialogs that are open over the whole app. None can refuse; whoever waits
   /// for an answer gets null, as from Cancel. What is open inside the root
   /// stays. Does nothing where there is no session host.
-  static void closeAboveRoot(BuildContext context) =>
-      throw UnimplementedError();
+  static void closeAboveRoot(BuildContext context) {
+    final host = _SessionNavigatorScope.of(context)?.navigatorKey.currentState;
+    if (host == null) return;
+    final app = Navigator.of(context, rootNavigator: true);
+    // A pop, unlike back, does not ask the route.
+    for (final navigator in [app, host]) {
+      navigator.popUntil((route) => route.isFirst);
+    }
+  }
 
   /// Where a sheet started from tab content opens: the session navigator,
-  /// so it sits above the shell's floating chrome and closes with the
-  /// session. Outside a session host, [context] itself.
-  static BuildContext sheetContext(BuildContext context) {
-    final scope = context
-        .getInheritedWidgetOfExactType<_SessionNavigatorScope>();
-    return scope?.navigatorKey.currentContext ?? context;
-  }
+  /// so it sits above the bars of the frame and closes with the session.
+  /// Outside a session host, [context] itself.
+  static BuildContext sheetContext(BuildContext context) =>
+      _SessionNavigatorScope.of(context)?.navigatorKey.currentContext ??
+      context;
 
   @override
   ConsumerState<SessionHost> createState() => _SessionHostState();
@@ -123,15 +137,16 @@ class _SessionHostState extends ConsumerState<SessionHost> {
   Widget build(BuildContext context) {
     return _SessionNavigatorScope(
       navigatorKey: _navigatorKey,
+      pageOf: widget.pageOf,
       // Escape is back too, in the same order: the session navigator's top
-      // route pops (on the shell: the active tab's route).
+      // route pops (at the root: the page of the shown tab).
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, event) => goBackOnEscape(event, goBack: _goBack),
-        // System back: the session navigator's top route first (a session
-        // destination or modal; on the shell route the shell's PopScope
-        // decides: active tab detail, then the app-root policy). Never
+        // System back: the session navigator's top route first (an old page
+        // or a sheet; at the root its own PopScope decides: the page of the
+        // shown tab, then the app-root policy). Never
         // `canPop: true`: a NavigatorPopHandler derives it from the last
         // nested-navigator notification, which goes stale across tab
         // switches and would let back exit the app.
@@ -143,7 +158,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
           child: Navigator(
             key: _navigatorKey,
             onGenerateRoute: (_) => MaterialPageRoute<void>(
-              settings: const RouteSettings(name: 'session/shell'),
+              settings: const RouteSettings(name: 'session/root'),
               builder: (_) => widget.root,
             ),
           ),
@@ -156,12 +171,18 @@ class _SessionHostState extends ConsumerState<SessionHost> {
 class _SessionNavigatorScope extends InheritedWidget {
   const _SessionNavigatorScope({
     required this.navigatorKey,
+    required this.pageOf,
     required super.child,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
+  final Widget Function(BuildContext context, Destination destination) pageOf;
+
+  /// That of the nearest session host; [context] does not rebuild with it.
+  static _SessionNavigatorScope? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_SessionNavigatorScope>();
 
   @override
   bool updateShouldNotify(_SessionNavigatorScope old) =>
-      old.navigatorKey != navigatorKey;
+      old.navigatorKey != navigatorKey || old.pageOf != pageOf;
 }
