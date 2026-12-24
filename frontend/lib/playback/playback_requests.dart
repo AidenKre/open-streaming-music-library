@@ -632,13 +632,7 @@ class PlaybackRequests {
     _replacements = Future.wait([previous, settled.future]);
     int? prepared;
     try {
-      // Never prepared before this scope's startup prune (it would delete
-      // the prepared session).
-      try {
-        await _queue.pruneInactiveSessionsOnce();
-      } on BindingFencedException {
-        // no session store; preparing fails the same way below
-      }
+      await _pruneBeforePreparing();
       final state = _ref.read(queuePlayerProvider);
       try {
         prepared = await prepare(
@@ -701,6 +695,16 @@ class PlaybackRequests {
       rethrow;
     } finally {
       settled.complete();
+    }
+  }
+
+  /// Nothing is prepared before this scope's startup prune, which would delete
+  /// the prepared session.
+  Future<void> _pruneBeforePreparing() async {
+    try {
+      await _queue.pruneInactiveSessionsOnce();
+    } on BindingFencedException {
+      // No session store: preparing fails the same way.
     }
   }
 
