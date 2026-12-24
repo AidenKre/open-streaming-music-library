@@ -4,6 +4,7 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/mouse.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
@@ -44,7 +45,7 @@ Map<String, OsmlTokens> approvedThemes({required bool isApprovedInLight}) => {
 /// Registers a test for each of [themes] that draws [parts] on [ground], each
 /// at the place that [placeOf] tells, and hands every one of them as it is
 /// shown to [expectAsApproved]. From [barTop] down the page has the ground of a
-/// bar.
+/// bar. A mouse stands at [mouse].
 ///
 /// Each test is called what [nameIn] says for its theme. The pictures are named
 /// for [page] and the theme as [captureRenders] does.
@@ -58,6 +59,7 @@ void testApprovedPlaces<P>(
   expectAsApproved,
   OsmlColor ground = .background,
   double? barTop,
+  Offset? mouse,
   Map<String, OsmlTokens> themes = osmlThemes,
 }) {
   for (final MapEntry(key: theme, value: tokens) in themes.entries) {
@@ -76,7 +78,13 @@ void testApprovedPlaces<P>(
             barTop: barTop,
           ),
         ),
-        beforeCapture: (tester) => tester.pump(),
+        beforeCapture: (tester) async {
+          await tester.pump();
+          if (mouse == null) return;
+          final pointer = await mouseAt(tester, mouse);
+          addTearDown(pointer.removePointer);
+          await tester.pump();
+        },
       );
 
       expect(tester.takeException(), isNull);

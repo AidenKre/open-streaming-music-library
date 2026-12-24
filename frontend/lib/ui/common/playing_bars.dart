@@ -15,13 +15,15 @@ class PlayingBars extends StatelessWidget {
 
   static double widthAt(BuildContext context) => 16 * textScaleOf(context);
 
+  static double heightAt(BuildContext context) => 24 * textScaleOf(context);
+
   @override
   Widget build(BuildContext context) {
     final scale = textScaleOf(context);
     return RepaintBoundary(
       child: MotionClock(
         builder: (context, time) => CustomPaint(
-          size: Size(widthAt(context), 24 * scale),
+          size: Size(widthAt(context), heightAt(context)),
           painter: _BarsPainter(
             time: time,
             ink: context.osml.color(.firstInk),
