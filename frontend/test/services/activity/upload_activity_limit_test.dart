@@ -1,35 +1,19 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/activity_fakes.dart';
 
-/// The feed over the real adapters, with the uploads for a test to steer.
-class _Feed {
-  _Feed() {
-    _container.listen(activityFeedProvider, (_, _) {});
-  }
-
-  final _fakes = ActivityFakes();
-  late final ProviderContainer _container = _fakes.container();
-
+extension on FakedActivityFeed {
   Future<List<ActivityItem>> withRuns(
     List<UploadRunSummary> runs, {
     bool paused = false,
-  }) async {
-    _container
-        .read(_fakes.overview.notifier)
-        .set(uploadsOverview(runs, transfersPaused: paused));
-    await _container.pump();
-    return _container.read(activityFeedProvider);
+  }) {
+    uploads = uploadsOverview(runs, transfersPaused: paused);
+    return items();
   }
-
-  void closeBanner(String id) =>
-      _container.read(activityFeedCommandsProvider).dismissFromBanner(id);
 }
 
 /// 5,000 files found, of which 2,500 were prepared and 2,000 accepted.
@@ -78,7 +62,7 @@ void _stoppedTests() {
   test('an upload stopped at the storage limit goes on with the files the '
       'server took, names the others, and shows its closed banner '
       'again', () async {
-    final feed = _Feed();
+    final feed = FakedActivityFeed();
     await feed.withRuns([_sending('run')]);
     feed.closeBanner('upload:run');
 
@@ -90,7 +74,7 @@ void _stoppedTests() {
 
   test('once the files the server took are sent, it still names the '
       'others', () async {
-    final feed = _Feed();
+    final feed = FakedActivityFeed();
     await feed.withRuns([_stopped(queued: 1)]);
     feed.closeBanner('upload:run');
 
@@ -107,10 +91,56 @@ void _stoppedTests() {
   });
 }
 
+void _refusedFileTests() {
+  test('a run that goes on after one file was refused at the storage limit '
+      'counts all its other files, and names the refused one once it is '
+      'sending', () async {
+    final feed = FakedActivityFeed();
+    Future<(String, ActivitySeverity, String?, double?)> itemOf(
+      String state, {
+      required int prepared,
+      required int imported,
+    }) async {
+      final item = (await feed.withRuns([
+        uploadRun(
+          'run',
+          label: 'Jazz',
+          state: state,
+          filesFound: 11,
+          filesPrepared: prepared,
+          notSentLimit: 1,
+          queued: 3,
+          imported: imported,
+        ),
+      ])).single;
+      return (item.title, item.severity, item.detail, item.progress);
+    }
+
+    expect(await itemOf(UploadRunState.preparing, prepared: 6, imported: 2), (
+      'Uploading Jazz',
+      ActivitySeverity.info,
+      null,
+      0.2,
+    ));
+    expect(await itemOf(UploadRunState.needsFolder, prepared: 6, imported: 2), (
+      'Choose the folder again for Jazz',
+      ActivitySeverity.warning,
+      null,
+      0.2,
+    ));
+    expect(await itemOf(UploadRunState.sending, prepared: 11, imported: 7), (
+      'Uploading Jazz',
+      ActivitySeverity.warning,
+      'Not uploaded, over your storage limit: 1 file',
+      0.7,
+    ));
+  });
+}
+
 void _removedTests() {
   test('a stopped upload leaves with its run, whether its banner was closed or '
       'not, and any other stays as over', () async {
-    final feed = _Feed();
+    final feed = FakedActivityFeed();
     final standing = await feed.withRuns([
       _stopped(runId: 'closed'),
       _stopped(runId: 'open'),
@@ -141,5 +171,6 @@ void _removedTests() {
 
 void main() {
   _stoppedTests();
+  _refusedFileTests();
   _removedTests();
 }

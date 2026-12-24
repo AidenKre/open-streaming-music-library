@@ -265,9 +265,9 @@ class DeleteJobsManager {
     request('follow', bypassBackoff: true);
   }
 
-  /// Acknowledges the end of a job that failed, ended in part or has no known
-  /// end; does nothing for any other. The job stays in [jobs]: one with no
-  /// known end still holds a duplicate's other copy.
+  /// Acknowledges the end of a job that is over or has no known end; does
+  /// nothing for one under way. The job stays in [jobs]: one with no known end
+  /// still holds a duplicate's other copy.
   void dismiss(String operationUuid) {
     final phase = _jobs.value[operationUuid]?.phase;
     if (phase == null) return;
@@ -278,9 +278,6 @@ class DeleteJobsManager {
 
   void _acknowledge(String operationUuid) => _acknowledged.value =
       Set.unmodifiable({..._acknowledged.value, operationUuid});
-
-  /// Statuses of a job the server has finished (`GET /tracks/deletions`).
-  static const _finishedStatuses = {'succeeded', 'partial', 'failed'};
 
   /// Reads the server's list of unfinished jobs and loads every job not
   /// finished there (pending, running, or a status this app does not know) that
@@ -298,7 +295,7 @@ class DeleteJobsManager {
       if (listed == null) return false;
       final unfinished = [
         for (final j in listed)
-          if (!_finishedStatuses.contains(j.status)) j.operationUuid,
+          if (!DeleteJobPhase.fromStatus(j.status).isTerminal) j.operationUuid,
       ];
       for (final op in unfinished) {
         if (_jobs.value.containsKey(op)) continue;

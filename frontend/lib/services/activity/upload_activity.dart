@@ -7,7 +7,7 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// An item for each upload run that offers Cancel or was stopped at the storage
+/// An item for each upload run that offers Cancel or has files over the storage
 /// limit, then those of the counts.
 final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final overview = ref.watch(uploadsOverviewProvider);
@@ -23,18 +23,18 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
   ];
 });
 
-/// The item of a run stopped at the storage limit leaves with its run: "ended"
-/// alone would hide that files were not uploaded.
+/// The item of a run with files over the storage limit leaves with its run:
+/// "ended" alone would hide that they were not uploaded.
 final uploadWithdrawnIdsProvider = Provider<Set<String>>((ref) {
   final reported = {
     for (final item in ref.watch(uploadActivityProvider)) item.id,
   };
-  return ref.watch(_stoppedIdsProvider).difference(reported);
+  return ref.watch(_overLimitIdsProvider).difference(reported);
 });
 
-/// The ids of the items whose run is stopped at the storage limit, or was when
+/// The ids of the items whose run has files over the storage limit, or had when
 /// it was last there.
-class _StoppedIds extends Notifier<Set<String>> {
+class _OverLimitIds extends Notifier<Set<String>> {
   @override
   Set<String> build() {
     final runs = ref.watch(uploadsOverviewProvider)?.runs ?? const [];
@@ -46,8 +46,8 @@ class _StoppedIds extends Notifier<Set<String>> {
   }
 }
 
-final _stoppedIdsProvider = NotifierProvider<_StoppedIds, Set<String>>(
-  _StoppedIds.new,
+final _overLimitIdsProvider = NotifierProvider<_OverLimitIds, Set<String>>(
+  _OverLimitIds.new,
 );
 
 String _idOf(UploadRunSummary run) => 'upload:${run.runId}';
@@ -117,11 +117,13 @@ ActivityItem _itemFor(UploadRunSummary run, {required bool paused}) {
 }
 
 /// The share sent of the files that will be: those over the storage limit are
-/// left out.
+/// left out. A stopped run prepares no more: only its waiting files are left.
 double? _progress(UploadRunSummary run) {
   final found = run.filesFound;
   final overLimit = run.notSentLimit ?? 0;
-  final left = overLimit > 0 ? run.waitingForBytes : run.filesLeft;
+  final left = run.state == UploadRunState.stoppedAtLimit
+      ? run.waitingForBytes
+      : run.filesLeft;
   if (found == null || left == null || run.nothingLeftToDo) return null;
   final toSend = found - overLimit;
   return toSend <= 0 ? null : (toSend - left) / toSend;
