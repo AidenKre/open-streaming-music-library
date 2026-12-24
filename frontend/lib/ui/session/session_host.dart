@@ -105,6 +105,15 @@ class SessionHost extends ConsumerStatefulWidget {
       _SessionNavigatorScope.of(context)?.navigatorKey.currentContext ??
       context;
 
+  /// Whether nothing lies over the nearest session host, as a dialog over the
+  /// whole app does. What lies on its own navigator does not count. [context]
+  /// rebuilds with it. True where there is no session host.
+  static bool isInFrontOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_SessionNavigatorScope>()
+          ?.isInFront ??
+      true;
+
   @override
   ConsumerState<SessionHost> createState() => _SessionHostState();
 }
@@ -135,34 +144,39 @@ class _SessionHostState extends ConsumerState<SessionHost> {
 
   @override
   Widget build(BuildContext context) {
-    return _SessionNavigatorScope(
-      navigatorKey: _navigatorKey,
-      pageOf: widget.pageOf,
-      // Escape is back too, in the same order: the session navigator's top
-      // route pops (at the root: the page of the shown tab).
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: (_, event) => goBackOnEscape(event, goBack: _goBack),
-        // System back: the session navigator's top route first (an old page
-        // or a sheet; at the root its own PopScope decides: the page of the
-        // shown tab, then the app-root policy). Never
-        // `canPop: true`: a NavigatorPopHandler derives it from the last
-        // nested-navigator notification, which goes stale across tab
-        // switches and would let back exit the app.
-        child: PopScope<Object?>(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _goBack();
-          },
-          child: Navigator(
-            key: _navigatorKey,
-            onGenerateRoute: (_) => MaterialPageRoute<void>(
-              settings: const RouteSettings(name: 'session/root'),
-              builder: (_) => widget.root,
-            ),
+    // Escape is back too, in the same order: the session navigator's top
+    // route pops (at the root: the page of the shown tab).
+    final host = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) => goBackOnEscape(event, goBack: _goBack),
+      // System back: the session navigator's top route first (an old page
+      // or a sheet; at the root its own PopScope decides: the page of the
+      // shown tab, then the app-root policy). Never
+      // `canPop: true`: a NavigatorPopHandler derives it from the last
+      // nested-navigator notification, which goes stale across tab
+      // switches and would let back exit the app.
+      child: PopScope<Object?>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _goBack();
+        },
+        child: Navigator(
+          key: _navigatorKey,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            settings: const RouteSettings(name: 'session/root'),
+            builder: (_) => widget.root,
           ),
         ),
+      ),
+    );
+    // Not built anew with it when something comes to lie over the route.
+    return Builder(
+      builder: (context) => _SessionNavigatorScope(
+        navigatorKey: _navigatorKey,
+        pageOf: widget.pageOf,
+        isInFront: ModalRoute.isCurrentOf(context) ?? true,
+        child: host,
       ),
     );
   }
@@ -172,11 +186,13 @@ class _SessionNavigatorScope extends InheritedWidget {
   const _SessionNavigatorScope({
     required this.navigatorKey,
     required this.pageOf,
+    required this.isInFront,
     required super.child,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget Function(BuildContext context, Destination destination) pageOf;
+  final bool isInFront;
 
   /// That of the nearest session host; [context] does not rebuild with it.
   static _SessionNavigatorScope? of(BuildContext context) =>
@@ -184,5 +200,7 @@ class _SessionNavigatorScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_SessionNavigatorScope old) =>
-      old.navigatorKey != navigatorKey || old.pageOf != pageOf;
+      old.navigatorKey != navigatorKey ||
+      old.pageOf != pageOf ||
+      old.isInFront != isInFront;
 }

@@ -105,6 +105,12 @@ class _TagFormState extends State<TagForm> {
   final _places = <String, GlobalKey>{};
 
   @override
+  void didUpdateWidget(TagForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.subject != oldWidget.subject) _places.clear();
+  }
+
+  @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(
     builder: (context, layout) {
       final form = layout.responsive(
@@ -158,7 +164,7 @@ class _TagFormState extends State<TagForm> {
           ? suggestions.texts
           : const [],
       enabled: field.editable || widget.isReadOnly,
-      isReadOnly: widget.isReadOnly,
+      isReadOnly: widget.isReadOnly || !field.editable,
       onChanged: (value) => widget.onChanged(key, value),
     );
   }

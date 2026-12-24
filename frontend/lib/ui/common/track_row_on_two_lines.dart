@@ -29,7 +29,8 @@ class TrackRowOnTwoLines extends StatelessWidget {
   final bool isActive;
 
   /// As in a queue. There is little room beside the lines, so the states of the
-  /// track stand in the second one.
+  /// track stand in the second one. On a wide layout the names give way to
+  /// them.
   bool get _hasNumberAndCover => row.number != null && row.cover != null;
 
   /// Whether the states of the track stand beside the lines.
@@ -47,8 +48,8 @@ class TrackRowOnTwoLines extends StatelessWidget {
       if (row.album case final album?) RowWord(album),
     ] else if (row.artist ?? row.album case final name?)
       RowWord(name),
-    if (_hasNumberAndCover)
-      ...row.states(isBrief: !isWide)
+    if (_hasNumberAndCover && !isWide)
+      ...row.states(isBrief: true)
     else if (!isWide) ...[
       if (row.detail case final detail?) RowWord(detail),
       if (row.lengthText case final length?) RowWord(length),
@@ -56,6 +57,11 @@ class TrackRowOnTwoLines extends StatelessWidget {
       ...row.states(isBrief: true),
     ],
   ];
+
+  /// The words that the names in the second line give way to, wherever
+  /// [_besideLines] stand.
+  List<RowWord> get _statesBelow =>
+      isWide && _hasNumberAndCover ? row.states() : const [];
 
   List<RowWord> get _besideLines => [
     if (isWide || _hasNumberAndCover) ...[
@@ -101,7 +107,10 @@ class TrackRowOnTwoLines extends StatelessWidget {
     final download = TrackRowDownload(row, hasSign: false);
     final below = typedWidth(
       context,
-      RowWords.spanOf(context.osml, _besideLines, step: .detail),
+      RowWords.spanOf(context.osml, [
+        ..._statesBelow,
+        ..._besideLines,
+      ], step: .detail),
     ).ceilToDouble();
     final left =
         width - _widthOf(context, download) - _barsBeside.widthAt(context);
@@ -192,9 +201,11 @@ class TrackRowOnTwoLines extends StatelessWidget {
         (_beginsWithNumber ? room - _numberWidth : room);
   }
 
-  /// The title, and the second line with the words [below] at its end.
+  /// The title, and the second line with [_statesBelow] and the words [below]
+  /// at its end.
   Widget _lines(double titleWidth, {required List<RowWord> below}) {
     final second = _secondLine;
+    final states = [..._statesBelow, ...below];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -204,12 +215,12 @@ class TrackRowOnTwoLines extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: titleWidth),
           child: TrackRowTitle(row, scrolls: isActive || row.isPlaying),
         ),
-        if (second.isNotEmpty || below.isNotEmpty)
+        if (second.isNotEmpty || states.isNotEmpty)
           TrackRowPart(
             row,
             child: FactsAndState(
               facts: second,
-              states: below,
+              states: states,
               step: .detail,
               ink: row.isPlaying && !isWide ? .firstInk : .textMuted,
               explanation: _hasStatesBeside && below.isEmpty
