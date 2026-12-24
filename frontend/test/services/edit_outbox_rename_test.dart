@@ -7,8 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/list_query.dart';
-import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -120,31 +118,6 @@ Future<EditOutboxHarness> _app([List<SeedTrack> more = _others]) async {
   final h = await EditOutboxHarness.seeded(testDatabase());
   await seedLibrary(h.db, more);
   return h;
-}
-
-extension on EditOutboxHarness {
-  /// The artists and albums as their lists have them, and of each track the
-  /// ids of its artist and album and its tags.
-  Future<Map<String, Object?>> catalog() async => {
-    'artists': await artists(),
-    'albums': {
-      for (final row
-          in await db
-              .selectAlbumList(
-                ListQuery(kind: MediaKind.albums),
-                orderBy: [AlbumOrderParameter(column: 'id')],
-              )
-              .get())
-        row.read<int>('id'):
-            '${row.read<String>('name')} by ${row.read<String>('artist')}',
-    },
-    'tracks': {
-      for (final t in await db.select(db.trackmetadata).get())
-        t.uuidId:
-            '${t.artistId}/${t.albumId} '
-            '${t.artist}, ${t.albumArtist}, ${t.album}',
-    },
-  };
 }
 
 void _shownTests() {
