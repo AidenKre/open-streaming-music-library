@@ -84,19 +84,23 @@ mixin _DownloadStateQueries on _$AppDatabase {
     }.toList();
   }
 
+  /// The usable downloads, counted again whenever one is added or deleted.
   Stream<DownloadsUsage> watchDownloadedStats() {
     return customSelect(
       'SELECT COUNT(*) AS c, '
-      'COALESCE(SUM(t.file_size_bytes), 0) AS total_bytes '
+      '${_completeSum('t.file_size_bytes')} AS bytes, '
+      '${_sharedValue('t.downloaded_quality')} AS quality '
       'FROM tracks AS t WHERE $usableDownloadPredicate',
       readsFrom: {tracks},
-    ).watch().map(
-      (rows) => DownloadsUsage(
-        trackCount: rows.first.read<int>('c'),
-        bytes: rows.first.read<int>('total_bytes'),
-        quality: null,
-      ),
-    );
+    ).watchSingle().map((row) {
+      final trackCount = row.read<int>('c');
+      return DownloadsUsage(
+        trackCount: trackCount,
+        // The sum of no rows is NULL, which is not unknown here.
+        bytes: trackCount == 0 ? 0 : row.readNullable<int>('bytes'),
+        quality: row.readNullable<String>('quality'),
+      );
+    });
   }
 
   /// Reactive rows of the downloads of each album that has one, or only of

@@ -14,4 +14,16 @@ String formatBytes(int bytes) {
 
 /// [formatBytes] for a size told in passing: '1.5 GB', and from 10 on whole,
 /// '352 MB'.
-String formatBytesBriefly(int bytes) => throw UnimplementedError();
+String formatBytesBriefly(int bytes) {
+  if (bytes < 1024) return formatBytes(bytes);
+  var (size, unit) = (bytes / 1024, 'KB');
+  for (final larger in const ['MB', 'GB']) {
+    // Rounded, this would be 1,024 of the smaller unit.
+    if (size < 1023.5) break;
+    (size, unit) = (size / 1024, larger);
+  }
+  final tenths = (size * 10).round();
+  return tenths < 100 && tenths % 10 != 0
+      ? '${tenths / 10} $unit'
+      : '${formatCount(size.round())} $unit';
+}
