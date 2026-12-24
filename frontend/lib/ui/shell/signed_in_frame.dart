@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
+import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
@@ -108,13 +109,15 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     }
   });
 
-  @override
-  bool takesPlaceOfScreen(Destination destination) =>
-      ref.read(destinationSwitchProvider)(destination).takesPlaceOfScreen;
+  /// From inside the frame, whose panel area a menu needs.
+  SwitchOpener get _opener => SwitchOpener(_tabs.currentContext!, ref);
 
   @override
-  void open(Destination destination) =>
-      openDestination(context, ref, destination);
+  bool takesPlaceOfScreen(Destination destination) =>
+      _opener.takesPlaceOfScreen(destination);
+
+  @override
+  void open(Destination destination) => _opener.open(destination);
 
   void _openQueue() => open(const OpenQueue());
 
@@ -131,9 +134,9 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     );
     final playerCommands = ref.watch(playerCommandsProvider);
     return HomeVisibility(
-      // The ground of the frame, on which the old buttons draw their ink.
+      // For the old parts in the bars of the frame, which has its own ground.
       child: Material(
-        color: context.osml.color(.background),
+        type: .transparency,
         child: AppFrame(
           tab: tab,
           onSelectTab: (tab) => _tabs.currentState!.pressTab(tab),
@@ -142,6 +145,8 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
           markLettering: widget.markLettering,
           markLabel: widget.markLabel,
           topBarActions: _buildTopBarActions(),
+          shuffleButton: const ShuffleLibraryButton(),
+          connection: const ConnectionText(),
           banners: const [
             PendingEditsBanner(),
             StaleDownloadsBanner(),
