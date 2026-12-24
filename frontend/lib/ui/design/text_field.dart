@@ -107,6 +107,7 @@ class TextField extends StatefulWidget {
     this.error,
     this.size = TextFieldSize.regular,
     this.enabled = true,
+    this.isReadOnly = false,
     this.isObscured = false,
     this.isMultiLine = false,
     this.keyboard = TextInputType.text,
@@ -159,8 +160,12 @@ class TextField extends StatefulWidget {
   final TextFieldSize size;
 
   /// Whether it can be typed in. One that cannot takes no press and no focus,
-  /// and has no clear button.
+  /// has no clear button, and has its frame and its text in fainter inks.
   final bool enabled;
+
+  /// Whether it only shows its [text]. It then takes as little as one that is
+  /// not [enabled], and is drawn like one that is.
+  final bool isReadOnly;
 
   /// Whether each letter is drawn as '*', for a password. Nothing typed is
   /// corrected, suggested or learned then. A phone may show the last typed
@@ -265,7 +270,9 @@ class _TextFieldState extends State<TextField> {
 
   bool get _isEmpty => _controller.text.isEmpty;
 
-  bool get _canClear => widget.hasClearButton && widget.enabled && !_isEmpty;
+  bool get _canType => widget.enabled && !widget.isReadOnly;
+
+  bool get _canClear => widget.hasClearButton && _canType && !_isEmpty;
 
   @override
   void initState() {
@@ -399,7 +406,7 @@ class _TextFieldState extends State<TextField> {
                 label: _name,
                 hint: _spokenHint,
                 enabled: widget.enabled,
-                onTap: widget.enabled
+                onTap: _canType
                     ? () => _typing.currentState!.requestKeyboard()
                     : null,
                 child: _buildFrame(measures),
@@ -513,11 +520,8 @@ class _TextFieldState extends State<TextField> {
     return _focusNode.hasFocus || isSearching ? .firstInk : .borderStrong;
   }
 
-  Widget _buildPressArea({Widget? child}) => FieldPressArea(
-    selection: _selection,
-    enabled: widget.enabled,
-    child: child,
-  );
+  Widget _buildPressArea({Widget? child}) =>
+      FieldPressArea(selection: _selection, enabled: _canType, child: child);
 
   /// The sign, the text and the note.
   Widget _buildInside(FieldMeasures measures) {
@@ -663,7 +667,7 @@ class _TextFieldState extends State<TextField> {
             ),
           ),
         ExcludeFocus(
-          excluding: !widget.enabled,
+          excluding: !_canType,
           // The editable would cut the caret off where it is higher than the
           // line.
           child: ClipRect(
@@ -693,8 +697,8 @@ class _TextFieldState extends State<TextField> {
       controller: _controller,
       focusNode: _focusNode,
       autofocus: widget.autofocus,
-      readOnly: !widget.enabled,
-      enableInteractiveSelection: widget.enabled,
+      readOnly: !_canType,
+      enableInteractiveSelection: _canType,
       onChanged: _report,
       onSelectionChanged: (_, cause) {
         if (cause == .keyboard) _selection.letGo();

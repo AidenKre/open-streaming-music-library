@@ -50,7 +50,7 @@ const reviewLinesWide = TagLayout([
   TagLine(['track_number']),
 ]);
 
-/// A track in the lines of Get info.
+/// A track in the lines of Get info, to be edited.
 TagFormPage getInfoPage({Map<String, Object?> stored = nightDrive}) =>
     TagFormPage(
       fields: trackFields,
@@ -58,6 +58,11 @@ TagFormPage getInfoPage({Map<String, Object?> stored = nightDrive}) =>
       compact: getInfoLines,
       wide: getInfoLinesWide,
     );
+
+/// As the approved page has it, which is not being edited.
+TagFormPage readOnlyGetInfoPage() => getInfoPage(
+  stored: {...nightDrive, 'track_number': '2 of 11', 'disc_number': '1 of 1'},
+)..isReadOnly = true;
 
 /// An uploaded file in the lines of the review, with the fields the approved
 /// page has.
@@ -76,8 +81,8 @@ const nightDrive = <String, Object?>{
   'year': 2019,
   'date': '2019-03-08',
   'genre': 'Electronic',
-  'track_number': '2 of 11',
-  'disc_number': '1 of 1',
+  'track_number': 2,
+  'disc_number': 1,
 };
 
 const lateRain = <String, Object?>{

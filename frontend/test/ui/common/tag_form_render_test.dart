@@ -28,7 +28,7 @@ void main() {
 
 void _approvedTests() {
   for (final (forms, makePage) in [
-    (approvedGetInfoForms, getInfoPage),
+    (approvedGetInfoForms, readOnlyGetInfoPage),
     (approvedReviewForms, reviewPage),
   ]) {
     for (final drawn in forms) {
@@ -107,7 +107,7 @@ final _states = <String, _State>{
     ),
     enter: null,
   ),
-  'read_only': (page: () => getInfoPage()..isReadOnly = true, enter: null),
+  'read_only': (page: readOnlyGetInfoPage, enter: null),
   'one_more': (
     page: () => getInfoPage(stored: {...nightDrive, 'composer': 'Ada Holm'})
       ..fields = const [

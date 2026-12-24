@@ -3,16 +3,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/ui/common/tag_form.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/fake_clipboard.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/text_fields.dart';
+import '../../helpers/typed_parts.dart';
 import '../design/choosing.dart' show targetNamed;
 import 'tag_form_stage.dart';
 
 const _untouched = MetadataEdit.empty();
+
+const _fixedArtistField = FieldDescriptor(
+  key: 'artist',
+  label: 'Artist',
+  valueType: 'text',
+  editable: false,
+);
 
 final _title = fieldLabelled('Title');
 final _artist = fieldLabelled('Artist');
@@ -384,21 +393,45 @@ void _hintTests() {
   });
 }
 
+/// The inks of the text and of the frame of [field].
+(Color?, OsmlColor) _inksOf(WidgetTester tester, Finder field) {
+  T partOf<T extends Widget>() =>
+      tester.widget<T>(find.descendant(of: field, matching: find.byType(T)));
+  return (partOf<EditableText>().style.color, partOf<Box>().color);
+}
+
 void _readOnlyTests() {
+  testWidgets('a form that is read-only looks as one that is not, and is '
+      'spoken as read-only', (tester) async {
+    final page = TagFormPage(
+      fields: const [titleField, _fixedArtistField],
+      stored: const {'title': 'Low Tide', 'artist': 'Ada'},
+    );
+    await _show(tester, page);
+    final ink = OsmlTokens.dark.color(.text);
+    expect(_inksOf(tester, _title), (ink, OsmlColor.borderStrong));
+    expect(_inksOf(tester, _artist), (
+      OsmlTokens.dark.color(.textMuted),
+      OsmlColor.border,
+    ));
+
+    page.rebuild(() => page.isReadOnly = true);
+    await tester.pump();
+    for (final (name, field) in [('Title', _title), ('Artist', _artist)]) {
+      expect(_inksOf(tester, field), (ink, OsmlColor.borderStrong));
+      expect(
+        spokenNode(name),
+        isSemantics(isTextField: true, isReadOnly: true, hasTapAction: false),
+      );
+    }
+  });
+
   testWidgets('a press on a field that cannot be edited opens no keyboard, in '
       'a form that is read-only and in one the server lists as fixed', (
     tester,
   ) async {
     final page = TagFormPage(
-      fields: const [
-        titleField,
-        FieldDescriptor(
-          key: 'artist',
-          label: 'Artist',
-          valueType: 'text',
-          editable: false,
-        ),
-      ],
+      fields: const [titleField, _fixedArtistField],
       stored: const {'title': 'Low Tide', 'artist': 'Ada'},
       isReadOnly: true,
     );

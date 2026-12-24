@@ -58,7 +58,8 @@ class TagForm extends StatefulWidget {
   final List<FieldDescriptor> fields;
 
   /// The value before the edit, by [FieldDescriptor.key]; null or none for a
-  /// tag that is not known.
+  /// tag that is not known. A number may be a text such as '2 of 11' where
+  /// [isReadOnly]: elsewhere the next digit typed would join the two.
   final Map<String, Object?> stored;
 
   final MetadataEdit edit;
@@ -81,7 +82,8 @@ class TagForm extends StatefulWidget {
   /// Null while there are none.
   final TagSuggestions? suggestions;
 
-  /// Whether nothing can be typed in, in any field.
+  /// Whether the form only shows the tags. Its fields look as if they could be
+  /// typed in, also one that is not [FieldDescriptor.editable].
   final bool isReadOnly;
 
   @override
@@ -149,7 +151,8 @@ class _TagFormState extends State<TagForm> {
       suggestions: suggestions != null && suggestions.key == key
           ? suggestions.texts
           : const [],
-      enabled: field.editable && !widget.isReadOnly,
+      enabled: field.editable || widget.isReadOnly,
+      isReadOnly: widget.isReadOnly,
       onChanged: (value) => widget.onChanged(key, value),
     );
   }
@@ -164,6 +167,7 @@ class _TagField extends StatefulWidget {
     required this.hint,
     required this.suggestions,
     required this.enabled,
+    required this.isReadOnly,
     required this.onChanged,
   });
 
@@ -173,6 +177,7 @@ class _TagField extends StatefulWidget {
   final String? hint;
   final List<String> suggestions;
   final bool enabled;
+  final bool isReadOnly;
   final ValueChanged<Object?> onChanged;
 
   @override
@@ -219,6 +224,7 @@ class _TagFieldState extends State<_TagField> {
       text: _text,
       onChanged: _change,
       enabled: widget.enabled,
+      isReadOnly: widget.isReadOnly,
       keyboard: mostDigits == null ? .text : .number,
       inputFormatters: [
         if (mostDigits != null) ...[
