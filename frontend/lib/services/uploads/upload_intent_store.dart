@@ -494,6 +494,13 @@ class UploadIntentStore {
     }
   });
 
+  /// Takes the row [itemUuid] off this device's list and its counts, when it
+  /// is a top-level one that ended ([endedStates]); any other row is left as
+  /// it is. The row still counts for its run, and keeps its age for
+  /// [pruneEnded].
+  Future<void> dismiss(String bindingToken, String itemUuid) =>
+      throw UnimplementedError();
+
   SimpleSelectStatement<$UploadIntentsTable, UploadIntent> _query(
     String bindingToken,
   ) => _db.select(_db.uploadIntents)

@@ -357,6 +357,7 @@ const _intentColumns = [
   ('source_path', 0, 0),
   ('source_mtime_ms', 0, 0),
   ('last_error_retryable', 0, 0),
+  ('dismissed', 1, 0),
 ];
 
 const _runColumns = [
@@ -1505,7 +1506,7 @@ void main() {
             r['name']! as String,
         ];
         expect(columns, [
-          ...['local_binding_id', 'parent_item_uuid'],
+          ...['local_binding_id', 'parent_item_uuid', 'dismissed'],
           ...['created_at', 'batch_uuid', 'selection_index', 'item_uuid'],
           ...['last_state', 'last_error_code', 'expected_sha256'],
         ]);

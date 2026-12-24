@@ -1309,6 +1309,9 @@ class UploadManager {
     _runner.request('cancel', bypassBackoff: true);
   }
 
+  /// Takes one ended file off this device's list; the server is not told.
+  Future<void> dismiss(String itemUuid) => throw UnimplementedError();
+
   /// Offers a file for an item whose source was lost (`needs_reselect`) or
   /// changed (`source_changed`). Only the identical bytes are accepted; the
   /// item is then sent again under a fresh transfer operation id.
