@@ -16,7 +16,8 @@ enum ItemKind {
   final CoverShape coverShape;
 }
 
-/// How the download of an album or an artist is typed and spoken.
+/// How the download of an album or an artist, or of a single track on a card,
+/// is typed and spoken. Such a track is downloading with unknown counts.
 extension CollectionDownloadWords on CollectionDownload {
   /// Null where there is nothing to say.
   RowWord? stateOn({required bool isWide}) => switch (this) {
