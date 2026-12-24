@@ -2602,16 +2602,15 @@ class UploadManager {
   /// whose allocation is still pending waits for it: the frozen body
   /// includes the item.
   Future<_StepResult> _sendCancels(String token) async {
+    const cancelling = UploadItemState.cancelling;
     // Only the cancelled files are read, then the files waiting in their
     // own batches: they decide which of those batches still wait for their
     // allocation.
-    final cancelling = await _intents.forBindingInStates(token, const {
-      UploadItemState.cancelling,
-    });
+    final marked = await _intents.forBindingInStates(token, {cancelling});
     final all = await _intents.forBatches(
       token,
-      {for (final i in cancelling) i.batchUuid},
-      const {UploadItemState.allocating, UploadItemState.cancelling},
+      {for (final i in marked) i.batchUuid},
+      const {UploadItemState.allocating, cancelling},
     );
     final byBatch = <String, List<UploadIntentRecord>>{};
     for (final i in all) {
@@ -2670,7 +2669,7 @@ class UploadManager {
           [intent.itemUuid],
           lastState: Value(item.rawState),
           lastErrorCode: Value(item.error?.code),
-          onlyIfStateIn: const {UploadItemState.cancelling},
+          onlyIfStateIn: const {cancelling},
         );
         if (accepted) _polling.changedHere(intent.batchUuid);
       } catch (e) {
