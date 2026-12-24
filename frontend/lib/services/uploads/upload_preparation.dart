@@ -598,8 +598,7 @@ class UploadPreparation {
       for (final p in call) {
         switch (answer[p.key]) {
           case KnownFileStatus.inLibrary:
-            _prepared++;
-            counted = true;
+            break; // counted by _skip
           case KnownFileStatus.waiting || KnownFileStatus.failedBefore:
             _onLeftOut?.call(
               LeftOutFile(
@@ -623,18 +622,21 @@ class UploadPreparation {
 
   /// The library has [files]: each picked one gets a finished row, so that the
   /// person can act on it, and is counted by it; those of a folder are only
-  /// counted.
+  /// counted. The counts are written at once: a stop never leaves a row that
+  /// counts as not prepared.
   Future<void> _skip(List<_Prepared> files) async {
     if (files.isEmpty) return;
     if (_run.kind == UploadRunKind.folder) {
       _alreadyOnServer = (_alreadyOnServer ?? 0) + files.length;
-      return;
+    } else {
+      await _intents.insertAll(
+        _token,
+        _intentsOf(_newBatchUuid(), files),
+        state: ServerItemState.duplicate,
+      );
     }
-    await _intents.insertAll(
-      _token,
-      _intentsOf(_newBatchUuid(), files),
-      state: ServerItemState.duplicate,
-    );
+    _prepared += files.length;
+    await _writeCounts();
   }
 
   void _holdBack(List<_Prepared> files, {required bool withheld}) {

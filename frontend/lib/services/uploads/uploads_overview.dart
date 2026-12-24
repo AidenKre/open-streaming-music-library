@@ -555,7 +555,7 @@ class UploadRunSummary {
   /// [unseenBatches]: batches of the run with files waiting here that
   /// [heldBatches] does not hold: their files are in no tally, so [needBytes]
   /// is unknown while there is one.
-  /// [skippedUnsent]: in no tally and, as [byState] here, not among its rows.
+  /// [skippedUnsent]: files in no batch's tally; [byState] leaves them out.
   static ({
     String? line,
     int? importFailed,

@@ -2,7 +2,7 @@
 // finished row and is counted by it; one met in a folder is only counted.
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
@@ -18,6 +18,8 @@ import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
+import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/query_probes.dart';
 import '../../helpers/run_async_until.dart' show waitForEmission;
 import '../../helpers/test_container.dart';
 import '../../helpers/upload_intent_record.dart';
@@ -48,6 +50,25 @@ Future<UploadHarness> _harness({
 
 Future<UploadRun> _onlyRun(UploadHarness h) async =>
     (await h.runs.forBinding(h.token)).single;
+
+/// A preparation of its own over the harness's stores, for a run the manager
+/// does not prepare.
+UploadPreparation _preparation(
+  UploadHarness h, {
+  UploadLimits limits = const UploadLimits(),
+}) => UploadPreparation(
+  shortcut: h.shortcut,
+  known: h.known,
+  reattach: h.reattach,
+  askAgain: () async {},
+  bindingToken: h.token,
+  limits: limits,
+  intents: h.store,
+  runs: h.runs,
+  submissions: DurableSubmission(db: h.db, binding: h.binding, clock: h.clock),
+  clock: h.clock,
+  onBatchStored: () {},
+);
 
 /// The run's line on the Uploads page, as the providers give it.
 Future<String?> _runLine(UploadHarness h) async {
@@ -116,12 +137,13 @@ void _pickedTests() {
 
     final run = await _onlyRun(h);
     final rows = await h.store.forRun(h.token, run.runId);
-    List<String> namesOf(bool finished) => [
+    List<(String, int)> placesOf(bool finished) => [
       for (final r in rows)
-        if ((r.lastState == 'duplicate') == finished) r.displayName,
+        if ((r.lastState == 'duplicate') == finished)
+          (r.displayName, r.selectionIndex),
     ];
-    expect(namesOf(true), ['e.flac', 'c.flac', 'a.flac']);
-    expect(namesOf(false), ['d.flac', 'b.flac']);
+    expect(placesOf(true), [('e.flac', 0), ('c.flac', 1), ('a.flac', 2)]);
+    expect(placesOf(false), [('d.flac', 0), ('b.flac', 1)]);
     expect((run.alreadyOnServer, run.filesPrepared), (null, 5));
   });
 
@@ -133,29 +155,52 @@ void _pickedTests() {
       await h.manager.addFiles([file]);
       final run = await _onlyRun(h);
 
-      await UploadPreparation(
-        shortcut: h.shortcut,
-        known: h.known,
-        reattach: h.reattach,
-        askAgain: () async {},
-        bindingToken: h.token,
-        limits: const UploadLimits(),
-        intents: h.store,
-        runs: h.runs,
-        submissions: DurableSubmission(
-          db: h.db,
-          binding: h.binding,
-          clock: h.clock,
-        ),
-        clock: h.clock,
-        onBatchStored: () {},
-      ).run(run, [file], resumed: true);
+      await _preparation(h).run(run, [file], resumed: true);
 
       expect(await h.store.forRun(h.token, run.runId), hasLength(1));
       final after = await _onlyRun(h);
       expect((after.alreadyOnServer, after.filesPrepared), (null, 1));
     },
   );
+
+  test('a stop while the server\'s answer is handled leaves the finished row '
+      'counted as prepared', () async {
+    final h = await _harness(known: const {});
+    h.known = FakeKnownFiles(
+      answer: (files) async => {
+        for (final f in files)
+          if (f.length == 1)
+            f: KnownFileStatus.inLibrary
+          else if (f.length == 2)
+            f: KnownFileStatus.waiting,
+      },
+    );
+    final run = await h.runs.create(
+      h.token,
+      kind: 'files',
+      label: 'Selected files',
+      autoImport: false,
+      filesFound: 3,
+    );
+
+    // The third file alone fills a batch, so the three are one question.
+    final preparation = _preparation(
+      h,
+      limits: const UploadLimits(maxBatchBytes: 6),
+    );
+    await preparation.run(run, [
+      await h.file('had.flac', '1'),
+      await h.file('waiting.flac', '22'),
+      await h.file('new.flac', '666666'),
+    ], onLeftOut: (_) => preparation.stop());
+
+    final rows = await h.store.forRun(h.token, run.runId);
+    expect(
+      [for (final r in rows) (r.displayName, r.lastState)],
+      [('had.flac', 'duplicate')],
+    );
+    expect((await _onlyRun(h)).filesPrepared, 1);
+  });
 }
 
 void _folderTests() {
@@ -257,5 +302,31 @@ void _countTests() {
       '5 files · 1 imported · 4 skipped (already in your library)',
     );
     expect(overview.runs.single.keptCount, 5);
+  });
+
+  test('the skipped files are read by their state, not from every row of the '
+      'sign-in', () async {
+    final recorder = SelectRecorder(capture: true);
+    final h = await UploadHarness.create(interceptor: recorder);
+    addTearDown(h.dispose);
+    recorder.reset();
+
+    await h.store.skippedUnsentCounts(h.token);
+
+    final (:sql, :args) = recorder.statements.singleWhere(
+      (s) => s.sql.contains('upload_intents'),
+    );
+    final plan = await h.db
+        .customSelect(
+          'EXPLAIN QUERY PLAN $sql',
+          variables: [for (final a in args) Variable<Object>(a)],
+        )
+        .get();
+    expect(
+      [for (final r in plan) r.read<String>('detail')],
+      contains(
+        allOf(contains('idx_upload_intents_state'), contains('last_state=?')),
+      ),
+    );
   });
 }

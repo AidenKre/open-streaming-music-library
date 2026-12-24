@@ -1289,14 +1289,14 @@ class UploadIntentStore {
       'WHERE local_binding_id = ?1 AND run_id = ?2 AND last_state = ?3 '
       'AND last_error_code IN (?4, ?5, ?6) GROUP BY last_error_code';
 
-  /// For each run, how many of its files the library already had when they were
-  /// picked: rows that ended `duplicate` and were never sent, so no batch of
-  /// the server counts them. A read; it needs no fence.
+  /// For each run, how many of its files the library already had when picked:
+  /// `duplicate` rows never sent, so no batch of the server counts them.
   Future<Map<String, int>> skippedUnsentCounts(String bindingToken) async => {
     for (final r
         in await _db
             .customSelect(
               'SELECT run_id, COUNT(*) AS n FROM upload_intents '
+              'INDEXED BY idx_upload_intents_state '
               'WHERE local_binding_id = ? AND last_state = ? '
               'AND transfer_operation_uuid IS NULL AND run_id IS NOT NULL '
               'GROUP BY run_id',
@@ -1332,9 +1332,8 @@ class UploadIntentStore {
       });
 
   /// The run of each batch with an intent whose [column] is one of [values]: a
-  /// batch's intents share one run. One grouped statement, through
-  /// `idx_upload_intents_batch` or `idx_upload_intents_state`. A read; it
-  /// needs no fence.
+  /// batch's intents share one run. One grouped statement, which returns one
+  /// row per batch. A read; it needs no fence.
   Future<Map<String, String?>> _runsOfBatches(
     String bindingToken,
     String column,

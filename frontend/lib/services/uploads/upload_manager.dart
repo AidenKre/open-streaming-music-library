@@ -303,12 +303,14 @@ class UploadManager {
     newBatchUuid: _newBatchUuid,
   );
 
-  /// The sign-in an upload is made or answered under; throws
-  /// [UploadsUnavailable] when it is gone or the manager is closed.
-  Future<String> _signIn() async {
-    final token = isClosed ? null : (await _binding.current())?.localBindingId;
-    return token ?? (throw const UploadsUnavailable());
-  }
+  /// The binding token of the current sign-in; null when there is none or the
+  /// manager is closed.
+  Future<String?> _signInOrNull() async =>
+      isClosed ? null : (await _binding.current())?.localBindingId;
+
+  /// [_signInOrNull], or [UploadsUnavailable].
+  Future<String> _signIn() async =>
+      await _signInOrNull() ?? (throw const UploadsUnavailable());
 
   /// Hashes the sources, leaves out the ones the server would refuse, and
   /// persists the rest as `allocating` intents plus a prepared allocation
@@ -1265,8 +1267,7 @@ class UploadManager {
   /// running transfer is aborted, and the runner sends the DELETE.
   /// An item this device holds no intent for throws [UploadIntentMissing].
   Future<void> cancel(String itemUuid) async {
-    if (isClosed) return;
-    final token = (await _binding.current())?.localBindingId;
+    final token = await _signInOrNull();
     if (token == null) return;
     final intent = await _intents.find(token, itemUuid);
     if (intent == null) throw const UploadIntentMissing();
@@ -1305,18 +1306,18 @@ class UploadManager {
 
   /// Takes one ended file off this device's list; the server is not told.
   Future<void> dismiss(String itemUuid) async {
-    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    final token = await _signInOrNull();
     if (token != null) await _intents.dismiss(token, itemUuid);
   }
 
   /// Sends the file of a row the library already had again, to be imported as
-  /// a second track: see [UploadAnyway.store]. Answers `unreadable` when the
-  /// person has to pick the file ([picked]).
+  /// a second track: see [UploadAnyway.store]. A file that is gone
+  /// (`unreadable`) or changed (`differentFile`) has to be [picked] again.
   Future<ReselectOutcome> uploadAnyway(
     String itemUuid, {
     FileUploadSource? picked,
   }) async {
-    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    final token = await _signInOrNull();
     if (token == null) return ReselectOutcome.notNeeded;
     final did = await _uploadAnyway.store(token, itemUuid, picked: picked);
     if (did == ReselectOutcome.accepted) {
@@ -1332,7 +1333,7 @@ class UploadManager {
     String itemUuid,
     FileUploadSource source,
   ) async {
-    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    final token = await _signInOrNull();
     if (token == null) return ReselectOutcome.notNeeded;
     final intent = await _intents.find(token, itemUuid);
     if (intent == null ||
@@ -1394,8 +1395,7 @@ class UploadManager {
     if (featureForNetwork(await _feature()) == null) {
       throw const UploadsUnavailable();
     }
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     final intent = await _intents.find(token, itemUuid);
     if (intent == null) throw const UploadIntentMissing();
 
