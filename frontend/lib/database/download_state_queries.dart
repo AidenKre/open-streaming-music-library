@@ -84,16 +84,17 @@ mixin _DownloadStateQueries on _$AppDatabase {
     }.toList();
   }
 
-  Stream<({int count, int totalBytes})> watchDownloadedStats() {
+  Stream<DownloadsUsage> watchDownloadedStats() {
     return customSelect(
       'SELECT COUNT(*) AS c, '
       'COALESCE(SUM(t.file_size_bytes), 0) AS total_bytes '
       'FROM tracks AS t WHERE $usableDownloadPredicate',
       readsFrom: {tracks},
     ).watch().map(
-      (rows) => (
-        count: rows.first.read<int>('c'),
-        totalBytes: rows.first.read<int>('total_bytes'),
+      (rows) => DownloadsUsage(
+        trackCount: rows.first.read<int>('c'),
+        bytes: rows.first.read<int>('total_bytes'),
+        quality: null,
       ),
     );
   }

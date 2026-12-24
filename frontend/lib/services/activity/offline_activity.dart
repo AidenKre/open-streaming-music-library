@@ -15,7 +15,7 @@ final offlineActivityProvider = Provider<List<ActivityItem>>((ref) {
   if (!ref.watch(offlineModeProvider) || ref.watch(_blockedProvider)) {
     return const [];
   }
-  final downloaded = ref.watch(downloadedStatsProvider).value?.count;
+  final downloaded = ref.watch(downloadedStatsProvider).value?.trackCount;
   return [
     ActivityItem(
       id: _id,

@@ -11,3 +11,7 @@ String formatBytes(int bytes) {
   }
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
+
+/// [formatBytes] for a size told in passing: '1.5 GB', and from 10 on whole,
+/// '352 MB'.
+String formatBytesBriefly(int bytes) => throw UnimplementedError();

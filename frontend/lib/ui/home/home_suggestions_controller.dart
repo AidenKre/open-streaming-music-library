@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -141,18 +142,18 @@ class HomeSuggestionsController extends ChangeNotifier
       ),
     );
     _inputs.add(
-      container.listen<AsyncValue<({int count, int totalBytes})>>(
-        downloadedStatsProvider,
-        (_, next) {
-          if (!next.hasValue) return;
-          final first = !_hasStats;
-          final changed = _hasStats && next.value != _stats;
-          _hasStats = true;
-          _stats = next.value;
-          if (first || !changed) return; // the first value is the baseline
-          _onAmbient(_visibleRails.toList());
-        },
-      ),
+      container.listen<AsyncValue<DownloadsUsage>>(downloadedStatsProvider, (
+        _,
+        next,
+      ) {
+        if (!next.hasValue) return;
+        final first = !_hasStats;
+        final changed = _hasStats && next.value != _stats;
+        _hasStats = true;
+        _stats = next.value;
+        if (first || !changed) return; // the first value is the baseline
+        _onAmbient(_visibleRails.toList());
+      }),
     );
   }
 

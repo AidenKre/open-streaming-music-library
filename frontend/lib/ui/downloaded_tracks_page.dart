@@ -57,11 +57,12 @@ class _DownloadedTracksPageState extends ConsumerState<DownloadedTracksPage>
 
     final header = statsAsync.maybeWhen(
       data: (stats) {
-        if (stats.count == 0) return const SizedBox.shrink();
-        final sizeStr = stats.totalBytes > 0
-            ? formatBytes(stats.totalBytes)
-            : null;
-        final tracks = countText(stats.count, '1 track', 'tracks');
+        if (stats.trackCount == 0) return const SizedBox.shrink();
+        final sizeStr = switch (stats.bytes) {
+          final bytes? => formatBytes(bytes),
+          null => null,
+        };
+        final tracks = countText(stats.trackCount, '1 track', 'tracks');
         final label = sizeStr != null ? '$tracks \u2022 $sizeStr' : tracks;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
