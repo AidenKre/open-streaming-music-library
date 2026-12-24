@@ -4,6 +4,7 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/glass.dart';
 import 'package:frontend/ui/shell/shell_banner_region.dart';
 import 'package:frontend/ui/shell/shell_tab.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
@@ -74,7 +75,7 @@ class ShellBottomStack extends StatelessWidget {
                     ],
                   ),
                 ),
-                const MiniPlayer(),
+                MiniPlayer(onOpenPlayer: () => showFullPlayer(context)),
                 NavigationBar(
                   // The glass behind it is the bar's surface.
                   backgroundColor: Colors.transparent,

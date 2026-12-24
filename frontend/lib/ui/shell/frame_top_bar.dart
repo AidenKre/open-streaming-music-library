@@ -13,6 +13,42 @@ import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/shell/frame_bar_line.dart';
 
+/// Where the frame has a top bar.
+enum FrameTopBar {
+  /// At every width, over a page without a first line of its own.
+  always,
+
+  /// From the wide class on. Below it the page has a first line of its own.
+  wideOnly,
+
+  /// Nowhere: the page has a bar of its own at every width.
+  never,
+}
+
+/// The top bar of a frame below the wide class: the [actions] and, at its right
+/// end, the [bell].
+class CompactTopBar extends StatelessWidget {
+  const CompactTopBar({super.key, required this.actions, required this.bell});
+
+  static const height = 56.0;
+
+  final List<Widget> actions;
+  final Widget? bell;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        spacing: context.osml.space(.sm),
+        children: [...actions, ?bell],
+      ),
+    ),
+  );
+}
+
 /// The top bar of a wide frame: the mark, the links, the [actions], the [bell],
 /// the [shuffleButton] and the [connection] in one line, over a rule.
 ///

@@ -43,6 +43,7 @@ void _everyDestination() {
         final answer = answerTo(row.destination);
         final (opensPage, tab) = switch (answer) {
           OpensPage(:final tab) => (true, tab),
+          OpensAboveFrame() => (true, null),
           ShowsTabRoot(:final tab) => (false, tab),
           RunsAction() => (false, null),
         };

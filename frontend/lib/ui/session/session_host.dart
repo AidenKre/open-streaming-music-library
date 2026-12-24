@@ -3,14 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/destination_switch.dart';
 
-/// Session-level destinations: pushed above the whole shell by the
-/// session host, inside the live-session provider scope, so every one of
-/// them has the session's dependencies. Other features add their own values
-/// (no pre-built placeholders).
+/// The pages that the old pages open with [openSession].
 enum SessionDestination {
   settings,
 
@@ -51,33 +48,39 @@ Destination _destinationOf(SessionDestination destination) =>
       SessionDestination.integrations => const OpenIntegrations(),
     };
 
-/// The session route host: a navigator above the shell (its root
-/// route) and below the live-session scope. Session destinations and
-/// session-level modals (the full player) live here; system back reaches
-/// them first, then the shell's own back handling.
+/// The session route host: a navigator with [root] as its first route, below
+/// the live-session scope. The old pages that cover the whole frame and the old
+/// sheets (the full player) are above that; system back reaches them first,
+/// then what [root] does with it.
 class SessionHost extends ConsumerStatefulWidget {
-  const SessionHost({super.key, required this.root});
+  const SessionHost({super.key, required this.root, required this.pageOf});
 
-  /// The shell (today `AppShell`).
+  /// The frame with the tabs.
   final Widget root;
 
-  /// Pushes [destination] on the nearest session host.
-  static Future<void> open(
-    BuildContext context,
-    SessionDestination destination,
-  ) async {
-    final scope = context
-        .getInheritedWidgetOfExactType<_SessionNavigatorScope>();
-    final navigator = scope?.navigatorKey.currentState;
-    if (navigator == null) return; // no live session (e.g. disposed)
-    final page = pageToPush(context, _destinationOf(destination));
-    await navigator.push(
-      MaterialPageRoute<void>(
-        settings: RouteSettings(name: 'session/${destination.name}'),
-        builder: (_) => page,
-      ),
-    );
-  }
+  /// Builds the page of a destination for [openOnTop].
+  final Widget Function(BuildContext context, Destination destination) pageOf;
+
+  /// Puts [page] on top of all that is on the nearest session host. Does
+  /// nothing where there is none.
+  static void push(BuildContext context, Widget page) =>
+      throw UnimplementedError();
+
+  /// Opens [destination] for a caller that itself lies above the root: when
+  /// [context] is on a route of the nearest session host other than the first,
+  /// and on no navigator inside that route, the page that [pageOf] builds is
+  /// put on top of it, and Back returns to the caller. The answer is then true.
+  ///
+  /// For any other caller nothing happens and the answer is false.
+  static bool openOnTop(BuildContext context, Destination destination) =>
+      throw UnimplementedError();
+
+  /// Closes all that lies above the root of the nearest session host, with the
+  /// dialogs that are open over the whole app. None can refuse; whoever waits
+  /// for an answer gets null, as from Cancel. What is open inside the root
+  /// stays. Does nothing where there is no session host.
+  static void closeAboveRoot(BuildContext context) =>
+      throw UnimplementedError();
 
   /// Where a sheet started from tab content opens: the session navigator,
   /// so it sits above the shell's floating chrome and closes with the
@@ -92,10 +95,10 @@ class SessionHost extends ConsumerStatefulWidget {
   ConsumerState<SessionHost> createState() => _SessionHostState();
 }
 
-/// Opens a session destination from anywhere below the session host.
-void openSession(BuildContext context, SessionDestination destination) {
-  unawaited(SessionHost.open(context, destination));
-}
+/// Asks for [destination] through the effects queue, from anywhere in the
+/// provider scope of the session.
+void openSession(BuildContext context, SessionDestination destination) =>
+    askForDestination(context, _destinationOf(destination));
 
 class _SessionHostState extends ConsumerState<SessionHost> {
   final _navigatorKey = GlobalKey<NavigatorState>(debugLabel: 'session');

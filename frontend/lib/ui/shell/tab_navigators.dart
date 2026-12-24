@@ -11,7 +11,7 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 
 /// The shown tab: its root and the pages above it, as [navigationProvider] has
 /// them. Each page is what [destinationSwitchProvider] answers to its
-/// destination. An answer that is no page throws a [StateError].
+/// destination. An answer that is no page of a tab throws a [StateError].
 ///
 /// The root and the pages of a hidden tab are not built, but for the tabs in
 /// [mountedTabs]. Those are built from the start and keep their state; while
@@ -83,8 +83,8 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
   Widget _pageFor(Destination destination) =>
       switch (ref.watch(destinationSwitchProvider)(destination)) {
         OpensPage(:final page) => page,
-        ShowsTabRoot() || RunsAction() => throw StateError(
-          '${destination.runtimeType} is no page and cannot be on a tab.',
+        OpensAboveFrame() || ShowsTabRoot() || RunsAction() => throw StateError(
+          '${destination.runtimeType} is no page of a tab.',
         ),
       };
 

@@ -6,16 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/create_account_page.dart';
 import 'package:frontend/ui/login_page.dart';
 import 'package:frontend/ui/server_address_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
 
 /// Renders the session phase: splash while starting/resetting, the login
-/// screen, or the app. Every input goes to [SessionControls]; the rules live
+/// screen, or [signedIn]. Every input goes to [SessionControls]; the rules live
 /// in the model `SessionService`.
 class StartupGate extends ConsumerStatefulWidget {
-  const StartupGate({super.key});
+  const StartupGate({super.key, required this.signedIn});
+
+  /// In the tree only while someone is signed in.
+  final Widget signedIn;
 
   @override
   ConsumerState<StartupGate> createState() => _StartupGateState();
@@ -253,9 +254,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
           ),
         );
       case SessionPhase.live:
-        // Session destinations (Settings, Downloading, Conversions) and the
-        // full player live on the session host above the shell.
-        return const SessionHost(root: AppShell());
+        return widget.signedIn;
     }
   }
 }

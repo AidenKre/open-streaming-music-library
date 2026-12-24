@@ -31,6 +31,7 @@ import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
@@ -46,41 +47,41 @@ typedef DestinationSwitch = DestinationAnswer Function(Destination destination);
 /// nothing up.
 DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenLibrary() => _answerToLibrary(destination),
-  OpenAlbum(:final album) => OpensPage(AlbumDetailPage(album)),
-  OpenArtist(:final artist) => OpensPage(ArtistDetailPage(artist)),
-  OpenGetInfo(subject: TrackScope(:final track)) => OpensPage(
+  OpenAlbum(:final album) => _oldPage(AlbumDetailPage(album)),
+  OpenArtist(:final artist) => _oldPage(ArtistDetailPage(artist)),
+  OpenGetInfo(subject: TrackScope(:final track)) => _oldPage(
     GetInfoPage(track: track),
   ),
-  OpenGetInfo(:final subject) => OpensPage(_scopePage(subject)),
+  OpenGetInfo(:final subject) => _oldPage(_scopePage(subject)),
   OpenConvert(scope: TrackScope(:final track)) => _above(
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
   ),
-  OpenConvert(:final scope) => OpensPage(_scopePage(scope)),
-  OpenRecentlyPlayed(:final downloadedOnly) => OpensPage(
+  OpenConvert(:final scope) => _oldPage(_scopePage(scope)),
+  OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
     SeeAllRecentsPage(initialDownloaded: downloadedOnly),
   ),
-  OpenRecentlyAdded() => const OpensPage(TracksBrowsePage()),
+  OpenRecentlyAdded() => _oldPage(const TracksBrowsePage()),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
-  OpenSeeAll() => OpensPage(_seeAllPage(destination)),
-  OpenStats() || OpenRanking() => const OpensPage(ListeningStatsPage()),
+  OpenSeeAll() => _oldPage(_seeAllPage(destination)),
+  OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
   OpenPlayer() || OpenQueue() => _above(
     (above, _) => showFullPlayer(above),
     takesPlaceOfScreen: true,
   ),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
-  OpenSettings() || OpenChangeServer() => const OpensPage(SettingsPage()),
-  OpenSyncDiagnostics() => const OpensPage(SyncDiagnosticsPage()),
-  OpenIntegrations() => const OpensPage(IntegrationsPage()),
-  OpenUploads() || OpenUploadChildren() => const OpensPage(UploadsPage()),
-  OpenUploadReview() => OpensPage(_uploadReview(destination)),
+  OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
+  OpenSyncDiagnostics() => const OpensAboveFrame(SyncDiagnosticsPage()),
+  OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
+  OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
+  OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
   OpenManageLibrary() ||
-  OpenDeletionJobs() => const OpensPage(ManageLibraryPage()),
+  OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
   OpenDeletionReview(:final request) => _above(
     (above, ref) => openDeletionReview(above, ref, request),
   ),
-  OpenDuplicates() => const OpensPage(DuplicatesPage()),
-  OpenDownloads() => const OpensPage(DownloadingPage()),
-  OpenConversions() => const OpensPage(ConversionsPage()),
+  OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
+  OpenDownloads() => const OpensAboveFrame(DownloadingPage()),
+  OpenConversions() => const OpensAboveFrame(ConversionsPage()),
   OpenItemMenu(:final subject) => RunsAction(
     (context, ref) => _openItemMenu(context, ref, subject.scope),
     takesPlaceOfScreen: false,
@@ -97,7 +98,9 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 );
 
 /// Does at once what the switch answers to [destination]: opens a page through
-/// the shared navigation, shows a tab at its root, or runs an action.
+/// the shared navigation, shows a tab at its root, puts an old page on top of
+/// all that is on the session host, or runs an action. Before a page or the
+/// root of a tab is shown, all that lies above the frame is closed.
 ///
 /// [context] is below the session host, and [ref] outlives the actions started
 /// here.
@@ -109,8 +112,12 @@ void openDestination(
   final navigation = ref.read(navigationCommandsProvider);
   switch (ref.read(destinationSwitchProvider)(destination)) {
     case OpensPage(:final tab):
+      SessionHost.closeAboveRoot(context);
       navigation.open(destination, tab: tab);
+    case OpensAboveFrame(:final page):
+      SessionHost.push(context, page);
     case ShowsTabRoot(:final tab):
+      SessionHost.closeAboveRoot(context);
       navigation
         ..popToRoot(tab)
         ..selectTab(tab);
@@ -119,22 +126,25 @@ void openDestination(
   }
 }
 
-/// The page of [destination] for a navigator that has no tabs of its own: the
-/// tab the switch names does not matter, and the Library tab at its root is the
-/// page of the list it starts with. Any other answer throws a [StateError].
+/// The page of [destination], for a caller above the frame that puts it on top
+/// of itself: whether the switch names a tab does not matter. An answer that is
+/// no page throws a [StateError].
 Widget pageToPush(BuildContext context, Destination destination) {
   final answerOf = ProviderScope.containerOf(
     context,
     listen: false,
   ).read(destinationSwitchProvider);
   return switch (answerOf(destination)) {
-    OpensPage(:final page) => page,
-    ShowsTabRoot(tab: ShellTab.library) => _libraryPage(const OpenLibrary()),
+    OpensPage(:final page) || OpensAboveFrame(:final page) => page,
     ShowsTabRoot() || RunsAction() => throw StateError(
       '${destination.runtimeType} is no page and cannot be pushed.',
     ),
   };
 }
+
+/// A page with an `AppBar` of its own, in a tab.
+OpensPage _oldPage(Widget page, {ShellTab? tab}) =>
+    OpensPage(page, tab: tab, topBar: FrameTopBar.never);
 
 /// An action whose sheets and dialogs open above the shell, on the session's
 /// navigator.
@@ -151,7 +161,7 @@ RunsAction _above(
 DestinationAnswer _answerToLibrary(OpenLibrary library) =>
     library == const OpenLibrary()
     ? const ShowsTabRoot(ShellTab.library)
-    : OpensPage(_libraryPage(library), tab: ShellTab.library);
+    : _oldPage(_libraryPage(library), tab: ShellTab.library);
 
 /// Picking goes to the tracks, where the old per-track actions are.
 Widget _libraryPage(OpenLibrary library) => switch (library) {

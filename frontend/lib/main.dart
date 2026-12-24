@@ -34,13 +34,19 @@ import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/app_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
+import 'package:frontend/ui/shell/signed_in_frame.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
+
+const _appName = 'Aiden Music';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -213,6 +219,7 @@ class _FrontendAppState extends State<FrontendApp> {
   Widget build(BuildContext context) {
     if (!_loaded) {
       return const MaterialApp(
+        title: _appName,
         home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
@@ -329,9 +336,19 @@ class _FrontendState extends ConsumerState<Frontend>
     });
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'OSML',
+      title: _appName,
       theme: appTheme(),
-      home: StartupGate(),
+      home: AppRoot(
+        child: StartupGate(
+          signedIn: SessionHost(
+            pageOf: pageToPush,
+            root: SignedInFrame(
+              markLettering: _appName.toLowerCase(),
+              markLabel: _appName,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

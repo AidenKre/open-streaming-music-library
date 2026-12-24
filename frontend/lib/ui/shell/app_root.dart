@@ -6,8 +6,10 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/services/activity/playback_problem_toasts.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/toast.dart';
@@ -16,7 +18,14 @@ import 'package:frontend/ui/design/window_margins.dart';
 /// Shows [child] and, above it, what a view model asks for from anywhere: it
 /// opens the destinations and shows the toasts of the effects queue, and asks
 /// the active prompt. It belongs inside the root navigator, around all that is
-/// the app, with the theme above that navigator.
+/// the app.
+///
+/// All of these are in the [OsmlTheme] of the theme that is set, and so is what
+/// they put on the root navigator. Another choice in the settings changes the
+/// tokens in place: nothing below is built anew or loses its state.
+///
+/// While a [FrameRegistration] is below this, problems of the playback are told
+/// in toasts, as [playbackProblemToastsProvider] does while it is watched.
 ///
 /// The effects are taken in order, also those that came before this was in the
 /// tree. Each is acknowledged once, when it is done, and only then is the next
