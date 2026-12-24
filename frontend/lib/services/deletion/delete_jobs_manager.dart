@@ -161,6 +161,10 @@ class DeleteJobsManager {
   /// The jobs this scope knows, by operation UUID.
   ValueListenable<Map<String, DeleteJob>> get jobs => _jobs;
 
+  /// The operations of [jobs] whose end is no news to the person: dismissed,
+  /// or over before they were first read from the history.
+  ValueListenable<Set<String>> get acknowledged => throw UnimplementedError();
+
   /// Asks the server what deleting [candidates] would do. Throws
   /// [DeleteJobsUnavailable] (nothing sent) without a live `library_tools`
   /// block with `server_delete`, offline, or without a session; an
@@ -259,6 +263,11 @@ class DeleteJobsManager {
     _followed.add(operationUuid);
     request('follow', bypassBackoff: true);
   }
+
+  /// Acknowledges the end of a job that failed, ended in part or has no known
+  /// end; does nothing for any other. The job stays in [jobs]: one with no
+  /// known end still holds a duplicate's other copy.
+  void dismiss(String operationUuid) => throw UnimplementedError();
 
   /// Statuses of a job the server has finished (`GET /tracks/deletions`).
   static const _finishedStatuses = {'succeeded', 'partial', 'failed'};
@@ -642,7 +651,7 @@ class DeleteJobsManager {
     DeletionJobDto dto,
     List<DeletionTargetDto> targets,
   ) => _apply(token, () {
-    final job = _jobFromServer(dto, targets);
+    final job = DeleteJob.fromDto(dto, targets);
     final before = {
       for (final i
           in _jobs.value[dto.operationUuid]?.items ?? const <DeleteJobItem>[])
@@ -881,28 +890,6 @@ class DeleteJobsManager {
       return const [];
     }
   }
-
-  static DeleteJobPhase _phaseOf(String status) => switch (status) {
-    'pending' => DeleteJobPhase.accepted,
-    'running' => DeleteJobPhase.running,
-    'succeeded' => DeleteJobPhase.completed,
-    'partial' => DeleteJobPhase.partial,
-    'failed' => DeleteJobPhase.failed,
-    _ => DeleteJobPhase.running,
-  };
-
-  static DeleteJob _jobFromServer(
-    DeletionJobDto dto,
-    List<DeletionTargetDto> targets,
-  ) => DeleteJob(
-    operationUuid: dto.operationUuid,
-    phase: _phaseOf(dto.status),
-    targets: targets,
-    items: List.unmodifiable([
-      for (final i in dto.items) DeleteJobItem.fromDto(i),
-    ]),
-    createdAt: dto.createdAt,
-  );
 
   static SubmissionFailureDisposition? _commonFailure(Object e) => switch (e) {
     // TokenWithheldException: nothing was sent, the row stays as it was and

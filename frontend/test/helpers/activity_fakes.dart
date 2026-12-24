@@ -50,6 +50,9 @@ class FakeDeleteJobsManager implements DeleteJobsManager {
   @override
   ValueListenable<Map<String, DeleteJob>> get jobs => _jobs;
 
+  @override
+  final acknowledged = ValueNotifier<Set<String>>(const {});
+
   void put(List<DeleteJob> jobs) =>
       _jobs.value = {for (final j in jobs) j.operationUuid: j};
 
@@ -249,6 +252,7 @@ UploadRunSummary uploadRun(
   String state = UploadRunState.sending,
   int? filesFound,
   int? filesPrepared,
+  int? notSentLimit,
   int queued = 0,
   int imported = 0,
 }) => UploadRunSummary(
@@ -265,7 +269,7 @@ UploadRunSummary uploadRun(
     filesPrepared: filesPrepared,
     alreadyOnServer: null,
     leftOut: null,
-    notSentLimit: null,
+    notSentLimit: notSentLimit,
     createdAt: 0,
     updatedAt: 0,
   ),
