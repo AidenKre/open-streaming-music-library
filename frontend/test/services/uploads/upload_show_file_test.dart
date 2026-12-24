@@ -99,7 +99,13 @@ void _stateTests() {
     }
     for (final state in [...chipOfState.keys, 'teleporting']) {
       for (final run in [null, 'waits', 'sends']) {
-        for (final code in [null, 'upload_library_changed']) {
+        for (final code in {
+          null,
+          uploadTooLargeCode,
+          ...serverRefusedReviewCodes,
+          ...storageCodes,
+          ...serverRetryableCodes,
+        }) {
           final item = '$state $run $code';
           await store.insertAll(token, [
             newIntent(item, batch: 'b-$run', runId: run),
