@@ -3,11 +3,14 @@ import 'dart:ui' show CheckedState;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/cover_tick_box.dart';
+import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
+import '../design/print_piece.dart';
 import 'card_samples.dart';
 import 'collection_row_samples.dart';
 import 'track_row_stage.dart';
@@ -245,7 +248,12 @@ void _pickingTests(TileKind kind) {
           look.isTicked ? CheckedState.isTrue : CheckedState.isFalse,
         );
 
-        final box = placeOf(tester, look.sign.characters).center;
+        final onCover = find.byType(CoverTickBox);
+        expect(
+          linesOf(tester, onCover).map((line) => line.text.trim()).join(),
+          _markIn(look),
+        );
+        final box = tester.getCenter(onCover);
         expect((box - coverPlace(tester).topLeft).distance, lessThan(24));
         await tester.tapAt(box);
         await tester.pump();
@@ -255,6 +263,13 @@ void _pickingTests(TileKind kind) {
     }
   }
 }
+
+/// What is typed in the box on a cover: no brackets, for its frame is drawn.
+String _markIn(TickBoxLook look) => switch (look) {
+  .ticked => OsmlSign.boxTick,
+  .empty => '',
+  .unpickable => '-',
+};
 
 void _tickedGroundTests(TileKind kind) {
   testWidgets('a ticked ${kind.name} card lies on a stronger ground than a '

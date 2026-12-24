@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/item_cover.dart';
-import 'package:frontend/ui/design/tick_box.dart';
+import 'package:frontend/ui/design/sign.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
@@ -56,7 +56,7 @@ void _expectWords(WidgetTester tester, Finder card, DrawnCard drawn) {
   }
   if (drawn.tick case final place?) {
     expect(
-      placeOf(tester, TickBoxLook.ticked.sign.characters, row: card).center,
+      placeOf(tester, OsmlSign.boxTick, row: card).center,
       offsetMoreOrLessEquals(place, epsilon: 4),
       reason: 'the tick of $near',
     );
