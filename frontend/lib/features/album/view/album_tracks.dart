@@ -67,14 +67,11 @@ class AlbumTracks extends StatelessWidget {
     ruled: true,
     actions: [
       if (row.canPlay)
-        for (final (label, action) in const [
-          ('Play next', ItemActionKind.playNext),
-          ('+ Queue', ItemActionKind.addToQueue),
-        ])
+        for (final (:kind, :label) in hoverActions)
           RowAction(
             label: label,
             enabled: !state.isBusy,
-            onTap: () => commands.pressRowAction(row.id, action),
+            onTap: () => commands.pressRowAction(row.id, kind),
           ),
     ],
     onTap: commands.tapRow,

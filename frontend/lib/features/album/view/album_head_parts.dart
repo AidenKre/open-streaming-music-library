@@ -4,6 +4,7 @@ import 'package:frontend/features/album/view/album_facts.dart';
 import 'package:frontend/features/album/view/pulled_up.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/dotted_line.dart';
@@ -99,17 +100,50 @@ class AlbumNames extends StatelessWidget {
   }
 }
 
+/// Play and Shuffle for the whole album, [beforeMore], and '...' at the end.
+class AlbumPlayRow extends StatelessWidget {
+  const AlbumPlayRow(
+    this.state,
+    this.commands, {
+    super.key,
+    this.beforeMore = const [],
+  });
+
+  final AlbumState state;
+  final AlbumCommands commands;
+  final List<FurtherButton> beforeMore;
+
+  @override
+  Widget build(BuildContext context) => PlayShuffleRow(
+    playLabel: 'Play album',
+    shuffleLabel: 'Shuffle album',
+    enabled: state.canPlay,
+    disabledBecause: state.playOffReason,
+    isBusy: state.isBusy,
+    onPlay: commands.pressPlay,
+    onShuffle: commands.pressShuffle,
+    further: [
+      ...beforeMore,
+      (
+        width: _MoreButton.width,
+        button: _MoreButton(onTap: commands.pressMore),
+      ),
+    ],
+  );
+}
+
 /// '...', which opens the menu of the album.
-class AlbumMoreButton extends StatelessWidget {
-  const AlbumMoreButton({super.key, required this.onTap});
+class _MoreButton extends StatelessWidget {
+  const _MoreButton({required this.onTap});
+
+  static const width = 50.0;
 
   /// Is given where the button stands on the screen.
   final ValueChanged<Rect> onTap;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 50,
-    height: albumButtonHeight,
+    width: width,
     child: Builder(
       builder: (context) => Button.signOnly(
         sign: .more,

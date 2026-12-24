@@ -50,6 +50,12 @@ final class ItemAction extends ValueEqual {
   List<Object?> get fields => [kind, label, isHoverAction, isOff, offReason];
 }
 
+/// The actions that a row shows too while the pointer is over it, in order.
+const hoverActions = [
+  (kind: ItemActionKind.playNext, label: 'Play next'),
+  (kind: ItemActionKind.addToQueue, label: '+ Queue'),
+];
+
 /// What [buildRowActions] has to know of an item.
 final class ItemMenuFacts extends ValueEqual {
   const ItemMenuFacts({
@@ -144,8 +150,8 @@ List<ItemAction> _playActions(
   return [
     action(ItemActionKind.play, 'Play'),
     if (offersShuffle) action(ItemActionKind.shuffle, 'Shuffle'),
-    action(ItemActionKind.playNext, 'Play next', isHoverAction: true),
-    action(ItemActionKind.addToQueue, '+ Queue', isHoverAction: true),
+    for (final (:kind, :label) in hoverActions)
+      action(kind, label, isHoverAction: true),
   ];
 }
 

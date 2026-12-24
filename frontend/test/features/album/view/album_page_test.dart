@@ -6,10 +6,12 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
+import '../../../helpers/painted_pixels.dart';
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/design/print_piece.dart' show linesOf, targetsOf;
@@ -22,6 +24,8 @@ void main() {
   _commandTests();
   _offerTests();
   _hoverTests();
+  _selectFrameTests();
+  _trackArtistTests();
   _busyTests();
   _statusTests();
   _syncLineTests();
@@ -31,6 +35,7 @@ void main() {
   _slimHeadTests();
   _listEndTests();
   _moreRowsTests();
+  _askedAgainTests();
   _placeTests();
 }
 
@@ -252,6 +257,66 @@ void _hoverTests() {
       await tester.pump();
     }
   });
+}
+
+void _selectFrameTests() {
+  testWidgets('the frame of Select is whole at its bottom edge', (
+    tester,
+  ) async {
+    await showAlbum(tester, albumState(), window: wideWindow);
+
+    final button = spokenPart('Select');
+    final middle = tester.getRect(button);
+    final frame = Rect.fromCenter(
+      center: middle.center,
+      width: middle.width,
+      height: 44,
+    );
+    final ink = tester.element(button).osml.color(.borderStrong);
+    final pixels = await PaintedPixels.of(
+      tester,
+      find.byType(Directionality).first,
+    );
+    // The marks of an edge stand on it, so that half of each is outside.
+    final outside = pixels.boundsOf(
+      Rect.fromLTRB(
+        frame.left - 4,
+        frame.bottom + 0.5,
+        frame.right + 4,
+        frame.bottom + 5,
+      ),
+      (color) => colourDistance(color, ink) < 0.15,
+    );
+    expect(outside, isNotNull);
+    expect(outside!.width, greaterThan(frame.width * 0.9));
+  });
+}
+
+void _trackArtistTests() {
+  for (final window in [compactWindow, wideWindow]) {
+    testWidgets('a track names its artist where it has one of its own, '
+        '${window.width} wide', (tester) async {
+      await showAlbum(
+        tester,
+        albumState(
+          rows: [
+            albumRow('b', title: 'Air', artist: 'Guest Singer'),
+            albumRow('a', title: 'Birch'),
+          ],
+        ),
+        window: window,
+      );
+
+      for (final (id, names) in [('b', findsWidgets), ('a', findsNothing)]) {
+        final artist = RegExp('Guest Singer');
+        expect(
+          _inRow(id, find.textContaining(artist, findRichText: true)),
+          names,
+        );
+        expect(_inRow(id, find.bySemanticsLabel(artist)), names);
+      }
+    });
+  }
 }
 
 void _busyTests() {
@@ -574,6 +639,29 @@ void _moreRowsTests() {
         expect(last, findsNothing, reason: 'of $count');
         expect(commands.calls.toSet(), {'load more'}, reason: 'of $count');
       }
+    }
+  });
+}
+
+void _askedAgainTests() {
+  testWidgets('at the end of the tracks more are asked for without scrolling '
+      'once a failed read is tried again', (tester) async {
+    AlbumState reading(LoadStatus more) =>
+        albumState(rows: songs(50), moreStatus: more);
+
+    for (final window in [compactWindow, wideWindow]) {
+      final commands = await showAlbum(
+        tester,
+        reading(
+          const ErrorStatus(message: albumRowsFailedMessage, canRetry: true),
+        ),
+        window: window,
+      );
+      await scrollAlbumToEnd(tester);
+      commands.calls.clear();
+
+      await changeAlbum(tester, reading(const LoadingStatus()));
+      expect(commands.calls, ['load more'], reason: '${window.width} wide');
     }
   });
 }

@@ -4,82 +4,37 @@ import 'package:frontend/features/album/view/album_head_parts.dart';
 import 'package:frontend/features/album/view/album_wide_measures.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
 import 'package:frontend/ui/design/button.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/reason_line.dart';
-import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// All that plays or queues the album, and '...'.
-class AlbumPlayButtons extends StatelessWidget {
-  const AlbumPlayButtons(this.state, this.measures, this.commands, {super.key});
+class AlbumWidePlayRow extends StatelessWidget {
+  const AlbumWidePlayRow(this.state, this.measures, this.commands, {super.key});
 
   final AlbumState state;
   final AlbumWideMeasures measures;
   final AlbumCommands commands;
 
   @override
-  Widget build(BuildContext context) {
-    final (:play, :shuffle, :playNext, :queue, :gap) = measures.buttons;
-    return Column(
-      crossAxisAlignment: .start,
-      spacing: context.osml.space(.sm),
-      children: [
-        Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            _button(
-              'Play',
-              width: play,
-              spokenLabel: 'Play album',
-              kind: .primary,
-              sign: .play,
-              onTap: commands.pressPlay,
-            ),
-            _button(
-              'Shuffle',
-              width: shuffle,
-              spokenLabel: 'Shuffle album',
-              sign: .shuffle,
-              onTap: commands.pressShuffle,
-            ),
-            _button(
-              'Play next',
-              width: playNext,
-              onTap: commands.pressPlayNext,
-            ),
-            _button('+ Queue', width: queue, onTap: commands.pressAddToQueue),
-            AlbumMoreButton(onTap: commands.pressMore),
-          ],
-        ),
-        if (state.playOffReason case final reason?) ReasonLine(reason),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => AlbumPlayRow(
+    state,
+    commands,
+    beforeMore: [
+      (
+        width: measures.playNext,
+        button: _button('Play next', onTap: commands.pressPlayNext),
+      ),
+      (
+        width: measures.queue,
+        button: _button('+ Queue', onTap: commands.pressAddToQueue),
+      ),
+    ],
+  );
 
-  /// At least [width] pixels wide.
-  Widget _button(
-    String label, {
-    required double width,
-    String? spokenLabel,
-    ButtonKind kind = .outlined,
-    OsmlSign? sign,
-    required VoidCallback onTap,
-  }) => ConstrainedBox(
-    constraints: BoxConstraints(
-      minWidth: width,
-      minHeight: albumButtonHeight,
-      maxHeight: albumButtonHeight,
-    ),
-    child: Button(
-      label: label,
-      spokenLabel: spokenLabel,
-      kind: kind,
-      sign: sign,
-      enabled: state.canPlay,
-      isBusy: state.isBusy,
-      onTap: onTap,
-    ),
+  Button _button(String label, {required VoidCallback onTap}) => Button(
+    label: label,
+    enabled: state.canPlay,
+    isBusy: state.isBusy,
+    onTap: onTap,
   );
 }
 

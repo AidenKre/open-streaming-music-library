@@ -3,7 +3,6 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/album/view/album_facts.dart';
 import 'package:frontend/features/album/view/album_facts_line.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
-import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_head_line.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
@@ -61,7 +60,7 @@ class AlbumCompactHead extends StatelessWidget {
           overlap: 3.5,
         ),
         const SizedBox(height: 6),
-        _playLine,
+        AlbumPlayRow(state, commands),
         const SizedBox(height: 10),
         AlbumDownloadLine(
           state,
@@ -72,25 +71,6 @@ class AlbumCompactHead extends StatelessWidget {
         AboveAlbumRule(room: 3, child: _listLine),
       ],
     ),
-  );
-
-  Widget get _playLine => Row(
-    crossAxisAlignment: .start,
-    spacing: 12,
-    children: [
-      Flexible(
-        child: PlayShuffleRow(
-          playLabel: 'Play album',
-          shuffleLabel: 'Shuffle album',
-          enabled: state.canPlay,
-          disabledBecause: state.playOffReason,
-          isBusy: state.isBusy,
-          onPlay: commands.pressPlay,
-          onShuffle: commands.pressShuffle,
-        ),
-      ),
-      AlbumMoreButton(onTap: commands.pressMore),
-    ],
   );
 
   Widget get _listLine => Row(

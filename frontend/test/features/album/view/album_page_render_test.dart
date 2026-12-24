@@ -122,8 +122,8 @@ void _expectWidePlaces(WidgetTester tester) {
 }
 
 void _besideQueueTests() {
-  testWidgets('beside the docked queue the cover is smaller, and the buttons '
-      'are as the approved page has them', (tester) async {
+  testWidgets('beside the docked queue the cover is smaller, and all buttons '
+      'that play or queue stand on one line', (tester) async {
     await drawAlbum(
       tester,
       albumState(),
@@ -141,15 +141,21 @@ void _besideQueueTests() {
         );
         expectButtonsAt(tester, const {
           'Go to artist': Rect.fromLTWH(62, 472, 155.2, 44),
-          'Play album': Rect.fromLTWH(334, 216, 104, 44),
-          'Shuffle album': Rect.fromLTWH(448, 216, 128, 44),
-          'Play next': Rect.fromLTWH(586, 216, 120, 44),
+          // Narrower than the approved ones, which end where '...' does here.
+          'Play album': Rect.fromLTWH(334, 216, 85, 44),
+          'Shuffle album': Rect.fromLTWH(429, 216, 117.7, 44),
+          'Play next': Rect.fromLTWH(556.8, 216, 104.2, 44),
+          '+ Queue': Rect.fromLTWH(671, 216, 85, 44),
+          'More actions': Rect.fromLTWH(766, 216, 50, 44),
+          'Download album': Rect.fromLTWH(334, 274, 163.4, 44),
+          'Select': Rect.fromLTWH(710, 274, 106, 44),
         });
         expectTextsAt(tester, const {
           '2019 · 11 tracks · 41 min': Offset(62, 408),
           'FLAC · 44.1 kHz': Offset(62, 430),
           'LIBRARY  ·  ALBUM': Offset(336, 104),
           'SALT AND SIGNAL': Offset(334, 118.2),
+          'Salt Line': Offset(410, 350),
         });
       },
     );
