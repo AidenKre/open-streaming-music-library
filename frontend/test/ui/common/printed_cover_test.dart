@@ -135,16 +135,16 @@ void _waitingTests() {
     expect(
       [for (final job in jobs) (job.seed, job.size)],
       unorderedEquals([
-        (1, (width: 80, columns: 18)),
-        (2, (width: 80, columns: 18)),
-        (1, (width: 800, columns: 111)),
+        (1, (width: 80, columns: 17)),
+        (2, (width: 80, columns: 17)),
+        (1, (width: 720, columns: 94)),
       ]),
     );
     final small = [
       for (final job in jobs)
         if (job.size.width == 80) job.masks,
     ];
-    final large = jobs.firstWhere((job) => job.size.width == 800).masks;
+    final large = jobs.firstWhere((job) => job.size.width == 720).masks;
     expect(small.last, same(small.first));
     expect(large.height, greaterThan(small.first.height));
   });

@@ -13,22 +13,23 @@ typedef CoverPrintSize = ({int width, int columns});
 
 /// The print for a cover drawn [width] logical pixels wide. There are a few
 /// widths of prints; it is the next one that need not be enlarged, up to the
-/// largest. Its characters are counted for the width of the print, so on a
-/// small or a large cover, drawn a little smaller than its print, they come out
-/// finer.
+/// largest. A print is shown at its own width or up to an eighth smaller, so
+/// its characters are counted for a width between the two. They come out as
+/// large as they should be, give or take a tenth.
 CoverPrintSize coverPrintSizeFor(double width, {required double pixelRatio}) {
   final drawn = (width * pixelRatio).round();
   final pixels = _widths.firstWhere(
     (width) => width >= drawn,
     orElse: () => _widths.last,
   );
-  return (width: pixels, columns: _columnsOf(pixels / pixelRatio));
+  return (width: pixels, columns: _columnsOf(0.94 * pixels / pixelRatio));
 }
 
-/// Each is about a quarter larger than the one before.
+/// Each is about an eighth larger than the one before.
 const _widths = [
-  64, 80, 100, 128, 160, 200, 256, 320, //
-  400, 512, 640, 800, 1024, 1280, 1600, 2048,
+  64, 72, 80, 90, 100, 114, 128, 144, 160, 180, 200, 228, 256, 288, 320, 360, //
+  400, 456, 512, 576, 640, 720, 800, 912, 1024, 1152, 1280, 1440, 1600, 1824, //
+  2048,
 ];
 
 /// The characters in a row of a cover [width] logical pixels wide: 62, but for

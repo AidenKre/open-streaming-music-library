@@ -20,15 +20,16 @@ void main() {
 void _sizeTests() {
   // Drawn width, pixels to a logical one, pixels of the print, characters.
   for (final (width, ratio, pixels, columns) in [
-    (40.0, 3.0, 128, 19),
-    (40.0, 2.0, 80, 18),
-    (128.0, 1.0, 128, 58),
-    (128.5, 1.0, 160, 62),
-    (166.0, 2.0, 400, 62),
-    (354.0, 2.0, 800, 111),
-    (236.0, 3.0, 800, 74),
-    (900.0, 3.0, 2048, 190),
-    (0.0, 2.0, 64, 15),
+    (40.0, 3.0, 128, 18),
+    (40.0, 2.0, 80, 17),
+    (128.0, 1.0, 128, 55),
+    (129.0, 1.0, 144, 61),
+    (166.0, 2.0, 360, 62),
+    (354.0, 2.0, 720, 94),
+    (354.0, 3.0, 1152, 100),
+    (236.0, 3.0, 720, 63),
+    (900.0, 3.0, 2048, 178),
+    (0.0, 2.0, 64, 14),
   ]) {
     test('a cover $width wide with $ratio pixels to one is printed $pixels '
         'pixels wide with $columns characters in a row', () {
@@ -40,15 +41,27 @@ void _sizeTests() {
   }
 
   test('a grid that grows pixel by pixel has few widths of prints, none '
-      'smaller than the cover or a third larger', () {
+      'smaller than the cover or a sixth larger', () {
     final widths = <int>{};
     for (var width = 100; width <= 400; width++) {
       final print = coverPrintSizeFor(width.toDouble(), pixelRatio: 2).width;
       expect(print, greaterThanOrEqualTo(2 * width));
-      expect(print, lessThan(2 * width * 4 / 3));
+      expect(print, lessThan(2 * width * 7 / 6));
       widths.add(print);
     }
-    expect(widths.length, lessThanOrEqualTo(8));
+    expect(widths.length, lessThanOrEqualTo(13));
+  });
+
+  test('the characters of a cover are as large as in the drawing, give or take '
+      'a tenth', () {
+    for (var width = 40; width <= 640; width++) {
+      final columns = coverPrintSizeFor(
+        width.toDouble(),
+        pixelRatio: 3,
+      ).columns;
+      final drawn = (width / 62).clamp(2.2, 3.6);
+      expect(width / columns, closeTo(drawn, 0.1 * drawn), reason: '$width');
+    }
   });
 }
 
