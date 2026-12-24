@@ -1,7 +1,7 @@
 // Shared database probes for tests: they sit at the point where drift hands a
-// statement to SQLite (a QueryInterceptor) and either pause it, record it or
-// count the rows it returns. A test that needs a different behaviour (a bind
-// ceiling, a call log of a repository) keeps its own probe.
+// statement to SQLite (a QueryInterceptor) and either pause it, record it,
+// count the rows it returns or refuse it for its variables. A test that needs a
+// different behaviour (a call log of a repository) keeps its own probe.
 import 'dart:async';
 
 import 'package:drift/drift.dart';
@@ -127,5 +127,37 @@ class RowCounter extends QueryInterceptor {
     final result = await super.runSelect(executor, statement, args);
     if (counting && counted) rows += result.length;
     return result;
+  }
+}
+
+/// Refuses a statement with more variables than the SQLite the app ships
+/// takes; the library of a test host takes far more.
+class VariableLimit extends QueryInterceptor {
+  static const _most = 32766;
+
+  void _check(List<Object?> args) {
+    if (args.length > _most) {
+      throw StateError('too many SQL variables: ${args.length}');
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(args);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(args);
+    return super.runUpdate(executor, statement, args);
   }
 }

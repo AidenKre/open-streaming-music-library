@@ -896,7 +896,7 @@ void main() {
         );
 
     test("one ZIP of 1,000 files counts its parent once, the files never, "
-        'in one grouped statement through the top-counts index', () async {
+        'in one grouped statement through the index of the list', () async {
       await insertRow('zip', 'expanded', sha256: 'aa');
       await db.batch((b) {
         for (var k = 0; k < 1000; k++) {
@@ -932,9 +932,9 @@ void main() {
           .get();
       final details = [for (final r in plan) r.read<String>('detail')];
       expect(
-        details.any((d) => d.contains('idx_upload_intents_top_counts')),
-        isTrue,
-        reason: 'read through the top-counts index:\n$details',
+        details.first,
+        contains('COVERING INDEX idx_upload_intents_order'),
+        reason: 'read through the index of the list:\n$details',
       );
       expect(
         details.where((d) => d.startsWith('SCAN upload_intents')),
@@ -1593,7 +1593,7 @@ void main() {
     });
 
     test(
-      'the count is one grouped statement over the top-counts index, '
+      'the count is one grouped statement over the index of the list, '
       'reading no row, and 50,000 rows count without a scan of the table',
       () async {
         await insertRows(token, 50000);
@@ -1608,11 +1608,11 @@ void main() {
         expect(
           details.any(
             (d) =>
-                d.contains('COVERING INDEX idx_upload_intents_top_counts') &&
+                d.contains('COVERING INDEX idx_upload_intents_order') &&
                 d.contains('parent_item_uuid'),
           ),
           isTrue,
-          reason: 'counted from the top-counts index alone:\n$details',
+          reason: 'counted from the index of the list alone:\n$details',
         );
         expect(
           details.where((d) => d.startsWith('SCAN upload_intents')),

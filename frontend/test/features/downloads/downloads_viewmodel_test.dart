@@ -15,6 +15,8 @@ void main() {
   _jobRowTests();
   _failedRowTests();
   _changedTests();
+  _convertedTests();
+  _redownloadTests();
   _damagedTests();
   _usageTests();
   _pathTests();
@@ -279,7 +281,46 @@ void _changedTests() {
       ),
     });
   });
+}
 
+void _convertedTests() {
+  test('a changed download that the server converted for its quality shows no '
+      'change of its audio, and a kept original does', () async {
+    final h = await DownloadsHarness.create();
+    for (final (id, quality) in const [('t6', '192'), ('t5', 'original')]) {
+      await h.keep(
+        id,
+        changed: true,
+        quality: quality,
+        codec: 'aac',
+        kbps: 192,
+      );
+      await h.writeMetadata(
+        id,
+        const TrackmetadataCompanion(
+          codec: Value('flac'),
+          bitrateKbps: Value(900),
+        ),
+      );
+    }
+    final state = await h.open();
+    expect(
+      {for (final row in state.changed) row.id: row.audioChange},
+      const {
+        't6': null,
+        't5': AudioChange(
+          downloadedCodec: 'aac',
+          downloadedKbps: 192,
+          downloadedBytes: null,
+          serverCodec: 'flac',
+          serverKbps: 900,
+        ),
+      },
+    );
+  });
+}
+
+void _redownloadTests() {
   test('a changed download is offered again only online and while no new '
       'download of it waits or runs, and all of them while one is', () async {
     final h = await DownloadsHarness.create();

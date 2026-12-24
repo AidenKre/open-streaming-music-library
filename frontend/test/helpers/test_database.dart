@@ -3,6 +3,7 @@ import 'package:drift/drift.dart'
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/repositories/collection_ordering.dart';
 
 /// A fresh in-memory [AppDatabase], opened through the normal `onCreate`.
 /// With [interceptor] every statement goes through it, once. With
@@ -31,6 +32,18 @@ class _TestAppDatabase extends AppDatabase {
 
   @override
   Future<void> close() => _closing ??= super.close();
+}
+
+extension ListedArtists on AppDatabase {
+  /// The artists in the order the app lists them.
+  Stream<List<QueryRow>> watchArtistsByName({
+    int? limit,
+    bool downloadedOnly = false,
+  }) => watchArtists(
+    orderBy: CollectionOrdering.artistsByName,
+    limit: limit,
+    downloadedOnly: downloadedOnly,
+  );
 }
 
 extension WrittenRows on AppDatabase {

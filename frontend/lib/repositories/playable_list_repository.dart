@@ -132,11 +132,16 @@ class PlayableListRepository {
   }) async {
     for (final snapshot in snapshots) {
       for (final rows in snapshot.rows.slices(_rowsPerLook)) {
-        final tracks = await _tracksOf(
-          rows,
-          downloadedOnly: downloadedOnly || snapshot.downloadedOnly,
+        final (:artistIds, :albumIds, :uuids) = _keysOf(rows);
+        final hasTrack = await _browse.hasTrackAmong(
+          artistIds: artistIds,
+          albumIds: albumIds,
+          uuids: uuids,
+          filter: LibraryFilter.ofDownloadedOnly(
+            downloadedOnly || snapshot.downloadedOnly,
+          ),
         );
-        if (tracks.isNotEmpty) return true;
+        if (hasTrack) return true;
       }
     }
     return false;
@@ -153,14 +158,14 @@ class PlayableListRepository {
         final ids = await _browse.getListArtistIds(query);
         final tracks = await _browse.getTrackUuidsByArtist(
           ids,
-          filter: query.filter,
+          filters: query.filters,
         );
         return _inTurn(ids, tracks);
       case MediaKind.albums:
         final ids = await _browse.getListAlbumIds(query);
         final tracks = await _browse.getTrackUuidsByAlbum(
           ids,
-          filter: query.filter,
+          filters: query.filters,
         );
         return _inTurn(ids, tracks);
     }
@@ -222,27 +227,40 @@ class PlayableListRepository {
     return [(rows: rows, downloadedOnly: false)];
   }
 
+  static ({List<int> artistIds, List<int> albumIds, List<String> uuids})
+  _keysOf(List<_Row> rows) => (
+    artistIds: [
+      for (final row in rows)
+        if (row is _ArtistRow) row.id,
+    ],
+    albumIds: [
+      for (final row in rows)
+        if (row is _AlbumRow) row.id,
+    ],
+    uuids: [
+      for (final row in rows)
+        if (row is _TrackRow) row.uuid,
+    ],
+  );
+
   /// The tracks of [rows] in turn, each once, at its first place.
   Future<List<String>> _tracksOf(
     List<_Row> rows, {
     required bool downloadedOnly,
   }) async {
-    final filter = LibraryFilter.ofDownloadedOnly(downloadedOnly);
-    final byArtist = await _browse.getTrackUuidsByArtist([
-      for (final row in rows)
-        if (row is _ArtistRow) row.id,
-    ], filter: filter);
-    final byAlbum = await _browse.getTrackUuidsByAlbum([
-      for (final row in rows)
-        if (row is _AlbumRow) row.id,
-    ], filter: filter);
-    final tracks = [
-      for (final row in rows)
-        if (row is _TrackRow) row.uuid,
-    ];
+    final (:artistIds, :albumIds, :uuids) = _keysOf(rows);
+    final filters = {LibraryFilter.ofDownloadedOnly(downloadedOnly)};
+    final byArtist = await _browse.getTrackUuidsByArtist(
+      artistIds,
+      filters: filters,
+    );
+    final byAlbum = await _browse.getTrackUuidsByAlbum(
+      albumIds,
+      filters: filters,
+    );
     final kept = downloadedOnly
-        ? await _browse.getDownloadedUuids(tracks)
-        : tracks.toSet();
+        ? await _browse.getDownloadedUuids(uuids)
+        : uuids.toSet();
     return {
       for (final row in rows)
         ...switch (row) {

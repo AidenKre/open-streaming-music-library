@@ -28,8 +28,14 @@ void main() {
   _indexTests();
 }
 
-Future<BatchEdit> _batchToSend(EditOutboxHarness h) async =>
-    (await h.db.takeBatchToSend(leavingOut: const {}))!.batch;
+Future<BatchEdit> _batchToSend(EditOutboxHarness h) async {
+  final next = await h.db.takeBatchToSend(
+    leavingOut: const {},
+    syncedTo: 0,
+    syncedFor: {for (final entry in await h.entries()) entry.id},
+  );
+  return (next! as ReadyBatch).batch;
+}
 
 void _storedTests() {
   group('a stored batch', () {

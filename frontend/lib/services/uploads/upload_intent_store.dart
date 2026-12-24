@@ -998,7 +998,7 @@ class UploadIntentStore {
 
   /// The grouped statement behind [watchTopLevelCounts]: the rows of one
   /// sign-in that [_pageQuery] lists, by [_groupSql]. It reads
-  /// no row of `upload_intents`: `idx_upload_intents_top_counts` and
+  /// no row of `upload_intents`: `idx_upload_intents_order` and
   /// `idx_upload_intents_run` hold every column it uses.
   static final topLevelCountsSql =
       'SELECT '

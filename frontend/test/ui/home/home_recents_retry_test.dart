@@ -27,6 +27,7 @@ class _FailFirstRecents extends RecentlyPlayedRepository {
     int limit = 20,
     bool downloadedOnly = false,
     MediaKind? kind,
+    bool withPlays = false,
   }) {
     if (queries++ == 0) {
       return Stream.error(StateError('recents query failed'));
@@ -35,6 +36,7 @@ class _FailFirstRecents extends RecentlyPlayedRepository {
       limit: limit,
       downloadedOnly: downloadedOnly,
       kind: kind,
+      withPlays: withPlays,
     );
   }
 }

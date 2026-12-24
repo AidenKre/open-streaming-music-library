@@ -57,10 +57,12 @@ Future<SnapshotPage<ResolvedRecent, RecentRef>> _page(
   HistorySnapshotToken token, {
   RecentRef? after,
   int limit = 10,
-}) async => switch (await pager.page(token, after, limit)) {
-  final SnapshotPage<ResolvedRecent, RecentRef> page => page,
-  SnapshotExpired() => fail('expected a page'),
-};
+  bool withPlays = false,
+}) async =>
+    switch (await pager.page(token, after, limit, withPlays: withPlays)) {
+      final SnapshotPage<ResolvedRecent, RecentRef> page => page,
+      SnapshotExpired() => fail('expected a page'),
+    };
 
 void _tokenTests() {
   test('the tokens of different kinds differ, and each lists its own kind '
@@ -122,10 +124,12 @@ void _playsTests() {
     ];
 
     final old = await capture();
-    final first = await _page(pager, old, limit: 1);
+    final first = await _page(pager, old, limit: 1, withPlays: true);
     expect(playsOf(first.items), [('artist:2', 1)]);
     final live = StreamIterator(
-      pager.watchLoaded(old, [first.items.single.ref]).map(playsOf),
+      pager
+          .watchLoaded(old, [first.items.single.ref], withPlays: true)
+          .map(playsOf),
     );
     addTearDown(live.cancel);
     await live.moveNext();
@@ -136,10 +140,16 @@ void _playsTests() {
     await seed.play('b', seconds: 60);
     await live.moveNext();
     expect(live.current, [('artist:2', 1)]);
-    final second = await _page(pager, old, after: first.nextCursor, limit: 1);
+    final second = await _page(
+      pager,
+      old,
+      after: first.nextCursor,
+      limit: 1,
+      withPlays: true,
+    );
     expect(playsOf(second.items), [('artist:1', 0)]);
 
-    final fresh = await _page(pager, await capture());
+    final fresh = await _page(pager, await capture(), withPlays: true);
     expect(playsOf(fresh.items), [('artist:2', 2), ('artist:1', 1)]);
   });
 }
