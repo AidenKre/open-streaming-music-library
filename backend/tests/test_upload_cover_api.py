@@ -12,7 +12,7 @@ import pytest
 from httpx import Response
 
 from app.services import cover_art_manager, metadata
-from app.services.ffmpeg_runner import CaptureOverflow, CaptureResult
+from app.services.ffmpeg_runner import CaptureOverflow, CaptureResult, CaptureTimeout
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.cover_art_manager_fixtures import files_under
 from tests.identity_worker_fixtures import sql
@@ -34,14 +34,25 @@ NOT_FOUND = {
     }
 }
 NO_COVER = {"detail": "Cover art not found"}
+UNREAD = {
+    "detail": {
+        "error": "upload_cover_unread",
+        "message": "The server could not read the picture in this file. Try again.",
+        "retryable": True,
+    }
+}
 
 
 class WatchedRunner(CaptureRunner):
-    """Also records what the pool ran at each tool start."""
+    """Also records what the pool ran at each tool start, and runs ``meanwhile``
+    while the tool works."""
 
     pool: WorkPool
+    meanwhile: Callable[[], object] | None = None
 
     def __call__(self, cmd: list[str], **kwargs: object) -> CaptureResult:
+        if self.meanwhile is not None:
+            self.meanwhile()
         answer = super().__call__(cmd, **kwargs)
         self.calls[-1][1]["running"] = self.pool.snapshot().running[WorkLevel.INTERACTIVE]
         return answer
@@ -66,7 +77,7 @@ class Env(UploadApi):
         self.patch.setattr(metadata, "run_capture", self.tool)
 
     def ready(self, owner_id: int | None = None, **meta: object) -> dict:
-        found = {**detected(), **meta}
+        found = {**detected(), "has_album_art": True, **meta}
         return ready_item(self.db, self.root, owner_id=owner_id or self.admin, meta=found)
 
     def cover(self, item_uuid: str) -> Response:
@@ -137,13 +148,12 @@ def test_the_picture_is_served_with_its_own_type_and_not_stored(
     "answer",
     [
         CaptureResult(0, b"", ""),
-        CaptureResult(1, png(), "failed"),
         CaptureOverflow("ffmpeg stdout exceeded 16777216 bytes"),
         CaptureResult(0, b"not a picture", ""),
         CaptureResult(0, png()[: png().index(b"IDAT") + 8], ""),
         CaptureResult(0, picture("TGA"), ""),
     ],
-    ids=["none", "tool-failed", "too-many-bytes", "no-picture", "cut-short", "format-not-kept"],
+    ids=["none", "too-many-bytes", "no-picture", "cut-short", "format-not-kept"],
 )
 def test_a_file_without_a_usable_picture_answers_404_and_the_item_stays(
     env: Env, answer: CaptureResult | BaseException
@@ -159,6 +169,44 @@ def test_a_file_without_a_usable_picture_answers_404_and_the_item_stays(
     assert env.pool.running == 0
     assert item_row(env.db, staged) == before
     assert staged["source"].exists()
+
+
+def test_a_file_known_to_have_no_picture_is_answered_without_a_wait_or_a_tool(env: Env) -> None:
+    without = env.ready(has_album_art=False)
+    unknown = env.ready(has_album_art=None)
+    asked: list[dict[str, object]] = []
+
+    with _held_slot(env):
+        env.on_acquire(asked.append)
+        response = env.cover(without["item_uuid"])
+
+    assert (response.status_code, response.json()) == (404, NO_COVER)
+    assert (asked, env.tool.calls) == ([], [])
+    assert env.cover(unknown["item_uuid"]).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        CaptureTimeout("ffmpeg timed out after 30 s"),
+        CaptureResult(1, png(), "failed"),
+        FileNotFoundError("ffmpeg"),
+    ],
+    ids=["timed-out", "tool-failed", "no-tool"],
+)
+def test_a_read_that_failed_is_answered_to_try_again_and_the_next_one_gives_the_picture(
+    env: Env, failure: CaptureResult | BaseException
+) -> None:
+    staged = env.ready()
+    env.tool_gives(failure)
+
+    response = env.cover(staged["item_uuid"])
+
+    assert (response.status_code, response.json()) == (503, UNREAD)
+    assert env.pool.running == 0
+    env.tool_gives(CaptureResult(0, png(), ""))
+    again = env.cover(staged["item_uuid"])
+    assert (again.status_code, again.content) == (200, png())
 
 
 def test_a_picture_of_more_pixels_than_an_import_keeps_answers_404(env: Env) -> None:
@@ -258,6 +306,28 @@ def test_an_item_that_leaves_the_review_during_the_wait_gives_no_picture(env: En
 
     assert (response.status_code, response.json()) == (404, NOT_FOUND)
     assert env.tool.calls == []
+    assert env.pool.running == 0
+
+
+@pytest.mark.parametrize(
+    "ends",
+    [
+        _leave_the_review,
+        lambda env, staged: staged["source"].unlink(),
+    ],
+    ids=["imported", "file-gone"],
+)
+def test_a_read_that_fails_because_the_review_ended_answers_not_found(
+    env: Env, ends: Callable[[Env, dict], object]
+) -> None:
+    staged = env.ready()
+    env.tool_gives(CaptureResult(1, b"", "No such file or directory"))
+    env.tool.meanwhile = lambda: ends(env, staged)
+
+    response = env.cover(staged["item_uuid"])
+
+    assert (response.status_code, response.json()) == (404, NOT_FOUND)
+    assert len(env.tool.calls) == 1
     assert env.pool.running == 0
 
 
