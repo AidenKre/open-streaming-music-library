@@ -224,15 +224,18 @@ void _resizeTests() {
       restyled.prints.finish(_blue);
       expect(await untilWide(80), 80);
 
+      restyled.covers.ready.remove(2);
+      final loads = restyled.covers.loads.length;
       await restyled.show([cover(2)], size: 100);
-      await restyled.untilPrinting(3);
-      expect(held.value?.width, 80);
-      restyled.prints.fail();
       await runAsyncUntil(
         tester,
-        () => held.value == null,
-        reason: 'the holder to have no print of a cover without one',
+        () => restyled.covers.loads.length > loads,
+        reason: 'the picture for the larger print to load',
       );
+      expect(held.value?.width, 80);
+      await restyled.fail(2);
+      await restyled.untilLook(coverOf(2), .placeholder);
+      expect(held.value, isNull);
     },
   );
 }
