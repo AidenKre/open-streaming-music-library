@@ -135,6 +135,7 @@ final _scenes = [
     enter: _pressRefresh,
   ),
   _Scene('large_title_without_refresh', (pages) => pages.largeTitle()),
+  _Scene('long_word', (pages) => pages.longWord),
   _Scene(
     'every_part',
     (pages) => pages.everyPart,

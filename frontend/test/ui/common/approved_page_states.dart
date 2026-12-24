@@ -62,6 +62,7 @@ class StateScene {
     this.hasWide = true,
     this.moves = false,
     this.hasFocus = false,
+    this.allowsMotion = true,
     this.onCompact = const DrawnState(),
     this.onWide = const DrawnState(),
   });
@@ -78,6 +79,8 @@ class StateScene {
   /// Whether the card has the focus, for so long that its title scrolls.
   final bool hasFocus;
 
+  final bool allowsMotion;
+
   final DrawnState onCompact;
   final DrawnState onWide;
 }
@@ -91,6 +94,7 @@ StateScene _page(
   LoadingLook loading = const LoadingLook(),
   bool moves = false,
   bool hasFocus = false,
+  bool allowsMotion = true,
   DrawnState onCompact = const DrawnState(),
   DrawnState onWide = const DrawnState(),
 }) => StateScene(
@@ -106,6 +110,7 @@ StateScene _page(
   ],
   moves: moves,
   hasFocus: hasFocus,
+  allowsMotion: allowsMotion,
   onCompact: onCompact,
   onWide: onWide,
 );
@@ -351,6 +356,11 @@ final _errorScenes = [
       const ErrorStatus(message: longErrorTitle, canRetry: true),
       hasFocus: hasFocus,
     ),
+  _page(
+    'error_long_without_motion',
+    const ErrorStatus(message: longErrorTitle, canRetry: true),
+    allowsMotion: false,
+  ),
 ];
 
 Widget _syncLine(SyncLine line) => SliverPadding(

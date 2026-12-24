@@ -411,13 +411,36 @@ void _cutTitleTests() {
     });
   }
 
-  testWidgets('a title too long stays cut in a card with the focus where '
-      'motion is not allowed', (tester) async {
-    final stage = PageStateStage(tester);
-    await stage.show(status);
-    await pressKey(tester, LogicalKeyboardKey.tab);
+  testWidgets('a title too long wraps where motion is not allowed, so that all '
+      'of it can be read', (tester) async {
+    setTextScale(tester, 1.3);
+    final stage = PageStateStage(tester, size: const Size(320, 844));
+    const reason = 'It is damaged.';
+    await stage.show(
+      const ErrorStatus(
+        message: longErrorTitle,
+        reason: reason,
+        canRetry: true,
+      ),
+    );
 
-    expect(_cutTexts(tester), hasLength(1));
+    final card = await stage.card;
+    final reasonTop = lineOnPage(tester, reason).top;
+    final title = [
+      for (final line in linesOf(tester, pageFinder))
+        if (longErrorTitle.contains(line.text)) line,
+    ];
+    expect(title.map((line) => line.text).join(' '), longErrorTitle);
+    for (final (:text, :rect) in title) {
+      expect(rect.left, greaterThan(card.left), reason: text);
+      expect(rect.right, lessThan(card.right), reason: text);
+      expect(rect.bottom, lessThanOrEqualTo(reasonTop + 0.1), reason: text);
+    }
+    expect(_cutTexts(tester), isEmpty);
+    expect(_timesSpoken(tester), 1);
+    expect(tester.takeException(), isNull);
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
     expect(await _moves(tester, stage), isFalse);
   });
 }

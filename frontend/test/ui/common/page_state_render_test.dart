@@ -34,6 +34,9 @@ const _times = {
   '_t39': Duration(milliseconds: 3900),
 };
 
+/// That of the narrowest phone.
+const _smallWindow = Size(320, 844);
+
 void _renderTests() {
   for (final scene in stateScenes) {
     final name = scene.name.replaceAll('_', ' ');
@@ -52,7 +55,11 @@ Future<void> _drawAll(
   StateScene scene,
   String theme,
 ) async {
-  for (final window in [compactWindow, if (scene.hasWide) wideWindow]) {
+  for (final window in [
+    compactWindow,
+    if (!scene.allowsMotion) _smallWindow,
+    if (scene.hasWide) wideWindow,
+  ]) {
     for (final textScale in [1.0, 1.3]) {
       await _draw(tester, scene, theme, window, textScale);
     }
@@ -80,7 +87,7 @@ Future<void> _draw(
       builder: (_) => osmlApp(
         osmlThemes[theme]!,
         OsmlMotion(
-          allowed: true,
+          allowed: scene.allowsMotion,
           child: SampleApp(
             cover: cover,
             spec: _spec(scene, isWide: isWide),
