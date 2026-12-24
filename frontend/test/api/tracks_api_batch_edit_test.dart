@@ -11,7 +11,10 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
-void main() => _batchEditTests();
+void main() {
+  _batchEditTests();
+  _backgroundTests();
+}
 
 TracksApi _tracksApi(String url, Client client) =>
     TracksApi(api: testApiClient(url, client));
@@ -27,16 +30,74 @@ BatchEdit _batch(CollectionScope target) => BatchEdit(
   writeMode: EditWriteMode.dbAndMaster,
 );
 
-Response _batchAnswer() => Response(
-  jsonEncode({
-    'batch_id': 'batch-1',
-    'tracks': [
-      {'uuid_id': 'uuid-1', 'revision': 8, 'master_written': true},
-      {'uuid_id': 'uuid-2', 'revision': 9, 'master_written': false},
-    ],
-  }),
-  200,
+const _result = {
+  'batch_id': 'batch-1',
+  'tracks': [
+    {'uuid_id': 'uuid-1', 'revision': 8, 'master_written': true},
+    {'uuid_id': 'uuid-2', 'revision': 9, 'master_written': false},
+  ],
+};
+
+Response _batchAnswer() => Response(jsonEncode(_result), 200);
+
+/// What the app makes of [_result].
+BatchEditSaved _saved({int? filesLeft}) => BatchEditSaved(
+  revisions: const {'uuid-1': 8, 'uuid-2': 9},
+  unwritten: const {'uuid-2'},
+  filesLeft: filesLeft,
 );
+
+Map<String, Object?> _status(
+  String status, {
+  required int prepared,
+  int? filesPending,
+  Object? result,
+}) => {
+  'batch_id': 'batch-1',
+  'status': status,
+  'track_count': 400,
+  'tracks_prepared': prepared,
+  'files_pending': filesPending,
+  'result': result,
+};
+
+void _backgroundTests() {
+  const target = ArtistScope(artistId: 4);
+
+  test('a batch the server takes for the background is not saved yet, and an '
+      'answer without its id is none', () async {
+    var answer = Response(jsonEncode({'batch_id': 'batch-1'}), 202);
+    final api = _tracksApi(
+      'http://localhost:8000',
+      MockClient((_) async => answer),
+    );
+    expect(await api.batchEdit(_batch(target)), const BatchEditRunning());
+    answer = Response('{}', 200);
+    await expectLater(api.batchEdit(_batch(target)), throwsA(anything));
+  });
+
+  for (final (status, answer) in [
+    (_status('waiting', prepared: 0), const BatchEditRunning(progress: 0)),
+    (_status('running', prepared: 100), const BatchEditRunning(progress: 0.25)),
+    (
+      _status('saved', prepared: 400, filesPending: 3, result: _result),
+      _saved(filesLeft: 3),
+    ),
+  ]) {
+    test('a batch asked about by its id is ${status['status']}', () async {
+      final requests = <String>[];
+      final api = _tracksApi(
+        'http://localhost:8000',
+        MockClient((req) async {
+          requests.add('${req.method} ${req.url.path}');
+          return Response(jsonEncode(status), 200);
+        }),
+      );
+      expect(await api.batchEditStatus('batch-1'), answer);
+      expect(requests, ['GET /tracks/batch-edit/batch-1']);
+    });
+  }
+}
 
 void _batchEditTests() {
   group('TracksApi.batchEdit', () {
@@ -55,9 +116,9 @@ void _batchEditTests() {
           }),
         );
 
-        final revisions = await api.batchEdit(_batch(target));
+        final answer = await api.batchEdit(_batch(target));
 
-        expect(revisions, {'uuid-1': 8, 'uuid-2': 9});
+        expect(answer, _saved());
         final req = requests.single;
         expect('${req.method} ${req.url.path}', 'POST /tracks/batch-edit');
         expect(jsonDecode(req.body), {
@@ -93,7 +154,7 @@ void _batchEditTests() {
       final slow = api.batchEdit(_batch(target));
       await tester.pump(const Duration(minutes: 2));
       answer.complete(_batchAnswer());
-      expect(await slow, hasLength(2));
+      expect(await slow, _saved());
 
       answer = Completer();
       final lost = expectLater(

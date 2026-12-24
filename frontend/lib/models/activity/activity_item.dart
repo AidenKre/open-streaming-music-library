@@ -6,6 +6,10 @@ enum ActivityKind {
   deletion,
   conversion,
   download,
+
+  /// An edit of a whole album or artist that the server saves in the
+  /// background, and the files it writes after such a save.
+  batchEdit,
   offline,
   serverBlocked,
   librarySync,

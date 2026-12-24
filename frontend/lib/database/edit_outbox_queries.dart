@@ -54,8 +54,8 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without
   /// sending anything. Rows already rejected keep their own reason;
   /// `take_server` rows are untouched. The track leaves every unsettled batch
-  /// that is not being sent; a batch without a track left is rejected too. Run
-  /// inside the transaction that deletes the tracks.
+  /// that the server does not have; a batch without a track left is rejected
+  /// too. Run inside the transaction that deletes the tracks.
   Future<void> rejectUnsentEditsOfDeletedTracks(List<String> uuids) async {
     const gone = PendingEditsCompanion(
       status: Value(PendingEditStatus.rejected),
@@ -226,10 +226,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
 
   Future<BatchEdit> _batchOf(PendingEdit entry) async => BatchEdit(
     batchId: entry.batchId!,
-    target: switch (entry.albumId) {
-      null => ArtistScope(artistId: entry.artistId!),
-      final albumId => AlbumScope(artistId: entry.artistId!, albumId: albumId),
-    },
+    target: _targetOf(entry),
     tracks: [
       for (final track in await _tracksOfBatch(entry.id))
         BatchEditTrack(uuidId: track.uuidId, baseRevision: track.baseRevision),
@@ -237,6 +234,11 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     values: entry.values,
     writeMode: EditWriteMode.fromWire(entry.writeMode),
   );
+
+  CollectionScope _targetOf(PendingEdit batch) => switch (batch.albumId) {
+    null => ArtistScope(artistId: batch.artistId!),
+    final albumId => AlbumScope(artistId: batch.artistId!, albumId: albumId),
+  };
 
   /// Undoes what [entry] wrote on this device: each touched field of its
   /// tracks goes back to its value from before, and so do the rows of the
@@ -413,6 +415,27 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     return read;
   }
 
+  /// The revision of [uuidId] on this device; null when it is not here.
+  Future<int?> revisionOf(String uuidId) async => (await (select(
+    tracks,
+  )..where((t) => t.uuidId.equals(uuidId))).getSingleOrNull())?.revision;
+
+  /// Whether this device's row of the track has the audio fields and the
+  /// artwork of [dto]: nothing a downloaded file holds besides tags differs.
+  Future<bool> hasAudioAndArtOf(ClientTrackDto dto) async {
+    final local = await (select(
+      trackmetadata,
+    )..where((t) => t.uuidId.equals(dto.uuidId))).getSingleOrNull();
+    if (local == null) return false;
+    final m = dto.metadata;
+    return local.codec == m.codec &&
+        local.bitrateKbps == m.bitrateKbps &&
+        local.sampleRateHz == m.sampleRateHz &&
+        local.channels == m.channels &&
+        local.hasAlbumArt == m.hasAlbumArt &&
+        local.coverArtId == m.coverArtId;
+  }
+
   /// [readEditableColumnsOf] for one track; an empty map if its row is
   /// missing.
   Future<Map<String, Object?>> readEditableColumns(String uuidId) async =>
@@ -421,11 +444,10 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// The queued write mode (`db_only`/`db_and_master`) of the edits that wait
   /// for a track, a batch with the track included, or null if none is queued;
   /// `db_and_master` when any of them has it. Lets Get Info reflect a queued
-  /// master write when it reopens. Only `pending`/`conflicted` rows are active
-  /// edits whose write mode should inform a new save's default — a
-  /// `take_server` marker's write mode is a leftover from the edit it
-  /// discards, and a `rejected` row's edit was already reverted, so neither
-  /// should leak into a fresh save.
+  /// master write when it reopens. Only unsettled rows are active edits whose
+  /// write mode should inform a new save's default — a `take_server` marker's
+  /// write mode is a leftover from the edit it discards, and a `rejected` row's
+  /// edit was already reverted, so neither should leak into a fresh save.
   Future<String?> pendingWriteMode(String uuidId) async {
     final rows = await customSelect(
       'SELECT DISTINCT write_mode FROM ($_editedTracks) WHERE uuid_id = ? '
@@ -484,8 +506,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   }
 
   /// Live counts of outstanding edits for the pending-edits surface.
-  /// `take_server` rows are excluded at the source: they are resolution
-  /// markers awaiting their refetch, not user-visible outbox rows.
+  /// `take_server` and `sent` rows are excluded at the source: the first are
+  /// resolution markers awaiting their refetch, not user-visible outbox rows,
+  /// and the server has the others already.
   Stream<({int pending, int conflicted, int rejected})>
   watchPendingEditCounts() =>
       _pendingEditCountsQuery().watch().map(_editCounts);
