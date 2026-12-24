@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/external_browser.dart';
-import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/conversions_page.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/downloading_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/edit_controller.dart';
@@ -37,7 +38,7 @@ import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
 import '../../helpers/fake_external_browser.dart';
-import '../../helpers/fake_library_actions.dart';
+import '../../helpers/fake_item_menu_commands.dart';
 import '../../helpers/signed_in_app.dart';
 import '../fake_conversion_controls.dart';
 import '../fake_session_controls.dart';
@@ -197,18 +198,25 @@ class FakeReview extends Fake implements DeletionReviewControls {
   void dispose() => calls.add('dispose');
 }
 
-/// Runs the switch below the session host, with every model behind the sheets
-/// faked. No sheet is built unless a test pumps: [onSession] reads what an
-/// opened one would build. Pages are only in the navigation [state].
+/// Runs the switch below the session host and the frame's scope, with every
+/// model behind the sheets faked. No sheet is built unless a test pumps:
+/// [onSession] reads what an opened one would build. Pages are only in the
+/// navigation [state].
 class SwitchHarness {
   SwitchHarness(this.tester);
 
   final WidgetTester tester;
-  final actions = FakeLibraryActions();
   final browser = FakeExternalBrowser();
   final conversions = FakeConversionControls();
   final selection = RecordingSelection();
   final review = FakeReview();
+
+  /// Where the panels of the frame are open.
+  final area = PanelArea();
+
+  /// What the item menus that were opened are about. Each is anchored and has
+  /// the action Play.
+  final menus = <ItemMenuSubject>{};
   TrackSelectionControls? reviewedSelection;
 
   late BuildContext context;
@@ -230,7 +238,6 @@ class SwitchHarness {
   Widget _app() => ProviderScope(
     overrides: [
       sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-      libraryActionsProvider.overrideWithValue(actions),
       externalBrowserProvider.overrideWithValue(browser),
       conversionControlsProvider.overrideWithValue(conversions),
       trackSelectionControllerFactoryProvider.overrideWithValue(
@@ -240,21 +247,31 @@ class SwitchHarness {
         reviewedSelection = picked;
         return review;
       }),
-      playbackAvailabilityProvider.overrideWith(
-        (ref, scope) =>
-            PlaybackAvailability.of(offline: false, downloaded: 1, total: 1),
-      ),
       conflictedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
       rejectedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
+      itemMenuStateProvider.overrideWithBuild((_, menu) {
+        menus.add(menu.subject);
+        return ItemMenuState(
+          head: null,
+          actions: const [ItemAction(.play, label: 'Play')],
+          isAnchored: true,
+          isOpen: true,
+        );
+      }),
+      itemMenuCommandsProvider.overrideWith((_, _) => FakeItemMenuCommands()),
     ],
     child: MaterialApp(
+      builder: (_, navigator) => OsmlTheme(tokens: .dark, child: navigator!),
       home: signedInApp(
-        root: Consumer(
-          builder: (context, ref, _) {
-            this.context = context;
-            this.ref = ref;
-            return const Scaffold(body: Text('host'));
-          },
+        root: PageFrameScope(
+          panelArea: area,
+          child: Consumer(
+            builder: (context, ref, _) {
+              this.context = context;
+              this.ref = ref;
+              return const Scaffold(body: Text('host'));
+            },
+          ),
         ),
       ),
     ),

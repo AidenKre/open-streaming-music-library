@@ -108,13 +108,15 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     }
   });
 
-  @override
-  bool takesPlaceOfScreen(Destination destination) =>
-      ref.read(destinationSwitchProvider)(destination).takesPlaceOfScreen;
+  /// From inside the frame, whose panel area a menu needs.
+  SwitchOpener get _opener => SwitchOpener(_tabs.currentContext!, ref);
 
   @override
-  void open(Destination destination) =>
-      openDestination(context, ref, destination);
+  bool takesPlaceOfScreen(Destination destination) =>
+      _opener.takesPlaceOfScreen(destination);
+
+  @override
+  void open(Destination destination) => _opener.open(destination);
 
   void _openPlayer() => open(const OpenPlayer());
 

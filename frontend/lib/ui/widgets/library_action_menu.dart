@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -58,14 +57,13 @@ final class LibraryMenuDownload extends LibraryMenuEntry {
 /// Every entry acts on [scope] through [actions]; enablement comes only from
 /// [availability] (play/queue: `canPlay`; Download: `canDownload`; Delete:
 /// `hasAnyDownloaded`; a damaged track download: its re-download and the
-/// Delete of the kept file). Navigation entries are the surface's callbacks
+/// Delete of the kept file). Get Info is the surface's callback
 /// (`library_routes.dart`), shown only when supplied. Surface-specific rows
 /// (Convert, Cancel conversion) come in through [extraActions], last.
 List<LibraryMenuEntry> buildLibraryActionMenu(
   LibraryScope scope,
   PlaybackAvailability availability, {
   required LibraryActionControls actions,
-  VoidCallback? onOpenDetail,
   VoidCallback? onGetInfo,
   List<LibraryMenuEntry> extraActions = const [],
 }) {
@@ -84,12 +82,6 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
     deleteDownloadsFailedMessage(scope),
   );
   return [
-    if (onOpenDetail != null)
-      LibraryMenuAction(
-        icon: Icons.open_in_new,
-        label: scope is ArtistScope ? 'Go to artist' : 'Go to album',
-        onSelected: onOpenDetail,
-      ),
     if (onGetInfo != null)
       LibraryMenuAction(
         icon: Icons.info_outline,
@@ -147,29 +139,6 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
 Future<void> showLibraryActionMenu(
   BuildContext context,
   List<LibraryMenuEntry> entries,
-) => _showMenuSheet(
-  context,
-  (report) => _MenuRows(entries: entries, report: report),
-);
-
-/// [showLibraryActionMenu] for a caller that watches nothing itself: what
-/// [entries] watches through its `ref` updates the open sheet.
-Future<void> showLiveLibraryActionMenu(
-  BuildContext context,
-  List<LibraryMenuEntry> Function(WidgetRef ref) entries,
-) => _showMenuSheet(
-  context,
-  (report) => Consumer(
-    builder: (_, ref, _) => _MenuRows(entries: entries(ref), report: report),
-  ),
-);
-
-/// Shows the text an action returns, if any.
-typedef _Report = Future<void> Function(Future<String?> pending);
-
-Future<void> _showMenuSheet(
-  BuildContext context,
-  Widget Function(_Report report) rows,
 ) {
   // The caller's messenger, captured before the sheet closes.
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -182,9 +151,16 @@ Future<void> _showMenuSheet(
 
   return showModalBottomSheet<void>(
     context: SessionHost.sheetContext(context),
-    builder: (_) => SafeArea(child: SingleChildScrollView(child: rows(report))),
+    builder: (_) => SafeArea(
+      child: SingleChildScrollView(
+        child: _MenuRows(entries: entries, report: report),
+      ),
+    ),
   );
 }
+
+/// Shows the text an action returns, if any.
+typedef _Report = Future<void> Function(Future<String?> pending);
 
 class _MenuRows extends StatelessWidget {
   const _MenuRows({required this.entries, required this.report});
