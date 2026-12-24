@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/typed_width.dart';
 
 import 'job_row.dart';
 import 'job_row_words.dart';
@@ -57,16 +58,11 @@ class JobRowDetails extends StatelessWidget {
   /// The details in parts that each begin a line. One joins the part before it
   /// where all of it fits on the last line of that.
   List<String> _parts(BuildContext context, double width) {
-    final ruler = TextPainter(
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    );
-    int linesOf(String part, {required bool isFirst}) {
-      ruler
-        ..text = _spanOf(context, part, isFirst: isFirst)
-        ..layout(maxWidth: width);
-      return ruler.computeLineMetrics().length;
-    }
+    int linesOf(String part, {required bool isFirst}) => typedLines(
+      context,
+      _spanOf(context, part, isFirst: isFirst),
+      maxWidth: width,
+    ).count;
 
     final parts = <String>[];
     for (final detail in row.details) {
@@ -81,7 +77,6 @@ class JobRowDetails extends StatelessWidget {
       }
       parts.add(detail);
     }
-    ruler.dispose();
     // The sign needs its line also where there is nothing to say.
     return parts.isEmpty && hasSign ? [''] : parts;
   }
