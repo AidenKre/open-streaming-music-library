@@ -158,11 +158,41 @@ class PrintedCover extends ImageProvider<PrintedCover> {
 /// the print once more. Null while the cover shows none: without a picture,
 /// while it loads, or in a style that is not printed.
 class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
+  PrintedCover? _followed;
+  ImageStream? _stream;
+  ImageInfo? _shown;
+
+  late final _listener = ImageStreamListener(
+    (image, _) => _take(image),
+    // The cover itself shows what has become of it.
+    onError: (_, _) => _take(null),
+  );
+
   @override
-  ui.Image? get value => throw UnimplementedError();
+  ui.Image? get value => _shown?.image;
 
   /// Takes the image of [print] as soon as it is there.
-  void follow(PrintedCover? print) => throw UnimplementedError();
+  void follow(PrintedCover? print) {
+    if (print == _followed) return;
+    _stream?.removeListener(_listener);
+    if (_shown != null) _take(null);
+    _followed = print;
+    _stream = print?.resolve(ImageConfiguration.empty)?..addListener(_listener);
+  }
+
+  void _take(ImageInfo? image) {
+    final old = _shown;
+    _shown = image;
+    notifyListeners();
+    old?.dispose();
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _shown?.dispose();
+    super.dispose();
+  }
 }
 
 /// Tells the cover in [child] that something holds it, which lays the paper

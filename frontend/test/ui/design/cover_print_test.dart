@@ -188,8 +188,10 @@ void _colourTests() {
     const clear = Color(0x00000000);
     expect(print.where((color) => color == clear).length, greaterThan(10000));
     expect(print.where((color) => color != clear), isNotEmpty);
-    for (final color in print) {
-      expect(color.a, lessThan(0.21));
+    // The dirt is black too, and lets some of the paper through.
+    for (final Color(:a, :r, :g, :b) in print) {
+      expect(a, lessThan(0.9));
+      expect([r, g, b], everyElement(0));
     }
   });
 
@@ -214,7 +216,8 @@ void _colourTests() {
       ),
     );
 
-    expect(print.most().a, inExclusiveRange(0.4, 0.95));
+    final covers = {for (final color in print.colours()) color.a};
+    expect(covers.where((cover) => cover > 0.4 && cover < 0.9), isNotEmpty);
     for (final Color(:a, :r, :g, :b) in print.colours()) {
       // 1 - (1 - part)^1.5 for the parts 0.8, 0.2 and 0.4.
       expect(r, closeTo(a * 0.9106, 0.006));

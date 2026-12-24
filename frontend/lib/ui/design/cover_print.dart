@@ -291,9 +291,6 @@ class _Sheet {
   late final double _cellWidth = _side / _cells.columns;
   late final double _cellHeight = _side / _cells.rows;
   late final _ink = Uint8List(_side * _side);
-  late final _paper = [
-    for (final part in [coverPaper.r, coverPaper.g, coverPaper.b]) part * 255,
-  ];
 
   /// Prints [character] in the middle of a cell, with [strength] from 0 to 1.
   /// [shift] moves it by parts of the cell.
@@ -326,12 +323,10 @@ class _Sheet {
     }
   }
 
-  /// The pixels of the print: the paper, on it a faint wash of the colour of
-  /// each cell, and on that the ink, which has the colour of the cell it lies
-  /// in.
+  /// The pixels of the print: a faint wash of the colour of each cell, and on
+  /// it the ink, which has the colour of the cell it lies in.
   Uint8List inked() {
-    final pixels = Uint8List(_side * _side * 4)
-      ..fillRange(0, _side * _side * 4, 255);
+    final pixels = Uint8List(_side * _side * 4);
     for (var row = 0; row < _cells.rows; row++) {
       for (var column = 0; column < _cells.columns; column++) {
         _colour(pixels, column, row);
@@ -346,20 +341,17 @@ class _Sheet {
         ? 0.0
         : 0.32 * (0.6 + 0.4 * noiseAt(column ~/ 3, row ~/ 2, _job.seed + 9));
     final ink = Float32List.sublistView(_cells.inks, cell * 3, cell * 3 + 3);
-    final ground = Float32List(3);
-    for (final (part, paper) in _paper.indexed) {
-      ground[part] = paper + (ink[part] - paper) * wash;
-    }
     final right = ((column + 1) * _cellWidth).round();
     final bottom = ((row + 1) * _cellHeight).round();
     for (var y = (row * _cellHeight).round(); y < bottom; y++) {
       for (var x = (column * _cellWidth).round(); x < right; x++) {
         final at = y * _side + x;
-        final share = _ink[at] / 255;
+        // How much of the paper the wash and the ink cover together.
+        final cover = wash + (1 - wash) * _ink[at] / 255;
         for (var part = 0; part < 3; part++) {
-          pixels[at * 4 + part] =
-              (ground[part] + (ink[part] - ground[part]) * share).round();
+          pixels[at * 4 + part] = (ink[part] * cover).round();
         }
+        pixels[at * 4 + 3] = (255 * cover).round();
       }
     }
   }

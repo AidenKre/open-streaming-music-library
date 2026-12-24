@@ -89,15 +89,14 @@ void _whichTests() {
     expect(lookOf(tester, coverOf(9)), {CoverLook.shimmer});
     expect(await _pastedIn(tester, count: 5, size: 100), [0]);
 
-    for (final (size, pasted) in [
-      (59.0, <int>[]),
-      (60.0, [0]),
+    for (final (id, size, pasted) in [
+      (2, 59.0, <int>[]),
+      (3, 60.0, [0]),
     ]) {
-      final before = stage.prints.jobs.length;
-      await stage.show([_held(2)], size: size);
-      await stage.untilPrinting(before + 1);
+      await stage.show([_held(id)], size: size);
+      await stage.untilPrinting(id);
       stage.prints.finish(_green);
-      await stage.untilLook(coverOf(2), .picture);
+      await stage.untilLook(coverOf(id), .picture);
       expect(
         await _pastedIn(tester, count: 1, size: size),
         pasted,
@@ -229,6 +228,7 @@ void _countTests() {
     final stage = _stage(tester, ids: ids);
     // Three rows are in sight and the fourth is built.
     final grid = GridView.count(
+      clipBehavior: Clip.none,
       crossAxisCount: 3,
       mainAxisSpacing: 20,
       crossAxisSpacing: 20,
@@ -239,7 +239,6 @@ void _countTests() {
       await stage.untilPrinting(id);
       stage.prints.finish(_green);
     }
-    await stage.untilLook(coverOf(ids.last), .picture);
     await runAsyncUntil(
       tester,
       () => stage.covers.drawn.length == ids.length,
