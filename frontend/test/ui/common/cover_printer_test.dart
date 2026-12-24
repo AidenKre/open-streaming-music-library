@@ -163,7 +163,6 @@ void _runnerTests() {
           height: 3,
           ink: Uint8List(12),
         ),
-        paper: const Color(0xFF000000),
         seed: 7,
       );
 

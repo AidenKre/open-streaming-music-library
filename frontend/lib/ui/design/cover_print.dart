@@ -292,7 +292,7 @@ class _Sheet {
   late final double _cellHeight = _side / _cells.rows;
   late final _ink = Uint8List(_side * _side);
   late final _paper = [
-    for (final part in [_job.paper.r, _job.paper.g, _job.paper.b]) part * 255,
+    for (final part in [coverPaper.r, coverPaper.g, coverPaper.b]) part * 255,
   ];
 
   /// Prints [character] in the middle of a cell, with [strength] from 0 to 1.

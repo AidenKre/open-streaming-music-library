@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/design/character_masks.dart';
 import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/cover_print_job.dart';
-import 'package:frontend/ui/design/tokens.dart';
 
 /// Carries out [drawing] for [job].
 typedef CoverPrintRunner =
@@ -94,8 +93,6 @@ class CoverPrinter {
           picture: picture,
           size: size,
           masks: masks,
-          // In the light theme too: a cover looks the same in both.
-          paper: OsmlTokens.dark.color(.background),
           seed: seed,
         );
         return await _imageOf(await _run(drawing, job), size.width);

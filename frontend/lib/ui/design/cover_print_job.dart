@@ -3,8 +3,14 @@ import 'dart:typed_data';
 import 'dart:ui' show Color;
 
 import 'character_masks.dart';
+import 'tokens.dart';
 
-/// The pixels of a picture, row by row, each as red, green, blue and alpha.
+/// What a cover is printed on, in the light theme too: a cover looks the same
+/// in both.
+final Color coverPaper = OsmlTokens.dark.color(.background);
+
+/// The pixels of a picture, row by row, each as red, green, blue and alpha. The
+/// colours of a pixel that is partly clear are multiplied by its alpha.
 typedef PicturePixels = ({Uint8List rgba, int width, int height});
 
 /// How large the print of a cover is: [width] pixels, which is also its height,
@@ -55,7 +61,6 @@ class CoverPrintJob {
     required this.picture,
     required this.size,
     required this.masks,
-    required this.paper,
     required this.seed,
   });
 
@@ -67,11 +72,10 @@ class CoverPrintJob {
   /// Has every one of `coverCharacters`.
   final CharacterMasks masks;
 
-  final Color paper;
-
   /// Picks the flaws of the print, so that two covers do not have the same.
   final int seed;
 }
 
-/// Prints a cover: the pixels of the opaque print, as [PicturePixels] has them.
+/// Prints a cover: the pixels of the ink, as [PicturePixels] has them. They are
+/// clear where the paper is bare.
 typedef CoverDrawing = Uint8List Function(CoverPrintJob job);

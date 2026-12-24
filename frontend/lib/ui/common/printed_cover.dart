@@ -3,7 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/app_settings.dart';
@@ -152,6 +152,31 @@ class PrintedCover extends ImageProvider<PrintedCover> {
 
   @override
   String toString() => 'PrintedCover($_key, retry: $retry)';
+}
+
+/// The print that a cover shows, for what holds the cover on the page and draws
+/// the print once more. Null while the cover shows none: without a picture,
+/// while it loads, or in a style that is not printed.
+class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
+  @override
+  ui.Image? get value => throw UnimplementedError();
+
+  /// Takes the image of [print] as soon as it is there.
+  void follow(PrintedCover? print) => throw UnimplementedError();
+}
+
+/// Tells the cover in [child] that something holds it, which lays the paper
+/// under its print. The cover makes [shown] follow the print it shows.
+class ShownPrintScope extends InheritedWidget {
+  const ShownPrintScope({super.key, required this.shown, required super.child});
+
+  final ShownPrint shown;
+
+  static ShownPrint? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShownPrintScope>()?.shown;
+
+  @override
+  bool updateShouldNotify(ShownPrintScope old) => shown != old.shown;
 }
 
 Future<PicturePixels> _pixelsOf(ui.Image image) async {
