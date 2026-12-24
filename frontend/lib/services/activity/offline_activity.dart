@@ -25,6 +25,7 @@ final offlineActivityProvider = Provider<List<ActivityItem>>((ref) {
       detail: _whatCanPlay(downloaded),
       destination: const OpenLibrary(downloadedOnly: true),
       endedTitle: 'The server can be reached again',
+      isWork: false,
     ),
   ];
 });

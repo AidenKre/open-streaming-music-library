@@ -208,16 +208,18 @@ class ActivityFakes {
 
 UploadsOverview uploadsOverview(
   List<UploadRunSummary> runs, {
+  int needsAttention = 0,
+  int readyForReview = 0,
   UploadsAvailability availability = UploadsAvailability.available,
   bool transfersPaused = false,
 }) => UploadsOverview(
   availability: availability,
   transfersPaused: transfersPaused,
-  counts: const UploadCounts(
-    total: 0,
+  counts: UploadCounts(
+    total: needsAttention + readyForReview,
     inProgress: 0,
-    readyForReview: 0,
-    needsAttention: 0,
+    readyForReview: readyForReview,
+    needsAttention: needsAttention,
     done: 0,
     cancelled: 0,
     expired: 0,
