@@ -7,12 +7,12 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/server_address_page.dart';
-import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/signed_in_app.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -27,7 +27,7 @@ Future<ServerAddressPage> _pumpServerAddressPage(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: StartupGate()),
+      child: MaterialApp(home: signInGate()),
     ),
   );
   await tester.pumpAndSettle();
