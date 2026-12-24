@@ -407,9 +407,7 @@ class UploadsPart(DatabaseCore):
             decided_by="server",
             now=now,
         )
-        self._set_operation_result_in(
-            conn, owner_id=owner, operation_uuid=operation, result_ref=key
-        )
+        self._set_operation_result_in(conn, owner_id=owner, operation_uuid=operation, result=key)
 
     def upload_identity_watermark(self) -> int:
         """The highest ``rowid`` of ``upload_item_audio_identity`` (0 when empty),
@@ -772,7 +770,7 @@ class UploadsPart(DatabaseCore):
                 raise UploadItemsInUse(sorted(taken))
             self._insert_upload_batch_in(conn, owner, batch_uuid, request, now)
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=batch_uuid, result_ref=batch_uuid
+                conn, owner_id=owner, operation_uuid=batch_uuid, result=batch_uuid
             )
         return True
 
@@ -1460,7 +1458,7 @@ class UploadsPart(DatabaseCore):
                 now=now,
             )
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=operation, result_ref=key
+                conn, owner_id=owner, operation_uuid=operation, result=key
             )
             return "accepted", self._upload_item_in(conn, owner_id=owner, item_uuid=key)
 
@@ -1594,7 +1592,7 @@ class UploadsPart(DatabaseCore):
             ):
                 raise RuntimeError("upload item left a resolvable state under the write lock")
             self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=operation, result_ref=key
+                conn, owner_id=owner, operation_uuid=operation, result=key
             )
             return "resolved", self._upload_item_in(conn, owner_id=owner, item_uuid=key)
 
