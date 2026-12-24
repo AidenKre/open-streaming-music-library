@@ -177,8 +177,8 @@ void _waitingTests() {
 void _resizeTests() {
   testWidgets(
     'a printed cover that gets another size keeps its print until the '
-    'new one is there, also for what holds it, and one with another id does '
-    'not',
+    'new one is there, also for what holds it, and one with another id or '
+    'style does not',
     (tester) async {
       final stage = _stage(tester);
       final held = ShownPrint();
@@ -205,7 +205,16 @@ void _resizeTests() {
       stage.prints.finish(_blue);
       expect(await untilWide(80), 80);
 
-      await stage.show([cover(2)], size: 80);
+      final restyled = _stage(tester, style: .asciiThemeInks);
+      await restyled.show([cover(1)], size: 80);
+      await tester.pump();
+      expect(lookOf(tester), {CoverLook.shimmer});
+      expect(held.value, isNull);
+      await restyled.untilPrinting(1);
+      restyled.prints.finish(_green);
+      expect(await untilWide(80), 80);
+
+      await restyled.show([cover(2)], size: 80);
       expect(lookOf(tester), {CoverLook.shimmer});
       expect(held.value, isNull);
     },

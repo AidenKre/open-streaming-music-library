@@ -14,14 +14,14 @@ import 'printed_cover.dart';
 /// Loads a cover through the cache and fills its box with it; what sticks out
 /// of the box is cut off. The longer side of the box, in physical pixels, says
 /// which thumbnail it loads and how large that is decoded. There are a few
-/// sizes for that, those of [coverPrintSizeFor], so that a box that grows pixel
+/// sizes for that, those of [coverPixelsFor], so that a box that grows pixel
 /// by pixel does not load a picture for each.
 ///
 /// Until the picture is there it shows [loading], also after a change of
-/// [coverArtId]. After a change of the size alone the old picture stays until
-/// the new one is there. Without an id, and after a load that failed, it shows
-/// [missing]. A load that failed is tried again when the connection
-/// returns; others are not.
+/// [coverArtId] or of the style of the [print]. After a change of the size
+/// alone the old picture stays until the new one is there. Without an id, and
+/// after a load that failed, it shows [missing]. A load that failed is tried
+/// again when the connection returns; others are not.
 ///
 /// With a [print] it shows the print of the picture in the same way, on
 /// [coverPaper] unless a [ShownPrintScope] holds it. Where only the printing
@@ -136,12 +136,13 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
         final width = widget.width ?? _finite(room.maxWidth);
         final height = widget.height ?? _finite(room.maxHeight);
         final longerSide = max(width ?? 0.0, height ?? 0.0);
-        final size = coverPrintSizeFor(longerSide, pixelRatio: pixelRatio);
         final print = widget.print;
         if (print == null) {
           final wanted = (
             coverArtId: coverArtId,
-            side: longerSide == 0 ? null : size.width,
+            side: longerSide == 0
+                ? null
+                : coverPixelsFor(longerSide, pixelRatio: pixelRatio),
             style: null,
           );
           _prepareLoad(wanted, reconnects: reconnects);
@@ -149,6 +150,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
           return _image(_pictureFrom(covers, wanted), wanted, width, height);
         }
 
+        final size = coverPrintSizeFor(longerSide, pixelRatio: pixelRatio);
         final wanted = (
           coverArtId: coverArtId,
           side: size.width,

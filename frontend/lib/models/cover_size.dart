@@ -6,8 +6,9 @@ enum CoverSize {
   const CoverSize(this.pixels);
   final int pixels;
 
-  /// The thumbnail for a cover drawn [physicalPixels] wide: [small] up to its
-  /// own width, else [large]. An unknown (null) width gets [large].
+  /// The thumbnail for a cover whose longer side is drawn [physicalPixels]
+  /// long: [small] up to its own width, else [large]. An unknown (null) length
+  /// gets [large].
   static CoverSize forWidth(int? physicalPixels) =>
       physicalPixels != null && physicalPixels <= small.pixels ? small : large;
 }
