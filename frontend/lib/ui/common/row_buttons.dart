@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
@@ -11,7 +12,7 @@ import 'row_action.dart';
 
 /// How the '...' of a row is drawn.
 enum RowMoreLook {
-  /// In a frame, on a compact layout.
+  /// In a frame, on a compact layout, and beside small actions.
   framed(
     sign: OsmlSign.more,
     weight: SignWeight.heavy,
@@ -108,11 +109,49 @@ class RowMoreButton extends StatelessWidget {
   }
 }
 
+/// '...' at the end of a row, [gap] pixels after what is before it. While it is
+/// not shown its room stays, so that nothing moves when it comes.
+class RowMoreSlot extends StatelessWidget {
+  const RowMoreSlot({
+    super.key,
+    required this.look,
+    required this.gap,
+    required this.isShown,
+    required this.onTap,
+  });
+
+  /// In a row with a cover, and in every compact one.
+  const RowMoreSlot.besideCover({
+    super.key,
+    required bool isWide,
+    required this.isShown,
+    required this.onTap,
+  }) : look = isWide ? RowMoreLook.framedWide : RowMoreLook.framed,
+       gap = isWide ? 8 : 4;
+
+  final RowMoreLook look;
+  final double gap;
+  final bool isShown;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Visibility(
+    visible: isShown,
+    maintainSize: true,
+    maintainState: true,
+    maintainAnimation: true,
+    child: Padding(
+      padding: EdgeInsets.only(left: gap),
+      child: RowMoreButton(look: look, onTap: onTap),
+    ),
+  );
+}
+
 /// The [actions] of a row side by side, each in a frame and with a gap before
 /// it. Hidden ones take no room, and where there is too little they shrink.
 class RowActionButtons extends StatelessWidget {
-  /// [isSmall] is for a row of one line. Its actions lie on paper of their own,
-  /// for they may cover what the row says.
+  /// [isSmall] is for a row in which they may cover what it says: each then
+  /// lies on paper of its own.
   const RowActionButtons(
     this.actions, {
     super.key,
@@ -123,6 +162,17 @@ class RowActionButtons extends StatelessWidget {
   final List<RowAction> actions;
   final bool isShown;
   final bool isSmall;
+
+  /// How wide [actions] that are not small are at [context], on a page with
+  /// [layout], where they need not shrink.
+  static double widthAt(
+    BuildContext context,
+    OsmlLayout layout,
+    List<RowAction> actions,
+  ) => [
+    for (final action in actions)
+      context.osml.space(.sm) + _button(action).widthAt(context, layout),
+  ].fold(0, (width, next) => width + next);
 
   @override
   Widget build(BuildContext context) {
@@ -147,15 +197,15 @@ class RowActionButtons extends StatelessWidget {
     );
   }
 
-  Widget _framed(RowAction action) => SizedBox(
-    height: 44,
-    child: Button(
-      label: action.label,
-      sign: action.sign,
-      size: .low,
-      enabled: action.enabled,
-      onTap: action.onTap,
-    ),
+  Widget _framed(RowAction action) =>
+      SizedBox(height: 44, child: _button(action));
+
+  static Button _button(RowAction action) => Button(
+    label: action.label,
+    sign: action.sign,
+    size: .low,
+    enabled: action.enabled,
+    onTap: action.onTap,
   );
 }
 
