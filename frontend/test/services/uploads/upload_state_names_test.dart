@@ -78,8 +78,8 @@ void _chipTests() {
   test('every state the rules file names, and every derived group, is under '
       'one chip or under All only', () {
     expect(chipOfState.keys.toSet(), {
-      ..._constantValues('ServerItemState'),
-      ..._constantValues('UploadIntentState'),
+      ..._serverStates,
+      ..._localStates,
     }, reason: 'a new state needs its chip');
     const chipOfGroup = {
       ...chipOfState,
@@ -89,7 +89,14 @@ void _chipTests() {
       'teleporting': UploadFilter.all,
     };
     for (final MapEntry(key: group, value: chip) in chipOfGroup.entries) {
-      expect(UploadIntentStore.filterOfGroup(group), chip, reason: group);
+      expect(
+        {
+          for (final filter in UploadFilter.values)
+            if (UploadIntentStore.countUnder({group: 1}, filter) == 1) filter,
+        },
+        {UploadFilter.all, chip},
+        reason: group,
+      );
     }
   });
 }

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show FolderWalkResult;
@@ -32,10 +33,9 @@ import '../fake_session_controls.dart';
 import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
 
-/// The Uploads list's reads, answered by hand: each subscription the page's
-/// controller opens gets a fresh synchronous controller, and each requested
-/// offset and each cancellation is recorded, so a test emits exactly when the
-/// page has asked.
+/// The Uploads list's reads, answered by hand: each subscription gets a fresh
+/// synchronous controller, and each requested offset and each cancellation is
+/// recorded, so a test emits exactly when the page has asked.
 class _ScriptedListReads extends UploadsListReads {
   _ScriptedListReads(super.store, super.binding);
 
@@ -51,7 +51,7 @@ class _ScriptedListReads extends UploadsListReads {
   ];
 
   @override
-  Stream<int> watchRowCount({Object? filter}) {
+  Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) {
     final c = StreamController<int>(sync: true);
     counts.add(c);
     return c.stream;
@@ -61,7 +61,7 @@ class _ScriptedListReads extends UploadsListReads {
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
-    Object? filter,
+    UploadFilter filter = UploadFilter.all,
   }) {
     expect(limit, uploadsListPageSize);
     requested.add(offset);

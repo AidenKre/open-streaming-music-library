@@ -985,9 +985,9 @@ class UploadIntentStore {
       'THEN $otherDevice ELSE last_state END';
 
   /// The grouped statement behind [watchTopLevelCounts]: the top-level rows
-  /// of one sign-in (`parent_item_uuid IS NULL`) by [_groupSql]. It reads the
-  /// indexes `idx_upload_intents_top_counts` and `idx_upload_intents_run`
-  /// alone, which hold every column it uses, so no row of the table is read.
+  /// of one sign-in (`parent_item_uuid IS NULL`) by [_groupSql]. It reads
+  /// no row of `upload_intents`: `idx_upload_intents_top_counts` and
+  /// `idx_upload_intents_run` hold every column it uses.
   static final topLevelCountsSql =
       'SELECT '
       '${_groupSql(otherDevice: "'$otherDeviceGroupPrefix' || batch_uuid")} '
@@ -1015,7 +1015,7 @@ class UploadIntentStore {
           )
           .distinct(_sameCounts);
 
-  static const _filterOfGroup = {
+  static const _filterOfGroupKey = {
     ...uploadFilterOfState,
     refusedReviewGroup: UploadFilter.failed,
     waitingForFolderGroup: UploadFilter.waiting,
@@ -1024,17 +1024,17 @@ class UploadIntentStore {
 
   /// The chip of the rows of [group], a key of [watchTopLevelCounts];
   /// [UploadFilter.all] = under All only, as is a state this app does not know.
-  static UploadFilter filterOfGroup(String group) =>
-      _filterOfGroup[group.startsWith(otherDeviceGroupPrefix)
+  static UploadFilter _filterOf(String group) =>
+      _filterOfGroupKey[group.startsWith(otherDeviceGroupPrefix)
           ? otherDeviceGroupPrefix
           : group] ??
       UploadFilter.all;
 
   /// Whether a row of [_pageQuery], whose first variable is the sign-in, is
-  /// under [filter] by [filterOfGroup].
+  /// under [filter] by [_filterOf].
   static Expression<bool> _isUnder(UploadFilter filter) {
     final groups = [
-      for (final e in _filterOfGroup.entries)
+      for (final e in _filterOfGroupKey.entries)
         if (e.value == filter) "'${e.key}'",
     ];
     return CustomExpression(
@@ -1047,7 +1047,7 @@ class UploadIntentStore {
   /// under [filter].
   static int countUnder(Map<String, int> groups, UploadFilter filter) => [
     for (final e in groups.entries)
-      if (filter == UploadFilter.all || filterOfGroup(e.key) == filter) e.value,
+      if (filter == UploadFilter.all || _filterOf(e.key) == filter) e.value,
   ].fold(0, (sum, n) => sum + n);
 
   /// The least time between two starts of a count or of a filtered page's
