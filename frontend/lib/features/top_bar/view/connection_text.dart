@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
@@ -52,42 +53,21 @@ class ConnectionText extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 5),
-                _Words(
-                  connection,
-                  ink: ink,
-                  weight: isOffline ? const FontWeight(520) : null,
-                ),
+                RowWords([
+                  RowWord(
+                    connection,
+                    weight: isOffline ? const FontWeight(520) : null,
+                  ),
+                ], ink: ink),
                 if (count != null) ...[
                   SizedBox(width: context.osml.space(.md)),
-                  _Words(count, ink: .textMuted),
+                  RowWords([RowWord(count)]),
                 ],
               ],
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Words extends StatelessWidget {
-  const _Words(this.words, {required this.ink, this.weight});
-
-  final String words;
-  final OsmlColor ink;
-
-  /// Null for that of the body text.
-  final FontWeight? weight;
-
-  @override
-  Widget build(BuildContext context) {
-    final osml = context.osml;
-    return Text(
-      words,
-      maxLines: 1,
-      style: osml
-          .type(.body)
-          .copyWith(color: osml.color(ink), fontWeight: weight),
     );
   }
 }
