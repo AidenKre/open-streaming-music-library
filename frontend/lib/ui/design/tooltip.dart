@@ -7,6 +7,7 @@ import 'cut_paper.dart';
 import 'focus_ring.dart';
 import 'hover_and_focus.dart';
 import 'osml_theme.dart';
+import 'overlay_child_place.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
@@ -69,12 +70,7 @@ class _TooltipState extends State<Tooltip> {
     overlayChildBuilder: (_, place) => IgnorePointer(
       child: ExcludeSemantics(
         child: CustomSingleChildLayout(
-          delegate: _BesideChild(
-            MatrixUtils.transformRect(
-              place.childPaintTransform,
-              Offset.zero & place.childSize,
-            ),
-          ),
+          delegate: _BesideChild(place.childRect),
           child: _Slip(widget.message),
         ),
       ),

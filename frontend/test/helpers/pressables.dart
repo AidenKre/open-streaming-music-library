@@ -1,6 +1,5 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import 'mouse.dart';
 import 'pump_app.dart';
 
 /// Pressables by name, all that they reported, in order, and the states each
@@ -88,16 +88,8 @@ Future<void> pressShiftF10(WidgetTester tester) async {
   await tester.pump();
 }
 
-Future<void> rightClick(WidgetTester tester, String name) async {
-  final mouse = await tester.startGesture(
-    targetOf(tester, name).center,
-    buttons: kSecondaryButton,
-    kind: PointerDeviceKind.mouse,
-  );
-  await mouse.up();
-  await mouse.removePointer();
-  await tester.pump();
-}
+Future<void> rightClick(WidgetTester tester, String name) =>
+    rightClickAt(tester, targetOf(tester, name).center);
 
 /// The smallest rectangle around every pixel of the screen in [color], null
 /// when there is none.
