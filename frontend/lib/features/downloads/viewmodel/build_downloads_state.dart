@@ -15,9 +15,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
       if (job.isPending) job.uuidId,
   };
   return DownloadsState(
-    status: jobs.isEmpty
-        ? const EmptyStatus(message: noDownloadsMessage)
-        : const ReadyStatus(),
+    status: _statusOf(reading),
     isOffline: isOffline,
     quality: qualityLabel(reading.quality),
     active: [
@@ -37,7 +35,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
         ),
     ],
     damaged: [
-      for (final track in reading.damaged)
+      for (final track in reading.damaged ?? const <TrackUI>[])
         _damagedRow(
           track,
           isOffline: isOffline,
@@ -45,6 +43,15 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
         ),
     ],
     usage: reading.usage,
+  );
+}
+
+LoadStatus _statusOf(DownloadsReading reading) {
+  if (reading.jobs.isNotEmpty) return const ReadyStatus();
+  final hasNone =
+      reading.usage?.trackCount == 0 && (reading.damaged?.isEmpty ?? false);
+  return EmptyStatus(
+    message: hasNone ? noDownloadsMessage : nothingDownloadingMessage,
   );
 }
 

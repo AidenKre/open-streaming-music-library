@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:frontend/database/database.dart' show PendingEdit;
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
@@ -108,8 +109,7 @@ class ConditionFakes {
   final _offline = TestOffline(false);
   final _settings = _FakeSettings();
   final _blocked = testValue(ServerBlockedReason.none);
-  final _syncStatus = testValue(LibrarySyncStatus.idle);
-  final _syncRefusal = testValue<String?>(null);
+  final _syncLine = testValue<SyncLine>(const NoSyncLine());
   // Synchronous: what a test adds is there when the setter returns.
   final _downloaded = StreamController<DownloadsUsage>(sync: true);
   final _stale = StreamController<List<TrackUI>>(sync: true);
@@ -127,8 +127,7 @@ class ConditionFakes {
     libraryToolsServerBlockedProvider.overrideWith(
       (ref) => ref.watch(_blocked),
     ),
-    librarySyncStatusProvider.overrideWith((ref) => ref.watch(_syncStatus)),
-    librarySyncRefusalProvider.overrideWith((ref) => ref.watch(_syncRefusal)),
+    syncLineProvider.overrideWith((ref) => ref.watch(_syncLine)),
     downloadedStatsProvider.overrideWith((ref) => _downloaded.stream),
     staleDownloadsProvider.overrideWith((ref) => _stale.stream),
     pendingEditCountsProvider.overrideWith((ref) => _edits.stream),
@@ -156,10 +155,7 @@ class ConditionFakes {
   set blocked(ServerBlockedReason reason) =>
       _container.read(_blocked.notifier).set(reason);
 
-  void sync(LibrarySyncStatus status, {String? refusal}) {
-    _container.read(_syncStatus.notifier).set(status);
-    _container.read(_syncRefusal.notifier).set(refusal);
-  }
+  void sync(SyncLine line) => _container.read(_syncLine.notifier).set(line);
 
   set downloadedTracks(int count) => _downloaded.add(
     DownloadsUsage(trackCount: count, bytes: count * 1000, quality: null),

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
@@ -12,108 +13,94 @@ import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
-/// The bounded initial-sync feedback reads one model status.
+/// The bounded initial-sync feedback reads one line of the model.
 void main() {
   test('idle before the first sync result (unknown is not a failure)', () {
     final c = ProviderContainer(
       overrides: [offlineModeProvider.overrideWith(() => TestOffline(false))],
     );
     addTearDown(c.dispose);
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
+    expect(c.read(syncLineProvider), const NoSyncLine());
   });
 
-  // The status follows LIBRARY syncs only (not any guarded run, incl. a
+  // The line follows LIBRARY syncs only (not any guarded run, incl. a
   // conflict's single-track refresh).
   test('syncing, failed, then idle after a good library sync', () async {
     final (c, sync, _) = await librarySyncContainer(
-      const TrackSyncState(isSyncing: true, librarySyncing: true),
+      const TrackSyncState(isSyncing: true, library: SyncingLine()),
     );
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.syncing);
-    sync.set(const TrackSyncState(error: 'boom', libraryError: 'boom'));
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
+    expect(c.read(syncLineProvider), const SyncingLine());
+    sync.set(const TrackSyncState(error: 'boom', library: SyncFailedLine()));
+    expect(c.read(syncLineProvider), const SyncFailedLine());
     sync.set(const TrackSyncState());
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
+    expect(c.read(syncLineProvider), const NoSyncLine());
   });
 
-  // A restored server is its own status.
+  // A restored server has a line of its own.
   test('a library sync that found the server restored: serverRestored, '
       'offline idle', () async {
     final (c, sync, off) = await librarySyncContainer(
-      const TrackSyncState(
-        error: 'boom',
-        libraryError: 'boom',
-        libraryServerRestored: true,
-      ),
+      const TrackSyncState(error: 'boom', library: ServerRestoredLine()),
     );
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.serverRestored);
+    expect(c.read(syncLineProvider), const ServerRestoredLine());
     off.set(true);
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
+    expect(c.read(syncLineProvider), const NoSyncLine());
     off.set(false);
-    sync.set(const TrackSyncState(error: 'boom', libraryError: 'boom'));
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
+    sync.set(const TrackSyncState(error: 'boom', library: SyncFailedLine()));
+    expect(c.read(syncLineProvider), const SyncFailedLine());
   });
 
   test('a single-track refresh neither shows progress nor an error', () async {
     final (c, sync, _) = await librarySyncContainer(
       const TrackSyncState(isSyncing: true),
     );
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
+    expect(c.read(syncLineProvider), const NoSyncLine());
     sync.set(const TrackSyncState(error: 'refresh failed'));
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
+    expect(c.read(syncLineProvider), const NoSyncLine());
   });
 
   test('offline: idle (the offline banner explains; no Retry)', () async {
     final (c, _, off) = await librarySyncContainer(
-      const TrackSyncState(error: 'boom', libraryError: 'boom'),
+      const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       offline: true,
     );
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
+    expect(c.read(syncLineProvider), const NoSyncLine());
     off.set(false);
-    expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
+    expect(c.read(syncLineProvider), const SyncFailedLine());
   });
 
   // A library sync the server refused with `retryable: false` and a
-  // sentence of its own: that sentence, only while the status is failed.
+  // sentence of its own: that sentence, only until another sync runs.
   group('the server\'s sentence for a refusal a retry cannot help', () {
     const sentence =
         "This account's music folder on the server is not "
         "usable. The server's admin needs to fix it.";
     const refused = TrackSyncState(
       error: 'refused',
-      libraryError: 'refused',
-      libraryRefusal: sentence,
+      library: SyncRefusedLine(sentence),
     );
 
     test('the sentence for a non-retryable refusal; null for an ordinary '
         'failure', () async {
       final (c, sync, _) = await librarySyncContainer(refused);
-      expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
-      expect(c.read(librarySyncRefusalProvider), sentence);
-      sync.set(const TrackSyncState(error: 'boom', libraryError: 'boom'));
-      expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
-      expect(c.read(librarySyncRefusalProvider), isNull);
+      expect(c.read(syncLineProvider), const SyncRefusedLine(sentence));
+      sync.set(const TrackSyncState(error: 'boom', library: SyncFailedLine()));
+      expect(c.read(syncLineProvider), const SyncFailedLine());
     });
 
     test('null offline', () async {
       final (c, _, off) = await librarySyncContainer(refused, offline: true);
-      expect(c.read(librarySyncRefusalProvider), isNull);
+      expect(c.read(syncLineProvider), const NoSyncLine());
       off.set(false);
-      expect(c.read(librarySyncRefusalProvider), sentence);
+      expect(c.read(syncLineProvider), const SyncRefusedLine(sentence));
     });
 
     test('null while a sync runs, and after a later success', () async {
       final (c, sync, _) = await librarySyncContainer(refused);
-      sync.set(
-        const TrackSyncState(
-          isSyncing: true,
-          librarySyncing: true,
-          libraryRefusal: sentence,
-        ),
-      );
-      expect(c.read(librarySyncRefusalProvider), isNull);
-      sync.set(const TrackSyncState(libraryRefusal: sentence));
-      expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
-      expect(c.read(librarySyncRefusalProvider), isNull);
+      sync.set(const TrackSyncState(isSyncing: true, library: SyncingLine()));
+      expect(c.read(syncLineProvider), const SyncingLine());
+      sync.set(const TrackSyncState());
+      expect(c.read(syncLineProvider), const NoSyncLine());
     });
   });
 
@@ -157,7 +144,7 @@ void main() {
     test('read again when a library sync ends', () async {
       await seedTestBinding(db);
       final (c, sync) = await make(
-        const TrackSyncState(isSyncing: true, librarySyncing: true),
+        const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       expect(await c.read(libraryCatalogSyncedProvider.future), isFalse);
       // The sync's final page stores the marker; then the sync ends.

@@ -27,9 +27,13 @@ http.Response _json(int status, Object body) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-/// A page of changes that ends at [latest].
-http.Response _changes(int latest) =>
-    _json(200, {'changes': <Object>[], 'latestRevision': latest});
+/// The changes up to [latest], the newest of which the page holds.
+http.Response _changes(int latest) => _json(200, {
+  'changes': [
+    {'type': 'delete', 'revision': latest, 'uuid_id': 'gone'},
+  ],
+  'latestRevision': latest,
+});
 
 http.Response _refused(String? sentence, {bool? isRetryable = false}) =>
     _json(503, {

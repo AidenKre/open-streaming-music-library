@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -113,18 +114,20 @@ class ConversionService {
     // ignores an unawaited `.future`: an early refusal leaves no stray error.
     final appInfoBeforeSync = _ref.read(appInfoProvider.future);
 
-    final outcome = await syncNotifier.syncFreshForUserAction();
-    if (outcome != SyncFreshOutcome.ok) {
-      // The server's own sentence when this call's library sync was refused
-      // for good (such as an unusable library folder): trying again cannot
-      // help. When no sync ran, an earlier sentence is not this call's reason.
-      final refusal = outcome == SyncFreshOutcome.refused && _ref.mounted
-          ? _ref.read(trackSyncProvider).value?.libraryRefusal
-          : null;
-      if (refusal != null) return ConversionRefused(refusal);
-      return const ConversionRefused(
-        "Couldn't sync with the server. Try again.",
-      );
+    switch (await syncNotifier.syncFreshForUserAction()) {
+      case NoSyncLine():
+        break;
+      case SyncRefusedLine(message: final sentence?):
+        // The server's own words: another try cannot help.
+        return ConversionRefused(sentence);
+      case null ||
+          SyncingLine() ||
+          SyncFailedLine() ||
+          SyncRefusedLine() ||
+          ServerRestoredLine():
+        return const ConversionRefused(
+          "Couldn't sync with the server. Try again.",
+        );
     }
 
     if (await db.pendingWriteMode(uuidId) != null) {

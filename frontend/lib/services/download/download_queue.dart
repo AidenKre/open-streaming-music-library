@@ -41,7 +41,8 @@ class Failed extends DownloadStatus {
   /// for every other failure. In memory only, like [message].
   final String? serverSentence;
 
-  /// The server refused for good.
+  /// The server said that another try cannot help, with or without a
+  /// [serverSentence].
   final bool isFinal;
   const Failed({
     required this.message,
@@ -49,9 +50,8 @@ class Failed extends DownloadStatus {
     this.isFinal = false,
   });
 
-  /// Whether another try could go better: false once the server refused for
-  /// good.
-  bool get canRetry => serverSentence == null;
+  /// Whether another try could go better.
+  bool get canRetry => !isFinal;
 }
 
 /// Snapshot of one download as exposed to the UI. The job IS the track —

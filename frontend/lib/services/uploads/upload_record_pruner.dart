@@ -38,11 +38,10 @@ class UploadRecordPruner {
 
   /// The kinds of the upload's request records: the allocation (operation
   /// id = batch uuid), the content transfer (= the intent's transfer
-  /// operation id) and the review actions (= the intent's operation id), as
-  /// `upload_preparation.dart` and `upload_manager.dart` send them.
+  /// operation id) and the review actions (= the intent's operation id).
   static final _uploadKinds = {
-    'upload_allocation',
-    'upload_content',
+    uploadAllocationSubmissionKind,
+    uploadContentSubmissionKind,
     ...ReviewActionKind.values.map((k) => k.submissionKind),
   };
 

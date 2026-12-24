@@ -660,16 +660,13 @@ void _syncTests() {
     final before = await h.open();
     expect(before.syncLine, const NoSyncLine());
     for (final (sync, line) in const [
-      (TrackSyncState(librarySyncing: true), SyncingLine()),
-      (TrackSyncState(libraryError: 'no answer'), SyncFailedLine()),
+      (TrackSyncState(library: SyncingLine()), SyncingLine()),
+      (TrackSyncState(library: SyncFailedLine()), SyncFailedLine()),
       (
-        TrackSyncState(libraryError: '403', libraryRefusal: 'Ask the owner.'),
+        TrackSyncState(library: SyncRefusedLine('Ask the owner.')),
         SyncRefusedLine('Ask the owner.'),
       ),
-      (
-        TrackSyncState(libraryError: '409', libraryServerRestored: true),
-        ServerRestoredLine(),
-      ),
+      (TrackSyncState(library: ServerRestoredLine()), ServerRestoredLine()),
     ]) {
       h.sync.set(sync);
       final state = await h.shows((state) => state.syncLine == line);

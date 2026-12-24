@@ -391,6 +391,7 @@ class WorkerPool {
               Failed(
                 message: outcome.errorMessage ?? 'unknown error',
                 serverSentence: outcome.serverSentence,
+                isFinal: outcome.isFinal,
               ),
             ),
             where: (j) => j.isActive,

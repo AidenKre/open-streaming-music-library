@@ -124,8 +124,8 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
     }
   }
 
-  Iterable<TrackUI> _withIds(List<TrackUI> tracks, Set<String> ids) =>
-      tracks.where((track) => ids.contains(track.uuidId));
+  Iterable<TrackUI> _withIds(List<TrackUI>? tracks, Set<String> ids) =>
+      tracks?.where((track) => ids.contains(track.uuidId)) ?? const [];
 
   /// Downloads [offered] again with [redownload], and tells how many could not
   /// be queued or, when all are, [queuedMessage].

@@ -75,7 +75,7 @@ Future<void> freezeAllocation(
   String bindingToken,
   AllocationRequest request,
 ) => submissions.prepare(
-  kind: 'upload_allocation',
+  kind: uploadAllocationSubmissionKind,
   operationUuid: request.batchUuid,
   frozenBodyJson: request.toFrozenJson(),
   bindingToken: bindingToken,

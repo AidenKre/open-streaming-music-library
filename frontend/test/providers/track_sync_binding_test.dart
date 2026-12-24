@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
@@ -115,7 +116,7 @@ void main() {
     await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await sync;
     expect(changeRequests, 1);
-    expect(c.read(trackSyncProvider).value!.libraryError, isNull);
+    expect(c.read(trackSyncProvider).value!.library, const NoSyncLine());
   });
 
   // The "sync in flight" claim is taken before the sync waits for
@@ -150,7 +151,7 @@ void main() {
     });
     final sync = c.read(trackSyncProvider.notifier).sync(); // waits
     await pumpEventQueue();
-    expect(published.where((s) => s.isSyncing || s.librarySyncing), isEmpty);
+    expect(published.where((s) => s.isSyncing), isEmpty);
 
     var saved = false;
     unawaited(
@@ -174,7 +175,7 @@ void main() {
 
     await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await sync;
-    expect(published.where((s) => s.librarySyncing), isNotEmpty);
+    expect(published.where((s) => s.library is SyncingLine), isNotEmpty);
     expect(published.last.isSyncing, isFalse);
   });
 
@@ -222,7 +223,7 @@ void main() {
       expect(done, isFalse, reason: 'waits for the pending verdict');
       reprobe.respond('inst-1');
       await reconnecting;
-      expect(await fresh, SyncFreshOutcome.ok);
+      expect(await fresh, const NoSyncLine());
       expect(changeRequests, 1);
     });
 
@@ -236,7 +237,7 @@ void main() {
         await pumpEventQueue();
         reprobe.respond('inst-2');
         await reconnecting;
-        expect(await fresh, SyncFreshOutcome.notRun);
+        expect(await fresh, isNull);
         expect(changeRequests, 0);
       },
     );
@@ -265,9 +266,12 @@ void main() {
       final outcome = await c
           .read(trackSyncProvider.notifier)
           .syncFreshForUserAction();
-      expect(outcome, SyncFreshOutcome.refused);
+      expect(outcome, const SyncRefusedLine(sentence));
       expect(changeRequests, 1);
-      expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
+      expect(
+        c.read(trackSyncProvider).value!.library,
+        const SyncRefusedLine(sentence),
+      );
     });
 
     test('a refusal left by an earlier run does not make a call that ran no '
@@ -276,7 +280,10 @@ void main() {
       await controlled.gate.awaitVerified();
       refusal = sentence;
       await c.read(trackSyncProvider.notifier).sync();
-      expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
+      expect(
+        c.read(trackSyncProvider).value!.library,
+        const SyncRefusedLine(sentence),
+      );
       expect(changeRequests, 1);
 
       // A different server answers: the gate settles not verified.
@@ -285,7 +292,7 @@ void main() {
       final outcome = await c
           .read(trackSyncProvider.notifier)
           .syncFreshForUserAction();
-      expect(outcome, SyncFreshOutcome.notRun);
+      expect(outcome, isNull);
       expect(changeRequests, 1, reason: 'no run happened');
     });
   });

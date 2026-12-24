@@ -16,6 +16,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
@@ -121,7 +122,7 @@ void main() {
       expectDifferentServer();
       final state = c.read(trackSyncProvider).value!;
       expect(state.error ?? '', isNot(contains(otherInstance)));
-      expect(state.libraryError, isNull);
+      expect(state.library, const NoSyncLine());
     });
   }
 

@@ -470,7 +470,7 @@ class TransferExecutor {
       );
     }
     await _submissions.prepare(
-      kind: 'upload_content',
+      kind: uploadContentSubmissionKind,
       operationUuid: operation,
       frozenBodyJson: null,
       bindingToken: token,

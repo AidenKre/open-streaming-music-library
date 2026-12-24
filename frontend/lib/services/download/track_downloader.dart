@@ -36,7 +36,8 @@ class DownloadOutcome {
     this.sizeBytes = 0,
     this.errorMessage,
     this.serverSentence,
-  }) : isFinal = false;
+    this.isFinal = false,
+  });
 
   static const cancelled = DownloadOutcome._(DownloadOutcomeKind.cancelled);
   static const networkFailure = DownloadOutcome._(
@@ -56,6 +57,7 @@ class DownloadOutcome {
     DownloadOutcomeKind.otherFailure,
     errorMessage: 'HTTP ${e.statusCode}',
     serverSentence: e.finalRefusalMessage,
+    isFinal: e.retryable == false,
   );
 }
 

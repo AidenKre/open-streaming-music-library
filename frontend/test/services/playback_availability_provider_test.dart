@@ -40,13 +40,13 @@ class _GatedDb extends AppDatabase {
   }
 
   @override
-  Future<Map<int, ({int total, int downloaded})>> getAllAlbumDownloadCounts() {
+  Future<Map<int, DownloadCounts>> getAllAlbumDownloadCounts() {
     albumCountQueries++;
     return _held(super.getAllAlbumDownloadCounts);
   }
 
   @override
-  Future<Map<int, ({int total, int downloaded})>> getAllArtistDownloadCounts() {
+  Future<Map<int, DownloadCounts>> getAllArtistDownloadCounts() {
     artistCountQueries++;
     return _held(super.getAllArtistDownloadCounts);
   }
