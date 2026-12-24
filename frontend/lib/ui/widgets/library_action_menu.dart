@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -147,29 +146,6 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
 Future<void> showLibraryActionMenu(
   BuildContext context,
   List<LibraryMenuEntry> entries,
-) => _showMenuSheet(
-  context,
-  (report) => _MenuRows(entries: entries, report: report),
-);
-
-/// [showLibraryActionMenu] for a caller that watches nothing itself: what
-/// [entries] watches through its `ref` updates the open sheet.
-Future<void> showLiveLibraryActionMenu(
-  BuildContext context,
-  List<LibraryMenuEntry> Function(WidgetRef ref) entries,
-) => _showMenuSheet(
-  context,
-  (report) => Consumer(
-    builder: (_, ref, _) => _MenuRows(entries: entries(ref), report: report),
-  ),
-);
-
-/// Shows the text an action returns, if any.
-typedef _Report = Future<void> Function(Future<String?> pending);
-
-Future<void> _showMenuSheet(
-  BuildContext context,
-  Widget Function(_Report report) rows,
 ) {
   // The caller's messenger, captured before the sheet closes.
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -182,9 +158,16 @@ Future<void> _showMenuSheet(
 
   return showModalBottomSheet<void>(
     context: SessionHost.sheetContext(context),
-    builder: (_) => SafeArea(child: SingleChildScrollView(child: rows(report))),
+    builder: (_) => SafeArea(
+      child: SingleChildScrollView(
+        child: _MenuRows(entries: entries, report: report),
+      ),
+    ),
   );
 }
+
+/// Shows the text an action returns, if any.
+typedef _Report = Future<void> Function(Future<String?> pending);
 
 class _MenuRows extends StatelessWidget {
   const _MenuRows({required this.entries, required this.report});
