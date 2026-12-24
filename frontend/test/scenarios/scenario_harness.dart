@@ -14,8 +14,16 @@ class ScenarioProbe {
   int starts = 0;
   bool finished = false;
 
-  /// Called for each printed line, at the moment it is printed.
+  /// Called for each printed line, with the screen as it was when the line was
+  /// printed. It may use the [tester], as the pump that printed the line is
+  /// over by then.
   void Function(String line)? onLine;
+
+  /// The lines that [onLine] has not had yet, each with the last frame that was
+  /// drawn before it.
+  final _untold = <({String line, Duration frame})>[];
+
+  Duration get _lastFrame => tester.binding.currentSystemFrameTimeStamp;
 
   List<String> get shots => _starting('SCENARIO_SHOT ');
   List<String> get failures => _starting('SCENARIO_FAILED ');
@@ -33,7 +41,7 @@ class ScenarioProbe {
       zoneSpecification: ZoneSpecification(
         print: (_, _, _, line) {
           lines.add(line);
-          onLine?.call(line);
+          if (onLine != null) _untold.add((line: line, frame: _lastFrame));
         },
       ),
     );
@@ -61,12 +69,22 @@ class ScenarioProbe {
   }
 
   /// Advances the fake clock a millisecond at a time until [done].
-  Future<void> pumpUntil(bool Function() done, {int maxMs = 10000}) async {
+  Future<void> pumpUntil(bool Function() done, {int maxMs = 20000}) async {
     await tester.pump();
+    _tellLines();
     for (var ms = 0; ms < maxMs && !done(); ms++) {
       await tester.pump(const Duration(milliseconds: 1));
+      _tellLines();
     }
     expect(done(), isTrue, reason: 'not reached; printed: $lines');
+  }
+
+  void _tellLines() {
+    for (final (:line, :frame) in _untold) {
+      expect(_lastFrame, frame, reason: 'a frame was drawn after "$line"');
+      onLine!(line);
+    }
+    _untold.clear();
   }
 
   Future<void> pumpToEnd() => pumpUntil(() => finished);

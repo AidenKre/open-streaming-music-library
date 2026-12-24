@@ -3310,6 +3310,10 @@
           {
             "column": "last_state",
             "order_by": null
+          },
+          {
+            "column": "batch_uuid",
+            "order_by": null
           }
         ]
       }
@@ -3348,6 +3352,18 @@
           },
           {
             "column": "item_uuid",
+            "order_by": null
+          },
+          {
+            "column": "last_state",
+            "order_by": null
+          },
+          {
+            "column": "last_error_code",
+            "order_by": null
+          },
+          {
+            "column": "expected_sha256",
             "order_by": null
           }
         ]
@@ -3957,7 +3973,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_run ON upload_intents (local_binding_id, run_id, last_state)"
+          "sql": "CREATE INDEX idx_upload_intents_run ON upload_intents (local_binding_id, run_id, last_state, batch_uuid)"
         }
       ]
     },
@@ -3966,7 +3982,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, created_at, batch_uuid, selection_index, item_uuid)"
+          "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, created_at, batch_uuid, selection_index, item_uuid, last_state, last_error_code, expected_sha256)"
         }
       ]
     },

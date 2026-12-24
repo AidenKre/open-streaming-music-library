@@ -12,6 +12,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import '../../helpers/sample_bell.dart';
 import 'approved_places.dart' show approvedFrameTimes;
 import 'page_samples.dart';
 import 'page_stage.dart';

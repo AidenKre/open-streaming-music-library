@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadUsage;
+import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart'
@@ -96,10 +97,10 @@ class UploadsListReads {
   final UploadIntentStore _store;
   final ServerBindingRepository _binding;
 
-  /// The number of top-level rows, live: the sum of the grouped counts (every
-  /// top-level row is in exactly one group), emitted again only when the
-  /// number differs.
-  Stream<int> watchRowCount() async* {
+  /// The number of top-level rows under [filter], live: the sum of their
+  /// grouped counts (every top-level row is in exactly one group), emitted
+  /// again only when the number differs.
+  Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) async* {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) {
       yield 0;
@@ -107,21 +108,28 @@ class UploadsListReads {
     }
     yield* _store
         .watchTopLevelCounts(token)
-        .map((groups) => groups.values.fold<int>(0, (a, b) => a + b))
+        .map((groups) => UploadIntentStore.countUnder(groups, filter))
         .distinct();
   }
 
-  /// [limit] rows from [offset], in the list's order, live.
+  /// [limit] rows of those under [filter] from [offset], in the list's order,
+  /// live.
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    UploadFilter filter = UploadFilter.all,
   }) async* {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) {
       yield const <UploadIntentRecord>[];
       return;
     }
-    yield* _store.watchPage(token, offset: offset, limit: limit);
+    yield* _store.watchPage(
+      token,
+      offset: offset,
+      limit: limit,
+      filter: filter,
+    );
   }
 }
 

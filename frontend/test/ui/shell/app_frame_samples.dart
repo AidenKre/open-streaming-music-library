@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/box.dart';
-import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -250,19 +249,6 @@ class SampleBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The bell with three notifications.
-class SampleBell extends StatelessWidget {
-  const SampleBell({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Button(
-    label: '3',
-    sign: .notifications,
-    kind: .primary,
-    onTap: _ignore,
-  );
 }
 
 /// The actions of the top bar above an old page.

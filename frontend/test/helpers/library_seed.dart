@@ -1,6 +1,9 @@
 import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
+import 'package:frontend/models/ui/album_ui.dart';
+
+import 'test_database.dart';
 
 // Library seeders for tests against a real in-memory drift DB.
 
@@ -117,6 +120,26 @@ Future<void> seedLibrary(AppDatabase db, List<SeedTrack> tracks) async {
     }
   });
   await db.rebuildFtsIndexes();
+}
+
+/// A [testDatabase] whose library is one track of [album], which has a name and
+/// an artist.
+Future<AppDatabase> databaseWithAlbum(
+  AlbumUI album, {
+  bool closeAtEnd = true,
+}) async {
+  final db = testDatabase(closeAtEnd: closeAtEnd);
+  await seedLibrary(db, [
+    SeedTrack(
+      uuid: 'u1',
+      title: 'First',
+      artistId: album.artistId,
+      artist: album.artist!,
+      albumId: album.id,
+      album: album.name,
+    ),
+  ]);
+  return db;
 }
 
 /// The file path and revision a downloaded track is seeded with: the default

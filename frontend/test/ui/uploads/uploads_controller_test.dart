@@ -12,6 +12,7 @@ import 'package:frontend/api/api_client.dart' show NetworkException;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadItemPage, UploadUsage;
 import 'package:frontend/models/feature_blocks.dart' show SizeLimitBytes;
+import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/providers/providers.dart'
     show sharedPreferencesProvider;
 import 'package:frontend/services/capabilities.dart';
@@ -2464,22 +2465,21 @@ class _FakeListReads implements UploadsListReads {
   final pageControllers = <int, StreamController<List<UploadIntentRecord>>>{};
 
   @override
-  Stream<int> watchRowCount() => count.stream;
+  Stream<int> watchRowCount({UploadFilter? filter}) => count.stream;
 
   @override
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    UploadFilter? filter,
   }) {
-    late StreamController<List<UploadIntentRecord>> controller;
-    controller = StreamController(
+    final controller = pageControllers[offset] = StreamController(
       onListen: () {
         pageListens[offset] = (pageListens[offset] ?? 0) + 1;
         openPages.add(offset);
       },
       onCancel: () => openPages.remove(offset),
     );
-    pageControllers[offset] = controller;
     addTearDown(() => unawaited(controller.close()));
     return controller.stream;
   }

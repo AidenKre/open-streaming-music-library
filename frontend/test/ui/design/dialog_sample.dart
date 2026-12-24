@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/dialog.dart';
@@ -46,19 +47,15 @@ class _DeletedTracks extends StatelessWidget {
     spacing: 8,
     children: [
       for (var time = 0; time < times; time++)
-        for (final (title, length) in const [
-          ('Salt Line', '3:21'),
-          ('Velvet Notes', '2:43'),
-          ('Hollow Road', '4:29'),
-        ])
+        for (final track in sampleLibrary.deleting)
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 38),
             child: PanelTrack(
               cover,
               coverSize: 36,
               gap: 14,
-              title: title,
-              detail: 'Salt and Signal · $length',
+              title: track.title!,
+              detail: '${track.album} · ${track.formattedDuration}',
             ),
           ),
     ],
