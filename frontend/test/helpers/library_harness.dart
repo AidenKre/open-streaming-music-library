@@ -8,6 +8,7 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -33,6 +34,7 @@ abstract class LibraryHarness {
   LibraryHarness({required bool offline}) : _offline = TestOffline(offline);
 
   final TestOffline _offline;
+  final _isServerBlocked = testValue(false);
   final db = testDatabase();
   final actions = FakeLibraryActions();
   final player = RecordingQueuePlayer();
@@ -44,6 +46,9 @@ abstract class LibraryHarness {
     db: db,
     overrides: [
       offlineModeProvider.overrideWith(() => _offline),
+      streamsUnavailableNowProvider.overrideWith(
+        (ref) => ref.watch(offlineModeProvider) || ref.watch(_isServerBlocked),
+      ),
       trackSyncProvider.overrideWith(() => sync),
       downloadStatusVersionProvider.overrideWith(
         (ref) => Stream.value(ref.watch(_downloadVersion)),
@@ -111,6 +116,11 @@ abstract class LibraryHarness {
   void goOffline() => _offline.set(true);
 
   void goOnline() => _offline.set(false);
+
+  /// The server gives this device nothing, or something again, while the app
+  /// is online.
+  set isServerBlocked(bool value) =>
+      container.read(_isServerBlocked.notifier).set(value);
 
   /// A download of [uuid] ends well.
   Future<void> finishDownload(String uuid, {String? quality}) => _onDownload(

@@ -4,6 +4,7 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/models/shuffle_library_label.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
@@ -42,7 +43,7 @@ class TopBarViewModel extends ViewModel<TopBarState> implements TopBarCommands {
       shuffle: trackCount == null || trackCount == 0
           ? null
           : LibraryShuffle(
-              label: isOffline ? 'Shuffle downloaded' : 'Shuffle library',
+              label: shuffleLibraryLabel(isOffline: isOffline),
               offReason: isOffline && canPlay == false
                   ? nothingPlaysOfflineMessage
                   : null,

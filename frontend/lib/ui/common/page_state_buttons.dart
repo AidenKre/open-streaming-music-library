@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/shuffle_library_label.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/sign.dart';
@@ -25,7 +26,7 @@ extension on PageAction {
           emptySentence: null,
         ),
         .shuffleDownloaded => (
-          label: 'Shuffle downloaded',
+          label: shuffleLibraryLabel(isOffline: true),
           sign: .shuffle,
           emptySentence: null,
         ),
