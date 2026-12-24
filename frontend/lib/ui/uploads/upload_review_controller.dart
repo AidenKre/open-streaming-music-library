@@ -29,8 +29,6 @@ import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show ServerItemState;
 import 'package:frontend/services/uploads/upload_review.dart';
-import 'package:frontend/services/uploads/upload_review_rules.dart'
-    show ReviewItemView, ReviewTryAgain;
 import 'package:frontend/services/uploads/upload_review_rules.dart' as rules;
 import 'package:frontend/services/uploads/upload_status_text.dart'
     show reviewActionFailedText, reviewItemNotHereText, retryOutcomeText;
@@ -90,7 +88,7 @@ abstract interface class UploadReviewControls implements Listenable {
   int get position;
   int get total;
   String get positionText;
-  ReviewItemView? get current;
+  rules.ReviewItemView? get current;
   MetadataEdit get edit;
   Object? detectedValue(String key);
 
@@ -149,7 +147,7 @@ abstract interface class UploadReviewControls implements Listenable {
   Future<void> backToReview();
 
   /// Try again for the item shown: import it as it is, or send the file
-  /// again (see [ReviewItemView.tryAgain]).
+  /// again (see [rules.ReviewItemView.tryAgain]).
   Future<void> tryAgain();
 }
 
@@ -258,10 +256,10 @@ class UploadReviewController extends ChangeNotifier
   UploadItem? get _currentItem => _items[_currentUuid];
 
   @override
-  ReviewItemView? get current {
+  rules.ReviewItemView? get current {
     final item = _currentItem;
     if (item == null) return null;
-    return ReviewItemView.of(
+    return rules.ReviewItemView.of(
       item: item,
       intent: _intents.where((i) => i.itemUuid == item.itemUuid).firstOrNull,
       online: _online,
@@ -597,7 +595,7 @@ class UploadReviewController extends ChangeNotifier
   }
 
   Future<void> _submit(
-    bool Function(ReviewItemView) allowed,
+    bool Function(rules.ReviewItemView) allowed,
     Future<void> Function(UploadItem) send,
   ) async {
     final view = current;
@@ -767,19 +765,19 @@ class UploadReviewController extends ChangeNotifier
 
   @override
   Future<void> tryAgain() => switch (current?.tryAgain) {
-    ReviewTryAgain.importAsIs => _submit(
-      (v) => v.tryAgain == ReviewTryAgain.importAsIs,
+    rules.ReviewTryAgain.importAsIs => _submit(
+      (v) => v.tryAgain == rules.ReviewTryAgain.importAsIs,
       _review.skip,
     ),
-    ReviewTryAgain.sendAgain => _retryItem(
-      (v) => v.tryAgain == ReviewTryAgain.sendAgain,
+    rules.ReviewTryAgain.sendAgain => _retryItem(
+      (v) => v.tryAgain == rules.ReviewTryAgain.sendAgain,
     ),
     null => Future<void>.value(),
   };
 
   /// Sends the current item through the model's retry (`UploadManager.retry`)
   /// when [allowed] says the view offers it.
-  Future<void> _retryItem(bool Function(ReviewItemView) allowed) async {
+  Future<void> _retryItem(bool Function(rules.ReviewItemView) allowed) async {
     final view = current;
     final uuid = _currentUuid;
     if (uuid == null || view == null || !allowed(view) || _busy) return;

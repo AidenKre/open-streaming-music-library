@@ -27,7 +27,6 @@ final at1402 = DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
 
 void main() {
   _batchTimeTests();
-  _batchDayTests();
 
   group('staged matches', () {
     test('exact, same batch: "Same audio as x.flac in this upload"; a '
@@ -369,9 +368,7 @@ void _batchTimeTests() {
     );
     expect(staged.rows.single.details, 'in your upload from 5:30 AM');
   });
-}
 
-void _batchDayTests() {
   test('another upload is named by its time on the day it was made, and by its '
       'day too on any other, in the row and in the headline', () {
     for (final (sent, now, text) in [

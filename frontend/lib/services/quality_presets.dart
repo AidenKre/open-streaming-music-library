@@ -30,9 +30,9 @@ bool isValidQuality(String? quality) {
   return qualityPresets.contains(quality);
 }
 
-/// Whether the server sends its own file for [quality] and converts nothing: for
-/// Original, and for a preset that the file's bitrate, without its fraction, is
-/// not above. False while that bitrate is not known.
+/// Whether the server sends its own file for [quality] and converts nothing:
+/// for Original, and for a preset that the file's bitrate, without its
+/// fraction, is not above. False while that bitrate is not known.
 bool sendsMasterFile({
   required String quality,
   required double? masterBitrateKbps,
@@ -49,11 +49,11 @@ bool sendsMasterFile({
 /// tells nothing of a change of the original's own audio.
 bool isKeptAudioCurrent(TrackUI track) {
   final quality = track.downloadedQuality;
-  final wasConverted =
-      quality != null &&
+  final kbps = track.downloadedBitrateKbps;
+  if (quality != null &&
       track.downloadedCodec == transcodedCodec &&
-      track.downloadedBitrateKbps?.toString() == quality;
-  if (wasConverted &&
+      kbps != null &&
+      kbps == int.tryParse(quality) &&
       !sendsMasterFile(
         quality: quality,
         masterBitrateKbps: track.bitrateKbps,

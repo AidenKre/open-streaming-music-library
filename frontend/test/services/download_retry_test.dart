@@ -175,9 +175,9 @@ void _factsTests() {
     List<int?> expected() => [for (final job in rig.jobs) job.expectedBytes];
     expect(expected(), [3840000, 3840000]);
 
-    await rig.run([], quality: '320');
+    await rig.run(['n'], quality: '320');
     expect(rig.jobs.every((job) => job.isFailed), isTrue);
-    expect(expected(), [3840000, 3840000]);
+    expect(expected(), [3840000, 3840000, 3840000]);
   });
 }
 
