@@ -96,6 +96,10 @@ void _bellTests() {
     h.commands.closePopup();
     showsRows(1);
     await h.offline(false);
+    showsRows(1);
+    h.commands.openPopup();
+    showsRows(1);
+    h.commands.closePopup();
     showsRows(0);
   });
 }
@@ -208,7 +212,15 @@ void _leavingTests() {
       'is over, and the uploads to review leave', () async {
     final h = NotificationsHarness();
     await h.uploads(
-      runs: [uploadRun('run', label: 'Jazz', filesFound: 2)],
+      runs: [
+        uploadRun(
+          'run',
+          label: 'Jazz',
+          filesFound: 2,
+          filesPrepared: 2,
+          queued: 1,
+        ),
+      ],
       readyForReview: 1,
     );
     expect(h.titles, ['Uploading Jazz', '1 upload ready for review']);
