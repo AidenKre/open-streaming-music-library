@@ -12,6 +12,13 @@ typedef _Inks = ({Color signs, Color secondPrint, Color dashes, Color? handle});
 typedef _Setting = ({
   String signs,
   double size,
+  double gap,
+
+  /// How far before the value the last sign stands.
+  double shortOfValue,
+  MarkLine dashes,
+  double dashesFrom,
+  FontWeight dashesWeight,
   bool isPrintedTwice,
   Size handle,
 });
@@ -48,7 +55,7 @@ class PrintedLine extends StatelessWidget {
       child: SizedBox(
         width: double.infinity,
         height: switch (look) {
-          .thin => 12,
+          .fine || .thin => 12,
           .typed => 24,
         },
         child: CustomPaint(
@@ -79,22 +86,43 @@ class _LinePainter extends CustomPainter {
   final LineLook look;
   final _Inks inks;
 
-  static const _signGap = 9.0;
-
   _Setting get _setting => switch (look) {
+    .fine => (
+      signs: '=',
+      size: 10,
+      gap: 6,
+      shortOfValue: 2,
+      dashes: const MarkLine('-', gap: 6, size: 10),
+      dashesFrom: 6,
+      dashesWeight: FontWeight.w500,
+      isPrintedTwice: false,
+      handle: const Size(7, 20),
+    ),
     .thin => (
       signs: '=',
       size: 13,
+      gap: 9,
+      shortOfValue: 8,
+      dashes: _looseDashes,
+      dashesFrom: 10,
+      dashesWeight: FontWeight.w400,
       isPrintedTwice: false,
       handle: const Size(7, 20),
     ),
     .typed => (
       signs: '=#==%=',
       size: 15,
+      gap: 9,
+      shortOfValue: 8,
+      dashes: _looseDashes,
+      dashesFrom: 10,
+      dashesWeight: FontWeight.w400,
       isPrintedTwice: true,
       handle: const Size(9, 28),
     ),
   };
+
+  static const _looseDashes = MarkLine('-', gap: 8, size: 11, missing: 0.05);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -103,14 +131,18 @@ class _LinePainter extends CustomPainter {
     if (value case final value?) {
       // On a whole pixel the handle keeps its shape from value to value.
       final reached = (size.width * value).roundToDouble();
-      _paintDashes(canvas, start.translate(reached + 10, 0), size.width);
+      _paintDashes(
+        canvas,
+        start.translate(reached + _setting.dashesFrom, 0),
+        size.width,
+      );
       _paintSigns(heavy, start, reached);
       if (inks.handle case final ink?) {
         _paintHandle(canvas, start.translate(reached, 1), ink);
       }
     } else {
       heavy.strikeLine(
-        MarkLine('/', gap: _signGap, size: _setting.size),
+        MarkLine('/', gap: _setting.gap, size: _setting.size),
         start,
         size.centerRight(Offset.zero),
         ink: inks.signs,
@@ -122,9 +154,9 @@ class _LinePainter extends CustomPainter {
 
   void _paintDashes(Canvas canvas, Offset from, double end) {
     if (from.dx > end) return;
-    InkMarks(canvas, weight: FontWeight.w400)
+    InkMarks(canvas, weight: _setting.dashesWeight)
       ..strikeLine(
-        const MarkLine('-', gap: 8, size: 11, missing: 0.05),
+        _setting.dashes,
         from,
         Offset(end, from.dy),
         ink: inks.dashes,
@@ -134,13 +166,14 @@ class _LinePainter extends CustomPainter {
   }
 
   void _paintSigns(InkMarks marks, Offset start, double reached) {
+    final _Setting(:signs, :size, :gap, :shortOfValue, :isPrintedTwice) =
+        _setting;
     if (reached < 8) return;
-    final end = start.translate(reached - 8, 0);
-    final (:signs, :size, :isPrintedTwice, handle: _) = _setting;
+    final end = start.translate(reached - shortOfValue, 0);
     if (isPrintedTwice) {
       const secondPrint = Offset(3, 3);
       marks.strikeLine(
-        MarkLine('=', gap: _signGap, size: size),
+        MarkLine('=', gap: gap, size: size),
         start + secondPrint,
         end + secondPrint,
         ink: inks.secondPrint.withValues(alpha: 0.75),
@@ -148,7 +181,7 @@ class _LinePainter extends CustomPainter {
       );
     }
     marks.strikeLine(
-      MarkLine(signs, gap: _signGap, size: size, inTurn: true),
+      MarkLine(signs, gap: gap, size: size, inTurn: true),
       start,
       end,
       ink: inks.signs,

@@ -283,6 +283,7 @@ void _valueTests() {
         page: 'lines_values',
         state: theme,
         widths: [_phone.width],
+        height: 1050,
         textScales: const [1, 1.3],
         builder: (context) => osmlApp(tokens, _Sheet(_everyValue())),
         beforeCapture: (tester) async {

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/player/player.dart';
+import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
@@ -20,7 +22,6 @@ import 'package:frontend/ui/shell/hosted_frame_registration.dart';
 import 'package:frontend/ui/shell/old_page_surroundings.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
 import 'package:frontend/ui/shell/tab_root_place.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
@@ -43,9 +44,8 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 /// bar or a banner covers of them, and their messages float above the bottom of
 /// the frame.
 ///
-/// The old mini player stands in the place of the mini player and of the
-/// controls of a wide frame. A tap on it, 'Now playing' and 'Queue' open the
-/// old player, over the tab that is shown.
+/// A tap on what plays and 'Now playing' are for the commands of the player.
+/// 'Queue' opens the old player, over the tab that is shown.
 ///
 /// A press on the shown tab closes its pages, and at its root goes to the top.
 /// Search has the keyboard focus in its field when its tab is chosen and it is
@@ -116,8 +116,6 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
   void open(Destination destination) =>
       openDestination(context, ref, destination);
 
-  void _openPlayer() => open(const OpenPlayer());
-
   void _openQueue() => open(const OpenQueue());
 
   @override
@@ -129,8 +127,9 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     final topBar = _topBarOver(leaving ?? page);
     final isAtRoot = page == null && leaving == null;
     final hasTrack = ref.watch(
-      currentTrackProvider.select((track) => track != null),
+      playerStateProvider.select((player) => player.track != null),
     );
+    final playerCommands = ref.watch(playerCommandsProvider);
     return HomeVisibility(
       // The ground of the frame, on which the old buttons draw their ink.
       child: Material(
@@ -148,10 +147,12 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
             StaleDownloadsBanner(),
             _NoServerBanner(),
           ],
-          miniPlayer: _buildPlayer,
-          playerControls: _buildPlayer,
-          onOpenPlayer: _openPlayer,
-          onPressNowPlaying: hasTrack ? _openPlayer : null,
+          miniPlayer: (_, openPlayer) =>
+              MiniPlayerSection(onOpenPlayer: openPlayer),
+          playerControls: (_, openPlayer) =>
+              PlayerBarSection(onOpenPlayer: openPlayer),
+          onOpenPlayer: playerCommands.tapMiniPlayer,
+          onPressNowPlaying: hasTrack ? playerCommands.pressNowPlaying : null,
           onPressQueue: _openQueue,
           onAskForQueue: _openQueue,
           onQueuePlaceChanged: (_) {},
@@ -205,9 +206,6 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
         ),
     ];
   }
-
-  Widget _buildPlayer(BuildContext context, VoidCallback openPlayer) =>
-      MiniPlayer(onOpenPlayer: openPlayer);
 
   Widget _rootOf(ShellTab tab) => switch (tab) {
     .home => HomePage(onSearchActivated: () => open(const OpenSearch())),

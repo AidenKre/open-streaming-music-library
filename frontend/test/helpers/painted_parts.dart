@@ -39,9 +39,15 @@ Future<List<Widget>> widgetsBuiltDuring(
   return built;
 }
 
-/// Whether [object] is the last of its branch, so that it draws and does not
-/// only hold others.
+/// Whether [object] draws and does not only hold others: it has a painter, or
+/// it is the last of its branch.
 bool _draws(RenderObject object) {
+  if (object case RenderCustomPaint(
+    :final painter,
+    :final foregroundPainter,
+  ) when (painter ?? foregroundPainter) != null) {
+    return true;
+  }
   var hasChild = false;
   object.visitChildren((_) => hasChild = true);
   return !hasChild;

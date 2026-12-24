@@ -1,5 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/player/player_viewmodel.dart';
+import 'package:frontend/features/player/view/painted_apart.dart';
+import 'package:frontend/features/player/view/player_buttons.dart';
+import 'package:frontend/features/player/view/player_names.dart';
+import 'package:frontend/features/player/view/player_seek_line.dart';
+import 'package:frontend/features/player/view/player_track_press.dart';
+import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/playing_bars.dart';
+import 'package:frontend/ui/design/printed_line.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// The controls of the player in the bottom bar of a wide frame. It fills the
 /// place it is given.
@@ -29,7 +41,144 @@ class PlayerBarSection extends ConsumerWidget {
   /// Called for a tap on the cover, the title or the artist.
   final VoidCallback onOpenPlayer;
 
+  static const _beforeCover = 2.0;
+  static const _cover = 40.0;
+  static const _beforeNames = 14.0;
+  static const _beforeBars = 9.0;
+  static const _beforePosition = 11.0;
+  static const _beforeButtons = 15.0;
+  static const _buttonsApart = 46.0;
+  static const _afterButtons = 1.0;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      throw UnimplementedError();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final PlayerState(:track, :nothingPlayingHint, :playing) = ref.watch(
+      playerStateProvider,
+    );
+    return OsmlTextScaleCap(
+      child: LayoutBuilder(
+        builder: (context, room) => track == null
+            ? _nothingPlaying(context, nothingPlayingHint, room.maxWidth)
+            : _playing(context, track, room.maxWidth, isPlaying: playing),
+      ),
+    );
+  }
+
+  Widget _nothingPlaying(
+    BuildContext context,
+    NothingPlayingHint? hint,
+    double width,
+  ) => Row(
+    children: [
+      ..._coverPlace(const CoverPlaceholder()),
+      // Wide enough for the longest sentence, but for the largest text in the
+      // narrowest bar.
+      SizedBox(
+        width: math.min(464 * textScaleOf(context), 0.6 * width),
+        child: PlayerNames(
+          'Nothing playing',
+          below: hint?.sentence,
+          belowStep: .detail,
+        ),
+      ),
+      const Expanded(flex: 300, child: PrintedLine(value: 0, look: .thin)),
+      const Spacer(flex: 216),
+    ],
+  );
+
+  Widget _playing(
+    BuildContext context,
+    PlayerTrack track,
+    double width, {
+    required bool isPlaying,
+  }) {
+    final afterCover =
+        width -
+        (_beforeCover + _cover + _beforeNames) -
+        (_beforeButtons + 5 * _buttonsApart + _afterButtons);
+    final seekWidth = _seekWidth(context, track.length, afterCover);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: PlayerTrackPress(
+            onOpenPlayer: onOpenPlayer,
+            child: _buildTrack(
+              context,
+              track,
+              math.max(0, afterCover - seekWidth - _beforePosition),
+              isPlaying: isPlaying,
+            ),
+          ),
+        ),
+        const SizedBox(width: _beforePosition),
+        SizedBox(
+          width: seekWidth,
+          child: PaintedApart(child: PlayerSeekLine(length: track.length)),
+        ),
+        const SizedBox(width: _beforeButtons),
+        const PlayerButtons(apart: _buttonsApart, hasShuffleAndRepeat: true),
+        const SizedBox(width: _afterButtons),
+      ],
+    );
+  }
+
+  /// How much of [room] the line of the position gets; the names get the rest.
+  /// In a narrow place the line gives up more than they do, until the slider
+  /// is as short as it can be.
+  double _seekWidth(BuildContext context, Duration? length, double room) =>
+      math.min(
+        math.max(0, room - _beforePosition),
+        math.max(
+          (room - 52) * 5 / 7,
+          PlayerSeekLine.leastWidthAt(context, length: length),
+        ),
+      );
+
+  /// The cover, and in [room] the names with the bars at their right. The names
+  /// leave the room of the bars also while those are away; the bars are away
+  /// where the names would have no room.
+  Widget _buildTrack(
+    BuildContext context,
+    PlayerTrack track,
+    double room, {
+    required bool isPlaying,
+  }) {
+    final besideBars = room - _beforeBars - PlayingBars.widthAt(context);
+    final hasBars = besideBars >= 27;
+    return Row(
+      children: [
+        ..._coverPlace(Cover(track.coverArtId)),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: hasBars ? besideBars : room),
+          child: PlayerNames(
+            track.title,
+            below: track.artist,
+            belowStep: .body,
+          ),
+        ),
+        if (isPlaying && hasBars) ...[
+          const SizedBox(width: _beforeBars),
+          const _RaisedBars(),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _coverPlace(Widget cover) => [
+    const SizedBox(width: _beforeCover),
+    SizedBox.square(dimension: _cover, child: cover),
+    const SizedBox(width: _beforeNames),
+  ];
+}
+
+/// The moving bars beside the title: they end at the middle of the bar.
+class _RaisedBars extends StatelessWidget {
+  const _RaisedBars();
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+    offset: Offset(0, -PlayingBars.heightAt(context) / 2),
+    child: const PlayingBars(),
+  );
 }
