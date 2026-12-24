@@ -8,14 +8,11 @@ import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/cover.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/fake_covers.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/painted_pixels.dart';
 import '../../helpers/render_capture.dart';
-import '../../helpers/run_async_until.dart';
 import '../../helpers/test_offline.dart';
-import '../design/approved_cover_pictures.dart';
 import 'cover_stage.dart';
 
 const _compact = Size(390, 844);
@@ -255,13 +252,9 @@ Future<List<PaintedPixels>> _draw(
   required String theme,
   required Size screen,
 }) async {
-  final pictures = <int, ui.Image>{};
-  await tester.runAsync(() async {
-    for (final (at: _, :album, style: _, shape: _) in covers) {
-      pictures[album] ??= await approvedCoverPicture(album);
-    }
+  final cache = await approvedCovers(tester, {
+    for (final drawn in covers) drawn.album,
   });
-  final cache = FakeCovers(ready: pictures);
   final offline = TestOffline(false);
   final prints = <PaintedPixels>[];
   await captureRenders(
@@ -292,15 +285,7 @@ Future<List<PaintedPixels>> _draw(
     ),
     beforeCapture: (tester) async {
       final shown = find.byType(Cover);
-      await runAsyncUntil(
-        tester,
-        () =>
-            find.byType(CoverPlaceholder).evaluate().isEmpty &&
-            shown.evaluate().every(
-              (cover) => pictureIn(tester, find.byWidget(cover.widget)) != null,
-            ),
-        reason: 'every cover to have its picture',
-      );
+      await untilEveryPicture(tester);
 
       expect(tester.takeException(), isNull);
       for (final (index, drawn) in covers.indexed) {

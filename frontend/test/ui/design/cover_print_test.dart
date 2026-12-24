@@ -68,8 +68,6 @@ void _sizeTests() {
   });
 }
 
-const _paper = Color(0xFF09090B);
-
 /// 248 pixels are 62 characters of 4 pixels each.
 const _size = (width: 248, columns: 62);
 
@@ -131,7 +129,6 @@ _Print _printed(
       masks: asDots
           ? _masks(inked, width: 2, height: 2)
           : _masks(inked, width: 6, height: 8),
-      paper: _paper,
       inks: _inks,
       seed: 3,
     ),
@@ -140,6 +137,9 @@ _Print _printed(
 
 bool _all(InkCharacter character) => true;
 bool _none(InkCharacter character) => false;
+
+/// Where nothing is printed.
+const _clear = Color(0x00000000);
 
 const _whole = Rect.fromLTWH(0, 0, 248, 248);
 
@@ -194,29 +194,61 @@ void _colourTests() {
     expect(b * 255, closeTo(136.5, 1));
   });
 
-  test('under the characters lies a faint wash of the colour, on the '
-      'paper', () {
+  test('between the characters lies a faint wash of the colour, which the '
+      'paper shows through', () {
     final print = _printed(_picture((_, _) => _grey(1)), inked: _none);
 
-    // From 0.32 * 0.6 to 0.32 of the way from the paper to white.
     for (final color in print.colours()) {
-      expect(color.a, 1);
-      expect(color.r * 255, inInclusiveRange(55, 89));
-      expect(color.b * 255, inInclusiveRange(56, 90));
+      // From 0.32 * 0.6 to 0.32.
+      expect(color.a, inInclusiveRange(0.19, 0.325));
+      expect([color.r, color.g, color.b], everyElement(color.a));
     }
     expect(print.colours().toSet().length, greaterThan(20));
   });
 
-  test('where the picture is black the paper shows, with a little dirt', () {
+  test('where the picture is black the print is clear, with a little dirt', () {
     final print = _printed(
       _picture((u, _) => _grey(u < 0.5 ? 0 : 1)),
     ).colours(const Rect.fromLTWH(0, 0, 100, 248));
 
-    expect(print.where((color) => color == _paper).length, greaterThan(10000));
-    expect(print.where((color) => color != _paper), isNotEmpty);
-    for (final color in print) {
-      expect(color.r * 255, lessThanOrEqualTo(9.01));
-      expect(color.b * 255, lessThanOrEqualTo(11.01));
+    expect(print.where((color) => color == _clear).length, greaterThan(10000));
+    expect(print.where((color) => color != _clear), isNotEmpty);
+    // The dirt is black too, and lets some of the paper through.
+    for (final Color(:a, :r, :g, :b) in print) {
+      expect(a, lessThan(0.9));
+      expect([r, g, b], everyElement(0));
+    }
+  });
+
+  test('ink over the wash has the colour of the wash, multiplied by how much '
+      'of the paper the two cover', () {
+    final masks = CharacterMasks(
+      characters: coverCharacters,
+      width: 6,
+      height: 8,
+      // Half as much ink as there can be.
+      ink: Uint8List(coverCharacters.length * 6 * 8)
+        ..fillRange(0, coverCharacters.length * 6 * 8, 128),
+    );
+    final print = _Print(
+      printInFullColour(
+        CoverPrintJob(
+          picture: _picture((_, _) => const Color(0xFFCC3366)),
+          size: _size,
+          masks: masks,
+          inks: _inks,
+          seed: 3,
+        ),
+      ),
+    );
+
+    final covers = {for (final color in print.colours()) color.a};
+    expect(covers.where((cover) => cover > 0.4 && cover < 0.9), isNotEmpty);
+    for (final Color(:a, :r, :g, :b) in print.colours()) {
+      // 1 - (1 - part)^1.5 for the parts 0.8, 0.2 and 0.4.
+      expect(r, closeTo(a * 0.9106, 0.006));
+      expect(g, closeTo(a * 0.2845, 0.006));
+      expect(b, closeTo(a * 0.5352, 0.006));
     }
   });
 }
@@ -328,20 +360,20 @@ void _inkTests() {
     });
   }
 
-  test('between the characters in two inks the paper is bare', () {
+  test('between the characters in two inks the print is clear', () {
     final print = _printed(
       _picture((_, _) => const Color(0xFFFF6666)),
       drawing: printInTwoInks,
       inked: _none,
     );
 
-    expect(print.colours().toSet(), {_paper});
+    expect(print.colours().toSet(), {_clear});
   });
 
   for (final (what, light, colours) in [
-    ('a dark shade is left bare', 0.2, {_paper}),
-    // The paper, and six tenths of the way from there to white.
-    ('a middle shade is typed lightly', 0.5, {_paper, const Color(0xFF9D9D9D)}),
+    ('a dark shade is left bare', 0.2, {_clear}),
+    // White that covers six tenths of the paper.
+    ('a middle shade is typed lightly', 0.5, {_clear, const Color(0x99999999)}),
   ]) {
     test('beside a light part $what in two inks', () {
       final print = _printed(
@@ -419,7 +451,7 @@ void _contrastTests() {
         inked: _isInItsCell,
         asDots: true,
       ).colours(area))
-        if (color != _paper) color.r,
+        if (color != _clear) color.r,
     ];
 
     // The line is the column of characters from 40 to 44.

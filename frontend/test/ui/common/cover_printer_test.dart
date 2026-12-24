@@ -168,7 +168,6 @@ void _runnerTests() {
           height: 3,
           ink: Uint8List(12),
         ),
-        paper: const Color(0xFF000000),
         inks: (
           text: const Color(0xFF010000),
           first: const Color(0xFF020000),

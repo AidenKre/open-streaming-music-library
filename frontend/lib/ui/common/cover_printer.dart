@@ -96,7 +96,6 @@ class CoverPrinter {
           picture: picture,
           size: size,
           masks: masks,
-          paper: theme.color(.background),
           inks: (
             text: theme.color(.text),
             first: theme.color(.firstInk),
