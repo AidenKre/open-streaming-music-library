@@ -46,8 +46,8 @@ class PageHeadExtents {
 
 /// The scroll offset of a page. It opens at a place, and goes to another one
 /// within the layout of a frame, when the height of all on the page is known.
-/// A page that still awaits its list stands at its top until it has that, and
-/// gives the place up when it is scrolled before.
+/// A page that awaits its list stands at its top until it has that, and gives
+/// the place up when it is scrolled before.
 class PageScrollController extends ScrollController {
   PageScrollController({required PageStart start, required bool awaitsList})
     : _landing = start,
@@ -70,7 +70,8 @@ class PageScrollController extends ScrollController {
   set awaitsList(bool value) {
     if (value == _awaitsList) return;
     _awaitsList = value;
-    if (_landing case final place? when !value) land(place);
+    // A list that is awaited again comes back where it is now.
+    if (value ? place : _landing case final place?) land(place);
   }
 
   /// Where the page is, or is to be once its list is there.

@@ -122,9 +122,9 @@ class PageSpec {
   /// Whether the [body] only stands in for a list that is still to come: while
   /// that loads, and while it could not be loaded.
   ///
-  /// The page then opens at its top, and goes to the place it is to have, such
-  /// as [start], in the first frame with the list. It gives that place up when
-  /// it is scrolled before.
+  /// The page then stands at its top, and goes to the place it is to have, such
+  /// as [start] or where it was with the list before, in the first frame with
+  /// the list. It gives that place up when it is scrolled before.
   final bool awaitsList;
 
   /// The slivers below the header, as wide as the page: their margins are their

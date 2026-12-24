@@ -80,12 +80,15 @@ class ErrorCardContent extends StatelessWidget {
   /// stand between them.
   static const _belowWrappedTitle = 14.0;
 
+  bool get _playsOffline => status.actions.contains(PageAction.playOffline);
+
+  bool get _hasWordsBelowTitle => status.reason != null || _playsOffline;
+
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
     final measures = _measures;
     final reason = status.reason;
-    final playsOffline = status.actions.contains(PageAction.playOffline);
     final buttons = [
       if (status.canRetry)
         Button(label: 'Try again', kind: .primary, onTap: onTryAgain),
@@ -117,7 +120,7 @@ class ErrorCardContent extends StatelessWidget {
                   _reason(context, reason),
                   const SizedBox(height: _belowReason),
                 ],
-                if (playsOffline)
+                if (_playsOffline)
                   Text(
                     isRoomy
                         ? 'Your downloaded music still plays offline.'
@@ -128,7 +131,7 @@ class ErrorCardContent extends StatelessWidget {
                   ),
                 if (buttons.isNotEmpty) ...[
                   SizedBox(
-                    height: playsOffline || reason != null
+                    height: _hasWordsBelowTitle
                         ? measures.aboveButtons
                         : measures.aboveButtonsAlone,
                   ),
@@ -157,9 +160,6 @@ class ErrorCardContent extends StatelessWidget {
   Widget _title(BuildContext context) {
     final osml = context.osml;
     final wraps = !OsmlMotion.allowedOf(context);
-    final isAlone =
-        status.reason == null &&
-        !status.actions.contains(PageAction.playOffline);
     final style = TextStyle(
       color: osml.color(.error),
       fontSize: _measures.titleSize,
@@ -168,7 +168,7 @@ class ErrorCardContent extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(
         left: _measures.titleLeft,
-        bottom: wraps && isAlone
+        bottom: wraps && !_hasWordsBelowTitle
             ? _belowWrappedTitle - _measures.aboveButtonsAlone
             : 0,
       ),

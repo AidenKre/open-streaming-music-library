@@ -40,6 +40,7 @@ void main() {
 
   _landingTests();
   _givenUpTests();
+  _awaitedAgainTests();
   _listValueTests();
 }
 
@@ -134,6 +135,30 @@ void _givenUpTests() {
     await show(isLoaded: true, count: 2);
     await tester.pumpAndSettle();
     expect(stage.offset, 0);
+  });
+}
+
+void _awaitedAgainTests() {
+  testWidgets('a page whose list has to be loaded again is where it was once '
+      'the list is back, and tells the frame no other place', (tester) async {
+    final told = <double>[];
+    final stage = PageStage(tester);
+    Future<void> show({required bool isLoaded}) async {
+      await stage.show(
+        _page(isLoaded: isLoaded),
+        frame: (page) => PageFrameScope(onOffset: told.add, child: page),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(isLoaded: true);
+    await stage.scrollTo(1200);
+    told.clear();
+
+    await show(isLoaded: false);
+    await show(isLoaded: true);
+    expect(stage.offset, 1200);
+    expect(told.toSet(), {1200});
   });
 }
 
