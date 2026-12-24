@@ -28,6 +28,7 @@ class PageSpec {
     this.slimHead,
     this.start,
     this.listValue,
+    this.awaitsList = false,
     required this.body,
   }) : assert(
          leading == null || (title == null && exit == null),
@@ -67,8 +68,8 @@ class PageSpec {
   ///
   /// It is asked first by the [exit] button and by all that asks the page's
   /// route to pop, as the system's back and Escape do; the page is left only
-  /// when it answers false or is null. The first page of a navigator is never
-  /// left.
+  /// when it answers false or is null, and no [PopScope] in the page refuses.
+  /// The first page of a navigator is never left.
   final bool Function()? onBack;
 
   /// Stand at the right end of the first line, before the bell.
@@ -117,6 +118,14 @@ class PageSpec {
   /// it is changed by [onBack], by the frame after that, the page goes to the
   /// offset at which it last had the new value.
   final Object? listValue;
+
+  /// Whether the [body] only stands in for a list that is still to come: while
+  /// that loads, and while it could not be loaded.
+  ///
+  /// The page then stands at its top, and goes to the place it is to have, such
+  /// as [start] or where it was with the list before, in the first frame with
+  /// the list. It gives that place up when it is scrolled before.
+  final bool awaitsList;
 
   /// The slivers below the header, as wide as the page: their margins are their
   /// own.
