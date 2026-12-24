@@ -19,8 +19,8 @@ Map<String, Object?> _decodeFields(String json) =>
     (jsonDecode(json) as Map).cast<String, Object?>();
 
 /// Every track an entry of the outbox edits, one row per entry and track. Two
-/// selects, so that a lookup of one track uses the index of each table; the
-/// cast keeps SQLite able to, which needs columns of one type in both.
+/// selects, so that a lookup of one track uses the index of each table. SQLite
+/// does that only while each column has one type in both, hence the cast.
 const _editedTracks =
     'SELECT id, status, write_mode, values_json, 0 AS in_batch, uuid_id, '
     'original_values_json FROM pending_edits WHERE uuid_id IS NOT NULL '
