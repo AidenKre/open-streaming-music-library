@@ -241,7 +241,10 @@ void main() {
       db.markTablesUpdated({db.pendingEdits});
       await tester.runAsync(pumpEventQueue);
       await tester.pump();
-      expect(find.text('2 edits pending • 2 conflicts'), findsOneWidget);
+      expect(
+        find.text('2 edits pending • 2 edits in conflict'),
+        findsOneWidget,
+      );
       await teardownTree(tester);
     });
 

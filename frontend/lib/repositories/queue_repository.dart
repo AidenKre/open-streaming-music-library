@@ -792,33 +792,19 @@ class QueueRepository {
     );
   }
 
-  Future<void> updateRepeatMode(int sessionId, String mode) {
-    return _fenced(
-      () =>
-          (_db.update(
-            _db.queueSessions,
-          )..where((s) => s.id.equals(sessionId))).write(
-            QueueSessionsCompanion(
-              repeatMode: Value(mode),
-              updatedAt: Value(_timestampSeconds()),
-            ),
-          ),
-    );
-  }
+  Future<void> updateRepeatMode(int sessionId, String mode) => _fenced(
+    () => _changeSession(
+      sessionId,
+      QueueSessionsCompanion(repeatMode: Value(mode)),
+    ),
+  );
 
-  Future<void> updateShuffleEnabled(int sessionId, bool enabled) {
-    return _fenced(
-      () =>
-          (_db.update(
-            _db.queueSessions,
-          )..where((s) => s.id.equals(sessionId))).write(
-            QueueSessionsCompanion(
-              shuffleEnabled: Value(enabled),
-              updatedAt: Value(_timestampSeconds()),
-            ),
-          ),
-    );
-  }
+  Future<void> updateShuffleEnabled(int sessionId, bool enabled) => _fenced(
+    () => _changeSession(
+      sessionId,
+      QueueSessionsCompanion(shuffleEnabled: Value(enabled)),
+    ),
+  );
 
   Future<void> replacePlayOrder(int sessionId, List<int> itemIds) =>
       _fenced(() => _replacePlayOrder(sessionId, itemIds));
@@ -1273,16 +1259,16 @@ class QueueRepository {
     );
   }
 
-  Future<void> _setCurrentItem(int sessionId, int currentItemId) {
-    return (_db.update(
-      _db.queueSessions,
-    )..where((s) => s.id.equals(sessionId))).write(
-      QueueSessionsCompanion(
-        currentItemId: Value(currentItemId),
-        updatedAt: Value(_timestampSeconds()),
-      ),
-    );
-  }
+  Future<void> _setCurrentItem(int sessionId, int currentItemId) =>
+      _changeSession(
+        sessionId,
+        QueueSessionsCompanion(currentItemId: Value(currentItemId)),
+      );
+
+  /// Writes [values] to the queue, which was changed now.
+  Future<void> _changeSession(int sessionId, QueueSessionsCompanion values) =>
+      (_db.update(_db.queueSessions)..where((s) => s.id.equals(sessionId)))
+          .write(values.copyWith(updatedAt: Value(_timestampSeconds())));
 
   Future<int> _countItems(int sessionId) async {
     final row = await _db
@@ -1311,10 +1297,8 @@ class QueueRepository {
     return row.read<int>('c');
   }
 
-  Future<void> _touchSession(int sessionId) {
-    return (_db.update(_db.queueSessions)..where((s) => s.id.equals(sessionId)))
-        .write(QueueSessionsCompanion(updatedAt: Value(_timestampSeconds())));
-  }
+  Future<void> _touchSession(int sessionId) =>
+      _changeSession(sessionId, const QueueSessionsCompanion());
 
   Future<void> _touchSessions(Set<int> sessionIds) async {
     if (sessionIds.isEmpty) return;
