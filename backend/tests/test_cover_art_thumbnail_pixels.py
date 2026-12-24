@@ -1,12 +1,15 @@
 """Cover art thumbnails keep what the full picture shows: the EXIF orientation of
-a JPEG and the transparent parts of a picture, composited rather than dropped."""
+a JPEG, the transparent parts of a picture, composited rather than dropped, and the
+colours its own profile gives it."""
 
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from app.services.cover_art_thumbnails import THUMBNAIL_BACKGROUND, thumbnail_bytes
+from tests.icc_profiles import linear_grey, red_and_blue_swapped
 
 
 def _thumbnail(path: Path, size: int) -> Image.Image:
@@ -50,3 +53,88 @@ def test_transparent_parts_of_a_picture_show_the_background(tmp_path: Path) -> N
     assert opaque[0] > 150 and opaque[1] < 90, opaque
     pairs = zip(transparent, THUMBNAIL_BACKGROUND, strict=True)
     assert all(abs(c - b) <= 6 for c, b in pairs), transparent
+
+
+def _shown(path: Path, picture: Image.Image, profile: bytes | None) -> tuple[int, int, int]:
+    """The middle of the thumbnail of ``picture``, stored at ``path`` with ``profile``."""
+    kind = "JPEG" if path.suffix == ".jpg" else "PNG"
+    picture.save(path, kind, icc_profile=profile, **({"quality": 95} if kind == "JPEG" else {}))
+    with _thumbnail(path, 128) as thumb:
+        return _rgb(thumb, (thumb.width // 2, thumb.height // 2))
+
+
+def _is_near(shown: tuple[int, int, int], expected: tuple[int, int, int]) -> bool:
+    # A JPEG gives a flat colour back to within a few steps.
+    return all(abs(a - b) <= 4 for a, b in zip(shown, expected, strict=True))
+
+
+@pytest.mark.parametrize(
+    "name, picture, profile, expected",
+    [
+        (
+            "a.jpg",
+            Image.new("RGB", (900, 600), (200, 90, 30)),
+            red_and_blue_swapped(),
+            (30, 90, 200),
+        ),
+        (
+            "a.png",
+            Image.new("RGB", (300, 300), (200, 90, 30)),
+            red_and_blue_swapped(),
+            (30, 90, 200),
+        ),
+        (
+            "a.png",
+            Image.new("RGB", (300, 300), (200, 90, 30)).quantize(4),
+            red_and_blue_swapped(),
+            (30, 90, 200),
+        ),
+        # Half of the light is 188 in sRGB.
+        ("a.jpg", Image.new("L", (300, 300), 128), linear_grey(), (188, 188, 188)),
+    ],
+    ids=["jpeg", "png", "palette", "grey"],
+)
+def test_a_picture_with_its_own_profile_is_converted_to_srgb(
+    tmp_path: Path,
+    name: str,
+    picture: Image.Image,
+    profile: bytes,
+    expected: tuple[int, int, int],
+) -> None:
+    shown = _shown(tmp_path / name, picture, profile)
+
+    assert _is_near(shown, expected), shown
+
+
+def test_transparent_parts_stay_the_background_when_the_colours_are_converted(
+    tmp_path: Path,
+) -> None:
+    raw = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    raw.paste((200, 90, 30, 255), (0, 0, 150, 300))
+    source = tmp_path / "transparent.png"
+    raw.save(source, "PNG", icc_profile=red_and_blue_swapped())
+
+    with _thumbnail(source, 128) as thumb:
+        opaque = _rgb(thumb, (20, 64))
+        transparent = _rgb(thumb, (110, 64))
+
+    assert _is_near(opaque, (30, 90, 200)), opaque
+    assert _is_near(transparent, THUMBNAIL_BACKGROUND), transparent
+
+
+def test_only_a_profile_that_can_be_used_changes_the_colours(tmp_path: Path) -> None:
+    raw = Image.new("RGB", (300, 300), (200, 90, 30))
+    whole = red_and_blue_swapped()
+    shown = {
+        name: _shown(tmp_path / f"{name}.jpg", raw, profile)
+        for name, profile in {
+            "whole": whole,
+            "none": None,
+            "not a profile": b"not a profile",
+            "cut short": whole[:200],
+            "of grey pixels": linear_grey(),
+        }.items()
+    }
+
+    assert _is_near(shown.pop("whole"), (30, 90, 200))
+    assert all(_is_near(colour, (200, 90, 30)) for colour in shown.values()), shown
