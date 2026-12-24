@@ -164,19 +164,13 @@ LeastInk _leastInkOf(OsmlTokens osml) => LeastInk.on(
 void _rainTests() {
   const List<OsmlColor> texts = [.text, .textMuted, .error, .success, .warning];
 
-  test('a text keeps its contrast over a drop, a splash and the water of the '
-      'rain on the background, in both themes', () {
+  test('a text keeps its contrast over a drop of rain on the background, in '
+      'both themes', () {
     for (final MapEntry(key: theme, value: osml) in osmlThemes.entries) {
-      final rain = Rainfall(
-        const Size(390, 844),
-        edge: 732,
-        leastInk: _leastInkOf(osml),
-      );
+      final rain = Rainfall(const Size(390, 844), leastInk: _leastInkOf(osml));
       final marks = [
-        for (var second = 0; second < 20; second++) ...[
+        for (var second = 0; second < 20; second++)
           for (final drop in rain.dropsAt(Duration(seconds: second))) ...drop,
-          ...rain.waterAt(Duration(seconds: second)),
-        ],
       ];
       for (final ink in const [OsmlColor.firstInk, OsmlColor.secondInk]) {
         final densest = [
@@ -191,7 +185,7 @@ void _rainTests() {
           expect(
             contrastRatio(osml.color(text), ground),
             greaterThanOrEqualTo(4.5),
-            reason: '${text.name} over the rain in ${ink.name}, $theme',
+            reason: '${text.name} over a drop of ${ink.name}, $theme',
           );
         }
       }

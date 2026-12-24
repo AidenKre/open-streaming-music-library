@@ -10,8 +10,7 @@ import 'rain_marks.dart';
 /// again without a seam.
 ///
 /// Every character is struck twice, in one ink and, a little off and paler, in
-/// the other. The marks are in the order they are struck in, and each has at
-/// most 20% of its ink, so that a text stays readable over it.
+/// the other. The marks are in the order they are struck in.
 class Rainfall {
   Rainfall(this.page, {required this.leastInk, this.edge});
 
@@ -26,7 +25,8 @@ class Rainfall {
   late final List<_Drop> _drops = _dropsOf(page, edge);
 
   /// The marks of each drop in sight. A drop falls down and to the left, and
-  /// its characters lean with it.
+  /// its characters lean with it. They have at most 20% of their ink, so that a
+  /// text stays readable over them.
   List<List<RainMark>> dropsAt(Duration time) {
     final now = rainSecondsAt(time);
     return [
@@ -36,8 +36,8 @@ class Rainfall {
     ];
   }
 
-  /// The splashes on the [edge] and the line of water along it; none without an
-  /// edge.
+  /// The splashes on the [edge] and the line of water along it, at full ink;
+  /// none without an edge.
   List<RainMark> waterAt(Duration time) {
     final edge = this.edge;
     if (edge == null) return const [];
@@ -87,9 +87,7 @@ class Rainfall {
       turn: _lean,
       weight: FontWeight(weight.round()),
       isFirstInk: drop.isFirstInk,
-      opacity:
-          _inkBehindText *
-          leastInk.orMore(strength, isFirstInk: drop.isFirstInk),
+      opacity: 0.2 * leastInk.orMore(strength, isFirstInk: drop.isFirstInk),
     ));
   }
 
@@ -121,12 +119,10 @@ class Rainfall {
         turn: 0,
         weight: FontWeight(520 + 60 * level),
         isFirstInk: isFirstInk,
-        opacity:
-            _inkBehindText *
-            leastInk.orMore(
-              0.6 + 0.4 * math.min(1, depth),
-              isFirstInk: isFirstInk,
-            ),
+        opacity: leastInk.orMore(
+          0.6 + 0.4 * math.min(1, depth),
+          isFirstInk: isFirstInk,
+        ),
       ));
       if (depth < 1.5) continue;
       yield* strikeTwice((
@@ -136,7 +132,7 @@ class Rainfall {
         turn: 0,
         weight: const FontWeight(520),
         isFirstInk: isFirstInk,
-        opacity: _inkBehindText * leastInk.orMore(0, isFirstInk: isFirstInk),
+        opacity: leastInk.orMore(0, isFirstInk: isFirstInk),
       ));
     }
   }
@@ -154,9 +150,6 @@ class Rainfall {
         (1.2 - 0.5 * dried);
   }
 }
-
-/// The share of its ink that a mark has, for a text may stand over any of them.
-const _inkBehindText = 0.2;
 
 /// The angle of the fall from the vertical, and of the characters with it.
 const _lean = 20 * math.pi / 180;
@@ -314,9 +307,7 @@ Iterable<RainMark> _splashOf(
         turn: 0,
         weight: const FontWeight(860),
         isFirstInk: isFirstInk,
-        opacity:
-            _inkBehindText *
-            leastInk.orMore(1 - 0.3 * part, isFirstInk: isFirstInk),
+        opacity: leastInk.orMore(1 - 0.3 * part, isFirstInk: isFirstInk),
       ),
       outOfRegister: const Offset(1.65, 1.65),
       inkShare: 0.9,
