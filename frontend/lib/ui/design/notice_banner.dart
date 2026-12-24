@@ -40,7 +40,8 @@ enum NoticeSeverity {
 ///
 /// A screen reader hears the severity, the title and the detail as one item and
 /// the x as another, 'Dismiss Offline'. A [progress] is an item of its own
-/// between them, with the title and the percentage.
+/// between them, with the title and the percentage, or the title alone while
+/// the part that is done is unknown.
 class NoticeBanner extends StatelessWidget {
   const NoticeBanner({
     super.key,
@@ -57,10 +58,9 @@ class NoticeBanner extends StatelessWidget {
   /// A sentence under [title]; null when there is none.
   final String? detail;
 
-  /// The part that is done, from 0 to 1, as a [ProgressBar] below the texts.
-  /// Null when nothing is under way or the part is not known: then there is no
-  /// bar.
-  final double? progress;
+  /// How far the work is that the notice is about, as a [ProgressBar] below the
+  /// texts. Null when nothing is under way: then there is no bar.
+  final WorkProgress? progress;
 
   /// Called for a press on the x. The parent then takes the banner away.
   final VoidCallback onDismiss;
@@ -119,13 +119,14 @@ class NoticeBanner extends StatelessWidget {
           spokenFirst: word,
           left: signsLeft + 38,
           right: targetsRight + toFramesLeft,
-          below: progress == null
-              ? null
-              : Padding(
-                  // The marks at its ends reach past it.
-                  padding: const EdgeInsets.only(left: 3, right: 8),
-                  child: ProgressBar(label: title, value: progress),
-                ),
+          below: switch (progress) {
+            null => null,
+            (:final part) => Padding(
+              // The marks at its ends reach past it.
+              padding: const EdgeInsets.only(left: 3, right: 8),
+              child: ProgressBar(label: title, value: part),
+            ),
+          },
         ),
         Positioned(
           right: targetsRight,

@@ -30,7 +30,7 @@ NoticeBanner _notice({
   NoticeSeverity severity = .warning,
   String title = 'Offline',
   String? detail,
-  double? progress,
+  WorkProgress? progress,
   VoidCallback? onDismiss,
 }) => NoticeBanner(
   severity: severity,
@@ -100,22 +100,23 @@ void _severityTests() {
 }
 
 void _progressTests() {
-  testWidgets('a banner has a bar below its texts when the progress is known, '
-      'also at 0, and none when it is not', (tester) async {
+  testWidgets('a banner has a bar below its texts while work is under way, '
+      'also at 0 and while the part is unknown, and else none', (tester) async {
     final bar = find.byType(ProgressBar);
-    for (final (progress, percent) in [(0.0, '0%'), (0.4, '40%')]) {
+    for (final (part, percent) in [(0.0, '0%'), (0.4, '40%'), (null, '')]) {
       await pumpPiece(
         tester,
         _notice(
           severity: .info,
           title: 'Uploading 12 files',
           detail: '5 are done',
-          progress: progress,
+          progress: (part: part),
         ),
         width: 370,
       );
 
-      expect(find.semantics.byValue(percent), findsOne, reason: percent);
+      expect(tester.widget<ProgressBar>(bar).value, part);
+      expect(spokenNode('Uploading 12 files').value, percent);
       expect(spokenLabels(tester), [
         'Information\nUploading 12 files\n5 are done',
         'Uploading 12 files',

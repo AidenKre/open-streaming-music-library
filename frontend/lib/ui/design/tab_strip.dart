@@ -232,11 +232,13 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   void _scrollToChosen({required bool glides}) {
     if (!mounted || !_controller.hasClients || _chosenIndex < 0) return;
     final offset = _offsetFor(_chosenIndex, from: _controller.offset);
-    if (offset == _controller.offset) return;
-    if (!glides || !OsmlMotion.allowedOf(context)) {
+    final isThere = offset == _controller.offset;
+    if (isThere && _glideEnd == null) return;
+    // Where the tab stands well already, this ends a glide to another one.
+    if (isThere || !glides || !OsmlMotion.allowedOf(context)) {
       return _controller.jumpTo(offset);
     }
-    unawaited(_glideTo(offset));
+    if (offset != _glideEnd) unawaited(_glideTo(offset));
   }
 
   Future<void> _glideTo(double offset) async {

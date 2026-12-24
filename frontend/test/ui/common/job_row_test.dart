@@ -43,7 +43,7 @@ JobRow _upload({
   String title = 'Still Air.flac',
   List<String> details = const ['Uploading', '5.3 MB of 18 MB'],
   JobStatus? status,
-  JobProgress? progress,
+  WorkProgress? progress,
   List<Button> buttons = const [],
 }) => JobRow(
   cover: Semantics(label: 'Cover', child: const SizedBox.expand()),
@@ -262,7 +262,7 @@ void _spokenTests() {
   ) async {
     for (final room in [_onCompact, _onWide]) {
       for (final (progress, status, spoken)
-          in <(JobProgress?, JobStatus?, String)>[
+          in <(WorkProgress?, JobStatus?, String)>[
             (null, null, _spokenUpload),
             (
               (part: null),

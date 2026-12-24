@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
@@ -82,7 +84,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
     takesPlaceOfScreen: false,
   ),
   OpenExternalLink(:final link) => RunsAction(
-    (_, ref) => unawaited(ref.read(lastfmLinksProvider).open(link)),
+    (_, ref) => unawaited(_openLink(ref, link)),
     takesPlaceOfScreen: false,
   ),
 };
@@ -94,8 +96,10 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 
 /// Does at once what the switch answers to [destination]: opens a page through
 /// the shared navigation, shows a tab at its root, puts an old page on top of
-/// all that is on the session host, or runs an action. Before a page or the
-/// root of a tab is shown, all that lies above the frame is closed.
+/// all that is on the session host, or runs an action. A page that is on top of
+/// the tab it belongs to already is shown there and not opened once more.
+/// Before a page or the root of a tab is shown, all that lies above the frame
+/// is closed.
 ///
 /// [context] is below the session host and below the frame's `PageFrameScope`,
 /// whose panel area the item menu opens in. [ref] outlives the actions started
@@ -109,7 +113,14 @@ void openDestination(
   switch (ref.read(destinationSwitchProvider)(destination)) {
     case OpensPage(:final tab):
       SessionHost.closeAboveRoot(context);
-      navigation.open(destination, tab: tab);
+      final isOnTop =
+          tab != null &&
+          ref.read(navigationProvider).stackOf(tab).lastOrNull == destination;
+      if (isOnTop) {
+        navigation.selectTab(tab);
+      } else {
+        navigation.open(destination, tab: tab);
+      }
     case OpensAboveFrame(:final page):
       SessionHost.push(context, page);
     case ShowsTabRoot(:final tab):
@@ -169,6 +180,13 @@ RunsAction _above(
   (context, ref) => run(SessionHost.sheetContext(context), ref),
   takesPlaceOfScreen: takesPlaceOfScreen,
 );
+
+/// Opens [link] in the browser of the system, or says that none has opened.
+Future<void> _openLink(WidgetRef ref, LastfmLink link) async {
+  final effects = ref.read(effectsCommandsProvider);
+  if (await ref.read(lastfmLinksProvider).open(link)) return;
+  effects.showToast(const ToastMessage(lastfmLinkNotOpenedText));
+}
 
 /// Picking goes to the tracks, where the old per-track actions are.
 DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {

@@ -5,7 +5,7 @@ import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/design/window_margins.dart';
 
-/// The toast with [message], where it stands in the [Stack] of the window, of
+/// The toast with [message], where it stands in the [Overlay] of the window, of
 /// which the frame takes [frameHeight] at the bottom.
 class ShownToast extends StatelessWidget {
   const ShownToast({
