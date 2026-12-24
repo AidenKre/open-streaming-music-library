@@ -1,3 +1,4 @@
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -54,39 +55,29 @@ class LogoutLosses {
   /// uncounted line once if any count is unknown.
   List<String> get lines {
     final out = <String>[];
-    void add(int? n, String Function(int n, bool one) text) {
-      if (n != null && n > 0) out.add(text(n, n == 1));
+    void add(int? n, String one, String many) {
+      if (n != null && n > 0) out.add(countText(n, one, many));
     }
 
     add(
       unsentUploads,
-      (n, one) =>
-          one ? "1 upload that didn't finish" : "$n uploads that didn't finish",
+      "1 upload that didn't finish",
+      "uploads that didn't finish",
     );
-    add(
-      reviewDrafts,
-      (n, one) => one ? 'Tags typed for 1 upload' : 'Tags typed for $n uploads',
-    );
+    if (reviewDrafts case final n? when n > 0) {
+      out.add('Tags typed for ${countText(n, '1 upload', 'uploads')}');
+    }
     add(
       unsentReviews,
-      (n, one) => one
-          ? '1 upload confirmed in Review, not yet answered'
-          : '$n uploads confirmed in Review, not yet answered',
+      '1 upload confirmed in Review, not yet answered',
+      'uploads confirmed in Review, not yet answered',
     );
-    add(
-      unsentCancels,
-      (n, one) =>
-          one ? '1 upload being cancelled' : '$n uploads being cancelled',
-    );
-    add(
-      unsentDeletions,
-      (n, one) => one ? '1 track deletion' : '$n track deletions',
-    );
+    add(unsentCancels, '1 upload being cancelled', 'uploads being cancelled');
+    add(unsentDeletions, '1 track deletion', 'track deletions');
     add(
       unconfirmedDeletions,
-      (n, one) => one
-          ? "1 track deletion the server hasn't confirmed"
-          : "$n track deletions the server hasn't confirmed",
+      "1 track deletion the server hasn't confirmed",
+      "track deletions the server hasn't confirmed",
     );
     if (_all.any((c) => c == null)) out.add(uncountedSummary);
     return out;

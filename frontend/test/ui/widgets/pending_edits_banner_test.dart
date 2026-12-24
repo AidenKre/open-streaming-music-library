@@ -18,6 +18,8 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/stamped_server.dart' show seedTrackRow;
 import '../../helpers/test_database.dart';
 
+const _twoInConflict = '2 edits pending • 2 edits in conflict';
+
 void main() {
   testWidgets('rejected edit is visible with its reason and dismissible', (
     tester,
@@ -53,7 +55,7 @@ void main() {
     await tester.pump(); // first stream emission
 
     // A rejection is not silent: the banner surfaces it and invites review.
-    expect(find.textContaining('1 rejected'), findsOneWidget);
+    expect(find.textContaining('1 edit rejected'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
 
     await tester.tap(find.byType(InkWell));
@@ -234,14 +236,14 @@ void main() {
       await insertEdit(db, 'p2', status: 'pending');
       await insertEdit(db, 'c1', status: 'conflicted');
       await pumpBanner(tester, db);
-      expect(find.text('2 edits pending • 1 conflict'), findsOneWidget);
+      expect(find.text('2 edits pending • 1 edit in conflict'), findsOneWidget);
 
       await insertEdit(db, 'c2', status: 'conflicted');
       // customStatement does not notify drift's streams; a real write does.
       db.markTablesUpdated({db.pendingEdits});
       await tester.runAsync(pumpEventQueue);
       await tester.pump();
-      expect(find.text('2 edits pending • 2 conflicts'), findsOneWidget);
+      expect(find.text(_twoInConflict), findsOneWidget);
       await teardownTree(tester);
     });
 

@@ -12,7 +12,6 @@ import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -27,6 +26,7 @@ import 'package:frontend/services/duplicates/duplicates_header.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
@@ -209,7 +209,7 @@ class DuplicatesController extends ChangeNotifier
       (_, _) => _notify(),
     );
     _blockedSub = _ref.container.listen(
-      libraryToolsServerBlockedProvider,
+      serverBlockedProvider,
       (_, _) => _notify(),
     );
     // Jobs started elsewhere count too.
@@ -517,14 +517,14 @@ class DuplicatesController extends ChangeNotifier
   @override
   String get unreachableText => duplicatesUnreachableText(
     libraryToolsUnreachable(
-      blocked: _ref.read(libraryToolsServerBlockedProvider),
+      blocked: _ref.read(serverBlockedProvider),
       refusal: _refusal,
     ),
   );
 
   @override
   bool get connectionRetryHelps =>
-      libraryToolsRetryHelps(_ref.read(libraryToolsServerBlockedProvider));
+      libraryToolsRetryHelps(_ref.read(serverBlockedProvider));
 
   @override
   String? get message => _message;

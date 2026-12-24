@@ -7,6 +7,7 @@ import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/history/history_sync_triggers.dart';
@@ -28,6 +29,7 @@ final Provider<HistoryRepository> historyRepositoryProvider =
       (ref) => HistoryRepository(
         ref.read(databaseProvider),
         binding: ref.read(serverBindingRepositoryProvider),
+        clock: ref.read(clockProvider),
         onLocalInsert: () {
           if (ref.mounted) ref.read(historySyncTriggersProvider).localInsert();
         },

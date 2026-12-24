@@ -49,7 +49,7 @@ String? usageLineText(UploadUsage? usage) {
 String? waitingToCheckText(UploadUsage? usage) {
   final n = usage?.waitingToCheck;
   if (n == null || n <= 0) return null;
-  return '${formatCount(n)} ${n == 1 ? 'file' : 'files'} waiting to be checked';
+  return '${countText(n, '1 file', 'files')} waiting to be checked';
 }
 
 /// Said while the server holds its background work back and files wait to be
@@ -74,7 +74,7 @@ String? tallyText({
   int needAttention = 0,
 }) {
   return joinKnownFacts([
-    if (total != null) '${formatCount(total)} ${total == 1 ? 'file' : 'files'}',
+    if (total != null) countText(total, '1 file', 'files'),
     if (tally.imported > 0) '${formatCount(tally.imported)} imported',
     if (tally.skipped > 0)
       '${formatCount(tally.skipped)} skipped (already in your library)',
@@ -356,7 +356,7 @@ class UploadCounts {
 
   /// "5 files · 2 in progress · 1 done"; empty groups left out.
   String get summaryText => [
-    '${formatCount(total)} ${total == 1 ? 'file' : 'files'}',
+    countText(total, '1 file', 'files'),
     if (inProgress > 0) '${formatCount(inProgress)} in progress',
     if (waitingForFolder > 0)
       '${formatCount(waitingForFolder)} waiting for the folder',

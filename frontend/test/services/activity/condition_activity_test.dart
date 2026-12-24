@@ -135,10 +135,11 @@ final List<_Case> _workLeftCases = [
       id: 'edit:unanswered',
       kind: ActivityKind.editsToAnswer,
       severity: ActivitySeverity.error,
-      title: '2 conflicts • 3 rejected',
+      title: '2 edits in conflict • 3 edits rejected',
       destination: OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
       isWork: false,
+      problemCount: 5,
     ),
   ),
   (

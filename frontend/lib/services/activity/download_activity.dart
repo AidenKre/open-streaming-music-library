@@ -6,9 +6,7 @@ import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The downloads under way and the failed ones, an item each. The ids are
-/// fixed, so a closed "failed" banner also hides failures that come later,
-/// until no failed job is left.
+/// The downloads under way and the failed ones, an item each.
 final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final jobs = ref.watch(downloadManagerListenableProvider).state.jobs;
   final paused = ref.watch(streamsUnavailableNowProvider);
@@ -39,6 +37,7 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
         destination: const OpenDownloads(),
         endedTitle: 'No failed downloads left',
         isWork: false,
+        problemCount: failed,
       ),
   ];
 });
