@@ -205,7 +205,7 @@ class TestSeekQueuePlayer extends QueuePlayer {
   }
 
   @override
-  Future<void> seek(Duration position) async {
+  Future<void> seek(Duration position, {int? onItemId}) async {
     seekCalls.add(position);
     final error = seekError;
     if (error != null) Error.throwWithStackTrace(error, StackTrace.current);

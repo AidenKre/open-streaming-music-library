@@ -15,7 +15,10 @@ void main() {
   _heldTargetTests();
   _droppedTargetTests();
   _otherTrackTests();
+  _soughtEntryTests();
   _notSeekableTests();
+  _cancelTests();
+  _shorterLengthTests();
 }
 
 PlayerHarness _playingAtTenSeconds() =>
@@ -253,6 +256,17 @@ void _otherTrackTests() {
   }
 }
 
+void _soughtEntryTests() {
+  test('a seek names the queue entry that was dragged in', () async {
+    final harness = _playingAtTenSeconds();
+    _drag(harness, _fortySeconds);
+    await harness.report(playingAt(_tenSeconds, itemId: 7));
+    _drag(harness, _fortySeconds);
+
+    expect(harness.player.soughtEntries, [1, 7]);
+  });
+}
+
 void _notSeekableTests() {
   final notSeekable = {
     'a track of unknown length': playingAt(_tenSeconds, length: null),
@@ -275,4 +289,91 @@ void _notSeekableTests() {
       expect(harness.state.track?.canSeek, isNot(true));
     });
   }
+}
+
+void _cancelTests() {
+  test('a cancelled drag follows the player again and sends nothing', () async {
+    final harness = _playingAtTenSeconds();
+    harness.commands
+      ..startSeek()
+      ..dragSeek(_fortySeconds)
+      ..cancelSeek();
+    expect(harness.position, _tenSeconds);
+
+    await harness.report(playingAt(const Duration(seconds: 12)));
+    expect(harness.position, const Duration(seconds: 12));
+
+    harness.commands
+      ..dragSeek(_fortySeconds)
+      ..releaseSeek();
+    expect(harness.position, const Duration(seconds: 12));
+    expect(harness.player.calls, isEmpty);
+  });
+
+  test('a cancelled drag leaves the seek before it on its way', () async {
+    final harness = _playingAtTenSeconds();
+    _drag(harness, _fortySeconds);
+    harness.commands
+      ..startSeek()
+      ..dragSeek(const Duration(seconds: 70))
+      ..cancelSeek();
+    expect(harness.position, _fortySeconds);
+
+    await harness.report(playingAt(_fortySeconds));
+    await harness.report(playingAt(const Duration(seconds: 41)));
+    expect(harness.position, const Duration(seconds: 41));
+    expect(harness.player.calls, ['seek 40000']);
+  });
+}
+
+void _shorterLengthTests() {
+  const librarySays = Duration(minutes: 5);
+  const measured = Duration(minutes: 4, seconds: 50);
+  const nearTheEnd = Duration(minutes: 4, seconds: 58);
+  PlayerHarness playingLong() =>
+      PlayerHarness(playing: playingAt(_tenSeconds, length: librarySays));
+
+  /// The player reaches the end and, repeating the track, starts it again.
+  Future<void> expectFollowed(PlayerHarness harness) async {
+    await harness.report(playingAt(measured, length: measured));
+    expect(harness.position, measured);
+    await harness.report(
+      playingAt(const Duration(seconds: 3), length: measured),
+    );
+    expect(harness.position, const Duration(seconds: 3));
+  }
+
+  test('a track that turns out shorter during a drag is sought in no further '
+      'than its end, and followed from there', () async {
+    final harness = playingLong();
+    harness.commands
+      ..startSeek()
+      ..dragSeek(nearTheEnd);
+    expect(harness.position, nearTheEnd);
+
+    await harness.report(playingAt(_tenSeconds, length: measured));
+    expect(harness.position, measured);
+
+    harness.commands.releaseSeek();
+    expect(harness.position, measured);
+    expect(harness.player.calls, ['seek 290000']);
+    await expectFollowed(harness);
+  });
+
+  test('a track that turns out shorter after the release is followed from its '
+      'end', () async {
+    final harness = playingLong();
+    _drag(harness, nearTheEnd);
+    expect(harness.player.calls, ['seek 298000']);
+
+    await harness.report(playingAt(_tenSeconds, length: measured));
+    expect(harness.position, measured);
+    await expectFollowed(harness);
+  });
+
+  test('a position past the end is shown as the end', () async {
+    final harness = playingLong();
+    await harness.report(playingAt(nearTheEnd, length: measured));
+    expect(harness.position, measured);
+  });
 }

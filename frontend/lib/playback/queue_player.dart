@@ -1095,23 +1095,23 @@ class QueuePlayer extends Notifier<AudioState>
     }
   }
 
-  /// Seek, clamped here (not in the view): negative targets go to 0, and a
-  /// known duration bounds the end. An unknown duration is no upper bound.
-  Future<void> seek(Duration requested) {
-    return _serialize(() async {
-      final position = positionWithin(requested, state.playback.duration);
-      _startRebuildRun();
-      await _seekCurrentInLane(
-        position,
-        wantPlay: state.playback.playWhenReady,
-      );
-      state = state.copyWith(
-        playback: state.playback.copyWith(position: position),
-      );
-      _sinceCursorSave = _clock.stopwatch();
-      await _persistPlaybackCursor();
-    });
-  }
+  /// Goes to [requested], or the nearer end of the track. A seek made for the
+  /// queue entry [onItemId] is dropped once another one plays.
+  Future<void> seek(Duration requested, {int? onItemId}) =>
+      _serialize(() async {
+        if (onItemId != null && onItemId != _currentItemId) return;
+        final position = positionWithin(requested, state.playback.duration);
+        _startRebuildRun();
+        await _seekCurrentInLane(
+          position,
+          wantPlay: state.playback.playWhenReady,
+        );
+        state = state.copyWith(
+          playback: state.playback.copyWith(position: position),
+        );
+        _sinceCursorSave = _clock.stopwatch();
+        await _persistPlaybackCursor();
+      });
 
   /// Applies, shows and saves a volume change as one step, so a close (Log
   /// out, a reset, a disposed scope) never leaves the engine at a volume the

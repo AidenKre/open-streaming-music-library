@@ -105,8 +105,9 @@ enum NothingPlayingHint {
     short: 'Choose music once it loads',
   ),
 
+  /// The library has no tracks, as far as a finished sync can tell.
   libraryEmpty(
-    'The library is empty: upload or download music first',
+    'The library is empty: upload music first',
     short: 'The library is empty',
   );
 

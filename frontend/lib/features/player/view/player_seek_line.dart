@@ -57,7 +57,9 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
   void dispose() {
     if (_isDragged) {
       // No provider may change while the tree is built.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _seekNowhere());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _commands.cancelSeek(),
+      );
     }
     super.dispose();
   }
@@ -84,19 +86,14 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
 
   void _giveUp(double _) {
     _isDragged = false;
-    _seekNowhere();
+    _commands.cancelSeek();
   }
-
-  /// A seek that is let go before it was moved goes nowhere.
-  void _seekNowhere() => _commands
-    ..startSeek()
-    ..releaseSeek();
 
   @override
   Widget build(BuildContext context) {
     _commands = ref.watch(playerCommandsProvider);
     final length = widget.track.length;
-    final position = positionWithin(ref.watch(playerPositionProvider), length);
+    final position = ref.watch(playerPositionProvider);
     final osml = context.osml;
     // As wide as the length, so that the slider stays where it is.
     final positionWidth = math.max(
