@@ -6,22 +6,16 @@ import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tick_box.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
-/// The box on a cover while the user picks: a slab with the tick, or an empty
-/// frame, on a ground that tells it from the cover. The card takes its press
-/// and speaks for it.
+/// The box on a cover while the user picks: a slab with a tick, or a frame that
+/// is empty or, for what cannot be picked, has a dash in it. It lies on a
+/// ground that tells it from the cover. The card takes its press and speaks for
+/// it.
 class CoverTickBox extends StatelessWidget {
-  const CoverTickBox(
-    this.look, {
-    super.key,
-    required this.label,
-    this.seed = 0,
-  });
+  const CoverTickBox(this.look, {super.key, this.seed = 0});
 
   final TickBoxLook look;
-
-  /// What is picked with it.
-  final String label;
 
   /// Picks the marks of the box, so that neighbours are not drawn alike.
   final int seed;
@@ -30,30 +24,41 @@ class CoverTickBox extends StatelessWidget {
   static const size = 34.0;
 
   @override
-  Widget build(BuildContext context) {
-    final sign = Center(
-      child: Sign(
-        look.sign,
-        label: label,
-        weight: look.weight,
-        ink: look.isTicked ? .textInverse : look.ink,
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size * textScaleOf(context),
+    child: CustomPaint(
+      painter: CutPaperPainter(
+        color: context.osml.color(.background).withValues(alpha: 0.8),
+        cut: (seed: seed, amplitude: 0.6),
       ),
-    );
-    return SizedBox.square(
-      dimension: size * textScaleOf(context),
-      child: CustomPaint(
-        painter: CutPaperPainter(
-          color: context.osml.color(.background).withValues(alpha: 0.8),
-          cut: (seed: seed, amplitude: 0.6),
+      child: _box(context.osml),
+    ),
+  );
+
+  Widget _box(OsmlTokens osml) {
+    final markStyle = osml.type(.body).copyWith(fontSize: 20);
+    return switch (look) {
+      .ticked => Slab(
+        ink: .plain,
+        seed: seed,
+        child: Center(
+          child: SlabLabel(
+            OsmlSign.boxTick,
+            style: markStyle.copyWith(fontWeight: FontWeight.w800),
+          ),
         ),
-        child: look.isTicked
-            ? Slab(ink: .plain, seed: seed, child: sign)
-            : Box(
-                color: look.canBePicked ? .text : .borderStrong,
-                seed: seed,
-                child: sign,
-              ),
       ),
-    );
+      .empty => Box(color: .text, seed: seed, child: const SizedBox.expand()),
+      .unpickable => Box(
+        color: .borderStrong,
+        seed: seed,
+        child: Center(
+          child: Text(
+            OsmlSign.minus.characters,
+            style: markStyle.copyWith(color: osml.color(.textMuted)),
+          ),
+        ),
+      ),
+    };
   }
 }

@@ -126,9 +126,7 @@ class CardFace extends StatelessWidget {
           Positioned(
             left: _places.tick,
             top: _places.tick,
-            child: _part(
-              CoverTickBox(look, label: card.title, seed: card.title.length),
-            ),
+            child: _part(CoverTickBox(look, seed: card.title.length)),
           ),
         if (onPlay != null)
           Positioned(
