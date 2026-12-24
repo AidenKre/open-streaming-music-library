@@ -40,6 +40,10 @@ class EditFieldSpec:
     ffmpeg_key: str | None = None
     """The file tag name when it differs from the column (``None`` = same)."""
 
+    one_track_only: bool = False
+    """Tells the tracks of an album apart, so a batch of more than one track may not
+    edit it."""
+
     @property
     def file_tag(self) -> str:
         """The tag of the file that holds the field."""
@@ -48,7 +52,7 @@ class EditFieldSpec:
 
 # In display order — /app/info advertises fields in this order.
 EDIT_FIELD_SPECS: tuple[EditFieldSpec, ...] = (
-    EditFieldSpec("title", "Title", "text"),
+    EditFieldSpec("title", "Title", "text", one_track_only=True),
     EditFieldSpec("artist", "Artist", "text"),
     EditFieldSpec("album", "Album", "text"),
     EditFieldSpec("album_artist", "Album Artist", "text"),
@@ -56,7 +60,7 @@ EDIT_FIELD_SPECS: tuple[EditFieldSpec, ...] = (
     EditFieldSpec("year", "Year", "year", ffmpeg_key="date"),
     EditFieldSpec("date", "Date", "text"),
     EditFieldSpec("genre", "Genre", "text"),
-    EditFieldSpec("track_number", "Track Number", "int", ffmpeg_key="track"),
+    EditFieldSpec("track_number", "Track Number", "int", ffmpeg_key="track", one_track_only=True),
     EditFieldSpec("disc_number", "Disc Number", "int", ffmpeg_key="disc"),
 )
 

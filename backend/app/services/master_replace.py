@@ -244,16 +244,15 @@ def move_all_to_new_paths[T](
 
 def _journal_moves(library: Library, moves: Sequence[Move]) -> dict[Move, int]:
     """Record the moves, all of them or none; the journal row's id of each."""
+    if not moves:
+        return {}
     rows = [
         JournalRow(
             m.intent, m.uuid_id, str(m.source), str(m.dest), str(m.staged), m.conversion_job_id
         )
         for m in moves
     ]
-    if len(rows) > 1:
-        return dict(zip(moves, library.insert_journal_entries(rows), strict=True))
-    # One move is recorded by the call the crash matrix stops before.
-    return {m: library.insert_journal_entry(*row) for m, row in zip(moves, rows, strict=True)}
+    return dict(zip(moves, library.insert_journal_entries(rows), strict=True))
 
 
 def _undo_moves(

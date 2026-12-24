@@ -364,7 +364,9 @@ class TrackEditor:
 
     def _plan_copies(self, plan: _BatchPlan, turns: BatchTurns) -> list[_PlannedCopy]:
         """The new files the batch makes, once every track's file was looked at and
-        nothing lies where one of them would go."""
+        nothing lies where one of them would go. A new path is taken only for a batch
+        that is still the planned one: what lies there may be a listed track's own file,
+        moved by another edit after the look at it."""
         copies: list[_PlannedCopy] = []
         for uuid_id, fields in plan.edits.items():
             with turns.planning(uuid_id):
@@ -377,9 +379,11 @@ class TrackEditor:
         try:
             refuse_taken_paths(plan.library, ((copy.uuid_id, copy.dest) for copy in moving))
         except MoveRefused as refused:
+            plan.refuse_if_changed()
             raise self._stopped_by_a_move(plan.library, copies, refused) from refused
         for copy in moving:
             if is_occupied(copy.dest):
+                plan.refuse_if_changed()
                 raise TrackStopsBatch(copy.uuid_id, copy.title, NewPathOccupied())
         return copies
 
