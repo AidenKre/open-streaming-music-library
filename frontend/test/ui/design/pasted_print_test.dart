@@ -233,4 +233,25 @@ void _imageTests() {
       {OsmlTokens.dark.color(.background)},
     );
   });
+
+  testWidgets('given another print to follow, it draws that one as it changes '
+      'and leaves the first', (tester) async {
+    final image = _print(const Rect.fromLTWH(0, 0, 100, 100));
+    final first = ValueNotifier<ui.Image?>(image);
+    final second = ValueNotifier<ui.Image?>(null);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    bool isPrinted(PaintedPixels pixels) =>
+        pixels.pixelsIn(_cover).any((pixel) => isBlue(pixel.color));
+
+    expect(isPrinted(await _pixelsOf(tester, first)), isTrue);
+    expect(isPrinted(await _pixelsOf(tester, second)), isFalse);
+
+    second.value = image;
+    await tester.pump();
+    expect(isPrinted(await stagePixels(tester)), isTrue);
+    first.value = null;
+    await tester.pump();
+    expect(isPrinted(await stagePixels(tester)), isTrue);
+  });
 }

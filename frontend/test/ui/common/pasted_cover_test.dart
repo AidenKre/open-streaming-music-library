@@ -143,8 +143,8 @@ void _changeTests() {
     stage.prints.finish(_green);
     await runAsyncUntil(
       tester,
-      () => stage.covers.drawn.keys.any((key) => key.startsWith('3#')),
-      reason: 'the print of 3 to be stored',
+      () => stage.covers.drawn.length == 2,
+      reason: 'the print of 3 to be stored beside that of 1',
     );
     expect(await isPasted(null, .placeholder), isFalse);
     expect(stage.prints.seeds, [1, 2, 3]);
