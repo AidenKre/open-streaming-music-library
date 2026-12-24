@@ -85,8 +85,8 @@ def batch_edit_tracks(
       free in time, or the merge's names changed while its files were copied;
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
-    - 500 ``track_file_unreadable`` or ``master_write_failed`` (retryable): a file
-      that cannot be read, or written.
+    - 500 ``track_file_unreadable`` (not retryable): the server may not read a file;
+    - 500 ``master_write_failed`` (retryable): a file could not be written.
 
     When the file of one track stops the batch, the answer has its ``uuid_id``."""
     with batch_edit_errors():
