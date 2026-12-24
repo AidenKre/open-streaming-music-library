@@ -34,6 +34,7 @@ void main() {
   _leavingTests();
   _failingTests();
   _storingTests();
+  _clearedTests();
   _themeTests();
   _inkTests();
 }
@@ -326,6 +327,27 @@ void _storingTests() {
       () => stage.covers.drawn.values.single.length > 9,
       reason: 'the new print to be stored',
     );
+  });
+}
+
+void _clearedTests() {
+  testWidgets('a print is shown but not stored when the cache was cleared '
+      'while it was made', (tester) async {
+    final stage = _stage(tester);
+    await stage.show(const [Cover(1)]);
+    await stage.untilPrinting(1);
+
+    stage.covers.clears++;
+    stage.prints.finish(_green);
+    await stage.untilLook(coverOf(1), .picture);
+    await runAsyncUntil(
+      tester,
+      () => stage.covers.refused.isNotEmpty,
+      reason: 'the print to be refused',
+    );
+
+    expect(await _shownColours(tester), {_green});
+    expect(stage.covers.drawn, isEmpty);
   });
 }
 

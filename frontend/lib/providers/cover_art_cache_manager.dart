@@ -154,30 +154,27 @@ class CoverArtCacheManager implements LocalResettable {
   }) => coverCacheKey(_url(coverArtId), style: style, size: size);
 
   /// How often the disk cache was cleared, by [clear] or on its own.
-  int get _clears => switch (_cache) {
+  int get clears => switch (_cache) {
     CoverDiskCache(:final clears) => clears,
     _ => 0,
   };
 
-  /// The value of [_clears] when a drawn cover was asked for that is not
-  /// stored, by its key.
-  final _askedFor = <String, int>{};
-
   /// The file [storeDrawnCover] was given for [key]; null when there is none.
   Future<Uint8List?> drawnCover(String key) async {
-    _askedFor[key] = _clears;
     final stored = await _cache?.getFileFromCache(key);
-    if (stored == null) return null;
-    _askedFor.remove(key);
-    return stored.file.readAsBytes();
+    return stored?.file.readAsBytes();
   }
 
   /// Keeps [file], a drawn cover, in the disk cache, unless the cache was
-  /// cleared since [drawnCover] was asked for it: it is then drawn from a
-  /// picture that is gone. The system's media controls never get it.
-  Future<void> storeDrawnCover(String key, Uint8List file) async {
-    final askedFor = _askedFor.remove(key);
-    if (askedFor != null && askedFor != _clears) return;
+  /// cleared since [clears] was [clearsBefore], read before its picture was
+  /// loaded: that picture is then gone. The system's media controls never get
+  /// it.
+  Future<void> storeDrawnCover(
+    String key,
+    Uint8List file, {
+    required int clearsBefore,
+  }) async {
+    if (clearsBefore != clears) return;
     await _cache?.putFile(key, file);
   }
 

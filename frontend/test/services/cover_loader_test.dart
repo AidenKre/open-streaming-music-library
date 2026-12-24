@@ -194,7 +194,11 @@ void _drawnCoverTests() {
     expect(key, coverCacheKey(_url, style: .asciiFullColor, size: size));
     expect(await manager.drawnCover(key), isNull);
 
-    await manager.storeDrawnCover(key, Uint8List.fromList([1, 2, 3]));
+    await manager.storeDrawnCover(
+      key,
+      Uint8List.fromList([1, 2, 3]),
+      clearsBefore: manager.clears,
+    );
 
     expect(await manager.drawnCover(key), [1, 2, 3]);
     expect(await disk.cache.sizeInBytes(), 43);
@@ -211,21 +215,24 @@ void _drawnCoverTests() {
     expect(disk.server.urls, [_url]);
   });
 
-  test('a cover whose drawing began before Clear is not kept, one that is '
-      'drawn after it is', () async {
+  test('a cover whose drawing began before Clear is not kept, also when it is '
+      'asked for again meanwhile; one that is drawn after it is', () async {
     final disk = MemoryCoverCache();
     final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
     final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
 
     // The reset clears through the manager; the cache can be cleared alone.
     for (final clear in [manager.clear, disk.cache.clear]) {
+      final before = manager.clears;
       expect(await manager.drawnCover(key), isNull);
       await clear();
-      await manager.storeDrawnCover(key, Uint8List(3));
+      final after = manager.clears;
+      expect(await manager.drawnCover(key), isNull);
+      await manager.storeDrawnCover(key, Uint8List(3), clearsBefore: before);
 
       expect(await disk.cache.sizeInBytes(), 0);
       expect(await manager.drawnCover(key), isNull);
-      await manager.storeDrawnCover(key, Uint8List(5));
+      await manager.storeDrawnCover(key, Uint8List(5), clearsBefore: after);
       expect(await manager.drawnCover(key), hasLength(5));
       await clear();
     }
@@ -235,7 +242,11 @@ void _drawnCoverTests() {
     final manager = CoverArtCacheManager.noop(api: _api());
     final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
 
-    await manager.storeDrawnCover(key, Uint8List(3));
+    await manager.storeDrawnCover(
+      key,
+      Uint8List(3),
+      clearsBefore: manager.clears,
+    );
 
     expect(await manager.drawnCover(key), isNull);
   });
