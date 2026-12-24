@@ -31,6 +31,13 @@ ui.Image _print(Rect inked) {
   return image;
 }
 
+/// A print that says whether anything follows it.
+class _FollowedPrint extends ValueNotifier<ui.Image?> {
+  _FollowedPrint(super.value);
+
+  bool get isFollowed => hasListeners;
+}
+
 /// Shows [print] pasted at [_cover], which draws nothing itself.
 Future<PaintedPixels> _pixelsOf(
   WidgetTester tester,
@@ -237,15 +244,17 @@ void _imageTests() {
   testWidgets('given another print to follow, it draws that one as it changes '
       'and leaves the first', (tester) async {
     final image = _print(const Rect.fromLTWH(0, 0, 100, 100));
-    final first = ValueNotifier<ui.Image?>(image);
-    final second = ValueNotifier<ui.Image?>(null);
+    final first = _FollowedPrint(image);
+    final second = _FollowedPrint(null);
     addTearDown(first.dispose);
     addTearDown(second.dispose);
     bool isPrinted(PaintedPixels pixels) =>
         pixels.pixelsIn(_cover).any((pixel) => isBlue(pixel.color));
 
     expect(isPrinted(await _pixelsOf(tester, first)), isTrue);
+    expect(first.isFollowed, isTrue);
     expect(isPrinted(await _pixelsOf(tester, second)), isFalse);
+    expect(first.isFollowed, isFalse);
 
     second.value = image;
     await tester.pump();
@@ -253,5 +262,8 @@ void _imageTests() {
     first.value = null;
     await tester.pump();
     expect(isPrinted(await stagePixels(tester)), isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(second.isFollowed, isFalse);
   });
 }
