@@ -42,18 +42,20 @@ enum RowMoreLook {
   const RowMoreLook({
     required OsmlSign sign,
     required SignWeight weight,
-    required Size target,
+    required this.target,
     required Size? frame,
     required int seed,
   }) : _sign = sign,
        _weight = weight,
-       _target = target,
        _frame = frame,
        _seed = seed;
 
   final OsmlSign _sign;
   final SignWeight _weight;
-  final Size _target;
+
+  /// How large the place is that takes a press.
+  final Size target;
+
   final Size? _frame;
 
   /// Picks the marks of the frame.
@@ -71,7 +73,7 @@ class RowMoreButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scale = textScaleOf(context);
-    final Size(:width, :height) = look._target;
+    final Size(:width, :height) = look.target;
     final sign = Sign(
       look._sign,
       label: 'More',
@@ -147,8 +149,9 @@ class RowMoreSlot extends StatelessWidget {
   );
 }
 
-/// The [actions] of a row side by side, each in a frame and with a gap before
-/// it. Hidden ones take no room, and where there is too little they shrink.
+/// The [actions] of a row side by side, each in a frame, with a gap between two
+/// of them and [gapBefore] before the first. Hidden ones take no room, and
+/// where there is too little they shrink.
 class RowActionButtons extends StatelessWidget {
   /// [isSmall] is for a row in which they may cover what it says: each then
   /// lies on paper of its own.

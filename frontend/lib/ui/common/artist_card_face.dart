@@ -22,10 +22,11 @@ class ArtistCardFace extends StatelessWidget {
   final RowInput input;
 
   static const _pictureSize = 80.0;
+  static const _more = RowMoreLook.framed;
   static const _moreGap = 4.0;
 
   /// The room that '...' takes, with the gap before it.
-  static const _moreWidth = 44 + _moreGap;
+  static final _moreWidth = _more.target.width + _moreGap;
 
   bool get _hasMore => input.hasMoreWhile(isPicking: false);
 
@@ -163,7 +164,7 @@ class ArtistCardFace extends StatelessWidget {
                 ),
               if (_showsMore)
                 RowMoreSlot(
-                  look: .framed,
+                  look: _more,
                   gap: _moreGap,
                   isShown: true,
                   onTap: input.onMore!,

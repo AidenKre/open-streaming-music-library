@@ -56,8 +56,9 @@ enum PlayShuffleSize {
 /// narrower, and where that is not enough Shuffle stands below Play. In more
 /// room they begin at the left and stay as they are. The row has no margins.
 ///
-/// A screen reader finds two buttons, [playLabel] and [shuffleLabel], and after
-/// them the reason why they are off, where there is one.
+/// A screen reader finds a button for each callback that is given, [playLabel]
+/// and [shuffleLabel], and after them the reason why they are off, where there
+/// is one.
 class PlayShuffleRow extends StatelessWidget {
   const PlayShuffleRow({
     super.key,

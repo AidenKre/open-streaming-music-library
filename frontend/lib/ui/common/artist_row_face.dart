@@ -258,7 +258,7 @@ class ArtistRowFace extends StatelessWidget {
     right: _right,
     top: places.more,
     child: RowMoreSlot(
-      look: .framed,
+      look: ArtistRowPlaces.moreLook,
       gap: ArtistRowPlaces.moreGap,
       isShown: input.showsMore(
         always: row.alwaysShowsMore,

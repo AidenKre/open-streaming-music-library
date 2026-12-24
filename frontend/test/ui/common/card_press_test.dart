@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/cover_tick_box.dart';
+import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
@@ -28,6 +29,7 @@ void main() {
   }
   for (final kind in const <TileKind>[.track, .album, .artist]) {
     _pickingTests(kind);
+    _unpickableTests(kind);
     _tickedGroundTests(kind);
   }
 }
@@ -242,7 +244,7 @@ void _pickingTests(TileKind kind) {
 
         expect(typedButtons(tester), isEmpty);
         expect(buttonPlaces(tester), isEmpty);
-        expect(spokenLabels(tester), hasLength(1));
+        expect(spokenLabels(tester), [_spokenOf(kind)]);
         expect(
           spokenRow(tester, kind.sampleName).flagsCollection.isChecked,
           look.isTicked ? CheckedState.isTrue : CheckedState.isFalse,
@@ -253,6 +255,7 @@ void _pickingTests(TileKind kind) {
           linesOf(tester, onCover).map((line) => line.text.trim()).join(),
           _markIn(look),
         );
+        expect(_strengthOf(tester, onCover), 0.5);
         final box = tester.getCenter(onCover);
         expect((box - coverPlace(tester).topLeft).distance, lessThan(24));
         await tester.tapAt(box);
@@ -263,6 +266,51 @@ void _pickingTests(TileKind kind) {
     }
   }
 }
+
+/// A card can be one that plays and still cannot be picked.
+void _unpickableTests(TileKind kind) {
+  testWidgets('the ${kind.name} card that can play is dimmed only while it '
+      'cannot be picked, and the box on its cover with it', (tester) async {
+    for (final look in TickBoxLook.values) {
+      await showTile(
+        tester,
+        kind,
+        sampleTile(kind, RowReports(), tickBox: look),
+      );
+      final strength = look.canBePicked ? 1.0 : 0.5;
+      for (final part in [
+        find.byType(CoverTickBox),
+        find.byType(ItemCover),
+        find.text(kind.sampleName),
+      ]) {
+        expect(_strengthOf(tester, part), strength, reason: '$look, $part');
+      }
+    }
+  });
+}
+
+/// How strongly the card lets [part] of it be drawn: 1 where it is not dimmed.
+double _strengthOf(WidgetTester tester, Finder part) => tester
+    .widgetList<Opacity>(
+      find.descendant(
+        of: shownRow,
+        matching: find.ancestor(of: part, matching: find.byType(Opacity)),
+      ),
+    )
+    .fold(1, (strength, dimmed) => strength * dimmed.opacity);
+
+/// All that a screen reader says of the sample card of [kind] while nothing in
+/// it can play.
+String _spokenOf(TileKind kind) => [
+  switch (kind) {
+    .track => 'Track',
+    .album => 'Album',
+    .artist || .framedArtist => 'Artist',
+  },
+  kind.sampleName,
+  ...kind.facts,
+  'Can’t play now',
+].join(', ');
 
 /// What is typed in the box on a cover: no brackets, for its frame is drawn.
 String _markIn(TickBoxLook look) => switch (look) {

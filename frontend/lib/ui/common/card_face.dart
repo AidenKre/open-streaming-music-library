@@ -66,10 +66,11 @@ class CardFace extends StatelessWidget {
   /// Between the actions on the cover and what is below them.
   static const _belowActions = 4.0;
 
+  static const _more = RowMoreLook.framed;
+
   /// From '...' to the right edge of the card, and from the words to '...'.
   static const _moreRight = 4.0;
   static const _moreGap = 2.0;
-  static const _moreSize = 44.0;
 
   /// Between two lines of words.
   static const _lineGap = 1.0;
@@ -182,7 +183,7 @@ class CardFace extends StatelessWidget {
   Widget _wordsAndMore(BuildContext context, double width) {
     final atRest = width - _places.words - _places.wordsRight;
     final besideMore =
-        width - _places.words - _moreGap - _moreSize - _moreRight;
+        width - _places.words - _moreGap - _more.target.width - _moreRight;
     final title = TextSpan(
       text: card.title,
       style: context.osml
@@ -205,7 +206,7 @@ class CardFace extends StatelessWidget {
     final moreTop = _places.gap / 2;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        minHeight: _hasMore ? moreTop + _moreSize : 0,
+        minHeight: _hasMore ? moreTop + _more.target.height : 0,
       ),
       child: Stack(
         children: [
@@ -214,7 +215,7 @@ class CardFace extends StatelessWidget {
               _places.words,
               _places.gap,
               _showsMore
-                  ? _moreGap + _moreSize + _moreRight
+                  ? _moreGap + _more.target.width + _moreRight
                   : _places.wordsRight,
               _places.foot,
             ),
@@ -226,7 +227,7 @@ class CardFace extends StatelessWidget {
               top: moreTop,
               bottom: 0,
               child: Center(
-                child: RowMoreButton(look: .framed, onTap: input.onMore!),
+                child: RowMoreButton(look: _more, onTap: input.onMore!),
               ),
             ),
         ],

@@ -4,22 +4,8 @@ import 'package:frontend/ui/design/tick_box.dart';
 
 import 'card_face.dart';
 import 'collection_words.dart';
-import 'cover.dart' show CoverShape;
 import 'row_action.dart';
 import 'row_press.dart';
-
-/// What a [Card] stands for.
-enum CardKind {
-  track('Track', CoverShape.square),
-  album('Album', CoverShape.square),
-  artist('Artist', CoverShape.round);
-
-  const CardKind(this.spoken, this.coverShape);
-
-  /// What a screen reader calls it.
-  final String spoken;
-  final CoverShape coverShape;
-}
 
 /// One track, album or artist of a grid or a shelf: its cover, and under that
 /// its title and what else is known. What is not given is left out.
@@ -58,14 +44,14 @@ class Card extends StatelessWidget {
     this.onRightClick,
     this.onMore,
   }) : assert(
-         onPlay == null || kind == CardKind.album,
+         onPlay == null || kind == ItemKind.album,
          'Only an album has a play button on its cover.',
        );
 
   /// What the callbacks are given. Never shown.
   final String id;
 
-  final CardKind kind;
+  final ItemKind kind;
 
   /// The picture, already cut to the shape of its [kind], in a box that the
   /// card sizes and holds on the page as an `ItemCover`. It is not spoken.
@@ -131,7 +117,7 @@ class Card extends StatelessWidget {
     return RowPress(
       id: id,
       spokenText: spokenCollection(
-        kind: kind.spoken,
+        kind: kind,
         name: title,
         facts: factLines,
         isPlaying: isPlaying,

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/card.dart';
+import 'package:frontend/ui/common/collection_words.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
@@ -82,9 +83,9 @@ Widget sampleTile(
       reports.action('Queue', sign: .add),
     ],
   ];
-  Card card(CardKind cardKind) => Card(
+  Card card(ItemKind itemKind) => Card(
     id: 'c9',
-    kind: cardKind,
+    kind: itemKind,
     cover: cover,
     coverSize: coverSize,
     title: name ?? kind.sampleName,

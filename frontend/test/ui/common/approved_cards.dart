@@ -76,8 +76,7 @@ List<RowAction> _actions() => [
 typedef _Album = ({String title, String facts, SamplePicture picture});
 
 /// An album with its cover at [cover] and its words from [words] on. The
-/// approved page cuts one title that is too long, which may go on in a second
-/// line here.
+/// approved page cuts the title Northbound Light, which stands whole here.
 DrawnCard _album(
   _Album album,
   PictureOf pictureOf, {
@@ -101,9 +100,7 @@ DrawnCard _album(
     onTap: _ignore,
     onPlay: hasPlay ? _ignore : null,
   ),
-  words: album.title == _cutTitle
-      ? {'Northbound': words}
-      : {album.title: words, album.facts: words.translate(0, 19)},
+  words: {album.title: words, album.facts: words.translate(0, 19)},
   cover: cover,
   play: hasPlay
       ? Rect.fromLTWH(cover.right - 44, cover.bottom - 44, 44, 44)
@@ -111,8 +108,6 @@ DrawnCard _album(
   tick: null,
   strip: const [],
 );
-
-const _cutTitle = 'Northbound Light';
 
 const _Album _whiteRoom = (
   title: 'White Room',
@@ -186,7 +181,7 @@ const _albums = <_Album>[
   (title: 'Weather Report', facts: 'Tessel Grey', picture: .weatherReport),
   (title: 'Ferry Songs', facts: 'Oda Brink', picture: .ferrySongs),
   (title: 'Grey Weather', facts: 'Tessel Grey', picture: .greyWeather),
-  (title: _cutTitle, facts: 'Tessel Grey', picture: .northboundLight),
+  (title: 'Northbound Light', facts: 'Tessel Grey', picture: .northboundLight),
   (title: 'Lamp Row', facts: 'Halcyon Pier', picture: .lampRow),
   (title: 'Tidal Glass', facts: 'Halcyon Pier', picture: .tidalGlass),
 ];

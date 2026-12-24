@@ -52,6 +52,10 @@ Widget _signOf(DrawnSign drawn, OsmlTokens osml) {
   );
 }
 
+/// A tick box as a row types it.
+Sign _tickBox(TickBoxLook look, String label) =>
+    Sign(look.sign, label: label, weight: look.weight, ink: look.ink);
+
 /// The parts of [page], each where the approved picture has it.
 class _ApprovedSigns extends StatelessWidget {
   const _ApprovedSigns(this.page);
@@ -75,14 +79,10 @@ class _ApprovedSigns extends StatelessWidget {
           _centredAt(
             place.center,
             Opacity(
+              key: ValueKey(place),
               // As the row fades that cannot be picked.
               opacity: box.look == .unpickable ? 0.5 : 1,
-              child: TickBox(
-                key: ValueKey(place),
-                look: box.look,
-                label: box.label,
-                onTap: () {},
-              ),
+              child: _tickBox(box.look, box.label),
             ),
           ),
         for (final MapEntry(key: place, value: drawn) in page.switches.entries)
@@ -204,8 +204,7 @@ class _ControlSheet extends StatelessWidget {
         ),
       Row(
         children: [
-          for (final look in TickBoxLook.values)
-            TickBox(look: look, label: look.name, onTap: () {}),
+          for (final look in TickBoxLook.values) _tickBox(look, look.name),
         ],
       ),
     ],

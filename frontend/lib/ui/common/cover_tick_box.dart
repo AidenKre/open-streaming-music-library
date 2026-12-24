@@ -21,11 +21,11 @@ class CoverTickBox extends StatelessWidget {
   final int seed;
 
   /// How wide and high it is where the text has its plain size.
-  static const size = 34.0;
+  static const _size = 34.0;
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
-    dimension: size * textScaleOf(context),
+    dimension: _size * textScaleOf(context),
     child: CustomPaint(
       painter: CutPaperPainter(
         color: context.osml.color(.background).withValues(alpha: 0.8),
