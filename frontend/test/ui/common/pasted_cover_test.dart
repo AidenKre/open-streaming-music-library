@@ -137,11 +137,10 @@ void _changeTests() {
     await stage.show([_held(3)], size: 100);
     await stage.untilPrinting(3);
     await stage.show([_held(null)], size: 100);
-    final stored = stage.covers.drawn.length;
     stage.prints.finish(_green);
     await runAsyncUntil(
       tester,
-      () => stage.covers.drawn.length > stored,
+      () => stage.covers.drawn.keys.any((key) => key.startsWith('3#')),
       reason: 'the print of 3 to be stored',
     );
     expect(await isPasted(null, .placeholder), isFalse);
