@@ -111,7 +111,7 @@ class ArtistRow extends StatelessWidget {
     return RowPress(
       id: id,
       spokenText: spokenCollection(
-        kind: 'Artist',
+        kind: .artist,
         name: name,
         facts: factLines,
         isPlaying: isPlaying,

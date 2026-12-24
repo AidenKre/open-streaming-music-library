@@ -31,6 +31,9 @@ enum SamplePicture {
   northboundLight(_paintPinkSplit),
   lampRow(_paintGreenRays),
   tidalGlass(_paintRedMountains),
+  paleLight(_paintGreenCross),
+  harbourLights(_paintBlueWaves),
+  hollowSeason(_paintGreenMountains),
 
   // Of the artists.
   halcyonPier(_paintBlocks),
@@ -55,6 +58,11 @@ ui.Image sampleCover([SamplePicture picture = .saltAndSignal]) {
   addTearDown(image.dispose);
   return image;
 }
+
+/// Shows the stand-in for [picture]. It is made once the test runs.
+Widget samplePicture(SamplePicture picture) => Builder(
+  builder: (_) => RawImage(image: sampleCover(picture), fit: BoxFit.fill),
+);
 
 const _coverArea = Rect.fromLTWH(0, 0, 100, 100);
 
@@ -195,6 +203,13 @@ void _paintPeakedWaves(Canvas canvas) => drawWaves(
   inks: const (Color(0xFF55784A), Color(0xFF77D0D4), Color(0xFFD4B6DE)),
 );
 
+/// Green, blue and pink waves.
+void _paintBlueWaves(Canvas canvas) => drawWaves(
+  canvas,
+  ground: const Color(0xFF261C28),
+  inks: const (Color(0xFF3F7A48), Color(0xFF6076B0), Color(0xFFDDB2CC)),
+);
+
 /// Violet, yellow and mint waves.
 void _paintYellowWaves(Canvas canvas) => drawWaves(
   canvas,
@@ -293,6 +308,16 @@ void _paintRedMountains(Canvas canvas) => drawMountains(
   near: const Color(0xFF30243E),
 );
 
+/// A dark and a green mountain under a pink moon in a violet sky.
+void _paintGreenMountains(Canvas canvas) => drawMountains(
+  canvas,
+  ground: const Color(0xFF2E7A6C),
+  sky: const Color(0xFF7850A4),
+  disc: const Color(0xFFE6BCC0),
+  far: const Color(0xFF348676),
+  near: const Color(0xFF1C2E30),
+);
+
 /// A red hook, a red and a pale square on dark violet.
 void _paintSquares(Canvas canvas) {
   const dark = Color(0xFF15101F);
@@ -316,6 +341,19 @@ void _paintCross(Canvas canvas) {
     [purple, pale, pale, pale],
     [Color(0xFF2F5F55), purple, purple, dark],
     [purple, dark, pale, dark],
+  ]);
+}
+
+/// A lilac cross between green and brown blocks.
+void _paintGreenCross(Canvas canvas) {
+  const green = Color(0xFF7ACB86);
+  const dark = Color(0xFF301C20);
+  const lilac = Color(0xFFBDB0DC);
+  drawBlocks(canvas, const [
+    [green, green, lilac, dark],
+    [green, green, lilac, lilac],
+    [green, dark, lilac, Color(0xFF6A3428)],
+    [lilac, lilac, dark, lilac],
   ]);
 }
 
