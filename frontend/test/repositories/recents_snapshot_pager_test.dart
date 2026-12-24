@@ -76,6 +76,7 @@ class RecordingRecents extends RecentlyPlayedRepository {
     required int limit,
     bool downloadedOnly = false,
     MediaKind? kind,
+    bool withPlays = false,
   }) {
     calls.add((
       boundary: boundaryLocalId,
@@ -89,6 +90,7 @@ class RecordingRecents extends RecentlyPlayedRepository {
       limit: limit,
       downloadedOnly: downloadedOnly,
       kind: kind,
+      withPlays: withPlays,
     );
   }
 }

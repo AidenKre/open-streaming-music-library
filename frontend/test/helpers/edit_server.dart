@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:frontend/api/api_client.dart' show databaseBusyCode;
+import 'package:frontend/models/batch_edit.dart' show newArtistNameField;
+import 'package:frontend/models/tag_match_key.dart';
 import 'package:http/http.dart' as http;
 
 import 'edit_outbox_harness.dart';
@@ -9,6 +11,9 @@ import 'library_seed.dart';
 import 'stamped_server.dart';
 
 typedef ServerAnswer = (int, Object?);
+
+/// What tells one album from others; singles have no name, but a year.
+typedef _Place = ({String? artist, String? album, Object? singlesOf});
 
 /// One track as the server has it.
 class ServerTrack {
@@ -20,12 +25,27 @@ class ServerTrack {
         'album_artist': seed.artist,
         'genre': null,
         'year': null,
-      };
+      },
+      artistId = seed.artistId,
+      albumId = seed.albumId!;
 
   final SeedTrack seed;
   final Map<String, Object?> fields;
+  int artistId;
+  int albumId;
   int revision = 1;
   String codec = 'flac';
+
+  _Place get _place {
+    final album = (fields['album'] as String?)?.toLowerCase();
+    return (
+      artist: tagMatchKey(
+        (fields['album_artist'] ?? fields['artist']) as String?,
+      ),
+      album: album,
+      singlesOf: album == null ? fields['year'] : null,
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'uuid_id': seed.uuid,
@@ -34,8 +54,8 @@ class ServerTrack {
     'revision': revision,
     'metadata': {
       ...fields,
-      'artist_id': seed.artistId,
-      'album_id': seed.albumId,
+      'artist_id': artistId,
+      'album_id': albumId,
       'codec': codec,
       'duration': 60.0,
       'bitrate_kbps': 900.0,
@@ -48,8 +68,10 @@ class ServerTrack {
 
 /// The server's rules for metadata edits, over [outboxLibrary]: an edit builds
 /// on the current revision or is a conflict, a batch names every track of its
-/// target and is saved whole or not at all, and a batch id that was saved is
-/// answered with its first result.
+/// target and no other, and is saved whole or not at all, and a batch id that
+/// was saved is answered with its first result. A track is listed under the
+/// artist and album its tags name. A merge of two artists gives no album
+/// another name here.
 class EditServer {
   EditServer() {
     http
@@ -159,9 +181,53 @@ class EditServer {
   }
 
   /// Another device changed [uuid].
-  void change(String uuid, Map<String, Object?> fields) => tracks[uuid]!
-    ..fields.addAll(fields)
-    ..revision = ++_latest;
+  void change(String uuid, Map<String, Object?> fields) =>
+      _edit({uuid: fields});
+
+  int _newId = 100;
+
+  /// Gives each track its fields. An album whose tracks all go to another
+  /// artist or name that no album has yet keeps its id, and so does
+  /// [renamedArtist].
+  void _edit(Map<String, Map<String, Object?>> edits, {int? renamedArtist}) {
+    final placeBefore = <ServerTrack, _Place>{};
+    for (final MapEntry(key: uuid, value: fields) in edits.entries) {
+      final track = tracks[uuid]!;
+      final before = track._place;
+      track
+        ..fields.addAll(fields)
+        ..revision = ++_latest;
+      if (track._place != before) placeBefore[track] = before;
+    }
+    while (placeBefore.isNotEmpty) {
+      final MapEntry(key: first, value: before) = placeBefore.entries.first;
+      final place = first._place;
+      final album = [
+        for (final track in tracks.values)
+          if (track.albumId == first.albumId) track,
+      ];
+      final isWhole =
+          (before.artist, before.album) != (place.artist, place.album) &&
+          album.every((t) => placeBefore.containsKey(t) && t._place == place);
+      final listed = [
+        for (final track in tracks.values)
+          if (!placeBefore.containsKey(track)) track,
+      ];
+      final sameArtist = listed.where((t) => t._place.artist == place.artist);
+      final sameAlbum = listed.where((t) => t._place == place);
+      final artistId =
+          sameArtist.firstOrNull?.artistId ?? renamedArtist ?? _newId++;
+      final albumId =
+          sameAlbum.firstOrNull?.albumId ??
+          (isWhole ? first.albumId : _newId++);
+      for (final track in isWhole ? album : [first]) {
+        track
+          ..artistId = artistId
+          ..albumId = albumId;
+        placeBefore.remove(track);
+      }
+    }
+  }
 
   void add(SeedTrack seed) =>
       tracks[seed.uuid] = ServerTrack(seed)..revision = ++_latest;
@@ -224,12 +290,7 @@ class EditServer {
     if (!listed.keys.every(tracks.containsKey)) {
       return (404, {'detail': 'Track not found'});
     }
-    final target = [
-      for (final track in tracks.values)
-        if (track.seed.albumId == body['album_id'] ||
-            track.seed.artistId == body['artist_id'])
-          track.seed.uuid,
-    ]..sort();
+    final target = _targetOf(body);
     final stale = [
       for (final uuid in {...target, ...listed.keys})
         if (listed[uuid] != tracks[uuid]!.revision) uuid,
@@ -249,9 +310,18 @@ class EditServer {
         },
       );
     }
-    for (final uuid in target) {
-      change(uuid, _fieldsOf(body));
-    }
+    if (target.isEmpty) return (404, {'detail': 'Album or artist not found'});
+    if (!target.containsAll(listed.keys)) return _notUnderTarget;
+    final newName = body[newArtistNameField];
+    _edit({
+      for (final uuid in target)
+        uuid: newName == null
+            ? _fieldsOf(body)
+            : {
+                for (final tag in _tagsNaming(body['artist_id'], tracks[uuid]!))
+                  tag: newName,
+              },
+    }, renamedArtist: newName == null ? null : body['artist_id'] as int);
     final answer = (
       200,
       {
@@ -271,6 +341,33 @@ class EditServer {
     );
     _receipts[id] = (request, answer);
     return answer;
+  }
+
+  static const _notUnderTarget = (
+    422,
+    {'detail': 'A listed track is not under the edited album or artist'},
+  );
+
+  /// The tracks the batch [body] is about, in the order of their ids.
+  Set<String> _targetOf(Map<String, dynamic> body) => {
+    for (final uuid in tracks.keys.toList()..sort())
+      if (body.containsKey(newArtistNameField)
+          ? _tagsNaming(body['artist_id'], tracks[uuid]!).isNotEmpty
+          : tracks[uuid]!.albumId == body['album_id'] ||
+                tracks[uuid]!.artistId == body['artist_id'])
+        uuid,
+  };
+
+  /// The tags of [track] that have the name of the artist [artistId].
+  Iterable<String> _tagsNaming(Object? artistId, ServerTrack track) {
+    final key = tracks.values
+        .where((other) => other.artistId == artistId)
+        .firstOrNull
+        ?._place
+        .artist;
+    return ['artist', 'album_artist'].where(
+      (tag) => key != null && tagMatchKey(track.fields[tag] as String?) == key,
+    );
   }
 
   Map<String, Object?> _changesAfter(int after) => {

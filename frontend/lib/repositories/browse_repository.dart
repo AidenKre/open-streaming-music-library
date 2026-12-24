@@ -349,28 +349,43 @@ class BrowseRepository {
   }
 
   /// For each of [artistIds] the uuids of those tracks [getTracksForScope]
-  /// gives for that artist that [filter] keeps, in its order; an artist without
-  /// one is left out.
+  /// gives for that artist that all [filters] keep, in its order; an artist
+  /// without one is left out.
   Future<Map<int, List<String>>> getTrackUuidsByArtist(
     List<int> artistIds, {
-    required LibraryFilter filter,
+    required Set<LibraryFilter> filters,
   }) {
     final order = CollectionOrdering.artistTracks;
     return _db.getTrackUuidsByArtist(
       artistIds,
       albumOrder: order.albums,
       orderBy: order.tracks,
-      filter: filter,
+      filters: filters,
     );
   }
 
   /// [getTrackUuidsByArtist] for albums, each with its own artist.
   Future<Map<int, List<String>>> getTrackUuidsByAlbum(
     List<int> albumIds, {
-    required LibraryFilter filter,
+    required Set<LibraryFilter> filters,
   }) => _db.getTrackUuidsByAlbum(
     albumIds,
     orderBy: CollectionOrdering.albumTracks,
+    filters: filters,
+  );
+
+  /// Whether [filter] keeps any of the tracks that [getTrackUuidsByArtist]
+  /// gives for [artistIds] or [getTrackUuidsByAlbum] for [albumIds], or any of
+  /// [uuids]. It reads none of them.
+  Future<bool> hasTrackAmong({
+    required List<int> artistIds,
+    required List<int> albumIds,
+    required List<String> uuids,
+    required LibraryFilter filter,
+  }) => _db.hasTrackAmong(
+    artistIds: artistIds,
+    albumIds: albumIds,
+    uuids: uuids,
     filter: filter,
   );
 

@@ -685,7 +685,7 @@ void main() {
       await insertTrack(db, uuid: '2', artist: 'Alice');
       await insertTrack(db, uuid: '3', artist: 'Bob');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists, ['Alice', 'Bob', 'Charlie']);
     });
@@ -695,7 +695,7 @@ void main() {
       await insertTrack(db, uuid: '2', artist: 'Alice');
       await insertTrack(db, uuid: '3', artist: 'ALICE');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows.length, 1);
       // Should return one of the casing variants
       expect(rows.first.read<String>('name').toLowerCase(), 'alice');
@@ -709,7 +709,7 @@ void main() {
         albumArtist: 'Album Artist',
       );
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists, ['Album Artist']);
     });
@@ -717,7 +717,7 @@ void main() {
     test('falls back to artist when albumArtist is null', () async {
       await insertTrack(db, uuid: '1', artist: 'Solo Artist');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists, ['Solo Artist']);
     });
@@ -725,7 +725,7 @@ void main() {
     test('excludes tracks with no artist and no albumArtist', () async {
       await insertTrack(db, uuid: '1');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows, isEmpty);
     });
 
@@ -734,7 +734,7 @@ void main() {
       await insertTrack(db, uuid: '2', artist: 'B');
       await insertTrack(db, uuid: '3', artist: 'C');
 
-      final rows = await db.watchArtists(limit: 2).first;
+      final rows = await db.watchArtistsByName(limit: 2).first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists.length, 2);
       expect(artists, ['A', 'B']);
@@ -749,9 +749,9 @@ void main() {
         updates: {db.tracks},
       );
 
-      final all = await db.watchArtists().first;
+      final all = await db.watchArtistsByName().first;
       expect(all.map((r) => r.read<String>('name')), ['Kept', 'Remote']);
-      final rows = await db.watchArtists(downloadedOnly: true).first;
+      final rows = await db.watchArtistsByName(downloadedOnly: true).first;
       expect(rows.map((r) => r.read<String>('name')), ['Kept']);
     });
   });
@@ -1340,7 +1340,7 @@ void main() {
     test('returns null cover_art_id when no tracks have art', () async {
       await insertTrack(db, uuid: '1', artist: 'Artist');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows.length, 1);
       expect(rows.first.readNullable<int>('cover_art_id'), equals(null));
     });
@@ -1355,7 +1355,7 @@ void main() {
         updates: {db.trackmetadata},
       );
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows.length, 1);
       expect(rows.first.readNullable<int>('cover_art_id'), 7);
     });
@@ -2032,7 +2032,7 @@ void main() {
         "INSERT INTO artists (id, name) VALUES (1,'A'),(2,'B')",
       );
       final counts = StreamIterator(
-        db.watchArtists(limit: 50).map((rows) => rows.length),
+        db.watchArtistsByName(limit: 50).map((rows) => rows.length),
       );
       addTearDown(counts.cancel);
       expect(await counts.moveNext(), isTrue);

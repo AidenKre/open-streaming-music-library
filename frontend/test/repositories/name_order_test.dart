@@ -30,6 +30,7 @@ void main() {
   _listTests();
   _libraryTracksTests();
   _tieTests();
+  _oneLeadingTheTests();
 }
 
 Future<List<String>> _libraryTracks() async => [
@@ -132,15 +133,9 @@ void _listTests() {
   group('a leading "The" does not count in', () {
     test('the artist list', () async {
       await _seedArtists();
-      final artists = await _repo.watchArtists().first;
-      expect(artists.map((a) => a.id), [3, 2, 1]);
-    });
-
-    test('the artist query without an order, equal names by id', () async {
-      await _seedArtists();
       await _seed.artist(4, 'Band');
-      final rows = await _db.watchArtists().first;
-      expect(rows.map((row) => row.read<int>('id')), [3, 2, 4, 1]);
+      final artists = await _repo.watchArtists().first;
+      expect(artists.map((a) => a.id), [3, 2, 4, 1]);
     });
 
     test('albums by artist', () async {
@@ -396,6 +391,79 @@ void _tieTests() {
         'builds', () async {
       await _seedEqualNamedAlbums();
       expect(await _queueOfTap('band-live-1'), _equalNamedAlbumsInOrder);
+    });
+  });
+}
+
+/// "The Wall" (album 10) and "Wall" (album 20) of one artist. The uuids run
+/// against the order of the tracks. On "The Wall" track `e` has no number, and
+/// track `a` names a guest as its artist. The singles `h` and `g` have no
+/// album, and the ids of their groupings run against their numbers.
+Future<void> _seedWalls() async {
+  await _seed.artist(1, 'Ace');
+  for (final (id, name) in [(20, 'Wall'), (10, 'The Wall')]) {
+    await _seed.album(id, artistId: 1, name: name);
+  }
+  for (final (id, year) in [(30, 2001), (40, 2002)]) {
+    await _seed.album(id, artistId: 1, year: year, single: true);
+  }
+  for (final (uuid, albumId, album, number, artist) in [
+    ('f', 20, 'Wall', 1, 'Ace'),
+    ('b', 20, 'Wall', 2, 'Ace'),
+    ('e', 10, 'The Wall', null, 'Ace'),
+    ('d', 10, 'The Wall', 1, 'Ace'),
+    ('c', 10, 'The Wall', 2, 'Ace'),
+    ('a', 10, 'The Wall', 3, 'Ace feat. Bea'),
+    ('h', 40, null, 1, 'Ace'),
+    ('g', 30, null, 2, 'Ace'),
+  ]) {
+    await _seed.track(
+      uuid,
+      artistId: 1,
+      albumId: albumId,
+      artistName: artist,
+      albumName: album,
+      trackNumber: number ?? 1,
+      unknown: {if (number == null) 'track_number', if (album == null) 'album'},
+    );
+  }
+}
+
+const _wallsInOrder = ['e', 'd', 'c', 'f', 'b', 'h', 'g', 'a'];
+
+void _oneLeadingTheTests() {
+  group('names that differ by a leading "The" alone', () {
+    test("keep each album's tracks together in the whole library, one "
+        'without a number first and one of a guest with the guest', () async {
+      await _seedWalls();
+      expect(await _libraryTracks(), _wallsInOrder);
+    });
+
+    test("keep each album's tracks together in the queue a tap "
+        'builds', () async {
+      await _seedWalls();
+      expect(await _queueOfTap('f'), _wallsInOrder);
+    });
+
+    test("keep each artist's albums together in the album list by "
+        'artist', () async {
+      await _seed.artist(1, 'The Band');
+      await _seed.artist(2, 'Band');
+      for (final (artistId, id, album) in [
+        (1, 11, 'Cahoots'),
+        (2, 20, 'Demo'),
+        (1, 10, 'Stage Fright'),
+      ]) {
+        await _seed.album(id, artistId: artistId, name: album);
+        await _seed.track('t$id', artistId: artistId, albumId: id);
+      }
+
+      final albums = await _repo
+          .watchAlbumRows(
+            ListQuery(kind: MediaKind.albums, sort: LibrarySort.artist),
+          )
+          .first;
+      expect(albums.map((a) => a.id), [11, 10, 20]);
     });
   });
 }

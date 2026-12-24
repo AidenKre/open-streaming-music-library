@@ -50,9 +50,7 @@ mixin _BrowseQueries on _$AppDatabase {
       whereClauses.add('tm."album_id" = ?');
       vars.add(Variable.withInt(albumId));
     }
-    if (_filterPredicate(filter.filter) case final predicate?) {
-      whereClauses.add(predicate);
-    }
+    whereClauses.addAll(_filterPredicates(filter.filters));
     if (singlesOnly) whereClauses.add(singleGroupingPredicate);
 
     if (whereClauses.isNotEmpty) {
@@ -114,7 +112,7 @@ mixin _BrowseQueries on _$AppDatabase {
       searchParams: searchParams,
       artistId: artistId,
       albumId: albumId,
-      filter: LibraryFilter.ofDownloadedOnly(downloadedOnly),
+      filters: {LibraryFilter.ofDownloadedOnly(downloadedOnly)},
     );
     return _selectTracks(
       filter,
@@ -136,7 +134,7 @@ mixin _BrowseQueries on _$AppDatabase {
     final filter = _TrackFilter(
       artistId: artistId,
       albumId: albumId,
-      filter: LibraryFilter.ofDownloadedOnly(downloadedOnly),
+      filters: {LibraryFilter.ofDownloadedOnly(downloadedOnly)},
     );
     return _selectTracks(filter, orderBy: orderBy, limit: limit).watch();
   }
@@ -195,7 +193,7 @@ mixin _BrowseQueries on _$AppDatabase {
     return _selectParents(
       query,
       _albumProjection(
-        downloadedOnly: query.filter == LibraryFilter.downloaded,
+        downloadedOnly: query.filters.contains(LibraryFilter.downloaded),
       ),
       idsOnly: idsOnly,
       orderColumns: {
@@ -220,7 +218,7 @@ mixin _BrowseQueries on _$AppDatabase {
     return _selectParents(
       query,
       _artistProjection(
-        downloadedOnly: query.filter == LibraryFilter.downloaded,
+        downloadedOnly: query.filters.contains(LibraryFilter.downloaded),
       ),
       idsOnly: idsOnly,
       orderColumns: {
@@ -282,7 +280,7 @@ mixin _BrowseQueries on _$AppDatabase {
     final parent = _parentOf(query.kind);
     var from = 'FROM $source AS a$joins';
     final vars = <Variable>[];
-    final whereClauses = [_hasTrack(parent.trackColumn, 'a.id', query.filter)];
+    final whereClauses = [_hasTrack(parent.trackColumn, 'a.id', query.filters)];
 
     final ftsQuery = prepareFtsQuery(query.searchText);
     if (ftsQuery.isNotEmpty) {
@@ -414,7 +412,7 @@ mixin _BrowseQueries on _$AppDatabase {
   /// Reactive window of the first [limit] artists in display order. Re-emits on
   /// any write to the read tables, so edits/sync reflect without a refresh.
   Stream<List<QueryRow>> watchArtists({
-    List<ArtistOrderParameter> orderBy = const [],
+    required List<ArtistOrderParameter> orderBy,
     int? limit,
     bool downloadedOnly = false,
   }) {
@@ -431,7 +429,7 @@ mixin _BrowseQueries on _$AppDatabase {
   }
 
   (String, List<Variable>) _buildArtistQuery({
-    List<ArtistOrderParameter> orderBy = const [],
+    required List<ArtistOrderParameter> orderBy,
     int? limit,
     bool downloadedOnly = false,
   }) {
@@ -451,13 +449,7 @@ mixin _BrowseQueries on _$AppDatabase {
       query += ' WHERE ${whereClauses.join(' AND ')}';
     }
 
-    final order = orderBy.isNotEmpty
-        ? orderBy
-        : [
-            ArtistOrderParameter(column: 'name'),
-            ArtistOrderParameter(column: 'id'),
-          ];
-    query += ' ORDER BY ${order.map(_artistOrderTerm).join(', ')}';
+    query += ' ORDER BY ${orderBy.map(_artistOrderTerm).join(', ')}';
 
     if (limit != null) {
       query += ' LIMIT ?';
@@ -486,7 +478,7 @@ mixin _BrowseQueries on _$AppDatabase {
       joins: ' INNER JOIN asked ON asked.id = a.artist_id',
     );
     final (trackRows, trackVars) = _trackRows(
-      _TrackFilter(filter: filter),
+      _TrackFilter(filters: {filter}),
       withAlbums: true,
       joins: ' INNER JOIN asked ON asked.id = tm.artist_id',
     );
