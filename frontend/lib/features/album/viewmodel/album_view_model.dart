@@ -35,7 +35,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
 
   late final _runner = LibraryActionRunner(() => ref, onBusy: (_) => _show());
   late AlbumReading _reading;
-  List<AlbumRow> _shownRows = const [];
+  List<AlbumTrackRow> _shownRows = const [];
   bool _isSelecting = false;
   final _selected = <String>{};
 
@@ -167,7 +167,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   void loadMore() => ref.read(albumTracksProvider(album)).loadMore();
 
   /// The row [id] with its track; null when the page has no such row.
-  ({AlbumRow row, TrackUI track})? _find(String id) {
+  ({AlbumTrackRow row, TrackUI track})? _find(String id) {
     final row = state.rows.where((row) => row.id == id).firstOrNull;
     final track = _reading.tracks.items
         .where((track) => track.uuidId == id)

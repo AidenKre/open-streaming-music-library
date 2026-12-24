@@ -1,14 +1,16 @@
 import 'package:flutter/widgets.dart';
 
+import 'kept_characters.dart';
 import 'tokens.dart';
 
-final _laidOut = <(String, double, FontWeight, Color), TextPainter>{};
+final _kept = KeptCharacters<(String, double, FontWeight, Color)>();
 
 /// Types [character] in the text typeface with the middle of its cell at
 /// [middle], for prints made of many characters.
 ///
-/// Every combination is laid out once and kept, so a [color] or a [size] that
-/// changes from frame to frame may only take a few values.
+/// Every combination is laid out once and kept until the fonts change, so a
+/// [color] or a [size] that changes from frame to frame may only take a few
+/// values.
 void typeCharacter(
   Canvas canvas,
   String character,
@@ -17,8 +19,9 @@ void typeCharacter(
   required FontWeight weight,
   required Color color,
 }) {
-  final painter = _laidOut[(character, size, weight, color)] ??= TextPainter(
-    text: TextSpan(
+  final painter = _kept.laidOut(
+    (character, size, weight, color),
+    () => TextSpan(
       text: character,
       style: TextStyle(
         fontFamily: OsmlTypeface.text.family,
@@ -28,7 +31,6 @@ void typeCharacter(
         color: color,
       ),
     ),
-    textDirection: TextDirection.ltr,
-  )..layout();
+  );
   painter.paint(canvas, middle - painter.size.center(Offset.zero));
 }
