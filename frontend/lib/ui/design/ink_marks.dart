@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'kept_characters.dart';
 import 'noise.dart';
 import 'tokens.dart';
 
@@ -39,12 +40,12 @@ class MarkLine {
 }
 
 /// Lays each character out once and keeps it for all its marks, on every
-/// canvas. Whoever holds it disposes of it.
+/// canvas, until the fonts change. Whoever holds it disposes of it.
 class InkCharacters {
   /// The size each character is laid out in.
   static const _fontSize = 10.0;
 
-  final _painters = <(String, Color, FontWeight), TextPainter>{};
+  final _kept = KeptCharacters<(String, Color, FontWeight)>();
 
   /// Prints [character] on [canvas] in the type size [size], with its middle at
   /// [center] and turned clockwise by [turn] radians.
@@ -57,8 +58,9 @@ class InkCharacters {
     required FontWeight weight,
     double turn = 0,
   }) {
-    final painter = _painters[(character, ink, weight)] ??= TextPainter(
-      text: TextSpan(
+    final painter = _kept.laidOut(
+      (character, ink, weight),
+      () => TextSpan(
         text: character,
         style: TextStyle(
           fontFamily: OsmlTypeface.text.family,
@@ -67,8 +69,7 @@ class InkCharacters {
           color: ink,
         ),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    );
     canvas
       ..save()
       ..translate(center.dx, center.dy)
@@ -78,11 +79,7 @@ class InkCharacters {
     canvas.restore();
   }
 
-  void dispose() {
-    for (final painter in _painters.values) {
-      painter.dispose();
-    }
-  }
+  void dispose() => _kept.dispose();
 }
 
 /// Prints characters on one canvas as marks of ink, all in one weight.
@@ -93,7 +90,7 @@ class InkMarks {
       _characters = InkCharacters();
 
   /// For a few inks that are printed again and again: each mark is laid out
-  /// once for all prints, and [dispose] leaves it.
+  /// once for all prints until the fonts change, and [dispose] leaves it.
   InkMarks.kept(this._canvas, {required FontWeight weight})
     : _weight = weight,
       _characters = _kept;
