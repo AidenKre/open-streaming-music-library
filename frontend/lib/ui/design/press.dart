@@ -46,10 +46,10 @@ enum ToneCharacters {
 
   /// The character for [tone], from 0 to 1, with its weight.
   (String, double) at(double tone) =>
-      all[(tone.clamp(0.0, 0.999) * _weights.length).floor()];
+      lightToHeavy()[(tone.clamp(0.0, 0.999) * _weights.length).floor()];
 
-  /// Every character with its weight, from light to heavy.
-  List<(String, double)> get all => _all[this]!;
+  /// Every character with its weight.
+  List<(String, double)> lightToHeavy() => _all[this]!;
 
   static final _all = {
     for (final characters in values)

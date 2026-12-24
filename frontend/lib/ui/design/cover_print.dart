@@ -10,7 +10,7 @@ import 'press.dart';
 /// Every character a cover is printed with.
 final coverCharacters = <InkCharacter>{
   for (final (_, screen) in [..._greyScreens, ..._coolScreens, ..._warmScreens])
-    ...screen.all,
+    ...screen.lightToHeavy(),
   for (final stroke in const ['|', '_', '-', '/', r'\']) _strokeOf(stroke),
   _extraInk,
   for (final speck in _dirt.split('')) _speckOf(speck),
