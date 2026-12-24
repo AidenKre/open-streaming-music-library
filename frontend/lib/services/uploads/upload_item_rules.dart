@@ -344,4 +344,9 @@ bool offersShowFile(
   required String? sourcePath,
   required bool hasFileManager,
   required bool waitsForFolder,
-}) => throw UnimplementedError();
+}) {
+  if (!hasFileManager || sourcePath == null || sourcePath.isEmpty) return false;
+  if (waitsForFolder && needsBytesHereStates.contains(state)) return false;
+  return uploadFilterOfState[state] == UploadFilter.failed ||
+      isServerRefusedReview(state, errorCode);
+}

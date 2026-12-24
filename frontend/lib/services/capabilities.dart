@@ -129,7 +129,17 @@ class Capabilities {
 
   /// Where a file can be shown in its folder; null where the app cannot open
   /// one.
-  FileManager? get fileManager => throw UnimplementedError();
+  FileManager? get fileManager {
+    if (_isWeb) return null;
+    return switch (_platform) {
+      TargetPlatform.macOS => FileManager.finder,
+      TargetPlatform.windows => FileManager.explorer,
+      TargetPlatform.linux => FileManager.freedesktop,
+      TargetPlatform.iOS ||
+      TargetPlatform.android ||
+      TargetPlatform.fuchsia => null,
+    };
+  }
 
   /// The share sheet takes files. share_plus cannot share them on Linux.
   bool get canShareFiles =>
