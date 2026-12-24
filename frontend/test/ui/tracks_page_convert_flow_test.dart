@@ -25,7 +25,6 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
@@ -34,6 +33,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/pump_app.dart';
+import '../helpers/signed_in_app.dart';
 import '../helpers/spy_inner_client.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
@@ -197,7 +197,7 @@ Future<void> _markPending(AppDatabase db, String uuid) async {
       .into(db.pendingEdits)
       .insert(
         PendingEditsCompanion.insert(
-          uuidId: uuid,
+          uuidId: Value(uuid),
           writeMode: 'db_only',
           status: const Value('pending'),
           valuesJson: '{}',
@@ -1080,7 +1080,7 @@ void main() {
             conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
           ],
           child: MaterialApp(
-            home: SessionHost(
+            home: signedInApp(
               root: Builder(
                 builder: (context) => Consumer(
                   builder: (context, ref, _) => Scaffold(

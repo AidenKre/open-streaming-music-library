@@ -379,7 +379,7 @@ void main() {
   // The plain sync returns at once while another sync runs (a resume, a
   // periodic sync), and that pull may predate the import. The import asks for a
   // fresh pull: it waits out the running one, then pulls.
-  group('V-332-FE-P7 the import asks for a fresh pull', () {
+  group('the import asks for a fresh pull', () {
     test('an import while another sync is in flight is one fresh pull, '
         'never the plain sync', () async {
       final listened = Completer<void>();

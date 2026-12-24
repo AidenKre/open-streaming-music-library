@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/local_source_policy.dart';
@@ -23,6 +23,7 @@ import 'package:http/testing.dart';
 import '../helpers/fake_audio_focus.dart'
     show FakeAudioSessionPort, FakeTimers, RelinquishingOwner;
 import '../helpers/fake_preview_engine.dart';
+import '../helpers/preview_harness.dart' show previewOverrides;
 import '../helpers/server_binding.dart' show FixedGate;
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
@@ -38,7 +39,7 @@ FixedGate _gate({required bool allowed}) => allowed
     : FixedGate(const BindingIdle());
 
 void main() {
-  group('preview sources (O11, OPEN-M-11)', () {
+  group('preview sources', () {
     PreviewSourceUris uris({
       bool offline = false,
       bool allowed = true,
@@ -169,7 +170,7 @@ void main() {
   // gives (LocalSourcePolicy.streamQualityFor): "original" of a codec this
   // device cannot decode streams at the transcoded fallback, as the queue
   // plays it.
-  group('7-R1-25: a library preview follows the device codec rule', () {
+  group('a library preview follows the device codec rule', () {
     const noFlac = CodecSupport({AudioCodecFamily.mp3, AudioCodecFamily.aac});
 
     PreviewSourceUris uris({
@@ -256,22 +257,24 @@ void main() {
       expect(looked, isEmpty);
     });
 
-    test('a codec lookup that fails is an unknown codec: the original plays '
-        '(review r1 finding 6)', () async {
-      final r = await PreviewSourceUris(
-        baseUrl: 'http://srv:1/base',
-        mediaToken: 'mt',
-        mayAttachToken: () async => true,
-        isOffline: () => false,
-        localSources: LocalSourcePolicy(codecs: noFlac),
-        sourceCodecOf: (_) async => throw StateError('database closed'),
-      ).resolve(const LibraryTrackPreview('t1'));
-      expect(r.refusal, isNull);
-      expect(
-        r.uri.toString(),
-        'http://srv:1/base/tracks/t1/stream?access_token=mt',
-      );
-    });
+    test(
+      'a codec lookup that fails is an unknown codec: the original plays',
+      () async {
+        final r = await PreviewSourceUris(
+          baseUrl: 'http://srv:1/base',
+          mediaToken: 'mt',
+          mayAttachToken: () async => true,
+          isOffline: () => false,
+          localSources: LocalSourcePolicy(codecs: noFlac),
+          sourceCodecOf: (_) async => throw StateError('database closed'),
+        ).resolve(const LibraryTrackPreview('t1'));
+        expect(r.refusal, isNull);
+        expect(
+          r.uri.toString(),
+          'http://srv:1/base/tracks/t1/stream?access_token=mt',
+        );
+      },
+    );
 
     test(
       'the scope provider uses the shared rule and the local catalog codec',
@@ -310,7 +313,7 @@ void main() {
     );
   });
 
-  group('PreviewPlayer (spec §5 Preview, SC-27 inv. 5)', () {
+  group('PreviewPlayer', () {
     late FakeTimers timers;
     late AudioFocus focus;
     late RelinquishingOwner library;
@@ -334,25 +337,15 @@ void main() {
 
     ProviderContainer container() {
       final c = testContainer(
-        overrides: [
-          audioFocusProvider.overrideWithValue(focus),
-          previewSourceUrisProvider.overrideWithValue(
-            PreviewSourceUris(
-              baseUrl: 'http://srv:1',
-              mediaToken: 'mt',
-              mayAttachToken: () async {
-                await gate?.future;
-                return allowed;
-              },
-              isOffline: () => offline,
-            ),
-          ),
-          previewEngineFactoryProvider.overrideWithValue(() {
-            final engine = FakePreviewEngine();
-            engines.add(engine);
-            return engine;
-          }),
-        ],
+        overrides: previewOverrides(
+          focus: focus,
+          engines: engines,
+          isOffline: () => offline,
+          mayAttachToken: () async {
+            await gate?.future;
+            return allowed;
+          },
+        ),
       );
       c.listen(previewPlayerProvider, (_, _) {});
       return c;
@@ -920,7 +913,7 @@ void main() {
       expect(await back, isTrue);
     });
 
-    test('R1-01: replaying a finished preview reloads it (a finished plugin '
+    test('replaying a finished preview reloads it (a finished plugin '
         'ignores play)', () async {
       final c = container();
       final engine = await playing(c);
@@ -939,28 +932,25 @@ void main() {
 
     // The stop before a new load reports the old source's `completed`; that
     // must not strand the new preview.
-    test(
-      'U19-A-06 a preview of another item after a finished one plays',
-      () async {
-        final c = container();
-        final engine = await playing(c);
-        engine.emit(
-          const EngineTransportState(true, EngineProcessingState.completed),
-        );
-        await pumpEventQueue();
-        expect(state(c).status, PreviewStatus.completed);
+    test('a preview of another item after a finished one plays', () async {
+      final c = container();
+      final engine = await playing(c);
+      engine.emit(
+        const EngineTransportState(true, EngineProcessingState.completed),
+      );
+      await pumpEventQueue();
+      expect(state(c).status, PreviewStatus.completed);
 
-        unawaited(player(c).play(const StagedUploadPreview('i2')));
-        await pumpEventQueue();
-        engines.last.finishLoad(null);
-        await pumpEventQueue();
-        expect(state(c).status, PreviewStatus.playing);
-        expect(state(c).source, const StagedUploadPreview('i2'));
-        expect(engines.last.plays, greaterThanOrEqualTo(2));
-      },
-    );
+      unawaited(player(c).play(const StagedUploadPreview('i2')));
+      await pumpEventQueue();
+      engines.last.finishLoad(null);
+      await pumpEventQueue();
+      expect(state(c).status, PreviewStatus.playing);
+      expect(state(c).source, const StagedUploadPreview('i2'));
+      expect(engines.last.plays, greaterThanOrEqualTo(2));
+    });
 
-    test('U19-A-06 a finished preview still reports completed after a later '
+    test('a finished preview still reports completed after a later '
         'one finishes too', () async {
       final c = container();
       final engine = await playing(c);
@@ -979,7 +969,7 @@ void main() {
       expect(state(c).status, PreviewStatus.completed);
     });
 
-    test('R1-05: close while the library has not yet acknowledged leaves '
+    test('close while the library has not yet acknowledged leaves '
         'preview without the output', () async {
       final c = container();
       unawaited(player(c).play(const StagedUploadPreview('i1')));
@@ -1002,8 +992,8 @@ void main() {
       expect(focus.holder, isNull);
     });
   });
-  group('PreviewPlayer as the focus owner: interruptions and noisy output '
-      '(7-L06)', () {
+  group('PreviewPlayer as the focus owner: interruptions and noisy '
+      'output', () {
     late FakeAudioSessionPort port;
     late AudioFocus focus;
     late RelinquishingOwner library;
@@ -1025,22 +1015,7 @@ void main() {
     Future<(ProviderContainer, PreviewPlayer, FakePreviewEngine)>
     playing() async {
       final c = testContainer(
-        overrides: [
-          audioFocusProvider.overrideWithValue(focus),
-          previewSourceUrisProvider.overrideWithValue(
-            PreviewSourceUris(
-              baseUrl: 'http://srv:1',
-              mediaToken: 'mt',
-              mayAttachToken: () async => true,
-              isOffline: () => false,
-            ),
-          ),
-          previewEngineFactoryProvider.overrideWithValue(() {
-            final engine = FakePreviewEngine();
-            engines.add(engine);
-            return engine;
-          }),
-        ],
+        overrides: previewOverrides(focus: focus, engines: engines),
       );
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);
@@ -1118,9 +1093,8 @@ void main() {
       expect(focus.holder, AudioOutput.queue);
     });
   });
-  group('SC-15: the preview player is a reset quiesce participant', () {
-    test('it runs after the listen recorder and before history (SC-15 '
-        'order)', () {
+  group('the preview player is a reset quiesce participant', () {
+    test('it runs after the listen recorder and before history', () {
       final c = testContainer();
       // Only this participant's place; the full list is pinned once, in
       // local_reset_service_test.dart.
@@ -1143,22 +1117,7 @@ void main() {
       addTearDown(focus.dispose);
       final engines = <FakePreviewEngine>[];
       final c = testContainer(
-        overrides: [
-          audioFocusProvider.overrideWithValue(focus),
-          previewSourceUrisProvider.overrideWithValue(
-            PreviewSourceUris(
-              baseUrl: 'http://srv:1',
-              mediaToken: 'mt',
-              mayAttachToken: () async => true,
-              isOffline: () => false,
-            ),
-          ),
-          previewEngineFactoryProvider.overrideWithValue(() {
-            final engine = FakePreviewEngine();
-            engines.add(engine);
-            return engine;
-          }),
-        ],
+        overrides: previewOverrides(focus: focus, engines: engines),
       );
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);
