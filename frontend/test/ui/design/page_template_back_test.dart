@@ -61,6 +61,7 @@ void main() {
   _firstPageTests();
   _plainTests();
   _refusedTests();
+  _refusedWithStepsTests();
   _swipeTests();
 }
 
@@ -140,6 +141,47 @@ void _refusedTests() {
       await ask(tester);
       await tester.pumpAndSettle();
       expect(_isPageThere(), isTrue, reason: name);
+    }
+  });
+}
+
+void _refusedWithStepsTests() {
+  testWidgets('a page that has no step left stays while a part of it refuses, '
+      'which hears of each way back once, and is left after that', (
+    tester,
+  ) async {
+    for (final (:name, :offset, :ask) in _waysBack) {
+      if (offset > 0) continue;
+      final stage = PageStage(tester);
+      final heard = <bool>[];
+      PageSpec spec({required bool mayLeave}) => PageSpec(
+        exit: .back,
+        onBack: () => false,
+        body: [
+          SliverToBoxAdapter(
+            child: PopScope(
+              canPop: mayLeave,
+              onPopInvokedWithResult: (didPop, _) => heard.add(didPop),
+              child: pageRow(0),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(const SizedBox());
+      await stage.openOver(spec(mayLeave: false));
+
+      for (final times in [1, 2]) {
+        await ask(tester);
+        await tester.pumpAndSettle();
+        expect(_isPageThere(), isTrue, reason: name);
+        expect(heard, List.filled(times, false), reason: name);
+      }
+
+      await stage.show(spec(mayLeave: true));
+      await ask(tester);
+      await tester.pumpAndSettle();
+      expect(_isPageThere(), isFalse, reason: name);
+      expect(find.text(PageStage.pageBelow), findsOneWidget, reason: name);
     }
   });
 }

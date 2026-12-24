@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -80,10 +81,16 @@ Future<void> _draw(
       builder: (_) => osmlApp(
         osmlThemes[theme]!,
         OsmlMotion(
-          allowed: true,
-          child: SampleApp(
-            cover: cover,
-            spec: _spec(scene, isWide: isWide),
+          allowed: scene.allowsMotion,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: scene.isNarrow ? 320 : window.width,
+              child: SampleApp(
+                cover: cover,
+                spec: _spec(scene, isWide: isWide),
+              ),
+            ),
           ),
         ),
       ),
@@ -101,6 +108,10 @@ Future<void> _draw(
         await tester.pump(time);
         expect(tester.takeException(), isNull);
         _expectInWindow(tester, window, scrolls: scene.hasFocus);
+        if (!scene.allowsMotion) {
+          final words = linesOf(tester, pageFinder).map((line) => line.text);
+          expect(words.join(' '), contains(longErrorTitle));
+        }
         if (textScale == 1) {
           _expectAsDrawn(tester, isWide ? scene.onWide : scene.onCompact);
         }
@@ -109,11 +120,12 @@ Future<void> _draw(
   }
 }
 
-/// The page of the approved drawings, whose first line is that of Home.
+/// The page of the approved drawings, whose first line is that of Home. A
+/// narrow one has no room for the settings.
 PageSpec _spec(StateScene scene, {required bool isWide}) => PageSpec(
   leading: const AppMark(lettering: 'aiden music', label: 'Aiden Music'),
   headerButtons: [
-    if (!isWide)
+    if (!isWide && !scene.isNarrow)
       Button(label: 'Settings', kind: .quiet, sign: .settings, onTap: () {}),
   ],
   body: scene.body(isWide: isWide),

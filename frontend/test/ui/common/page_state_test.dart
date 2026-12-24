@@ -34,6 +34,7 @@ void main() {
   _sentenceTests();
   _reasonTests();
   _cutTitleTests();
+  _wrappedTitleTests();
   _cardTests();
   _shapeTests();
   _smudgeTests();
@@ -411,15 +412,58 @@ void _cutTitleTests() {
     });
   }
 
-  testWidgets('a title too long stays cut in a card with the focus where '
-      'motion is not allowed', (tester) async {
-    final stage = PageStateStage(tester);
-    await stage.show(status);
-    await pressKey(tester, LogicalKeyboardKey.tab);
+  testWidgets('a title too long wraps where motion is not allowed, so that all '
+      'of it can be read', (tester) async {
+    setTextScale(tester, 1.3);
+    final stage = PageStateStage(tester, size: const Size(320, 844));
+    const reason = 'It is damaged.';
+    await stage.show(
+      const ErrorStatus(
+        message: longErrorTitle,
+        reason: reason,
+        canRetry: true,
+      ),
+    );
 
-    expect(_cutTexts(tester), hasLength(1));
+    final card = await stage.card;
+    final reasonTop = lineOnPage(tester, reason).top;
+    final title = [
+      for (final line in linesOf(tester, pageFinder))
+        if (longErrorTitle.contains(line.text)) line,
+    ];
+    expect(title.map((line) => line.text).join(' '), longErrorTitle);
+    for (final (:text, :rect) in title) {
+      expect(rect.left, greaterThan(card.left), reason: text);
+      expect(rect.right, lessThan(card.right), reason: text);
+      expect(rect.bottom, lessThanOrEqualTo(reasonTop + 0.1), reason: text);
+    }
+    expect(_cutTexts(tester), isEmpty);
+    expect(_timesSpoken(tester), 1);
+    expect(tester.takeException(), isNull);
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
     expect(await _moves(tester, stage), isFalse);
   });
+}
+
+void _wrappedTitleTests() {
+  for (final size in [const Size(320, 844), wideWindow]) {
+    testWidgets('a title that wraps keeps clear of the button below it, at '
+        '${size.width}', (tester) async {
+      setTextScale(tester, 1.3);
+      final stage = PageStateStage(tester, size: size);
+      await stage.show(
+        const ErrorStatus(message: longErrorTitle, canRetry: true),
+      );
+
+      final lastLine = linesOf(
+        tester,
+        pageFinder,
+      ).lastWhere((line) => longErrorTitle.endsWith(line.text));
+      final button = tester.getRect(buttonCalled('Try again'));
+      expect(button.top - lastLine.rect.bottom, inInclusiveRange(10, 20));
+    });
+  }
 }
 
 final _shownRings = find.byWidgetPredicate(
