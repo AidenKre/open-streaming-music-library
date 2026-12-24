@@ -18,6 +18,8 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/stamped_server.dart' show seedTrackRow;
 import '../../helpers/test_database.dart';
 
+const _twoInConflict = '2 edits pending • 2 edits in conflict';
+
 void main() {
   testWidgets('rejected edit is visible with its reason and dismissible', (
     tester,
@@ -241,10 +243,7 @@ void main() {
       db.markTablesUpdated({db.pendingEdits});
       await tester.runAsync(pumpEventQueue);
       await tester.pump();
-      expect(
-        find.text('2 edits pending • 2 edits in conflict'),
-        findsOneWidget,
-      );
+      expect(find.text(_twoInConflict), findsOneWidget);
       await teardownTree(tester);
     });
 
