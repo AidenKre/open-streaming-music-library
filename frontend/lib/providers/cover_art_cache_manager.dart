@@ -86,7 +86,7 @@ class CoverArtCacheManager implements LocalResettable {
   Future<File> _fetch(BaseCacheManager cache, String url) async {
     final headers = _authHeaders;
     if (headers == null || headers.isEmpty) return cache.getSingleFile(url);
-    final cached = await cache.getFileFromCache(url);
+    final cached = await cache.getFileFromCache(coverCacheKey(url));
     if (cached != null && cached.validTill.isAfter(DateTime.now())) {
       return cached.file;
     }
@@ -99,7 +99,6 @@ class CoverArtCacheManager implements LocalResettable {
     throw StateError('cover art not available without the token');
   }
 
-  /// Also the key the picture is cached under.
   String _url(int coverArtId, {CoverSize? size}) =>
       _api?.coverArtUrl(coverArtId, size: size) ?? '/cover_art/$coverArtId';
 
@@ -154,16 +153,33 @@ class CoverArtCacheManager implements LocalResettable {
     required DrawnCoverSize size,
   }) => coverCacheKey(_url(coverArtId), style: style, size: size);
 
-  /// The file [storeDrawnCover] was given for [key]; null when there is none.
-  Future<Uint8List?> drawnCover(String key) async =>
-      (await _cache?.getFileFromCache(key))?.file.readAsBytes();
+  /// How often [clear] was called.
+  int _clears = 0;
 
-  /// Keeps [file], a drawn cover, in the disk cache. The system's media
-  /// controls never get it.
-  Future<void> storeDrawnCover(String key, Uint8List file) async =>
-      _cache?.putFile(key, file);
+  /// The value of [_clears] when a drawn cover was asked for that is not
+  /// stored, by its key.
+  final _askedFor = <String, int>{};
+
+  /// The file [storeDrawnCover] was given for [key]; null when there is none.
+  Future<Uint8List?> drawnCover(String key) async {
+    _askedFor[key] = _clears;
+    final stored = await _cache?.getFileFromCache(key);
+    if (stored == null) return null;
+    _askedFor.remove(key);
+    return stored.file.readAsBytes();
+  }
+
+  /// Keeps [file], a drawn cover, in the disk cache, unless [clear] was called
+  /// since [drawnCover] was asked for it: it is then drawn from a picture that
+  /// is gone. The system's media controls never get it.
+  Future<void> storeDrawnCover(String key, Uint8List file) async {
+    final askedFor = _askedFor.remove(key);
+    if (askedFor != null && askedFor != _clears) return;
+    await _cache?.putFile(key, file);
+  }
 
   Future<void> clear() async {
+    _clears++;
     await _cache?.emptyCache();
     await _localStore?.clear();
   }
@@ -201,7 +217,7 @@ class CoverArtCacheManager implements LocalResettable {
     final url = _url(coverArtId);
     final cache = _cache;
     if (cache != null) {
-      final fileInfo = await cache.getFileFromCache(url);
+      final fileInfo = await cache.getFileFromCache(coverCacheKey(url));
       if (fileInfo != null) return Uri.file(fileInfo.file.path);
       try {
         final file = await _fetch(cache, url);

@@ -13,8 +13,8 @@ import 'printed_cover.dart';
 
 /// Loads a cover through the cache and fills its box with it; what sticks out
 /// of the box is cut off. It loads the thumbnail that fits the width it is
-/// drawn at in physical pixels, and decodes it at most [maxDecodedCoverPixels]
-/// wide and high.
+/// drawn at in physical pixels, or the original where none is wide enough, and
+/// decodes it at most [maxDecodedCoverPixels] wide and high.
 ///
 /// Until the picture is there it shows [loading], also after a change of
 /// [coverArtId] or of the size. Without an id, and after a load that failed, it
