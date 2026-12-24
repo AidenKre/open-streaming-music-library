@@ -4,6 +4,8 @@ import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 
+import 'printed_cover.dart';
+
 /// Loads a cover through the cache and fills its box with it; what sticks out
 /// of the box is cut off. It loads the thumbnail that fits the width it is
 /// drawn at in physical pixels, and decodes it at most [maxDecodedCoverPixels]
@@ -17,6 +19,7 @@ class CoverPicture extends ConsumerStatefulWidget {
   const CoverPicture(
     this.coverArtId, {
     super.key,
+    this.print,
     this.width,
     this.height,
     required this.loading,
@@ -26,6 +29,9 @@ class CoverPicture extends ConsumerStatefulWidget {
 
   /// Null for something without a cover.
   final int? coverArtId;
+
+  /// How the picture is printed; null for the picture itself.
+  final CoverPrint? print;
 
   /// The size of the picture; null for as much as there is room.
   final double? width;

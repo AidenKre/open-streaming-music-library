@@ -5,10 +5,16 @@ import 'package:file/file.dart' show File;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// The disk-cache key of the picture at [url] drawn in [style]. A plain
-/// picture's key is the URL it is fetched from.
-String coverCacheKey(String url, {CoverStyle style = CoverStyle.plain}) =>
-    style == CoverStyle.plain ? url : '$url#${style.name}';
+/// The width of a drawn picture in pixels and the characters in a row of it.
+typedef DrawnCoverSize = ({int width, int columns});
+
+/// The disk-cache key of the picture at [url] drawn in [style], [size] large. A
+/// plain picture's key is the URL it is fetched from.
+String coverCacheKey(
+  String url, {
+  CoverStyle style = CoverStyle.plain,
+  DrawnCoverSize? size,
+}) => style == CoverStyle.plain ? url : '$url#${style.name}';
 
 /// One cached picture: its index row, its file's path and the bytes it takes.
 typedef _Entry = ({CacheObject object, String path, int bytes});

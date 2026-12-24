@@ -8,6 +8,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_resettable.dart';
@@ -144,6 +145,22 @@ class CoverArtCacheManager implements LocalResettable {
         ? NetworkImage(url)
         : CoverArtImageProvider(url, () => _fetch(cache, url), retry: retry);
   }
+
+  /// The key that cover [coverArtId] drawn in [style] is stored under, [size]
+  /// large.
+  String drawnCoverKey(
+    int coverArtId, {
+    required CoverStyle style,
+    required DrawnCoverSize size,
+  }) => throw UnimplementedError();
+
+  /// The file [storeDrawnCover] was given for [key]; null when there is none.
+  Future<Uint8List?> drawnCover(String key) => throw UnimplementedError();
+
+  /// Keeps [file], a drawn cover, in the disk cache. The system's media
+  /// controls never get it.
+  Future<void> storeDrawnCover(String key, Uint8List file) =>
+      throw UnimplementedError();
 
   Future<void> clear() async {
     await _cache?.emptyCache();

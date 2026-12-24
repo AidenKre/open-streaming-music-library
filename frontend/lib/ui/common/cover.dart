@@ -1,6 +1,8 @@
 import 'dart:ui' show ClipOp;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/shimmer.dart';
@@ -8,6 +10,11 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/typed_frame.dart';
 
 import 'cover_picture.dart';
+
+/// How covers are drawn, null until this device's settings are read.
+final coverStyleProvider = Provider<CoverStyle?>(
+  (ref) => throw UnimplementedError(),
+);
 
 /// What a [Cover] is cut to: [square] for a track and an album, [round] for an
 /// artist.
