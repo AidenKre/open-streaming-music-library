@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -107,9 +108,7 @@ class ConditionFakes {
   final _syncStatus = testValue(LibrarySyncStatus.idle);
   final _syncRefusal = testValue<String?>(null);
   // Synchronous: what a test adds is there when the setter returns.
-  final _downloaded = StreamController<({int count, int totalBytes})>(
-    sync: true,
-  );
+  final _downloaded = StreamController<DownloadsUsage>(sync: true);
   final _stale = StreamController<List<TrackUI>>(sync: true);
   final _edits =
       StreamController<({int pending, int conflicted, int rejected})>(
@@ -159,8 +158,9 @@ class ConditionFakes {
     _container.read(_syncRefusal.notifier).set(refusal);
   }
 
-  set downloadedTracks(int count) =>
-      _downloaded.add((count: count, totalBytes: count * 1000));
+  set downloadedTracks(int count) => _downloaded.add(
+    DownloadsUsage(trackCount: count, bytes: count * 1000, quality: null),
+  );
 
   set staleDownloads(int count) =>
       _stale.add([for (var i = 0; i < count; i++) track('stale-$i')]);
@@ -208,16 +208,18 @@ class ActivityFakes {
 
 UploadsOverview uploadsOverview(
   List<UploadRunSummary> runs, {
+  int needsAttention = 0,
+  int readyForReview = 0,
   UploadsAvailability availability = UploadsAvailability.available,
   bool transfersPaused = false,
 }) => UploadsOverview(
   availability: availability,
   transfersPaused: transfersPaused,
-  counts: const UploadCounts(
-    total: 0,
+  counts: UploadCounts(
+    total: needsAttention + readyForReview,
     inProgress: 0,
-    readyForReview: 0,
-    needsAttention: 0,
+    readyForReview: readyForReview,
+    needsAttention: needsAttention,
     done: 0,
     cancelled: 0,
     expired: 0,

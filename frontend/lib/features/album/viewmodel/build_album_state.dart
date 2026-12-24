@@ -19,7 +19,7 @@ AlbumState buildAlbumState(
   required bool isBusy,
   required bool isSelecting,
   required Set<String> selected,
-  required List<AlbumRow> shownRows,
+  required List<AlbumTrackRow> shownRows,
 }) {
   final summary = reading.summary.value;
   final availability = reading.availability;
@@ -49,7 +49,8 @@ AlbumState buildAlbumState(
   );
 }
 
-AlbumRow _sameOr(AlbumRow? shown, AlbumRow row) => shown == row ? shown! : row;
+AlbumTrackRow _sameOr(AlbumTrackRow? shown, AlbumTrackRow row) =>
+    shown == row ? shown! : row;
 
 LoadStatus _status(AlbumReading reading) {
   final AlbumReading(:summary, :tracks) = reading;
@@ -90,12 +91,16 @@ AlbumHeader _header(AlbumSummary summary) => AlbumHeader(
   downloadedQuality: _qualityName(summary.downloadedQuality),
 );
 
-AlbumRow _row(TrackUI track, AlbumReading reading, {required bool isSelected}) {
+AlbumTrackRow _row(
+  TrackUI track,
+  AlbumReading reading, {
+  required bool isSelected,
+}) {
   final summary = reading.summary.value;
   final offline = reading.availability.offline;
   final download =
       reading.downloads.byTrack[track.uuidId] ?? _downloadOf(track);
-  return AlbumRow(
+  return AlbumTrackRow(
     id: track.uuidId,
     number: track.trackNumber,
     title: trackTitleOrUnknown(track.title),

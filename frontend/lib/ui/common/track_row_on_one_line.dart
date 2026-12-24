@@ -8,6 +8,7 @@ import 'package:frontend/ui/design/typed_width.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';
+import 'row_lines.dart';
 import 'row_words.dart';
 import 'track_row.dart';
 import 'track_row_parts.dart';
@@ -64,7 +65,9 @@ class TrackRowOnOneLine extends StatelessWidget {
       ),
       if (row.hasActions)
         ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 0.65 * width),
+          constraints: BoxConstraints(
+            maxWidth: LinesBesideActions.actionsShare * width,
+          ),
           child: Padding(
             // They stand 2 pixels above the middle of the row.
             padding: const EdgeInsets.only(bottom: 4),

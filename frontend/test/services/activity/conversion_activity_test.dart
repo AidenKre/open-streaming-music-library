@@ -14,6 +14,8 @@ ActivityItem _active(String title) => ActivityItem(
   severity: ActivitySeverity.info,
   title: title,
   destination: const OpenConversions(),
+  endedTitle: 'Conversions ended',
+  isWork: true,
 );
 
 ActivityItem _failures(String title) => ActivityItem(
@@ -22,6 +24,8 @@ ActivityItem _failures(String title) => ActivityItem(
   severity: ActivitySeverity.error,
   title: title,
   destination: const OpenConversions(),
+  endedTitle: 'No failed conversions left',
+  isWork: false,
 );
 
 void _conversionTests() {

@@ -21,6 +21,7 @@ final staleDownloadsActivityProvider = Provider<List<ActivityItem>>((ref) {
         title: staleDownloadsBannerLabel(count),
         destination: const OpenDownloads(),
         endedTitle: 'No changed downloads left',
+        isWork: false,
       ),
   ];
 });

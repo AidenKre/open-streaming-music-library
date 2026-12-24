@@ -52,6 +52,8 @@ ActivityItem _itemFor(DeleteJob job, ActivitySeverity severity, String title) =>
       severity: severity,
       title: title,
       destination: const OpenDeletionJobs(),
+      endedTitle: 'Deletion ended',
+      isWork: true,
       progress: _progress(job),
     );
 

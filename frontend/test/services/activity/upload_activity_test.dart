@@ -42,6 +42,8 @@ void _itemTests() {
           severity: ActivitySeverity.info,
           title: 'Uploading Jazz',
           destination: OpenUploads(),
+          endedTitle: 'Upload of Jazz ended',
+          isWork: true,
           progress: 0.6,
         ),
       ]);
