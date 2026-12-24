@@ -103,7 +103,7 @@ class AlbumRow extends StatelessWidget {
   Widget build(BuildContext context) => RowPress(
     id: id,
     spokenText: spokenCollection(
-      kind: 'Album',
+      kind: .album,
       name: title,
       facts: [...facts, ?detail],
       isPlaying: isPlaying,

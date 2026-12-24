@@ -40,9 +40,7 @@ void _approvedTests() {
       testWidgets('the track rows of the ${page.name} page at '
           '${page.screen.width.round()} stand where the approved ones do, '
           '$theme', (tester) async {
-        final rows = page.rows(
-          (picture) => RawImage(image: sampleCover(picture), fit: BoxFit.fill),
-        );
+        final rows = page.rows(samplePicture);
         for (final MapEntry(key: name, value: time)
             in approvedFrameTimes.entries) {
           if (!page.moves && time > Duration.zero) break;
