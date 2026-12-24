@@ -251,9 +251,9 @@ class LocalResetService {
   /// may already run in this scope and is not stopped: its two local members
   /// are the owned-file cleanup, whose pass is fenced by the binding row, and
   /// the download reconcile, which clears file paths of rows the wipe deletes
-  /// and whose time is dropped by the new generation. A new recovery member that writes unfenced rows would break
-  /// this. Clears the marker only when the whole wipe succeeds; throws like
-  /// [reset] otherwise.
+  /// and whose time is dropped by the new generation. A new recovery member
+  /// that writes unfenced rows would break this. Clears the marker only when
+  /// the whole wipe succeeds; throws like [reset] otherwise.
   Future<void> completePendingReset() async {
     _generation++;
     try {

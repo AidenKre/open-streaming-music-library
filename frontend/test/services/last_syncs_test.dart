@@ -163,6 +163,18 @@ void _resetTests() {
 }
 
 void _unreadableTests() {
+  test('a stored time that is no number is unknown, the others stay', () async {
+    SharedPreferences.setMockInitialValues({
+      'lastSync.library': 'yesterday',
+      'lastSync.downloadCheck': _firstEnd.millisecondsSinceEpoch,
+    });
+
+    expect(
+      await _known(_scope()),
+      LastSyncs(endedAt: {SyncJob.downloadCheck: _firstEnd}),
+    );
+  });
+
   test('preferences that cannot be read fail no job', () async {
     final scope = testContainer(
       clock: _clock,

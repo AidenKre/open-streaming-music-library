@@ -139,6 +139,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   }
 
   Future<bool> _syncOnce() async {
+    // Null while the server's changes were not asked for.
+    SyncRun? pull;
     // Flush pending edits, then pull, in one mutex-guarded critical section:
     // no edit is queued between the two, and every edit the flush delivered
     // is on the server before the pull's blind full-row upsert reads the
@@ -148,7 +150,6 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     // replaces the edit's optimistic local values, and the outbox still holds
     // them to send or resolve later. Only the values of a queued batch, and of
     // the other edits of its tracks, stay on top of what the pull writes.
-    SyncRun? pull;
     final ran = await _runGuarded((service) async {
       final flushed = await ref
           .read(editOutboxProvider)
