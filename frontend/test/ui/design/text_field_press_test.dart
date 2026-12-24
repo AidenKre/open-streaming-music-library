@@ -23,6 +23,7 @@ TextField _field({
   String text = 'mira velde',
   FocusNode? focus,
   bool enabled = true,
+  bool isReadOnly = false,
   bool autofocus = false,
   bool hasClearButton = false,
   OsmlSign? sign,
@@ -34,10 +35,19 @@ TextField _field({
   onChanged: (_) {},
   focusNode: focus,
   enabled: enabled,
+  isReadOnly: isReadOnly,
   autofocus: autofocus,
   hasClearButton: hasClearButton,
   sign: sign,
   note: note,
+);
+
+TextField _nextField(FocusNode focus) => TextField(
+  key: const ValueKey('next'),
+  label: 'Next',
+  text: '',
+  onChanged: (_) {},
+  focusNode: focus,
 );
 
 void main() {
@@ -49,6 +59,7 @@ void main() {
   _clearTests();
   _clearButtonTests();
   _disabledTests();
+  _readOnlyTests();
 }
 
 void _pressTests() {
@@ -347,13 +358,7 @@ void _disabledTests() {
     final (disabled, next) = (testFocusNode(), testFocusNode());
     await showFields(tester, [
       _field(focus: disabled, enabled: false, hasClearButton: true),
-      TextField(
-        key: const ValueKey('next'),
-        label: 'Next',
-        text: '',
-        onChanged: (_) {},
-        focusNode: next,
-      ),
+      _nextField(next),
     ]);
     expect(shownIn(tester, _search), 'mira velde');
     expect(clearIn(_search), findsNothing);
@@ -394,5 +399,39 @@ void _disabledTests() {
     await tester.tap(_search);
     await tester.pump();
     expect(focus.hasFocus, isTrue);
+  });
+}
+
+void _readOnlyTests() {
+  testWidgets('a field that is read-only takes no press and no focus, has no '
+      'clear button and is spoken as read-only, not as disabled', (
+    tester,
+  ) async {
+    final (readOnly, next) = (testFocusNode(), testFocusNode());
+    await showFields(tester, [
+      _field(focus: readOnly, isReadOnly: true, hasClearButton: true),
+      _nextField(next),
+    ]);
+    expect(shownIn(tester, _search), 'mira velde');
+    expect(clearIn(_search), findsNothing);
+    expect(
+      spokenNode('Search music'),
+      isSemantics(
+        isTextField: true,
+        value: 'mira velde',
+        isReadOnly: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        hasTapAction: false,
+      ),
+    );
+
+    for (final kind in _fingerAndMouse) {
+      await tester.tap(_search, kind: kind);
+      await tester.pump(kDoubleTapTimeout);
+      expect(readOnly.hasFocus, isFalse, reason: kind.name);
+    }
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    expect((readOnly.hasFocus, next.hasFocus), (false, true));
   });
 }
