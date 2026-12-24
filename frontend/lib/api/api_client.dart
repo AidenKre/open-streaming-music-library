@@ -20,10 +20,6 @@ export 'retry_policy.dart';
 /// The `error` code of the server's one "database busy" answer (503).
 const databaseBusyCode = 'database_busy';
 
-/// The `error` code (503) every route of the person's library may answer with
-/// before it looks at the request.
-const libraryFolderUnusableCode = 'library_folder_unusable';
-
 class ApiException implements Exception {
   final int statusCode;
   final String message;

@@ -6,14 +6,17 @@
 // [reviewActionFailedText] shows its sentence as the server sends it. Model
 // code: nothing from ui/.
 import 'package:frontend/api/api_client.dart'
-    show ApiException, NetworkException, libraryFolderUnusableCode;
+    show ApiException, NetworkException;
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
 import 'package:frontend/models/count_text.dart' show countText, formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
 import 'package:frontend/models/library_permission_text.dart'
-    show libraryPermissionDeniedCode, libraryPermissionText;
+    show
+        libraryFolderUnusableCode,
+        libraryPermissionDeniedCode,
+        libraryPermissionText;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
 import 'package:frontend/services/uploads/upload_item_rules.dart'

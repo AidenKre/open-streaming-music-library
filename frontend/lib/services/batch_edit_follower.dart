@@ -5,6 +5,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/batch_edit.dart';
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';

@@ -51,9 +51,9 @@ mixin _MovedTrackQueries
     );
   }
 
-  /// The tracks that edits of this device moved to [target] and that are still
-  /// listed elsewhere here: only a sync lists them anew, and this device has
-  /// read the server's changes up to [syncedTo]. Their tags name [target].
+  /// The tracks that edits of this device moved to [target] and that it lists
+  /// elsewhere, since only a sync lists them anew: their tags name [target].
+  /// This device has read the server's changes up to [syncedTo].
   Future<List<BatchEditTrack>> tracksMovedInto(
     CollectionScope target, {
     required int syncedTo,
