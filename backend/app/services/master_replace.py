@@ -52,7 +52,13 @@ from app.database.core import TrackPathTaken, _fold_path
 from app.database.database import Database
 from app.database.track_writes import JournalRow
 from app.library import Library
-from app.services.file_ops import flush_moves, move_back, move_file, prune_empty_dirs
+from app.services.file_ops import (
+    flush_moves,
+    is_occupied,
+    move_back,
+    move_file,
+    prune_empty_dirs,
+)
 from app.services.journal_recovery import (
     PendingOldMasters,
     is_current_master,
@@ -82,8 +88,8 @@ class MoveRefused(Exception):
     journal row is gone again (or was never written) and the staged copy was
     released. ``reason`` tells why: ``PATH_RECORDED`` when another track's row
     names the new path (at the question or at the commit), ``OCCUPIED`` when
-    something no track names lies there, ``NOT_PLACED`` when the move itself was
-    refused (an operating-system error).
+    something no track names lies there or in place of a folder above it,
+    ``NOT_PLACED`` when the move itself was refused (an operating-system error).
     ``move`` is the one not placed. ``refusal`` keeps the system's
     ``PermissionError`` when the move was refused by permission, else None."""
 
@@ -210,7 +216,7 @@ def move_all_to_new_paths[T](
             placed[move] = False
             answer = move_file(file_path=move.staged, destination_path=move.dest)
             if not answer.moved:
-                occupied = answer.refusal is None and os.path.lexists(move.dest)
+                occupied = answer.refusal is None and is_occupied(move.dest)
                 reason = MoveRefused.OCCUPIED if occupied else MoveRefused.NOT_PLACED
                 raise MoveRefused(reason, move=move, refusal=answer.refusal)
             placed[move] = True

@@ -38,6 +38,7 @@ from app.models.write_mode import WriteMode
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
 from app.services.ffmpeg_runner import ToolOptions
+from app.services.file_ops import is_occupied
 from app.services.identity_wakeup import Notifier
 
 # Journal recovery lives in ``journal_recovery`` (runtime) and ``journal_settle``
@@ -82,7 +83,8 @@ class NameInUse(Exception):
 
 
 class NewPathOccupied(Exception):
-    """A file no track names is at a new path of a batch edit: the edit was not made."""
+    """A file no track names is at a new path of a batch edit, or in place of a folder
+    above it: the edit was not made."""
 
 
 class MasterSwapPending(Exception):
@@ -138,7 +140,7 @@ class _BatchPlan:
         if self.library.plan_batch_edit(self.request) != self.edits:
             raise BatchPlanChanged()
 
-    def track(self, uuid_id: str) -> Track:
+    def unchanged_track(self, uuid_id: str) -> Track:
         """The track, still as the request lists it. Refuses the batch when it is not: its
         file may be another one, elsewhere, or in quarantine, where it would pass for a
         missing one."""
@@ -304,7 +306,7 @@ class TrackEditor:
                         if len(staged) % check_every == 0:
                             plan.refuse_if_changed()
                         with turns.copying(copy.uuid_id) as slot:
-                            plan.track(copy.uuid_id)
+                            plan.unchanged_track(copy.uuid_id)
                             staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
                         self._give_back(reservation, copy.size)
                         on_prepared(without_copy + len(staged))
@@ -325,7 +327,7 @@ class TrackEditor:
         copies: list[_PlannedCopy] = []
         for uuid_id, fields in plan.edits.items():
             with turns.planning(uuid_id):
-                copy = self._plan_copy(plan.library, plan.track(uuid_id), fields)
+                copy = self._plan_copy(plan.library, plan.unchanged_track(uuid_id), fields)
             if copy is not None:
                 copies.append(copy)
         moving = [copy for copy in copies if copy.moves]
@@ -333,7 +335,7 @@ class TrackEditor:
             refuse_taken_paths(plan.library, ((copy.uuid_id, copy.dest) for copy in moving))
         except MoveRefused as refused:
             raise NameInUse() from refused
-        if any(os.path.lexists(copy.dest) for copy in moving):
+        if any(is_occupied(copy.dest) for copy in moving):
             raise NewPathOccupied()
         return copies
 

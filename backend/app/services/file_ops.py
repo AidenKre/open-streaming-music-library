@@ -5,7 +5,7 @@ temporary name), prove a name is our own hard link, flush a move to disk, and
 remove folders a track left empty. They take a per-folder lock so a move into
 a folder and the removal of that folder never interleave.
 
-``organizer.py`` re-exports every public name of this one.
+Some of the public names are also importable from ``organizer.py``.
 """
 
 import contextvars
@@ -82,6 +82,18 @@ def flush_moves(moves: Sequence[tuple[Path, Path]], root: Path | None = None) ->
     folders += [came_from.parent for _, came_from in moves]
     for folder in dict.fromkeys(folders):
         fsync_dir(folder)
+
+
+def is_occupied(destination: Path) -> bool:
+    """Whether something a new file may not replace lies at ``destination``, a dangling
+    symbolic link included, or a file lies where one of the folders above it has to be."""
+    try:
+        os.lstat(destination)
+    except NotADirectoryError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def _is_regular_file(path: Path) -> bool:

@@ -454,14 +454,29 @@ def _new_place(rig: FileRig, track: Track) -> Path:
     return rig.folder / "Radiohead" / "OKNOTOK" / Path(track.file_path).name
 
 
-@pytest.mark.parametrize("make", [Path.touch, Path.mkdir], ids=["file", "folder"])
+def _folder_in_its_folder(place: Path) -> None:
+    place.mkdir(parents=True)
+
+
+def _file_in_its_folder(place: Path) -> None:
+    place.parent.mkdir()
+    place.touch()
+
+
+def _file_named_like_its_folder(place: Path) -> None:
+    place.parent.touch()
+
+
+@pytest.mark.parametrize(
+    "put_in_the_way",
+    [_file_in_its_folder, _folder_in_its_folder, _file_named_like_its_folder],
+    ids=["file", "folder", "file_named_like_its_folder"],
+)
 def test_anything_that_lies_at_one_new_place_refuses_the_batch_before_any_copy(
-    rig: FileRig, make: Callable[[Path], None]
+    rig: FileRig, put_in_the_way: Callable[[Path], None]
 ) -> None:
     album = _album(rig)
-    stray = _new_place(rig, album[1])
-    stray.parent.mkdir()
-    make(stray)
+    put_in_the_way(_new_place(rig, album[1]))
     before = rig.state()
 
     response = rig.write(album, album="OKNOTOK")
@@ -472,19 +487,24 @@ def test_anything_that_lies_at_one_new_place_refuses_the_batch_before_any_copy(
     assert rig.state() == before
 
 
+def _put_there_during_the_copies(rig: FileRig, stray: Path) -> None:
+    """A file no track names comes to lie at ``stray`` once the batch copies its files."""
+    copy = cast("Callable[..., None]", rig.writer)
+
+    def copied(*args: object, **kwargs: object) -> None:
+        copy(*args, **kwargs)
+        stray.write_bytes(b"stray")
+
+    rig.patch.setattr(track_editor, "write_metadata_tags", copied)
+
+
 def test_a_failed_placement_takes_every_placed_copy_back(rig: FileRig) -> None:
     album = _album(rig)
     stray = _new_place(rig, album[-1])
     stray.parent.mkdir()
     body = rig.body(album, album="OKNOTOK", write_mode="db_and_master")
     before = rig.state()
-    copy = cast("Callable[..., None]", rig.writer)
-
-    def appears_meanwhile(*args: object, **kwargs: object) -> None:
-        copy(*args, **kwargs)
-        stray.write_bytes(b"stray")
-
-    rig.patch.setattr(track_editor, "write_metadata_tags", appears_meanwhile)
+    _put_there_during_the_copies(rig, stray)
 
     response = rig.post(body)
 
@@ -492,10 +512,27 @@ def test_a_failed_placement_takes_every_placed_copy_back(rig: FileRig) -> None:
     assert response.json()["detail"] == FILE_IN_THE_WAY
     assert len(rig.writer.sources) == 3
     assert stray.read_bytes() == b"stray"
-    rig.patch.setattr(track_editor, "write_metadata_tags", copy)
+    rig.patch.setattr(track_editor, "write_metadata_tags", rig.writer)
     stray.unlink()
     assert (rig.snapshot(), rig.files()) == before
     assert written(rig.post(body)) == {t.uuid_id: True for t in album}
+
+
+def test_a_file_that_comes_to_lie_where_the_new_folder_goes_refuses_the_batch_the_same_way(
+    rig: FileRig,
+) -> None:
+    album = _album(rig)
+    in_the_way = _new_place(rig, album[0]).parent
+    before = rig.snapshot()
+    _put_there_during_the_copies(rig, in_the_way)
+
+    response = rig.write(album, album="OKNOTOK")
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == FILE_IN_THE_WAY
+    assert len(rig.writer.sources) == 3
+    assert in_the_way.read_bytes() == b"stray"
+    assert (rig.snapshot(), rig.staged()) == (before, [])
 
 
 def test_the_moves_are_recorded_in_one_commit_and_each_folder_is_synced_once(

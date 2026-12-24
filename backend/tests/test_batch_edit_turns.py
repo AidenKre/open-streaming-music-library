@@ -60,6 +60,16 @@ class TurnRig(JobRig):
 
         self.patch.setattr(track_editor, "write_metadata_tags", followed)
 
+    def during_each_look(self, hook: Callable[[Path], object]) -> None:
+        """``hook`` runs with the path of each file while a batch looks at it."""
+        readable = track_editor.read_refusal
+
+        def looked(path: Path) -> PermissionError | None:
+            hook(path)
+            return readable(path)
+
+        self.patch.setattr(track_editor, "read_refusal", looked)
+
     def locked(self, tracks: list[Track]) -> list[int]:
         """The places in ``tracks`` of those whose lock is held."""
         return [n for n, t in enumerate(tracks) if self.locks.lock_for(t.uuid_id).locked()]
@@ -124,13 +134,7 @@ def test_a_batch_holds_one_slot_and_one_lock_per_file_and_every_lock_only_to_sav
     def look(step: str) -> None:
         held.append((step, jobs.pool.running, jobs.locked(album)))
 
-    readable = track_editor.read_refusal
-
-    def planned(path: Path) -> PermissionError | None:
-        look("plan")
-        return readable(path)
-
-    jobs.patch.setattr(track_editor, "read_refusal", planned)
+    jobs.during_each_look(lambda _path: look("plan"))
     jobs.during_each_copy(lambda _source: look("copy"))
     jobs.after_each_file(lambda _prepared: look("between"))
     jobs.before_the_save(lambda: look("save"))
@@ -265,21 +269,19 @@ def test_a_deletion_taken_back_before_the_save_leaves_no_file_without_the_new_ta
     jobs: TurnRig,
 ) -> None:
     album = jobs.album()
-    readable = track_editor.read_refusal
     began: list[Path] = []
 
-    def look(path: Path) -> PermissionError | None:
+    def begin_once(path: Path) -> None:
         if not began:
             began.append(path)
             _deleting_before_its_copy(jobs, album)
-        return readable(path)
 
     def take_back(prepared: int) -> None:
         if prepared == len(album):
             (jobs.music.parent / "quarantined").rename(album[1].file_path)
             clear_pending_deletion(jobs.db.context.database_path, album[1].uuid_id)
 
-    jobs.patch.setattr(track_editor, "read_refusal", look)
+    jobs.during_each_look(begin_once)
     jobs.after_each_file(take_back)
     body = jobs.file_body(album, genre="Rock")
     jobs.accept(body)
@@ -292,17 +294,6 @@ def test_a_deletion_taken_back_before_the_save_leaves_no_file_without_the_new_ta
     assert began == [album[0].file_path]
     assert jobs.genres(album) == [None] * 3
     assert (jobs.writer.sources, jobs.left_over()) == ([], NOTHING)
-
-
-def _during_each_look(jobs: TurnRig, hook: Callable[[Path], object]) -> None:
-    """``hook`` runs with the path of each file while a batch looks at it."""
-    readable = track_editor.read_refusal
-
-    def looked(path: Path) -> PermissionError | None:
-        hook(path)
-        return readable(path)
-
-    jobs.patch.setattr(track_editor, "read_refusal", looked)
 
 
 @pytest.mark.parametrize(
@@ -319,7 +310,7 @@ def test_a_track_edited_while_the_files_are_looked_at_refuses_the_batch_before_a
         if path == album[during].file_path:
             assert jobs.edit(album[edited], title="Moved on").status_code == 200
 
-    _during_each_look(jobs, edit_once)
+    jobs.during_each_look(edit_once)
     body = jobs.file_body(album, album="OKNOTOK")
     jobs.accept(body)
 
@@ -476,7 +467,7 @@ def test_a_stop_while_a_batch_looks_at_its_files_leaves_it_to_the_next_start(
 
         with monkeypatch.context() as stopping:
             jobs.patch = stopping
-            _during_each_look(jobs, stop)
+            jobs.during_each_look(stop)
             jobs.worker.process_one()
 
         assert looked == [album[0].file_path]
