@@ -1379,7 +1379,8 @@ class QueuePlayer extends Notifier<AudioState>
     return resolution;
   }
 
-  /// Publishes [issues] as their applier. A missing
+  /// Publishes [issues] as their applier, all before the first repair, so that
+  /// listeners hear of them together however long the repairs take. A missing
   /// download confirmed by a file check (resolver or playback) also stops
   /// being claimed by the catalog, so no later seed, rebuild or tap
   /// hands the engine the dead path again.
@@ -1391,11 +1392,9 @@ class QueuePlayer extends Notifier<AudioState>
     Iterable<PlaybackIssue> issues, {
     bool publish = true,
   }) async {
-    for (final issue in issues) {
-      if (publish) _issues.publish(issue);
-      if (issue is LocalFileMissing) {
-        await _reconcileMissingDownload(issue.trackUuid);
-      }
+    if (publish) issues.forEach(_issues.publish);
+    for (final issue in issues.whereType<LocalFileMissing>()) {
+      await _reconcileMissingDownload(issue.trackUuid);
     }
   }
 
