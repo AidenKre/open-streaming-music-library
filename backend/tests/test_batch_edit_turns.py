@@ -326,6 +326,52 @@ def test_a_track_edited_while_the_files_are_looked_at_refuses_the_batch_before_a
     assert (jobs.writer.sources, jobs.left_over()) == ([], NOTHING)
 
 
+def _namesake_moved_there(jobs: TurnRig, album: list[Track]) -> None:
+    # A track the batch does not list takes the new path of one that changed as well.
+    namesake = jobs.add_file(must(album[0].metadata.title), album="Pablo Honey")
+    jobs.edit(namesake, album="OKNOTOK", write_mode="db_and_master")
+    _edited(jobs, album)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [_moved_to_the_batchs_own_path, _namesake_moved_there],
+    ids=["by_its_own_file", "by_another_track"],
+)
+def test_a_changed_track_whose_new_path_was_taken_during_the_looks_is_a_conflict(
+    jobs: TurnRig, change: Callable[[TurnRig, list[Track]], None]
+) -> None:
+    album = jobs.album()
+    after_the_change: list[object] = []
+
+    def change_at_the_last_look(path: Path) -> None:
+        if path == album[-1].file_path:
+            change(jobs, album)
+            after_the_change.append(jobs.library())
+
+    jobs.during_each_look(change_at_the_last_look)
+    body = jobs.file_body(album, album="OKNOTOK")
+    jobs.accept(body)
+
+    assert jobs.worker.process_one() == "done"
+
+    refused = jobs.ask(body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {
+        "error": "revision_conflict",
+        "conflicts": [
+            {
+                "uuid_id": album[0].uuid_id,
+                "current_revision": jobs.track(album[0].uuid_id).revision,
+            }
+        ],
+    }
+    assert jobs.track(album[0].uuid_id).revision > must(album[0].revision)
+    assert [jobs.library()] == after_the_change
+    assert "batch_edit" not in [slot.source for slot in jobs.writer.slots]
+    assert jobs.left_over() == NOTHING
+
+
 def test_a_long_batch_looks_at_all_its_tracks_again_from_time_to_time(jobs: TurnRig) -> None:
     # Seven copies and at most two checks among them: before the first and the fifth.
     jobs.patch.setattr(track_editor, "CHANGE_CHECKS", 2, raising=False)

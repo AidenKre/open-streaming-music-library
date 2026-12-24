@@ -2,11 +2,13 @@
 a JPEG, the transparent parts of a picture, composited rather than dropped, and the
 colours its own profile gives it."""
 
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from typing import cast
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageCms
 
 from app.services.cover_art_thumbnails import THUMBNAIL_BACKGROUND, thumbnail_bytes
 from tests.icc_profiles import cyan_is_middle_grey, linear_grey, red_and_blue_swapped
@@ -202,3 +204,104 @@ def test_only_a_profile_that_can_be_used_changes_the_colours(tmp_path: Path) -> 
 
     assert _is_near(shown.pop("whole"), (30, 90, 200))
     assert all(_is_near(colour, (200, 90, 30)) for colour in shown.values()), shown
+
+
+def _striped(clear: Image.Image, colour: int | tuple[int, ...]) -> Image.Image:
+    """``clear`` with every second column of pixels in ``colour``."""
+    picture = clear.copy()
+    for x in range(1, picture.width, 2):
+        picture.paste(colour, (x, 0, x + 1, picture.height))
+    return picture
+
+
+def _with_transparent(picture: Image.Image, colour: int) -> Image.Image:
+    picture.info["transparency"] = colour
+    return picture
+
+
+def _two_colours(first: tuple[int, int, int], second: tuple[int, int, int]) -> Image.Image:
+    """A palette picture of 512 by 512 pixels, all in the first of its two colours."""
+    picture = Image.new("P", (512, 512), 0)
+    picture.putpalette([*first, *second])
+    return picture
+
+
+# In the striped pictures every second column is transparent, so the background is half of
+# what a pixel of the thumbnail shows.
+@pytest.mark.parametrize(
+    "name, picture, profile, expected",
+    [
+        (
+            "a.png",
+            Image.new("RGB", (600, 600), (200, 90, 30)),
+            red_and_blue_swapped(),
+            (30, 90, 200),
+        ),
+        (
+            "a.png",
+            _striped(_two_colours((30, 200, 90), (200, 90, 30)), 1),
+            red_and_blue_swapped(),
+            (60, 145, 115),
+        ),
+        (
+            "a.png",
+            _with_transparent(_striped(_two_colours((0, 0, 0), (200, 90, 30)), 1), 0),
+            red_and_blue_swapped(),
+            (142, 172, 228),
+        ),
+        (
+            "a.png",
+            _striped(Image.new("RGBA", (512, 512), (0, 0, 0, 0)), (200, 90, 30, 255)),
+            red_and_blue_swapped(),
+            (142, 172, 228),
+        ),
+        (
+            "a.png",
+            _with_transparent(_striped(Image.new("L", (512, 512), 0), 128), 0),
+            linear_grey(),
+            (221, 221, 221),
+        ),
+        (
+            "a.png",
+            _striped(Image.new("LA", (512, 512), (0, 0)), (128, 255)),
+            linear_grey(),
+            (221, 221, 221),
+        ),
+        (
+            "a.jpg",
+            Image.new("CMYK", (600, 600), (255, 0, 0, 0)),
+            cyan_is_middle_grey(),
+            (119, 119, 119),
+        ),
+    ],
+    ids=[
+        "rgb",
+        "palette",
+        "palette-with-a-transparent-colour",
+        "rgba",
+        "grey-with-a-transparent-colour",
+        "grey-with-alpha",
+        "cmyk",
+    ],
+)
+def test_the_colours_are_converted_on_the_small_picture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    picture: Image.Image,
+    profile: bytes,
+    expected: tuple[int, int, int],
+) -> None:
+    converted: list[tuple[int, int]] = []
+    convert = cast("Callable[..., Image.Image | None]", ImageCms.profileToProfile)
+
+    def recorded(im: Image.Image, *args: object, **kwargs: object) -> Image.Image | None:
+        converted.append(im.size)
+        return convert(im, *args, **kwargs)
+
+    monkeypatch.setattr(ImageCms, "profileToProfile", recorded)
+
+    shown = _shown(tmp_path / name, picture, profile)
+
+    assert converted == [(128, 128)]
+    assert _is_near(shown, expected), shown
