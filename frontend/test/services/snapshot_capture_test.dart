@@ -34,7 +34,7 @@ import '../repositories/listening_stats_workbook.dart';
 const _eps = 1e-6;
 
 /// The snapshot capture's SELECT, found by its SQL text (the boundary and
-/// the counters in one statement), not by counting statements (F903-O-13).
+/// the counters in one statement), not by counting statements.
 bool _isCaptureSelect(String statement) =>
     statement.contains('MAX(local_id)') && statement.contains('local_counters');
 
@@ -206,7 +206,7 @@ void main() {
     );
   });
 
-  // F903-O-10: a statement failing inside the statistics load (every read
+  // A statement failing inside the statistics load (every read
   // made under the token fails) ends the snapshot with that error; the
   // sibling reads of Future.wait leave no unhandled error behind, and the
   // database answers the next snapshot.

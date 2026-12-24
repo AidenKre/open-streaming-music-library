@@ -43,6 +43,12 @@ OWNED_METHODS = frozenset(
         "get_tracks_count",
         "get_track_by_uuid",
         "apply_track_metadata_edit",
+        "apply_batch_metadata_edit",
+        "plan_batch_edit",
+        "has_unended_batch_edit",
+        "accept_batch_edit",
+        "get_batch_edit",
+        "unfinished_batch_files",
         "get_track_file_path",
         "get_track_file",
         # Reader-side pending-deletion predicate.
