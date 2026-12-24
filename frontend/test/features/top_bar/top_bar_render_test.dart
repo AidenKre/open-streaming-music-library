@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
+import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 
@@ -19,19 +20,27 @@ void main() {
   _renderTests();
 }
 
-/// Where the approved pages have the button and the words of the connection.
-/// They draw no page before the first sync: there the words end where they end
-/// with a number, and the button is as far from them.
-const _approved = <String, (Rect?, Map<String, Offset>)>{
-  'online': (_besideCount, _withCount),
-  'busy': (_besideCount, _withCount),
+/// Where the approved pages have the left edge of the bell, the button and the
+/// words of the connection. Where there is no button its room is free.
+///
+/// No approved page shows the bar before the first sync: there the words end
+/// where they end with a number, and the button is as far from them.
+const _approved = <String, (double, Rect?, Map<String, Offset>)>{
+  'online': (752.8, _besideCount, _withCount),
+  'busy': (752.8, _besideCount, _withCount),
   'online_not_counted': (
+    854.8,
     Rect.fromLTWH(950.8, 8, 201.2, 44),
     {'online': Offset(1186, 22)},
   ),
-  'offline': (_downloaded, {'offline': Offset(1177, 22)}),
-  'offline_nothing_downloaded': (_downloaded, {'offline': Offset(1177, 22)}),
+  'offline': (813.6, _downloaded, {'offline': Offset(1177, 22)}),
+  'offline_nothing_downloaded': (
+    813.6,
+    _downloaded,
+    {'offline': Offset(1177, 22)},
+  ),
   'empty_library': (
+    770.8,
     null,
     {'online': Offset(1102, 22), '0 tracks': Offset(1168, 22)},
   ),
@@ -45,8 +54,8 @@ void _renderTests() {
   for (final theme in osmlThemes.keys) {
     for (final name in topBarSamples.keys) {
       testWidgets(
-        'the wide top bar, ${name.replaceAll('_', ' ')}, has its button and '
-        'its words where they were approved, $theme',
+        'the wide top bar, ${name.replaceAll('_', ' ')}, has its bell, its '
+        'button and its words where they were approved, $theme',
         (tester) => _drawBar(tester, name, theme),
       );
     }
@@ -100,10 +109,19 @@ Future<void> _pointAtButton(WidgetTester tester) async {
 }
 
 void _expectAsApproved(WidgetTester tester, String name) {
-  final (button, words) = _approved[name]!;
-  final shown = find.byType(ShuffleLibraryButton);
+  final (bell, button, words) = _approved[name]!;
+  expect(
+    tester.getRect(find.byType(SampleBell)).left,
+    closeTo(bell, 1.5),
+    reason: 'the bell',
+  );
+
+  final shown = find.descendant(
+    of: find.byType(ShuffleLibraryButton),
+    matching: find.byType(Button),
+  );
   if (button == null) {
-    expect(tester.getSize(shown), Size.zero);
+    expect(shown, findsNothing);
   } else {
     expect(
       tester.getRect(shown),

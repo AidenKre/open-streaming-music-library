@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
+import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/track_sync.dart';
 import 'package:riverpod/misc.dart' show Override;
 
+import '../../helpers/activity_fakes.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/server_binding.dart';
 import '../../repositories/catalog_seed.dart';
@@ -44,9 +47,14 @@ class TopBarHarness extends LibraryHarness {
   final bool _isSynced;
   final List<String> _tracks;
   final _states = <TopBarState>[];
+  final _isServerBlocked = testValue(false);
 
   @override
-  List<Override> get overrides => const [];
+  List<Override> get overrides => [
+    streamsUnavailableNowProvider.overrideWith(
+      (ref) => ref.watch(offlineModeProvider) || ref.watch(_isServerBlocked),
+    ),
+  ];
 
   @override
   Future<void> seed(CatalogSeed seed) async {
@@ -74,6 +82,11 @@ class TopBarHarness extends LibraryHarness {
     await container.read(libraryCatalogSyncedProvider.future);
     await container.pump();
   }
+
+  /// The server gives this device nothing, or something again, while the app
+  /// is online.
+  set isServerBlocked(bool value) =>
+      container.read(_isServerBlocked.notifier).set(value);
 
   TopBarCommands get commands => container.read(topBarCommandsProvider);
 

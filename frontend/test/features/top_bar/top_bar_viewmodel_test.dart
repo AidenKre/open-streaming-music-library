@@ -61,23 +61,33 @@ void _countTests() {
   });
 }
 
+const _online = TopBarState(
+  isOffline: false,
+  trackCount: 3,
+  shuffle: _shuffleLibrary,
+);
+const _offline = TopBarState(isOffline: true, shuffle: _shuffleDownloaded);
+
 void _wordTests() {
   test('going offline changes the words and leaves the number out, and coming '
       'back undoes both', () async {
     final h = await TopBarHarness.create();
-    const online = TopBarState(
-      isOffline: false,
-      trackCount: 3,
-      shuffle: _shuffleLibrary,
-    );
-    await h.showsAll(online);
+    await h.showsAll(_online);
 
     h.goOffline();
-    await h.showsAll(
-      const TopBarState(isOffline: true, shuffle: _shuffleDownloaded),
-    );
+    await h.showsAll(_offline);
     h.goOnline();
-    await h.showsAll(online);
+    await h.showsAll(_online);
+  });
+
+  test('a blocked server counts as offline', () async {
+    final h = await TopBarHarness.create();
+    await h.showsAll(_online);
+
+    h.isServerBlocked = true;
+    await h.showsAll(_offline);
+    h.isServerBlocked = false;
+    await h.showsAll(_online);
   });
 }
 
@@ -85,8 +95,7 @@ void _offTests() {
   test('offline the button is off, with the reason, only once it is known that '
       'nothing plays, and until something does', () async {
     final h = await TopBarHarness.create(offline: true, canPlay: null);
-    const on = TopBarState(isOffline: true, shuffle: _shuffleDownloaded);
-    await h.showsAll(on);
+    await h.showsAll(_offline);
 
     h.actions.canPlay = false;
     await h.showsAll(
@@ -103,7 +112,7 @@ void _offTests() {
     expect(h.actions.calls, isEmpty);
 
     h.actions.canPlay = true;
-    await h.showsAll(on);
+    await h.showsAll(_offline);
     await h.shuffle();
   });
 }

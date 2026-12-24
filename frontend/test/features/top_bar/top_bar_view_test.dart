@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
+import 'package:frontend/ui/design/button.dart';
 
 import '../../helpers/mouse.dart';
 import '../../helpers/osml_app.dart';
@@ -13,6 +14,7 @@ import 'fake_top_bar.dart';
 
 void main() {
   _wordTests();
+  _roomTests();
   _pressTests();
   _smokeTests();
 }
@@ -52,7 +54,24 @@ void _wordTests() {
     ]) {
       await _show(tester, state);
       expect(typedIn(tester, find.byType(ConnectionText)), words);
-      expect(tester.getSize(find.byType(ShuffleLibraryButton)), Size.zero);
+      expect(find.byType(Button), findsNothing);
+    }
+  });
+}
+
+void _roomTests() {
+  testWidgets('the room of the button stays free while there is nothing to '
+      'shuffle, online and offline', (tester) async {
+    final room = find.byType(ShuffleLibraryButton);
+    for (final name in ['online', 'offline']) {
+      final TopBarState(:isOffline, :shuffle) = topBarSamples[name]!;
+      await _show(tester, TopBarState(isOffline: isOffline, shuffle: shuffle));
+      final width = tester.getSize(find.byType(Button)).width;
+      expect(tester.getSize(room).width, width, reason: name);
+
+      await _show(tester, TopBarState(isOffline: isOffline));
+      expect(find.byType(Button), findsNothing, reason: name);
+      expect(tester.getSize(room).width, width, reason: name);
     }
   });
 }
