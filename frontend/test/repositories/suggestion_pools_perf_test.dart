@@ -27,6 +27,8 @@ import 'package:frontend/repositories/recents_snapshot_pager.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/server_binding.dart';
+import 'catalog_seed.dart';
 import 'stats_perf_fixture.dart';
 import 'suggestion_pools_legacy.dart';
 
@@ -105,7 +107,7 @@ List<String> _correlatedHistoryReads(List<_PlanRow> plan) {
 String _render(List<_PlanRow> plan) =>
     [for (final r in plan) '${r.id}<-${r.parent} ${r.detail}'].join('\n  ');
 
-void main() {
+void _poolPlanTests() {
   test('no pool statement reads history_events once per candidate '
       '(no history read under a correlated subquery)', () async {
     final recorder = _Recorder();
@@ -138,7 +140,9 @@ void main() {
     ]);
     expect(_correlatedHistoryReads(legacy), isNotEmpty);
   });
+}
 
+void _recentsPlanTests() {
   // The same guard over the other history readers on Home and
   // See all: Recently played (live and snapshot pages, first and late
   // keyset page, both chip states), the "has history" check and the See all
@@ -148,6 +152,11 @@ void main() {
     final recorder = _Recorder();
     final db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
     addTearDown(db.close);
+    // A tapped artist: only then the artists' plays are read.
+    await seedTestBinding(db, reconciled: true);
+    final seed = CatalogSeed(db);
+    await seed.artist(1, 'Aria');
+    await seed.click('artist', '$testInstanceId:1', at: perfNowMs - 2000);
     final recents = RecentlyPlayedRepository(db, BrowseRepository(db));
     final snapshots = HistorySnapshotService(db, clock: FakeClock());
     final pager = RecentsSnapshotPager(
@@ -200,6 +209,11 @@ void main() {
       isNotEmpty,
       reason: 'the See all capture and freshness reads are checked',
     );
+    expect(
+      reads.keys.where((q) => q.contains('seconds_played')),
+      isNotEmpty,
+      reason: "the read of the artists' plays is checked",
+    );
     for (final e in reads.entries) {
       final plan = await _plan(db, e.key, e.value);
       expect(
@@ -209,7 +223,9 @@ void main() {
       );
     }
   });
+}
 
+void _timingTests() {
   test(
     'timings at the performance fixture (evidence; budget '
     '$_budgetMs ms)',
@@ -306,4 +322,10 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 200)),
   );
+}
+
+void main() {
+  _poolPlanTests();
+  _recentsPlanTests();
+  _timingTests();
 }

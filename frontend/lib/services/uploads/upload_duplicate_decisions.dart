@@ -1,6 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/services/uploads/upload_duplicate_banners.dart'
     show DuplicateGroup;
