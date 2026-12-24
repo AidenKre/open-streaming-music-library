@@ -18,7 +18,7 @@ String formatBytesBriefly(int bytes) {
   if (bytes < 1024) return formatBytes(bytes);
   var (size, unit) = (bytes / 1024, 'KB');
   for (final larger in const ['MB', 'GB']) {
-    // Rounded, this would be 1,024 of the smaller unit.
+    // From 1,023.5 on it would round to 1,024 of this unit.
     if (size < 1023.5) break;
     (size, unit) = (size / 1024, larger);
   }
