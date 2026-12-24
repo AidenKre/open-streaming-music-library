@@ -1,13 +1,33 @@
 part of 'database.dart';
 
-/// A batch taken from the outbox to be sent.
-typedef OutgoingBatch = ({
-  int entryId,
-  BatchEdit batch,
+/// The first batch that waits to be sent, and what is to be done about it.
+sealed class NextBatch {
+  const NextBatch(this.entryId);
+
+  final int entryId;
+}
+
+/// It is marked as sent, and goes now.
+final class ReadyBatch extends NextBatch {
+  const ReadyBatch(super.entryId, this.batch, {required this.sentBefore});
+
+  final BatchEdit batch;
 
   /// An earlier request for it was sent whose answer is not known.
-  bool sentBefore,
-});
+  final bool sentBefore;
+}
+
+/// The server has versions of its tracks that this device has not read, and
+/// may list them elsewhere: a sync comes first.
+final class OutdatedBatch extends NextBatch {
+  const OutdatedBatch(super.entryId);
+}
+
+/// It had no track left and does not wait any more: each has the values as an
+/// edit of its own, or the batch is rejected.
+final class EmptiedBatch extends NextBatch {
+  const EmptiedBatch(super.entryId);
+}
 
 /// A batch the server accepted and saves in the background.
 typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
@@ -16,40 +36,212 @@ typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
 /// the edits behind them.
 mixin _BatchEditQueries
     on _$AppDatabase, _SearchIndex, _AlbumEditRows, _EditOutboxQueries {
-  /// The first batch to send, now marked as sent: a waiting one that is not in
-  /// [leavingOut] and shares no track with an earlier edit that is still open.
-  /// The rename of an artist also waits for every earlier batch that can change
-  /// names: whether it merges two artists depends on them.
-  Future<OutgoingBatch?> takeBatchToSend({required Set<int> leavingOut}) =>
-      transaction(() async {
-        final row = await customSelect(
-          'SELECT e.* FROM pending_edits e WHERE e.batch_id IS NOT NULL '
-          "AND e.status = '${PendingEditStatus.pending}' "
-          'AND e.id NOT IN (${leavingOut.join(', ')}) '
-          'AND NOT EXISTS (SELECT 1 FROM pending_batch_tracks own '
-          'WHERE own.edit_id = e.id '
-          'AND EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
-          'WHERE earlier.uuid_id = own.uuid_id AND earlier.id < e.id '
-          "AND earlier.status <> '${PendingEditStatus.rejected}')) "
-          'AND (NOT ${_isRename('e')} OR NOT EXISTS ('
-          'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
-          'AND (earlier.album_id IS NOT NULL OR ${_isRename('earlier')}) '
-          "AND earlier.status <> '${PendingEditStatus.rejected}')) "
-          'ORDER BY e.id LIMIT 1',
-          readsFrom: {pendingEdits, pendingBatchTracks},
-        ).getSingleOrNull();
-        if (row == null) return null;
-        final entry = await pendingEdits.mapFromRow(row);
-        await _writeEntry(
-          entry.id,
-          const PendingEditsCompanion(sent: Value(true)),
-        );
-        return (
-          entryId: entry.id,
-          batch: await _batchOf(entry),
-          sentBefore: entry.sent,
-        );
-      });
+  /// The first waiting batch that is not in [leavingOut] and shares no track
+  /// with an earlier edit that is still open. The rename of an artist also
+  /// waits for every earlier batch that can change names: whether it merges two
+  /// artists depends on them.
+  ///
+  /// One that no earlier request may have saved is brought in line with its
+  /// album or artist first; any other stays as it was sent. [syncedTo] is the
+  /// revision up to which this device has read the server's changes, and
+  /// [syncedFor] the entries for which it has just done so.
+  Future<NextBatch?> takeBatchToSend({
+    required Set<int> leavingOut,
+    required int syncedTo,
+    required Set<int> syncedFor,
+  }) => transaction(() async {
+    final entry = await _firstToSend(leavingOut);
+    if (entry == null) return null;
+    final id = entry.id;
+    if (!entry.sent) {
+      if (!syncedFor.contains(id) && await _isOutdated(id, syncedTo)) {
+        return OutdatedBatch(id);
+      }
+      if (!await _alignTracks(entry)) return EmptiedBatch(id);
+    }
+    await _writeEntry(id, const PendingEditsCompanion(sent: Value(true)));
+    return ReadyBatch(id, await _batchOf(entry), sentBefore: entry.sent);
+  });
+
+  Future<PendingEdit?> _firstToSend(Set<int> leavingOut) async {
+    final row = await customSelect(
+      'SELECT e.* FROM pending_edits e WHERE e.batch_id IS NOT NULL '
+      "AND e.status = '${PendingEditStatus.pending}' "
+      'AND e.id NOT IN (${leavingOut.join(', ')}) '
+      'AND NOT EXISTS (SELECT 1 FROM pending_batch_tracks own '
+      'WHERE own.edit_id = e.id '
+      'AND EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
+      'WHERE earlier.uuid_id = own.uuid_id AND earlier.id < e.id '
+      "AND earlier.status <> '${PendingEditStatus.rejected}')) "
+      'AND (NOT ${_isRename('e')} OR NOT EXISTS ('
+      'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
+      'AND (earlier.album_id IS NOT NULL OR ${_isRename('earlier')}) '
+      "AND earlier.status <> '${PendingEditStatus.rejected}')) "
+      'ORDER BY e.id LIMIT 1',
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).getSingleOrNull();
+    return row == null ? null : pendingEdits.mapFromRow(row);
+  }
+
+  /// Whether the server may list a track of batch [id] elsewhere than this
+  /// device does: the device does not know the track, or not the version the
+  /// edit builds on, or edits it saved after [syncedTo] can have moved it.
+  Future<bool> _isOutdated(int id, int syncedTo) async {
+    final track = await customSelect(
+      'SELECT 1 FROM pending_batch_tracks b '
+      'LEFT JOIN tracks t ON t.uuid_id = b.uuid_id WHERE b.edit_id = ?1 '
+      // With a snapshot it was here when the edit was made: it was deleted.
+      'AND ((t.uuid_id IS NULL AND b.original_values_json IS NULL) '
+      'OR t.revision < b.base_revision '
+      'OR (t.revision > ?2 AND ?2 < '
+      '(SELECT value FROM local_counters WHERE key = ?3))) LIMIT 1',
+      variables: [
+        Variable.withInt(id),
+        Variable.withInt(syncedTo),
+        Variable.withString(_ownMoveCounter),
+      ],
+      readsFrom: {pendingBatchTracks, tracks, localCounters},
+    ).getSingleOrNull();
+    return track != null;
+  }
+
+  /// The counter with the last revision of an edit of this device that can have
+  /// moved its tracks to another artist or album.
+  static const _ownMoveCounter = 'own_move';
+
+  /// The fields the server lists a track by; singles by their year.
+  static const _listingFields = {
+    'artist',
+    'album_artist',
+    'album',
+    'year',
+    newArtistNameField,
+  };
+
+  /// The server saved [entry], and its tracks have [revisions] now.
+  Future<void> _noteOwnMove(PendingEdit entry, Iterable<int> revisions) async {
+    if (revisions.isEmpty || !entry.values.keys.any(_listingFields.contains)) {
+      return;
+    }
+    await customStatement(
+      'INSERT INTO local_counters (key, value) VALUES (?, ?) '
+      'ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)',
+      [_ownMoveCounter, revisions.reduce(max)],
+    );
+  }
+
+  /// Brings the tracks of the batch [entry] in line with the album or artist it
+  /// names. One that is listed elsewhere gets the values as an edit of its own;
+  /// one without the name of the artist to rename, or no longer on this device,
+  /// just leaves. Returns false when no track is left and [entry] is over.
+  Future<bool> _alignTracks(PendingEdit entry) async {
+    final id = entry.id;
+    // The rows show merges that are not saved yet, this batch's own among them.
+    final allGotOwnEdits = await withRowEditsLifted(() async {
+      final listed = await _tracksOfBatch(id);
+      final inPlace = await _tracksInPlace(entry, listed);
+      final left = {
+        for (final track in listed)
+          if (!inPlace.contains(track.uuidId)) track.uuidId: track,
+      };
+      if (left.isEmpty) return false;
+      final here = (await readEditableColumnsOf(left.keys.toSet())).keys;
+      final moved = [for (final uuid in here) left[uuid]!];
+      final isRename = entry.newArtistName != null;
+      if (isRename) {
+        await _takeBackOnTracks(id, only: here.toSet());
+      } else {
+        await _giveOwnEdits(entry, moved);
+      }
+      for (final chunk in _chunked(left.keys.toSet())) {
+        await (delete(
+          pendingBatchTracks,
+        )..where((t) => t.editId.equals(id) & t.uuidId.isIn(chunk))).go();
+      }
+      if (isRename || moved.isEmpty || await _hasTracks(id)) return false;
+      await deleteEdit(id);
+      return true;
+    });
+    if (allGotOwnEdits) return false;
+    if (await _hasTracks(id)) return true;
+    await rejectEdit(id, collectionGoneRejectionReason(_targetOf(entry)));
+    return false;
+  }
+
+  /// Those of [listed] that are under the album or artist of [entry], or have
+  /// the name of the artist it renames.
+  Future<Set<String>> _tracksInPlace(
+    PendingEdit entry,
+    List<PendingBatchTrack> listed,
+  ) async {
+    if (entry.newArtistName != null) {
+      final key = tagMatchKey((await _artist(entry.artistId!))?.name);
+      return {
+        for (final track in listed)
+          if (_decodeFields(track.originalValuesJson ?? '{}') case final tags
+              when key != null &&
+                  (tagMatchKey(tags['artist'] as String?) == key ||
+                      tagMatchKey(tags['album_artist'] as String?) == key))
+            track.uuidId,
+      };
+    }
+    final (column, target) = switch (_targetOf(entry)) {
+      AlbumScope(:final albumId) => ('album_id', albumId),
+      ArtistScope(:final artistId) => ('artist_id', artistId),
+    };
+    final rows = await customSelect(
+      'SELECT b.uuid_id FROM pending_batch_tracks b '
+      'JOIN trackmetadata tm ON tm.uuid_id = b.uuid_id '
+      'WHERE b.edit_id = ? AND tm.$column = ?',
+      variables: [Variable.withInt(entry.id), Variable.withInt(target)],
+      readsFrom: {pendingBatchTracks, trackmetadata},
+    ).get();
+    return {for (final row in rows) row.read<String>('uuid_id')};
+  }
+
+  /// Each of [moved], tracks of the batch [entry], gets what it says as an
+  /// edit of its own. No earlier edit of these tracks is open, so the new ones
+  /// go before every other entry, and stay before the later edits.
+  Future<void> _giveOwnEdits(
+    PendingEdit entry,
+    List<PendingBatchTrack> moved,
+  ) async {
+    final first = await customSelect(
+      'SELECT MIN(id) AS id FROM pending_edits',
+      readsFrom: {pendingEdits},
+    ).map((row) => row.read<int>('id')).getSingle();
+    await batch((b) {
+      b.insertAll(pendingEdits, [
+        for (final (i, track) in moved.indexed)
+          PendingEditsCompanion.insert(
+            id: Value(min(first, 1) - 1 - i),
+            uuidId: Value(track.uuidId),
+            valuesJson: entry.valuesJson,
+            writeMode: entry.writeMode,
+            baseRevision: Value(track.baseRevision),
+            originalValuesJson: Value(track.originalValuesJson),
+            updatedAt: entry.updatedAt,
+          ),
+      ]);
+    });
+  }
+
+  /// The server refused batch [entryId] because of a track that is deleted or
+  /// being deleted, so it has saved no request for it: the tracks this device
+  /// no longer has leave it. Returns whether some did and others are left; the
+  /// batch then waits to be sent again.
+  Future<bool> leaveOutDeletedTracks(int entryId) => transaction(() async {
+    final left = await customUpdate(
+      'DELETE FROM pending_batch_tracks WHERE edit_id = ? '
+      'AND uuid_id NOT IN (SELECT uuid_id FROM tracks)',
+      variables: [Variable.withInt(entryId)],
+      updates: {pendingBatchTracks},
+      updateKind: UpdateKind.delete,
+    );
+    if (left == 0 || !await _hasTracks(entryId)) return false;
+    await keepBatchWaiting(entryId, maybeSaved: false);
+    return true;
+  });
 
   /// Whether [entry], a row of `pending_edits`, gives an artist another name.
   static String _isRename(String entry) =>
@@ -134,6 +326,7 @@ mixin _BatchEditQueries
           );
           await _buildLaterEditsOn(uuid, revision, after: entryId);
         }
+        await _noteOwnMove(entry, revisions.values);
         await deleteEdit(entryId);
       });
 
@@ -163,6 +356,7 @@ mixin _BatchEditQueries
     if (revision != null) {
       await recordOwnEditRevision(uuid, revision, currentAsOf: currentAsOf);
       await _buildLaterEditsOn(uuid, revision, after: entry.id);
+      await _noteOwnMove(entry, [revision]);
     }
     await deleteEdit(entry.id);
   });
@@ -312,9 +506,11 @@ mixin _BatchEditQueries
 
   /// "Take server": the entry in conflict is given up, and goes once
   /// [finishTakeServer] has run for each of its tracks. The rows of its album
-  /// or renamed artist stop showing it at once. Returns false when there is
-  /// nothing to resolve.
-  Future<bool> markTakeServer(int entryId) => withRowEditsLifted(() async {
+  /// or renamed artist stop showing it at once, and so do the tracks of a batch
+  /// that the server did not name: what they had before is its version. Returns
+  /// whether the entry is finished with that; null when there is nothing to
+  /// resolve.
+  Future<bool?> markTakeServer(int entryId) => withRowEditsLifted(() async {
     final marked =
         await (update(pendingEdits)
               ..where((t) => t.id.equals(entryId))
@@ -330,7 +526,22 @@ mixin _BatchEditQueries
                 serverRevision: Value(null),
               ),
             );
-    return marked > 0;
+    if (marked == 0) return null;
+    final listed = await _tracksOfBatch(entryId);
+    if (listed.isEmpty) return false; // the edit of a single track
+    await _takeBackOnTracks(
+      entryId,
+      only: {
+        for (final track in listed)
+          if (track.serverRevision == null) track.uuidId,
+      },
+    );
+    await (delete(
+      pendingBatchTracks,
+    )..where((t) => t.editId.equals(entryId) & t.serverRevision.isNull())).go();
+    if (await _hasTracks(entryId)) return false;
+    await deleteEdit(entryId);
+    return true;
   });
 
   /// The tracks whose server version is still to be read for the entries that
@@ -367,7 +578,7 @@ mixin _BatchEditQueries
         await (delete(
           pendingBatchTracks,
         )..where((t) => t.editId.equals(entryId) & t.uuidId.equals(uuid))).go();
-        if ((await _tracksOfBatch(entryId)).isNotEmpty) return false;
+        if (await _hasTracks(entryId)) return false;
         await deleteEdit(entryId);
         return true;
       });

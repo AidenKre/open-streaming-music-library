@@ -193,7 +193,41 @@ void _keepMineTests(_App app, _Server server, _Conflicted conflicted) {
 
 void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
   group('Take server on a batch', () {
-    test('reads every track of it and shows what the server has, and the '
+    test('with a conflict on one of its two tracks reads that one only, and '
+        "both show the server's values", () async {
+      final h = app();
+      final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      server().change('b', {'genre': 'Theirs'});
+      await h.outbox.flush();
+      await h.editTrack('a', {'title': 'Mine'});
+      await h.outbox.resolveTakeServer((await h.batchEntry(id)).id);
+
+      expect(server().http.requestsMatching('GET /tracks/'), ['GET /tracks/b']);
+      expect(await h.shown('b', 'genre'), 'Theirs');
+      expect(await h.shown('a', 'genre'), isNull);
+      expect(server().valuesOf('title')['a'], 'Mine');
+      expect(server().conflicts, 1);
+      expect(await h.entries(), isEmpty);
+    });
+
+    test('is done at once when the track in conflict was deleted, and the edit '
+        'behind it is sent', () async {
+      final h = app();
+      final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      server().change('b', {'genre': 'Theirs'});
+      await h.outbox.flush();
+      await h.editTrack('a', {'title': 'Mine'});
+      server().delete('b');
+      await h.sync();
+      await h.outbox.resolveTakeServer((await h.batchEntry(id)).id);
+
+      expect(server().http.requestsMatching('GET /tracks/'), isEmpty);
+      expect(await h.shown('a', 'genre'), isNull);
+      expect(server().valuesOf('title')['a'], 'Mine');
+      expect(await h.entries(), isEmpty);
+    });
+
+    test('shows what the server has on every track, and the '
         'edit behind it stays and saves without a conflict', () async {
       final h = app();
       final entry = await conflicted();
@@ -202,7 +236,6 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
 
       expect(server().http.requestsMatching('GET /tracks/').toSet(), {
         'GET /tracks/b',
-        'GET /tracks/a',
         'GET /tracks/n',
       });
       expect(server().batches, hasLength(1));
@@ -229,7 +262,7 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       final entry = await conflicted();
       final read = server().http.onGetTrack;
       server().http.onGetTrack = (uuid) =>
-          uuid == 'a' ? (500, {'detail': 'broken'}) : read(uuid);
+          uuid == 'n' ? (500, {'detail': 'broken'}) : read(uuid);
       await h.outbox.resolveTakeServer(entry.id);
       expect((await h.batchEntry(entry.batchId!)).status, 'take_server');
       expect(await h.shown('b', 'genre'), 'Theirs');
@@ -237,9 +270,9 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       server().http.onGetTrack = read;
       server().http.requests.clear();
       await h.sync();
-      expect(server().http.requestsMatching('GET /tracks/'), ['GET /tracks/a']);
+      expect(server().http.requestsMatching('GET /tracks/'), ['GET /tracks/n']);
       expect(await h.entries(), isEmpty);
-      expect(await h.shown('a', 'genre'), isNull);
+      expect(await h.shown('n', 'genre'), isNull);
     });
   });
 }
