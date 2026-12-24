@@ -13,9 +13,18 @@ import 'package:frontend/ui/startup_gate.dart';
 /// below the app root. Needs the providers of a session.
 ///
 /// [root] stands in place of the frame. Destinations from the effects queue
-/// are opened as the frame opens them.
-Widget signedInApp({Widget? root}) => AppRoot(
-  child: root == null ? _signedIn : _sessionHost(_FrameStandIn(child: root)),
+/// are opened as the frame opens them. The mark of the frame is drawn as
+/// [markLettering] and read out as [markLabel].
+Widget signedInApp({
+  Widget? root,
+  String markLettering = _markLettering,
+  String markLabel = _markLabel,
+}) => AppRoot(
+  child: _sessionHost(
+    root == null
+        ? SignedInFrame(markLettering: markLettering, markLabel: markLabel)
+        : _FrameStandIn(child: root),
+  ),
 );
 
 /// The signed-in app without the bars of the frame. [page] is the root of every
@@ -24,11 +33,16 @@ Widget signedInAppWith(Widget page) =>
     signedInApp(root: TabNavigators(rootOf: (_) => page));
 
 /// The sign-in gate, which shows the signed-in app during a live session.
-Widget signInGate() => AppRoot(child: StartupGate(signedIn: _signedIn));
-
-final _signedIn = _sessionHost(
-  const SignedInFrame(markLettering: 'north radio', markLabel: 'North Radio'),
+Widget signInGate() => AppRoot(
+  child: StartupGate(
+    signedIn: _sessionHost(
+      const SignedInFrame(markLettering: _markLettering, markLabel: _markLabel),
+    ),
+  ),
 );
+
+const _markLettering = 'north radio';
+const _markLabel = 'North Radio';
 
 Widget _sessionHost(Widget root) => SessionHost(root: root, pageOf: pageToPush);
 

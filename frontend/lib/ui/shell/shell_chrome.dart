@@ -2,8 +2,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// The space at each end of an old page that the frame lies over: at the
-/// [bottom] the banners on wide, at the [top] nothing.
+/// The space at each end of an old page that is out of sight: at the [bottom]
+/// what covers or cuts off the end of the page, at the [top] nothing.
 ///
 /// Every nested surface applies [bottom] as terminal padding (see [padEnd]),
 /// so content scrolls behind what lies there while its last item stays

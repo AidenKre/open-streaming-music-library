@@ -5,7 +5,10 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
+import 'package:frontend/ui/shell/destination_answer.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/frame_parts.dart';
@@ -15,11 +18,13 @@ import 'signed_in_stage.dart';
 
 late SignedInStage _stage;
 
-/// How the old pages stand in the frame: with one top bar, kept over a change
-/// of the tab, and with their messages above its bottom.
+/// How pages stand in the frame: the old ones with one top bar, kept over a
+/// change of the tab, and with their messages above its bottom; a new one with
+/// the top bar of a wide frame.
 void main() {
   _stage = SignedInStage();
   _oneTopBarTests();
+  _newPageTests();
   _keptPlaceTests();
   _keyboardTests();
   _messageTests();
@@ -57,6 +62,43 @@ void _oneTopBarTests() {
         await drawMotion(tester);
         expect(frameTopBar, findsOneWidget, reason: 'after $reason');
       }
+      await teardownTree(tester);
+    });
+  }
+}
+
+void _newPageTests() {
+  for (final (size, bars, pageTop) in [
+    (phoneWindow, findsNothing, 0.0),
+    (desktopWindow, findsOneWidget, WideTopBar.height),
+  ]) {
+    testWidgets('at ${size.width} px a page with a first line but no AppBar of '
+        'its own has the top bar of the frame only in a wide window, and after '
+        'Back the root has it again', (tester) async {
+      const page = Placeholder();
+      await _stage.show(
+        tester,
+        size: size,
+        overrides: [
+          destinationSwitchProvider.overrideWithValue(
+            (destination) => destination is OpenStats
+                ? const OpensPage(page)
+                : answerTo(destination),
+          ),
+        ],
+      );
+      expect(frameTopBar, findsOneWidget);
+
+      effectsOf(tester).open(const OpenStats());
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byWidget(page)).top, pageTop);
+      expect(frameTopBar, bars);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byWidget(page), findsNothing);
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(frameTopBar, findsOneWidget);
       await teardownTree(tester);
     });
   }

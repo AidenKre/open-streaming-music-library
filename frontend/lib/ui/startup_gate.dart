@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/create_account_page.dart';
 import 'package:frontend/ui/login_page.dart';
@@ -173,6 +174,17 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 
   @override
   Widget build(BuildContext context) {
+    final screen = _buildScreen();
+    if (_session.phase == SessionPhase.live) return screen;
+    // The other screens are light in every theme and have no AppBar, which
+    // would give the status bar its dark icons.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: screen,
+    );
+  }
+
+  Widget _buildScreen() {
     switch (_session.phase) {
       case SessionPhase.starting:
       case SessionPhase.resetting:
@@ -189,72 +201,74 @@ class _StartupGateState extends ConsumerState<StartupGate> {
       case SessionPhase.createAccount:
         return const CreateAccountPage();
       case SessionPhase.credentialsUnavailable:
-        return Scaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // The database was made by another version of the app:
-                  // trying again cannot open it; Reset… deletes it.
-                  if (_session.databaseRefused) ...[
-                    const Text(
-                      "This device's saved app data was made by a different "
-                      "version of the app and can't be opened. Resetting "
-                      "removes this device's downloads, settings and "
-                      'sign-in. Nothing on the server changes.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _resetRefusedDatabase,
-                      child: const Text('Reset…'),
-                    ),
-                  ] else ...[
-                    // A fault thrown at launch: whether a sign-in is stored is
-                    // not known, so only the saved session is named.
-                    if (_session.launchFailed) ...[
-                      const Text(
-                        "This device's saved session could not be read.",
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Logging in again replaces any sign-in saved on this '
-                        'device.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ] else ...[
-                      const Text(
-                        'Your sign-in could not be read.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Your saved sign-in is still on this device. '
-                        'Try again, or log in again to '
-                        'replace it.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _session.retryCredentials,
-                      child: const Text('Try again'),
-                    ),
-                    TextButton(
-                      onPressed: _session.logInAgain,
-                      child: const Text('Log in again'),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
+        return _buildCredentialsUnavailable();
       case SessionPhase.live:
         return widget.signedIn;
     }
   }
+
+  Widget _buildCredentialsUnavailable() => Scaffold(
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // The database was made by another version of the app:
+            // trying again cannot open it; Reset… deletes it.
+            if (_session.databaseRefused) ...[
+              const Text(
+                "This device's saved app data was made by a different "
+                "version of the app and can't be opened. Resetting "
+                "removes this device's downloads, settings and "
+                'sign-in. Nothing on the server changes.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _resetRefusedDatabase,
+                child: const Text('Reset…'),
+              ),
+            ] else ...[
+              // A fault thrown at launch: whether a sign-in is stored is
+              // not known, so only the saved session is named.
+              if (_session.launchFailed) ...[
+                const Text(
+                  "This device's saved session could not be read.",
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Logging in again replaces any sign-in saved on this '
+                  'device.',
+                  textAlign: TextAlign.center,
+                ),
+              ] else ...[
+                const Text(
+                  'Your sign-in could not be read.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Your saved sign-in is still on this device. '
+                  'Try again, or log in again to '
+                  'replace it.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: _session.retryCredentials,
+                child: const Text('Try again'),
+              ),
+              TextButton(
+                onPressed: _session.logInAgain,
+                child: const Text('Log in again'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
 }

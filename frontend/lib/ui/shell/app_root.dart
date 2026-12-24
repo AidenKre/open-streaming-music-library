@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
@@ -21,7 +22,9 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 ///
 /// All of these are in the [OsmlTheme] of the theme that is set, and so is what
 /// they put on the root navigator. Another choice in the settings changes the
-/// tokens in place: nothing below is built anew or loses its state.
+/// tokens in place: nothing below is built anew or loses its state. The icons
+/// of the phone's status bar are light in the dark theme and dark in the light
+/// one, except over a part that sets its own, as an old `AppBar` does.
 ///
 /// While a [FrameRegistration] is below this, problems of the playback are told
 /// in toasts, as [playbackProblemToastsProvider] does while it is watched.
@@ -203,12 +206,14 @@ class _AppRootState extends ConsumerState<AppRoot> {
     final theme = ref.watch(
       settingsProvider.select((settings) => settings.get(Setting.theme)),
     );
-    return OsmlTheme(
-      tokens: switch (theme) {
-        .dark => OsmlTokens.dark,
-        .light => OsmlTokens.light,
-      },
-      child: _buildHosts(),
+    // The name of each style is the colour of its icons.
+    final (tokens, statusBar) = switch (theme) {
+      .dark => (OsmlTokens.dark, SystemUiOverlayStyle.light),
+      .light => (OsmlTokens.light, SystemUiOverlayStyle.dark),
+    };
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: statusBar,
+      child: OsmlTheme(tokens: tokens, child: _buildHosts()),
     );
   }
 

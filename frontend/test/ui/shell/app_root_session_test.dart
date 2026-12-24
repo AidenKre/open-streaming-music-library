@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/design/dialog.dart' as osml;
@@ -20,12 +24,13 @@ import 'signed_in_stage.dart';
 
 late SignedInStage _stage;
 
-/// What the app root does around the session: problems of the playback, and the
-/// theme.
+/// What the app root does around the session: problems of the playback, the
+/// theme, and the icons of the status bar.
 void main() {
   _stage = SignedInStage();
   _playbackProblemTests();
   _themeTests();
+  _statusBarTests();
 }
 
 void _playbackProblemTests() {
@@ -68,6 +73,13 @@ void _playbackProblemTests() {
 OsmlTokens _tokensAt(WidgetTester tester, Finder place) =>
     OsmlTheme.of(tester.element(place));
 
+Future<void> _choose(WidgetTester tester, AppThemeChoice theme) async {
+  unawaited(
+    scopeOf(tester).read(settingsProvider.notifier).set(Setting.theme, theme),
+  );
+  await tester.pumpAndSettle();
+}
+
 void _themeTests() {
   testWidgets('another theme changes the tokens of the frame, of what is above '
       'it and of a question, with no new sign-in and the same page open', (
@@ -83,16 +95,7 @@ void _themeTests() {
     final page = tester.element(find.byType(AlbumDetailPage));
     expect(_tokensAt(tester, frame), same(OsmlTokens.dark));
 
-    Future<void> choose(AppThemeChoice theme) async {
-      unawaited(
-        scopeOf(
-          tester,
-        ).read(settingsProvider.notifier).set(Setting.theme, theme),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    await choose(AppThemeChoice.light);
+    await _choose(tester, AppThemeChoice.light);
     expect(_tokensAt(tester, frame), same(OsmlTokens.light));
     expect(tester.element(find.byType(AlbumDetailPage)), same(page));
     expect(_stage.session.calls, ['start', 'activated']);
@@ -112,8 +115,48 @@ void _themeTests() {
     final question = find.byType(osml.Dialog);
     expect(_tokensAt(tester, question), same(OsmlTokens.light));
 
-    await choose(AppThemeChoice.dark);
+    await _choose(tester, AppThemeChoice.dark);
     expect(_tokensAt(tester, frame), same(OsmlTokens.dark));
     await teardownTree(tester);
   });
+}
+
+void _statusBarTests() {
+  for (final (theme, icons) in const [
+    (AppThemeChoice.dark, Brightness.light),
+    (AppThemeChoice.light, Brightness.dark),
+  ]) {
+    testWidgets('in the ${theme.name} theme the status bar has ${icons.name} '
+        'icons over the frame, also after Back from an old page, and dark ones '
+        'over that page and once signed out', (tester) async {
+      void expectIcons(Brightness color) =>
+          expect(SystemChrome.latestStyle?.statusBarIconBrightness, color);
+
+      await _stage.show(
+        tester,
+        safeArea: const EdgeInsets.only(top: 47),
+        home: signInGate(),
+      );
+      await _choose(tester, theme);
+      expectIcons(icons);
+
+      effectsOf(
+        tester,
+      ).open(const OpenAlbum(AlbumScope(artistId: 1, albumId: 10)));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlbumDetailPage), findsOneWidget);
+      expectIcons(Brightness.dark);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlbumDetailPage), findsNothing);
+      expectIcons(icons);
+
+      _stage.session.set(SessionPhase.serverAddress);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppFrame), findsNothing);
+      expectIcons(Brightness.dark);
+      await teardownTree(tester);
+    });
+  }
 }

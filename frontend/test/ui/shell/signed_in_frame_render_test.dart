@@ -18,6 +18,7 @@ import '../../helpers/frame_parts.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/pump_app.dart';
 import '../../helpers/render_capture.dart';
+import '../../helpers/signed_in_app.dart';
 import '../design/buttons.dart' show buttonNamed;
 import 'signed_in_stage.dart';
 
@@ -68,7 +69,9 @@ Future<void> _draw(
     state: '${shown.name}_$theme',
     widths: [size.width],
     height: size.height,
-    builder: (_) => _stage.app(),
+    builder: (_) => _stage.app(
+      home: signedInApp(markLettering: 'aiden music', markLabel: 'Aiden Music'),
+    ),
     beforeCapture: (tester) async {
       await _bringTo(tester, shown);
       expect(tester.takeException(), isNull);
