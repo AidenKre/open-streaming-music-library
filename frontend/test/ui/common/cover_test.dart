@@ -336,7 +336,7 @@ void _sizeTests() {
     (128.0, 1.0, CoverSize.small, 128),
     (40.0, 3.0, CoverSize.small, 128),
     (43.0, 3.0, CoverSize.large, 144),
-    (513.0, 1.0, null, 576),
+    (513.0, 1.0, CoverSize.large, 576),
     (682.0, 3.0, null, 2048),
     (800.0, 3.0, null, 2048),
   ]) {

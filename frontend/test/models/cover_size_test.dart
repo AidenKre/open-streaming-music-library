@@ -7,15 +7,15 @@ void main() {
     expect(CoverSize.large.pixels, 512);
   });
 
-  test('each serves up to its own width; beyond the large one it is the '
-      'original', () {
+  test('the small one is never enlarged, the large one by up to a quarter; '
+      'beyond that it is the original', () {
     for (final width in [1, 96, 128]) {
       expect(CoverSize.forWidth(width), CoverSize.small, reason: '$width');
     }
-    for (final width in [129, 512, null]) {
+    for (final width in [129, 512, 513, 640, null]) {
       expect(CoverSize.forWidth(width), CoverSize.large, reason: '$width');
     }
-    for (final width in [513, 1062]) {
+    for (final width in [641, 1062]) {
       expect(CoverSize.forWidth(width), isNull, reason: '$width');
     }
   });

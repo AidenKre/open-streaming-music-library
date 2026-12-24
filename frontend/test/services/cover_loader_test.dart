@@ -43,15 +43,19 @@ Future<void> _load(ImageProvider provider) async {
 
 /// Loads one thumbnail [loads] times from a server that at first has no room to
 /// keep it and sends the full picture, of 90 bytes, in place of its 10. The
-/// headers are the ones the server's own tests hold it to.
+/// headers are the ones the server's own tests hold it to. It answers the
+/// requests that are [failing], counted from 1, with an error.
 Future<({List<int> lengths, int requests})> _loadsFromAFullServer(
-  int loads,
-) async {
+  int loads, {
+  Set<int> failing = const {},
+  Map<String, String>? authHeaders,
+}) async {
   final file = File('../backend/tests/contracts/cover_art_cache_control.json');
   final headers = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
   var requests = 0;
   final client = MockClient((_) async {
     final full = ++requests == 1;
+    if (failing.contains(requests)) return http.Response('', 503);
     return http.Response.bytes(
       Uint8List(full ? 90 : 10),
       200,
@@ -71,6 +75,8 @@ Future<({List<int> lengths, int requests})> _loadsFromAFullServer(
       CoverArtCacheManager(
             api: _api(),
             cache: cache,
+            authHeaders: authHeaders,
+            mayAttachToken: () async => true,
           ).imageProvider(7, size: CoverSize.small)
           as CoverArtImageProvider;
   final lengths = <int>[];
@@ -90,6 +96,7 @@ void main() {
   });
 
   _thumbnailTests();
+  _failedReloadTests();
   _existingUserTests();
   _tileSizeTests();
   _tileLoadTests();
@@ -163,6 +170,30 @@ void _thumbnailTests() {
       expect(manager.localArtUri(7), Uri.file(store.fileFor(7).path));
     });
   });
+}
+
+void _failedReloadTests() {
+  for (final (user, authHeaders) in [
+    ('without a token', null),
+    ('with one', {'Authorization': 'Bearer t'}),
+  ]) {
+    test('$user a picture that has to be loaded again is the one on the device '
+        'while that fails, and the new one as soon as it does not', () async {
+      final loads = await _loadsFromAFullServer(
+        4,
+        failing: {2, 3},
+        authHeaders: authHeaders,
+      );
+      expect(loads.lengths, [90, 90, 90, 10]);
+      expect(loads.requests, 4);
+
+      // With nothing on the device the load fails.
+      await expectLater(
+        _loadsFromAFullServer(1, failing: {1}, authHeaders: authHeaders),
+        throwsA(isA<HttpExceptionWithStatus>()),
+      );
+    });
+  }
 }
 
 void _existingUserTests() {

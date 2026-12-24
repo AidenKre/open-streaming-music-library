@@ -32,6 +32,36 @@ void main() {
   setUpAll(loadAppFonts);
 
   _labelTests();
+  _stripTests();
+}
+
+void _stripTests() {
+  testWidgets('the six covers in the strip of an artist card are loaded once '
+      'each, though two and more give way to a mouse, and one that is not in '
+      'the strip never is', (tester) async {
+    final loads = <String>[];
+    await showTile(
+      tester,
+      .framedArtist,
+      sampleTile(
+        .framedArtist,
+        RowReports(),
+        albumCovers: [for (var i = 0; i < 7; i++) _Cover(loads)],
+      ),
+    );
+    int inSight() => find.byType(_Cover).evaluate().length;
+    expect((inSight(), loads.length), (6, 6));
+
+    for (var visit = 1; visit <= 2; visit++) {
+      final mouse = await hoverOver(tester, TileKind.framedArtist.sampleName);
+      expect(inSight(), inInclusiveRange(1, 4));
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(inSight(), 6);
+      await mouse.removePointer();
+    }
+    expect(loads, hasLength(6));
+  });
 }
 
 void _labelTests() {

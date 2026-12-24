@@ -13,6 +13,7 @@ import '../../helpers/painted_pixels.dart';
 
 void main() {
   _sizeTests();
+  _characterSizeTests();
   _colourTests();
   _characterTests();
   _inkTests();
@@ -20,11 +21,30 @@ void main() {
   _cutTests();
 }
 
+void _characterSizeTests() {
+  test('the characters of a small cover are 2.2 wide, give or take a tenth, '
+      'however many pixels there are to one', () {
+    for (final pixelRatio in [1.0, 2.0, 3.0]) {
+      for (var width = 36; width <= 136; width++) {
+        final (width: pixels, :columns) = coverPrintSizeFor(
+          width.toDouble(),
+          pixelRatio: pixelRatio,
+        );
+        final reason = '$width at $pixelRatio';
+        expect(pixels, greaterThanOrEqualTo(width * pixelRatio));
+        expect(width / columns, closeTo(2.2, 0.22), reason: reason);
+      }
+    }
+  });
+}
+
 void _sizeTests() {
   // Drawn width, pixels to a logical one, pixels of the print, characters.
   for (final (width, ratio, pixels, columns) in [
     (40.0, 3.0, 128, 18),
     (40.0, 2.0, 80, 17),
+    (40.0, 1.0, 40, 17),
+    (38.0, 1.0, 40, 17),
     (128.0, 1.0, 128, 55),
     (129.0, 1.0, 144, 62),
     (166.0, 2.0, 360, 62),
@@ -32,7 +52,7 @@ void _sizeTests() {
     (354.0, 3.0, 1152, 100),
     (236.0, 3.0, 720, 63),
     (900.0, 3.0, 2048, 178),
-    (0.0, 2.0, 64, 14),
+    (0.0, 2.0, 36, 8),
   ]) {
     test('a cover $width wide with $ratio pixels to one is printed $pixels '
         'pixels wide with $columns characters in a row', () {

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/common/printed_cover.dart';
 import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -34,6 +35,7 @@ void main() {
   _waitingTests();
   _resizeTests();
   _leavingTests();
+  _passedTests();
   _failingTests();
   _storingTests();
   _clearedTests();
@@ -218,6 +220,19 @@ void _resizeTests() {
       await restyled.show([cover(2)], size: 80);
       expect(lookOf(tester), {CoverLook.shimmer});
       expect(held.value, isNull);
+      await restyled.untilPrinting(2);
+      restyled.prints.finish(_blue);
+      expect(await untilWide(80), 80);
+
+      await restyled.show([cover(2)], size: 100);
+      await restyled.untilPrinting(3);
+      expect(held.value?.width, 80);
+      restyled.prints.fail();
+      await runAsyncUntil(
+        tester,
+        () => held.value == null,
+        reason: 'the holder to have no print of a cover without one',
+      );
     },
   );
 }
@@ -256,6 +271,59 @@ void _leavingTests() {
     stage.prints.finish(_green);
     await stage.untilLook(coverOf(2), .picture);
     expect(stage.prints.seeds, [1, 2]);
+  });
+}
+
+void _passedTests() {
+  testWidgets('of the printed covers on a page that is flung only those are '
+      'loaded where it starts and where it stops, once each', (tester) async {
+    final stage = _stage(tester, ids: const []);
+    final page = ScrollController();
+    addTearDown(page.dispose);
+    await stage.show([
+      ListView.builder(
+        controller: page,
+        itemExtent: 100,
+        itemBuilder: (_, index) => Center(
+          child: SizedBox.square(
+            dimension: 64,
+            child: ItemCover(child: Cover(index)),
+          ),
+        ),
+      ),
+    ], size: 400);
+    List<int> loaded() => stage.covers.loadedIds;
+    await runAsyncUntil(
+      tester,
+      () => loaded().contains(3),
+      reason: 'the covers in sight to load',
+    );
+    final atStart = [...loaded()];
+
+    page
+        .animateTo(
+          20000,
+          duration: const Duration(seconds: 1),
+          curve: Curves.linear,
+        )
+        .ignore();
+    await tester.pump();
+    for (var frame = 1; frame < 20; frame++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(loaded(), atStart, reason: 'at ${page.offset}');
+    }
+    expect(page.offset, greaterThan(15000));
+    await tester.pump(const Duration(milliseconds: 100));
+    await runAsyncUntil(
+      tester,
+      () => loaded().contains(203),
+      reason: 'the covers where the page stops to load',
+    );
+
+    final atEnd = loaded().skip(atStart.length);
+    expect(atEnd, everyElement(greaterThan(190)));
+    expect(atEnd, containsAll([200, 201, 202, 203]));
+    expect(loaded().toSet(), hasLength(loaded().length));
   });
 }
 

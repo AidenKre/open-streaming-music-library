@@ -220,19 +220,23 @@ class BrowseHarness {
     ],
   );
 
-  /// [repository] replaces the real one (e.g. to make search fail).
+  /// [repository] replaces the real one (e.g. to make search fail), [covers]
+  /// the cover cache that loads nothing.
   Widget wrap(
     Widget child, {
     bool offline = false,
     AppInfo appInfo = const AppInfo(),
     BrowseRepository? repository,
+    CoverArtCacheManager? covers,
     List<Override> overrides = const [],
   }) {
     this.offline = TestOffline(offline);
     return ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(db),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        coverArtCacheProvider.overrideWithValue(
+          covers ?? CoverArtCacheManager.noop(),
+        ),
         localCoverArtStoreProvider.overrideWithValue(coverStore),
         downloadManagerProvider.overrideWithValue(manager),
         offlineModeProvider.overrideWith(() => this.offline),
