@@ -1,0 +1,213 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/scenarios/log_lines.dart';
+import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/ui/app_theme.dart';
+import 'package:frontend/ui/design/motion.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/shell/app_root.dart';
+
+/// How long the screen stays still after each `SCENARIO_SHOT` line.
+const scenarioHold = Duration(seconds: 2);
+
+// A screen that never stops animating, such as a spinner, is captured anyway.
+const _settleCap = Duration(seconds: 2);
+
+/// The scenario name in the launch arguments. Throws [FormatException] unless
+/// [args] holds exactly one name that is not blank.
+String scenarioNameFrom(List<String> args) {
+  if (args.length != 1 || args.single.trim().isEmpty) {
+    throw FormatException('Pass exactly one scenario name, got $args');
+  }
+  return args.single;
+}
+
+/// Throws [FormatException], naming [name] and the known names, when no
+/// scenario is called [name].
+Scenario scenarioNamed(List<Scenario> scenarios, String name) {
+  for (final scenario in scenarios) {
+    if (scenario.name == name) return scenario;
+  }
+  final known = scenarios.map((s) => s.name).join(', ');
+  throw FormatException("No scenario is called '$name'. Known: $known");
+}
+
+/// [screen] under its overrides, in the themes of the app and with no debug
+/// banner. It stands in an [AppRoot], which shows the questions and toasts and
+/// hands the destinations to the opener of [screen]. The page stands on the
+/// ground of the theme. The parts of the design layer do not move.
+Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
+  overrides: screen.overrides,
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: appTheme(),
+    // On a phone the initial route is the scenario name, not a page, and
+    // Flutter refuses `home` beside onGenerateInitialRoutes.
+    routes: {Navigator.defaultRouteName: (_) => _rootOf(screen)},
+    onGenerateInitialRoutes: (_) => [
+      MaterialPageRoute<void>(builder: (_) => _rootOf(screen)),
+    ],
+    builder: (_, navigator) => OsmlTheme(
+      tokens: OsmlTokens.dark,
+      child: OsmlMotion(allowed: false, child: navigator!),
+    ),
+  ),
+);
+
+Widget _rootOf(ScenarioScreen screen) => AppRoot(child: _Frame(screen));
+
+/// Stands in for the frame of the app, without any bars.
+class _Frame extends ConsumerStatefulWidget {
+  const _Frame(this.screen);
+
+  final ScenarioScreen screen;
+
+  @override
+  ConsumerState<_Frame> createState() => _FrameState();
+}
+
+class _FrameState extends ConsumerState<_Frame> {
+  final _area = PanelArea();
+  late final DestinationOpener _opener =
+      widget.screen.opener?.call(context, ref) ?? const _NoOpener();
+
+  @override
+  void dispose() {
+    _area.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FrameRegistration(
+    opener: _opener,
+    area: _area,
+    child: PageFrameScope(
+      panelArea: _area,
+      child: ColoredBox(
+        color: context.osml.color(.background),
+        child: widget.screen.home,
+      ),
+    ),
+  );
+}
+
+/// Reports each destination as an error, which fails the run.
+class _NoOpener implements DestinationOpener {
+  const _NoOpener();
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) => false;
+
+  @override
+  void open(Destination destination) => FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: _Failure(
+        'The scenario has no opener for ${destination.runtimeType}',
+      ),
+      library: 'the scenario runner',
+    ),
+  );
+}
+
+/// Opens the scenario named by [args], shows it through [start] and plays its
+/// steps in order. For each step: await `run`, wait until the result is drawn
+/// and its animations have ended, `print` the shot line, then wait
+/// [scenarioHold]. The run ends
+/// with exactly one of [scenarioDoneLine] or one failed line, and nothing
+/// after it.
+///
+/// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
+/// step that throws, a destination without an opener, or an error reported to
+/// `FlutterError.onError` while the run lasts. It never completes with an
+/// error, and it puts `FlutterError.onError` back before completing. Outside a
+/// debug build nothing is opened or started.
+Future<void> runScenario(
+  List<String> args, {
+  required List<Scenario> scenarios,
+  void Function(Widget app) start = runApp,
+  bool debug = kDebugMode,
+}) async {
+  final errors = <String>[];
+  final previous = FlutterError.onError;
+  FlutterError.onError = (details) {
+    errors.add(details.exceptionAsString());
+    previous?.call(details);
+  };
+  String? failure;
+  try {
+    if (!debug) throw const _Failure('Scenarios run in a debug build only');
+    final scenario = scenarioNamed(scenarios, scenarioNameFrom(args));
+    await _play(scenario, start, errors);
+  } on FormatException catch (e) {
+    failure = e.message;
+  } on Object catch (e) {
+    failure = '$e';
+  } finally {
+    FlutterError.onError = previous;
+  }
+  _log(failure == null ? scenarioDoneLine : scenarioFailedLine(failure));
+}
+
+Future<void> _play(
+  Scenario scenario,
+  void Function(Widget app) start,
+  List<String> errors,
+) async {
+  final screen = scenario.open();
+  if (screen.steps.isEmpty) {
+    throw _Failure("Scenario '${scenario.name}' has no steps");
+  }
+  start(scenarioApp(screen));
+  await _drawn(errors);
+  for (final step in screen.steps) {
+    try {
+      await step.run?.call();
+    } on Object catch (e) {
+      throw _Failure("'${step.action}' failed: $e");
+    }
+    await _drawn(errors);
+    _log(scenarioShotLine(label: step.label, action: step.action));
+    await Future<void>.delayed(scenarioHold);
+    _check(errors);
+  }
+}
+
+Future<void> _drawn(List<String> errors) async {
+  final binding = WidgetsBinding.instance;
+  var capped = false;
+  final cap = Timer(_settleCap, () => capped = true);
+  try {
+    do {
+      await binding.endOfFrame;
+      _check(errors);
+    } while (binding.hasScheduledFrame && !capped);
+  } finally {
+    cap.cancel();
+  }
+}
+
+void _check(List<String> errors) {
+  if (errors.isNotEmpty) throw _Failure(errors.first);
+}
+
+void _log(String line) {
+  // Reason: the scenario runner reads these lines from logcat.
+  // ignore: avoid_print
+  print(line);
+}
+
+class _Failure implements Exception {
+  const _Failure(this.reason);
+  final String reason;
+
+  @override
+  String toString() => reason;
+}

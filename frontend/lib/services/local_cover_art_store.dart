@@ -5,14 +5,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;
 
 /// Persists cover art on disk using only the cover-art id (no sha256/phash).
 ///
-/// Files are stored as `{coverArtId}.bin` under the app's files folder
-/// ([appFilesDirectory]).
+/// Files are stored as `{coverArtId}.bin` under the app's files folder.
 /// The store is content-agnostic — bytes are written verbatim from the server
 /// response, and consumers read them back as raw bytes for decoding.
 class LocalCoverArtStore implements LocalResettable {
@@ -36,16 +34,16 @@ class LocalCoverArtStore implements LocalResettable {
 
   /// Resolves and creates `<base>/cover_art`.
   static Future<Directory> ensureDirectory({
-    Future<Directory> Function()? directoryProvider,
+    required Future<Directory> Function() directoryProvider,
   }) async {
-    final base = await (directoryProvider ?? appFilesDirectory)();
+    final base = await directoryProvider();
     final dir = Directory(p.join(base.path, 'cover_art'));
     await dir.create(recursive: true);
     return dir;
   }
 
   static Future<LocalCoverArtStore> create({
-    Future<Directory> Function()? directoryProvider,
+    required Future<Directory> Function() directoryProvider,
     required ApiClient apiClient,
     bool Function()? isSignedOut,
   }) async {

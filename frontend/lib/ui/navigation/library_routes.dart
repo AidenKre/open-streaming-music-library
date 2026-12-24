@@ -13,9 +13,8 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
-/// Library navigation, defined once: every surface opens
-/// details and Get info through these, never by building its own route.
-/// Navigation is a view concern, so these are plain view helpers.
+/// How the old pages open a detail page or Get info: each function pushes it
+/// on the caller's navigator.
 
 /// An artist's album grid, pushed on the caller's navigator.
 void openArtistDetail(BuildContext context, ArtistUI artist) {
@@ -30,12 +29,6 @@ void openArtistDetail(BuildContext context, ArtistUI artist) {
     ),
   );
 }
-
-/// The title of an album's detail page; a Singles grouping is named after
-/// its artist.
-String albumDetailTitle(AlbumUI album) => album.isSingleGrouping
-    ? '${album.artist ?? "Unknown Artist"} - Singles'
-    : (album.name ?? 'Unknown Album');
 
 /// An album's track list. Carries both the album id and its artist id (the
 /// track query requires the artist with an album).
