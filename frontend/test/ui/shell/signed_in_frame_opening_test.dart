@@ -84,13 +84,17 @@ void _topBarTests() {
 
 /// Presses the tab or, in a wide frame, the link called [name].
 Future<void> openTab(WidgetTester tester, String name) async {
+  await tester.tap(_tabNamed(name));
+  await tester.pumpAndSettle();
+}
+
+/// The tab or, in a wide frame, the link called [name].
+Finder _tabNamed(String name) {
   final link = find.descendant(
     of: find.byType(WideTopBar),
     matching: find.text(name),
   );
-  if (link.evaluate().isEmpty) return tapFrameTab(tester, name);
-  await tester.tap(link);
-  await tester.pumpAndSettle();
+  return link.evaluate().isEmpty ? frameTab(name) : link;
 }
 
 void _queueTests() {
@@ -121,6 +125,30 @@ void _queueTests() {
         await tester.pumpAndSettle();
         expect(find.byType(FullPlayer), findsNothing, reason: name);
         expect(find.byType(AlbumDetailPage), findsOneWidget, reason: name);
+      }
+      await teardownTree(tester);
+    });
+  }
+
+  for (final size in [phoneWindow, desktopWindow]) {
+    testWidgets('at ${size.width} px Queue with nothing playing opens a sheet '
+        'that says so, and Back gives the shown tab back', (tester) async {
+      await _stage.show(tester, size: size);
+      await openTab(tester, 'Library');
+      await tester.tap(
+        size == phoneWindow ? frameTab('Queue') : buttonNamed('Queue'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing playing').hitTestable(), findsOneWidget);
+      expect(tester.getSize(find.byType(FullPlayer)).height, greaterThan(0));
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayer), findsNothing);
+      expect(navigationStateOf(tester).tab, ShellTab.library);
+      expect(navigationStateOf(tester).pages, isEmpty);
+      for (final name in ['Home', 'Library', 'Search']) {
+        expect(_tabNamed(name).hitTestable(), findsOneWidget, reason: name);
       }
       await teardownTree(tester);
     });

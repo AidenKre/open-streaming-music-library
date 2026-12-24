@@ -39,7 +39,12 @@ class _FullPlayerState extends ConsumerState<FullPlayer> {
     final colors = Theme.of(context).colorScheme;
 
     if (track == null) {
-      return const SizedBox.shrink();
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(heightFactor: 1, child: Text('Nothing playing')),
+        ),
+      );
     }
 
     return SafeArea(
