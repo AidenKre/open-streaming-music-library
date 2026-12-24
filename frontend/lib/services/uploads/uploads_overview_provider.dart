@@ -195,7 +195,7 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
 });
 
 /// What the Uploads page shows; null until the counts have loaded. It reads
-/// no intent row: the totals are the grouped counts of the top-level rows.
+/// no intent row: the totals are the grouped counts of the list's rows.
 final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // Listened (not watched) so the block starts loading with the intents
   // without rebuilding this provider while they are still on their way.

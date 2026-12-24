@@ -60,8 +60,8 @@ abstract final class UploadIntentState {
 }
 
 /// Ended item states: nothing is left to do. An Uploads row in one of them
-/// offers Dismiss. An unpacked ZIP and a failed file are not ended: the server
-/// lists them again.
+/// offers Dismiss. An unpacked ZIP and a failed file are not ended: the
+/// server's list brings them back once this device holds no record of them.
 const endedStates = {
   ServerItemState.imported,
   ServerItemState.duplicate,
