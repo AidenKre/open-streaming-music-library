@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'contrast.dart';
 import 'ink_marks.dart';
+import 'kept_characters.dart';
 import 'noise.dart';
 import 'tokens.dart';
 
@@ -80,7 +81,7 @@ class Press {
 
   final Canvas canvas;
 
-  final _laidOut = <(String, double, double, Color), TextPainter>{};
+  final _kept = KeptCharacters<(String, double, double, Color)>();
 
   /// Types [character] with the middle of its cell [at] a place.
   void type(
@@ -90,8 +91,9 @@ class Press {
     required double weight,
     required Color color,
   }) {
-    final painter = _laidOut[(character, size, weight, color)] ??= TextPainter(
-      text: TextSpan(
+    final painter = _kept.laidOut(
+      (character, size, weight, color),
+      () => TextSpan(
         text: character,
         style: TextStyle(
           fontFamily: OsmlTypeface.text.family,
@@ -101,8 +103,7 @@ class Press {
           color: color,
         ),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    );
     painter.paint(canvas, at - painter.size.center(Offset.zero));
   }
 
@@ -166,11 +167,7 @@ class Press {
     layer(strength: strength, blend: blend, draw: draw);
   }
 
-  void _dispose() {
-    for (final painter in _laidOut.values) {
-      painter.dispose();
-    }
-  }
+  void _dispose() => _kept.dispose();
 }
 
 /// Broken lines down a page, one mark every 9 pixels.

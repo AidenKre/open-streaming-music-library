@@ -1,19 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+import 'kept_characters.dart';
 import 'tokens.dart';
 
-final _laidOut = _keptUntilFontsChange();
-
-Map<(String, double, FontWeight, Color), TextPainter> _keptUntilFontsChange() {
-  final kept = <(String, double, FontWeight, Color), TextPainter>{};
-  PaintingBinding.instance.systemFonts.addListener(() {
-    for (final painter in kept.values) {
-      painter.dispose();
-    }
-    kept.clear();
-  });
-  return kept;
-}
+final _kept = KeptCharacters<(String, double, FontWeight, Color)>();
 
 /// Types [character] in the text typeface with the middle of its cell at
 /// [middle], for prints made of many characters.
@@ -29,8 +19,9 @@ void typeCharacter(
   required FontWeight weight,
   required Color color,
 }) {
-  final painter = _laidOut[(character, size, weight, color)] ??= TextPainter(
-    text: TextSpan(
+  final painter = _kept.laidOut(
+    (character, size, weight, color),
+    () => TextSpan(
       text: character,
       style: TextStyle(
         fontFamily: OsmlTypeface.text.family,
@@ -40,7 +31,6 @@ void typeCharacter(
         color: color,
       ),
     ),
-    textDirection: TextDirection.ltr,
-  )..layout();
+  );
   painter.paint(canvas, middle - painter.size.center(Offset.zero));
 }
