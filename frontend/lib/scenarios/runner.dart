@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
+import 'package:frontend/scenarios/painted_frame.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/ui/app_theme.dart';
@@ -144,11 +145,10 @@ class _NoOpener implements DestinationOpener {
 }
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
-/// steps in order. For each step: await `run`, wait until the result is drawn
+/// steps in order. For each step: await `run`, wait until the result is painted
 /// and its animations have ended, `print` the shot line, then wait
-/// [scenarioHold]. The run ends
-/// with exactly one of [scenarioDoneLine] or one failed line, and nothing
-/// after it.
+/// [scenarioHold]. The run ends with exactly one of [scenarioDoneLine] or one
+/// failed line, and nothing after it.
 ///
 /// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
 /// step that throws, a destination without an opener, or an error reported to
@@ -215,6 +215,7 @@ Future<void> _drawn(List<String> errors) async {
       await binding.endOfFrame;
       _check(errors);
     } while (binding.hasScheduledFrame && !capped);
+    await framePainted(binding.platformDispatcher.frameData.frameNumber);
   } finally {
     cap.cancel();
   }
