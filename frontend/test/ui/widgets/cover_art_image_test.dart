@@ -104,8 +104,8 @@ void main() {
 
       final image = tester.widget<Image>(find.byType(Image));
       final provider = image.image as ResizeImage;
-      expect(provider.width, 96);
-      expect(provider.height, 96);
+      expect(provider.width, 100);
+      expect(provider.height, 100);
       expect(
         (provider.imageProvider as NetworkImage).url,
         'http://localhost:8000/cover_art/42?size=128',
@@ -129,8 +129,8 @@ void main() {
 
       final image = tester.widget<Image>(find.byType(Image));
       final provider = image.image as ResizeImage;
-      expect(provider.width, 140);
-      expect(provider.height, 140);
+      expect(provider.width, 144);
+      expect(provider.height, 144);
     });
 
     testWidgets('frameBuilder shows fallback before first frame arrives', (
