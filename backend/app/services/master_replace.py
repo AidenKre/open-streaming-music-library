@@ -239,6 +239,7 @@ def _journal_moves(library: Library, moves: Sequence[Move]) -> dict[Move, int]:
     ]
     if len(rows) > 1:
         return dict(zip(moves, library.insert_journal_entries(rows), strict=True))
+    # One move is recorded by the call the crash matrix stops before.
     return {m: library.insert_journal_entry(*row) for m, row in zip(moves, rows, strict=True)}
 
 
