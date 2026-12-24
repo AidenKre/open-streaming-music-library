@@ -75,7 +75,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('later phases append entry points without editing Home', (
+  testWidgets('a feature appends entry points without editing Home', (
     tester,
   ) async {
     await tester.pumpWidget(

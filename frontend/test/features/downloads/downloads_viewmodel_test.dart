@@ -1,0 +1,411 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart';
+import 'package:frontend/features/downloads/downloads_viewmodel.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/services/download/download_queue.dart';
+
+import 'downloads_harness.dart';
+
+void main() {
+  _statusTests();
+  _connectionTests();
+  _jobRowTests();
+  _failedRowTests();
+  _changedTests();
+  _damagedTests();
+  _usageTests();
+  _pathTests();
+}
+
+void _statusTests() {
+  test('without a job the page is empty, whatever is on the device, and it is '
+      'ready with the first job until the last has gone', () async {
+    final h = await DownloadsHarness.create();
+    await h.keep('t6', changed: true);
+    await h.keep('t2', damaged: true);
+    final state = await h.open();
+    expect(state.status, const EmptyStatus(message: 'No downloads yet.'));
+    expect((state.changed.length, state.damaged.length), (1, 1));
+
+    for (final status in const [
+      Queued(),
+      Active(),
+      Completed(sizeBytes: 5),
+      failed,
+    ]) {
+      h.downloads.put([job('a', status: status)]);
+      await h.container.pump();
+      expect(h.state.status, const ReadyStatus(), reason: '$status');
+    }
+    h.downloads.put([]);
+    await h.container.pump();
+    expect(h.state.status, const EmptyStatus(message: 'No downloads yet.'));
+  });
+}
+
+void _connectionTests() {
+  test('the page is offline without a connection, and also while the server '
+      'gives this device nothing', () async {
+    final h = await DownloadsHarness.create();
+    expect((await h.open()).isOffline, isFalse);
+    h.isUnserved = true;
+    await h.container.pump();
+    expect(h.state.isOffline, isTrue);
+    h.isUnserved = false;
+    await h.container.pump();
+    expect(h.state.isOffline, isFalse);
+    h.goOffline();
+    await h.container.pump();
+    expect(h.state.isOffline, isTrue);
+  });
+
+  test('the quality set for new downloads is shown as a person reads it, and '
+      'follows the setting', () async {
+    final h = await DownloadsHarness.create();
+    expect((await h.open()).quality, '192 kbps');
+    h.downloadQuality = 'original';
+    await h.container.pump();
+    expect(h.state.quality, 'Original');
+  });
+}
+
+void _jobRowTests() {
+  test('each job is in the list of its status, in the order of the queue, '
+      'with all that is known of it', () async {
+    final h = await DownloadsHarness.create();
+    h.downloads.put([
+      job('d', title: 'Dune', status: const Completed(sizeBytes: 4321)),
+      job('c', title: null),
+      job(
+        'b',
+        title: 'Bay',
+        status: const Active(progress: 0.25),
+        cover: 31,
+        seconds: 200,
+        masterBytes: 9000000,
+        quality: '320',
+        unsupportedCodec: 'ALAC',
+      ),
+      job(
+        'a',
+        title: 'Ash',
+        cover: 32,
+        seconds: 200,
+        masterBytes: 9000000,
+        quality: 'original',
+      ),
+    ]);
+    final state = await h.open();
+    expect(state.active, const [
+      ActiveDownloadRow(
+        id: 'b',
+        title: 'Bay',
+        artist: 'Ann',
+        coverArtId: 31,
+        quality: '320 kbps',
+        unplayableCodec: 'ALAC',
+        progress: 0.25,
+        expectedBytes: 8000000,
+      ),
+    ]);
+    expect(state.queued, const [
+      QueuedTrackRow(
+        id: 'c',
+        title: 'Unknown track',
+        artist: 'Ann',
+        coverArtId: null,
+        quality: '192 kbps',
+        unplayableCodec: null,
+        expectedBytes: null,
+      ),
+      QueuedTrackRow(
+        id: 'a',
+        title: 'Ash',
+        artist: 'Ann',
+        coverArtId: 32,
+        quality: 'Original',
+        unplayableCodec: null,
+        expectedBytes: 9000000,
+      ),
+    ]);
+    expect(state.finished, const [
+      SavedDownloadRow(
+        id: 'd',
+        title: 'Dune',
+        artist: 'Ann',
+        coverArtId: null,
+        quality: '192 kbps',
+        unplayableCodec: null,
+        bytes: 4321,
+      ),
+    ]);
+  });
+
+  test('the progress is null until some of the file has come', () async {
+    final h = await DownloadsHarness.create();
+    await h.open();
+    for (final (progress, shown) in const [
+      (0.0, null),
+      (0.01, 0.01),
+      (1.0, 1.0),
+    ]) {
+      h.downloads.put([job('a', status: Active(progress: progress))]);
+      await h.container.pump();
+      expect(h.state.active.single.progress, shown);
+    }
+  });
+}
+
+/// The row of the only failed job of [state].
+FailedDownloadRow _failedRow(DownloadsState state) =>
+    state.finished.whereType<FailedDownloadRow>().single;
+
+void _failedRowTests() {
+  test('a failed job shows the sentence of the server, else the general one, '
+      'and never the error itself', () async {
+    final h = await DownloadsHarness.create();
+    h.downloads.put([job('b', status: refused), job('a', status: failed)]);
+    final state = await h.open();
+    expect(
+      [
+        for (final row in state.finished.cast<FailedDownloadRow>())
+          (row.id, row.message),
+      ],
+      const [
+        ('b', 'Downloads are turned off for your account.'),
+        ('a', "Couldn't download this track."),
+      ],
+    );
+  });
+
+  test('Try again is offered online after any failure but a refusal for good, '
+      'and comes back with the connection', () async {
+    final h = await DownloadsHarness.create();
+    h.downloads.put([job('a', status: failed)]);
+    expect(_failedRow(await h.open()).offersTryAgain, isTrue);
+    for (final (lose, regain) in <(void Function(), void Function())>[
+      (h.goOffline, h.goOnline),
+      (() => h.isUnserved = true, () => h.isUnserved = false),
+    ]) {
+      lose();
+      await h.container.pump();
+      expect(_failedRow(h.state).offersTryAgain, isFalse);
+      regain();
+      await h.container.pump();
+      expect(_failedRow(h.state).offersTryAgain, isTrue);
+    }
+
+    h.downloads.put([job('a', status: refused)]);
+    await h.container.pump();
+    expect(_failedRow(h.state).offersTryAgain, isFalse);
+  });
+}
+
+void _changedTests() {
+  test('a changed download shows its audio beside that of the server, unless '
+      'only its tags or its cover changed', () async {
+    final h = await DownloadsHarness.create();
+    await h.keep(
+      't6',
+      changed: true,
+      quality: 'original',
+      codec: 'flac',
+      kbps: 900,
+      bytes: 5000,
+    );
+    // The server says 255 of a file that has 255.7: the same audio.
+    await h.keep('t5', changed: true, quality: '256', codec: 'MP3', kbps: 255);
+    await h.writeMetadata(
+      't5',
+      const TrackmetadataCompanion(bitrateKbps: Value(255.7)),
+    );
+    await h.keep('t4', changed: true);
+    await h.writeMetadata(
+      't4',
+      const TrackmetadataCompanion(
+        title: Value(null),
+        artist: Value(null),
+        codec: Value('opus'),
+        bitrateKbps: Value(95.7),
+      ),
+    );
+    await h.keep('t3', quality: '192');
+    final state = await h.open();
+    expect(state.changed.toSet(), {
+      const ChangedDownloadRow(
+        id: 't6',
+        title: 'Alder',
+        artist: 'Ann',
+        coverArtId: 31,
+        quality: 'Original',
+        audioChange: AudioChange(
+          downloadedCodec: 'flac',
+          downloadedKbps: 900,
+          downloadedBytes: 5000,
+          serverCodec: 'mp3',
+          serverKbps: 320,
+        ),
+        isRedownloading: false,
+        offersRedownload: true,
+      ),
+      const ChangedDownloadRow(
+        id: 't5',
+        title: 'Birch',
+        artist: 'Ann',
+        coverArtId: null,
+        quality: '256 kbps',
+        audioChange: null,
+        isRedownloading: false,
+        offersRedownload: true,
+      ),
+      const ChangedDownloadRow(
+        id: 't4',
+        title: 'Unknown track',
+        artist: null,
+        coverArtId: null,
+        quality: null,
+        audioChange: AudioChange(
+          downloadedCodec: null,
+          downloadedKbps: null,
+          downloadedBytes: null,
+          serverCodec: 'opus',
+          serverKbps: 96,
+        ),
+        isRedownloading: false,
+        offersRedownload: true,
+      ),
+    });
+  });
+
+  test('a changed download is offered again only online and while no new '
+      'download of it waits or runs, and all of them while one is', () async {
+    final h = await DownloadsHarness.create();
+    await h.keep('t6', changed: true);
+    await h.keep('t5', changed: true);
+    List<(String, bool, bool)> rows() => [
+      for (final row in h.state.changed)
+        (row.id, row.isRedownloading, row.offersRedownload),
+    ];
+    await h.open();
+    // A job that has ended is no new download.
+    h.downloads.put([job('t6'), job('t5', status: failed)]);
+    await h.container.pump();
+    expect(rows(), [('t6', true, false), ('t5', false, true)]);
+    expect(h.state.offersRedownloadAllChanged, isTrue);
+
+    h.downloads.put([job('t6'), job('t5', status: const Active())]);
+    await h.container.pump();
+    expect(rows(), [('t6', true, false), ('t5', true, false)]);
+    expect(h.state.offersRedownloadAllChanged, isFalse);
+
+    h.downloads.put([]);
+    h.isUnserved = true;
+    await h.container.pump();
+    expect(rows(), [('t6', false, false), ('t5', false, false)]);
+    expect(h.state.offersRedownloadAllChanged, isFalse);
+  });
+}
+
+void _damagedTests() {
+  test('a damaged download is in its own list only, by title, with what is '
+      'known of it', () async {
+    final h = await DownloadsHarness.create();
+    await h.keep('t1', damaged: true);
+    await h.writeMetadata(
+      't1',
+      const TrackmetadataCompanion(album: Value(null)),
+    );
+    await h.keep('t2', damaged: true, changed: true);
+    h.downloads.put([job('t1')]);
+    final state = await h.open();
+    expect(state.changed, isEmpty);
+    expect(state.damaged, const [
+      DamagedDownloadRow(
+        id: 't2',
+        title: 'Elm',
+        artist: 'Ann',
+        coverArtId: 32,
+        album: 'Trees',
+        isRedownloading: false,
+        offersRedownload: true,
+      ),
+      DamagedDownloadRow(
+        id: 't1',
+        title: 'Fir',
+        artist: 'Ann',
+        coverArtId: null,
+        album: null,
+        isRedownloading: true,
+        offersRedownload: false,
+      ),
+    ]);
+    expect(state.offersRedownloadAllDamaged, isTrue);
+
+    h.goOffline();
+    await h.container.pump();
+    expect(
+      [
+        for (final row in h.state.damaged)
+          (row.isRedownloading, row.offersRedownload),
+      ],
+      [(false, false), (true, false)],
+    );
+    expect(h.state.offersRedownloadAllDamaged, isFalse);
+  });
+}
+
+void _usageTests() {
+  test('the usage is null until it is read, then counts what plays, and has '
+      'no size when there is nothing', () async {
+    final h = await DownloadsHarness.create();
+    expect(h.listen().usage, isNull);
+    await h.open();
+    expect(h.state.usage, const DownloadsUsage(trackCount: 0, bytes: null));
+
+    await h.keep('t2', damaged: true, bytes: 4000);
+    await h.keep('t4', changed: true, bytes: 5000);
+    await h.keep('t3', bytes: 700);
+    final state = await h.shows((state) => state.usage?.trackCount == 2);
+    expect(state.usage, const DownloadsUsage(trackCount: 2, bytes: 5700));
+  });
+}
+
+/// Reads the fields of any state.
+class _Fields extends ValueEqual {
+  const _Fields(this.value);
+
+  final Object? value;
+
+  @override
+  List<Object?> get fields => switch (value) {
+    final ValueEqual state => state.fields,
+    final List<Object?> list => list,
+    _ => const [],
+  };
+
+  /// Each text in [value], at any depth.
+  Iterable<String> get texts => [
+    if (value case final String text) text,
+    for (final field in fields) ..._Fields(field).texts,
+  ];
+}
+
+void _pathTests() {
+  test('no path of a file is anywhere in the state', () async {
+    final h = await DownloadsHarness.create();
+    await h.keep('t6', changed: true);
+    await h.keep('t2', damaged: true);
+    h.downloads.put([
+      job('a', title: 'Ash'),
+      job('b', status: const Active()),
+      job('c', status: const Completed(sizeBytes: 5)),
+      job('d', status: failed),
+      job('t6'),
+    ]);
+    final texts = _Fields(await h.open()).texts;
+    expect(texts, containsAll(['Ash', 'Alder', 'Elm']));
+    expect(texts.where((text) => text.contains('/local/')), isEmpty);
+  });
+}

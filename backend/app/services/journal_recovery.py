@@ -28,7 +28,6 @@ conversion's undo of a refused swap.
 
 import logging
 import os
-import re
 import stat
 import threading
 from collections.abc import Callable
@@ -44,6 +43,7 @@ from app.library import Library, library_root
 from app.services.file_ops import flush_move, prune_empty_dirs
 from app.services.identity_wakeup import Notifier
 from app.services.path_sanitize import assert_within
+from app.services.staged_files import StagedKind, read_staged_name
 from app.services.track_locks import TrackLocks
 
 # These functions log under track_editor.py's logger name.
@@ -403,20 +403,15 @@ def replay_staged_copy(temp: Path, target: Path) -> None:
     flush_move(target, temp)
 
 
-_TAGGED_JOB_ID_RE = re.compile(r"(\d+)\.tagged\.")
-
-
 def conversion_job_id_of(entry: dict) -> int | None:
-    """The conversion job id in a convert row's staged file name,
-    ``<uuid>.<job_id>.tagged.<ext>`` (conversion's fixed scheme), else None."""
+    """The conversion job that wrote the row's staged file, else None: the file must
+    be a tagged copy of the row's own track."""
     if not entry["temp_path"]:
         return None
-    name = Path(entry["temp_path"]).name
-    prefix = entry["uuid_id"] + "."
-    if not name.startswith(prefix):
+    staged = read_staged_name(Path(entry["temp_path"]).name)
+    if staged is None or staged.kind is not StagedKind.TAGGED:
         return None
-    match = _TAGGED_JOB_ID_RE.match(name, len(prefix))
-    return int(match.group(1)) if match is not None else None
+    return staged.job_id if staged.track_uuid == entry["uuid_id"] else None
 
 
 def _swap_job_failed(database: Database, entry: dict) -> bool:

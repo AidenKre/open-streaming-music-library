@@ -16,10 +16,11 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/no_server_api.dart';
 import '../helpers/run_async_until.dart';
@@ -27,7 +28,6 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'collection_playback_harness.dart';
-import 'fake_library_actions.dart';
 
 /// Play and Shuffle wait for [gate], then answer [next].
 class _GatedActions extends FakeLibraryActions {

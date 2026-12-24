@@ -242,7 +242,7 @@ void main() {
     });
 
     testWidgets('the footer says the history is from all devices, as synced '
-        'to this one, and that times are UTC (OPEN-9-08)', (tester) async {
+        'to this one, and that times are UTC', (tester) async {
       await pumpFrame(tester, prior(), viewport: const Size(800, 1000));
       Finder inFooter(Finder f) =>
           find.descendant(of: find.byKey(footer), matching: f);

@@ -466,7 +466,7 @@ void main() {
     });
   });
 
-  group('review r1', () {
+  group('waiting for approval, unusable answers and stopped', () {
     const awaitingNote =
         'Approve the access on last.fm, then come back and '
         'tap Finish connecting.';
