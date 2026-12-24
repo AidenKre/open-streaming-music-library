@@ -9,9 +9,6 @@ import '../../helpers/pressables.dart' show pressKey;
 import '../../helpers/typed_parts.dart';
 import 'track_row_stage.dart';
 
-/// Below every row.
-const _aside = Offset(0, 399);
-
 /// A row of the album page.
 TrackRow _row(
   RowReports reports, {
@@ -68,6 +65,7 @@ void main() {
   _keyboardTests();
   _everyWidthTests();
   _coveredStateTest();
+  _coveredNameTest();
 }
 
 /// Clicks with [mouse] on [place], where it comes to first.
@@ -96,7 +94,7 @@ void _mouseTests() {
         screenWidth: screenWidth,
       );
       final atRest = placeOf(tester, 'v_ Download');
-      final mouse = await mouseAt(tester, _aside);
+      final mouse = await mouseAt(tester, belowRow);
       addTearDown(mouse.removePointer);
 
       await _click(tester, mouse, atRest.center);
@@ -151,7 +149,7 @@ void _everyWidthTests() {
         'be clicked, however wide the row is, at both text sizes', (
       tester,
     ) async {
-      final mouse = await mouseAt(tester, _aside);
+      final mouse = await mouseAt(tester, belowRow);
       addTearDown(mouse.removePointer);
       for (final (textScale, artist) in [
         (1.0, null),
@@ -196,7 +194,7 @@ Future<void> _expectButtonsWork(
     'Queue',
     'more t3',
   ], reason: reason);
-  await mouse.moveTo(_aside);
+  await mouse.moveTo(belowRow);
   await tester.pump();
 }
 
@@ -215,5 +213,32 @@ void _coveredStateTest() {
     addTearDown(mouse.removePointer);
     await tester.pump();
     expect(typedOnRow(tester), '03 Velvet Notes PLAY NEXT + QUEUE 2:43 [...]');
+  });
+}
+
+void _coveredNameTest() {
+  testWidgets('a name that the actions reach is cut where enough of it stays, '
+      'and else gives way whole', (tester) async {
+    final mouse = await mouseAt(tester, belowRow);
+    addTearDown(mouse.removePointer);
+    for (final (width, underMouse) in [
+      (640.0, isNot(contains('Mi'))),
+      (700.0, contains('Mira')),
+    ]) {
+      await showRowIn(
+        tester,
+        _namedRow(RowReports()),
+        width: width,
+        screenWidth: 1280,
+      );
+      expect(typedOnRow(tester), contains('Mira'));
+
+      await mouse.moveTo(rowPlace(tester).center);
+      await tester.pump();
+      expect(typedOnRow(tester), contains('PLAY NEXT + QUEUE'));
+      expect(typedOnRow(tester), underMouse, reason: '$width pixels wide');
+      await mouse.moveTo(belowRow);
+      await tester.pump();
+    }
   });
 }

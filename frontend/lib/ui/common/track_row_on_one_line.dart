@@ -61,9 +61,7 @@ class TrackRowOnOneLine extends StatelessWidget {
   /// The columns in [width] pixels, and the actions over them.
   Widget _cells(BuildContext context, double width) {
     final columns = _columns;
-    final hasNames =
-        columns.contains(TrackColumn.artist) ||
-        columns.contains(TrackColumn.album);
+    final hasNames = columns.any((column) => column != .state);
     return CustomMultiChildLayout(
       delegate: TrackRowCells(
         columnWidth: hasNames
