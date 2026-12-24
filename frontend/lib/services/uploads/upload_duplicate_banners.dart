@@ -70,6 +70,10 @@ class DuplicateBanners {
     /// The batches shown as this same upload (a review across an upload's
     /// batches); a staged match in one of them counts as within this upload.
     Set<String> sameUpload = const {},
+
+    /// Now: another upload of today is named by its time alone. Without it, as
+    /// one of any other day, by its day too.
+    int? nowUtcMs,
     DeviceTimeFormatter times = const DeviceTimeFormatter(),
   }) {
     DuplicateRow stagedRow(DuplicateMatch m) =>

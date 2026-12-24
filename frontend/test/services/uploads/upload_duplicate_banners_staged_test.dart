@@ -27,6 +27,7 @@ final at1402 = DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
 
 void main() {
   _batchTimeTests();
+  _batchDayTests();
 
   group('staged matches', () {
     test('exact, same batch: "Same audio as x.flac in this upload"; a '
@@ -69,7 +70,7 @@ void main() {
         ),
       );
       final staged = bannerOf(
-        DuplicateBanners.of(item),
+        DuplicateBanners.of(item, nowUtcMs: at1402 * 1000),
         DuplicateBannerKind.exactStaged,
       );
       expect(
@@ -102,7 +103,7 @@ void main() {
       expect(staged.rows.single.details, 'in this upload');
       expect(
         bannerOf(
-          DuplicateBanners.of(item),
+          DuplicateBanners.of(item, nowUtcMs: at1402 * 1000),
           DuplicateBannerKind.exactStaged,
         ).rows.single.details,
         'in your upload from 2:02 PM',
@@ -359,6 +360,7 @@ void _batchTimeTests() {
     final staged = bannerOf(
       DuplicateBanners.of(
         item,
+        nowUtcMs: DateTime.utc(2026).millisecondsSinceEpoch,
         times: DeviceTimeFormatter(
           offsetAt: (_) => const Duration(hours: 5, minutes: 30),
         ),
@@ -366,5 +368,68 @@ void _batchTimeTests() {
       DuplicateBannerKind.exactStaged,
     );
     expect(staged.rows.single.details, 'in your upload from 5:30 AM');
+  });
+}
+
+void _batchDayTests() {
+  test('another upload is named by its time on the day it was made, and by its '
+      'day too on any other, in the row and in the headline', () {
+    for (final (sent, now, text) in [
+      // Half past seven in the evening there.
+      (
+        DateTime.utc(2026, 11, 9, 14),
+        DateTime.utc(2026, 11, 12, 14),
+        '9 Nov 2026, 7:30 PM',
+      ),
+      (
+        DateTime.utc(2026, 11, 12, 1),
+        DateTime.utc(2026, 11, 12, 14),
+        '6:30 AM',
+      ),
+      // One UTC day, but midnight lies between them there.
+      (
+        DateTime.utc(2026, 11, 12, 18),
+        DateTime.utc(2026, 11, 12, 19),
+        '12 Nov 2026, 11:30 PM',
+      ),
+      (DateTime.utc(2026, 11, 12, 1), null, '12 Nov 2026, 6:30 AM'),
+    ]) {
+      final sentS = sent.millisecondsSinceEpoch ~/ 1000;
+      final banners = DuplicateBanners.of(
+        reviewItem(
+          'i-2',
+          batchUuid: 'b-2',
+          check: duplicateCheckJson(
+            matches: [
+              stagedMatchJson('i-1', filename: 'x', batchCreatedAt: sentS),
+              stagedMatchJson(
+                'i-0',
+                kind: 'fingerprint',
+                filename: 'y',
+                batchCreatedAt: sentS,
+              ),
+            ],
+          ),
+        ),
+        nowUtcMs: now?.millisecondsSinceEpoch,
+        times: DeviceTimeFormatter(
+          offsetAt: (_) => const Duration(hours: 5, minutes: 30),
+        ),
+      ).banners;
+      expect(
+        [for (final b in banners) (b.headline, b.rows.single.details)],
+        [
+          (
+            'Same audio as x in your upload from $text',
+            'in your upload from $text',
+          ),
+          (
+            'Sounds like y in your upload from $text',
+            'in your upload from $text',
+          ),
+        ],
+        reason: '$sent, seen at $now',
+      );
+    }
   });
 }

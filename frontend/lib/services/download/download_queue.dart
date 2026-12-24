@@ -66,6 +66,9 @@ class DownloadJob {
 
   /// The size of the track's file on the server.
   final int? masterSizeBytes;
+
+  /// The bitrate of the track's file on the server.
+  final double? masterBitrateKbps;
   final String quality;
   final DownloadStatus status;
   // When non-null, this job is a "replace" of an existing download at the
@@ -90,6 +93,7 @@ class DownloadJob {
     this.coverArtId,
     this.duration,
     this.masterSizeBytes,
+    this.masterBitrateKbps,
     this.replacesFilePath,
     this.unsupportedCodec,
   });
@@ -113,6 +117,7 @@ class DownloadJob {
     quality: quality,
     duration: duration,
     masterSizeBytes: masterSizeBytes,
+    masterBitrateKbps: masterBitrateKbps,
   );
 
   DownloadJob withStatus(DownloadStatus status) => DownloadJob(

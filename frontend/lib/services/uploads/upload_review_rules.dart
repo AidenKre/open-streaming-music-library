@@ -84,9 +84,10 @@ class ReviewItemView {
     required bool online,
     Set<DuplicateGroup> chosen = const {},
 
-    /// The batches of the review this item is shown in; see
+    /// The batches of the review this item is shown in, and now; see
     /// [DuplicateBanners.of].
     Set<String> sameUpload = const {},
+    int? nowUtcMs,
     Set<String> otherDeviceSending = const {},
     bool transfersPaused = false,
 
