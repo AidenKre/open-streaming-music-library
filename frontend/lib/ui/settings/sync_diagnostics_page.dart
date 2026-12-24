@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 /// The Sync & storage diagnostics page, reached through
 /// `SessionDestination.syncDiagnostics`: each contributed
@@ -10,8 +10,7 @@ class SyncDiagnosticsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rows = [...ref.watch(diagnosticsRowsProvider)]
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final rows = ref.watch(diagnosticsRowsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Sync & storage')),
       body: ListView(

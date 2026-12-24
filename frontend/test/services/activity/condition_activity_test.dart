@@ -1,0 +1,238 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/activity/activity_item.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
+import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart';
+
+import '../../helpers/activity_fakes.dart';
+
+const _serverAccepts = 'The server accepts this app again';
+const _syncFailed = "Couldn't sync your library.";
+const _refusal = 'The library of this server is being repaired.';
+const _adminMustAct = "The server's admin needs to fix it.";
+const _otherReason = 'The music folder is read-only.';
+
+/// A condition that [hold] starts and [end] ends, and its item meanwhile.
+typedef _Case = ({
+  String name,
+  void Function(ActivityFakes fakes, ProviderContainer container) hold,
+  void Function(ActivityFakes fakes, ProviderContainer container) end,
+  ActivityItem item,
+});
+
+final List<_Case> _connectionCases = [
+  (
+    name: 'offline',
+    hold: (fakes, _) => fakes.conditions
+      ..downloadedTracks = 5012
+      ..offline = true,
+    end: (fakes, _) => fakes.conditions.offline = false,
+    item: const ActivityItem(
+      id: 'offline',
+      kind: ActivityKind.offline,
+      severity: ActivitySeverity.warning,
+      title: 'Offline',
+      detail: 'Only the 5,012 downloaded tracks can play',
+      destination: OpenLibrary(downloadedOnly: true),
+      endedTitle: 'The server can be reached again',
+    ),
+  ),
+  (
+    name: 'signed out',
+    hold: (fakes, _) =>
+        fakes.conditions.blocked = ServerBlockedReason.signedOut,
+    end: (fakes, _) => fakes.conditions.blocked = ServerBlockedReason.none,
+    item: const ActivityItem(
+      id: 'server:blocked',
+      kind: ActivityKind.serverBlocked,
+      severity: ActivitySeverity.error,
+      title: 'Signed out',
+      detail: 'Sign in again to resume network features.',
+      destination: OpenChangeServer(),
+      endedTitle: _serverAccepts,
+    ),
+  ),
+  (
+    name: 'another server',
+    hold: (fakes, _) =>
+        fakes.conditions.blocked = ServerBlockedReason.differentServer,
+    end: (fakes, _) => fakes.conditions.blocked = ServerBlockedReason.none,
+    item: const ActivityItem(
+      id: 'server:blocked',
+      kind: ActivityKind.serverBlocked,
+      severity: ActivitySeverity.error,
+      title: 'Different server',
+      detail:
+          'This library belongs to another server. Network features are '
+          'paused.',
+      destination: OpenChangeServer(),
+      endedTitle: _serverAccepts,
+    ),
+  ),
+  (
+    name: 'a restored server',
+    hold: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.serverRestored),
+    end: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.idle),
+    item: const ActivityItem(
+      id: 'library:sync',
+      kind: ActivityKind.librarySync,
+      severity: ActivitySeverity.error,
+      title: _syncFailed,
+      detail:
+          "The server's library looks restored from an older backup. This "
+          "device can't sync with it until it is reset.",
+      destination: OpenSettings(),
+      endedTitle: 'This device can sync again',
+    ),
+  ),
+  (
+    name: 'a refused library sync',
+    hold: (fakes, _) =>
+        fakes.conditions.sync(LibrarySyncStatus.failed, refusal: _refusal),
+    end: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.idle),
+    item: const ActivityItem(
+      id: 'library:sync',
+      kind: ActivityKind.librarySync,
+      severity: ActivitySeverity.error,
+      title: _syncFailed,
+      detail: _refusal,
+      destination: OpenSyncDiagnostics(),
+      endedTitle: 'The library syncs again',
+    ),
+  ),
+];
+
+final List<_Case> _workLeftCases = [
+  (
+    name: 'stale downloads',
+    hold: (fakes, _) => fakes.conditions.staleDownloads = 2,
+    end: (fakes, _) => fakes.conditions.staleDownloads = 0,
+    item: const ActivityItem(
+      id: 'download:stale',
+      kind: ActivityKind.staleDownloads,
+      severity: ActivitySeverity.info,
+      title:
+          '2 downloaded tracks changed on the server since you downloaded '
+          'them (audio, tags, or artwork).',
+      destination: OpenDownloads(),
+      endedTitle: 'No changed downloads left',
+    ),
+  ),
+  (
+    name: 'edits to answer',
+    hold: (fakes, _) => fakes.conditions.edits(conflicted: 2, rejected: 3),
+    end: (fakes, _) => fakes.conditions.edits(),
+    item: const ActivityItem(
+      id: 'edit:unanswered',
+      kind: ActivityKind.editsToAnswer,
+      severity: ActivitySeverity.error,
+      title: '2 conflicts • 3 rejected',
+      destination: OpenEditConflict(),
+      endedTitle: 'No edit needs an answer',
+    ),
+  ),
+  (
+    name: 'waiting edits',
+    hold: (fakes, _) => fakes.conditions.edits(pending: 1),
+    end: (fakes, _) => fakes.conditions.edits(),
+    item: const ActivityItem(
+      id: 'edit:waiting',
+      kind: ActivityKind.waitingEdits,
+      severity: ActivitySeverity.info,
+      title: '1 edit pending',
+      endedTitle: 'No edit is waiting',
+    ),
+  ),
+  (
+    name: 'waiting edits the server has a sentence for',
+    hold: (fakes, _) => fakes.conditions.edits(
+      pending: 4,
+      waitingFor: [_adminMustAct, _otherReason],
+    ),
+    end: (fakes, _) => fakes.conditions.edits(),
+    item: const ActivityItem(
+      id: 'edit:waiting',
+      kind: ActivityKind.waitingEdits,
+      severity: ActivitySeverity.info,
+      title: '4 edits pending',
+      detail: '$_adminMustAct\n$_otherReason',
+      destination: OpenEditConflict(),
+      endedTitle: 'No edit is waiting',
+    ),
+  ),
+  for (final (count, title) in [
+    (1, '1 upload is a possible duplicate'),
+    (1200, '1,200 uploads are possible duplicates'),
+  ])
+    (
+      name: '$count possible duplicates',
+      hold: (fakes, container) => container
+          .read(fakes.overview.notifier)
+          .set(uploadsInStates({ServerItemState.duplicateConflict: count})),
+      end: (fakes, container) => container
+          .read(fakes.overview.notifier)
+          .set(uploadsInStates({ServerItemState.imported: count})),
+      item: ActivityItem(
+        id: 'upload:duplicates',
+        kind: ActivityKind.possibleDuplicates,
+        severity: ActivitySeverity.warning,
+        title: title,
+        destination: const OpenUploads(),
+        endedTitle: 'No upload is a possible duplicate',
+      ),
+    ),
+];
+
+/// What all adapters together report.
+List<ActivityItem> _reports(ProviderContainer container) => [
+  for (final source in container.read(activitySourcesProvider))
+    ...container.read(source),
+];
+
+void _conditionTests() {
+  group('a condition is reported while it holds, and not after', () {
+    for (final (:name, :hold, :end, :item) in [
+      ..._connectionCases,
+      ..._workLeftCases,
+    ]) {
+      test(name, () {
+        final fakes = ActivityFakes();
+        final container = fakes.container();
+        expect(_reports(container), isEmpty);
+
+        hold(fakes, container);
+        expect(_reports(container), [item]);
+
+        end(fakes, container);
+        expect(_reports(container), isEmpty);
+      });
+    }
+  });
+}
+
+void _offlineDetailTests() {
+  test('offline says how many tracks can play, or that it is not known', () {
+    final fakes = ActivityFakes();
+    final container = fakes.container();
+    fakes.conditions.offline = true;
+    String? detail() => _reports(container).single.detail;
+
+    expect(detail(), 'Only downloaded tracks can play');
+    for (final (count, sentence) in [
+      (0, 'Nothing is downloaded, so nothing can play'),
+      (1, 'Only the 1 downloaded track can play'),
+      (2, 'Only the 2 downloaded tracks can play'),
+    ]) {
+      fakes.conditions.downloadedTracks = count;
+      expect(detail(), sentence);
+    }
+  });
+}
+
+void main() {
+  _conditionTests();
+  _offlineDetailTests();
+}
