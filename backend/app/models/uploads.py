@@ -48,6 +48,7 @@ class AllocationRequest(BaseModel):
     label: str | None = Field(default=None, max_length=200)
     items: list[AllocationItem] = Field(min_length=1)
     auto_import: bool = False
+    import_duplicates: bool = False
 
     @model_validator(mode="after")
     def _absent_flag_is_false_flag(self) -> Self:

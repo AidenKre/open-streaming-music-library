@@ -26,6 +26,7 @@ from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
     FakeExact,
+    import_without_review,
     make_commit_worker,
     make_ledger,
 )
@@ -333,6 +334,33 @@ def _import_until(db: OwnedTestDatabase, music: Path, seam: _Seam) -> None:
     with pytest.raises(SimulatedCrash):
         importer.process_one()
     assert seam.points[-1] == seam.crash_at
+
+
+@pytest.mark.parametrize("crash_at", [None, "after_moved_journal"])
+def test_a_wanted_copy_is_imported_once_after_a_stop_between_its_check_and_its_import(
+    db: OwnedTestDatabase, music: Path, crash_at: str | None
+) -> None:
+    track = _library_copy(db)
+    staged = stage_item(db, music / ".uploads", content=b"fast")
+    import_without_review(db, staged, import_duplicates=True)
+    assert make_worker(db, music / ".uploads").process_one() == "committing"
+    [journal] = _journals(db, staged)
+    if crash_at is not None:
+        _import_until(db, music, _Seam(crash_at))
+    assert [t["uuid_id"] for t in sql(db, "SELECT uuid_id FROM tracks")] == [track]
+
+    for _ in range(3):  # the first start imports it, the others find nothing to import
+        _restart(db, music)
+
+        row = item_row(db, staged)
+        second = journal["reserved_track_uuid"]
+        assert (row["state"], row["result_track_uuid"]) == ("imported", second)
+        assert {t["uuid_id"] for t in sql(db, "SELECT uuid_id FROM tracks")} == {track, second}
+        [placed] = _files(music)
+        assert placed.read_bytes() == b"fast"
+        [pair] = sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
+        assert {pair["uuid_a"], pair["uuid_b"]} == {track, second}
+        assert pair["status"] == "dismissed"
 
 
 @pytest.mark.parametrize("moved", [False, True], ids=["before the move", "after the move"])

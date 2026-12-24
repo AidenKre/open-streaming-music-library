@@ -14,6 +14,8 @@ import app.database.core as database_core
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
+from tests.upload_commit_fixtures import import_without_review
+from tests.upload_publish_fixtures import library_track
 from tests.upload_stream import put
 from tests.upload_test_fixtures import UploadApi, Wakes
 from tests.upload_validation_fixtures import FakeProbe, item_row, new_uuid, source_rows, stage_item
@@ -90,6 +92,33 @@ def test_a_zip_s_children_carry_the_flag_of_the_archive(tmp_path: Path, flag: in
     kids = children_of(db, staged)
     assert len(kids) == 2
     assert [kid["auto_import"] for kid in kids] == [flag, flag]
+
+
+@pytest.mark.parametrize("wanted", [False, True])
+def test_a_zip_s_files_are_imported_beside_their_copies_when_their_batch_asks_for_it(
+    tmp_path: Path, wanted: bool
+) -> None:
+    db = make_db(tmp_path)
+    root = tmp_path / "music" / ".uploads"
+    root.mkdir(parents=True)
+    songs = [bytes(range(40)), bytes(range(50))]
+    for song in songs:
+        track = library_track(db, tmp_path / "music", song)
+        sql(
+            db,
+            "UPDATE trackmetadata SET title = 'Airbag', artist = 'Radiohead',"
+            " album = 'OK Computer' WHERE uuid_id = ?",
+            (track,),
+        )
+    staged = stage_zip(db, root, tmp_path, [Entry("a.flac", songs[0]), Entry("b.flac", songs[1])])
+    import_without_review(db, staged, import_duplicates=wanted)
+    worker = zip_worker(db, root, tmp_path, probe=FakeProbe())
+    assert worker.process_one() == "expanded"
+
+    outcomes = [worker.process_one(), worker.process_one()]
+
+    assert outcomes == (["committing"] * 2 if wanted else ["duplicate"] * 2)
+    assert [kid["import_duplicates"] for kid in children_of(db, staged)] == [wanted, wanted]
 
 
 def test_a_child_whose_file_is_gone_is_stored_not_retryable_and_names_the_archive(
