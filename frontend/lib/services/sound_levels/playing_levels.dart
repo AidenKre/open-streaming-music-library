@@ -63,13 +63,11 @@ class PlayingLevels extends Notifier<LevelBuffer> {
       ..onCancel(() {
         _isRead = false;
         _stop();
+        scheduleMicrotask(_readingChanged);
       })
       ..onResume(() {
         _isRead = true;
-        // Nothing can be read inside this callback.
-        scheduleMicrotask(() {
-          if (ref.mounted) _changed(ref.read(_playingProvider));
-        });
+        scheduleMicrotask(_readingChanged);
       })
       ..onDispose(() {
         unawaited(sent.cancel());
@@ -80,6 +78,13 @@ class PlayingLevels extends Notifier<LevelBuffer> {
   }
 
   LevelBuffer get _shown => _isCurrent ? _levels : const LevelBuffer.empty();
+
+  /// Runs after the callbacks of [ref], which may neither read nor publish.
+  void _readingChanged() {
+    if (!ref.mounted) return;
+    if (_isRead) _follow(ref.read(_playingProvider));
+    state = _shown;
+  }
 
   void _changed(_Playing? playing) {
     if (!_isRead) return;

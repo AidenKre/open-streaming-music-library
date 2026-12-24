@@ -1,9 +1,29 @@
 {
+ "edgesHz": [
+  40,
+  58,
+  85,
+  123,
+  179,
+  260,
+  378,
+  550,
+  800,
+  1163,
+  1692,
+  2460,
+  3578,
+  5203,
+  7566,
+  11002,
+  16000
+ ],
  "allowedDifference": 0.02,
  "tones": [
   {
    "name": "silence",
    "sampleRate": 44100,
+   "windowFrames": 4096,
    "channels": [
     []
    ],
@@ -29,6 +49,7 @@
   {
    "name": "1 kHz at full scale",
    "sampleRate": 44100,
+   "windowFrames": 4096,
    "channels": [
     [
      {
@@ -59,6 +80,7 @@
   {
    "name": "1 kHz, 30 dB down",
    "sampleRate": 44100,
+   "windowFrames": 4096,
    "channels": [
     [
      {
@@ -89,6 +111,7 @@
   {
    "name": "1 kHz, 70 dB down",
    "sampleRate": 44100,
+   "windowFrames": 4096,
    "channels": [
     [
      {
@@ -119,6 +142,7 @@
   {
    "name": "1 kHz in the left channel alone",
    "sampleRate": 44100,
+   "windowFrames": 4096,
    "channels": [
     [
      {
@@ -150,6 +174,7 @@
   {
    "name": "1 kHz with the channels in opposite phase",
    "sampleRate": 44100,
+   "windowFrames": 4096,
    "channels": [
     [
      {
@@ -186,6 +211,7 @@
   {
    "name": "150 Hz and 6 kHz together",
    "sampleRate": 48000,
+   "windowFrames": 4096,
    "channels": [
     [
      {
@@ -220,6 +246,7 @@
   {
    "name": "9 kHz at a rate of 96 kHz",
    "sampleRate": 96000,
+   "windowFrames": 8192,
    "channels": [
     [
      {
@@ -250,6 +277,7 @@
   {
    "name": "18 kHz, above the highest band",
    "sampleRate": 48000,
+   "windowFrames": 4096,
    "channels": [
     [
      {

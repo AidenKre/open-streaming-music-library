@@ -139,6 +139,7 @@ void _readers() {
     await scope.queueAt(8);
     expect(scope.source.calls, ['stop']);
     reader.resume();
+    expect(scope.levelAt(42), isNull, reason: 'of the track before');
     await scope.container.pump();
     expect(scope.source.calls, ['stop', 'follow 2 at 3 s']);
     expect(scope.levelAt(42), isNull);
@@ -317,7 +318,8 @@ void _anyOrder() {
         case 1:
           await scope.inFront(front = !front);
         case 2:
-          status = PlayerStatus.values[random.nextInt(4)];
+          status =
+              PlayerStatus.values[random.nextInt(PlayerStatus.values.length)];
           await scope.queueAt(item, status);
         case 3:
           await scope.queueAt(item = 1 + random.nextInt(2), status);

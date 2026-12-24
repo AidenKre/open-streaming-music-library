@@ -8,6 +8,8 @@ import 'package:frontend/models/sound_bands.dart';
 class _Tone {
   _Tone(Map<String, dynamic> json)
     : name = json['name'] as String,
+      sampleRate = json['sampleRate'] as int,
+      windowFrames = json['windowFrames'] as int,
       levels = [for (final level in json['levels'] as List) level as num],
       _channels = [
         for (final channel in json['channels'] as List)
@@ -21,6 +23,8 @@ class _Tone {
       ];
 
   final String name;
+  final int sampleRate;
+  final int windowFrames;
   final List<num> levels;
   final List<List<({num hz, num amplitude})>> _channels;
 
@@ -64,10 +68,16 @@ void _sharedTones() {
   test('the shared tones give the levels of the bands their sines are in', () {
     final file = File('test/fixtures/sound_levels/tones.json');
     final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    expect(json['edgesHz'], SoundBands.edgesHz);
     final allowed = json['allowedDifference'] as num;
     for (final entry in json['tones'] as List) {
       final tone = _Tone(entry as Map<String, dynamic>);
       expect(tone.levels, hasLength(SoundBands.count), reason: tone.name);
+      expect(
+        tone.windowFrames,
+        SoundBands.windowFrames(tone.sampleRate),
+        reason: tone.name,
+      );
       for (var band = 0; band < SoundBands.count; band++) {
         final power = tone.powerIn(band);
         final isBesideSine =

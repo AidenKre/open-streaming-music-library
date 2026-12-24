@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_engine.dart';
@@ -10,6 +9,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
 import '../helpers/follow_stream.dart';
+import '../helpers/server_binding.dart' show SettablePermit;
 
 const _token = 'media-token-A';
 
@@ -56,13 +56,18 @@ class _Player extends Fake implements ja.AudioPlayer {
 
   void tick(Duration at) => _positions.add(position = at);
 
-  void restartByItself() => _jumps.add(
-    ja.PositionDiscontinuity(
-      ja.PositionDiscontinuityReason.autoAdvance,
-      ja.PlaybackEvent(currentIndex: currentIndex),
-      ja.PlaybackEvent(currentIndex: currentIndex),
-    ),
-  );
+  /// It reaches the end of its item and plays on at the item at [index].
+  void playOnAt(int index) {
+    final before = currentIndex;
+    moveTo(index);
+    _jumps.add(
+      ja.PositionDiscontinuity(
+        ja.PositionDiscontinuityReason.autoAdvance,
+        ja.PlaybackEvent(currentIndex: before),
+        ja.PlaybackEvent(currentIndex: index),
+      ),
+    );
+  }
 
   void fail(String message) =>
       _errors.add(ja.PlayerException(1, message, currentIndex));
@@ -113,18 +118,9 @@ QueuePlaybackEntry _entry(int itemId, {String? file}) => QueuePlaybackEntry(
   filePath: file,
 );
 
-class _Permit implements TokenPermit {
-  _Permit({required this.allow});
-  bool allow;
-
-  @override
-  bool allowsTokenTo(Uri url) => allow;
-  @override
-  Future<void> verdictSettled() => Future.value();
-}
-
 class _Setup {
-  _Setup({bool mayUseToken = true}) : permit = _Permit(allow: mayUseToken) {
+  _Setup({bool mayUseToken = true})
+    : permit = SettablePermit(allow: mayUseToken) {
     engine = JustAudioEngine(
       player,
       streamBaseUrl: 'http://server:9',
@@ -137,7 +133,7 @@ class _Setup {
   }
 
   final player = _Player();
-  final _Permit permit;
+  final SettablePermit permit;
   final localSources = LocalSourcePolicy();
   final logged = <String>[];
   late final JustAudioEngine engine;
@@ -215,7 +211,7 @@ void _jumps() {
     },
     'a skip to the start of the same item': (setup) =>
         setup.engine.seekToItem(1),
-    'a restart by repeat one': (setup) async => setup.player.restartByItself(),
+    'a restart by repeat one': (setup) async => setup.player.playOnAt(0),
   };
   for (final MapEntry(key: name, value: jump) in jumps.entries) {
     test('$name gives the same address as another sound', () async {
@@ -228,6 +224,19 @@ void _jumps() {
       expect(setup.sound.address, before.address);
     });
   }
+
+  test('playing on to the next track publishes it once', () async {
+    final setup = _Setup();
+    await setup.seed([_entry(1), _entry(2)]);
+    final published = <PlayingSound?>[];
+    final changes = setup.engine.playingSounds.listen(published.add);
+    addTearDown(changes.cancel);
+    setup.player.playOnAt(1);
+    setup.player.tick(const Duration(seconds: 1));
+    await setup.engine.whenApplied();
+    expect(published, [setup.sound]);
+    expect(setup.sound.itemId, 2);
+  });
 
   test('a change around the playing track leaves its sound as it is', () async {
     final setup = _Setup();

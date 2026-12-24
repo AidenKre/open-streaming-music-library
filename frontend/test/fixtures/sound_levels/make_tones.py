@@ -87,12 +87,17 @@ def main():
             {
                 "name": name,
                 "sampleRate": rate,
+                "windowFrames": FRAMES[rate],
                 "channels": channels,
                 "levels": [round(value, 3) for value in middle],
             }
         )
     with open("tones.json", "w", encoding="utf-8") as file:
-        json.dump({"allowedDifference": ALLOWED_DIFFERENCE, "tones": tones}, file, indent=1)
+        json.dump(
+            {"edgesHz": EDGES_HZ, "allowedDifference": ALLOWED_DIFFERENCE, "tones": tones},
+            file,
+            indent=1,
+        )
         file.write("\n")
 
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:frontend/models/sound_bands.dart';
 import 'package:frontend/models/sound_levels.dart';
 import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/services/sound_levels/sound_levels.dart';
@@ -31,7 +32,7 @@ class FakeSoundLevels implements SoundLevels {
     StampedLevels(
       soundId: soundId,
       place: place,
-      levels: BandLevels(List.filled(16, level)),
+      levels: BandLevels(List.filled(SoundBands.count, level)),
     ),
   );
 
