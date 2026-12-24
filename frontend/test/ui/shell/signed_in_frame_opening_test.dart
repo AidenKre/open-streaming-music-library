@@ -63,6 +63,7 @@ void _topBarTests() {
         expect(navigationStateOf(tester).pages, isEmpty, reason: name);
 
         await tester.binding.handlePopRoute();
+        await tester.pump(); // the page leaves just after Back is answered
         await drawMotion(tester);
         expect(page, findsNothing, reason: name);
         expect(find.byType(SearchPage), findsOneWidget, reason: name);

@@ -125,7 +125,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
     addTearDown(tester.view.resetPadding);
-    await pumpShell(tester);
+    await pumpShell(tester, size: const Size(390, 844));
     final window = tester.view.physicalSize.height;
     expect(tester.getRect(find.byType(FrameTabs)).bottom, window - 34);
     expect(topOfFrameBottom(tester), window - 34 - 56);
@@ -292,7 +292,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.padding = const FakeViewPadding(left: 44, right: 44);
     addTearDown(tester.view.resetPadding);
-    await pumpShell(tester);
+    await pumpShell(tester, size: const Size(390, 844));
     await showPlayer(tester);
     expect(
       tester.getRect(find.byType(MiniPlayer)).left,
