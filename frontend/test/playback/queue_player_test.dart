@@ -12025,13 +12025,13 @@ class _ObservedStartupRepository extends QueueRepository {
   final removeEntered = Completer<void>();
 
   @override
-  Future<void> removeItem(int sessionId, int itemId) async {
+  Future<T> writeAtomically<T>(Future<T> Function() body) async {
     final gate = removeGate;
     if (gate != null) {
       if (!removeEntered.isCompleted) removeEntered.complete();
       await gate.future;
     }
-    return super.removeItem(sessionId, itemId);
+    return super.writeAtomically(body);
   }
 
   Completer<void>? hydrationGate;

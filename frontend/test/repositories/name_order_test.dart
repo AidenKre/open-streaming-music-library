@@ -30,6 +30,7 @@ void main() {
   _listTests();
   _libraryTracksTests();
   _tieTests();
+  _equalNamedArtistsTests();
   _oneLeadingTheTests();
 }
 
@@ -392,6 +393,35 @@ void _tieTests() {
       await _seedEqualNamedAlbums();
       expect(await _queueOfTap('band-live-1'), _equalNamedAlbumsInOrder);
     });
+  });
+}
+
+void _equalNamedArtistsTests() {
+  test('the tracks of "The Band" and "Band" do not alternate in the list by '
+      'artist, nor in the queue it plays', () async {
+    // The titles alternate between the two, and the uuids run against them.
+    for (final (uuid, artistId, name, title) in [
+      ('d', 1, 'The Band', 'Ask'),
+      ('c', 2, 'Band', 'Bye'),
+      ('b', 1, 'The Band', 'Cry'),
+      ('a', 2, 'Band', 'Dot'),
+      ('e', 3, 'Cher', 'Aria'),
+    ]) {
+      await _seed.track(
+        uuid,
+        artistId: artistId,
+        artistName: name,
+        title: title,
+      );
+    }
+    final byArtist = ListQuery(
+      kind: MediaKind.tracks,
+      sort: LibrarySort.artist,
+    );
+
+    final rows = await _repo.watchTrackRows(byArtist).first;
+    expect(rows.map((track) => track.uuidId), ['d', 'b', 'c', 'a', 'e']);
+    expect(await _repo.getListTrackUuids(byArtist), ['d', 'b', 'c', 'a', 'e']);
   });
 }
 
