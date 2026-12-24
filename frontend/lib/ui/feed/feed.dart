@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -9,6 +7,7 @@ import 'package:frontend/ui/design/goes_to_top.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
 import 'package:frontend/ui/feed/rail_anchor.dart';
 import 'package:frontend/ui/home/home_sections.dart' show RailEngagement;
+import 'package:frontend/ui/utils/slide_to_start.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
@@ -461,14 +460,7 @@ class _EntityRailState extends State<_EntityRail> {
 
   void _backToStart() {
     setState(() => _newActivity = false);
-    if (!_controller.hasClients) return;
-    unawaited(
-      _controller.animateTo(
-        0,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      ),
-    );
+    _controller.slideToStart();
   }
 
   @override
@@ -624,16 +616,7 @@ class SectionedFeedViewState extends State<SectionedFeedView> with GoesToTop {
   final _controller = ScrollController();
 
   @override
-  void scrollToTop() {
-    if (!_controller.hasClients) return;
-    unawaited(
-      _controller.animateTo(
-        0,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      ),
-    );
-  }
+  void scrollToTop() => _controller.slideToStart();
 
   @override
   void dispose() {

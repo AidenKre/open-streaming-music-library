@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
@@ -12,6 +10,7 @@ import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
+import 'package:frontend/ui/utils/slide_to_start.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/downloaded_only_badge.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
@@ -38,16 +37,7 @@ class _ArtistPageState extends ConsumerState<ArtistsPage>
   int get pageSize => 30;
 
   @override
-  void scrollToTop() {
-    if (!scrollController.hasClients) return;
-    unawaited(
-      scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      ),
-    );
-  }
+  void scrollToTop() => scrollController.slideToStart();
 
   @override
   void initState() {
