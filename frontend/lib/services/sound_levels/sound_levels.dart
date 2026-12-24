@@ -9,7 +9,8 @@ import 'package:riverpod/riverpod.dart';
 abstract interface class SoundLevels {
   /// Can be listened to again after a subscription ended. Levels are sent
   /// before the sound reaches their place, less than [LevelBuffer.span] ahead,
-  /// and none while the source has none. An error says that it failed.
+  /// and none while the source has none. An error says that it
+  /// failed at the sound it follows.
   Stream<StampedLevels> get levels;
 
   /// Starts to compute the levels of [sound] from [position], in place of the

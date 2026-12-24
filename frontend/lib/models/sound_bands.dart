@@ -34,7 +34,7 @@ abstract final class SoundBands {
     16000,
   ];
 
-  /// What this far below a full-scale sine counts as silence.
+  /// Compared with a full-scale sine. What is quieter counts as silence.
   static const quietestDecibels = -60;
 
   /// The power of two nearest to a tenth of a second at [sampleRate].
