@@ -307,7 +307,9 @@ mixin _BatchEditQueries
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
   /// that a sync has brought at that revision or a newer one shows what the
   /// server has: the names a rename gets there can differ from those worked out
-  /// here.
+  /// here. A merge of two artists stays on the rows of the library while a sync
+  /// has brought only some of the tracks: the others are not the old artist's
+  /// any more either.
   Future<void> settleSavedBatch(int entryId, Map<String, int> revisions) =>
       transaction(() async {
         final entry = await (select(
@@ -315,7 +317,13 @@ mixin _BatchEditQueries
         )..where((t) => t.id.equals(entryId))).getSingleOrNull();
         if (entry == null) return;
         final synced = await _syncedSince(revisions);
-        if (synced.isNotEmpty) await takeBackEdit(entry, only: synced);
+        if (synced.isNotEmpty) {
+          if (synced.length < revisions.length && _showsMerge(entry)) {
+            await _takeBackOnTracks(entryId, only: synced);
+          } else {
+            await takeBackEdit(entry, only: synced);
+          }
+        }
         final sentAt = {
           for (final track in await _tracksOfBatch(entryId))
             track.uuidId: track.baseRevision,

@@ -126,7 +126,8 @@ void _albumNameTests() {
     await device.recordAnswer();
     expect(await h.shown('a', 'album'), 'Morning');
     expect(await h.shown('b', 'album'), 'Morning (The Band)');
-    expect(await h.shown('b', 'artist'), 'Quintet');
+    expect(await h.artists(), {4: 'Quintet'});
+    expect((await h.catalog())['albums'], _catalogOnServer['albums']);
 
     await device.syncPage(['b', 'c', 's', 'u']);
     expect(await h.catalog(), _catalogOnServer);
@@ -137,17 +138,19 @@ void _albumNameTests() {
     final device = await _MergingDevice.start();
     final h = device.h;
     await device.syncPage(['q', 'a']);
+    await device.syncPage(['c']);
     await device.recordAnswer();
     await syncEntries(h.db, await seedTestBinding(h.db), [
-      for (final (i, uuid) in ['b', 'c', 's', 'u'].indexed)
+      for (final (i, uuid) in ['b', 's', 'u'].indexed)
         {'type': 'delete', 'revision': 40 + i, 'uuid_id': uuid, 'track': null},
     ]);
     expect(await h.catalog(), {
       'artists': {4: 'Quintet'},
-      'albums': {1: 'Dawn by Quintet', 3: 'Morning by Quintet'},
+      'albums': _catalogOnServer['albums'],
       'tracks': {
         'q': '4/1 Quintet, Quintet, Dawn',
         'a': '4/3 Quintet, Quintet, Morning',
+        'c': '4/2 Quintet, Quintet, Evening',
       },
     });
   });
@@ -169,8 +172,8 @@ void _singlesTests() {
 }
 
 void _orderTests() {
-  /// Every track has its album row, and once the answer is recorded those of
-  /// [synced] show what the server has.
+  /// Every track has its album row, under the artist of the merge, and once the
+  /// answer is recorded those of [synced] show what the server has.
   Future<void> expectWhole(
     _MergingDevice device,
     Set<String> synced, {
@@ -181,14 +184,9 @@ void _orderTests() {
     final db = device.h.db;
     for (final track in await db.select(db.trackmetadata).get()) {
       final uuid = track.uuidId;
-      final album = albums[track.albumId];
-      expect(album, isNotNull, reason: '$uuid, $reason');
+      expect(albums[track.albumId]?.artistId, 4, reason: '$uuid, $reason');
       if (!answered || !synced.contains(uuid)) continue;
-      expect(
-        (album!.artistId, track.album),
-        (4, _onServer[uuid]!.album),
-        reason: '$uuid, $reason',
-      );
+      expect(track.album, _onServer[uuid]!.album, reason: '$uuid, $reason');
     }
   }
 

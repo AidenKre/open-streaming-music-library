@@ -179,6 +179,11 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     return true;
   }
 
+  /// Whether the rows show [edit] now, as the merge of two artists.
+  bool _showsMerge(PendingEdit edit) =>
+      edit.onOwnRow &&
+      _decodeFields(edit.originalValuesJson!)['merged'] != null;
+
   Future<bool> _liftRename(PendingEdit edit) async {
     if (!edit.onOwnRow) return false;
     await (update(pendingEdits)..where((t) => t.id.equals(edit.id))).write(
