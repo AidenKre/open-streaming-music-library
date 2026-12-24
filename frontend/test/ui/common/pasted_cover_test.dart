@@ -132,16 +132,19 @@ void _changeTests() {
     // Its print is still there.
     await stage.show([_held(1)], size: 100);
     expect(await isPasted(1, .picture), isTrue);
-    await stage.show([_held(null)], size: 100);
-    expect(await isPasted(null, .placeholder), isFalse);
 
-    // The print of 3 is asked for and left again before it is done.
+    // The print of 3 is asked for and is done when 3 is gone.
     await stage.show([_held(3)], size: 100);
     await stage.untilPrinting(3);
-    await stage.show([_held(1)], size: 100);
+    await stage.show([_held(null)], size: 100);
+    final stored = stage.covers.drawn.length;
     stage.prints.finish(_green);
-    await tester.pump();
-    expect(await isPasted(1, .picture), isTrue);
+    await runAsyncUntil(
+      tester,
+      () => stage.covers.drawn.length > stored,
+      reason: 'the print of 3 to be stored',
+    );
+    expect(await isPasted(null, .placeholder), isFalse);
     expect(stage.prints.seeds, [1, 2, 3]);
   });
 
