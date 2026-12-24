@@ -390,7 +390,6 @@ CREATE TABLE IF NOT EXISTS upload_batches (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   auto_import INTEGER NOT NULL DEFAULT 0 CHECK (auto_import IN (0,1)),
-  import_duplicates INTEGER NOT NULL DEFAULT 0 CHECK (import_duplicates IN (0,1)),
   PRIMARY KEY (owner_id, batch_uuid)
 );
 CREATE INDEX IF NOT EXISTS idx_upload_batches_list ON upload_batches(owner_id, created_at, batch_uuid);

@@ -797,11 +797,11 @@ class UploadsPart(DatabaseCore):
         conn: Connection, owner: int, batch_uuid: str, request: "AllocationRequest", now: int
     ) -> None:
         """The batch row and one ``allocated`` item per file of ``request``."""
-        flags = (int(request.auto_import), int(request.import_duplicates))
+        auto_import = int(request.auto_import)
         conn.execute(
             "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at, "
-            "auto_import, import_duplicates) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (owner, batch_uuid, request.label, now, now, *flags),
+            "auto_import) VALUES (?, ?, ?, ?, ?, ?)",
+            (owner, batch_uuid, request.label, now, now, auto_import),
         )
         conn.executemany(
             "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, "
@@ -818,7 +818,8 @@ class UploadsPart(DatabaseCore):
                     item.byte_length,
                     item.sha256,
                     *(now, now, now),
-                    *flags,
+                    auto_import,
+                    int(request.import_duplicates),
                 )
                 for index, item in enumerate(request.items)
             ],

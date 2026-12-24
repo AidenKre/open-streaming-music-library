@@ -283,11 +283,6 @@ def import_without_review(db: Database, staged: dict, *, import_duplicates: bool
     if import_duplicates:
         sql_exec(
             db,
-            "UPDATE upload_batches SET import_duplicates = 1 WHERE owner_id = ? AND batch_uuid = ?",
-            (staged["owner_id"], staged["batch_uuid"]),
-        )
-        sql_exec(
-            db,
             "UPDATE upload_items SET import_duplicates = 1 WHERE owner_id = ? AND item_uuid = ?",
             (staged["owner_id"], staged["item_uuid"]),
         )

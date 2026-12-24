@@ -33,19 +33,17 @@ SONG = b"nine byte"  # 9 bytes: the size of each copy
 # ── the allocation field ───────────────────────────────────────────────────
 
 
-def test_the_field_is_stored_on_the_batch_and_every_item(client: AppClient) -> None:
+def test_the_field_is_stored_on_every_item(client: AppClient) -> None:
     body = batch([item(1), item(2)], auto_import=True, import_duplicates=True)
 
     assert allocate(client, body).status_code == 201
 
-    assert sql_rows(client, "SELECT import_duplicates FROM upload_batches") == [(1,)]
     assert sql_rows(client, "SELECT import_duplicates FROM upload_items") == [(1,), (1,)]
 
 
 def test_an_import_without_review_leaves_the_field_off(client: AppClient) -> None:
     assert allocate(client, batch([item(1)], auto_import=True)).status_code == 201
 
-    assert sql_rows(client, "SELECT import_duplicates FROM upload_batches") == [(0,)]
     assert sql_rows(client, "SELECT import_duplicates FROM upload_items") == [(0,)]
 
 
