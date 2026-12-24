@@ -20,12 +20,13 @@ import '../../helpers/pump_app.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/signed_in_app.dart';
 import '../design/buttons.dart' show buttonNamed;
+import 'frame_rain.dart';
 import 'signed_in_stage.dart';
 
 late SignedInStage _stage;
 
-/// The old pages in the frame, with the song and the queue of the approved
-/// pages.
+/// The old pages in the frame, over its ground and its rain, with the song and
+/// the queue of the approved pages.
 void main() {
   _stage = SignedInStage();
   _renderTests();
@@ -80,6 +81,8 @@ Future<void> _draw(
       expect(OsmlTheme.of(frame), same(osmlThemes[theme]));
       size == phoneWindow ? _expectPhoneBars(tester) : _expectWideBars(tester);
       expect(frameTopBar, shown == .album ? findsNothing : findsOneWidget);
+      expect(tester.getRect(frameGround), Offset.zero & size);
+      expect(isRaining(tester), isTrue);
     },
   );
   await teardownTree(tester);

@@ -8,8 +8,10 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/services/activity/playback_problem_toasts.dart';
+import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
+import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -25,6 +27,9 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// tokens in place: nothing below is built anew or loses its state. The icons
 /// of the phone's status bar are light in the dark theme and dark in the light
 /// one, except over a part that sets its own, as an old `AppBar` does.
+///
+/// An [OsmlMotion] says to [child] and to the toasts whether things may move,
+/// as [allowedMotionProvider] does. It too changes in place.
 ///
 /// While a [FrameRegistration] is below this, problems of the playback are told
 /// in toasts, as [playbackProblemToastsProvider] does while it is watched.

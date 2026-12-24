@@ -3,11 +3,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/ui/design/bottom_bar_ground.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/page_ground.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/shell/coverable_bar.dart';
@@ -25,7 +27,16 @@ import 'package:frontend/ui/shell/shell_chrome.dart';
 typedef PlayerPartBuilder =
     Widget Function(BuildContext context, VoidCallback openPlayer);
 
-/// What stands around the pages of someone who is signed in.
+/// What stands around the pages of someone who is signed in, and behind them.
+///
+/// Behind all of it lies one [PageGround] and on that the rain, both as large
+/// as the window, whatever bars, banners or keyboard are on the screen. A part
+/// without a ground of its own shows them. It rains while
+/// [allowedMotionProvider] allows it. The rain lands on the upper edge of what
+/// stands at the bottom: the highest banner, or without banners the bar; on a
+/// wide frame always the bar. From the two ends of that edge it drips down to
+/// the bottom of the window, over all that stands there. While a panel is open
+/// neither the rain nor a drip moves, and nothing asks for a frame.
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs.

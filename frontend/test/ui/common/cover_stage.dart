@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/cover_printer.dart';
@@ -51,7 +52,7 @@ Finder coverOf(int? id) => find.byWidgetPredicate(
 
 /// What covers find above them in the app: [covers] as their cache, whether the
 /// app is [offline], the [style] they are drawn in, what runs their [prints],
-/// and whether things may move.
+/// and whether things may move. It never rains behind them.
 class CoverScope extends StatelessWidget {
   const CoverScope({
     super.key,
@@ -80,6 +81,14 @@ class CoverScope extends StatelessWidget {
       offlineModeProvider.overrideWith(() => offline),
       if (style case final style?) coverStyleProvider.overrideWithValue(style),
       coverPrintRunnerProvider.overrideWithValue(prints),
+      allowedMotionProvider.overrideWithValue(
+        AllowedMotion(
+          rain: false,
+          animations: motion,
+          visualizer: motion,
+          reduceMotion: .off,
+        ),
+      ),
     ],
     child: OsmlMotion(allowed: motion, child: child),
   );
