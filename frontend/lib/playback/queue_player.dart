@@ -15,7 +15,6 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
-import 'package:frontend/playback/queue_addition.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/playback/source_failure_classifier.dart';

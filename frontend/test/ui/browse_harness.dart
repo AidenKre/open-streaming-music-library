@@ -140,15 +140,9 @@ class RecordingRequests extends PlaybackRequests {
       ReadFirst() => throw StateError('read above'),
       PlayWholeList() => {
         'method': 'playWholeList',
-        'uuids': await request.read(),
+        'uuids': request.uuids,
         'sourceType': request.source.sourceType,
         'shuffle': request.shuffle,
-      },
-      PlayListFrom() => {
-        'method': 'playListFrom',
-        'uuids': await request.read(),
-        'uuid': request.startUuid,
-        'sourceType': request.source.sourceType,
       },
     });
     return const Accepted(1);

@@ -130,7 +130,7 @@ void _newerRequestTests() {
 
 void _orderTests() {
   test('of two albums the one pressed last plays, though the first is read '
-      'last', () async {
+      'last; a Play of nothing leaves the first', () async {
     final queue = await _playingQueue();
     final older = await queue.whileRead(
       _actions['Play']!,
@@ -139,6 +139,15 @@ void _orderTests() {
     );
     expect(older, isA<Superseded>());
     expect(await queue.now(), ('fh', 'f'));
+
+    final another = await _playingQueue();
+    final only = await another.whileRead(
+      _actions['Play']!,
+      _album,
+      () => another.actions.play(const TracksScope([])),
+    );
+    expect(only, isA<Accepted>());
+    expect(await another.now(), ('ba', 'b'));
   });
 
   test('tracks are queued in the order of the presses, though the first are '

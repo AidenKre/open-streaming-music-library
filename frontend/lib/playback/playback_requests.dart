@@ -91,16 +91,21 @@ sealed class PlaybackRequest {
   final HistoryIntent? intent;
 }
 
-/// Play an explicit ordered list from [startIndex] (a replacement).
-final class PlayList extends PlaybackRequest {
+/// A request that replaces the queue.
+sealed class ReplaceQueue extends PlaybackRequest {
+  const ReplaceQueue({super.intent});
+}
+
+/// Play an explicit ordered list from [startIndex].
+final class PlayList extends ReplaceQueue {
   const PlayList(this.uuids, this.startIndex, this.source, {super.intent});
   final List<String> uuids;
   final int startIndex;
   final QueueSource source;
 }
 
-/// Play a browse query from [currentUuid] (a replacement).
-final class PlayQuery extends PlaybackRequest {
+/// Play a browse query from [currentUuid].
+final class PlayQuery extends ReplaceQueue {
   const PlayQuery({
     required this.source,
     required this.currentUuid,
@@ -118,9 +123,9 @@ final class PlayQuery extends PlaybackRequest {
 /// random member followed by a random permutation of the rest.
 enum ShuffleStart { canonical, random }
 
-/// Play tracks of the library (a replacement) in the order given by their own
-/// [shuffle] start, not the sticky shuffle.
-sealed class PlayMembers extends PlaybackRequest {
+/// Play tracks of the library in the order given by their own [shuffle] start,
+/// not the sticky shuffle.
+sealed class PlayMembers extends ReplaceQueue {
   const PlayMembers(this.uuids, {super.intent});
   final List<String> uuids;
   QueueSource get source;
@@ -152,45 +157,24 @@ final class PlaySelection extends PlayMembers {
   ShuffleStart get shuffle => ShuffleStart.canonical;
 }
 
-/// Reads the uuids of a whole list in its order, at least one. Throws
-/// [NothingToPlay] when the list gives none.
-typedef ListReader = Future<List<String>> Function();
+/// Play every track of a list a page shows.
+final class PlayWholeList extends PlayMembers {
+  const PlayWholeList(super.uuids, this.source, {required this.shuffle});
+  @override
+  final QueueSource source;
+  @override
+  final ShuffleStart shuffle;
+}
 
-/// Why a [ListReader] gave no tracks: [outcome] is how the request ends.
+/// Why a [ReadFirst] has no tracks: [outcome] is how the request ends.
 final class NothingToPlay implements Exception {
   const NothingToPlay(this.outcome);
   final PlaybackOutcome outcome;
 }
 
-/// Play a list a page shows (a replacement). It takes its place in the order
-/// of requests when it is submitted, and only then does [read] give the tracks.
-sealed class PlayPageList extends PlaybackRequest {
-  const PlayPageList(this.read, this.source, {super.intent});
-  final ListReader read;
-  final QueueSource source;
-}
-
-/// Play every track of the list by its own [shuffle] start, not the sticky
-/// shuffle.
-final class PlayWholeList extends PlayPageList {
-  const PlayWholeList(super.read, super.source, {required this.shuffle});
-  final ShuffleStart shuffle;
-}
-
-/// Play the list from the track [startUuid]; a list without it starts nothing.
-final class PlayListFrom extends PlayPageList {
-  const PlayListFrom(
-    super.read,
-    super.source, {
-    required this.startUuid,
-    super.intent,
-  });
-  final String startUuid;
-}
-
 /// Play next / add to queue. With no session it starts one (a replacement).
-/// Offline, into an active queue, only the members that play from a local
-/// file are enqueued; none playable is [RejectedUnplayableOffline].
+/// Offline, only the tracks that play from a local file are enqueued; none
+/// playable is [RejectedUnplayableOffline].
 final class Enqueue extends PlaybackRequest {
   const Enqueue(this.uuids, this.position, {super.intent});
   final List<String> uuids;
@@ -205,7 +189,7 @@ sealed class ReadFirst<T extends PlaybackRequest> extends PlaybackRequest {
   final Future<T> Function() read;
 }
 
-final class PlayOnceRead extends ReadFirst<PlayMembers> {
+final class PlayOnceRead extends ReadFirst<ReplaceQueue> {
   const PlayOnceRead(super.read);
 }
 
@@ -282,6 +266,28 @@ final class AddedToQueue extends QueueAddition {
   List<Object?> get fields => [count, title];
 }
 
+/// What an enqueue at [position] added to the running queue [sessionId]: the
+/// entries [itemIds], behind the playing entry [playingItemId].
+Future<QueueAddition> describeQueueAddition(
+  QueueRepository queue,
+  int sessionId,
+  List<int> itemIds,
+  EnqueuePosition position, {
+  required int playingItemId,
+}) async {
+  Future<String?> titleOf(int itemId) async =>
+      (await queue.getTrackForItem(sessionId, itemId))?.track.title;
+  final title = itemIds.length == 1 ? await titleOf(itemIds.single) : null;
+  return switch (position) {
+    EnqueuePosition.next => PlaysNext(
+      PlayNextReceipt(sessionId: sessionId, itemIds: itemIds),
+      title: title,
+      playingTitle: await titleOf(playingItemId),
+    ),
+    EnqueuePosition.end => AddedToQueue(count: itemIds.length, title: title),
+  };
+}
+
 /// How the playback core handled a conditional enqueue.
 sealed class EnqueueResult {
   const EnqueueResult();
@@ -356,7 +362,7 @@ final class Failed extends PlaybackOutcome {
 
 /// The one playback entry point.
 ///
-/// A replacement request (PlayList, PlayQuery, the no-session Enqueue) is
+/// A replacement request ([ReplaceQueue], the no-session [Enqueue]) is
 /// admitted with a new request revision (the newest wins), prepares an
 /// inactive session outside the playback lane (sticky shuffle applies at
 /// creation), resolves where it lands under the offline policy (publishing
@@ -371,13 +377,12 @@ final class Failed extends PlaybackOutcome {
 /// [submit] is the one place that records a click: one per accepted request
 /// with an intent, outside the playback lane, never awaited by playback.
 ///
-/// [PlayMembers] and [PlayWholeList] ignore sticky shuffle: they follow their
-/// own [ShuffleStart] (canonical, or a full random permutation from the
-/// injected generator written before activation) and keep the current repeat
-/// mode. The caller resolves the tracks; the playback model never queries the
-/// library. [PlayPageList] and [ReadFirst] bring that read with them, which
-/// runs once the request is admitted: a request or stop that comes during it
-/// is newer.
+/// [PlayMembers] ignore sticky shuffle: they follow their own [ShuffleStart]
+/// (canonical, or a full random permutation from the injected generator
+/// written before activation) and keep the current repeat mode. The caller
+/// resolves the tracks; the playback model never queries the library.
+/// [ReadFirst] brings that read with it, which runs once the request is
+/// admitted: a request or stop that comes during it is newer.
 class PlaybackRequests {
   PlaybackRequests(this._ref);
   final Ref _ref;
@@ -431,82 +436,54 @@ class PlaybackRequests {
     }
 
     return switch (request) {
-      PlayList(:final uuids, :final startIndex, :final source) =>
-        await _replace(
-          empty: uuids.isEmpty,
-          prepare: (shuffle, repeat) =>
-              _prepareFrom(startIndex, uuids, source, shuffle, repeat),
-        ),
-      PlayListFrom(:final read, :final startUuid, :final source) =>
-        await _replace(
-          empty: false,
-          prepare: (shuffle, repeat) async {
-            final uuids = await read();
-            final start = uuids.indexOf(startUuid);
-            if (start < 0) throw const NothingToPlay(RejectedEmpty());
-            return _prepareFrom(start, uuids, source, shuffle, repeat);
-          },
-        ),
-      PlayQuery() => await _replace(
-        empty: false,
-        prepare: (shuffle, repeat) => _queue.createSessionFromQuery(
-          sourceType: request.source.sourceType,
-          sourceArtistId: request.source.artistId,
-          sourceAlbumId: request.source.albumId,
-          currentUuid: request.currentUuid,
-          orderBy: request.order,
-          repeatMode: repeat,
-          shuffleEnabled: shuffle,
-          // Offline a browse queue holds only what can play.
-          downloadedOnly:
-              request.downloadedOnly || _ref.read(streamsUnavailableProvider)(),
-          activate: false,
-        ),
-      ),
+      PlayList(uuids: []) ||
+      PlayMembers(uuids: []) ||
       Enqueue(uuids: []) => const RejectedEmpty(),
       Enqueue() => await _enqueue(() async => request),
       EnqueueOnceRead() => await _enqueue(() => readFirst(request)),
-      // A scope that is no collection fails here, before it is admitted.
-      PlayMembers(:final source, :final uuids, :final shuffle) =>
-        await _replace(
-          empty: uuids.isEmpty,
-          prepare: (_, repeat) =>
-              _prepareMembers(source, uuids, shuffle, repeat),
-        ),
-      PlayOnceRead() => await _replace(
-        empty: false,
-        prepare: (_, repeat) async {
-          final PlayMembers(:source, :uuids, :shuffle) = await readFirst(
-            request,
-          );
-          return _prepareMembers(source, uuids, shuffle, repeat);
-        },
+      ReplaceQueue() => await _replace(
+        prepare: (shuffle, repeat) => _prepare(request, shuffle, repeat),
       ),
-      PlayWholeList(:final read, :final source, :final shuffle) =>
-        await _replace(
-          empty: false,
-          prepare: (_, repeat) async =>
-              _prepareMembers(source, await read(), shuffle, repeat),
-        ),
+      PlayOnceRead() => await _replace(
+        prepare: (shuffle, repeat) async =>
+            _prepare(await readFirst(request), shuffle, repeat),
+      ),
     };
   }
 
-  Future<int> _prepareFrom(
-    int startIndex,
-    List<String> uuids,
-    QueueSource source,
-    bool shuffle,
+  /// Creates the inactive session of [request]. [stickyShuffle] and
+  /// [repeatMode] are the player's.
+  Future<int> _prepare(
+    ReplaceQueue request,
+    bool stickyShuffle,
     String repeatMode,
-  ) => _queue.createSessionFromExplicitList(
-    sourceType: source.sourceType,
-    sourceArtistId: source.artistId,
-    sourceAlbumId: source.albumId,
-    trackUuids: uuids,
-    currentIndex: startIndex,
-    repeatMode: repeatMode,
-    shuffleEnabled: shuffle,
-    activate: false,
-  );
+  ) async => switch (request) {
+    PlayList(:final source) => await _queue.createSessionFromExplicitList(
+      sourceType: source.sourceType,
+      sourceArtistId: source.artistId,
+      sourceAlbumId: source.albumId,
+      trackUuids: request.uuids,
+      currentIndex: request.startIndex,
+      repeatMode: repeatMode,
+      shuffleEnabled: stickyShuffle,
+      activate: false,
+    ),
+    PlayQuery(:final source) => await _queue.createSessionFromQuery(
+      sourceType: source.sourceType,
+      sourceArtistId: source.artistId,
+      sourceAlbumId: source.albumId,
+      currentUuid: request.currentUuid,
+      orderBy: request.order,
+      repeatMode: repeatMode,
+      shuffleEnabled: stickyShuffle,
+      // Offline a browse queue holds only what can play.
+      downloadedOnly:
+          request.downloadedOnly || _ref.read(streamsUnavailableProvider)(),
+      activate: false,
+    ),
+    PlayMembers(:final source, :final uuids, :final shuffle) =>
+      await _prepareMembers(source, uuids, shuffle, repeatMode),
+  };
 
   Future<int> _prepareMembers(
     QueueSource source,
@@ -608,7 +585,6 @@ class PlaybackRequests {
       // No queue to add to: start one; a replacement like any other.
       return _replace(
         onAdmitted: _enqueueFallbackRevisions.add,
-        empty: false,
         prepare: (shuffle, repeat) => _queue.createSessionFromExplicitList(
           sourceType: const CustomQueueSource().sourceType,
           trackUuids: uuids,
@@ -635,10 +611,8 @@ class PlaybackRequests {
 
   Future<PlaybackOutcome> _replace({
     void Function(int revision)? onAdmitted,
-    required bool empty,
     required Future<int> Function(bool shuffle, String repeatMode) prepare,
   }) async {
-    if (empty) return const RejectedEmpty();
     final player = _player;
     final revision = player.admitReplacement();
     onAdmitted?.call(revision);

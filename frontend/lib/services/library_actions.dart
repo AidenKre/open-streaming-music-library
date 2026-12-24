@@ -256,37 +256,46 @@ class LibraryActions implements LibraryActionControls {
       _playWhole(list, ShuffleStart.random);
 
   Future<PlaybackOutcome> _playWhole(PlayableList list, ShuffleStart shuffle) =>
-      _submitAtPress(
-        PlayWholeList(_readerOf(list), _sourceOf(list), shuffle: shuffle),
+      _submitListed(
+        list,
+        (uuids) => PlayWholeList(uuids, _sourceOf(list), shuffle: shuffle),
       );
 
   @override
   Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) {
     final list = QueryList(query);
-    return _submitAtPress(
-      PlayListFrom(
-        _readerOf(list),
+    return _submitListed(list, (uuids) {
+      final start = uuids.indexOf(track.uuidId);
+      if (start < 0) throw const NothingToPlay(RejectedEmpty());
+      return PlayList(
+        uuids,
+        start,
         _sourceOf(list),
-        startUuid: track.uuidId,
         intent: HistoryIntent.track(track.uuidId),
-      ),
-    );
+      );
+    });
   }
 
-  /// Submits [request] at once, so that its place in the order of requests is
-  /// that of the press. An ended session is [RejectedEmpty].
-  Future<PlaybackOutcome> _submitAtPress(PlaybackRequest request) async {
-    final outcome = await _ref.read(playbackRequestsProvider).submit(request);
-    return outcome is Failed && !_ref.mounted ? const RejectedEmpty() : outcome;
-  }
-
-  ListReader _readerOf(PlayableList list) {
+  /// Submits at once the request that [build] makes of the tracks of [list]
+  /// that can play now.
+  Future<PlaybackOutcome> _submitListed(
+    PlayableList list,
+    ReplaceQueue Function(List<String> uuids) build,
+  ) {
     final lists = _ref.read(playableListRepositoryProvider);
-    return _readerOfPlayable(
+    final readUuids = _readerOfPlayable(
       ({required downloadedOnly}) async =>
           await lists.trackUuids(list, downloadedOnly: downloadedOnly) ??
           (throw const NothingToPlay(RejectedExpiredSnapshot())),
     );
+    return _submitAtPress(PlayOnceRead(() async => build(await readUuids())));
+  }
+
+  /// Submits [request] at once, so that its place in the order of requests is
+  /// that of the press. An ended session is [RejectedEmpty].
+  Future<PlaybackOutcome> _submitAtPress(ReadFirst request) async {
+    final outcome = await _ref.read(playbackRequestsProvider).submit(request);
+    return outcome is Failed && !_ref.mounted ? const RejectedEmpty() : outcome;
   }
 
   /// Reads with [read] what can play now, as of the press: only what is
