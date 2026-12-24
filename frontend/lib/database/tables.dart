@@ -2,12 +2,14 @@ part of 'database.dart';
 
 // ── Table definitions ──────────────────────────────────────────────────
 
-// name_lower needs no index of its own: its unique() constraint gives it one.
+// The server alone decides which names are taken. A name can be on two rows
+// here between two pages of a sync: the one that gives it up and the one that
+// gets it. So no index on the name of an artist or album is unique.
+@TableIndex(name: 'idx_artists_name_lower', columns: {#nameLower})
 class Artists extends Table {
   IntColumn get id => integer()();
   TextColumn get name => text()();
-  TextColumn get nameLower =>
-      text().unique().generatedAs(name.lower(), stored: true)();
+  TextColumn get nameLower => text().generatedAs(name.lower(), stored: true)();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -16,11 +18,11 @@ class Artists extends Table {
 @TableIndex(name: 'idx_albums_name_lower', columns: {#nameLower})
 @TableIndex(name: 'idx_albums_artist_id', columns: {#artistId})
 @TableIndex.sql(
-  'CREATE UNIQUE INDEX idx_albums_regular '
+  'CREATE INDEX idx_albums_regular '
   'ON albums (name_lower, artist_id) WHERE is_single_grouping = 0',
 )
 @TableIndex.sql(
-  'CREATE UNIQUE INDEX idx_albums_singles '
+  'CREATE INDEX idx_albums_singles '
   'ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1',
 )
 class Albums extends Table {
@@ -38,9 +40,15 @@ class Albums extends Table {
 }
 
 // Cleanup of a dropped download asks whether any track still holds the path;
-// both columns are looked up by equality.
+// both columns are looked up by equality. The second index leaves the
+// undamaged rows out: a list of usable downloads asks for `damaged_file_path IS
+// NULL`, and with them in it SQLite would read that list through this index and
+// sort it whole, instead of reading the index of the list's order.
 @TableIndex(name: 'idx_tracks_file_path', columns: {#filePath})
-@TableIndex(name: 'idx_tracks_damaged_file_path', columns: {#damagedFilePath})
+@TableIndex.sql(
+  'CREATE INDEX idx_tracks_damaged_file_path '
+  'ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL',
+)
 class Tracks extends Table {
   TextColumn get uuidId => text()();
   TextColumn get filePath => text().nullable()();
@@ -50,6 +58,11 @@ class Tracks extends Table {
   // upsert. The conflict-detection base for edits (Option A). The server
   // never sends null and every write sets it, so the column is required.
   IntColumn get revision => integer()();
+  // Size in bytes and bit depth of the track's file on the server, written on
+  // every `/changes` upsert. Null = unknown, never 0; a lossy file has no bit
+  // depth. The size of this device's download is `file_size_bytes`.
+  IntColumn get masterSizeBytes => integer().nullable()();
+  IntColumn get bitDepth => integer().nullable()();
   // Bitrate of the file actually stored on disk. Null until a download
   // completes. May differ from trackmetadata.bitrate_kbps when downloaded at
   // a lower quality than the server source (e.g. 128 kbps download from a
@@ -122,9 +135,18 @@ class Tracks extends Table {
 @TableIndex(name: 'idx_sample_rate_hz', columns: {#sampleRateHz})
 @TableIndex(name: 'idx_channels', columns: {#channels})
 @TableIndex(name: 'idx_has_album_art', columns: {#hasAlbumArt})
+// Serves only an ORDER BY of these same expressions, as [trackOrderClause]
+// writes them for the whole library: a change of either is one of both.
 @TableIndex.sql(
-  'CREATE INDEX idx_tm_library_queue_order '
-  'ON trackmetadata (artist, album, disc_number, track_number, uuid_id)',
+  'CREATE INDEX idx_tm_library_queue_order ON trackmetadata ('
+  'artist IS NULL, '
+  "CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END "
+  'COLLATE NOCASE, '
+  'artist_id, '
+  'album IS NULL, '
+  "CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END "
+  'COLLATE NOCASE, '
+  'disc_number, track_number, uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_artist_queue_order '
@@ -223,9 +245,27 @@ class QueueSessionPlayOrder extends Table {
   List<String> get customConstraints => const ['UNIQUE(session_id, item_id)'];
 }
 
-/// Outbox of unflushed track metadata edits, one coalesced row per track.
+/// Outbox of unflushed metadata edits, in the order they were made: an edit of
+/// one track ([uuidId]), or one edit of every track of an album or an artist
+/// ([batchId], its tracks in [PendingBatchTracks]).
+@TableIndex(name: 'idx_pending_edits_uuid', columns: {#uuidId})
 class PendingEdits extends Table {
-  TextColumn get uuidId => text()();
+  /// The entry's place in the order. An edit that joins a waiting entry takes
+  /// that entry's place.
+  IntColumn get id => integer().autoIncrement()();
+
+  /// The edited track; null for a batch.
+  TextColumn get uuidId => text().nullable()();
+
+  /// Made on this device: the name the server knows the batch by, so a resend
+  /// is recognised.
+  TextColumn get batchId => text().nullable().unique()();
+
+  /// The album a batch edits; null for an artist's batch.
+  IntColumn get albumId => integer().nullable()();
+
+  /// The artist a batch edits, or the artist of its album.
+  IntColumn get artistId => integer().nullable()();
 
   /// The coalesced value-map as JSON: keys present = touched, a `null` value =
   /// an explicit clear (so "cleared" is distinct from "untouched").
@@ -234,34 +274,78 @@ class PendingEdits extends Table {
   /// `db_only` or `db_and_master` — monotonically escalates, never downgrades.
   TextColumn get writeMode => text()();
 
-  /// The track revision captured at the first edit of this batch (Option A
-  /// base). Nullable = "unknown base" → forces the conflict path on flush.
+  /// The track revision captured at the first edit joined here (Option A
+  /// base). Nullable = "unknown base" → forces the conflict path on flush. A
+  /// batch has one per track ([PendingBatchTracks.baseRevision]).
   IntColumn get baseRevision => integer().nullable()();
 
   /// `pending` (awaiting flush), `conflicted` (server returned 409),
   /// `rejected` (permanently refused: a 422 or the track is gone; shown with
-  /// [rejectionReason] until dismissed), or `take_server` (resolution chosen;
+  /// [rejectionReason] until dismissed), `take_server` (resolution chosen;
   /// the authoritative single-track refetch hasn't succeeded yet — retried
-  /// after each sync).
+  /// after each sync), or `sent` (a batch the server accepted and saves in the
+  /// background: its result is asked for, and it is not sent again).
   TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// The server's current revision, recorded on a 409 so a "keep mine"
-  /// resolution can rebase onto it.
+  /// resolution can rebase onto it. A batch has one per track
+  /// ([PendingBatchTracks.serverRevision]).
   IntColumn get serverRevision => integer().nullable()();
 
-  /// Snapshot of the track's editable columns captured at the first edit of the
-  /// batch (JSON). Lets "take server"/discard revert the optimistic local write
-  /// without a network round-trip.
+  /// Snapshot of the track's editable columns captured at the first edit joined
+  /// here (JSON). Lets "take server"/discard revert the optimistic local write
+  /// without a network round-trip. For a batch: the `album`, `artist` and
+  /// `year` of the album's or artist's own row before the edit, and while a
+  /// merge of two artists shows, all that it moved (`merged`).
   TextColumn get originalValuesJson => text().nullable()();
 
-  /// Short human-readable reason recorded when a flush is permanently rejected
-  /// (422 / track gone), surfaced in the pending-edits banner until dismissed.
+  /// The sentence shown with the edit in the pending-edits banner: why it was
+  /// rejected, until dismissed, or what a pending one waits for.
   TextColumn get rejectionReason => text().nullable()();
+
+  /// True from the moment a batch is sent until its result is known, also when
+  /// the answer was lost. Its request stays as it was sent for that long.
+  BoolColumn get sent => boolean().withDefault(const Constant(false))();
+
+  /// True while this batch shows on the library's rows of its album or artist,
+  /// beside the tags of its tracks.
+  BoolColumn get onOwnRow => boolean().withDefault(const Constant(false))();
 
   IntColumn get updatedAt => integer()();
 
   @override
-  Set<Column> get primaryKey => {uuidId};
+  List<String> get customConstraints => const [
+    'CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL))',
+    'CHECK ((batch_id IS NULL) = (artist_id IS NULL))',
+    'CHECK (album_id IS NULL OR batch_id IS NOT NULL)',
+  ];
+}
+
+/// The tracks of a batch in [PendingEdits]. Deleted with it by the code that
+/// deletes it (see [AppDatabase]).
+@TableIndex(name: 'idx_pending_batch_tracks_uuid', columns: {#uuidId})
+class PendingBatchTracks extends Table {
+  IntColumn get editId =>
+      integer().references(PendingEdits, #id, onDelete: KeyAction.cascade)();
+  TextColumn get uuidId => text()();
+
+  /// The revision the edit builds on; null = unknown.
+  IntColumn get baseRevision => integer().nullable()();
+
+  /// The server's current revision of the track, when the last answer named it
+  /// in a conflict.
+  IntColumn get serverRevision => integer().nullable()();
+
+  /// The track's editable columns before the edit (JSON); null for a track the
+  /// batch was not made with and this device does not show the edit on.
+  TextColumn get originalValuesJson => text().nullable()();
+
+  /// What the batch writes on this track (JSON) where that differs from track
+  /// to track, as in the rename of an artist; null: the values of the entry.
+  TextColumn get valuesJson => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {editId, uuidId};
 }
 
 /// The server this database's catalog belongs to. Holds exactly one row
@@ -474,17 +558,21 @@ class OwnedFileCleanupEntries extends Table {
 )
 @TableIndex(
   name: 'idx_upload_intents_run',
-  columns: {#localBindingId, #runId, #lastState},
+  columns: {#localBindingId, #runId, #lastState, #batchUuid},
 )
 @TableIndex(
   name: 'idx_upload_intents_order',
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #createdAt,
     #batchUuid,
     #selectionIndex,
     #itemUuid,
+    #lastState,
+    #lastErrorCode,
+    #expectedSha256,
   },
 )
 @TableIndex(
@@ -492,6 +580,7 @@ class OwnedFileCleanupEntries extends Table {
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #lastState,
     #lastErrorCode,
     #batchUuid,
@@ -553,6 +642,10 @@ class UploadIntents extends Table {
 
   /// The server's "may be retried" flag for a failed item; NULL = unknown.
   BoolColumn get lastErrorRetryable => boolean().nullable()();
+
+  /// The person took the ended upload off this device's list. The row stays:
+  /// its run counts it, and the server's list does not bring it back.
+  BoolColumn get dismissed => boolean().withDefault(const Constant(false))();
 
   @override
   List<String> get customConstraints => const ['PRIMARY KEY(item_uuid)'];

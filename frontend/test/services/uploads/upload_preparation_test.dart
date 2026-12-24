@@ -431,7 +431,7 @@ void main() {
     },
   );
 
-  test('the server known statuses are counted and not queued', () async {
+  test('of the server known statuses only in_library gets a row', () async {
     final sources = [
       await file('in-library.flac', 'abc'),
       await file('waiting.flac', 'abcd'),
@@ -447,10 +447,10 @@ void main() {
 
     await build().run(run, sources);
 
-    expect((await intents()).map((r) => r['display_name']), ['new.flac']);
+    final [had, out] = await intents();
+    expect((had['last_state'], out['display_name']), ('duplicate', 'new.flac'));
     final stored = await runs.find(token, run.runId);
-    expect(stored!.alreadyOnServer, 1);
-    expect(stored.leftOut, 2);
+    expect((stored!.alreadyOnServer, stored.leftOut), (null, 2));
     expect(stored.filesPrepared, 4);
   });
 
