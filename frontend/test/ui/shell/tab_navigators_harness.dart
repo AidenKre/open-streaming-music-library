@@ -4,12 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
 
+import '../../helpers/signed_in_app.dart';
 import '../fake_session_controls.dart';
 
 /// The tabs of the shell below a session host. The root of each tab and every
@@ -61,7 +61,7 @@ class TabsHarness {
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        home: SessionHost(
+        home: signedInApp(
           root: Scaffold(
             body: TabNavigators(
               key: _tabs,

@@ -181,6 +181,21 @@ void _syncTests() {
     expect(await h.foundAlbums('Sunrise'), {4});
   });
 
+  test('an album edit that waits is no obstacle to a sync, or to taking it '
+      'back, once a saved edit gave its old name to another album', () async {
+    final h = await EditOutboxHarness.seeded(testDatabase());
+    final id = await h.editAll(firstAlbum, ['a', 'b'], {'album': 'Noon'});
+    final saved = await h.editAll(otherAlbum, ['c'], {'album': 'Morning'});
+    await h.db.settleSavedBatch((await h.batchEntry(saved)).id, {'c': 9});
+
+    // The server put the track on the album that has the name there.
+    await syncTrack(h, 'c', albumId: 3, album: 'Morning');
+    expect(await h.albumRows(), {3: ('Noon', 1990)});
+    await h.takeBack(id);
+    expect(await h.albumRows(), {3: ('Morning', 1990)});
+    expect(await h.foundAlbums('Morning'), {3});
+  });
+
   test("a sync of the edited album keeps the new name on it, and the server's "
       'values are those it goes back to', () async {
     final h = await EditOutboxHarness.seeded(testDatabase());

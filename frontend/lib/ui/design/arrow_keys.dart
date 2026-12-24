@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'key_press.dart';
+
 /// Lets the two arrow keys of [axis] move the focus between the parts of
 /// [child] that take it, which stand in one line. At both ends it stays.
 class ArrowKeys extends StatelessWidget {
@@ -17,12 +19,9 @@ class ArrowKeys extends StatelessWidget {
       ),
       .vertical => (LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.arrowDown),
     };
-    bool isPress(LogicalKeyboardKey key) =>
-        SingleActivator(key).accepts(event, HardwareKeyboard.instance);
-
-    if (isPress(back)) {
+    if (event.isPressOf(back)) {
       _move(group, isForward: false);
-    } else if (isPress(forward)) {
+    } else if (event.isPressOf(forward)) {
       _move(group, isForward: true);
     } else {
       return .ignored;

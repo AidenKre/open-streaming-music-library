@@ -1,35 +1,49 @@
 part of 'database.dart';
 
-/// The album rows a queued album edit shows its new name and year on.
-mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
-  /// Runs [body] with every album row as it is without the queued edits, then
+/// The rows of artists and albums that the queued edits show on: an album's
+/// edit its new name and year, an artist's rename as [_ArtistRenameQueries]
+/// says.
+mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
+  /// Runs [body] with every such row as it is without the queued edits, then
   /// shows them again in the order they were made, except [leavingOut]. So
   /// each meets the names as they are now: one that waited for a name may
   /// have it once it is free, and one whose name was taken gives it up. One
   /// transaction.
-  Future<T> withAlbumEditsLifted<T>(
+  Future<T> withRowEditsLifted<T>(
     Future<T> Function() body, {
     int? leavingOut,
   }) => transaction(() async {
     var changed = false;
-    for (final edit in (await _albumEdits()).reversed) {
-      if (await _liftFromAlbumRow(edit)) changed = true;
+    for (final edit in (await _rowEdits()).reversed) {
+      final lifted = edit.newArtistName == null
+          ? await _liftFromAlbumRow(edit)
+          : await _liftRename(edit);
+      changed = changed || lifted;
     }
     final result = await body();
-    for (final edit in await _albumEdits()) {
+    for (final edit in await _rowEdits()) {
       if (edit.id == leavingOut) continue;
-      if (await _showOnAlbumRow(edit)) changed = true;
+      final shown = edit.newArtistName == null
+          ? await _showOnAlbumRow(edit)
+          : await _showRename(edit);
+      changed = changed || shown;
     }
     if (changed) await rebuildParentFtsIndexes();
     return result;
   });
 
-  Future<List<PendingEdit>> _albumEdits() =>
-      (select(pendingEdits)
-            ..where((t) => t.albumId.isNotNull())
-            ..where((t) => t.status.isIn(PendingEditStatus.unsettled))
-            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
-          .get();
+  Future<List<PendingEdit>> _rowEdits() async {
+    final batches =
+        await (select(pendingEdits)
+              ..where((t) => t.batchId.isNotNull())
+              ..where((t) => t.status.isIn(PendingEditStatus.unsettled))
+              ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+            .get();
+    return [
+      for (final edit in batches)
+        if (edit.showsOnRows) edit,
+    ];
+  }
 
   /// Gives the album's own row the name and year of [edit], and keeps those it
   /// had with the edit. Returns false, with nothing written, when the row
@@ -56,7 +70,7 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
     final before = _decodeFields(edit.originalValuesJson!);
     await (update(pendingEdits)..where((t) => t.id.equals(edit.id))).write(
       PendingEditsCompanion(
-        onAlbumRow: const Value(true),
+        onOwnRow: const Value(true),
         originalValuesJson: Value(
           jsonEncode({...before, 'album': row.name, 'year': row.year}),
         ),
@@ -68,9 +82,9 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
   }
 
   Future<bool> _liftFromAlbumRow(PendingEdit edit) async {
-    if (!edit.onAlbumRow) return false;
+    if (!edit.onOwnRow) return false;
     await (update(pendingEdits)..where((t) => t.id.equals(edit.id))).write(
-      const PendingEditsCompanion(onAlbumRow: Value(false)),
+      const PendingEditsCompanion(onOwnRow: Value(false)),
     );
     final before = _decodeFields(edit.originalValuesJson!);
     await _writeAlbumRow(
@@ -81,8 +95,11 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
     return true;
   }
 
+  /// Another album of the artist with the name loses its row: an edit saved
+  /// meanwhile gave it the name, which on the server merged the two, and the
+  /// next sync brings its tracks.
   Future<void> _writeAlbumRow(int id, String? name, int? year) => customUpdate(
-    'UPDATE albums SET name = ?, "year" = ? WHERE id = ?',
+    'UPDATE OR REPLACE albums SET name = ?, "year" = ? WHERE id = ?',
     variables: [Variable(name), Variable(year), Variable.withInt(id)],
     updates: {albums},
     updateKind: UpdateKind.update,
@@ -121,7 +138,8 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex {
 
   /// The artist a track is listed under, as the server picks it.
   static String? _listedArtist(Map<String, Object?> fields) =>
-      (_nameIn(fields['album_artist']) ?? _nameIn(fields['artist']))?.trim();
+      savedName(fields['album_artist'] as String?) ??
+      savedName(fields['artist'] as String?);
 
   /// A name in the one Unicode form the server keeps; null when it is blank.
   static String? _nameIn(Object? value) =>

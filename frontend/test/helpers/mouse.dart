@@ -31,3 +31,15 @@ Future<void> swipeTrackpad(
   await fingers.panZoomUpdate(place, pan: Offset(0, -by));
   await fingers.panZoomEnd();
 }
+
+/// Presses and lifts the right button of a mouse at [place].
+Future<void> rightClickAt(WidgetTester tester, Offset place) async {
+  final mouse = await tester.startGesture(
+    place,
+    buttons: kSecondaryButton,
+    kind: PointerDeviceKind.mouse,
+  );
+  await mouse.up();
+  await mouse.removePointer();
+  await tester.pump();
+}

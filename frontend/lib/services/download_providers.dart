@@ -14,6 +14,7 @@ import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download_manager.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -117,6 +118,8 @@ final downloadReconciliationServiceProvider =
       return DownloadReconciliationService(
         db: ref.read(databaseProvider),
         statusReader: manager.statusReader,
+        startRun: () =>
+            ref.read(lastSyncsProvider.notifier).start(SyncJob.downloadCheck),
       );
     });
 

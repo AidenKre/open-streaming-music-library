@@ -2,6 +2,11 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
+/// The key in [BatchEdit.values] that gives the artist of an [ArtistScope]
+/// another name, on every track that has the old one as Artist or Album
+/// artist. It stands alone.
+const newArtistNameField = 'new_artist_name';
+
 /// One track of a [BatchEdit], as this device last saw it.
 class BatchEditTrack extends ValueEqual {
   const BatchEditTrack({required this.uuidId, required this.baseRevision});

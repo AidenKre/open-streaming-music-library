@@ -9,7 +9,6 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/track_names.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
@@ -17,6 +16,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_credentials.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -90,7 +90,7 @@ class _App {
   static Future<_App> show(WidgetTester tester) async {
     await tester.pumpWidget(
       _h.wrap(
-        SessionHost(
+        signedInApp(
           root: _EffectsHost(
             child: TabNavigators(rootOf: (tab) => Text('root of ${tab.name}')),
           ),
