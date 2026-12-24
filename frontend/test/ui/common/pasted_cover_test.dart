@@ -7,6 +7,7 @@ import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/app_fonts.dart';
 import '../../helpers/new_images.dart';
 import '../../helpers/run_async_until.dart';
 import '../design/print_stage.dart';
@@ -15,6 +16,8 @@ import 'cover_stage.dart';
 const _green = Color(0xFF00FF00);
 
 void main() {
+  setUpAll(loadAppFonts);
+
   _whichTests();
   _changeTests();
   _untouchedTests();
