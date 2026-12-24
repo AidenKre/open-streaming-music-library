@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -8812,10 +8813,7 @@ void main() {
     test('opening preview pauses the library first; preview sounds only '
         'after that', () async {
       final c = await libraryPlaying();
-      unawaited(c.read(previewControlsProvider).playStaged('i1'));
-      await pumpEventQueue();
-      previews.last.finishLoad(null);
-      await pumpEventQueue();
+      await previewPlaying(c);
       expect(output, ['library on', 'library off', 'preview on']);
       expect(c.read(audioPlayWhenReadyProvider), isFalse);
       _expectNoOverlap(output);
