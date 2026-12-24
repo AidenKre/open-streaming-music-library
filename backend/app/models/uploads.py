@@ -48,22 +48,21 @@ class AllocationRequest(BaseModel):
     label: str | None = Field(default=None, max_length=200)
     items: list[AllocationItem] = Field(min_length=1)
     auto_import: bool = False
+    import_duplicates: bool = False
 
     @model_validator(mode="after")
-    def _absent_flag_is_false_flag(self) -> Self:
-        # An explicit false is the same request as leaving the flag out, so the
-        # receipt hash (exclude_unset) must not see it.
-        if not self.auto_import:
-            self.__pydantic_fields_set__.discard("auto_import")
+    def _absent_field_is_its_default(self) -> Self:
+        # A field sent with its default value is the same request as the field left
+        # out, so the receipt hash (exclude_unset) must not see it.
+        for name, field in type(self).model_fields.items():
+            if getattr(self, name) == field.default:
+                self.__pydantic_fields_set__.discard(name)
         return self
 
     @model_validator(mode="after")
-    def _absent_label_is_null_label(self) -> Self:
-        # An allocation has no "clear label" meaning, so label absent and
-        # label null are the same request: keep null out of the fields-set so
-        # exclude_unset dumps (the receipt hash) match, and a retry may differ.
-        if self.label is None:
-            self.__pydantic_fields_set__.discard("label")
+    def _import_duplicates_needs_auto_import(self) -> Self:
+        if self.import_duplicates and not self.auto_import:
+            raise ValueError("import_duplicates needs auto_import")
         return self
 
     @model_validator(mode="after")
