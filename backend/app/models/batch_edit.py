@@ -70,6 +70,10 @@ class TrackBatchEditRequest(EditableFields):
             raise ValueError("new_artist_name needs artist_id and no other edit")
         return self
 
+    def base_revisions(self) -> dict[str, int | None]:
+        """The revision each listed track is edited at, by uuid."""
+        return {str(track.uuid_id): track.base_revision for track in self.tracks}
+
     def renamed_artist(self) -> tuple[int, str]:
         """The id and the new name of the artist a rename is about."""
         if self.artist_id is None or self.new_artist_name is None:
