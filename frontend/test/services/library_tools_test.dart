@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' show AppDatabase;
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/services/duplicates/possible_duplicates_count.dart';
@@ -35,7 +36,9 @@ List<Override> _counts({
   int? duplicates = 2,
 }) => [
   downloadedStatsProvider.overrideWith(
-    (ref) => Stream.value((count: downloaded, totalBytes: 9000)),
+    (ref) => Stream.value(
+      DownloadsUsage(trackCount: downloaded, bytes: 9000, quality: null),
+    ),
   ),
   uploadStateCountsProvider.overrideWith((ref) => Stream.value(uploads)),
   possibleDuplicatesCountProvider.overrideWith((ref) => duplicates),
@@ -193,7 +196,9 @@ void _uploadCountTests() {
       overrides: [
         ..._advertised(duplicates: false),
         downloadedStatsProvider.overrideWith(
-          (ref) => Stream.value((count: 1, totalBytes: 1)),
+          (ref) => Stream.value(
+            const DownloadsUsage(trackCount: 1, bytes: 1, quality: null),
+          ),
         ),
         ...overrides,
       ],

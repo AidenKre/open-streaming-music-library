@@ -9,6 +9,9 @@ typedef OutgoingBatch = ({
   bool sentBefore,
 });
 
+/// A batch the server accepted and saves in the background.
+typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
+
 /// Sending the queued batches, and what each answer does with them and with
 /// the edits behind them.
 mixin _BatchEditQueries
@@ -57,17 +60,57 @@ mixin _BatchEditQueries
   Future<int> _writeEntry(int id, PendingEditsCompanion values) =>
       (update(pendingEdits)..where((t) => t.id.equals(id))).write(values);
 
-  /// The server did not save [batch] and may do so later: it goes on waiting,
-  /// with [sentence] when the server gave one. Its request stays fixed only if
-  /// an earlier one may still have been saved.
-  Future<void> keepBatchWaiting(OutgoingBatch batch, {String? sentence}) =>
-      _writeEntry(
-        batch.entryId,
-        PendingEditsCompanion(
-          sent: Value(batch.sentBefore),
-          rejectionReason: Value.absentIfNull(sentence),
-        ),
-      );
+  /// The server did not save the batch [entryId] and may do so later: it waits
+  /// to be sent again, with [sentence] when the server gave one. Its request
+  /// stays fixed only if one that was sent [maybeSaved] it.
+  Future<void> keepBatchWaiting(
+    int entryId, {
+    required bool maybeSaved,
+    String? sentence,
+  }) => _writeEntry(
+    entryId,
+    PendingEditsCompanion(
+      status: const Value(PendingEditStatus.pending),
+      sent: Value(maybeSaved),
+      rejectionReason: Value.absentIfNull(sentence),
+    ),
+  );
+
+  /// The server accepted the batch [entryId] and saves it in the background.
+  Future<void> keepBatchSent(int entryId) => _writeEntry(
+    entryId,
+    const PendingEditsCompanion(
+      status: Value(PendingEditStatus.sent),
+      rejectionReason: Value(null),
+    ),
+  );
+
+  /// The batches the server saves in the background, in their order.
+  Future<List<SentBatch>> sentBatches() async => [
+    for (final entry in await _sentBatches().get())
+      (entryId: entry.id, batchId: entry.batchId!, target: _targetOf(entry)),
+  ];
+
+  /// Live form of [sentBatches], as the entries of the queue.
+  Stream<List<PendingEdit>> watchSentBatches() => _sentBatches().watch();
+
+  Selectable<PendingEdit> _sentBatches() => select(pendingEdits)
+    ..where((t) => t.status.equals(PendingEditStatus.sent))
+    ..orderBy([(t) => OrderingTerm.asc(t.id)]);
+
+  /// The codecs of those of [uuids] this device has.
+  Future<Set<String?>> codecsOf(Set<String> uuids) async {
+    final codecs = <String?>{};
+    for (final chunk in _chunked(uuids)) {
+      final query = selectOnly(trackmetadata, distinct: true)
+        ..addColumns([trackmetadata.codec])
+        ..where(trackmetadata.uuidId.isIn(chunk));
+      for (final row in await query.get()) {
+        codecs.add(row.read(trackmetadata.codec));
+      }
+    }
+    return codecs;
+  }
 
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
   /// that a sync has brought in a still newer version since shows that one.

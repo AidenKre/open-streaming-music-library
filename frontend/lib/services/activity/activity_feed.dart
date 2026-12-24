@@ -4,9 +4,8 @@ import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:riverpod/riverpod.dart';
 
 abstract interface class ActivityFeedCommands {
-  /// Closes the banner of [id]. The item stays in the feed while its
-  /// condition holds; a cleared one leaves at once. An unknown [id] does
-  /// nothing.
+  /// Closes the banner of [id], which stays in the feed. A cleared item has no
+  /// banner: it leaves at once. An unknown [id] does nothing.
   void dismissFromBanner(String id);
 }
 
@@ -15,12 +14,14 @@ abstract interface class ActivityFeedCommands {
 ///
 /// - An item a source still reports takes that report's fields and keeps its
 ///   place and its [ActivityItem.dismissedFromBanner].
-/// - One no source reports any more leaves if its banner was dismissed.
-///   Otherwise it stays, [ActivityItem.cleared], under its
-///   [ActivityItem.endedTitle].
+/// - One no source reports any more stays, [ActivityItem.cleared], under its
+///   [ActivityItem.endedTitle], until it is dismissed. A condition or a count
+///   whose banner was dismissed before leaves at once. Work
+///   ([ActivityItem.isWork]) stays then too: the user has yet to see that it
+///   has ended.
 /// - One whose id is in `activityWithdrawnIdsProvider` leaves at once.
-/// - A cleared item that is reported again is no longer cleared. One that
-///   had left comes back as a new item, its banner not dismissed.
+/// - A cleared item that is reported again is no longer cleared, and one that
+///   had left is a new item. The banner of neither is dismissed.
 /// - A dismissed item whose report is more severe than before shows its
 ///   banner again: the user has not seen the new condition. An equal or
 ///   lower severity keeps the dismissal.
@@ -82,7 +83,8 @@ List<ActivityItem> _merge(
           dismissedFromBanner: old.dismissedFromBanner && !risen,
         ),
       );
-    } else if (!old.dismissedFromBanner && !withdrawn.contains(old.id)) {
+    } else if ((old.isWork || !old.dismissedFromBanner) &&
+        !withdrawn.contains(old.id)) {
       merged.add(old.flagged(cleared: true, dismissedFromBanner: false));
     }
   }

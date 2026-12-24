@@ -30,9 +30,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/throttled_rows.dart';
-import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
-import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
 /// The refusal of a content request that leaves a file `failed` because the
@@ -41,10 +39,6 @@ const storageLimitExceededCode = 'storage_limit_exceeded';
 
 /// The refusal of a file larger than its allocation.
 const uploadTooLargeCode = 'upload_too_large';
-
-/// How long the records of an ended upload are kept: the server's own
-/// period (`UPLOAD_RETENTION_S`). Age is each row's `updated_at`.
-const uploadRetention = Duration(days: 30);
 
 class NewUploadIntent {
   const NewUploadIntent({
@@ -500,6 +494,22 @@ class UploadIntentStore {
     }
   });
 
+  /// Takes the row [itemUuid] off this device's list and its counts, when it
+  /// is a top-level one that ended ([endedStates]); any other row is left as
+  /// it is. The row still counts for its run, and keeps its age for
+  /// [pruneEnded].
+  Future<void> dismiss(String bindingToken, String itemUuid) =>
+      _binding.runFenced(bindingToken, () async {
+        await (_db.update(_db.uploadIntents)..where(
+              (t) =>
+                  t.itemUuid.equals(itemUuid) &
+                  t.localBindingId.equals(bindingToken) &
+                  t.parentItemUuid.isNull() &
+                  t.lastState.isIn(endedStates),
+            ))
+            .write(const UploadIntentsCompanion(dismissed: Value(true)));
+      });
+
   SimpleSelectStatement<$UploadIntentsTable, UploadIntent> _query(
     String bindingToken,
   ) => _db.select(_db.uploadIntents)
@@ -792,11 +802,11 @@ class UploadIntentStore {
   }
 
   /// The top-level rows of this binding under [filter] (a ZIP's files are
-  /// listed under their archive, never as rows), in the display order, [limit]
-  /// rows from [offset]: one statement through `idx_upload_intents_order`,
-  /// whose columns are the order, so no sort is needed. The index also holds
-  /// what the filter looks at, so SQLite reads only the rows it returns from
-  /// the table.
+  /// listed under their archive, never as rows) that are not dismissed, in the
+  /// display order, [limit] rows from [offset]: one statement through
+  /// `idx_upload_intents_order`, whose columns are the order, so no sort is
+  /// needed. The index also holds what the filter looks at, so SQLite reads
+  /// only the rows it returns from the table.
   SimpleSelectStatement<$UploadIntentsTable, UploadIntent> _pageQuery(
     String bindingToken,
     int offset,
@@ -805,7 +815,9 @@ class UploadIntentStore {
   ) => _db.select(_db.uploadIntents)
     ..where((t) {
       final listed =
-          t.localBindingId.equals(bindingToken) & t.parentItemUuid.isNull();
+          t.localBindingId.equals(bindingToken) &
+          t.parentItemUuid.isNull() &
+          t.dismissed.equalsExp(const Constant(false));
       return filter == UploadFilter.all ? listed : listed & _isUnder(filter);
     })
     ..orderBy([
@@ -984,21 +996,22 @@ class UploadIntentStore {
       "AND expected_sha256 IS NULL "
       'THEN $otherDevice ELSE last_state END';
 
-  /// The grouped statement behind [watchTopLevelCounts]: the top-level rows
-  /// of one sign-in (`parent_item_uuid IS NULL`) by [_groupSql]. It reads
+  /// The grouped statement behind [watchTopLevelCounts]: the rows of one
+  /// sign-in that [_pageQuery] lists, by [_groupSql]. It reads
   /// no row of `upload_intents`: `idx_upload_intents_top_counts` and
   /// `idx_upload_intents_run` hold every column it uses.
   static final topLevelCountsSql =
       'SELECT '
       '${_groupSql(otherDevice: "'$otherDeviceGroupPrefix' || batch_uuid")} '
       'AS grp, COUNT(*) AS n FROM upload_intents '
-      'WHERE local_binding_id = ?1 AND parent_item_uuid IS NULL GROUP BY grp';
+      'WHERE local_binding_id = ?1 AND parent_item_uuid IS NULL '
+      'AND dismissed = 0 GROUP BY grp';
 
-  /// Group key to the number of top-level intents (the list's rows: a ZIP's
-  /// files are counted under their archive) of this binding, from one grouped
-  /// query: the keys are the Uploads header's own groups, see
-  /// [refusedReviewGroup] and [otherDeviceGroupPrefix]. Emits again only when
-  /// the map differs from the last one.
+  /// Group key to the number of the list's rows (a ZIP's files are counted
+  /// under their archive) of this binding, from one grouped query: the keys
+  /// are the Uploads header's own groups, see [refusedReviewGroup] and
+  /// [otherDeviceGroupPrefix]. Emits again only when the map differs from the
+  /// last one.
   Stream<Map<String, int>> watchTopLevelCounts(String bindingToken) =>
       _throttled(
             _db.customSelect(
@@ -1412,71 +1425,4 @@ class UploadIntentStore {
       ],
     };
   });
-}
-
-/// Prunes the local records of uploads that ended more than
-/// [uploadRetention] ago, and the remembered file digests hashed more than
-/// [uploadDigestCacheRetention] ago.
-class UploadRecordPruner {
-  UploadRecordPruner({
-    required UploadIntentStore intents,
-    required DurableSubmission submissions,
-    required Future<Set<String>?> Function() unfinishedDeletionJobs,
-    required DateTime Function() now,
-    UploadDigestCacheStore? digestCache,
-  }) : _intents = intents,
-       _submissions = submissions,
-       _unfinishedDeletionJobs = unfinishedDeletionJobs,
-       _now = now,
-       _digestCache = digestCache;
-
-  final UploadDigestCacheStore? _digestCache;
-
-  final UploadIntentStore _intents;
-  final DurableSubmission _submissions;
-  final Future<Set<String>?> Function() _unfinishedDeletionJobs;
-  final DateTime Function() _now;
-
-  /// The kinds of the upload's request records: the allocation (operation
-  /// id = batch uuid), the content transfer (= the intent's transfer
-  /// operation id) and the review actions (= the intent's operation id), as
-  /// `upload_preparation.dart` and `upload_manager.dart` send them.
-  static final _uploadKinds = {
-    'upload_allocation',
-    'upload_content',
-    ...ReviewActionKind.values.map((k) => k.submissionKind),
-  };
-
-  /// One pass: the ended intents and empty final runs first, then the
-  /// upload request records no remaining intent or batch references, then
-  /// the deletion records whose job the server's list of unfinished jobs,
-  /// read in this pass, does not name; when that list cannot be read, no
-  /// deletion record is pruned. A pass stopped half-way leaves only records
-  /// the next pass prunes.
-  Future<void> runOnce(String bindingToken) async {
-    final cutoff =
-        _now().millisecondsSinceEpoch - uploadRetention.inMilliseconds;
-    final referenced = await _intents.pruneEnded(
-      bindingToken,
-      updatedBeforeMs: cutoff,
-    );
-    await _submissions.pruneOlderThan(
-      bindingToken: bindingToken,
-      kinds: _uploadKinds,
-      updatedBeforeMs: cutoff,
-      keep: referenced.contains,
-    );
-    await _digestCache?.pruneHashedBefore(
-      bindingToken,
-      _now().millisecondsSinceEpoch - uploadDigestCacheRetention.inMilliseconds,
-    );
-    final unfinished = await _unfinishedDeletionJobs();
-    if (unfinished == null) return;
-    await _submissions.pruneOlderThan(
-      bindingToken: bindingToken,
-      kinds: const {trackDeletionSubmissionKind},
-      updatedBeforeMs: cutoff,
-      keep: unfinished.contains,
-    );
-  }
 }

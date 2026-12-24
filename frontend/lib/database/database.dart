@@ -8,6 +8,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show protected;
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/batch_edit.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/history_event.dart';
@@ -126,17 +127,18 @@ String _quoteSqlIdentifier(String identifier) {
 /// Why an outbox edit was rejected because its track was deleted server-side.
 const trackGoneRejectionReason = 'Track no longer exists on the server';
 
-/// The stored states of an unsent metadata edit (`pending_edits.status`; the
-/// table's column default is the same `pending`). See the column's comment
+/// The stored states of a metadata edit in the outbox (`pending_edits.status`;
+/// the table's column default is the same `pending`). See the column's comment
 /// for what each means.
 abstract final class PendingEditStatus {
   static const pending = 'pending';
   static const conflicted = 'conflicted';
   static const rejected = 'rejected';
   static const takeServer = 'take_server';
+  static const sent = 'sent';
 
   /// Those of an edit whose outcome is still open.
-  static const unsettled = [pending, conflicted];
+  static const unsettled = [pending, conflicted, sent];
 }
 
 /// The app's local database. The tables declare references and cascades

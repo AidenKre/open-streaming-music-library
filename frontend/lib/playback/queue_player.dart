@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -1098,11 +1099,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// known duration bounds the end. An unknown duration is no upper bound.
   Future<void> seek(Duration requested) {
     return _serialize(() async {
-      final duration = state.playback.duration;
-      var position = requested.isNegative ? Duration.zero : requested;
-      if (duration != null && duration > Duration.zero && position > duration) {
-        position = duration;
-      }
+      final position = positionWithin(requested, state.playback.duration);
       _startRebuildRun();
       await _seekCurrentInLane(
         position,

@@ -58,4 +58,5 @@ ActivityItem _item({
   detail: detail,
   destination: destination,
   endedTitle: endedTitle,
+  isWork: false,
 );

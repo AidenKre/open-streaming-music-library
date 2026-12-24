@@ -67,7 +67,9 @@ final homeShortcutsProvider = Provider<List<HomeShortcut>>((ref) {
   final shortcuts = [
     HomeShortcut(
       label: 'Downloaded',
-      count: ref.watch(downloadedStatsProvider.select((s) => s.value?.count)),
+      count: ref.watch(
+        downloadedStatsProvider.select((s) => s.value?.trackCount),
+      ),
       destination: const OpenLibrary(downloadedOnly: true),
     ),
     for (final tool in _homeTools)

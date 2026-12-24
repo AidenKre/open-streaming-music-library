@@ -19,6 +19,7 @@ final serverBlockedActivityProvider = Provider<List<ActivityItem>>((ref) {
         detail: texts.detail,
         destination: const OpenChangeServer(),
         endedTitle: 'The server accepts this app again',
+        isWork: false,
       ),
   ];
 });
