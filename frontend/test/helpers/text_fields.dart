@@ -117,6 +117,31 @@ Future<void> showFieldOnPhone(
   await tester.pump();
 }
 
+/// Shows [field] in a list 300 pixels high, 200 pixels below its top, with
+/// other content above and below the list. The answer scrolls it.
+Future<ScrollController> showFieldInList(
+  WidgetTester tester,
+  Widget field,
+) async {
+  final scroll = ScrollController();
+  addTearDown(scroll.dispose);
+  await showFields(tester, [
+    const SizedBox(height: 80),
+    SizedBox(
+      height: 300,
+      child: ListView(
+        controller: scroll,
+        children: [
+          const SizedBox(height: 200),
+          field,
+          const SizedBox(height: 3000),
+        ],
+      ),
+    ),
+  ]);
+  return scroll;
+}
+
 /// The window of [showFieldOnPhone].
 const phoneWindow = Size(390, 844);
 

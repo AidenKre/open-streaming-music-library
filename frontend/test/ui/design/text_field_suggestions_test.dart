@@ -471,6 +471,40 @@ void _placeTests() {
     expect(tester.getRect(_artist).top, closeTo(frame.top - 60, 0.1));
     expect(fromFrame(), closeTo(before, 0.1));
   });
+
+  testWidgets('the open list is gone while the frame is scrolled out of the '
+      'page, and there again with it at the marked one', (tester) async {
+    final scroll = await showFieldInList(tester, _field(suggest: (_) => many));
+    await _type(tester, 'mir');
+    await _key(tester, _up);
+    expect(targetNamed('Mira 30').hitTestable(), findsOne);
+    final list = tester.getRect(find.byType(ListView));
+    final frame = tester.getRect(_artist);
+    final (atField, outside) = (
+      scroll.offset,
+      scroll.offset + frame.bottom - list.top,
+    );
+
+    // Just out of the list, and so far that the list lays it out no more.
+    for (final by in [42.0, 2000.0]) {
+      scroll.jumpTo(outside + by);
+      await tester.pumpAndSettle();
+      expect(targetNamed('Mira 30'), findsNothing, reason: '$by pixels');
+      expect(find.semantics.byLabel('30 suggestions'), findsNothing);
+
+      scroll.jumpTo(atField);
+      await tester.pumpAndSettle();
+      expect(
+        targetNamed('Mira 30').hitTestable(),
+        findsOne,
+        reason: 'back from $by pixels',
+      );
+    }
+
+    scroll.jumpTo(outside - 20);
+    await tester.pumpAndSettle();
+    expect(find.semantics.byLabel('30 suggestions'), findsOne);
+  });
 }
 
 void _composingTests() {

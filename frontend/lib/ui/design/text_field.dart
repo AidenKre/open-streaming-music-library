@@ -89,7 +89,9 @@ enum TextFieldSize {
 /// all. It stands above the selection, or below it where it has no room above,
 /// 8 pixels or more from the edges of the window. It closes with a press
 /// outside of it, with Escape and as soon as something is typed. Copy leaves
-/// the selection as it is, and Select all leaves the menu open.
+/// the selection as it is, and Select all leaves the menu open. It and the
+/// handles are not shown while a scroll view around the field has what they
+/// belong to out of sight.
 ///
 /// A screen reader finds a text field named [label], or [hint] without one. It
 /// says the [helper] with it, and the [hint] of an empty field with a [label].
@@ -215,7 +217,7 @@ class TextField extends StatefulWidget {
   /// They stand in a list over the page, below the frame and as wide, or above
   /// it where they have no room below and more above. It keeps clear of the
   /// on-screen keyboard, scrolls where it is too long, and stays at the frame
-  /// when the page scrolls.
+  /// when the page scrolls. It is not shown while the frame is out of sight.
   ///
   /// The list opens once the user has typed or deleted something and there are
   /// any. It closes with a choice, Escape, a press outside of it and the field,
@@ -422,7 +424,7 @@ class _TextFieldState extends State<TextField> {
         key: const ValueKey(SuggestionList),
         child: FieldOverlay(
           region: this,
-          builder: (_, place) => SuggestionList(_suggestions, frame: place),
+          builder: (_, place, _) => SuggestionList(_suggestions, frame: place),
         ),
       ),
     if (_selection.hasHandles || _selection.isMenuOpen)
@@ -430,7 +432,7 @@ class _TextFieldState extends State<TextField> {
         key: const ValueKey(SelectionTools),
         child: FieldOverlay(
           region: this,
-          builder: (_, _) => SelectionTools(_selection),
+          builder: (_, _, sight) => SelectionTools(_selection, sight: sight),
         ),
       ),
   ];

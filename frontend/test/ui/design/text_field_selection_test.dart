@@ -134,6 +134,7 @@ void main() {
   _editTests();
   _closingTests();
   _placeTests();
+  _sightTests();
   _screenReaderTests();
 }
 
@@ -171,6 +172,35 @@ void _mouseTests() {
       expect(baseAndExtent(), (2, 7));
     },
   );
+
+  testWidgets('a mouse dragged on from two presses keeps the word it started '
+      'on while the text scrolls under it', (tester) async {
+    const text =
+        'salt and signal by mira velde and the players of the old harbour hall';
+    final signal = (text.indexOf('signal'), text.indexOf(' by'));
+    await showFields(tester, width: 240, [_field(text: text)]);
+    final frame = tester.getRect(_name);
+    final word = letterIn(tester, _name, signal.$1 + 2).center;
+
+    await tester.tapAt(word, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 50));
+    final mouse = await tester.startGesture(
+      word,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(_selected(tester), signal);
+
+    // The text scrolls a little further with each move.
+    for (var i = 0; i < 40; i++) {
+      await mouse.moveTo(Offset(frame.right + 20 + i % 2, word.dy));
+      await tester.pumpAndSettle();
+      expect(selectionIn(tester, _name).baseOffset, signal.$1);
+    }
+    expect(_selected(tester), (signal.$1, text.length));
+    expect(letterIn(tester, _name, signal.$2).right, lessThan(frame.left));
+    await mouse.up();
+  });
 
   testWidgets(
     'two presses of a mouse select a word and three the whole text, '
@@ -574,6 +604,87 @@ void _expectRowBeside(
     expect(button.left, greaterThanOrEqualTo(right - 0.1), reason: edit);
     right = button.right;
   }
+}
+
+/// The ink of handles anywhere on the page, null without any. It must not show
+/// a field with the focus.
+Future<Rect?> _handleInk(WidgetTester tester) async {
+  final ink = OsmlTokens.dark.color(.firstInk);
+  final pixels = await fieldPixels(tester);
+  return pixels.boundsOf(
+    Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio,
+    (color) => colourDistance(color, ink) < 0.1,
+  );
+}
+
+void _sightTests() {
+  testWidgets('the edit menu and the handles are gone while the field is '
+      'scrolled out of the list it is in, and there again with it', (
+    tester,
+  ) async {
+    FakeClipboard(tester, text: 'lindholm');
+    final scroll = await showFieldInList(tester, _field());
+    await _longPress(tester, _before(tester, 7));
+    final list = tester.getRect(find.byType(ListView));
+    final (atField, outside) = (
+      scroll.offset,
+      scroll.offset + tester.getRect(_name).bottom - list.top,
+    );
+
+    // Just out of the list, and so far that the list lays it out no more.
+    for (final by in [42.0, 2000.0]) {
+      scroll.jumpTo(outside + by);
+      await tester.pumpAndSettle();
+      expect(_offered(), isEmpty, reason: '$by pixels');
+      expect(await _handleInk(tester), isNull, reason: '$by pixels');
+
+      scroll.jumpTo(atField);
+      await tester.pumpAndSettle();
+      expect(_offered(), _edits, reason: 'back from $by pixels');
+      expect(await _handlesAtWord(tester, _name), everyElement(isNotNull));
+    }
+    expect(_selected(tester), (5, 10));
+  });
+
+  testWidgets('of a selection that is half in sight the menu and the handle at '
+      'the end in sight stay', (tester) async {
+    FakeClipboard(tester, text: 'lindholm');
+    final scroll = await showFieldInList(
+      tester,
+      KeptField(
+        key: const ValueKey('name'),
+        text: 'mira\nvelde\nlindholm',
+        field: (text, onChanged) => TextField(
+          label: 'Name',
+          text: text,
+          onChanged: onChanged,
+          isMultiLine: true,
+        ),
+      ),
+    );
+    await _longPress(tester, _before(tester, 1));
+    await _press(tester, 'Select all');
+    final list = tester.getRect(find.byType(ListView));
+    final middle = letterIn(tester, _name, 6).center.dy;
+    scroll.jumpTo(scroll.offset + middle - list.top);
+    await tester.pumpAndSettle();
+
+    final (first, last) = (
+      letterIn(tester, _name, 0).bottomLeft,
+      letterIn(tester, _name, 18).bottomRight,
+    );
+    final ink = OsmlTokens.dark.color(.firstInk);
+    final pixels = await fieldPixels(tester);
+    Rect? handleBelow(Offset corner) => pixels.boundsOf(
+      Rect.fromLTWH(corner.dx - 10, corner.dy + 1, 20, 4),
+      (color) => colourDistance(color, ink) < 0.1,
+    );
+    expect(first.dy, lessThan(list.top));
+    expect(handleBelow(first), isNull);
+    expect(handleBelow(last), isNotNull);
+    expect(_offered(), ['Cut', 'Copy', 'Paste']);
+    expect(_menuOf(tester).bottom, lessThanOrEqualTo(list.top));
+  });
 }
 
 void _screenReaderTests() {

@@ -57,9 +57,13 @@ class MenuLine extends StatelessWidget {
   }
 }
 
-/// The paper of what a mouse is over or has the focus, under [child].
+/// The paper of what a mouse is over, has the focus or is marked, under
+/// [child].
 class HotGround extends StatelessWidget {
   const HotGround({super.key, required this.isHot, required this.child});
+
+  /// Of the words on it, in a list of such rows.
+  static const wordWeight = FontWeight(650);
 
   final bool isHot;
   final Widget child;

@@ -43,7 +43,6 @@ class FieldPressArea extends StatelessWidget {
               count: press.consecutiveTapCount,
             ))
             ..onDragUpdate = ((drag) => selection.dragWithMouse(
-              drag.globalPosition - drag.offsetFromOrigin,
               drag.globalPosition,
               count: drag.consecutiveTapCount,
             )),

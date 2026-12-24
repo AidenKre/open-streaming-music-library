@@ -5,13 +5,11 @@ import 'package:flutter/widgets.dart';
 
 import 'field_suggestions.dart';
 import 'focus_ring.dart';
-import 'loose_paper.dart';
 import 'menu_line.dart';
+import 'menu_paper.dart';
 import 'osml_theme.dart';
-import 'paper_grain.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
-import 'scrolling_content.dart';
 import 'window_margins.dart';
 
 /// How far the marks of a frame reach out of it, and into it.
@@ -44,28 +42,19 @@ class SuggestionList extends StatelessWidget {
         explicitChildNodes: true,
         liveRegion: true,
         label: '${names.length} suggestion${names.length == 1 ? '' : 's'}',
-        child: LoosePaper(
-          lift: const (drop: 6, blur: 16, slip: 6),
-          frameInk: context.osml.color(.borderStrong),
+        child: MenuPaper(
           seed: 91,
-          child: PaperGrain(
-            child: Padding(
-              padding: const .symmetric(vertical: _marksReach),
-              child: ScrollingContent(
-                padding: const .symmetric(horizontal: _marksReach),
-                child: Column(
-                  crossAxisAlignment: .stretch,
-                  children: [
-                    for (final name in names)
-                      _Suggestion(
-                        name,
-                        isMarked: name == suggestions.marked,
-                        onTap: () => suggestions.choose(name),
-                      ),
-                  ],
+          padding: const .all(_marksReach),
+          child: Column(
+            crossAxisAlignment: .stretch,
+            children: [
+              for (final name in names)
+                _Suggestion(
+                  name,
+                  isMarked: name == suggestions.marked,
+                  onTap: () => suggestions.choose(name),
                 ),
-              ),
-            ),
+            ],
           ),
         ),
       ),
@@ -73,7 +62,8 @@ class SuggestionList extends StatelessWidget {
   }
 }
 
-/// One suggestion. It scrolls into view when it is marked.
+/// One suggestion. It scrolls into view when it is marked, and when the list
+/// comes back into sight with it.
 class _Suggestion extends StatefulWidget {
   const _Suggestion(this.name, {required this.isMarked, required this.onTap});
 
@@ -87,12 +77,19 @@ class _Suggestion extends StatefulWidget {
 
 class _SuggestionState extends State<_Suggestion> {
   @override
+  void initState() {
+    super.initState();
+    if (widget.isMarked) _scrollIntoViewSoon();
+  }
+
+  @override
   void didUpdateWidget(_Suggestion oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isMarked && !oldWidget.isMarked) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollIntoView());
-    }
+    if (widget.isMarked && !oldWidget.isMarked) _scrollIntoViewSoon();
   }
+
+  void _scrollIntoViewSoon() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollIntoView());
 
   void _scrollIntoView() {
     if (!mounted) return;
@@ -139,7 +136,7 @@ class _SuggestionState extends State<_Suggestion> {
                         .type(.body)
                         .copyWith(
                           color: context.osml.color(.text),
-                          fontWeight: isHot ? const FontWeight(650) : null,
+                          fontWeight: isHot ? HotGround.wordWeight : null,
                         ),
                   ),
                 ),

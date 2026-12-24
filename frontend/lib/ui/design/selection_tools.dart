@@ -11,11 +11,14 @@ import 'window_margins.dart';
 const _handleSize = Size(12, 15);
 
 /// The handles at both ends of [selection] and its edit menu, over the whole
-/// window.
+/// window. Each is there while what it belongs to is in [sight].
 class SelectionTools extends StatelessWidget {
-  const SelectionTools(this.selection, {super.key});
+  const SelectionTools(this.selection, {super.key, required this.sight});
 
   final FieldSelection selection;
+
+  /// The part of the window that the field can be seen in.
+  final Rect sight;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -27,7 +30,8 @@ class SelectionTools extends StatelessWidget {
         children: [
           if (selection.hasHandles)
             for (final end in SelectionEnd.values)
-              if (selection.footOf(end) case final foot?)
+              if (selection.footOf(end) case final foot?
+                  when sight.inflate(1).contains(foot))
                 _Handle(
                   key: ValueKey(end),
                   selection,
@@ -35,7 +39,9 @@ class SelectionTools extends StatelessWidget {
                   foot: foot,
                   size: handle,
                 ),
-          if (selection.isMenuOpen && offered.isNotEmpty)
+          if (selection.isMenuOpen &&
+              offered.isNotEmpty &&
+              sight.overlaps(selection.selectedArea))
             Positioned.fill(
               child: CustomSingleChildLayout(
                 delegate: _placeOfMenu(context, handle),
@@ -53,7 +59,7 @@ class SelectionTools extends StatelessWidget {
     return switch (selection.pointer) {
       final pointer? => _AtPointer(pointer, margins: margins),
       null => _AtSelection(
-        selection.selectedArea,
+        selection.selectedArea.intersect(sight),
         margins: margins,
         belowIt: selection.hasHandles ? handle.height : 0,
       ),

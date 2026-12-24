@@ -41,6 +41,10 @@ class FieldSelection extends ChangeNotifier {
   bool _isMenuOpen = false;
   Offset? _pointer;
 
+  /// What the last two presses of a mouse selected, by where it stands in the
+  /// text: that may scroll while the mouse is dragged on from there.
+  TextRange? _pressedWord;
+
   /// For the [EditableText].
   final scroll = ScrollController();
 
@@ -87,6 +91,7 @@ class FieldSelection extends ChangeNotifier {
   void _letGoOfNewText() {
     if (_controller.text == _text) return;
     _text = _controller.text;
+    _pressedWord = null;
     letGo();
   }
 
@@ -121,7 +126,8 @@ class FieldSelection extends ChangeNotifier {
     if (count > 2) {
       _selectAll(.tap);
     } else if (count == 2) {
-      _selectWords(place, place, .doubleTap);
+      final word = _pressedWord = _wordAt(place);
+      _selectBetween(word, word, .doubleTap);
     } else if (HardwareKeyboard.instance.isShiftPressed && _selection.isValid) {
       _selectUpTo(place, .tap);
     } else {
@@ -130,12 +136,12 @@ class FieldSelection extends ChangeNotifier {
     letGo();
   }
 
-  /// A mouse is dragged from [from] to [to] after [count] presses.
-  void dragWithMouse(Offset from, Offset to, {required int count}) {
+  /// A mouse is dragged to [place] after [count] presses.
+  void dragWithMouse(Offset place, {required int count}) {
     if (count == 1) {
-      _selectUpTo(to, .drag);
-    } else if (count == 2) {
-      _selectWords(from, to, .drag);
+      _selectUpTo(place, .drag);
+    } else if (_pressedWord case final word? when count == 2) {
+      _selectBetween(word, _wordAt(place), .drag);
     }
   }
 
@@ -164,7 +170,8 @@ class FieldSelection extends ChangeNotifier {
   /// puts the caret there.
   void _selectWordAt(Offset place, SelectionChangedCause cause) {
     if (_isOver(TextRange(start: 0, end: _controller.text.length), place)) {
-      _selectWords(place, place, cause);
+      final word = _wordAt(place);
+      _selectBetween(word, word, cause);
     } else {
       _putCaretAt(place, cause);
     }
@@ -218,14 +225,17 @@ class FieldSelection extends ChangeNotifier {
     cause,
   );
 
-  /// Selects the words at both places and all between them.
-  void _selectWords(Offset from, Offset to, SelectionChangedCause cause) {
-    final (first, last) = (_wordAt(from), _wordAt(to));
-    final isForward = first.start <= last.start;
+  /// Selects both words and all between them.
+  void _selectBetween(
+    TextRange from,
+    TextRange to,
+    SelectionChangedCause cause,
+  ) {
+    final isForward = from.start <= to.start;
     _select(
       TextSelection(
-        baseOffset: isForward ? first.start : first.end,
-        extentOffset: isForward ? last.end : last.start,
+        baseOffset: isForward ? from.start : from.end,
+        extentOffset: isForward ? to.end : to.start,
       ),
       cause,
     );
