@@ -50,6 +50,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_other_device.dart';
 import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -154,15 +155,12 @@ class UploadManager {
     // The pruning runs once at the start for this sign-in, then once a day;
     // nothing is stored about when it last ran.
     _prune();
-    _pruneTimer = Timer.periodic(pruneInterval, (_) => _prune());
+    _pruneTimer = Timer.periodic(UploadRecordPruner.interval, (_) => _prune());
   }
 
   /// A stored batch is allocated only while fewer than this many allocated
   /// items of the binding are unsent.
   static const unsentWindow = 200;
-
-  /// How often the pruning of ended uploads runs while the manager lives.
-  static const pruneInterval = Duration(days: 1);
 
   final UploadRecordPruner _pruner;
   Timer? _pruneTimer;
