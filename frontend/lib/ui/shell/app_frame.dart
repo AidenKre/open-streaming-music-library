@@ -36,7 +36,7 @@ typedef PlayerPartBuilder =
 /// stands at the bottom: the highest banner, or without banners the bar; on a
 /// wide frame always the bar. From the two ends of that edge it drips down to
 /// the bottom of the window, over all that stands there. While a panel is open
-/// neither the rain nor a drip moves, and nothing asks for a frame.
+/// neither the rain nor a drip moves or asks for a frame.
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs.
@@ -471,13 +471,31 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     connection: widget.connection,
   );
 
-  Widget _buildBar() => BottomSlotView(
-    place: _pageBarPlace,
-    empty: Builder(
-      builder: (context) => _isWide
-          ? BottomBarGround(child: _buildWideBar(context))
-          : widget.miniPlayer(context, _openPlayer),
-    ),
+  /// Above the tabs the foot of the bar is a strip of the page's colour, so
+  /// that their torn edge is seen against it. Where no bar stands the strip is
+  /// cut off, and the rain shows there.
+  Widget _buildBar() => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      BottomSlotView(
+        place: _pageBarPlace,
+        empty: Builder(
+          builder: (context) => _isWide
+              ? BottomBarGround(child: _buildWideBar(context))
+              : widget.miniPlayer(context, _openPlayer),
+        ),
+      ),
+      if (!_isWide)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 5,
+          child: IgnorePointer(
+            child: ColoredBox(color: context.osml.color(.background)),
+          ),
+        ),
+    ],
   );
 
   Widget _buildWideBar(BuildContext context) {

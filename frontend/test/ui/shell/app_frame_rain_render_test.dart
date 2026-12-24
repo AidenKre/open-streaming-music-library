@@ -14,6 +14,7 @@ import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/sample_bell.dart';
 import '../design/approved_places.dart' show approvedFrameTimes;
+import '../design/covered_page_sample.dart' show SamplePage;
 import '../design/rain_sample.dart';
 import '../design/sample_pictures.dart';
 import 'app_frame_samples.dart';
@@ -26,11 +27,15 @@ typedef _Window = ({Size size, double edge});
 const _Window _phone = (size: Size(390, 844), edge: 732);
 const _Window _desktop = (size: Size(1280, 800), edge: 738);
 
+/// Where the docked queue begins in the approved picture.
+const _queueLeft = 866.0;
+
 void main() {
   setUpAll(loadAppFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   _renderTests();
+  _queueRenderTests();
 }
 
 void _renderTests() {
@@ -62,6 +67,23 @@ void _renderTests() {
   }
 }
 
+void _queueRenderTests() {
+  testWidgets('the approved Home beside the docked queue stands on the ground, '
+      'and the queue hides the rain behind it', (tester) async {
+    await _draw(
+      tester,
+      _desktop,
+      'dark',
+      state: 'home_queue_dark',
+      isQueueOpen: true,
+    );
+    expect(
+      tester.getRect(find.byType(SampleDockedQueue)),
+      const Rect.fromLTRB(_queueLeft, WideTopBar.height, 1280, 738),
+    );
+  });
+}
+
 /// Draws the page at each time of the approved frames.
 Future<void> _draw(
   WidgetTester tester,
@@ -69,6 +91,7 @@ Future<void> _draw(
   String theme, {
   required String state,
   bool rains = true,
+  bool isQueueOpen = false,
 }) async {
   final cover = sampleCover();
   final tokens = osmlThemes[theme]!;
@@ -79,8 +102,12 @@ Future<void> _draw(
       state: '${state}_$name',
       widths: [window.size.width],
       height: window.size.height,
-      builder: (_) =>
-          ProviderScope(child: osmlApp(tokens, _HomeFrame(tokens, cover))),
+      builder: (_) => ProviderScope(
+        child: osmlApp(
+          tokens,
+          _HomeFrame(tokens, cover, isQueueOpen: isQueueOpen),
+        ),
+      ),
       beforeCapture: (tester) async {
         // The settings are read and the bars measured, in no time.
         await tester.pump();
@@ -98,10 +125,14 @@ Future<void> _draw(
 /// The approved Home in the frame of the app, with the sample parts in its
 /// places. The words of the page are painted.
 class _HomeFrame extends StatelessWidget {
-  const _HomeFrame(this.tokens, this.cover);
+  const _HomeFrame(this.tokens, this.cover, {required this.isQueueOpen});
 
   final OsmlTokens tokens;
   final ui.Image cover;
+  final bool isQueueOpen;
+
+  SamplePage get _widePage =>
+      isQueueOpen ? homeOnWideWithQueue.splitAt(_queueLeft).left : homeOnWide;
 
   @override
   Widget build(BuildContext context) {
@@ -120,11 +151,13 @@ class _HomeFrame extends StatelessWidget {
       onOpenPlayer: () {},
       onPressNowPlaying: () {},
       onPressQueue: () {},
+      isQueueOpen: isQueueOpen,
+      dockedQueue: const SampleDockedQueue(),
       onAskForQueue: () {},
       onQueuePlaceChanged: (_) {},
       onBottomHeightChanged: (_) {},
       child: isWide
-          ? homeOnWide.build(
+          ? _widePage.build(
               tokens,
               cover,
               top: WideTopBar.height,

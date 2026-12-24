@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/rain_drips.dart';
@@ -6,6 +7,7 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/painted_parts.dart';
+import '../../helpers/painted_pixels.dart';
 import 'app_frame_stage.dart';
 import 'frame_rain.dart';
 
@@ -26,6 +28,8 @@ void main() {
   setUpAll(loadAppFonts);
 
   _landingTests();
+  _waterLineTests();
+  _dripTests();
   _keyboardTests();
   _panelTests();
 }
@@ -108,6 +112,65 @@ void _expectInks(WidgetTester tester) {
 void _expectAsLargeAs(WidgetTester tester, Size window, {String? reason}) {
   for (final part in [frameGround, frameRain]) {
     expect(tester.getRect(part), Offset.zero & window, reason: reason);
+  }
+}
+
+/// The whole window with its bars, of which the frame's ground is only a part.
+Future<PaintedPixels> _look(WidgetTester tester) =>
+    PaintedPixels.of(tester, find.byType(WidgetsApp));
+
+void _waterLineTests() {
+  for (final (window, bar, miniPlayer) in [
+    (_phone, 'the tabs, where nothing plays', 0.0),
+    (_desktop, 'the bar', 56.0),
+  ]) {
+    testWidgets('at ${window.width} px the line of water shows in both inks '
+        'down to $bar', (tester) async {
+      setWindow(tester, window);
+      final stage = FrameStage(tester, allowsRain: true);
+      stage.miniPlayer.value = miniPlayer;
+      await stage.show();
+      await tester.pump(const Duration(seconds: 1));
+
+      final edge = landingOf(tester)!;
+      final aboveBar = Rect.fromLTRB(0, edge - 5, window.width, edge);
+      final seen = (await _look(tester)).coloursIn(aboveBar);
+      for (final ink in [OsmlColor.firstInk, OsmlColor.secondInk]) {
+        final color = OsmlTokens.dark.color(ink);
+        expect(
+          seen.any((seen) => colourDistance(seen, color) < 0.1),
+          isTrue,
+          reason: ink.name,
+        );
+      }
+    });
+  }
+}
+
+void _dripTests() {
+  for (final window in [_phone, _desktop]) {
+    testWidgets('at ${window.width} px the drips are seen on the two ends of '
+        'the bar and nowhere else on it', (tester) async {
+      setWindow(tester, window);
+      await FrameStage(tester, allowsRain: true).show();
+      // Both ends drip at first, and neither does from 2.6 to 4.8 seconds.
+      await tester.pump(const Duration(seconds: 1));
+      final wet = await _look(tester);
+      await tester.pump(const Duration(milliseconds: 2500));
+      final dry = await _look(tester);
+
+      final edge = landingOf(tester)!;
+      bool looksTheSame(double left, double right) {
+        final part = Rect.fromLTRB(left, edge, right, window.height);
+        return listEquals(wet.bytesIn(part), dry.bytesIn(part));
+      }
+
+      const end = 36.0;
+      final width = window.width;
+      expect(looksTheSame(0, end), isFalse, reason: 'left end');
+      expect(looksTheSame(width - end, width), isFalse, reason: 'right end');
+      expect(looksTheSame(end, width - end), isTrue, reason: 'middle');
+    });
   }
 }
 

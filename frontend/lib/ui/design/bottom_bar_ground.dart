@@ -6,7 +6,7 @@ import 'rough_cut.dart';
 
 /// The paper under a bar that ends at the bottom of the window or at the next
 /// bar, torn along its top. The tear reaches a few pixels past the top of
-/// [child].
+/// [child], and what lies behind the bar shows through above it.
 class BottomBarGround extends StatelessWidget {
   const BottomBarGround({super.key, required this.child});
 
@@ -41,10 +41,7 @@ class _BottomBarGroundPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     canvas
-      ..drawRect(
-        Rect.fromLTRB(0, -5, size.width, size.height),
-        Paint()..color = behind,
-      )
+      ..drawRect(Offset.zero & size, Paint()..color = behind)
       ..drawPath(
         // It reaches 8 pixels past the bar at the sides and at the bottom,
         // where the window ends or the next bar is drawn over it.
