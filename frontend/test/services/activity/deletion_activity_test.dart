@@ -51,6 +51,8 @@ void _itemTests() {
             severity: severity,
             title: title,
             destination: const OpenDeletionJobs(),
+            endedTitle: 'Deletion ended',
+            isWork: true,
           ),
         ], reason: phase.name);
       }

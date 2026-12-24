@@ -358,6 +358,7 @@ const _intentColumns = [
   ('source_path', 0, 0),
   ('source_mtime_ms', 0, 0),
   ('last_error_retryable', 0, 0),
+  ('dismissed', 1, 0),
 ];
 
 const _runColumns = [
@@ -396,6 +397,14 @@ Future<List<(String, int, int)>> _columns(
 ) async => [
   for (final c in await _rows(db, 'PRAGMA table_info($table)'))
     (c['name']! as String, c['notnull']! as int, c['pk']! as int),
+];
+
+Future<List<String>> _indexColumns(GeneratedDatabase db, String name) async => [
+  for (final r in await _rows(
+    db,
+    "SELECT name FROM pragma_index_info('$name') ORDER BY seqno",
+  ))
+    r['name']! as String,
 ];
 
 Future<Map<String, int>> _notNull(GeneratedDatabase db, String table) async => {
@@ -1453,14 +1462,7 @@ void main() {
     test(
       'upload_intents has its four indexes and no last_error_message',
       () async {
-        Future<List<String>> indexColumns(String name) async => [
-          for (final r in await _rows(
-            db,
-            "SELECT name FROM pragma_index_info('$name') ORDER BY seqno",
-          ))
-            r['name']! as String,
-        ];
-        expect(await indexColumns('idx_upload_intents_state'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_state'), [
           'local_binding_id',
           'last_state',
           'created_at',
@@ -1468,15 +1470,15 @@ void main() {
           'selection_index',
           'item_uuid',
         ]);
-        expect(await indexColumns('idx_upload_intents_digest'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_digest'), [
           'local_binding_id',
           'expected_sha256',
         ]);
-        expect(await indexColumns('idx_upload_intents_path'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_path'), [
           'local_binding_id',
           'source_path',
         ]);
-        expect(await indexColumns('idx_upload_intents_run'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_run'), [
           'local_binding_id',
           'run_id',
           'last_state',
@@ -1497,16 +1499,8 @@ void main() {
     test(
       'upload_intents has an index that serves the Uploads list order',
       () async {
-        final columns = [
-          for (final r in await _rows(
-            db,
-            "SELECT name FROM pragma_index_info('idx_upload_intents_order') "
-            'ORDER BY seqno',
-          ))
-            r['name']! as String,
-        ];
-        expect(columns, [
-          ...['local_binding_id', 'parent_item_uuid'],
+        expect(await _indexColumns(db, 'idx_upload_intents_order'), [
+          ...['local_binding_id', 'parent_item_uuid', 'dismissed'],
           ...['created_at', 'batch_uuid', 'selection_index', 'item_uuid'],
           ...['last_state', 'last_error_code', 'expected_sha256'],
         ]);

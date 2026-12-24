@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 // The fake playback engine the queue-player tests drive.
@@ -631,6 +632,26 @@ class FakePlaybackEngine implements PlaybackEngine {
     );
   }
 
+  final _playingSoundsController = StreamController<PlayingSound?>.broadcast(
+    sync: true,
+  );
+
+  @override
+  PlayingSound? playingSound;
+
+  @override
+  Stream<PlayingSound?> get playingSounds => _playingSoundsController.stream;
+
+  /// The engine settled on [sound] at [position].
+  void emitPlayingSound(
+    PlayingSound? sound, {
+    Duration position = Duration.zero,
+  }) {
+    playingSound = sound;
+    _position = position;
+    _playingSoundsController.add(sound);
+  }
+
   void emitUnavailableAdvance(UnavailableAdvance event) {
     _unavailableAdvanceController.add(event);
   }
@@ -642,6 +663,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     unawaited(_playerStateController.close());
     unawaited(_positionController.close());
     unawaited(_observationsController.close());
+    unawaited(_playingSoundsController.close());
     unawaited(_sourceFailuresController.close());
     unawaited(_commandFailuresController.close());
     unawaited(_loadEventsController.close());

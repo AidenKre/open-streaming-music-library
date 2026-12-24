@@ -1,0 +1,116 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_focus.dart';
+import 'package:frontend/playback/preview_player.dart';
+
+import 'fake_audio_focus.dart';
+import 'fake_preview_engine.dart';
+import 'run_async_until.dart';
+import 'test_container.dart';
+
+/// The real preview player with [focus], a server at `http://srv:1`, and fake
+/// engines that are added to [engines] as they are built.
+List<Override> previewOverrides({
+  required AudioFocus focus,
+  required List<FakePreviewEngine> engines,
+  bool Function()? isOffline,
+  Future<bool> Function()? mayAttachToken,
+  void Function()? onLoad,
+}) => [
+  audioFocusProvider.overrideWithValue(focus),
+  previewSourceUrisProvider.overrideWithValue(
+    PreviewSourceUris(
+      baseUrl: 'http://srv:1',
+      mediaToken: 'mt',
+      mayAttachToken: mayAttachToken ?? () async => true,
+      isOffline: isOffline ?? () => false,
+    ),
+  ),
+  previewEngineFactoryProvider.overrideWithValue(() {
+    final engine = FakePreviewEngine(onLoad: onLoad);
+    engines.add(engine);
+    return engine;
+  }),
+];
+
+/// A preview player that plays nothing: the test sets its state.
+class SettablePreviewPlayer extends PreviewPlayer {
+  @override
+  PreviewState build() => const PreviewState();
+
+  void show(
+    PreviewSource? source,
+    PreviewStatus status, {
+    Duration? position,
+  }) =>
+      state = PreviewState(source: source, status: status, position: position);
+}
+
+/// The real preview player on engines whose loads the test finishes, with no
+/// library that holds the output.
+class PreviewHarness {
+  PreviewHarness() {
+    addTearDown(focus.dispose);
+  }
+
+  final focus = AudioFocus(FakeAudioSessionPort(), timer: FakeTimers().create);
+
+  /// Every engine the player built, oldest first.
+  final engines = <FakePreviewEngine>[];
+  bool offline = false;
+  Completer<void>? _load;
+
+  late final ProviderContainer container = testContainer(
+    overrides: previewOverrides(
+      focus: focus,
+      engines: engines,
+      isOffline: () => offline,
+      onLoad: _loadBegan,
+    ),
+  );
+
+  FakePreviewEngine get engine => engines.last;
+
+  PreviewPlayer get player => container.read(previewPlayerProvider.notifier);
+
+  PreviewState get playerState => container.read(previewPlayerProvider);
+
+  void _loadBegan() {
+    _load?.complete();
+    _load = null;
+  }
+
+  /// Runs [play] and waits until it asked for a file, which is left loading.
+  Future<void> startLoading(void Function() play) {
+    final load = _load = Completer<void>();
+    play();
+    return load.future;
+  }
+
+  /// Runs [play] and waits until its file, [duration] long, plays.
+  Future<void> startPlaying(
+    void Function() play, {
+    Duration? duration = const Duration(seconds: 30),
+  }) async {
+    await startLoading(play);
+    engine.finishLoad(duration);
+    await until(PreviewStatus.playing);
+  }
+
+  /// Completes once the player has [status].
+  Future<void> until(PreviewStatus status) => waitForEmission<PreviewState>(
+    subscribe: (onValue) => container
+        .listen(
+          previewPlayerProvider,
+          (_, next) => onValue(next),
+          fireImmediately: true,
+        )
+        .close,
+    matches: (state) => state.status == status,
+  );
+}

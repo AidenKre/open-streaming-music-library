@@ -5,14 +5,18 @@ import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
+import 'package:frontend/services/edit_sync_mutex.dart';
 
 import 'edit_server.dart';
 import 'library_seed.dart';
 import 'server_binding.dart';
 import 'test_container.dart';
+import 'test_offline.dart';
 import 'test_sync_service.dart';
+import 'upload_manager_harness.dart' show ManualTimers;
 
 /// The artist of [outboxLibrary], and its album rows.
 const theBand = ArtistScope(artistId: 7);
@@ -75,32 +79,53 @@ class EditOutboxHarness {
   }
 
   /// An app over [db], online and signed in to [server]. A second one over the
-  /// same database is the app started again.
-  factory EditOutboxHarness.online(AppDatabase db, EditServer server) =>
-      EditOutboxHarness(
-        db,
-        container: testContainer(
-          db: db,
-          api: server.http.client,
-          offline: false,
-          overrides: [autoVerifiedGateOverride()],
-        ),
-      );
+  /// same database is the app started again. It asks about batches that run in
+  /// the background when the test fires one of [timers].
+  factory EditOutboxHarness.online(
+    AppDatabase db,
+    EditServer server, {
+    ManualTimers? timers,
+  }) => EditOutboxHarness(
+    db,
+    container: testContainer(
+      db: db,
+      api: server.http.client,
+      offline: false,
+      overrides: [
+        autoVerifiedGateOverride(),
+        editOutboxProvider.overrideWith((ref) {
+          final outbox = EditOutbox(
+            db: db,
+            api: ref.read(tracksApiProvider),
+            mutex: ref.read(editSyncMutexProvider),
+            ref: ref,
+            timer: (timers ?? ManualTimers()).call,
+          );
+          ref.onDispose(outbox.dispose);
+          return outbox;
+        }),
+      ],
+    ),
+  );
 
   /// [EditOutboxHarness.online] with the library of [server].
   static Future<EditOutboxHarness> onServer(
     AppDatabase db,
-    EditServer server,
-  ) async {
+    EditServer server, {
+    ManualTimers? timers,
+  }) async {
     await seedTestBinding(db);
     await seedLibrary(db, outboxLibrary);
-    return EditOutboxHarness.online(db, server);
+    return EditOutboxHarness.online(db, server, timers: timers);
   }
 
   final AppDatabase db;
   final ProviderContainer container;
 
   EditOutbox get outbox => container.read(editOutboxProvider);
+
+  set offline(bool value) =>
+      (container.read(offlineModeProvider.notifier) as TestOffline).set(value);
 
   Future<void> sync() => container.read(trackSyncProvider.notifier).sync();
 

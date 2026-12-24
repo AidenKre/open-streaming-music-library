@@ -23,6 +23,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';

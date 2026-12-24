@@ -2,6 +2,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/ui/album_downloads.dart';
 import 'package:frontend/models/ui/album_file_facts.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -118,6 +119,30 @@ class BrowseRepository {
             for (final row in rows)
               row.read<int>('id'): AlbumFileFacts.fromQueryRow(row),
           },
+        );
+  }
+
+  /// The live downloads of every album that has one, or only of [albumIds]: at
+  /// most the first [limit] by the room they take on this device, the largest
+  /// first and an unknown room last, then [CollectionOrdering.albumsByTitle].
+  /// Counts the tracks [LibraryFilter.downloaded] keeps.
+  Stream<DownloadsByAlbum> watchDownloadsByAlbum({
+    Iterable<int>? albumIds,
+    int? limit,
+  }) {
+    return _db
+        .watchDownloadsByAlbum(
+          albumIds: albumIds,
+          equalSizes: CollectionOrdering.albumsByTitle,
+          limit: limit,
+        )
+        .map(
+          (rows) => (
+            albums: rows
+                .map(AlbumDownloads.fromQueryRow)
+                .toList(growable: false),
+            albumCount: rows.isEmpty ? 0 : rows.first.read<int>('album_count'),
+          ),
         );
   }
 

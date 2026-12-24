@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
+import 'package:frontend/database/database.dart' show PendingEdit;
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -107,9 +110,7 @@ class ConditionFakes {
   final _syncStatus = testValue(LibrarySyncStatus.idle);
   final _syncRefusal = testValue<String?>(null);
   // Synchronous: what a test adds is there when the setter returns.
-  final _downloaded = StreamController<({int count, int totalBytes})>(
-    sync: true,
-  );
+  final _downloaded = StreamController<DownloadsUsage>(sync: true);
   final _stale = StreamController<List<TrackUI>>(sync: true);
   final _edits =
       StreamController<({int pending, int conflicted, int rejected})>(
@@ -159,8 +160,9 @@ class ConditionFakes {
     _container.read(_syncRefusal.notifier).set(refusal);
   }
 
-  set downloadedTracks(int count) =>
-      _downloaded.add((count: count, totalBytes: count * 1000));
+  set downloadedTracks(int count) => _downloaded.add(
+    DownloadsUsage(trackCount: count, bytes: count * 1000, quality: null),
+  );
 
   set staleDownloads(int count) =>
       _stale.add([for (var i = 0; i < count; i++) track('stale-$i')]);
@@ -190,6 +192,10 @@ class ActivityFakes {
   final conversions = FakeConversionJobs();
   final downloads = FakeDownloadManager();
   final conditions = ConditionFakes();
+  final _sentBatches = StreamController<List<PendingEdit>>(sync: true);
+
+  /// The batches that run in the background on the server.
+  set sentBatches(List<PendingEdit> batches) => _sentBatches.add(batches);
 
   ProviderContainer container() {
     final container = ProviderContainer.test(
@@ -198,9 +204,11 @@ class ActivityFakes {
         deleteJobsManagerProvider.overrideWithValue(deletions),
         conversionJobsProvider.overrideWith(() => conversions),
         downloadManagerProvider.overrideWithValue(downloads),
+        sentBatchEditsProvider.overrideWith((ref) => _sentBatches.stream),
         ...conditions.overrides,
       ],
     );
+    container.listen(sentBatchEditsProvider, (_, _) {});
     conditions.attach(container);
     return container;
   }
@@ -208,16 +216,18 @@ class ActivityFakes {
 
 UploadsOverview uploadsOverview(
   List<UploadRunSummary> runs, {
+  int needsAttention = 0,
+  int readyForReview = 0,
   UploadsAvailability availability = UploadsAvailability.available,
   bool transfersPaused = false,
 }) => UploadsOverview(
   availability: availability,
   transfersPaused: transfersPaused,
-  counts: const UploadCounts(
-    total: 0,
+  counts: UploadCounts(
+    total: needsAttention + readyForReview,
     inProgress: 0,
-    readyForReview: 0,
-    needsAttention: 0,
+    readyForReview: readyForReview,
+    needsAttention: needsAttention,
     done: 0,
     cancelled: 0,
     expired: 0,
@@ -307,4 +317,25 @@ DownloadJob downloadJob(String uuidId, DownloadStatus status) => DownloadJob(
   artist: 'Artist',
   quality: 'original',
   status: status,
+);
+
+/// An edit of the album [album] of [artist], or of the artist when [album] is
+/// null, that the server saves in the background. Both names are those from
+/// before the edit.
+PendingEdit sentBatch(
+  String batchId, {
+  String? album,
+  required String artist,
+}) => PendingEdit(
+  id: 1,
+  batchId: batchId,
+  albumId: album == null ? null : 3,
+  artistId: 7,
+  valuesJson: '{"album":"New","artist":"New"}',
+  writeMode: 'db_only',
+  status: 'sent',
+  originalValuesJson: jsonEncode({'album': ?album, 'artist': artist}),
+  sent: true,
+  onOwnRow: false,
+  updatedAt: 0,
 );
