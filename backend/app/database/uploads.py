@@ -2490,15 +2490,10 @@ class UploadsPart(DatabaseCore):
                     )
             if not last:
                 lowered = sum((costs or {}).get(child, 0) for child in published)
-                conn.execute(
-                    "UPDATE storage_reservations SET bytes = MAX(0, bytes - ?) WHERE id = ?",
-                    (lowered, reservation_id),
-                )
+                self._lower_reservation_in(conn, reservation_id, lowered)
                 if overhead_id is not None:
-                    conn.execute(
-                        "UPDATE storage_reservations SET bytes = MAX(0, bytes - ?) WHERE id = ?",
-                        (sum((overheads or {}).get(child, 0) for child in published), overhead_id),
-                    )
+                    unpacked = sum((overheads or {}).get(child, 0) for child in published)
+                    self._lower_reservation_in(conn, overhead_id, unpacked)
                 self._touch_upload_batch_in(conn, owner, key, now)
                 return published
             self._delete_reservations_in(conn, where="id = ?", args=(reservation_id,))
