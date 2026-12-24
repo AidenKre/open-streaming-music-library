@@ -18,18 +18,11 @@ List<ActivityItem> _itemsFor({
   container
       .read(fakes.overview.notifier)
       .set(
-        UploadsOverview(
+        uploadsOverview(
+          runs,
+          needsAttention: needsAttention,
+          readyForReview: readyForReview,
           availability: availability,
-          counts: UploadCounts(
-            total: needsAttention + readyForReview,
-            inProgress: 0,
-            readyForReview: readyForReview,
-            needsAttention: needsAttention,
-            done: 0,
-            cancelled: 0,
-            expired: 0,
-          ),
-          runs: runs,
         ),
       );
   return container.read(uploadActivityProvider);
@@ -41,6 +34,8 @@ ActivityItem _attention(String title) => ActivityItem(
   severity: ActivitySeverity.error,
   title: title,
   destination: const OpenUploads(),
+  endedTitle: 'No upload needs attention',
+  isWork: false,
 );
 
 ActivityItem _review(String title) => ActivityItem(
@@ -49,6 +44,8 @@ ActivityItem _review(String title) => ActivityItem(
   severity: ActivitySeverity.info,
   title: title,
   destination: const OpenUploads(),
+  endedTitle: 'No upload is ready for review',
+  isWork: false,
 );
 
 void _countTests() {

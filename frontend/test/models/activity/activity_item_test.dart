@@ -10,8 +10,10 @@ ActivityItem _item({
   id: 'upload:1',
   kind: ActivityKind.upload,
   severity: ActivitySeverity.warning,
-  title: 'Uploading',
-  destination: const OpenDeletionJobs(),
+  title: cleared ? 'Upload ended' : 'Uploading',
+  endedTitle: 'Upload ended',
+  isWork: true,
+  destination: cleared ? null : const OpenDeletionJobs(),
   progress: progress,
   cleared: cleared,
   dismissedFromBanner: dismissedFromBanner,
@@ -26,6 +28,7 @@ void _endedTests() {
     detail: 'Nothing can play',
     destination: OpenDownloads(),
     endedTitle: 'Online again',
+    isWork: true,
     progress: 0.5,
   );
 
@@ -37,6 +40,7 @@ void _endedTests() {
       severity: ActivitySeverity.warning,
       title: 'Online again',
       endedTitle: 'Online again',
+      isWork: true,
       cleared: true,
     );
     final once = running.flagged(cleared: true, dismissedFromBanner: false);
@@ -48,7 +52,8 @@ void _endedTests() {
       'one are not equal', () {
     ActivityItem item({
       String? detail = 'Nothing can play',
-      String? endedTitle = 'Online again',
+      String endedTitle = 'Online again',
+      bool isWork = true,
       Destination? destination = const OpenDownloads(),
     }) => ActivityItem(
       id: 'offline',
@@ -58,12 +63,14 @@ void _endedTests() {
       detail: detail,
       destination: destination,
       endedTitle: endedTitle,
+      isWork: isWork,
       progress: 0.5,
     );
     final kept = running.flagged(cleared: false, dismissedFromBanner: false);
     expect(kept, item());
     expect(kept, isNot(item(detail: null)));
-    expect(kept, isNot(item(endedTitle: null)));
+    expect(kept, isNot(item(endedTitle: 'Back online')));
+    expect(kept, isNot(item(isWork: false)));
     expect(kept, isNot(item(destination: null)));
   });
 }

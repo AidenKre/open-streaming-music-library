@@ -4,6 +4,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/services/download/download_queue.dart';
 
 import 'downloads_harness.dart';
@@ -357,18 +358,24 @@ void _damagedTests() {
 }
 
 void _usageTests() {
-  test('the usage is null until it is read, then counts what plays, and has '
-      'no size when there is nothing', () async {
+  test('the usage is null until it is read, then counts what '
+      'plays', () async {
     final h = await DownloadsHarness.create();
     expect(h.listen().usage, isNull);
     await h.open();
-    expect(h.state.usage, const DownloadsUsage(trackCount: 0, bytes: null));
+    expect(
+      h.state.usage,
+      const DownloadsUsage(trackCount: 0, bytes: 0, quality: null),
+    );
 
     await h.keep('t2', damaged: true, bytes: 4000);
-    await h.keep('t4', changed: true, bytes: 5000);
-    await h.keep('t3', bytes: 700);
+    await h.keep('t4', changed: true, quality: '192', bytes: 5000);
+    await h.keep('t3', quality: '192', bytes: 700);
     final state = await h.shows((state) => state.usage?.trackCount == 2);
-    expect(state.usage, const DownloadsUsage(trackCount: 2, bytes: 5700));
+    expect(
+      state.usage,
+      const DownloadsUsage(trackCount: 2, bytes: 5700, quality: '192'),
+    );
   });
 }
 

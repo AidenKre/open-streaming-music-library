@@ -41,6 +41,8 @@ void _offlineTests() {
           severity: ActivitySeverity.info,
           title: 'Download paused: 3 tracks',
           destination: OpenDownloads(),
+          endedTitle: 'Downloads ended',
+          isWork: true,
         ),
       ]);
     });

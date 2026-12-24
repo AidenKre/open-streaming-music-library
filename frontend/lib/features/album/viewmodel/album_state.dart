@@ -18,7 +18,7 @@ final class AlbumState extends ValueEqual {
     required this.tabName,
     required this.syncLine,
     required this.header,
-    required List<AlbumRow> rows,
+    required List<AlbumTrackRow> rows,
     required this.moreStatus,
     required this.canPlay,
     required this.playOffReason,
@@ -45,7 +45,7 @@ final class AlbumState extends ValueEqual {
   final AlbumHeader? header;
 
   /// The tracks read so far, in the album's order.
-  final List<AlbumRow> rows;
+  final List<AlbumTrackRow> rows;
 
   /// What stands after [rows]: a [LoadingStatus] while more may follow, an
   /// [ErrorStatus] with [albumRowsFailedMessage] after a failed read, else a
@@ -139,8 +139,8 @@ final class AlbumHeader extends ValueEqual {
 }
 
 /// One track of the album. What is not known of it is null.
-final class AlbumRow extends ValueEqual {
-  const AlbumRow({
+final class AlbumTrackRow extends ValueEqual {
+  const AlbumTrackRow({
     required this.id,
     required this.number,
     required this.title,
