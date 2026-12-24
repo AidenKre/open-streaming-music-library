@@ -1,6 +1,10 @@
 """``POST /tracks/batch-edit``: an artist gets another name or is merged into the
-artist who has it, and the rows of artists and albums that keep their ids."""
+artist who has it, and the rows of artists and albums that keep their ids.
 
+``tests/contracts/artist_merges.json`` says which names merge and what one merge
+does. The app's tests read the same file for what it announces before the edit."""
+
+import json
 import random
 import re
 import sqlite3
@@ -17,6 +21,10 @@ from tests.batch_edit_rig import Body, FileRig, Rig, written
 from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
+
+ARTIST_MERGES = json.loads(
+    (Path(__file__).parent / "contracts" / "artist_merges.json").read_text(encoding="utf-8")
+)
 
 
 @pytest.fixture
@@ -134,14 +142,8 @@ def test_a_change_of_case_is_no_merge(rig: Rig) -> None:
 
 @pytest.mark.parametrize(
     ("there", "new_name", "after"),
-    [
-        ("The Band", " the band ", ["The Band"]),
-        ("Émile", "ÉMILE", ["Émile"]),
-        ("Émile", "E\u0301mile", ["Émile"]),
-        ("Émile", "émile", ["Émile", "émile"]),
-        ("Beyonce", "Beyoncé", ["Beyonce", "Beyoncé"]),
-    ],
-    ids=["case_and_spaces", "ascii_case", "decomposed", "accented_case", "accent"],
+    [(case["there"], case["new_name"], case["after"]) for case in ARTIST_MERGES["names"]],
+    ids=[case["id"] for case in ARTIST_MERGES["names"]],
 )
 def test_which_names_merge(rig: Rig, there: str, new_name: str, after: list[str]) -> None:
     rig.add("Theirs", artist=there, album="Theirs")
@@ -189,47 +191,53 @@ def test_a_merge_moves_the_albums_in_place_and_removes_the_old_artist(rig: Rig) 
 
 
 def test_a_merge_renames_the_albums_both_artists_have(rig: Rig) -> None:
-    theirs = [
-        rig.add("One", artist="New", album="Greatest Hits"),
-        rig.add("Two", artist="New", album="Live"),
-    ]
-    # The same album in two spellings, as the tags of its tracks have it.
-    hits = [
-        rig.add("Three", artist="Old", album="greatest hits"),
-        rig.add("Four", artist="Old", album="Greatest Hits"),
-    ]
-    live = rig.add("Five", artist="Old", album="Live")
-    demos = rig.add("Six", artist="Old", album="Demos")
-    # Not the old artist's album, though a track on it is renamed.
-    shared = rig.add("Seven", artist="Old", album_artist="Trio", album="Live")
-    listed = [*hits, live, demos, shared]
-    body = rig.rename(listed, "New")
+    case = ARTIST_MERGES["merge"]
+    tracks = {
+        t["title"]: rig.add(
+            t["title"],
+            artist=t["artist"],
+            album=t.get("album"),
+            album_artist=t.get("album_artist"),
+        )
+        for t in case["library"]
+    }
+    listed = [tracks[title] for title in case["changed_tracks"]]
+    theirs = [tracks["One"], tracks["Two"]]
+    hits, live = tracks["Three"].metadata.album_id, tracks["Five"].metadata.album_id
+    body = rig.rename(listed, case["new_name"])
 
     response = rig.post(body)
 
     answer = _saved(response)
-    assert answer["changed_count"] == 5
+    assert answer["changed_count"] == len(listed)
     assert answer["renamed_albums"] == [
-        {
-            "album_id": hits[0].metadata.album_id,
-            "old_name": "greatest hits",
-            "new_name": "greatest hits (Old)",
-        },
-        {"album_id": live.metadata.album_id, "old_name": "Live", "new_name": "Live (Old)"},
+        {"album_id": album_id, "old_name": old_name, "new_name": new_name}
+        for album_id, (old_name, new_name) in zip((hits, live), case["renamed_albums"], strict=True)
     ]
+    # "greatest hits" is one album in two spellings, as the tags of its tracks have it.
+    # "Live" stays where the track is on another artist's album.
     assert [_tags(rig, t)[2] for t in listed] == [
         "greatest hits (Old)",
         "greatest hits (Old)",
         "Live (Old)",
         "Demos",
         "Live",
+        None,
+        "Duets",
+        "Live",
     ]
-    new_id = theirs[0].metadata.artist_id
-    assert [_row_ids(rig.track(t.uuid_id)) for t in [*hits, live, demos]] == [
-        (new_id, t.metadata.album_id) for t in [*hits, live, demos]
+    old_id, new_id = listed[0].metadata.artist_id, theirs[0].metadata.artist_id
+    moved = [t for t in listed if t.metadata.artist_id == old_id]
+    assert [_row_ids(rig.track(t.uuid_id)) for t in moved] == [
+        (new_id, t.metadata.album_id) for t in moved
+    ]
+    assert len({t.metadata.album_id for t in moved if t.metadata.album}) == case["moved_albums"]
+    assert len([t for t in moved if t.metadata.album is None]) == case["moved_singles"]
+    assert rig.sql(f"SELECT COUNT(*) FROM trackmetadata WHERE artist_id = {new_id}") == [
+        (case["tracks_afterwards"],)
     ]
     assert [rig.track(t.uuid_id) for t in theirs] == theirs
-    assert _found(rig, "albums", "old") == {hits[0].metadata.album_id, live.metadata.album_id}
+    assert _found(rig, "albums", "old") == {hits, live}
     # A lost answer is given again from the receipt.
     before = rig.snapshot()
     assert rig.post(body).json() == answer

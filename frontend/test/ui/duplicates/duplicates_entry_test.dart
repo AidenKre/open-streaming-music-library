@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';

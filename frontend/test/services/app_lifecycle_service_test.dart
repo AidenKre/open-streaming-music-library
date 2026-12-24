@@ -42,7 +42,39 @@ class _Recorder implements ListenRecorder {
   Future<void> get idle async {}
 }
 
+void _inFront() {
+  for (final (name, device, behindWithoutFocus) in [
+    ('a phone', iPhoneDevice, true),
+    ('a computer', macDevice, false),
+  ]) {
+    test('$name: the app is in front until it is told otherwise', () {
+      final container = ProviderContainer(
+        overrides: [
+          capabilitiesProvider.overrideWithValue(device),
+          historySyncTriggersProvider.overrideWithValue(_Triggers()),
+          recoveryServiceProvider.overrideWith(_Recovery.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      bool inFrontAfter(AppLifecycleState state) {
+        container.read(appLifecycleServiceProvider).changed(state);
+        return container.read(appIsInFrontProvider);
+      }
+
+      expect(container.read(appIsInFrontProvider), isTrue);
+      expect(
+        inFrontAfter(AppLifecycleState.inactive),
+        behindWithoutFocus ? isFalse : isTrue,
+      );
+      expect(inFrontAfter(AppLifecycleState.hidden), isFalse);
+      expect(inFrontAfter(AppLifecycleState.resumed), isTrue);
+    });
+  }
+}
+
 void main() {
+  group('in front', _inFront);
+
   late _Triggers triggers;
   late _Recovery recovery;
   late _Recorder recorder;

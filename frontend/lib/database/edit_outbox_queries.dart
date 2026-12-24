@@ -6,18 +6,27 @@ extension StoredEdit on PendingEdit {
   Map<String, Object?> get values => _decodeFields(valuesJson);
 
   bool get isUnsettled => PendingEditStatus.unsettled.contains(status);
+
+  /// The name a batch gives its artist; null for any other edit.
+  String? get newArtistName => values[newArtistNameField] as String?;
+
+  /// Whether it changes rows of artists and albums too, not only the tags of
+  /// its tracks.
+  bool get showsOnRows => albumId != null || newArtistName != null;
 }
 
 Map<String, Object?> _decodeFields(String json) =>
     (jsonDecode(json) as Map).cast<String, Object?>();
 
 /// Every track an entry of the outbox edits, one row per entry and track. Two
-/// selects, so that a lookup of one track uses the index of each table.
+/// selects, so that a lookup of one track uses the index of each table. SQLite
+/// does that only while each column has one type in both, hence the cast.
 const _editedTracks =
     'SELECT id, status, write_mode, values_json, 0 AS in_batch, uuid_id, '
     'original_values_json FROM pending_edits WHERE uuid_id IS NOT NULL '
     'UNION ALL '
-    'SELECT e.id, e.status, e.write_mode, e.values_json, 1, b.uuid_id, '
+    'SELECT e.id, e.status, e.write_mode, '
+    'CAST(COALESCE(b.values_json, e.values_json) AS TEXT), 1, b.uuid_id, '
     'b.original_values_json FROM pending_batch_tracks b '
     'JOIN pending_edits e ON e.id = b.edit_id';
 
@@ -82,9 +91,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// Applies the touched fields of a pending edit to the local denormalized
   /// `trackmetadata` text of [uuids] and to their search entries, so the edit
   /// shows immediately. Deliberately does NOT repoint `artist_id`/`album_id`
-  /// (that is the server helper's job) — so after an artist rename the tile
+  /// (that is the server helper's job) — so with another artist tag the tile
   /// shows the new text but the track stays under the old artist node until
-  /// flush+sync.
+  /// flush+sync. Only the rename of an artist moves tracks here.
   Future<void> applyOptimisticTrackEdits(
     Set<String> uuids,
     Map<String, Object?> values,
@@ -137,9 +146,10 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   ) => applyOptimisticTrackEdits({uuidId}, values);
 
   /// Queues [batch] after every edit made before it and shows its values on
-  /// its tracks and, for an album, on the album's own row. A track this device
-  /// no longer has is left out. Returns false, with nothing queued, when no
-  /// track is left.
+  /// its tracks and, for an album or a new name of an artist, on the rows of
+  /// the library. A track this device no longer has is left out. Returns
+  /// false, with nothing queued, when no track is left or the artist to rename
+  /// is gone.
   Future<bool> queueBatchEdit(BatchEdit batch, {required int now}) =>
       transaction(() async {
         final before = await readEditableColumnsOf({
@@ -147,6 +157,11 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         });
         if (before.isEmpty) return false;
         final target = batch.target;
+        final newName = batch.values[newArtistNameField] as String?;
+        final renamed = newName == null
+            ? null
+            : await _renameValues(target.artistId, newName, before);
+        if (newName != null && renamed == null) return false;
         final id = await into(pendingEdits).insert(
           PendingEditsCompanion.insert(
             batchId: Value(batch.batchId),
@@ -167,13 +182,34 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
                   uuidId: track.uuidId,
                   baseRevision: Value(track.baseRevision),
                   originalValuesJson: Value(jsonEncode(values)),
+                  valuesJson: Value.absentIfNull(
+                    renamed == null ? null : jsonEncode(renamed[track.uuidId]),
+                  ),
                 ),
           ]);
         });
-        await applyOptimisticTrackEdits(before.keys.toSet(), batch.values);
-        if (target is AlbumScope) await withAlbumEditsLifted(() async {});
+        for (final (values, uuids) in _byValues({
+          for (final uuid in before.keys) uuid: renamed?[uuid] ?? batch.values,
+        })) {
+          await applyOptimisticTrackEdits(uuids, values);
+        }
+        if (target is AlbumScope || renamed != null) {
+          await withRowEditsLifted(() async {});
+        }
         return true;
       });
+
+  /// The tracks that get the same values together, so that they are written by
+  /// one statement.
+  static Iterable<(Map<String, Object?>, Set<String>)> _byValues(
+    Map<String, Map<String, Object?>> valuesOf,
+  ) {
+    final groups = <String, (Map<String, Object?>, Set<String>)>{};
+    for (final MapEntry(key: uuid, value: values) in valuesOf.entries) {
+      (groups[jsonEncode(values)] ??= (values, {})).$2.add(uuid);
+    }
+    return groups.values;
+  }
 
   /// What an album's or artist's own row says now, by the names of the
   /// editable fields.
@@ -203,8 +239,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   );
 
   /// Undoes what [entry] wrote on this device: each touched field of its
-  /// tracks goes back to its value from before, and so does the album's own
-  /// row. The entry itself stays; the caller removes or rejects it.
+  /// tracks goes back to its value from before, and so do the rows of the
+  /// album or the renamed artist. The entry itself stays; the caller removes or
+  /// rejects it.
   ///
   /// A field a later entry of the track also touches keeps the later value,
   /// and the later entry's snapshot takes over the value from before, so
@@ -218,8 +255,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         final (own, later) = await _trackEditsFrom(entry.id);
         if (only != null) own.removeWhere((uuid, _) => !only.contains(uuid));
         final now = await readEditableColumnsOf(own.keys.toSet());
-        // Tracks that go back to the same values are written together.
-        final restored = <String, Set<String>>{};
+        final restored = <String, Map<String, Object?>>{};
         for (final edit in own.values) {
           final open = {...edit.values.keys};
           for (final next in later[edit.uuidId] ?? const <_TrackEdit>[]) {
@@ -235,17 +271,16 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
           }
           final shown = now[edit.uuidId];
           if (shown == null) continue; // track row already gone locally
-          final back = {
+          restored[edit.uuidId] = {
             for (final field in open)
               if (shown[field] == edit.values[field]) field: edit.before[field],
           };
-          (restored[jsonEncode(back)] ??= {}).add(edit.uuidId);
         }
-        for (final MapEntry(key: values, value: uuids) in restored.entries) {
-          await applyOptimisticTrackEdits(uuids, _decodeFields(values));
+        for (final (values, uuids) in _byValues(restored)) {
+          await applyOptimisticTrackEdits(uuids, values);
         }
-        if (entry.albumId != null) {
-          await withAlbumEditsLifted(() async {}, leavingOut: entry.id);
+        if (entry.showsOnRows) {
+          await withRowEditsLifted(() async {}, leavingOut: entry.id);
         }
       });
 
