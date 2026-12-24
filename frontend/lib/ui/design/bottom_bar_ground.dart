@@ -5,10 +5,14 @@ import 'osml_theme.dart';
 import 'rough_cut.dart';
 
 /// The paper under a bar that ends at the bottom of the window or at the next
-/// bar, torn along its top. The tear reaches a few pixels past the top of
-/// [child], and what lies behind the bar shows through above it.
+/// bar, torn along its top. The tear reaches past the top of [child]
+/// by up to [edgeRoom], and what lies behind the bar shows through above it.
 class BottomBarGround extends StatelessWidget {
   const BottomBarGround({super.key, required this.child});
+
+  /// As high as the tear and the marks along it reach above the top of [child].
+  /// The marks reach furthest, by half their size.
+  static const edgeRoom = SizedBox(height: 5);
 
   final Widget child;
 

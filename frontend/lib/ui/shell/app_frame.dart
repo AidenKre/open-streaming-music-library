@@ -490,9 +490,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
           left: 0,
           right: 0,
           bottom: 0,
-          height: 5,
           child: IgnorePointer(
-            child: ColoredBox(color: context.osml.color(.background)),
+            child: ColoredBox(
+              color: context.osml.color(.background),
+              child: BottomBarGround.edgeRoom,
+            ),
           ),
         ),
     ],
