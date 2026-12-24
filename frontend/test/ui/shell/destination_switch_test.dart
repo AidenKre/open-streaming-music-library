@@ -241,6 +241,32 @@ void _tabDestinations() {
       await teardownTree(tester);
     });
 
+    testWidgets('a list that is on top of the Library already is shown and not '
+        'opened a second time', (tester) async {
+      for (final list in const [
+        OpenLibrary(tab: MediaKind.albums),
+        OpenLibrary(tab: MediaKind.tracks),
+        OpenLibrary(downloadedOnly: true),
+      ]) {
+        final h = await SwitchHarness.pump(tester);
+        await h.open(list);
+        h.navigation.selectTab(.home);
+        await h.open(const OpenSettings());
+
+        await h.open(list);
+        expect(h.state.tab, ShellTab.library, reason: '$list');
+        expect(h.state.pages, [list], reason: '$list');
+        expect(h.top.isFirst, isTrue, reason: 'Settings has given way');
+
+        // Below another page it is not on top, and no other page is a list.
+        await h.open(_album);
+        await h.open(_album);
+        await h.open(list);
+        expect(h.state.pages, [list, _album, _album, list]);
+        await teardownTree(tester);
+      }
+    });
+
     testWidgets('Queue opens the player above the shell and leaves the shown '
         'tab', (tester) async {
       for (final tab in [ShellTab.home, ShellTab.queue]) {

@@ -60,7 +60,7 @@ class NoticeBanner extends StatelessWidget {
   /// The part that is done, from 0 to 1, as a [ProgressBar] below the texts.
   /// Null when nothing is under way or the part is not known: then there is no
   /// bar.
-  final double? progress;
+  final WorkProgress? progress;
 
   /// Called for a press on the x. The parent then takes the banner away.
   final VoidCallback onDismiss;
@@ -119,12 +119,12 @@ class NoticeBanner extends StatelessWidget {
           spokenFirst: word,
           left: signsLeft + 38,
           right: targetsRight + toFramesLeft,
-          below: progress == null
+          below: progress?.part == null
               ? null
               : Padding(
                   // The marks at its ends reach past it.
                   padding: const EdgeInsets.only(left: 3, right: 8),
-                  child: ProgressBar(label: title, value: progress),
+                  child: ProgressBar(label: title, value: progress?.part),
                 ),
         ),
         Positioned(

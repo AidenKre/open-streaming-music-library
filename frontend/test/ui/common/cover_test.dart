@@ -9,6 +9,7 @@ import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/cover_picture.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -27,6 +28,7 @@ void main() {
   _changeTests();
   _reconnectTests();
   _sizeTests();
+  _resizeTests();
 }
 
 void _lookTests() {
@@ -152,7 +154,7 @@ void _shapeTests() {
       });
       await tester.pump();
       final decoded = pictureIn(tester)!;
-      expect((decoded.width, decoded.height), (180, 60), reason: shape.name);
+      expect((decoded.width, decoded.height), (192, 64), reason: shape.name);
 
       final pixels = await stagePixels(tester);
       const green = Color(0xFF00FF00);
@@ -277,7 +279,7 @@ void _changeTests() {
     expect(lookOf(tester), {CoverLook.picture});
 
     await stage.reconnect();
-    expect([for (final load in stage.covers.loads) load.width], [120, 130]);
+    expect([for (final load in stage.covers.loads) load.width], [128, 144]);
     expect(pictureIn(tester)!.isCloneOf(picture), isTrue);
   });
 }
@@ -334,11 +336,11 @@ void _sizeTests() {
   // Drawn width, pixels to a logical one, thumbnail, decoded width.
   for (final (width, ratio, size, decoded) in [
     (64.0, 2.0, CoverSize.small, 128),
-    (65.0, 2.0, CoverSize.large, 130),
+    (65.0, 2.0, CoverSize.large, 144),
     (128.0, 1.0, CoverSize.small, 128),
-    (40.0, 3.0, CoverSize.small, 120),
-    (43.0, 3.0, CoverSize.large, 129),
-    (682.0, 3.0, CoverSize.large, 2046),
+    (40.0, 3.0, CoverSize.small, 128),
+    (43.0, 3.0, CoverSize.large, 144),
+    (682.0, 3.0, CoverSize.large, 2048),
     (800.0, 3.0, CoverSize.large, 2048),
   ]) {
     testWidgets('a cover $width wide with $ratio pixels to one loads the '
@@ -352,4 +354,62 @@ void _sizeTests() {
       ]);
     });
   }
+}
+
+void _resizeTests() {
+  testWidgets('while the width of a cover grows pixel by pixel its picture '
+      'stays, and few sizes of it are decoded', (tester) async {
+    final stage = CoverStage(tester);
+    final (first, second) = (stripes(), stripes());
+    await stage.show(const [Cover(1)], size: 176);
+    await stage.arrive(1, first);
+
+    for (var width = 177.0; width <= 185; width++) {
+      await stage.show(const [Cover(1)], size: width);
+      expect(lookOf(tester), {CoverLook.picture}, reason: '$width');
+      expect(pictureIn(tester)!.isCloneOf(first), isTrue, reason: '$width');
+    }
+    expect([for (final load in stage.covers.loads) load.width], [180, 200]);
+
+    await stage.arrive(1, second);
+    expect(pictureIn(tester)!.isCloneOf(second), isTrue);
+  });
+
+  testWidgets(
+    'a cover that fails at a new size has the placeholder, and at the '
+    'next one shimmers',
+    (tester) async {
+      final stage = CoverStage(tester);
+      await stage.show(const [Cover(1)], size: 180);
+      await stage.arrive(1, stripes());
+
+      await stage.show(const [Cover(1)], size: 200);
+      expect(lookOf(tester), {CoverLook.picture});
+      await stage.fail(1);
+      expect(lookOf(tester), {CoverLook.placeholder});
+
+      await stage.show(const [Cover(1)], size: 228);
+      expect(lookOf(tester), {CoverLook.shimmer});
+    },
+  );
+
+  testWidgets('a picture that is higher than wide is loaded as large as its '
+      'height asks for', (tester) async {
+    final stage = CoverStage(tester);
+    const nothing = SizedBox.shrink();
+
+    await stage.show(const [
+      CoverPicture(
+        1,
+        width: 60,
+        height: 180,
+        loading: nothing,
+        missing: nothing,
+      ),
+    ]);
+
+    expect(stage.covers.loads, [
+      (id: 1, size: CoverSize.large, width: 180, height: 180),
+    ]);
+  });
 }

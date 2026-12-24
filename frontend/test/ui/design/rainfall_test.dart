@@ -306,8 +306,8 @@ void _inkTests() {
     }
   });
 
-  test('a falling drop has at most a fifth of its ink, down to the edge, and '
-      'the water has far more and stays just above the edge', () {
+  test('a falling drop, a splash and the water have at most a fifth of their '
+      'ink, and what has landed stays just above the edge', () {
     const edge = 732.0;
     final rain = _rain(_phone, edge: edge);
     final drops = [
@@ -319,9 +319,8 @@ void _inkTests() {
     final densest = drops.map((mark) => mark.opacity).reduce(math.max);
     expect(densest, closeTo(0.2, 0.001));
     for (final mark in water) {
-      expect(mark.opacity, greaterThan(0.25));
+      expect(mark.opacity, inInclusiveRange(0.05, 0.201));
       expect(mark.center.dy, inInclusiveRange(edge - 40, edge));
     }
-    expect(water.map((mark) => mark.opacity).reduce(math.max), closeTo(1, 0.1));
   });
 }
