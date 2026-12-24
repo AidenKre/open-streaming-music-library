@@ -24,6 +24,7 @@ class ServerTrack {
   final SeedTrack seed;
   final Map<String, Object?> fields;
   int revision = 1;
+  String codec = 'flac';
 
   Map<String, Object?> toJson() => {
     'uuid_id': seed.uuid,
@@ -34,7 +35,7 @@ class ServerTrack {
       ...fields,
       'artist_id': seed.artistId,
       'album_id': seed.albumId,
-      'codec': 'flac',
+      'codec': codec,
       'duration': 60.0,
       'bitrate_kbps': 900.0,
       'sample_rate_hz': 44100,
@@ -123,7 +124,8 @@ class EditServer {
 
   final _background = <String, BackgroundBatch>{};
 
-  /// How many files of a saved batch are still to be written, by its id.
+  /// How many files of a saved batch are still to be written, by its id: those
+  /// of its first tracks when it is saved.
   final filesLeft = <String, int>{};
 
   /// What the next questions about a batch are answered with, each once and in
@@ -254,11 +256,14 @@ class EditServer {
       {
         'batch_id': id,
         'tracks': [
-          for (final uuid in target)
+          for (final (i, uuid) in target.indexed)
             {
               'uuid_id': uuid,
               'revision': tracks[uuid]!.revision,
-              'master_written': false,
+              'master_written':
+                  body['write_mode'] == 'db_and_master' &&
+                  tracks[uuid]!.codec == 'flac' &&
+                  i >= (filesLeft[id] ?? 0),
             },
         ],
       },

@@ -301,7 +301,7 @@ class PendingEdits extends Table {
   /// rejected, until dismissed, or what a pending one waits for.
   TextColumn get rejectionReason => text().nullable()();
 
-  /// True from the moment a batch is sent until its answer is known, also when
+  /// True from the moment a batch is sent until its result is known, also when
   /// the answer was lost. Its request stays as it was sent for that long.
   BoolColumn get sent => boolean().withDefault(const Constant(false))();
 

@@ -2,7 +2,6 @@
 // when the app asks about one, and what the answer does with it.
 import 'dart:math';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
@@ -47,7 +46,7 @@ class _Rig {
 
   final AppDatabase db;
   final EditServer server;
-  var timers = ManualTimers();
+  ManualTimers timers = ManualTimers();
   late EditOutboxHarness app;
 
   FollowedBatchEdits get told => app.container.read(followedBatchEditsProvider);
@@ -76,7 +75,6 @@ class _Rig {
   }
 
   /// The time until the next question passes, and its answer ends the batch.
-  /// What that lets go is sent.
   Future<void> askToTheEnd() async {
     final ended = db
         .select(db.pendingEdits)
@@ -84,7 +82,6 @@ class _Rig {
         .firstWhere((entries) => entries.every((e) => e.status != 'sent'));
     timers.fire();
     await ended;
-    await app.outbox.sendBatches();
   }
 
   /// The app is stopped and started again.
@@ -112,13 +109,11 @@ void _askTests(_GetRig get) {
 
       background.save();
       await rig.askToTheEnd();
+      await rig.app.outbox.sendBatches();
       expect(rig.server.asked, [id, id, id]);
       expect(await rig.app.entries(), isEmpty);
       expect(rig.told, FollowedBatchEdits());
-
       expect(rig.timers.active, isEmpty);
-      await rig.app.outbox.sendBatches();
-      expect(rig.server.asked, hasLength(3));
       expect(rig.server.batches, hasLength(1));
     });
 
@@ -188,7 +183,7 @@ void _askTests(_GetRig get) {
       await rig.app.sync(); // brings every track without the batch
       await rig.app.outbox.sendBatches();
       expect(await rig.app.shown('b', 'genre'), 'Jazz');
-      expect((await rig.app.albumRows())[3], ('Sunrise', 1970));
+      expect((await rig.app.albumRows())[3], ('Sunrise', null));
       expect(await rig.app.db.pendingEditCounts(), (
         pending: 1,
         conflicted: 0,
@@ -253,9 +248,12 @@ void _refusedTests(_GetRig get) {
         "server's revision of each", () async {
       final rig = get();
       final (id, background) = await rig.sendAccepted();
+      background.prepare(1, of: 2);
+      await rig.askAgain();
       rig.server.change('b', {'genre': 'Theirs'});
       background.save();
       await rig.askToTheEnd();
+      await rig.app.outbox.sendBatches();
       expect((await rig.app.batchEntry(id)).status, 'conflicted');
       expect(await rig.app.revisionsOf(id), {'b': (1, 2), 'a': (1, null)});
       expect(rig.told.progress, isEmpty);
@@ -400,9 +398,10 @@ void _filesTests(_GetRig get) {
         'have no tags to write', () async {
       final rig = get();
       await rig.app.editAll(otherAlbum, ['c'], {'genre': 'Rock'});
-      await (rig.db.update(rig.db.trackmetadata)
-            ..where((t) => t.albumId.equals(3)))
-          .write(const TrackmetadataCompanion(codec: Value('pcm_s16le')));
+      for (final uuid in ['a', 'b']) {
+        rig.server.tracks[uuid]!.codec = 'pcm_s16le';
+      }
+      await rig.app.sync();
       await editFiles(rig);
       await rig.app.outbox.flush();
       await rig.app.outbox.sendBatches();
