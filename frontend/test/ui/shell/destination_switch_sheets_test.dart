@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
+import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/pump_app.dart';
@@ -12,6 +14,7 @@ import 'destination_switch_harness.dart';
 void main() {
   _sheets();
   _itemMenu();
+  _opener();
   _flows();
 }
 
@@ -55,70 +58,71 @@ void _sheets() {
   });
 }
 
-/// Opens the menu on [subject] and builds its sheet.
-Future<SwitchHarness> _menu(
-  WidgetTester tester,
-  ItemMenuSubject subject,
-) async {
-  final h = await SwitchHarness.pump(tester);
-  await h.open(OpenItemMenu(subject, Rect.zero));
-  expect(h.top, isA<ModalBottomSheetRoute<dynamic>>());
-  await tester.pumpAndSettle();
-  return h;
-}
-
-/// Taps [label] and returns the pages that are then open on the shown tab.
-Future<List<Destination>> _tapToPages(
-  WidgetTester tester,
-  SwitchHarness h,
-  String label,
-) async {
-  await tester.tap(find.text(label));
-  await tester.pumpAndSettle();
-  expect(h.top.isFirst, isTrue, reason: 'the menu has closed');
-  return h.state.pages;
-}
-
 void _itemMenu() {
-  group('old item menu', () {
-    testWidgets('a track row and a queue row act on their track', (
+  group('the item menu', () {
+    testWidgets('opens at the row, and is about all that the row is', (
       tester,
     ) async {
-      for (final subject in <ItemMenuSubject>[
+      final subjects = <ItemMenuSubject>{
         LibraryItemSubject(songScope),
         QueueEntrySubject(entryId: 7, scope: songScope),
-      ]) {
-        final h = await _menu(tester, subject);
-        expect(find.text('Get Info'), findsOneWidget);
-        expect(find.text('Delete download'), findsOneWidget);
-        await tester.tap(find.text('Add to Queue'));
-        await tester.idle();
-        expect(h.actions.calls, ['addToQueue track(u1)'], reason: '$subject');
-        await teardownTree(tester);
+        const LibraryItemSubject(albumScope),
+      };
+      final h = await SwitchHarness.pump(tester);
+      for (final subject in subjects) {
+        await h.open(
+          OpenItemMenu(subject, const Rect.fromLTWH(20, 30, 200, 40)),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(find.byType(Menu)), const Offset(20, 74));
+        expect(h.state.pages, isEmpty);
+        await tester.tap(find.text('Play'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Menu), findsNothing);
       }
-    });
 
-    testWidgets('Get Info on a track opens its old inspector', (tester) async {
-      final h = await _menu(tester, LibraryItemSubject(songScope));
-      expect(await _tapToPages(tester, h, 'Get Info'), [
-        OpenGetInfo(songScope),
-      ]);
+      expect(h.menus, subjects);
+      await teardownTree(tester);
+    });
+  });
+}
+
+void _opener() {
+  group("the switch's opener", () {
+    testWidgets('says what takes the place of the screen, and opens', (
+      tester,
+    ) async {
+      final h = await SwitchHarness.pump(tester);
+      final opener = SwitchOpener(h.context, h.ref);
+      for (final row in destinationRows) {
+        expect(
+          opener.takesPlaceOfScreen(row.destination),
+          row.takesPlace,
+          reason: '${row.destination.runtimeType}',
+        );
+      }
+      expect(h.state.pages, isEmpty);
+
+      opener.open(const OpenAlbum(albumScope));
+      expect(h.state.pages, [const OpenAlbum(albumScope)]);
       await teardownTree(tester);
     });
 
-    testWidgets('an album row goes to the album', (tester) async {
-      final h = await _menu(tester, const LibraryItemSubject(albumScope));
-      expect(await _tapToPages(tester, h, 'Go to album'), [
-        const OpenAlbum(albumScope),
-      ]);
-      await teardownTree(tester);
-    });
+    testWidgets('opens the item menu in the panel area of the frame, which '
+        'closes it', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      SwitchOpener(h.context, h.ref).open(
+        const OpenItemMenu(
+          LibraryItemSubject(albumScope),
+          Rect.fromLTWH(20, 30, 200, 40),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Menu), findsOneWidget);
 
-    testWidgets('an artist row goes to the artist', (tester) async {
-      final h = await _menu(tester, const LibraryItemSubject(artistScope));
-      expect(await _tapToPages(tester, h, 'Go to artist'), [
-        const OpenArtist(artistScope),
-      ]);
+      expect(h.area.close(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byType(Menu), findsNothing);
       await teardownTree(tester);
     });
   });

@@ -139,7 +139,7 @@ void _stateTests() {
       testWidgets('a job that waits, runs, runs with unknown progress, is over '
           'and has failed fits at both text sizes at ${screen.width.round()}, '
           '$theme', (tester) async {
-        final cover = RawImage(image: sampleCover(), fit: BoxFit.fill);
+        final cover = samplePicture(.saltAndSignal);
         await captureRenders(
           tester,
           page: 'job_rows_states',
