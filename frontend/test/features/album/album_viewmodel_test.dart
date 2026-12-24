@@ -11,6 +11,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:riverpod/riverpod.dart';
@@ -167,6 +168,7 @@ void _rowTests() {
         artist: 'Ann & Bo',
         download: DownloadSaved(quality: '128 kbps'),
         offersDownload: false,
+        unsupportedCodec: null,
         canPlay: true,
         isPlaying: false,
         isConverting: false,
@@ -180,6 +182,7 @@ void _rowTests() {
         artist: null,
         download: DownloadSaved(quality: 'Original'),
         offersDownload: false,
+        unsupportedCodec: null,
         canPlay: true,
         isPlaying: false,
         isConverting: false,
@@ -187,6 +190,22 @@ void _rowTests() {
       ),
     ]);
   });
+
+  test(
+    'a row names the codec of a track that this device cannot play',
+    () async {
+      final h = await AlbumHarness.create(
+        codecs: const CodecSupport({AudioCodecFamily.mp3}),
+      );
+      await h.writeMetadata(
+        'e',
+        const TrackmetadataCompanion(codec: Value('mp3')),
+      );
+      final state = await h.open();
+      expect(state.row('f').unsupportedCodec, 'FLAC');
+      expect(state.row('e').unsupportedCodec, isNull);
+    },
+  );
 }
 
 void _downloadMarkTests() {

@@ -65,6 +65,12 @@ final _states = {
         isPlaying: true,
       ),
       albumRow('e', number: 105, title: 'Cannot play', canPlay: false),
+      albumRow(
+        'f',
+        number: 6,
+        title: 'Of a codec that cannot play',
+        unsupportedCodec: 'ALAC',
+      ),
     ],
   ),
   'little known, after two failed reads': albumState(

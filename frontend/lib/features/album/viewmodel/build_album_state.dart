@@ -111,6 +111,7 @@ AlbumTrackRow _row(
         : track.artist,
     download: download,
     offersDownload: !offline && download.canBeDownloaded,
+    unsupportedCodec: reading.codecs.unsupportedCodecOf(track),
     canPlay: reading.codecs.availabilityOf([track], offline: offline).canPlay,
     isPlaying: track.uuidId == reading.playing,
     isConverting: reading.converting.contains(track.uuidId),

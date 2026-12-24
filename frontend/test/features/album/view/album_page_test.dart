@@ -7,6 +7,9 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/page_slim_head_bar.dart';
+import 'package:frontend/ui/design/rule.dart';
+import 'package:frontend/ui/design/select_button.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -26,6 +29,7 @@ void main() {
   _hoverTests();
   _selectFrameTests();
   _trackArtistTests();
+  _unsupportedCodecTests();
   _busyTests();
   _statusTests();
   _syncLineTests();
@@ -33,6 +37,7 @@ void main() {
   _coverTests();
   _stayingTests();
   _slimHeadTests();
+  _shortListTests();
   _listEndTests();
   _moreRowsTests();
   _askedAgainTests();
@@ -319,6 +324,35 @@ void _trackArtistTests() {
   }
 }
 
+void _unsupportedCodecTests() {
+  for (final window in [compactWindow, wideWindow]) {
+    testWidgets('a track that this device cannot play says so, '
+        '${window.width} wide', (tester) async {
+      await showAlbum(
+        tester,
+        albumState(
+          rows: [
+            albumRow(
+              'b',
+              title: 'Air',
+              unsupportedCodec: 'ALAC',
+              canPlay: false,
+            ),
+            albumRow('a', title: 'Birch', canPlay: false),
+          ],
+        ),
+        window: window,
+      );
+
+      for (final (id, says) in [('b', findsWidgets), ('a', findsNothing)]) {
+        const mark = 'Unsupported codec';
+        expect(_inRow(id, find.textContaining(mark, findRichText: true)), says);
+        expect(_inRow(id, find.bySemanticsLabel(RegExp(mark))), says);
+      }
+    });
+  }
+}
+
 void _busyTests() {
   testWidgets('while an action is under way the buttons that play, queue and '
       'download show it and take no press, and the others work', (
@@ -565,6 +599,36 @@ void _slimHeadTests() {
       expect(_sent(commands), [sends]);
     }
   });
+}
+
+void _shortListTests() {
+  for (final padding in [0.0, 59.0]) {
+    testWidgets('at the end of 3 tracks the first one is whole below the slim '
+        'head, with $padding pixels of the window above the page', (
+      tester,
+    ) async {
+      tester.view.padding = FakeViewPadding(top: padding);
+      await showAlbum(tester, albumState(rows: _rows), window: compactWindow);
+      await scrollAlbumToEnd(tester);
+
+      final slimHead = find.byType(PageSlimHeadBar);
+      expect(
+        find.descendant(of: slimHead, matching: find.text('Mira Velde')),
+        findsOneWidget,
+      );
+      expect(
+        find
+            .descendant(of: slimHead, matching: find.byType(SelectButton))
+            .hitTestable(),
+        findsOneWidget,
+      );
+      final rule = find.descendant(of: slimHead, matching: find.byType(Rule));
+      expect(
+        tester.getRect(albumRowOf('c')).top,
+        moreOrLessEquals(tester.getRect(rule).bottom),
+      );
+    });
+  }
 }
 
 void _listEndTests() {

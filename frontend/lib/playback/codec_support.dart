@@ -42,6 +42,9 @@ enum AudioCodecFamily {
     if (name == null || name.isEmpty) return null;
     return of(name)?.label ?? name.toUpperCase();
   }
+
+  /// As [labelOf], for a [codec] that is known.
+  static String nameOf(String codec) => labelOf(codec) ?? codec;
 }
 
 /// Which codecs this device's playback engine can decode. just_audio bundles

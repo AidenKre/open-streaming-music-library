@@ -29,16 +29,12 @@ final class ItemAction extends ValueEqual {
   const ItemAction(
     this.kind, {
     required this.label,
-    this.isHoverAction = false,
     this.isOff = false,
     this.offReason,
   }) : assert(isOff || offReason == null, 'only an action that is off has one');
 
   final ItemActionKind kind;
   final String label;
-
-  /// Whether a row shows it too while the pointer is over it.
-  final bool isHoverAction;
 
   /// Offered, but it cannot run now.
   final bool isOff;
@@ -47,7 +43,7 @@ final class ItemAction extends ValueEqual {
   final String? offReason;
 
   @override
-  List<Object?> get fields => [kind, label, isHoverAction, isOff, offReason];
+  List<Object?> get fields => [kind, label, isOff, offReason];
 }
 
 /// The actions that a row shows too while the pointer is over it, in order.
@@ -136,22 +132,12 @@ List<ItemAction> _playActions(
 }) {
   final isOff = !availability.canPlay;
   final offReason = playOffReasonOf(availability);
-  ItemAction action(
-    ItemActionKind kind,
-    String label, {
-    bool isHoverAction = false,
-  }) => ItemAction(
-    kind,
-    label: label,
-    isHoverAction: isHoverAction,
-    isOff: isOff,
-    offReason: offReason,
-  );
+  ItemAction action(ItemActionKind kind, String label) =>
+      ItemAction(kind, label: label, isOff: isOff, offReason: offReason);
   return [
     action(ItemActionKind.play, 'Play'),
     if (offersShuffle) action(ItemActionKind.shuffle, 'Shuffle'),
-    for (final (:kind, :label) in hoverActions)
-      action(kind, label, isHoverAction: true),
+    for (final (:kind, :label) in hoverActions) action(kind, label),
   ];
 }
 

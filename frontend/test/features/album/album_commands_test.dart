@@ -7,7 +7,6 @@ import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
-import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -162,21 +161,7 @@ void _rowTests() {
       'and a row that is not there, does nothing', () async {
     final h = await AlbumHarness.create();
     await h.open();
-    final offered = [
-      for (final action in buildRowActions(
-        LibraryItemSubject(await h.track('f')),
-        ItemMenuFacts(
-          availability: PlaybackAvailability.of(
-            offline: false,
-            downloaded: 0,
-            total: 1,
-          ),
-          downloadedCount: 0,
-          offersConvert: false,
-        ),
-      ))
-        if (action.isHoverAction) action.kind,
-    ];
+    final offered = [for (final action in hoverActions) action.kind];
     for (final kind in ItemActionKind.values) {
       if (!offered.contains(kind)) h.commands().pressRowAction('f', kind);
     }

@@ -6,7 +6,6 @@ import 'package:frontend/features/album/view/album_facts.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
 import 'package:frontend/features/album/view/album_tracks.dart';
 import 'package:frontend/features/album/view/album_wide_body.dart';
-import 'package:frontend/features/album/view/least_scroll_height.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/common/cover.dart';
@@ -36,9 +35,6 @@ class AlbumPage extends ConsumerWidget {
   /// The room at the sides of the rows, whose ground reaches a little past what
   /// stands above them. A compact row has margins of its own.
   static const _besideMediumRows = 10.0;
-
-  /// The slim head is at least so high.
-  static const _underSlimHead = 110.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -121,25 +117,22 @@ class AlbumPage extends ConsumerWidget {
     AlbumState state,
     AlbumCommands commands, {
     required double besideRows,
-  }) => LeastScrollHeight(
-    covered: _underSlimHead,
-    sliver: SliverMainAxisGroup(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.only(
-            left: albumCompactLeft,
-            right: albumCompactRight,
-          ),
-          sliver: SliverToBoxAdapter(child: _syncLine(state, commands)),
+  }) => SliverMainAxisGroup(
+    slivers: [
+      SliverPadding(
+        padding: const EdgeInsets.only(
+          left: albumCompactLeft,
+          right: albumCompactRight,
         ),
-        SliverPadding(
-          padding: EdgeInsets.symmetric(horizontal: besideRows),
-          sliver: SliverMainAxisGroup(
-            slivers: _tracks(state, commands, rowHeight: null),
-          ),
+        sliver: SliverToBoxAdapter(child: _syncLine(state, commands)),
+      ),
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: besideRows),
+        sliver: SliverMainAxisGroup(
+          slivers: _tracks(state, commands, rowHeight: null),
         ),
-      ],
-    ),
+      ),
+    ],
   );
 
   List<Widget> _tracks(

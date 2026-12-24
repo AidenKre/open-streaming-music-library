@@ -20,8 +20,7 @@ String formatTrackDuration(double seconds) {
   return '$minutes:$ss';
 }
 
-/// The length of an album, or a listening time, as hours and minutes, rounded
-/// down: '41 min', '1 h 5 min'.
+/// [seconds] as hours and minutes, rounded down: '41 min', '1 h 5 min'.
 String formatListeningTime(double seconds) {
   if (seconds <= 0) return '0 min';
   if (seconds < 60) return 'Under 1 min';

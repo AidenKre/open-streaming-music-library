@@ -63,6 +63,7 @@ class AlbumTracks extends StatelessWidget {
     isPlaying: row.isPlaying,
     download: row.download,
     isConverting: row.isConverting,
+    unsupportedCodec: row.unsupportedCodec,
     canPlay: row.canPlay,
     ruled: true,
     actions: [

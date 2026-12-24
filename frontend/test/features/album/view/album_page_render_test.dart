@@ -329,7 +329,7 @@ void _markTests() {
       tester,
       albumState(
         rows: [
-          for (final row in approvedRows.take(6))
+          for (final row in approvedRows.take(7))
             albumRow(
               row.id,
               number: row.number,
@@ -344,6 +344,7 @@ void _markTests() {
               },
               isPlaying: row.number == 1,
               isConverting: row.number == 4,
+              unsupportedCodec: row.number == 7 ? 'ALAC' : null,
             ),
         ],
       ),
@@ -359,6 +360,7 @@ void _markTests() {
           '4, Soft Moon, 3:36, Saved · 192 kbps, Converting',
           '5, Hollow Road, 4:29',
           '6, Second Sky, 4:51, Waiting',
+          'Unsupported codec',
         ]);
         for (final label in ['Download', 'Download again']) {
           expect(
