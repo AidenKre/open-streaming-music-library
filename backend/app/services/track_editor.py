@@ -83,8 +83,8 @@ class NameInUse(Exception):
 
 
 class NewPathOccupied(Exception):
-    """A file no track names is at a new path of a batch edit, or in place of a folder
-    above it: the edit was not made."""
+    """A file no track names is at a tag edit's new path, or in place of a folder above
+    it: the edit was not made."""
 
 
 class MasterSwapPending(Exception):
@@ -405,8 +405,6 @@ class TrackEditor:
             for _, temp in swaps:
                 temp.unlink(missing_ok=True)
             if isinstance(e, MoveRefused):
-                if e.reason == MoveRefused.OCCUPIED:
-                    raise NewPathOccupied() from None
                 raise self._placement_error(library, root, e) from None
             if isinstance(e, DatabaseRefused) and is_disk_full(e):
                 raise TagEditDiskFull() from e
@@ -719,6 +717,8 @@ class TrackEditor:
         """The edit's error when a master could not be placed at its new path."""
         if refused.reason == MoveRefused.PATH_RECORDED:
             return NameInUse()
+        if refused.reason == MoveRefused.OCCUPIED:
+            return NewPathOccupied()
         move = not_none(refused.move, "the move that was refused")
         if refused.refusal is not None:
             report_move_refusal(library, root, move.dest, refused.refusal)

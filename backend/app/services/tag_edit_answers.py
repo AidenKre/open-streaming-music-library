@@ -54,6 +54,8 @@ def file_write_errors() -> Iterator[None]:
         yield
     except NameInUse as err:
         raise name_in_use().to_http() from err
+    except NewPathOccupied as err:
+        raise new_path_occupied().to_http() from err
     except LibraryFolderUnusable as err:
         raise permission_folder_error() from err
     except MasterFileRefused as err:
@@ -70,8 +72,6 @@ def batch_edit_errors() -> Iterator[None]:
             yield
     except (LocksBusy, BatchPlanChanged) as err:
         raise server_busy().to_http() from err
-    except NewPathOccupied as err:
-        raise new_path_occupied().to_http() from err
     except TrackNotFound as err:
         raise track_not_found() from err
     except BatchTargetNotFound as err:
