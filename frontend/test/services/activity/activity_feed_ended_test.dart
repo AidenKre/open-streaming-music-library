@@ -9,6 +9,9 @@ import 'package:frontend/services/activity/activity_registration.dart';
 
 import '../../helpers/activity_fakes.dart';
 
+/// The ids that stand for work; the others are conditions.
+const _work = {'c', 'd', 'w'};
+
 ActivityItem _report(String id) => ActivityItem(
   id: id,
   kind: ActivityKind.offline,
@@ -17,6 +20,7 @@ ActivityItem _report(String id) => ActivityItem(
   detail: 'A sentence about $id',
   destination: const OpenDownloads(),
   endedTitle: '$id is over',
+  isWork: _work.contains(id),
   progress: 0.5,
 );
 
@@ -26,6 +30,7 @@ ActivityItem _over(String id) => ActivityItem(
   severity: ActivitySeverity.warning,
   title: '$id is over',
   endedTitle: '$id is over',
+  isWork: _work.contains(id),
   cleared: true,
 );
 
@@ -81,6 +86,32 @@ void _endedTests() {
     await feed.report(['b']);
     feed.dismiss('a');
     expect(feed.items, [_report('b')]);
+  });
+}
+
+void _closedBannerTests() {
+  test('a condition whose banner was closed leaves when it is over; work '
+      'stays as over until it is dismissed again', () async {
+    final feed = _Feed();
+    await feed.report(['w', 'a', 'b']);
+    feed
+      ..dismiss('w')
+      ..dismiss('a');
+    await feed.report([]);
+    expect(feed.items, [_over('w'), _over('b')]);
+
+    feed.dismiss('w');
+    expect(feed.items, [_over('b')]);
+  });
+
+  test('work whose banner was closed is one new run when it comes back, with '
+      'its first title and a banner', () async {
+    final feed = _Feed();
+    await feed.report(['w', 'b']);
+    feed.dismiss('w');
+    await feed.report(['b']);
+    await feed.report(['b', 'w']);
+    expect(feed.items, [_report('w'), _report('b')]);
   });
 }
 
@@ -141,7 +172,7 @@ void _manyStepsTests() {
         } else {
           final stays =
               old != null &&
-              !old.dismissedFromBanner &&
+              (_work.contains(id) || !old.dismissedFromBanner) &&
               !withdrawn.contains(id);
           expect(item, stays ? _over(id) : null, reason: 'step $step');
         }
@@ -153,6 +184,7 @@ void _manyStepsTests() {
 
 void main() {
   _endedTests();
+  _closedBannerTests();
   _withdrawnTests();
   _manyStepsTests();
 }

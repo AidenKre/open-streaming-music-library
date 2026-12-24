@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 /// The room a finger needs to hit [child]: as large as [child], and at least 48
@@ -12,12 +14,17 @@ class TouchTarget extends StatelessWidget {
 
   final Widget child;
 
+  static const _leastSide = 48.0;
+
+  /// How wide the room is for a child of [width].
+  static double widthFor(double width) => math.max(_leastSide, width);
+
   @override
   Widget build(BuildContext context) => Stack(
     alignment: Alignment.center,
     fit: StackFit.passthrough,
     children: [
-      SizedBox(width: 48, height: minHeight ?? 48),
+      SizedBox(width: _leastSide, height: minHeight ?? _leastSide),
       child,
     ],
   );

@@ -2,17 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/conversion_available_provider.dart';
-import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
-import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
-import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
@@ -29,14 +25,13 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
-import 'package:frontend/ui/widgets/track_tile.dart';
 
 /// Answers every [Destination]: the one place that knows its page. Where there
 /// is no new page yet, the answer is the old one.
@@ -81,8 +76,8 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenDuplicates() => const OpensPage(DuplicatesPage()),
   OpenDownloads() => const OpensPage(DownloadingPage()),
   OpenConversions() => const OpensPage(ConversionsPage()),
-  OpenItemMenu(:final subject) => RunsAction(
-    (context, ref) => _openItemMenu(context, ref, subject.scope),
+  OpenItemMenu(:final subject, :final anchor) => RunsAction(
+    openItemMenu(subject, anchor),
     takesPlaceOfScreen: false,
   ),
   OpenExternalLink(:final link) => RunsAction(
@@ -99,7 +94,8 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 /// Does at once what the switch answers to [destination]: opens a page through
 /// the shared navigation, shows a tab at its root, or runs an action.
 ///
-/// [context] is below the session host, and [ref] outlives the actions started
+/// [context] is below the session host and below the frame's `PageFrameScope`,
+/// whose panel area the item menu opens in. [ref] outlives the actions started
 /// here.
 void openDestination(
   BuildContext context,
@@ -117,6 +113,24 @@ void openDestination(
     case RunsAction(:final run):
       run(context, ref);
   }
+}
+
+/// Opens destinations as the app's [DestinationSwitch] answers them. Its
+/// [context] and [ref] are passed on to [openDestination]: the context is below
+/// the session host and below the frame's `PageFrameScope`.
+class SwitchOpener implements DestinationOpener {
+  const SwitchOpener(this.context, this.ref);
+
+  final BuildContext context;
+  final WidgetRef ref;
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) =>
+      ref.read(destinationSwitchProvider)(destination).takesPlaceOfScreen;
+
+  @override
+  void open(Destination destination) =>
+      openDestination(context, ref, destination);
 }
 
 /// The page of [destination] for a navigator that has no tabs of its own: the
@@ -188,56 +202,3 @@ UploadReviewPage _uploadReview(OpenUploadReview review) => UploadReviewPage(
   startAt: review.startAt,
   moreBatches: review.moreBatches,
 );
-
-void _openItemMenu(BuildContext context, WidgetRef ref, LibraryScope scope) {
-  final detail = switch (scope) {
-    AlbumScope() => OpenAlbum(scope),
-    ArtistScope() => OpenArtist(scope),
-    TrackScope() || TracksScope() => null,
-  };
-  // Live: an album's or artist's download counts may still be loading.
-  unawaited(
-    showLiveLibraryActionMenu(
-      context,
-      (menu) => buildLibraryActionMenu(
-        scope,
-        menu.watch(playbackAvailabilityProvider(scope)),
-        actions: ref.read(libraryActionsProvider),
-        onOpenDetail: detail == null
-            ? null
-            : () => openDestination(context, ref, detail),
-        onGetInfo: scope is TrackScope
-            ? () => openDestination(context, ref, OpenGetInfo(scope))
-            : null,
-        extraActions: scope is TrackScope
-            ? _conversionEntries(context, ref, menu, scope.track)
-            : const [],
-      ),
-    ),
-  );
-}
-
-/// The track list's conversion rows, by its rules. [menu] is the sheet's ref;
-/// the flows run on [ref] and above the shell, which outlive it.
-List<LibraryMenuEntry> _conversionEntries(
-  BuildContext context,
-  WidgetRef ref,
-  WidgetRef menu,
-  TrackUI track,
-) {
-  final job = menu
-      .watch(conversionJobsProvider)
-      .where((j) => j.uuidId == track.uuidId && j.isActive)
-      .firstOrNull;
-  final convertible = menu.watch(conversionAvailableProvider(track.codec));
-  BuildContext above() => SessionHost.sheetContext(context);
-  return conversionMenuEntries(
-    conversionJob: job,
-    onConvert: convertible
-        ? () => unawaited(startConversion(above(), ref, track.uuidId))
-        : null,
-    onCancelConvert: job == null
-        ? null
-        : () => unawaited(cancelConversion(above(), ref, job.jobId)),
-  );
-}

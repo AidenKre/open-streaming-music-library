@@ -15,7 +15,7 @@ final offlineActivityProvider = Provider<List<ActivityItem>>((ref) {
   if (!ref.watch(offlineModeProvider) || ref.watch(_blockedProvider)) {
     return const [];
   }
-  final downloaded = ref.watch(downloadedStatsProvider).value?.count;
+  final downloaded = ref.watch(downloadedStatsProvider).value?.trackCount;
   return [
     ActivityItem(
       id: _id,
@@ -25,6 +25,7 @@ final offlineActivityProvider = Provider<List<ActivityItem>>((ref) {
       detail: _whatCanPlay(downloaded),
       destination: const OpenLibrary(downloadedOnly: true),
       endedTitle: 'The server can be reached again',
+      isWork: false,
     ),
   ];
 });
