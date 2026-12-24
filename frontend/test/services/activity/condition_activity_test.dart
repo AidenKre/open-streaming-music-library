@@ -38,6 +38,7 @@ final List<_Case> _connectionCases = [
       detail: 'Only the 5,012 downloaded tracks can play',
       destination: OpenLibrary(downloadedOnly: true),
       endedTitle: 'The server can be reached again',
+      isWork: false,
     ),
   ),
   (
@@ -53,6 +54,7 @@ final List<_Case> _connectionCases = [
       detail: 'Sign in again to resume network features.',
       destination: OpenChangeServer(),
       endedTitle: _serverAccepts,
+      isWork: false,
     ),
   ),
   (
@@ -70,6 +72,7 @@ final List<_Case> _connectionCases = [
           'paused.',
       destination: OpenChangeServer(),
       endedTitle: _serverAccepts,
+      isWork: false,
     ),
   ),
   (
@@ -86,6 +89,7 @@ final List<_Case> _connectionCases = [
           "device can't sync with it until it is reset.",
       destination: OpenSettings(),
       endedTitle: 'This device can sync again',
+      isWork: false,
     ),
   ),
   (
@@ -101,6 +105,7 @@ final List<_Case> _connectionCases = [
       detail: _refusal,
       destination: OpenSyncDiagnostics(),
       endedTitle: 'The library syncs again',
+      isWork: false,
     ),
   ),
 ];
@@ -119,6 +124,7 @@ final List<_Case> _workLeftCases = [
           'them (audio, tags, or artwork).',
       destination: OpenDownloads(),
       endedTitle: 'No changed downloads left',
+      isWork: false,
     ),
   ),
   (
@@ -132,6 +138,7 @@ final List<_Case> _workLeftCases = [
       title: '2 conflicts • 3 rejected',
       destination: OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
+      isWork: false,
     ),
   ),
   (
@@ -144,6 +151,7 @@ final List<_Case> _workLeftCases = [
       severity: ActivitySeverity.info,
       title: '1 edit pending',
       endedTitle: 'No edit is waiting',
+      isWork: false,
     ),
   ),
   (
@@ -161,6 +169,7 @@ final List<_Case> _workLeftCases = [
       detail: '$_adminMustAct\n$_otherReason',
       destination: OpenEditConflict(),
       endedTitle: 'No edit is waiting',
+      isWork: false,
     ),
   ),
   for (final (count, title) in [
@@ -182,6 +191,7 @@ final List<_Case> _workLeftCases = [
         title: title,
         destination: const OpenUploads(),
         endedTitle: 'No upload is a possible duplicate',
+        isWork: false,
       ),
     ),
 ];

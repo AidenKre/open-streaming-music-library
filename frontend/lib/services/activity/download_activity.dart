@@ -26,6 +26,8 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
         severity: ActivitySeverity.info,
         title: paused ? 'Download paused: $count' : 'Downloading $count',
         destination: const OpenDownloads(),
+        endedTitle: 'Downloads ended',
+        isWork: true,
         progress: paused ? null : _pendingProgress(pending),
       ),
     if (failed > 0)
@@ -35,6 +37,8 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
         severity: ActivitySeverity.error,
         title: countText(failed, '1 download failed', 'downloads failed'),
         destination: const OpenDownloads(),
+        endedTitle: 'No failed downloads left',
+        isWork: false,
       ),
   ];
 });

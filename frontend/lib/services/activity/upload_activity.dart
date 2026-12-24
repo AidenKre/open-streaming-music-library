@@ -38,6 +38,8 @@ List<ActivityItem> _countItems(UploadCounts counts) {
           'uploads need attention',
         ),
         destination: const OpenUploads(),
+        endedTitle: 'No upload needs attention',
+        isWork: false,
       ),
     if (review > 0)
       ActivityItem(
@@ -50,6 +52,8 @@ List<ActivityItem> _countItems(UploadCounts counts) {
           'uploads ready for review',
         ),
         destination: const OpenUploads(),
+        endedTitle: 'No upload is ready for review',
+        isWork: false,
       ),
   ];
 }
@@ -67,6 +71,8 @@ ActivityItem _itemFor(UploadRunSummary run, {required bool paused}) {
     severity: needsFolder ? ActivitySeverity.warning : ActivitySeverity.info,
     title: title,
     destination: const OpenUploads(),
+    endedTitle: 'Upload of ${run.label} ended',
+    isWork: true,
     progress: _progress(run),
   );
 }
@@ -94,6 +100,7 @@ final possibleDuplicatesActivityProvider = Provider<List<ActivityItem>>((ref) {
         ),
         destination: const OpenUploads(),
         endedTitle: 'No upload is a possible duplicate',
+        isWork: false,
       ),
   ];
 });

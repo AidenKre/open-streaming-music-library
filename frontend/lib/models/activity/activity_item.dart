@@ -31,9 +31,10 @@ final class ActivityItem extends ValueEqual {
     required this.kind,
     required this.severity,
     required this.title,
+    required this.endedTitle,
+    required this.isWork,
     this.destination,
     this.detail,
-    this.endedTitle,
     this.progress,
     this.cleared = false,
     this.dismissedFromBanner = false,
@@ -50,8 +51,12 @@ final class ActivityItem extends ValueEqual {
   /// A sentence below the title.
   final String? detail;
 
-  /// The title once the condition is over; null keeps [title].
-  final String? endedTitle;
+  /// The title once the item is over.
+  final String endedTitle;
+
+  /// Whether it stands for work that ran, as an upload or a deletion does, and
+  /// not for a condition or a count.
+  final bool isWork;
 
   /// Where pressing the item goes; null: pressing it does nothing.
   final Destination? destination;
@@ -59,33 +64,30 @@ final class ActivityItem extends ValueEqual {
   /// 0 to 1; null when unknown.
   final double? progress;
 
-  /// The condition no longer holds.
+  /// It is over: its adapter no longer reports it.
   final bool cleared;
 
   /// Its banner was closed. Kept in memory only.
   final bool dismissedFromBanner;
 
-  /// This item with the two flags only the feed sets. A cleared item has no
-  /// progress and no detail; one with an [endedTitle] stands under it and
-  /// leads nowhere.
+  /// This item with the two flags only the feed sets. A cleared item stands
+  /// under its [endedTitle], has no progress and no detail, and leads nowhere.
   ActivityItem flagged({
     required bool cleared,
     required bool dismissedFromBanner,
-  }) {
-    final ended = cleared ? endedTitle : null;
-    return ActivityItem(
-      id: id,
-      kind: kind,
-      severity: severity,
-      title: ended ?? title,
-      detail: cleared ? null : detail,
-      endedTitle: endedTitle,
-      destination: ended == null ? destination : null,
-      progress: cleared ? null : progress,
-      cleared: cleared,
-      dismissedFromBanner: dismissedFromBanner,
-    );
-  }
+  }) => ActivityItem(
+    id: id,
+    kind: kind,
+    severity: severity,
+    title: cleared ? endedTitle : title,
+    detail: cleared ? null : detail,
+    endedTitle: endedTitle,
+    isWork: isWork,
+    destination: cleared ? null : destination,
+    progress: cleared ? null : progress,
+    cleared: cleared,
+    dismissedFromBanner: dismissedFromBanner,
+  );
 
   @override
   List<Object?> get fields => [
@@ -95,6 +97,7 @@ final class ActivityItem extends ValueEqual {
     title,
     detail,
     endedTitle,
+    isWork,
     destination,
     progress,
     cleared,

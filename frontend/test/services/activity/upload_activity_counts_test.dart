@@ -41,6 +41,8 @@ ActivityItem _attention(String title) => ActivityItem(
   severity: ActivitySeverity.error,
   title: title,
   destination: const OpenUploads(),
+  endedTitle: 'No upload needs attention',
+  isWork: false,
 );
 
 ActivityItem _review(String title) => ActivityItem(
@@ -49,6 +51,8 @@ ActivityItem _review(String title) => ActivityItem(
   severity: ActivitySeverity.info,
   title: title,
   destination: const OpenUploads(),
+  endedTitle: 'No upload is ready for review',
+  isWork: false,
 );
 
 void _countTests() {
