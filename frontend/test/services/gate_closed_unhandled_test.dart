@@ -652,7 +652,7 @@ void main() {
             uploadsApiProvider.overrideWithValue(api),
             uploadManagerProvider.overrideWithValue(_NoBatches()),
             uploadStateCountsProvider.overrideWith(
-              (ref) => const Stream<Map<String, int>>.empty(),
+              (ref) => const Stream.empty(),
             ),
           ],
         );

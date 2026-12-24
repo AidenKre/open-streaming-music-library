@@ -165,7 +165,7 @@ void _expectWhole(List<DownloadJob> jobs, DownloadsState state, String step) {
         if (switch (row) {
           QueuedTrackRow(:final id) => job.uuidId == id,
           QueuedAlbumRow(:final albumId) =>
-            job.albumId == albumId && job.albumTitle != null,
+            job.track.albumId == albumId && job.track.album != null,
         })
           job.uuidId,
     ];
@@ -181,7 +181,8 @@ void _expectWhole(List<DownloadJob> jobs, DownloadsState state, String step) {
   final alone = state.queued.whereType<QueuedTrackRow>().map((row) => row.id);
   final albumsAlone = [
     for (final job in waiting)
-      if (job.albumTitle != null && alone.contains(job.uuidId)) job.albumId,
+      if (job.track.album != null && alone.contains(job.uuidId))
+        job.track.albumId,
   ];
   expect(albumsAlone.toSet().length, albumsAlone.length, reason: step);
   expect(shown..sort(), [for (final job in waiting) job.uuidId]..sort());

@@ -34,7 +34,7 @@ void _serverListTests() {
     await h.store.insertAll(h.token, [
       newIntent('dismissed'),
       newIntent('kept', index: 1),
-    ], state: 'imported');
+    ], state: .imported);
     h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
       'batches': [batchJson('b-1', itemCount: 3)],
       'next_after': null,

@@ -6,6 +6,8 @@ import 'package:drift/drift.dart' as drift show QueryInterceptor;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/database/database.dart' hide UploadRun;
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/capabilities.dart';
@@ -54,7 +56,7 @@ UploadsOverviewWithRows overviewOfIntents({
   required UploadsAvailability availability,
   Set<String> otherDeviceSending = const {},
   bool transfersPaused = false,
-  Map<String, Map<String, int>>? runCounts,
+  Map<String, Map<UploadItemState, int>>? runCounts,
   List<UploadRun> runs = const [],
 }) {
   final top = [
@@ -69,22 +71,21 @@ UploadsOverviewWithRows overviewOfIntents({
     for (final i in intents)
       if (folderRuns.contains(i.runId)) i.batchUuid,
   };
-  String group(UploadIntentRecord i) {
-    if (isServerRefusedReview(i.lastState, i.lastErrorCode)) {
-      return UploadIntentStore.refusedReviewGroup;
+  UploadGroup group(UploadIntentRecord i) {
+    if (isServerRefusedReview(i.state, i.lastErrorCode)) {
+      return const RefusedReviewUploads();
     }
-    if (needsBytesHereStates.contains(i.lastState) &&
+    if (UploadStateGroup.needsBytesHere.contains(i.state) &&
         folderBatches.contains(i.batchUuid)) {
-      return UploadIntentStore.waitingForFolderGroup;
+      return const WaitingForFolderUploads();
     }
-    if (i.lastState == UploadIntentState.onOtherDevice &&
-        i.expectedSha256 == null) {
-      return '${UploadIntentStore.otherDeviceGroupPrefix}${i.batchUuid}';
+    if (i.state == UploadItemState.onOtherDevice && i.expectedSha256 == null) {
+      return OtherDeviceUploads(i.batchUuid);
     }
-    return i.lastState;
+    return SameStateUploads(i.state);
   }
 
-  final topLevelCounts = <String, int>{};
+  final topLevelCounts = <UploadGroup, int>{};
   for (final i in top) {
     topLevelCounts.update(group(i), (n) => n + 1, ifAbsent: () => 1);
   }

@@ -2,12 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 
 import '../../helpers/activity_fakes.dart';
@@ -37,8 +37,8 @@ _condition(ActivityKind kind) => switch (kind) {
     endedTitle: 'The server accepts this app again',
   ),
   ActivityKind.librarySync => (
-    hold: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.serverRestored),
-    end: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.idle),
+    hold: (fakes, _) => fakes.conditions.sync(const ServerRestoredLine()),
+    end: (fakes, _) => fakes.conditions.sync(const NoSyncLine()),
     endedTitle: 'This device can sync again',
   ),
   ActivityKind.staleDownloads => (
@@ -59,7 +59,7 @@ _condition(ActivityKind kind) => switch (kind) {
   ActivityKind.possibleDuplicates => (
     hold: (fakes, container) => container
         .read(fakes.overview.notifier)
-        .set(uploadsInStates({ServerItemState.duplicateConflict: 1})),
+        .set(uploadsInStates({.duplicateConflict: 1})),
     end: (fakes, container) =>
         container.read(fakes.overview.notifier).set(uploadsInStates({})),
     endedTitle: 'No upload is a possible duplicate',
