@@ -72,9 +72,10 @@ class _Response implements FileServiceResponse {
 }
 
 /// Keeps the pictures in memory: the cache deletes an old one after it has
-/// given out the new one, which can be after the end of a test.
+/// given out the new one, which can be after the end of a test. Every picture
+/// gets a name of its own, so the tests share one memory.
 class _MemoryFileSystem implements FileSystem {
-  final _files = MemoryFileSystem();
+  static final _files = MemoryFileSystem();
   @override
   Future<File> createFile(String name) async => _files.file('/$name');
 }
@@ -115,7 +116,6 @@ void main() {
   late _FileService network;
   late JsonCacheInfoRepository repo;
   late CacheManager disk;
-  late _MemoryFileSystem files;
 
   CacheManager realCache(_FileService service) {
     repo = JsonCacheInfoRepository.withFile(repoFile);
@@ -123,7 +123,7 @@ void main() {
       Config(
         'cover_art_auth_test',
         repo: repo,
-        fileSystem: files,
+        fileSystem: _MemoryFileSystem(),
         fileService: service,
       ),
     );
@@ -133,7 +133,6 @@ void main() {
     dir = await io.Directory.systemTemp.createTemp('cover_art_auth_test_');
     repoFile = io.File('${dir.path}/cache.json');
     network = _FileService();
-    files = _MemoryFileSystem();
     disk = realCache(network);
     // Let the cache open its repository before a test can dispose it.
     await disk.getFileFromCache('warm-up');
@@ -244,7 +243,7 @@ void main() {
           credentials: _alice,
         ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
         expect(uri!.scheme, 'file');
-        expect((await files.createFile(uri.path)).existsSync(), isTrue);
+        expect(_MemoryFileSystem._files.file(uri.path).existsSync(), isTrue);
         expect(network.fetches.single.url, 'http://srv:1/cover_art/42');
         expect(
           network.fetches.single.headers?['Authorization'],
