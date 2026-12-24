@@ -2741,7 +2741,7 @@ def _catalog_row(db: OwnedTestDatabase, uuid_id: str) -> tuple[dict, dict]:
     """Every stored column of the track but its revision and change time."""
     [track] = sql_dicts(db, "SELECT * FROM tracks WHERE uuid_id = ?", (uuid_id,))
     [meta] = sql_dicts(db, "SELECT * FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
-    for name in ("revision", "last_updated"):
+    for name in ("revision", "change_revision", "last_updated"):
         track.pop(name)
     return track, meta
 
@@ -2874,7 +2874,7 @@ class TestSameFileSwapRefused:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """ "Convert it again." is true: nothing of the failed job is in the way."""
-        from app.services.track_edit import WriteMode
+        from app.models.write_mode import WriteMode
         from app.services.track_editor import TrackEditor
 
         db, orch, coordinator, track, _source, _original, _job_id = self._setup(
@@ -2938,7 +2938,7 @@ class TestSameFileSwapRefused:
     def test_a_refused_swap_that_cannot_be_undone_fails_the_job_until_the_next_start(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.services.track_edit import WriteMode
+        from app.models.write_mode import WriteMode
         from app.services.track_editor import MasterWriteError, TrackEditor
 
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)

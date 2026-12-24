@@ -12,14 +12,11 @@ import 'dart:io' show Directory, File, FileSystemException;
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart'
     show
-        TargetPlatform,
         ValueListenable,
         ValueNotifier,
-        defaultTargetPlatform,
         mapEquals,
         setEquals,
         visibleForTesting;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/uploads_api.dart';
@@ -31,6 +28,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart'
@@ -40,7 +38,7 @@ import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:frontend/services/settings_service.dart' show settingsProvider;
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/transfer_executor.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -52,19 +50,18 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_other_device.dart';
 import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:path/path.dart' as p;
+import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 export 'package:frontend/services/uploads/upload_loss_reporter.dart';
 export 'package:frontend/services/uploads/upload_types.dart';
-
-/// The build's platform, never the host a test runs on.
-bool _platformIsMacOS() => defaultTargetPlatform == TargetPlatform.macOS;
 
 class UploadManager {
   UploadManager({
@@ -79,6 +76,7 @@ class UploadManager {
     required UploadRunStore runs,
     required bool Function() importWithoutReview,
     required Future<Set<String>?> Function() unfinishedDeletionJobs,
+    required Capabilities capabilities,
     PreparationShortcut shortcut = noShortcut,
     ServerKnownFiles known = serverUnknown,
     ReattachLookup reattach = noReattach,
@@ -98,12 +96,9 @@ class UploadManager {
 
     /// Opens each walked file of a folder run for its preparation.
     Future<FileUploadSource> Function(String path)? openWalked,
-
-    /// Whether this is a macOS build, read once when the manager starts.
-    bool Function() isMacOS = _platformIsMacOS,
   }) : _openSource = openSource ?? FileUploadSource.open,
        _openWalked = openWalked ?? FileUploadSource.open,
-       _isMacOS = isMacOS,
+       _capabilities = capabilities,
        _api = api,
        _submissions = submissions,
        _intents = intents,
@@ -157,21 +152,16 @@ class UploadManager {
     _visible = visible ?? ValueNotifier<bool>(false);
     _visible.addListener(_onVisibleChanged);
     if (_visible.value) _onVisibleChanged();
-    // The pruning runs once at the start for this sign-in, then once a day;
-    // nothing is stored about when it last ran.
     _prune();
-    _pruneTimer = Timer.periodic(pruneInterval, (_) => _prune());
+    _pruneTimer = Timer.periodic(UploadRecordPruner.interval, (_) => _prune());
   }
 
   /// A stored batch is allocated only while fewer than this many allocated
   /// items of the binding are unsent.
   static const unsentWindow = 200;
 
-  /// How often the pruning of ended uploads runs while the manager lives.
-  static const pruneInterval = Duration(days: 1);
-
   final UploadRecordPruner _pruner;
-  Timer? _pruneTimer;
+  late final Timer _pruneTimer;
 
   /// The pruning pass running now; [quiesce] awaits it.
   Future<void>? _pruning;
@@ -263,7 +253,7 @@ class UploadManager {
   final bool Function() _importWithoutReview;
   final PreparationShortcut _shortcut;
   final Future<FileUploadSource> Function(String path) _openWalked;
-  final bool Function() _isMacOS;
+  final Capabilities _capabilities;
   final ServerKnownFiles _known;
   final ReattachLookup _reattach;
   final UploadDigestCacheStore? _digestCache;
@@ -1065,12 +1055,12 @@ class UploadManager {
   /// an earlier one lost its selection (held in memory only), so the files
   /// not prepared are not added; the files it stored are sent, and it is
   /// `sending` (its line offers Cancel while some are left), or `done` when
-  /// none is left. On
-  /// Windows and Linux a `folder` run left `preparing` walks its folder again
-  /// and its preparation continues; with no uploads block to take the limits
-  /// from, the next pass looks again. On macOS the sandbox dropped access to
-  /// the folder: a `folder` run left `preparing`, or `sending` with files
-  /// that need their bytes from here, waits for the folder to be picked.
+  /// none is left. Where the folder can still be read, a `folder` run left
+  /// `preparing` walks it again and its preparation continues; with no uploads
+  /// block to take the limits from, the next pass looks again. Where the
+  /// restart dropped access to the folder, a `folder` run left `preparing`, or
+  /// `sending` with files that need their bytes from here, waits for the
+  /// folder to be picked.
   Future<void> _endLostPreparations() =>
       _lostPreparations ??= _withRunsLock(() async {
         try {
@@ -1079,7 +1069,7 @@ class UploadManager {
             _lostPreparations = null;
             return;
           }
-          final isMacOS = _isMacOS();
+          final canReadFolders = _capabilities.keepsFolderAccessAfterRestart;
           var lookAgain = false;
           Map<String, Map<String, int>>? counts;
           for (final run in await _runs.forBinding(token)) {
@@ -1087,7 +1077,7 @@ class UploadManager {
                 _preparations.containsKey(run.runId)) {
               continue;
             }
-            if (isMacOS &&
+            if (!canReadFolders &&
                 run.kind == UploadRunKind.folder &&
                 run.state == UploadRunState.sending) {
               counts ??= await _intents.runCounts(token);
@@ -1102,7 +1092,7 @@ class UploadManager {
               continue;
             }
             if (run.state != UploadRunState.preparing) continue;
-            if (isMacOS && run.kind == UploadRunKind.folder) {
+            if (!canReadFolders && run.kind == UploadRunKind.folder) {
               await _runs.update(
                 token,
                 run.runId,
@@ -1119,7 +1109,7 @@ class UploadManager {
                 run.runId,
                 state: open ? UploadRunState.sending : UploadRunState.done,
               );
-            } else if (run.kind == UploadRunKind.folder && !isMacOS) {
+            } else if (run.kind == UploadRunKind.folder && canReadFolders) {
               final limits = (await _feature())?.block.limits;
               if (limits == null) {
                 lookAgain = true;
@@ -1315,6 +1305,12 @@ class UploadManager {
     }
     _executor.abort(itemUuid);
     _runner.request('cancel', bypassBackoff: true);
+  }
+
+  /// Takes one ended file off this device's list; the server is not told.
+  Future<void> dismiss(String itemUuid) async {
+    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    if (token != null) await _intents.dismiss(token, itemUuid);
   }
 
   /// Offers a file for an item whose source was lost (`needs_reselect`) or
@@ -1713,8 +1709,7 @@ class UploadManager {
 
   Future<void> quiesce() async {
     if (!_closing.isCompleted) _closing.complete();
-    _pruneTimer?.cancel();
-    _pruneTimer = null;
+    _pruneTimer.cancel();
     final pruning = _pruning;
     // A stopped preparation ends after the database write it is making.
     final preparing = [
@@ -2768,11 +2763,14 @@ final class _StepParked extends _StepResult {
 /// One manager per scope, on the scope's [DurableSubmission]; quiesced when
 /// the scope is disposed and by a reset.
 final uploadManagerProvider = Provider<UploadManager>((ref) {
+  final binding = ref.read(serverBindingRepositoryProvider);
+  Future<String?> bindingToken() async =>
+      (await binding.current())?.localBindingId;
   final manager = UploadManager(
     api: ref.read(uploadsApiProvider),
     submissions: ref.read(durableSubmissionProvider),
     intents: ref.read(uploadIntentStoreProvider),
-    binding: ref.read(serverBindingRepositoryProvider),
+    binding: binding,
     gate: ref.read(serverBindingGateProvider),
     clock: ref.read(clockProvider),
     feature: () async {
@@ -2785,7 +2783,7 @@ final uploadManagerProvider = Provider<UploadManager>((ref) {
     isOffline: () => ref.read(offlineModeProvider),
     runs: ref.read(uploadRunStoreProvider),
     importWithoutReview: () =>
-        ref.read(settingsProvider).value?.importWithoutReview ?? false,
+        ref.read(settingsProvider).get(Setting.importWithoutReview),
     unfinishedDeletionJobs: () async {
       try {
         return ref.mounted
@@ -2795,20 +2793,17 @@ final uploadManagerProvider = Provider<UploadManager>((ref) {
         return null;
       }
     },
+    capabilities: ref.read(capabilitiesProvider),
     shortcut: IntentPreparationShortcut(
       intents: ref.read(uploadIntentStoreProvider),
-      bindingToken: () async =>
-          (await ref.read(serverBindingRepositoryProvider).current())
-              ?.localBindingId,
+      bindingToken: bindingToken,
       digestCache: ref.read(uploadDigestCacheStoreProvider),
     ),
     known: ApiServerKnownFiles(api: ref.read(uploadsApiProvider)),
     digestCache: ref.read(uploadDigestCacheStoreProvider),
     reattach: IntentReattachLookup(
       intents: ref.read(uploadIntentStoreProvider),
-      bindingToken: () async =>
-          (await ref.read(serverBindingRepositoryProvider).current())
-              ?.localBindingId,
+      bindingToken: bindingToken,
     ),
     refreshCapabilities: () async {
       if (ref.mounted) ref.invalidate(appInfoProvider);
