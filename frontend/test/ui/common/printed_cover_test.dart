@@ -293,7 +293,7 @@ void _storingTests() {
       () => stage.covers.drawn.isNotEmpty,
       reason: 'the print to be stored',
     );
-    expect(stage.covers.drawn.keys, ['1#asciiFullColor@64/29']);
+    expect(stage.covers.drawn.keys, ['1#asciiFullColor@64/27']);
 
     await stage.show(const []);
     imageCache
@@ -309,7 +309,7 @@ void _storingTests() {
 
   testWidgets('a stored print that is damaged is made anew', (tester) async {
     final stage = _stage(tester);
-    stage.covers.drawn['1#asciiFullColor@64/29'] = Uint8List(9);
+    stage.covers.drawn['1#asciiFullColor@64/27'] = Uint8List(9);
 
     await stage.show(const [Cover(1)]);
     await stage.untilPrinting(1);
