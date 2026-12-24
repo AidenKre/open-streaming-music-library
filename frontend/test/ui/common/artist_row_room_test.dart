@@ -174,7 +174,7 @@ void _hoveredNameTests() {
   testWidgets('a name of an artist on one line stays on it when the actions '
       'come beside it, and the facts stay where they are', (tester) async {
     const name = 'The Quiet Engines';
-    final mouse = await mouseAt(tester, const Offset(0, 399));
+    final mouse = await mouseAt(tester, belowRow);
     addTearDown(mouse.removePointer);
     await showRowIn(
       tester,
@@ -215,7 +215,7 @@ void _hoveredTests() {
   for (final kind in RowKind.values) {
     testWidgets('no two buttons of a hovered ${kind.name} row overlap, in a '
         'narrow place of a wide page too, at both text sizes', (tester) async {
-      final mouse = await mouseAt(tester, const Offset(0, 399));
+      final mouse = await mouseAt(tester, belowRow);
       addTearDown(mouse.removePointer);
       for (final textScale in [1.0, 1.3]) {
         setTextScale(tester, textScale);
@@ -235,7 +235,7 @@ void _hoveredTests() {
             reason: '$width pixels wide at $textScale',
           );
           expect(tester.takeException(), isNull);
-          await mouse.moveTo(const Offset(0, 399));
+          await mouse.moveTo(belowRow);
           await tester.pump();
         }
       }
