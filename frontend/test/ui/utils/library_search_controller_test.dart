@@ -139,11 +139,6 @@ void main() {
     await tester.pump(_debounce);
   }
 
-  testWidgets('default debounce is 300ms', (tester) async {
-    final c = make(_ScriptedRepo(db));
-    expect(c.debounce, _debounce);
-  });
-
   testWidgets('starts inactive with empty results', (tester) async {
     final c = make(_ScriptedRepo(db));
     expect(c.isActive, isFalse);

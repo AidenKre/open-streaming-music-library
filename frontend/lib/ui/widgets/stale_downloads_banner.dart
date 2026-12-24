@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/track_names.dart';
@@ -10,6 +9,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart'
     show redownloadQueuedMessage, redownloadResultMessage;
+import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/downloads_controller.dart';
@@ -78,21 +78,15 @@ class StaleDownloadsBanner extends ConsumerWidget {
 /// and file size (each when known) against the current master's codec and
 /// bitrate. An unknown (null) bitrate is omitted; a real 0 is shown.
 ///
-/// When the downloaded audio already matches the current master
-/// ([isDownloadedAudioUnchanged]), the change must have been to tags or
-/// artwork, so say that instead of an identical
-/// "flac, 900 kbps -> flac, 900 kbps".
+/// When the downloaded audio is, as far as this device can tell, what the
+/// server would send now ([isKeptAudioCurrent]), say that tags or artwork
+/// changed instead of an identical "flac, 900 kbps -> flac, 900 kbps".
 String staleDownloadDiffLabel(TrackUI track) {
   final oldCodec = track.downloadedCodec;
   final newCodec = track.codec;
   final oldBitrate = track.downloadedBitrateKbps?.toDouble();
   final newBitrate = track.bitrateKbps;
-  if (isDownloadedAudioUnchanged(
-    downloadedCodec: oldCodec,
-    codec: newCodec,
-    downloadedBitrateKbps: oldBitrate,
-    bitrateKbps: newBitrate,
-  )) {
+  if (isKeptAudioCurrent(track)) {
     return 'Audio unchanged — tags or artwork updated';
   }
   final size = track.fileSizeBytes;

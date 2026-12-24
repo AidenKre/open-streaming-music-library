@@ -519,10 +519,7 @@ void _dismissedCostTests() {
     expect(listed, everyElement(isNot(contains('TEMP B-TREE'))));
     _expectIndexesAlone(await _plan(page.replaceFirst('*', 'item_uuid')));
     final counted = await _plan(_counter.statements.single);
-    expect(
-      counted.first,
-      endsWith('idx_upload_intents_top_counts $listedRows'),
-    );
+    expect(counted.first, endsWith('idx_upload_intents_order $listedRows'));
     _expectIndexesAlone(counted);
   });
 }

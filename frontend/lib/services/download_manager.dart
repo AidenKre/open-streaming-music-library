@@ -303,6 +303,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       coverArtId: track.coverArtId,
       duration: track.duration,
       masterSizeBytes: track.masterSizeBytes,
+      masterBitrateKbps: track.bitrateKbps,
       quality: delivered.quality,
       status: const Queued(),
       replacesFilePath: replacesFilePath,
