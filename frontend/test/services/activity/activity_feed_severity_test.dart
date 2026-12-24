@@ -36,6 +36,8 @@ ActivityItem _deletion(ActivitySeverity severity, String title) => ActivityItem(
   severity: severity,
   title: title,
   destination: const OpenDeletionJobs(),
+  endedTitle: 'Deletion ended',
+  isWork: true,
 );
 
 ActivityItem _upload(ActivitySeverity severity, String title) => ActivityItem(
@@ -44,6 +46,8 @@ ActivityItem _upload(ActivitySeverity severity, String title) => ActivityItem(
   severity: severity,
   title: title,
   destination: const OpenUploads(),
+  endedTitle: 'Upload of X ended',
+  isWork: true,
 );
 
 void _severityRiseTests() {

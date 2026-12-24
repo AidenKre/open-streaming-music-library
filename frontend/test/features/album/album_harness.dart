@@ -176,9 +176,9 @@ class AlbumHarness extends LibraryHarness {
   }) => firstState(albumStateProvider(album), matches, describe: _describe);
 
   /// The first form of the row [id] of Air that [matches].
-  Future<AlbumRow> showsRow(
+  Future<AlbumTrackRow> showsRow(
     String id,
-    bool Function(AlbumRow row) matches,
+    bool Function(AlbumTrackRow row) matches,
   ) async => (await shows((state) {
     final row = state.rowOrNull(id);
     return row != null && matches(row);
@@ -261,10 +261,10 @@ class SteeredReads extends BrowseRepository {
 SqliteException _diskError() => SqliteException(10, 'disk I/O error');
 
 extension AlbumRows on AlbumState {
-  AlbumRow? rowOrNull(String id) =>
+  AlbumTrackRow? rowOrNull(String id) =>
       rows.where((row) => row.id == id).firstOrNull;
 
-  AlbumRow row(String id) => rowOrNull(id)!;
+  AlbumTrackRow row(String id) => rowOrNull(id)!;
 
   List<String> get ids => [for (final row in rows) row.id];
 
@@ -285,7 +285,7 @@ String _describe(AlbumState? state) => state == null
           'selecting: ${state.isSelecting} ${state.selected}, first rows '
           '${[for (final row in state.rows.take(9)) _describeRow(row)]}';
 
-String _describeRow(AlbumRow row) =>
+String _describeRow(AlbumTrackRow row) =>
     '${row.id} ${row.title} ${row.download} '
     'offers download: ${row.offersDownload}, can play: ${row.canPlay}, '
     'playing: ${row.isPlaying}, converting: ${row.isConverting}';
