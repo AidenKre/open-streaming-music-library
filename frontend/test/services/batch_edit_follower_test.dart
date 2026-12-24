@@ -84,6 +84,15 @@ class _Rig {
     await ended;
   }
 
+  /// The app goes offline while the server answers the next question.
+  void goOfflineDuringTheNextQuestion() {
+    final answer = server.http.onBatchEditStatus;
+    server.http.onBatchEditStatus = (id) {
+      app.offline = true;
+      return answer(id);
+    };
+  }
+
   /// The app is stopped and started again.
   Future<void> restart() async {
     await app.outbox.dispose();
@@ -147,11 +156,7 @@ void _askTests(_GetRig get) {
       await both;
       final before = rig.server.asked.length;
 
-      final answer = rig.server.http.onBatchEditStatus;
-      rig.server.http.onBatchEditStatus = (id) {
-        rig.app.offline = true;
-        return answer(id);
-      };
+      rig.goOfflineDuringTheNextQuestion();
       await rig.askAgain();
       expect(rig.server.asked.skip(before), [first]);
     });
@@ -363,9 +368,11 @@ void _filesTests(_GetRig get) {
         'and keep their last number while that cannot be read', () async {
       final rig = get();
       final (id, background) = await rig.sendAccepted();
+      final waitWhileRunning = rig.timers.active.single.duration;
       background.save(filesLeft: 2);
       await rig.askAgain();
       expect(rig.told, FollowedBatchEdits(filesLeft: {id: 2}));
+      expect(waitWhileRunning, lessThan(rig.timers.active.single.duration));
       expect(await rig.app.entries(), isEmpty);
 
       rig.server.statusAnswers.add(batchNotFound);
@@ -376,6 +383,28 @@ void _filesTests(_GetRig get) {
       await rig.app.outbox.sendBatches();
       expect(rig.told.filesLeft, isEmpty);
       expect(rig.timers.active, isEmpty);
+    });
+
+    test('are not asked about when the app went offline during the question '
+        'about a running batch', () async {
+      final rig = get();
+      final (_, background) = await rig.sendAccepted();
+      background.save(filesLeft: 2);
+      await rig.askAgain();
+      final running = await rig.app.editAll(
+        otherAlbum,
+        ['c'],
+        {'genre': 'Rock'},
+      );
+      rig.server.acceptOnce();
+      final both = rig.timers.nextStart;
+      await rig.app.outbox.flush();
+      await both;
+      final before = rig.server.asked.length;
+
+      rig.goOfflineDuringTheNextQuestion();
+      await rig.askAgain();
+      expect(rig.server.asked.skip(before), [running]);
     });
 
     test('after a batch saved at once have no number before the server gave '

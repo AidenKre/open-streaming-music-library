@@ -65,12 +65,12 @@ class BatchEditFollower {
   }
 
   /// The time between two questions while a batch runs.
-  static const batchInterval = Duration(seconds: 5);
+  static const _batchInterval = Duration(seconds: 5);
 
   /// The time between two questions while only files are left. Longer, since
   /// each answer lists every track of the batch, and a file the server could
   /// not write waits for its next start.
-  static const filesInterval = Duration(seconds: 30);
+  static const _filesInterval = Duration(seconds: 30);
 
   /// Records how a batch ended.
   final BatchEditSender sender;
@@ -152,10 +152,10 @@ class BatchEditFollower {
     if (isUnread) return again;
     return PassDone(
       rerunAfter: isRunning
-          ? batchInterval
+          ? _batchInterval
           : _told.filesLeft.isEmpty
           ? null
-          : filesInterval,
+          : _filesInterval,
     );
   }
 
@@ -221,5 +221,5 @@ class BatchEditFollower {
   static bool _isRefusal(ApiException e) =>
       (e.details != null || e.hasStringDetail) &&
       !const {401, 403, 408, 429}.contains(e.statusCode) &&
-      e.errorCode != 'database_busy';
+      e.errorCode != databaseBusyCode;
 }

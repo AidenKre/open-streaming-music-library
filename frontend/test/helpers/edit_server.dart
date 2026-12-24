@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:frontend/api/api_client.dart' show databaseBusyCode;
 import 'package:http/http.dart' as http;
 
 import 'edit_outbox_harness.dart';
@@ -423,7 +424,7 @@ final nameInUse = refusal(
 
 final databaseBusy = refusal(
   503,
-  'database_busy',
+  databaseBusyCode,
   'The server is busy. Try again in a moment.',
   retryable: true,
 );
