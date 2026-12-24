@@ -431,7 +431,8 @@ void main() {
     },
   );
 
-  test('the server known statuses are counted and not queued', () async {
+  test('of the server known statuses only a picked file the library has gets '
+      'a row, a finished one', () async {
     final sources = [
       await file('in-library.flac', 'abc'),
       await file('waiting.flac', 'abcd'),
@@ -447,9 +448,12 @@ void main() {
 
     await build().run(run, sources);
 
-    expect((await intents()).map((r) => r['display_name']), ['new.flac']);
+    expect(
+      {for (final r in await intents()) r['display_name']: r['last_state']},
+      {'in-library.flac': 'duplicate', 'new.flac': 'allocating'},
+    );
     final stored = await runs.find(token, run.runId);
-    expect(stored!.alreadyOnServer, 1);
+    expect(stored!.alreadyOnServer, isNull);
     expect(stored.leftOut, 2);
     expect(stored.filesPrepared, 4);
   });

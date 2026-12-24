@@ -21,6 +21,9 @@ abstract final class UploadRunKind {
   static const folder = 'folder';
 }
 
+/// The label of a run of picked files; a folder's run has the folder's name.
+const selectedFilesLabel = 'Selected files';
+
 /// The server's item states (an upload item's `state`).
 abstract final class ServerItemState {
   static const allocated = 'allocated';
@@ -342,7 +345,7 @@ bool needsUserAttention(String state, String? errorCode) =>
 /// `UploadIntentRecord.bytesOnThisDevice`), so a stored digest tells it from
 /// any other file.
 bool offersUploadAnyway(String state, {required bool bytesHere}) =>
-    throw UnimplementedError();
+    state == ServerItemState.duplicate && bytesHere;
 
 /// Whether a row offers to show its file in its folder: it is under the Failed
 /// chip, this device knows the file's [sourcePath] and it has a file manager.

@@ -492,6 +492,7 @@ class AllocationRequest {
     'batch_uuid': batchUuid,
     if (label != null) 'label': label,
     if (autoImport) 'auto_import': true,
+    if (importDuplicates) 'import_duplicates': true,
     'items': [
       for (final i in items)
         {
@@ -506,6 +507,10 @@ class AllocationRequest {
   /// The body frozen by `DurableSubmission.prepare`: `jsonEncode` of
   /// [toJson], stable for the same request.
   String toFrozenJson() => jsonEncode(toJson());
+
+  /// The [importDuplicates] of a body [toFrozenJson] made.
+  static bool frozenImportsDuplicates(String frozenJson) =>
+      (jsonDecode(frozenJson) as Map)['import_duplicates'] == true;
 }
 
 /// A duplicate-check layer.

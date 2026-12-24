@@ -555,10 +555,10 @@ class UploadRunSummary {
   /// [unseenBatches]: batches of the run with files waiting here that
   /// [heldBatches] does not hold: their files are in no tally, so [needBytes]
   /// is unknown while there is one.
+  /// [skippedUnsent]: in no tally and, as [byState] here, not among its rows.
   static ({
     String? line,
     int? importFailed,
-    String? reviewBatchUuid,
     List<String> reviewBatchUuids,
     int? needBytes,
     int? kept,
@@ -569,6 +569,7 @@ class UploadRunSummary {
     Iterable<UploadBatch> heldBatches,
     ({int all, int failed}) own, {
     Set<String> unseenBatches = const {},
+    int skippedUnsent = 0,
   }) {
     var sum = const UploadTally(
       imported: 0,
@@ -603,14 +604,10 @@ class UploadRunSummary {
       return byTime != 0 ? byTime : a.batchUuid.compareTo(b.batchUuid);
     });
     final reviewBatchUuids = [for (final b in toReview) b.batchUuid];
-    final reviewBatchUuid = reviewBatchUuids.isEmpty
-        ? null
-        : reviewBatchUuids.first;
     if (!tallyKnown) {
       return (
         line: null,
         importFailed: importFailed,
-        reviewBatchUuid: reviewBatchUuid,
         reviewBatchUuids: reviewBatchUuids,
         needBytes: null,
         kept: null,
@@ -631,7 +628,6 @@ class UploadRunSummary {
           tally: sum,
         ),
         importFailed: null,
-        reviewBatchUuid: null,
         reviewBatchUuids: const [],
         needBytes: null,
         kept: null,
@@ -650,9 +646,7 @@ class UploadRunSummary {
     final serverCancelled = sum.cancelled - own.all;
     final heldCancelled =
         (byState[ServerItemState.cancelled] ?? 0) + cancelling;
-    final cancelled = serverCancelled > heldCancelled
-        ? serverCancelled
-        : heldCancelled;
+    final cancelled = math.max(serverCancelled, heldCancelled);
     final waitingHeld = [
       for (final state in unsentStates)
         if (state != UploadIntentState.allocating) byState[state] ?? 0,
@@ -695,7 +689,7 @@ class UploadRunSummary {
     final attentionFromQueued = math.min(needAttention, queuedLeft);
     final tally = UploadTally(
       imported: sum.imported,
-      skipped: sum.skipped + (run.alreadyOnServer ?? 0),
+      skipped: sum.skipped + (run.alreadyOnServer ?? 0) + skippedUnsent,
       needReview: sum.needReview,
       failed: sum.failed + own.failed,
       waitingToCheck: sum.waitingToCheck,
@@ -720,7 +714,6 @@ class UploadRunSummary {
         needAttention: needAttention,
       ),
       importFailed: importFailed,
-      reviewBatchUuid: reviewBatchUuid,
       reviewBatchUuids: reviewBatchUuids,
       // No batch of the run read yet: the sum is of nothing, not of zero
       // files that need their bytes; the run's own rows count them.
@@ -730,8 +723,7 @@ class UploadRunSummary {
       kept: heldBatches.isEmpty
           ? null
           : sum.imported +
-                sum.skipped +
-                (run.alreadyOnServer ?? 0) +
+                tally.skipped +
                 sum.needReview +
                 sum.failed +
                 sum.waitingToCheck +
@@ -829,22 +821,25 @@ class UploadsOverview {
           b,
     ];
     final heldIds = {for (final b in held) b.batchUuid};
+    final skippedUnsent = reads.skippedUnsent[run.runId] ?? 0;
+    const skipped = ServerItemState.duplicate;
     final tally = UploadRunSummary.tallyOf(
       run,
-      byState,
+      {...byState, skipped: (byState[skipped] ?? 0) - skippedUnsent},
       held,
       reads.selfCancelled[run.runId] ?? (all: 0, failed: 0),
       unseenBatches: {
         for (final e in reads.unsentBatchRuns.entries)
           if (e.value == run.runId && !heldIds.contains(e.key)) e.key,
       },
+      skippedUnsent: skippedUnsent,
     );
     return UploadRunSummary(
       run,
       byState,
       tallyLine: tally.line,
       importFailed: tally.importFailed,
-      reviewBatchUuid: tally.reviewBatchUuid,
+      reviewBatchUuid: tally.reviewBatchUuids.firstOrNull,
       reviewBatchUuids: tally.reviewBatchUuids,
       tallyNeedBytes: tally.needBytes,
       tallyKept: tally.kept,
