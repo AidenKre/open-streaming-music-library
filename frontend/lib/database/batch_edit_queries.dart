@@ -15,6 +15,8 @@ mixin _BatchEditQueries
     on _$AppDatabase, _SearchIndex, _AlbumEditRows, _EditOutboxQueries {
   /// The first batch to send, now marked as sent: a waiting one that is not in
   /// [leavingOut] and shares no track with an earlier edit that is still open.
+  /// The rename of an artist also waits for every earlier batch that can change
+  /// names: whether it merges two artists depends on them.
   Future<OutgoingBatch?> takeBatchToSend({required Set<int> leavingOut}) =>
       transaction(() async {
         final row = await customSelect(
@@ -25,6 +27,10 @@ mixin _BatchEditQueries
           'WHERE own.edit_id = e.id '
           'AND EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
           'WHERE earlier.uuid_id = own.uuid_id AND earlier.id < e.id '
+          "AND earlier.status <> '${PendingEditStatus.rejected}')) "
+          'AND (NOT ${_isRename('e')} OR NOT EXISTS ('
+          'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
+          'AND (earlier.album_id IS NOT NULL OR ${_isRename('earlier')}) '
           "AND earlier.status <> '${PendingEditStatus.rejected}')) "
           'ORDER BY e.id LIMIT 1',
           readsFrom: {pendingEdits, pendingBatchTracks},
@@ -41,6 +47,11 @@ mixin _BatchEditQueries
           sentBefore: entry.sent,
         );
       });
+
+  /// Whether [entry], a row of `pending_edits`, gives an artist another name.
+  static String _isRename(String entry) =>
+      "(json_extract($entry.values_json, '\$.$newArtistNameField') "
+      'IS NOT NULL)';
 
   /// How many rows it wrote: 0 when the entry is gone.
   Future<int> _writeEntry(int id, PendingEditsCompanion values) =>
@@ -213,6 +224,7 @@ mixin _BatchEditQueries
       updates: {pendingBatchTracks},
       updateKind: UpdateKind.update,
     );
+    await _renameOnJoinedTracks(entryId);
     final uuids = {
       for (final track in await _tracksOfBatch(entryId)) track.uuidId,
     };
@@ -226,10 +238,40 @@ mixin _BatchEditQueries
     return true;
   });
 
+  /// Works out what the rename of an artist writes on the tracks that joined
+  /// it in a conflict. Does nothing for another edit.
+  Future<void> _renameOnJoinedTracks(int entryId) async {
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(entryId))).getSingle();
+    final newName = entry.newArtistName;
+    if (newName == null) return;
+    final joined = {
+      for (final track in await _tracksOfBatch(entryId))
+        if (track.valuesJson == null) track.uuidId,
+    };
+    await withRowEditsLifted(() async {
+      final values = await _renameValues(
+        entry.artistId!,
+        newName,
+        await readEditableColumnsOf(joined),
+      );
+      for (final MapEntry(key: uuid, value: own)
+          in (values ?? const {}).entries) {
+        await (update(pendingBatchTracks)
+              ..where((t) => t.editId.equals(entryId) & t.uuidId.equals(uuid)))
+            .write(
+              PendingBatchTracksCompanion(valuesJson: Value(jsonEncode(own))),
+            );
+      }
+    });
+  }
+
   /// "Take server": the entry in conflict is given up, and goes once
-  /// [finishTakeServer] has run for each of its tracks. An album's own row
-  /// stops showing it at once. Returns false when there is nothing to resolve.
-  Future<bool> markTakeServer(int entryId) => withAlbumEditsLifted(() async {
+  /// [finishTakeServer] has run for each of its tracks. The rows of its album
+  /// or renamed artist stop showing it at once. Returns false when there is
+  /// nothing to resolve.
+  Future<bool> markTakeServer(int entryId) => withRowEditsLifted(() async {
     final marked =
         await (update(pendingEdits)
               ..where((t) => t.id.equals(entryId))
@@ -315,8 +357,7 @@ mixin _BatchEditQueries
     final edits = await _waitingEditsAroundBatches(uuids);
     if (edits.isEmpty) return;
     final rows = await readEditableColumnsOf(edits.keys.toSet());
-    // Tracks that get the same values are written together.
-    final shown = <String, Set<String>>{};
+    final shown = <String, Map<String, Object?>>{};
     for (final MapEntry(key: uuid, value: own) in edits.entries) {
       var row = rows[uuid];
       if (row == null) continue; // not on this device
@@ -336,11 +377,10 @@ mixin _BatchEditQueries
         await _setSnapshot(edit, row!);
         row = {...row, ...edit.values};
       }
-      final values = {for (final edit in own) ...edit.values};
-      (shown[jsonEncode(values)] ??= {}).add(uuid);
+      shown[uuid] = {for (final edit in own) ...edit.values};
     }
-    for (final MapEntry(key: values, value: tracks) in shown.entries) {
-      await _writeEditableColumns(tracks, _decodeFields(values));
+    for (final (values, tracks) in _EditOutboxQueries._byValues(shown)) {
+      await _writeEditableColumns(tracks, values);
     }
   }
 

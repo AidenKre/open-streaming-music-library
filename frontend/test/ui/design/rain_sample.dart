@@ -1,5 +1,7 @@
 import 'dart:ui';
 
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import 'covered_page_sample.dart';
@@ -198,7 +200,7 @@ const homeOnWide = SamplePage(
 
 /// The approved Home on wide with the queue docked at its right, a panel with a
 /// ground of its own down to the bar.
-const homeOnWideWithQueue = SamplePage(
+final homeOnWideWithQueue = SamplePage(
   frames: [
     ..._wideFrames,
     Rect.fromLTWH(556, 404, 284, 42),
@@ -241,42 +243,39 @@ const homeOnWideWithQueue = SamplePage(
     ('1:48 / 4:12', Offset(1141, 208), .body, .textMuted),
     ('ADDED BY YOU (5)', Offset(900, 268), .detail, .firstInk),
     ('x CLEAR', Offset(1170.6, 267), .label, .text),
-    ('1', Offset(900, 315), .body, .firstInk),
-    ('Glass Harbour', Offset(970, 306), .body, .text),
-    ('Halcyon Pier', Offset(970, 325), .detail, .textMuted),
-    ('3:47  x', Offset(1170, 315), .body, .textMuted),
-    ('2', Offset(900, 359), .body, .textMuted),
-    ('Static Bloom', Offset(970, 350), .body, .text),
-    ('The Quiet Engines', Offset(970, 369), .detail, .textMuted),
-    ('5:03  x', Offset(1170, 359), .body, .textMuted),
-    ('3', Offset(900, 403), .body, .textMuted),
-    ('Tidewater', Offset(970, 394), .body, .text),
-    ('Lantern Coast', Offset(970, 413), .detail, .textMuted),
-    ('3:29  x', Offset(1170, 403), .body, .textMuted),
-    ('4', Offset(900, 447), .body, .textMuted),
-    ('Quiet Machines', Offset(970, 438), .body, .text),
-    ('The Quiet Engines', Offset(970, 457), .detail, .textMuted),
-    ('4:38  x', Offset(1170, 447), .body, .textMuted),
-    ('5', Offset(900, 491), .body, .textMuted),
-    ('Amber Lines', Offset(970, 482), .body, .text),
-    ('Oda Brink', Offset(970, 501), .detail, .textMuted),
-    ('2:58  x', Offset(1170, 491), .body, .textMuted),
+    for (final (index, track) in sampleLibrary.addedByListener.indexed)
+      ..._queuedWords(track, index + 1, top: 306.0 + 44 * index),
     (
       'FROM SALT AND SIGNAL · SHUFFLED (2)',
-      Offset(900, 540),
+      const Offset(900, 540),
       .detail,
       .secondInk,
     ),
-    ('6', Offset(900, 579), .body, .textMuted),
-    ('Second Sky', Offset(970, 570), .body, .text),
-    ('Mira Velde', Offset(970, 589), .detail, .textMuted),
-    ('4:51  x', Offset(1170, 579), .body, .textMuted),
-    ('7', Offset(900, 623), .body, .textMuted),
-    ('Soft Moon', Offset(970, 614), .body, .text),
-    ('Mira Velde', Offset(970, 633), .detail, .textMuted),
-    ('3:36  x', Offset(1170, 623), .body, .textMuted),
+    for (final (index, track) in sampleLibrary.restOfAlbum.indexed)
+      ..._queuedWords(
+        track,
+        sampleLibrary.addedByListener.length + index + 1,
+        top: 570.0 + 44 * index,
+      ),
   ],
 );
+
+/// The row of [track], the one of [number] in the queue.
+List<SampleWords> _queuedWords(
+  TrackUI track,
+  int number, {
+  required double top,
+}) => [
+  (
+    '$number',
+    Offset(900, top + 9),
+    .body,
+    number == 1 ? .firstInk : .textMuted,
+  ),
+  (track.title!, Offset(970, top), .body, .text),
+  (track.artist!, Offset(970, top + 19), .detail, .textMuted),
+  ('${track.formattedDuration}  x', Offset(1170, top + 9), .body, .textMuted),
+];
 
 /// The approved Sign in on compact, where nothing covers the page.
 const signInOnCompact = SamplePage(

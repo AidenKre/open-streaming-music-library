@@ -3,11 +3,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-import 'cover_motifs.dart';
 import 'panel_stage.dart';
 
 /// One line, with the top left corner of its letters.
@@ -41,18 +42,48 @@ class SamplePage {
   final List<Rect> tapes;
   final List<SampleWords> words;
 
+  /// The part of the page that begins left of [x], and the part that begins
+  /// there or right of it.
+  ({SamplePage left, SamplePage right}) splitAt(double x) =>
+      (left: _where((left) => left < x), right: _where((left) => left >= x));
+
+  SamplePage _where(bool Function(double left) isIn) {
+    List<Rect> rects(List<Rect> all) => [
+      for (final rect in all)
+        if (isIn(rect.left)) rect,
+    ];
+    List<(Rect, OsmlColor)> prints(List<(Rect, OsmlColor)> all) => [
+      for (final print in all)
+        if (isIn(print.$1.left)) print,
+    ];
+    return SamplePage(
+      frames: rects(frames),
+      fills: prints(fills),
+      smudges: rects(smudges),
+      plates: prints(plates),
+      covers: rects(covers),
+      tapes: rects(tapes),
+      words: [
+        for (final line in words)
+          if (isIn(line.$2.dx)) line,
+      ],
+    );
+  }
+
   /// The page with its top left corner at that of the window, [top] of it out
   /// of sight, and [onGround] between its ground and all that stands on it.
+  /// Without its ground, what is behind the page shows through.
   Widget build(
     OsmlTokens osml,
     ui.Image cover, {
     double top = 0,
+    bool hasGround = true,
     Widget? onGround,
   }) => ClipRect(
     child: Stack(
       fit: StackFit.expand,
       children: [
-        ColoredBox(color: osml.color(.background)),
+        if (hasGround) ColoredBox(color: osml.color(.background)),
         ?onGround,
         for (final (rect, color) in plates)
           Positioned.fromRect(
@@ -198,334 +229,6 @@ class _SamplePainter extends CustomPainter {
       osml != oldDelegate.osml || textScaler != oldDelegate.textScaler;
 }
 
-/// Gives the widget that shows a picture.
-typedef PictureOf = Widget Function(SamplePicture picture);
-
-/// The pictures that are on the approved pages. Each has a simple stand-in, 100
-/// by 100, in the colours and the shape it has there.
-enum SamplePicture {
-  saltAndSignal(_paintMoon),
-  glassHarbour(_paintLattice),
-  lowTideHymns(_paintRays),
-  paperOrchard(_paintWaves),
-  cinderRoad(_paintRings),
-  whiteRoom(_paintWideRays),
-  lanternCoast(_paintSun),
-  signalDrift(_paintSplit),
-  quietHours(_paintStripes),
-  paperHearts(_paintWideRings),
-  signalFires(_paintMountains),
-  twoLamps(_paintSquares),
-  nightGlass(_paintCross),
-  longDivision(_paintPeakedWaves),
-  weatherReport(_paintBrightStripes),
-  ferrySongs(_paintThickRings),
-  greyWeather(_paintPinkDisc),
-  northboundLight(_paintPinkSplit),
-  lampRow(_paintGreenRays),
-  tidalGlass(_paintRedMountains),
-
-  // Of the artists.
-  halcyonPier(_paintBlocks),
-  miraVelde(_paintOliveSplit),
-  odaBrink(_paintRedStripes),
-  theQuietEngines(_paintDarkRings),
-  tesselGrey(_paintYellowWaves);
-
-  const SamplePicture(this._paint);
-
-  final void Function(Canvas canvas) _paint;
-}
-
-/// The stand-in for [picture], for as long as the test runs.
-ui.Image sampleCover([SamplePicture picture = .saltAndSignal]) {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder)..clipRect(_coverArea);
-  picture._paint(canvas);
-  final recording = recorder.endRecording();
-  final image = recording.toImageSync(100, 100);
-  recording.dispose();
-  addTearDown(image.dispose);
-  return image;
-}
-
-const _coverArea = Rect.fromLTWH(0, 0, 100, 100);
-
-/// A pale moon before a yellow band, with a lighter band of sky above it.
-void _paintMoon(Canvas canvas) => drawDiscBeforeBands(
-  canvas,
-  ground: const Color(0xFF28223C),
-  sky: const Color(0xFF40346A),
-  band: const Color(0xFFD6BA79),
-  disc: const Color(0xFFCDE3C2),
-);
-
-/// The same in ice blue before a plum sky.
-void _paintSun(Canvas canvas) => drawDiscBeforeBands(
-  canvas,
-  ground: const Color(0xFF1D0C18),
-  sky: const Color(0xFF5C2450),
-  band: const Color(0xFFD8AA5E),
-  disc: const Color(0xFFB8DDE3),
-);
-
-/// A pink disc over a dark green sea.
-void _paintPinkDisc(Canvas canvas) => drawDiscBeforeBands(
-  canvas,
-  ground: const Color(0xFF2A2E3A),
-  sky: const Color(0xFF47714E),
-  band: const Color(0xFF6C94C4),
-  disc: const Color(0xFFD9B7D0),
-  sea: const Color(0xFF34483F),
-);
-
-/// A pink disc on green stripes that cross blue ones.
-void _paintLattice(Canvas canvas) => drawDiscOnStripes(
-  canvas,
-  ground: const Color(0xFF252A24),
-  falling: (
-    ink: const Color(0xFF5E7A3A),
-    width: 12,
-    from: [for (var x = -80.0; x <= 100; x += 40) x],
-  ),
-  rising: (
-    ink: const Color(0xFF4A6388),
-    width: 7,
-    from: [for (var x = 0.0; x <= 200; x += 31) x],
-  ),
-  disc: const Color(0xFFE3B9D3),
-);
-
-/// A lilac disc on olive stripes that cross wider spaced blue ones.
-void _paintStripes(Canvas canvas) => drawDiscOnStripes(
-  canvas,
-  ground: const Color(0xFF1C1C16),
-  falling: (
-    ink: const Color(0xFF6E6633),
-    width: 14,
-    from: [for (var x = -70.0; x <= 100; x += 40) x],
-  ),
-  rising: (
-    ink: const Color(0xFF4F6C9C),
-    width: 9,
-    from: [for (var x = 6.0; x <= 200; x += 37) x],
-  ),
-  disc: const Color(0xFFC8B3D6),
-);
-
-/// A pale blue disc on dark red stripes that cross bright green ones.
-void _paintBrightStripes(Canvas canvas) => drawDiscOnStripes(
-  canvas,
-  ground: const Color(0xFF35212F),
-  falling: (
-    ink: const Color(0xFF6E3A48),
-    width: 14,
-    from: [for (var x = -70.0; x <= 100; x += 40) x],
-  ),
-  rising: (
-    ink: const Color(0xFFA2D27A),
-    width: 9.5,
-    from: [for (var x = 7.0; x <= 200; x += 40.5) x],
-  ),
-  disc: const Color(0xFFBCCFE2),
-);
-
-/// A cream disc on dark turquoise stripes that cross red ones.
-void _paintRedStripes(Canvas canvas) => drawDiscOnStripes(
-  canvas,
-  ground: const Color(0xFF10171B),
-  falling: (
-    ink: const Color(0xFF284A56),
-    width: 14,
-    from: [for (var x = -70.0; x <= 100; x += 40) x],
-  ),
-  rising: (
-    ink: const Color(0xFF8A4850),
-    width: 9,
-    from: [for (var x = 6.5; x <= 200; x += 39) x],
-  ),
-  disc: const Color(0xFFD2DABB),
-);
-
-/// Eight violet rays round a small pink disc.
-void _paintRays(Canvas canvas) => drawRays(
-  canvas,
-  count: 8,
-  ground: const Color(0xFF14201E),
-  ray: const Color(0xFF7468CF),
-  disc: const Color(0xFFD9B2A8),
-);
-
-/// Six pink rays round a small cream disc.
-void _paintWideRays(Canvas canvas) => drawRays(
-  canvas,
-  count: 6,
-  ground: const Color(0xFF20253A),
-  ray: const Color(0xFFC463C8),
-  disc: const Color(0xFFE9DFC0),
-);
-
-/// Five green rays round a small pale blue disc.
-void _paintGreenRays(Canvas canvas) => drawRays(
-  canvas,
-  count: 5,
-  ground: const Color(0xFF362838),
-  ray: const Color(0xFF79CF8A),
-  disc: const Color(0xFFBCD0E2),
-);
-
-/// Brown, green and lilac waves.
-void _paintWaves(Canvas canvas) => drawWaves(
-  canvas,
-  ground: const Color(0xFF2C2315),
-  inks: const (Color(0xFF80632E), Color(0xFF72CF69), Color(0xFFC7AEE0)),
-);
-
-/// Green, turquoise and lilac waves.
-void _paintPeakedWaves(Canvas canvas) => drawWaves(
-  canvas,
-  ground: const Color(0xFF2B303A),
-  inks: const (Color(0xFF55784A), Color(0xFF77D0D4), Color(0xFFD4B6DE)),
-);
-
-/// Violet, yellow and mint waves.
-void _paintYellowWaves(Canvas canvas) => drawWaves(
-  canvas,
-  ground: const Color(0xFF17161E),
-  inks: const (Color(0xFF2C2244), Color(0xFFA29260), Color(0xFFBCD9BC)),
-);
-
-/// A mint ring round a red one.
-void _paintRings(Canvas canvas) => drawRings(
-  canvas,
-  ground: const Color(0xFF2A1C46),
-  rings: const [(37, 11, Color(0xFFB4DBC4)), (27, 9, Color(0xFFA0486A))],
-);
-
-/// A lilac ring round a turquoise and an olive one, and the last two again in
-/// the corners.
-void _paintWideRings(Canvas canvas) => drawRings(
-  canvas,
-  ground: const Color(0xFF1E1D16),
-  rings: const [
-    (15, 10, Color(0xFF55562B)),
-    (25, 10, Color(0xFF76CDD2)),
-    (35, 10, Color(0xFFC4AFD8)),
-    (55, 10, Color(0xFF62632F)),
-    (65, 10, Color(0xFF76CDD2)),
-  ],
-);
-
-/// A pale blue ring round a yellow and a plum one.
-void _paintThickRings(Canvas canvas) => drawRings(
-  canvas,
-  ground: const Color(0xFF35253A),
-  rings: const [
-    (21, 14, Color(0xFF6A3A5E)),
-    (35, 14, Color(0xFFBDD37C)),
-    (49, 14, Color(0xFFBACAE0)),
-  ],
-);
-
-/// A pink ring round a violet and a dark green one.
-void _paintDarkRings(Canvas canvas) => drawRings(
-  canvas,
-  ground: const Color(0xFF111B18),
-  rings: const [
-    (21, 14, Color(0xFF2C6048)),
-    (35, 14, Color(0xFF3A3670)),
-    (49, 14, Color(0xFFD4B1B6)),
-  ],
-);
-
-/// A pale ring on violet beside yellow stripes.
-void _paintSplit(Canvas canvas) => drawSplit(
-  canvas,
-  ground: const Color(0xFF14131A),
-  left: const Color(0xFF241A40),
-  stripes: const Color(0xFFCDBB72),
-  pale: const Color(0xFFCADBB8),
-);
-
-/// A pink ring on turquoise beside magenta stripes.
-void _paintPinkSplit(Canvas canvas) => drawSplit(
-  canvas,
-  ground: const Color(0xFF2A3040),
-  left: const Color(0xFF467A72),
-  stripes: const Color(0xFFB868AC),
-  pale: const Color(0xFFDAB8BC),
-);
-
-/// A lilac ring on olive beside blue stripes.
-void _paintOliveSplit(Canvas canvas) => drawSplit(
-  canvas,
-  ground: const Color(0xFF1C1E1C),
-  left: const Color(0xFF6A6C38),
-  stripes: const Color(0xFF5A7CB4),
-  pale: const Color(0xFFD2B6DA),
-  edge: 56,
-);
-
-/// A dark and a violet mountain under a pale moon in an orange sky.
-void _paintMountains(Canvas canvas) => drawMountains(
-  canvas,
-  ground: const Color(0xFF5C2C74),
-  sky: const Color(0xFFB07C4C),
-  disc: const Color(0xFFBFE6DC),
-  far: const Color(0xFF6A3688),
-  near: const Color(0xFF30203E),
-);
-
-/// The same in a red sky.
-void _paintRedMountains(Canvas canvas) => drawMountains(
-  canvas,
-  ground: const Color(0xFF52306C),
-  sky: const Color(0xFF9A5A66),
-  disc: const Color(0xFFBFE0CC),
-  far: const Color(0xFF5F3677),
-  near: const Color(0xFF30243E),
-);
-
-/// A red hook, a red and a pale square on dark violet.
-void _paintSquares(Canvas canvas) {
-  const dark = Color(0xFF15101F);
-  const violet = Color(0xFF2C1C48);
-  const red = Color(0xFFA8505C);
-  drawBlocks(canvas, const [
-    [dark, dark, dark, violet],
-    [red, red, dark, violet],
-    [violet, red, violet, red],
-    [red, violet, violet, Color(0xFFCDEBCB)],
-  ]);
-}
-
-/// A pale cross between purple blocks.
-void _paintCross(Canvas canvas) {
-  const purple = Color(0xFF8A40A0);
-  const dark = Color(0xFF1C2430);
-  const pale = Color(0xFFE3C8C4);
-  drawBlocks(canvas, const [
-    [purple, dark, pale, dark],
-    [purple, pale, pale, pale],
-    [Color(0xFF2F5F55), purple, purple, dark],
-    [purple, dark, pale, dark],
-  ]);
-}
-
-/// Violet, pink and green blocks.
-void _paintBlocks(Canvas canvas) {
-  const violet = Color(0xFF4E4690);
-  const dark = Color(0xFF101C12);
-  const pink = Color(0xFFE3B9CB);
-  const green = Color(0xFF347034);
-  drawBlocks(canvas, const [
-    [violet, dark, pink, dark],
-    [green, dark, pink, violet],
-    [pink, violet, green, violet],
-    [dark, violet, violet, dark],
-  ]);
-}
-
 const albumOnCompact = SamplePage(
   frames: [
     Rect.fromLTWH(10, 4, 96, 44),
@@ -563,10 +266,36 @@ const albumOnCompact = SamplePage(
   ],
 );
 
-const albumOnWide = SamplePage(
+/// The top bar of a wide window with Library chosen, and the way back below it.
+const _wideTopFrames = [
+  Rect.fromLTWH(849, 8, 201, 44),
+  Rect.fromLTWH(40, 72, 104, 44),
+];
+const _wideTopFills = <(Rect, OsmlColor)>[
+  (Rect.fromLTWH(40, 16, 24, 30), .text),
+  (Rect.fromLTWH(67, 18, 24, 30), .secondInk),
+  (Rect.fromLTWH(121, 18, 24, 30), .firstInk),
+  (Rect.fromLTWH(240, 18, 84, 28), .text),
+  (Rect.fromLTWH(753, 8, 84, 44), .text),
+];
+const _wideTopWords = <SampleWords>[
+  ('O', Offset(46, 11.6), .displaySmall, .textInverse),
+  ('S', Offset(73, 13.6), .displaySmall, .textInverse),
+  ('M', Offset(100, 11.6), .displaySmall, .text),
+  ('L', Offset(127, 13.6), .displaySmall, .textInverse),
+  ('Home', Offset(176, 21), .body, .textMuted),
+  ('Library', Offset(248, 21), .body, .textInverse),
+  ('Search', Offset(348, 21), .body, .textMuted),
+  ('Settings', Offset(439, 21), .body, .textMuted),
+  ('(!) 3', Offset(773, 21), .detail, .textInverse),
+  ('>x> SHUFFLE LIBRARY', Offset(862, 21), .detail, .text),
+  ('online 219 tracks', Offset(1084, 22), .body, .textMuted),
+  ('<  BACK', Offset(59, 85), .detail, .firstInk),
+];
+
+final albumOnWide = SamplePage(
   frames: [
-    Rect.fromLTWH(849, 8, 201, 44),
-    Rect.fromLTWH(40, 72, 104, 44),
+    ..._wideTopFrames,
     Rect.fromLTWH(62, 572, 155, 44),
     Rect.fromLTWH(616, 216, 150, 44),
     Rect.fromLTWH(780, 216, 136, 44),
@@ -577,11 +306,7 @@ const albumOnWide = SamplePage(
     Rect.fromLTWH(1045, 430, 67, 30),
   ],
   fills: [
-    (Rect.fromLTWH(40, 16, 24, 30), .text),
-    (Rect.fromLTWH(67, 18, 24, 30), .secondInk),
-    (Rect.fromLTWH(121, 18, 24, 30), .firstInk),
-    (Rect.fromLTWH(240, 18, 84, 28), .text),
-    (Rect.fromLTWH(753, 8, 84, 44), .text),
+    ..._wideTopFills,
     (Rect.fromLTWH(470, 216, 132, 44), .text),
     (Rect.fromLTWH(464, 382, 758, 42), .selection),
     (Rect.fromLTWH(464, 426, 758, 41), .panelAlt),
@@ -595,18 +320,7 @@ const albumOnWide = SamplePage(
   covers: [Rect.fromLTWH(53, 129, 350, 350)],
   tapes: [Rect.fromLTWH(184, 128, 64, 14)],
   words: [
-    ('O', Offset(46, 11.6), .displaySmall, .textInverse),
-    ('S', Offset(73, 13.6), .displaySmall, .textInverse),
-    ('M', Offset(100, 11.6), .displaySmall, .text),
-    ('L', Offset(127, 13.6), .displaySmall, .textInverse),
-    ('Home', Offset(176, 21), .body, .textMuted),
-    ('Library', Offset(248, 21), .body, .textInverse),
-    ('Search', Offset(348, 21), .body, .textMuted),
-    ('Settings', Offset(439, 21), .body, .textMuted),
-    ('(!) 3', Offset(773, 21), .detail, .textInverse),
-    ('>x> SHUFFLE LIBRARY', Offset(862, 21), .detail, .text),
-    ('online 219 tracks', Offset(1084, 22), .body, .textMuted),
-    ('<  BACK', Offset(59, 85), .detail, .firstInk),
+    ..._wideTopWords,
     ('2019 · 11 tracks · 41 min', Offset(62, 508), .body, .textMuted),
     ('FLAC · 16 bit · 44.1 kHz', Offset(62, 530), .body, .textMuted),
     ('(i)', Offset(397, 519), .title, .firstInk),
@@ -626,40 +340,146 @@ const albumOnWide = SamplePage(
     ('SORT', Offset(1051, 287), .label, .text),
     ('[ ]', Offset(1122, 287), .label, .firstInk),
     ('SELECT', Offset(1154, 287), .label, .text),
-    ('01', Offset(498, 350), .body, .textMuted),
-    ('Salt Line', Offset(546, 350), .body, .text),
-    ('v_ Download', Offset(710, 350), .body, .firstInk),
-    ('3:21 [...]', Offset(1120, 350), .body, .text),
-    ('02', Offset(498, 394), .body, .firstInk),
-    ('Night Drive', Offset(546, 394), .body, .text),
-    ('PLAYING', Offset(720, 395), .detail, .firstInk),
-    ('4:12 [...]', Offset(1120, 394), .body, .text),
-    ('03', Offset(498, 438), .body, .textMuted),
-    ('Velvet Notes', Offset(546, 438), .body, .text),
-    ('v_ Download', Offset(710, 438), .body, .firstInk),
-    ('PLAY NEXT', Offset(967, 438), .label, .text),
-    ('+ QUEUE', Offset(1054, 438), .label, .text),
-    ('2:43 [...]', Offset(1120, 438), .body, .text),
-    ('04', Offset(498, 482), .body, .textMuted),
-    ('Soft Moon', Offset(546, 482), .body, .text),
-    ('[√] Saved · 192 kbps', Offset(710, 482), .body, .textMuted),
-    ('3:36 [...]', Offset(1120, 482), .body, .text),
-    ('05', Offset(498, 526), .body, .textMuted),
-    ('Hollow Road', Offset(546, 526), .body, .text),
-    ('v_ Download', Offset(710, 526), .body, .firstInk),
-    ('4:29 [...]', Offset(1120, 526), .body, .text),
-    ('06', Offset(498, 570), .body, .textMuted),
-    ('Second Sky', Offset(546, 570), .body, .text),
-    ('[√] Saved · 192 kbps', Offset(710, 570), .body, .textMuted),
-    ('4:51 [...]', Offset(1120, 570), .body, .text),
-    ('07', Offset(498, 614), .body, .textMuted),
-    ('Amber Garden', Offset(546, 614), .body, .text),
-    ('[√] Saved · 192 kbps', Offset(710, 614), .body, .textMuted),
-    ('3:25 [...]', Offset(1120, 614), .body, .text),
-    ('08', Offset(498, 658), .body, .textMuted),
-    ('Distant Tide', Offset(546, 658), .body, .text),
-    ('v_ Download', Offset(710, 658), .body, .firstInk),
-    ('4:18 [...]', Offset(1120, 658), .body, .text),
+    ..._trackWords(),
+    ('PLAY NEXT', const Offset(967, 438), .label, .text),
+    ('+ QUEUE', const Offset(1054, 438), .label, .text),
+  ],
+);
+
+/// The album beside the docked queue, which covers all right of 866 and below
+/// the top bar.
+final albumBesideQueue = SamplePage(
+  frames: [
+    ..._wideTopFrames,
+    Rect.fromLTWH(62, 472, 155, 44),
+    Rect.fromLTWH(448, 216, 128, 44),
+    Rect.fromLTWH(586, 216, 120, 44),
+    Rect.fromLTWH(716, 216, 100, 44),
+    Rect.fromLTWH(334, 274, 163, 44),
+    Rect.fromLTWH(710, 274, 106, 44),
+    Rect.fromLTWH(558, 430, 81, 30),
+    Rect.fromLTWH(645, 430, 67, 30),
+  ],
+  fills: [
+    ..._wideTopFills,
+    (Rect.fromLTWH(334, 216, 104, 44), .text),
+    (Rect.fromLTWH(328, 382, 494, 42), .selection),
+    (Rect.fromLTWH(328, 426, 494, 41), .panelAlt),
+    (Rect.fromLTWH(558, 430, 81, 30), .panel),
+    (Rect.fromLTWH(645, 430, 67, 30), .panel),
+  ],
+  plates: [
+    (Rect.fromLTWH(28.6, 155, 252, 252), .secondInkPlate),
+    (Rect.fromLTWH(79, 147.8, 252, 252), .firstInkPlate),
+  ],
+  covers: [Rect.fromLTWH(53, 129, 250, 250)],
+  tapes: [Rect.fromLTWH(137, 128, 64, 14)],
+  words: [
+    ..._wideTopWords,
+    ('2019 · 11 tracks · 41 min', Offset(62, 408), .body, .textMuted),
+    ('FLAC · 16 bit · 44.1 kHz', Offset(62, 430), .body, .textMuted),
+    ('(i)', Offset(297, 419), .title, .firstInk),
+    ('(@)', Offset(74, 485), .label, .firstInk),
+    ('GO TO ARTIST', Offset(106, 485), .label, .text),
+    ('LIBRARY  ·  ALBUM', Offset(336, 104), .detail, .secondInk),
+    ('SALT AND SIGNAL', Offset(334, 118.2), .displayLarge, .text),
+    ('Mira Velde', Offset(336, 186), .title, .text),
+    ('|>  PLAY', Offset(354, 229), .detail, .textInverse),
+    ('>x> SHUFFLE', Offset(462, 229), .detail, .text),
+    ('PLAY NEXT', Offset(604, 229), .detail, .text),
+    ('+ QUEUE', Offset(733, 229), .detail, .text),
+    ('v_', Offset(346, 287), .label, .firstInk),
+    ('DOWNLOAD ALBUM', Offset(370, 287), .label, .text),
+    ('4 of 11', Offset(513, 287), .detail, .textMuted),
+    ('^v', Offset(627, 287), .label, .firstInk),
+    ('SORT', Offset(651, 287), .label, .text),
+    ('[ ]', Offset(722, 287), .label, .firstInk),
+    ('SELECT', Offset(754, 287), .label, .text),
+    ..._trackWords(besideQueue: true),
+    ('PLAY NEXT', const Offset(567, 438), .label, .text),
+    ('+ QUEUE', const Offset(654, 438), .label, .text),
+  ],
+);
+
+/// The rows of the first tracks of the first album in a wide window. Beside the
+/// docked queue the columns stand further left, and the row under the pointer,
+/// the third, has its buttons where the others say what is on this device.
+List<SampleWords> _trackWords({bool besideQueue = false}) => [
+  for (final (index, track)
+      in sampleLibrary.tracksOf(sampleLibrary.albums.first).take(8).indexed)
+    ..._wordsOfTrack(
+      track,
+      index + 1,
+      top: 350.0 + 44 * index,
+      besideQueue: besideQueue,
+    ),
+];
+
+List<SampleWords> _wordsOfTrack(
+  TrackUI track,
+  int number, {
+  required double top,
+  required bool besideQueue,
+}) {
+  final left = besideQueue ? 362.0 : 498.0;
+  final isPlaying = track.uuidId == sampleLibrary.playing.uuidId;
+  return [
+    (
+      '$number'.padLeft(2, '0'),
+      Offset(left, top),
+      .body,
+      isPlaying ? .firstInk : .textMuted,
+    ),
+    (track.title!, Offset(left + 48, top), .body, .text),
+    if (isPlaying)
+      ('PLAYING', Offset(left + 222, top + 1), .detail, .firstInk)
+    else if (!(besideQueue && number == 3))
+      track.isDownloaded
+          ? (
+              besideQueue ? '[√] Saved' : '[√] Saved · 192 kbps',
+              Offset(left + 212, top),
+              .body,
+              .textMuted,
+            )
+          : ('v_ Download', Offset(left + 212, top), .body, .firstInk),
+    (
+      '${track.formattedDuration} [...]',
+      Offset(besideQueue ? 720 : 1120, top),
+      .body,
+      .text,
+    ),
+  ];
+}
+
+/// The header of an artist without its Play and Shuffle.
+const artistOnCompact = SamplePage(
+  frames: [Rect.fromLTWH(10, 4, 96, 44)],
+  words: [
+    ('<  BACK', Offset(25, 17), .label, .textMuted),
+    ('Mira Velde', Offset(144, 17), .body, .text),
+    (
+      '5 albums · 7 singles · 56 tracks · 202 min',
+      Offset(18, 118),
+      .detail,
+      .textMuted,
+    ),
+  ],
+);
+
+/// The header of an artist without its picture and its Play and Shuffle.
+const artistOnWide = SamplePage(
+  frames: _wideTopFrames,
+  fills: _wideTopFills,
+  words: [
+    ..._wideTopWords,
+    ('LIBRARY  ·  ARTIST', Offset(292, 104), .detail, .secondInk),
+    ('MIRA VELDE', Offset(290, 118.2), .displayLarge, .text),
+    (
+      '5 albums · 7 singles · 56 tracks · 202 min',
+      Offset(292, 188),
+      .body,
+      .text,
+    ),
   ],
 );
 

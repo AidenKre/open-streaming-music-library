@@ -90,8 +90,8 @@ class Display extends StatelessWidget {
     .artistPlayer ||
     .headingCompact ||
     .heading => .worn,
-    .displaySmall || .displayCompact => .twice,
-    .display => .twiceWide,
+    .displaySmall || .displayEmptyCompact || .displayCompact => .twice,
+    .display || .displayEmpty => .twiceWide,
     .displayLarge || .displayPlayer => error ? .twiceWide : .twiceSlipped,
   };
 }

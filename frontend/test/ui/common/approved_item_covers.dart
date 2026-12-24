@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/common/cover.dart' show CoverShape;
 
-import '../design/covered_page_sample.dart' show SamplePicture;
+import '../design/sample_pictures.dart';
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);

@@ -31,6 +31,7 @@ void main() {
   _pressTests();
   _fromBottomTests();
   _grainTests();
+  _failureTests();
 }
 
 void _hatchTests() {
@@ -275,5 +276,70 @@ void _grainTests() {
     expect(images.live, isEmpty);
     await pumpPiece(tester, _fromBottom, tokens: OsmlTokens.light);
     expect(changed.looksLike(await paintingOf(tester)), isTrue);
+  });
+}
+
+/// Whether a pixel is of a red that stands for the error ink.
+bool _redInk(int red, int green, int blue) =>
+    red > 60 && green < 40 && blue < 40;
+
+void _failureTests() {
+  const sheet = TornSheet.failure(child: SizedBox(width: 300, height: 200));
+
+  testWidgets('the print behind the sheet of a failure is in the error ink and '
+      'shows 7 pixels past its right and its bottom edge only', (tester) async {
+    // The error has the first ink's own blue there.
+    final inks = OsmlTokens(
+      color: (token) =>
+          token == .error ? const Color(0xFFFF0000) : plainInks.color(token),
+    );
+    await pumpPiece(tester, sheet, tokens: inks);
+    final painting = await paintingOf(tester);
+
+    expect(tester.getSize(find.byType(TornSheet)), _size);
+    expect(painting.boundsOf(blueInk), isNull);
+    final hatch = painting.boundsOf(_redInk)!;
+    expect(hatch.right, closeTo(306, 2));
+    expect(hatch.bottom, closeTo(206, 2));
+    expect(hatch.left, inInclusiveRange(4, 16));
+    expect(hatch.top, inInclusiveRange(4, 16));
+    expect(
+      painting.boundsOf(_redInk, within: const Rect.fromLTRB(0, 0, 296, 194)),
+      isNull,
+    );
+  });
+
+  testWidgets('the sheet of a failure is torn and marked along its bottom '
+      'only, and casts no soft shadow', (tester) async {
+    await pumpPiece(tester, sheet, tokens: plainInks);
+    final painting = await paintingOf(tester);
+
+    final paper = painting.boundsOf(plainPaper)!;
+    expect(paper.top, inInclusiveRange(-1, 1));
+    expect(paper.bottom, inInclusiveRange(202, 204));
+    const bottom = Rect.fromLTRB(-5, 190, 305, 207);
+    expect(
+      painting.boundsOf(yellowInk, within: bottom)!.width,
+      greaterThan(260),
+    );
+    expect(
+      painting.boundsOf(
+        yellowInk,
+        within: const Rect.fromLTRB(-5, -8, 305, 186),
+      ),
+      isNull,
+    );
+
+    const ground = Color(0xFF505050);
+    await pumpPiece(
+      tester,
+      sheet,
+      tokens: OsmlTokens(
+        color: (token) =>
+            token == .background ? ground : OsmlTokens.dark.color(token),
+      ),
+    );
+    final onGrey = await paintingOf(tester);
+    expect(onGrey.colorAt(const Offset(150, 212)), ground);
   });
 }

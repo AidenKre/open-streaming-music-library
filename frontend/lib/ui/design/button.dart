@@ -98,12 +98,13 @@ enum ButtonSize {
 /// [ButtonKind.quiet] one, which has that ink at rest, is in
 /// [OsmlColor.textDisabled]. A busy one keeps the look of its kind.
 ///
-/// A screen reader finds a button named [label], and a disabled one while it is
-/// busy.
+/// A screen reader finds a button named [spokenLabel], or else [label], and a
+/// disabled one while it is busy.
 class Button extends StatelessWidget {
   const Button({
     super.key,
     required this.label,
+    this.spokenLabel,
     this.kind = ButtonKind.outlined,
     this.size = ButtonSize.regular,
     this.sign,
@@ -113,7 +114,8 @@ class Button extends StatelessWidget {
     this.autofocus = false,
     required this.onTap,
   }) : _showsLabel = true,
-       assert(label != '', 'A button needs a label.');
+       assert(label != '', 'A button needs a label.'),
+       assert(spokenLabel != '', 'A button needs a spoken label.');
 
   /// A button for what is known by its sign, such as [OsmlSign.more]. The sign
   /// stands in the place of the label, in its ink.
@@ -126,15 +128,21 @@ class Button extends StatelessWidget {
     this.enabled = true,
     this.isBusy = false,
     required this.onTap,
-  }) : opensMenu = false,
+  }) : spokenLabel = null,
+       opensMenu = false,
        autofocus = false,
        _showsLabel = false,
        assert(label != '', 'A button needs a spoken label.');
 
-  /// What it does, as it is spoken: 'Play next'. It is drawn in capitals, but
-  /// as it is written on a [ButtonKind.textOnly] button and on one that opens a
-  /// menu. A [Button.signOnly] does not draw it.
+  /// What it reads, 'Play next', and what is spoken unless [spokenLabel] is
+  /// given. It is drawn in capitals, but as it is written on a
+  /// [ButtonKind.textOnly] button and on one that opens a menu. A
+  /// [Button.signOnly] does not draw it, and it is only spoken.
   final String label;
+
+  /// What is spoken in the place of [label], where another button on the page
+  /// has the same one: 'Shuffle library' for one that reads SHUFFLE.
+  final String? spokenLabel;
   final ButtonKind kind;
   final ButtonSize size;
 
@@ -187,7 +195,7 @@ class Button extends StatelessWidget {
       ringOutside: _ground == .none ? 4 : 0,
       builder: (_, states) => Semantics(
         button: true,
-        label: label,
+        label: spokenLabel ?? label,
         excludeSemantics: true,
         child: ConstrainedBox(
           constraints: BoxConstraints(

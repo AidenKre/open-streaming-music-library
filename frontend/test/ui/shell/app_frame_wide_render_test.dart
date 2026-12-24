@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/slab.dart';
@@ -14,9 +15,10 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
+import '../../helpers/sample_bell.dart';
 import '../design/buttons.dart' show buttonNamed;
-import '../design/covered_page_sample.dart' show sampleCover;
 import '../design/print_piece.dart' show linesOf;
+import '../design/sample_pictures.dart';
 import 'app_frame_samples.dart';
 import 'app_frame_wide_samples.dart';
 
@@ -198,7 +200,7 @@ class _SceneFrame extends ConsumerWidget {
         queueCount: scene.isPlaying ? 7 : 0,
         markLettering: 'aiden music',
         markLabel: 'Aiden Music',
-        bell: const SizedBox(width: 84, child: SampleBell()),
+        bell: const SizedBox(width: 84, child: SampleBell(count: 3)),
         shuffleButton: SampleShuffleButton(isOffline: scene.isOffline),
         connection: SampleConnection(isOffline: scene.isOffline),
         banners: sampleBanners(scene.bannerCount),
@@ -219,7 +221,9 @@ class _SceneFrame extends ConsumerWidget {
       page: SampleWidePage(
         title: scene.link.toUpperCase(),
         cover: cover,
-        selectBar: scene.hasSelectBar ? const SampleWideSelectBar() : null,
+        selectBar: scene.hasSelectBar
+            ? sampleSelectBar(secondLine: 'Albums  ·  32 tracks')
+            : null,
       ),
     );
   }
@@ -293,7 +297,7 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
 void _expectBottomBar(WidgetTester tester, _Scene scene) {
   if (scene.hasSelectBar) {
     expect(
-      tester.getRect(find.byType(SampleWideSelectBar)),
+      tester.getRect(find.byType(SelectBar)),
       rectMoreOrLessEquals(
         const Rect.fromLTRB(0, 726, 1280, 800),
         epsilon: _tolerance,

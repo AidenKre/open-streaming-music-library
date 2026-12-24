@@ -3,7 +3,7 @@ import 'package:frontend/ui/common/album_row.dart';
 import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/row_action.dart';
 
-import '../design/covered_page_sample.dart' show PictureOf, SamplePicture;
+import '../design/sample_pictures.dart';
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);

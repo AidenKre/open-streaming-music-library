@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'button_lines.dart';
-import 'ink_marks.dart';
+import 'dotted_line.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
 import 'panel_paper.dart';
@@ -74,13 +74,17 @@ class Dialog extends StatelessWidget {
                 nameAlign: .center,
               ),
         name: name,
-        foot: _foot(layout, highestRemark: room.maxHeight / 3),
+        foot: _foot(context, layout, highestRemark: room.maxHeight / 3),
         child: child,
       ),
     ),
   );
 
-  Widget _foot(OsmlLayout layout, {required double highestRemark}) => Column(
+  Widget _foot(
+    BuildContext context,
+    OsmlLayout layout, {
+    required double highestRemark,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (remark case final remark?) ...[
@@ -91,7 +95,7 @@ class Dialog extends StatelessWidget {
         ),
       ],
       const SizedBox(height: 18),
-      if (isDestructive) const _DottedLine(),
+      if (isDestructive) DottedLine(ink: context.osml.color(.borderStrong)),
       switch (buttons) {
         [final only] => Center(
           child: ConstrainedBox(
@@ -108,36 +112,4 @@ class Dialog extends StatelessWidget {
       },
     ],
   );
-}
-
-/// Dots along the top of 14 pixels of room.
-class _DottedLine extends StatelessWidget {
-  const _DottedLine();
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size(double.infinity, 14),
-    painter: _DotsPainter(context.osml.color(.borderStrong)),
-  );
-}
-
-class _DotsPainter extends CustomPainter {
-  const _DotsPainter(this.ink);
-
-  final Color ink;
-
-  @override
-  void paint(Canvas canvas, Size size) =>
-      InkMarks(canvas, weight: FontWeight.w600)
-        ..strikeLine(
-          const MarkLine('.', gap: 6, size: 10),
-          Offset.zero,
-          size.topRight(Offset.zero),
-          ink: ink,
-          seed: 0,
-        )
-        ..dispose();
-
-  @override
-  bool shouldRepaint(_DotsPainter old) => ink != old.ink;
 }

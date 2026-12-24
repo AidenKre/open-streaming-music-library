@@ -23,8 +23,10 @@ final _titleSteps = [
   .headingCompact => (width: 55.9, twice: false),
   .heading => (width: 68.4, twice: false),
   .displaySmall => (width: 87.0, twice: true),
+  .displayEmptyCompact => (width: 93.2, twice: true),
   .displayCompact => (width: 99.5, twice: true),
   .display => (width: 118.1, twice: true),
+  .displayEmpty => (width: 155.4, twice: true),
   .displayLarge => (width: 167.8, twice: true),
   .displayPlayer => (width: 192.7, twice: true),
 };
@@ -417,6 +419,7 @@ void _inkTests() {
   testWidgets('the end of a large title is dragged off', (tester) async {
     for (final (step, past) in [
       (OsmlType.display, lessThanOrEqualTo(1)),
+      (OsmlType.displayEmpty, lessThanOrEqualTo(1)),
       (OsmlType.displayLarge, greaterThan(5)),
       (OsmlType.displayPlayer, greaterThan(5)),
     ]) {

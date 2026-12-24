@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -25,28 +26,23 @@ import 'package:frontend/ui/design/toner_patch.dart';
 
 import 'covered_page_sample.dart';
 
-const _tracks = [
-  ('Salt Line', '3:21'),
-  ('Night Drive', '4:12  ·  Playing'),
-  ('Velvet Notes', '2:43'),
-  ('Soft Moon', '3:36 · Saved'),
-  ('Hollow Road', '4:29'),
-  ('Second Sky', '4:51 · Saved'),
-  ('Amber Garden', '3:25 · Saved'),
-  ('Distant Tide', '4:18'),
-  ('Iron Radio', '2:21'),
-  ('Dust Static', '3:14 · Saved'),
-  ('Blue Engine', '4:07'),
+/// Title and lower line of each track of the album.
+final _tracks = [
+  for (final track in sampleLibrary.tracksOf(sampleLibrary.albums.first))
+    (
+      track.title!,
+      track.uuidId == sampleLibrary.playing.uuidId
+          ? '${track.formattedDuration}  ·  Playing'
+          : track.isDownloaded
+          ? '${track.formattedDuration} · Saved'
+          : track.formattedDuration,
+    ),
 ];
-const _albums = [
-  ('White Room', 'Mira Velde'),
-  ('Signal Fires', 'Halcyon Pier'),
-  ('Long Division', 'The Quiet Engines'),
-  ('Two Lamps', 'Lantern Coast'),
-  ('Weather Report', 'Tessel Grey'),
-  ('Ferry Songs', 'Oda Brink'),
-  ('Grey Weather', 'Tessel Grey'),
-  ('Lamp Row', 'Halcyon Pier'),
+
+/// Title and artist of each album, the one that was added last first.
+final _albums = [
+  for (final album in sampleLibrary.albums.reversed)
+    (album.name!, album.artist!),
 ];
 
 const _albumTitle = 'Salt and Signal';
@@ -68,24 +64,61 @@ class SamplePages {
   /// its first line.
   final bool isWide;
 
-  /// The Albums tab of the library. [isSelecting] is its select mode, with a
-  /// bar.
-  PageSpec library({bool isSelecting = false}) => PageSpec(
+  /// The Albums tab of the library, with [listHead] above its albums where that
+  /// is given. [isSelecting] is its select mode, with a bar. No music matches
+  /// [searchWithoutMatch], which stands in its search field, and the counts are
+  /// those of the matches.
+  PageSpec library({
+    bool isSelecting = false,
+    String? searchWithoutMatch,
+    Widget? listHead,
+  }) => PageSpec(
     title: PageTitle(
       'Library',
-      lineBelow: isWide
-          ? '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks'
-          : '23 albums',
+      lineBelow: _libraryCounts(hasMatch: searchWithoutMatch == null),
     ),
     headerButtons: isWide ? const [] : const [_Shuffle(), _SettingsSign()],
-    tools: _libraryTools,
+    tools: _libraryTools(searchText: searchWithoutMatch ?? ''),
     select: SelectButton(isSelecting: isSelecting, onTap: _ignore),
     bottomSlot: isSelecting ? const _SelectBar() : null,
-    body: _albumTiles,
+    body: [
+      if (listHead != null)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            isWide ? 40 : 18,
+            8,
+            isWide ? 40 : 16,
+            8,
+          ),
+          sliver: SliverToBoxAdapter(child: listHead),
+        ),
+      if (searchWithoutMatch case final text?)
+        _noResultsFor(text)
+      else
+        ..._albumTiles,
+    ],
   );
 
-  PageTools get _libraryTools =>
-      const PageTools(tabs: _Tabs(), search: _Search(), sort: _SortAndFilter());
+  String _libraryCounts({required bool hasMatch}) =>
+      switch ((isWide, hasMatch)) {
+        (true, true) => '6 artists  ·  23 albums  ·  7 singles  ·  219 tracks',
+        (true, false) => '0 artists  ·  0 albums  ·  0 singles  ·  0 tracks',
+        (false, true) => '23 albums',
+        (false, false) => '0 albums',
+      };
+
+  Widget _noResultsFor(String text) => SliverPadding(
+    padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 18, vertical: 8),
+    sliver: SliverToBoxAdapter(child: _Words('No results for “$text”.')),
+  );
+
+  PageTools _libraryTools({String searchText = '', bool stays = false}) =>
+      PageTools(
+        tabs: const _Tabs(),
+        search: _Search(searchText),
+        sort: const _SortAndFilter(),
+        stays: stays,
+      );
 
   /// The compact album, which draws its cover, its title and the line of its
   /// tracks itself.
@@ -155,12 +188,7 @@ class SamplePages {
       Button(label: 'Shuffle', sign: .shuffle, onTap: _ignore),
       Button(label: 'Play next', onTap: _ignore),
     ],
-    tools: PageTools(
-      tabs: _libraryTools.tabs,
-      search: _libraryTools.search,
-      sort: _libraryTools.sort,
-      stays: true,
-    ),
+    tools: _libraryTools(stays: true),
     select: const SelectButton(isSelecting: true, onTap: _ignore),
     bottomSlot: const _SelectBar(),
     slimHead: _slimHeadWith(),
@@ -180,7 +208,7 @@ class SamplePages {
 
   List<Widget> get _albumTiles => [
     SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 18, vertical: 8),
       sliver: SliverGrid.builder(
         itemCount: 40,
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -311,23 +339,6 @@ class _AlbumTile extends StatelessWidget {
   }
 }
 
-/// A button that is narrower than it would be by itself: [width] pixels, and
-/// more where the text is large.
-class _AtMost extends StatelessWidget {
-  const _AtMost(this.width, {required this.child});
-
-  final double width;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      maxWidth: MediaQuery.textScalerOf(context).scale(width),
-    ),
-    child: child,
-  );
-}
-
 class _Shuffle extends StatelessWidget {
   const _Shuffle();
 
@@ -363,7 +374,9 @@ class _SettingsSign extends StatelessWidget {
 }
 
 class _Search extends StatelessWidget {
-  const _Search();
+  const _Search(this.text);
+
+  final String text;
 
   @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(
@@ -371,7 +384,8 @@ class _Search extends StatelessWidget {
       width: layout.atLeast(.wide) ? 228 : double.infinity,
       child: TextField(
         hint: 'Search albums',
-        text: '',
+        text: text,
+        hasClearButton: true,
         size: layout.atLeast(.wide) ? .low : .regular,
         sign: .search,
         onChanged: (_) {},
@@ -521,31 +535,6 @@ class _SelectBar extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// The bell of the frame, with the [count] of what is new when there is any.
-class SampleBell extends StatelessWidget {
-  const SampleBell({super.key, this.count});
-
-  final int? count;
-
-  @override
-  Widget build(BuildContext context) => switch (count) {
-    final count? => _AtMost(
-      64,
-      child: Button(
-        label: '$count',
-        kind: .primary,
-        sign: .notifications,
-        onTap: _ignore,
-      ),
-    ),
-    null => const SizedBox(
-      width: 44,
-      height: 44,
-      child: Center(child: Sign(.notifications, label: 'Notifications')),
-    ),
-  };
 }
 
 /// Takes the room of the queue beside a page.

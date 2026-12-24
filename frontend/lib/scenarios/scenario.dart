@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:frontend/ui/shell/app_root.dart';
 
 /// One screen worth capturing: what to do to get there, and its log words.
 @immutable
@@ -19,6 +21,7 @@ final class ScenarioScreen {
   const ScenarioScreen({
     required this.home,
     this.overrides = const [],
+    this.opener,
     required this.steps,
   });
 
@@ -26,6 +29,12 @@ final class ScenarioScreen {
 
   /// Fake data sources only; view models stay real.
   final List<Override> overrides;
+
+  /// Makes what opens the destinations that the view models ask for, once. Its
+  /// context is inside the root navigator, and both arguments last as long as
+  /// the run. Null fails the run at the first destination, and names it.
+  final DestinationOpener Function(BuildContext context, WidgetRef ref)? opener;
+
   final List<ScenarioStep> steps;
 }
 

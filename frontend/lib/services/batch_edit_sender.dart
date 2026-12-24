@@ -166,7 +166,8 @@ class BatchEditSender {
             'The artist or one of their tracks is no longer on the server.',
         },
         (413, _) => editTooLargeRejectionReason,
-        (422, _) || (409, 'name_in_use') => rejectionReasonFrom(e),
+        (422, _) ||
+        (409, 'name_in_use' || 'album_name_in_use') => rejectionReasonFrom(e),
         // Made again, the edit gets an id of its own.
         (409, 'operation_conflict') =>
           'The server did not accept this edit. Make it again.',

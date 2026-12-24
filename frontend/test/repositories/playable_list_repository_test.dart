@@ -103,6 +103,26 @@ void _collectionTests() {
         );
       }
     });
+
+    test('only those a filter for a pick keeps', () async {
+      await seedPlayableLibrary(_db, downloaded: {'b', 'd', 'g'});
+      await (_db.update(_db.trackmetadata)
+            ..where((t) => t.uuidId.isIn(['a', 'd', 'h'])))
+          .write(const TrackmetadataCompanion(codec: Value('flac')));
+
+      for (final (kind, filter, tracks) in [
+        (MediaKind.artists, LibraryFilter.notOnDevice, 'fheac'),
+        (MediaKind.albums, LibraryFilter.notOnDevice, 'ceaf'),
+        (MediaKind.artists, LibraryFilter.flacOnly, 'hda'),
+        (MediaKind.albums, LibraryFilter.flacOnly, 'da'),
+      ]) {
+        expect(
+          await _tracks(QueryList(ListQuery(kind: kind, filter: filter))),
+          tracks,
+          reason: '${kind.name}, ${filter.name}',
+        );
+      }
+    });
   });
 }
 
