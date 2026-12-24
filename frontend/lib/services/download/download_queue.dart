@@ -130,6 +130,7 @@ class DownloadJob {
     coverArtId: coverArtId,
     duration: duration,
     masterSizeBytes: masterSizeBytes,
+    masterBitrateKbps: masterBitrateKbps,
     quality: quality,
     status: status,
     replacesFilePath: replacesFilePath,

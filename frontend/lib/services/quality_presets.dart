@@ -3,6 +3,7 @@
 /// understands without round-tripping.
 library;
 
+import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
 import 'package:frontend/models/ui/track_ui.dart';
 
 const String originalQuality = 'original';
@@ -35,12 +36,37 @@ bool isValidQuality(String? quality) {
 bool sendsMasterFile({
   required String quality,
   required double? masterBitrateKbps,
-}) => throw UnimplementedError();
+}) {
+  if (quality == originalQuality) return true;
+  final preset = int.tryParse(quality);
+  final kbps = masterBitrateKbps?.truncate();
+  // The server takes a bitrate of 0 for not known.
+  return preset != null && kbps != null && kbps > 0 && kbps <= preset;
+}
 
 /// Whether the downloaded file of [track] is, as far as this device can tell,
 /// what the server would send for its quality now. A file the server converted
 /// tells nothing of a change of the original's own audio.
-bool isKeptAudioCurrent(TrackUI track) => throw UnimplementedError();
+bool isKeptAudioCurrent(TrackUI track) {
+  final quality = track.downloadedQuality;
+  final wasConverted =
+      quality != null &&
+      track.downloadedCodec == transcodedCodec &&
+      track.downloadedBitrateKbps?.toString() == quality;
+  if (wasConverted &&
+      !sendsMasterFile(
+        quality: quality,
+        masterBitrateKbps: track.bitrateKbps,
+      )) {
+    return true;
+  }
+  return isDownloadedAudioUnchanged(
+    downloadedCodec: track.downloadedCodec,
+    codec: track.codec,
+    downloadedBitrateKbps: track.downloadedBitrateKbps?.toDouble(),
+    bitrateKbps: track.bitrateKbps,
+  );
+}
 
 /// About how many bytes a download in [quality] takes: the size of the file on
 /// the server when that is what it sends ([sendsMasterFile]), else the bitrate
@@ -51,7 +77,9 @@ int? expectedDownloadBytes({
   required int? masterSizeBytes,
   required double? masterBitrateKbps,
 }) {
-  if (quality == originalQuality) return masterSizeBytes;
+  if (sendsMasterFile(quality: quality, masterBitrateKbps: masterBitrateKbps)) {
+    return masterSizeBytes;
+  }
   final kbps = int.tryParse(quality);
   if (kbps == null || duration == null) return null;
   return (kbps * 1000 / 8 * duration).round();

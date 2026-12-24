@@ -1,7 +1,6 @@
 import 'package:frontend/features/downloads/viewmodel/downloads_reading.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_state.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -149,13 +148,7 @@ ChangedDownloadRow _changedRow(
   offersRedownload: !isOffline && !isRedownloading,
 );
 
-AudioChange? _audioChange(TrackUI track) =>
-    isDownloadedAudioUnchanged(
-      downloadedCodec: track.downloadedCodec,
-      codec: track.codec,
-      downloadedBitrateKbps: track.downloadedBitrateKbps?.toDouble(),
-      bitrateKbps: track.bitrateKbps,
-    )
+AudioChange? _audioChange(TrackUI track) => isKeptAudioCurrent(track)
     ? null
     : AudioChange(
         downloadedCodec: track.downloadedCodec,

@@ -77,7 +77,7 @@ class DuplicateBanners {
     DeviceTimeFormatter times = const DeviceTimeFormatter(),
   }) {
     DuplicateRow stagedRow(DuplicateMatch m) =>
-        _stagedRow(m, item.batchUuid, sameUpload, times);
+        _stagedRow(m, item.batchUuid, sameUpload, times, nowUtcMs);
     final check = item.duplicateCheck;
     final thisFile = joinKnownFacts([
       _codec(item.detectedMetadata?.codec),
@@ -120,9 +120,7 @@ class DuplicateBanners {
 
     // List.sort is not stable; sort by (comparison, original index).
     List<DuplicateMatch> sorted(List<DuplicateMatch> l) {
-      final idx = <DuplicateMatch, int>{
-        for (var i = 0; i < l.length; i++) l[i]: i,
-      };
+      final idx = {for (var i = 0; i < l.length; i++) l[i]: i};
       return [...l]..sort((a, b) {
         final c = byBest(a, b);
         return c != 0 ? c : idx[a]!.compareTo(idx[b]!);
@@ -244,6 +242,7 @@ DuplicateRow _stagedRow(
   String ownBatchUuid,
   Set<String> sameUpload,
   DeviceTimeFormatter times,
+  int? nowUtcMs,
 ) {
   final s = m.subject as StagedItemSubject;
   final name = s.filename;
@@ -258,8 +257,12 @@ DuplicateRow _stagedRow(
   if (s.batchUuid != null &&
       (s.batchUuid == ownBatchUuid || sameUpload.contains(s.batchUuid))) {
     where = 'in this upload';
-  } else if (s.batchCreatedAt != null) {
-    where = 'in your upload from ${times.time(s.batchCreatedAt! * 1000)}';
+  } else if (s.batchCreatedAt case final createdAt?) {
+    final ms = createdAt * 1000;
+    DateTime dayOf(int utcMs) => localDateOf(utcMs, offsetAt: times.offsetAt);
+    final isToday = nowUtcMs != null && dayOf(ms) == dayOf(nowUtcMs);
+    final sent = isToday ? times.time(ms) : times.dateTime(ms);
+    where = 'in your upload from $sent';
   } else {
     where = 'in another upload';
   }

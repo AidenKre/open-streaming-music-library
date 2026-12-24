@@ -108,6 +108,7 @@ class ReviewItemView {
       item,
       chosen: chosen,
       sameUpload: sameUpload,
+      nowUtcMs: nowUtcMs,
     );
     final conflict = state == ServerItemState.duplicateConflict
         ? DuplicateConflictView.of(item)

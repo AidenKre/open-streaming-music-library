@@ -585,18 +585,6 @@ class OwnedFileCleanupEntries extends Table {
     #expectedSha256,
   },
 )
-@TableIndex(
-  name: 'idx_upload_intents_top_counts',
-  columns: {
-    #localBindingId,
-    #parentItemUuid,
-    #dismissed,
-    #lastState,
-    #lastErrorCode,
-    #batchUuid,
-    #expectedSha256,
-  },
-)
 class UploadIntents extends Table {
   TextColumn get itemUuid => text()();
   TextColumn get batchUuid => text()();

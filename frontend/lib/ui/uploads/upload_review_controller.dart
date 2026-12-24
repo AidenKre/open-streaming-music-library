@@ -19,6 +19,7 @@ import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart'
     show SubmissionConflict;
@@ -266,6 +267,7 @@ class UploadReviewController extends ChangeNotifier
       online: _online,
       chosen: _review.chosenDuplicates(item),
       sameUpload: _batchSet,
+      nowUtcMs: _ref.read(clockProvider).nowUtcMs(),
       otherDeviceSending: _otherDeviceSending,
       transfersPaused: _transfersPaused,
       // A draft not read yet may hold edits: Try again waits for it.

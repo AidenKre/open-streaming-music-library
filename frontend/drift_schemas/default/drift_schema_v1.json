@@ -3428,49 +3428,6 @@
           }
         ]
       }
-    },
-    {
-      "id": 67,
-      "references": [
-        17
-      ],
-      "type": "index",
-      "data": {
-        "on": 17,
-        "name": "idx_upload_intents_top_counts",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "local_binding_id",
-            "order_by": null
-          },
-          {
-            "column": "parent_item_uuid",
-            "order_by": null
-          },
-          {
-            "column": "dismissed",
-            "order_by": null
-          },
-          {
-            "column": "last_state",
-            "order_by": null
-          },
-          {
-            "column": "last_error_code",
-            "order_by": null
-          },
-          {
-            "column": "batch_uuid",
-            "order_by": null
-          },
-          {
-            "column": "expected_sha256",
-            "order_by": null
-          }
-        ]
-      }
     }
   ],
   "fixed_sql": [
@@ -4074,15 +4031,6 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, dismissed, created_at, batch_uuid, selection_index, item_uuid, last_state, last_error_code, expected_sha256)"
-        }
-      ]
-    },
-    {
-      "name": "idx_upload_intents_top_counts",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_top_counts ON upload_intents (local_binding_id, parent_item_uuid, dismissed, last_state, last_error_code, batch_uuid, expected_sha256)"
         }
       ]
     }

@@ -319,7 +319,8 @@ class SyncService {
         for (final dto in tracks) {
           final meta = dto.metadata;
           if (meta.albumId != null && meta.artistId != null) {
-            final hasAlbumName = meta.album != null && meta.album!.isNotEmpty;
+            // As the server: a blank album is none.
+            final hasAlbumName = meta.album?.trim().isNotEmpty ?? false;
             final albumRow = AlbumsCompanion(
               id: Value(meta.albumId!),
               name: hasAlbumName ? Value(meta.album) : const Value(null),
