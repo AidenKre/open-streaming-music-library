@@ -23,6 +23,7 @@ final editsToAnswerActivityProvider = Provider<List<ActivityItem>>((ref) {
       destination: const OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
       isWork: false,
+      problemCount: counts.conflicted + counts.rejected,
     ),
   ];
 });

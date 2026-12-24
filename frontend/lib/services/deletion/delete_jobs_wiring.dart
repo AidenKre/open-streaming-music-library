@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -129,10 +130,11 @@ class DeleteJobsLossReporter implements LossReporter {
   @override
   Future<String?> pendingLossSummary() async {
     final count = await pendingCount();
-    return switch (count) {
-      0 => null,
-      1 => '1 deletion not yet confirmed',
-      _ => '$count deletions not yet confirmed',
-    };
+    if (count == 0) return null;
+    return countText(
+      count,
+      '1 deletion not yet confirmed',
+      'deletions not yet confirmed',
+    );
   }
 }

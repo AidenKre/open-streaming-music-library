@@ -1,10 +1,12 @@
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 
 /// Deliberately names all three kinds of server-side change: staleness is
 /// revision-derived, so a tag or artwork edit made elsewhere flags a download
 /// just like a master conversion does.
 String staleDownloadsBannerLabel(int count) =>
-    '$count downloaded track${count == 1 ? '' : 's'} changed on the server '
+    '${countText(count, '1 downloaded track', 'downloaded tracks')} '
+    'changed on the server '
     'since you downloaded ${count == 1 ? 'it' : 'them'} '
     '(audio, tags, or artwork).';
 

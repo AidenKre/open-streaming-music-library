@@ -234,7 +234,7 @@ void main() {
       await insertEdit(db, 'p2', status: 'pending');
       await insertEdit(db, 'c1', status: 'conflicted');
       await pumpBanner(tester, db);
-      expect(find.text('2 edits pending • 1 conflict'), findsOneWidget);
+      expect(find.text('2 edits pending • 1 edit in conflict'), findsOneWidget);
 
       await insertEdit(db, 'c2', status: 'conflicted');
       // customStatement does not notify drift's streams; a real write does.

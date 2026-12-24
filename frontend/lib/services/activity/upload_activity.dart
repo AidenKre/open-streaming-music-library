@@ -52,9 +52,8 @@ final _overLimitIdsProvider = NotifierProvider<_OverLimitIds, Set<String>>(
 
 String _idOf(UploadRunSummary run) => 'upload:${run.runId}';
 
-/// The counts also cover runs that no longer offer Cancel. The ids are fixed,
-/// so a closed banner also hides uploads that join its count later, until the
-/// count is 0. Possible duplicates have an item of their own.
+/// The counts also cover runs that no longer offer Cancel. Possible
+/// duplicates have an item of their own.
 List<ActivityItem> _countItems(UploadCounts counts) {
   final attention = counts.needsAttention - counts.possibleDuplicates;
   final review = counts.readyForReview;
@@ -72,6 +71,7 @@ List<ActivityItem> _countItems(UploadCounts counts) {
         destination: const OpenUploads(),
         endedTitle: 'No upload needs attention',
         isWork: false,
+        problemCount: attention,
       ),
     if (review > 0)
       ActivityItem(

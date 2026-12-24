@@ -61,7 +61,9 @@ ActivityItem _itemFor(DeleteJob job, ActivitySeverity severity, String title) =>
       severity: severity,
       title: title,
       destination: const OpenDeletionJobs(),
-      endedTitle: 'Deletion ended',
+      // Only a job that completed stops being reported without being
+      // acknowledged.
+      endedTitle: 'Deleted ${_tracks(job)}',
       isWork: true,
       progress: _progress(job),
     );

@@ -13,6 +13,7 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,6 +48,7 @@ final queueRepositoryProvider = Provider<QueueRepository>((ref) {
   final repo = QueueRepository(
     ref.read(databaseProvider),
     random: ref.read(queueRandomProvider),
+    clock: ref.read(clockProvider),
   );
   ref.onDispose(repo.close);
   return repo;

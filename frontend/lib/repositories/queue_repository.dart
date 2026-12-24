@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/clock.dart';
 
 abstract final class QueueItemTypes {
   static const main = 'main';
@@ -166,12 +167,18 @@ class QueueRepository {
   /// What a new sticky-shuffle queue draws from (injected, so tests
   /// can seed it; the scope passes `queueRandomProvider`).
   final Random _random;
+  final Clock _clock;
   String? _token;
   bool _closed = false;
 
-  QueueRepository(this._db, {ServerBindingRepository? binding, Random? random})
-    : _binding = binding ?? ServerBindingRepository(_db),
-      _random = random ?? Random();
+  QueueRepository(
+    this._db, {
+    ServerBindingRepository? binding,
+    Random? random,
+    Clock clock = const SystemClock(),
+  }) : _binding = binding ?? ServerBindingRepository(_db),
+       _random = random ?? Random(),
+       _clock = clock;
 
   /// The tables a [_trackEntrySelect] query reads (for its watchers).
   Set<TableInfo<Table, Object?>> get _trackEntryTables => {
@@ -1582,6 +1589,5 @@ class QueueRepository {
     );
   }
 
-  static int _timestampSeconds() =>
-      DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  int _timestampSeconds() => _clock.nowUtcMs() ~/ 1000;
 }

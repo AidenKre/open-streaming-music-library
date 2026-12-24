@@ -945,7 +945,7 @@ void main() {
         db,
         onPatch: (_) async => ++patches == 1
             ? http.Response(
-                jsonEncode({'detail': 'locked field'}),
+                jsonEncode({'detail': 'Year is locked.'}),
                 422,
                 headers: {'content-type': 'application/json'},
               )
@@ -999,7 +999,7 @@ void main() {
       final outbox = _container(
         db,
         onPatch: (_) async => http.Response(
-          jsonEncode({'detail': 'locked field'}),
+          jsonEncode({'detail': 'Year is locked.'}),
           422,
           headers: {'content-type': 'application/json'},
         ),
@@ -2275,7 +2275,7 @@ void main() {
         headers: {'content-type': 'application/json'},
       ),
       '422': () => http.Response(
-        jsonEncode({'detail': 'locked field'}),
+        jsonEncode({'detail': 'Year is locked.'}),
         422,
         headers: {'content-type': 'application/json'},
       ),

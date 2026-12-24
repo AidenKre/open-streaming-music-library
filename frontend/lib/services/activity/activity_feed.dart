@@ -18,16 +18,15 @@ abstract interface class ActivityFeedCommands {
 /// - An item a source still reports takes that report's fields and keeps its
 ///   place and its [ActivityItem.dismissedFromBanner].
 /// - One no source reports any more stays, [ActivityItem.cleared], under its
-///   [ActivityItem.endedTitle], until it is dismissed. A condition or a count
+///   [ActivityItem.endedTitle], until it is removed. A condition or a count
 ///   whose banner was dismissed before leaves at once. Work
 ///   ([ActivityItem.isWork]) stays then too: the user has yet to see that it
 ///   has ended.
 /// - One whose id is in `activityWithdrawnIdsProvider` leaves at once.
 /// - A cleared item that is reported again is no longer cleared, and one that
 ///   had left is a new item. The banner of neither is dismissed.
-/// - A dismissed item whose report is more severe than before shows its
-///   banner again: the user has not seen the new condition. An equal or
-///   lower severity keeps the dismissal.
+/// - A dismissed item whose report is more severe than before, or counts more
+///   problems, shows its banner again: the user has not seen the new one.
 class ActivityFeed extends Notifier<List<ActivityItem>>
     implements ActivityFeedCommands {
   @override
@@ -39,14 +38,17 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
     return _reports();
   }
 
-  /// Assigns only when the merged list differs, so watchers of an unchanged
-  /// feed do not rebuild on every progress tick.
-  void _update() {
-    final next = _merge(
+  void _update() => _set(
+    _merge(
       state,
       _reports(),
       withdrawn: ref.read(activityWithdrawnIdsProvider),
-    );
+    ),
+  );
+
+  /// Assigns only a list that differs, so watchers of an unchanged feed do not
+  /// rebuild on every progress tick.
+  void _set(List<ActivityItem> next) {
     if (!listEquals(next, state)) state = next;
   }
 
@@ -55,20 +57,20 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
   ];
 
   @override
-  void removeEnded(Iterable<String> ids) => throw UnimplementedError();
+  void dismissFromBanner(String id) => _set([
+    for (final item in state)
+      item.id == id && !item.cleared
+          ? item.flagged(cleared: false, dismissedFromBanner: true)
+          : item,
+  ]);
 
   @override
-  void dismissFromBanner(String id) {
-    final index = state.indexWhere((item) => item.id == id);
-    if (index < 0) return;
-    final item = state[index];
-    final next = [...state];
-    if (item.cleared) {
-      next.removeAt(index);
-    } else {
-      next[index] = item.flagged(cleared: false, dismissedFromBanner: true);
-    }
-    state = next;
+  void removeEnded(Iterable<String> ids) {
+    final asked = ids.toSet();
+    _set([
+      for (final item in state)
+        if (!item.cleared || !asked.contains(item.id)) item,
+    ]);
   }
 }
 
@@ -82,11 +84,11 @@ List<ActivityItem> _merge(
   for (final old in previous) {
     final report = reported.remove(old.id);
     if (report != null) {
-      final risen = report.severity.index > old.severity.index;
       merged.add(
         report.flagged(
           cleared: false,
-          dismissedFromBanner: old.dismissedFromBanner && !risen,
+          dismissedFromBanner:
+              old.dismissedFromBanner && !_isWorse(report, old),
         ),
       );
     } else if ((old.isWork || !old.dismissedFromBanner) &&
@@ -96,6 +98,13 @@ List<ActivityItem> _merge(
   }
   merged.addAll(reported.values);
   return merged;
+}
+
+/// Whether [report] tells a problem that the banner of [old] did not.
+bool _isWorse(ActivityItem report, ActivityItem old) {
+  final (now, before) = (report.problemCount, old.problemCount);
+  return report.severity.index > old.severity.index ||
+      (now != null && before != null && now > before);
 }
 
 final activityFeedProvider = NotifierProvider<ActivityFeed, List<ActivityItem>>(
