@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
+import 'package:frontend/services/settings_service.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
@@ -96,7 +97,11 @@ void _questionRender(String theme) {
     for (final window in [compactWindow, wideWindow]) {
       final app = ItemMenuApp(
         tester,
-        testContainer(offline: false, overrides: ScenarioItems().overrides),
+        testContainer(
+          offline: false,
+          settings: const AppSettings(),
+          overrides: ScenarioItems().overrides,
+        ),
       );
       await captureRenders(
         tester,
