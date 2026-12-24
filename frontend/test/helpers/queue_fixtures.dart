@@ -13,3 +13,14 @@ Future<int> playOrderCount(AppDatabase db, int sessionId) async {
       .getSingle();
   return row.read<int>('c');
 }
+
+/// Makes [db] refuse to delete the queue entry [itemId], until
+/// [allowQueueRemovals].
+Future<void> refuseQueueRemoval(AppDatabase db, int itemId) =>
+    db.customStatement(
+      'CREATE TRIGGER refuse_removal BEFORE DELETE ON queue_session_items '
+      "WHEN OLD.item_id = $itemId BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+
+Future<void> allowQueueRemovals(AppDatabase db) =>
+    db.customStatement('DROP TRIGGER refuse_removal');

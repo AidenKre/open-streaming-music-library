@@ -26,7 +26,7 @@ import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/providers.dart' show databaseProvider;
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -312,7 +312,7 @@ void main() {
           return intents.stream;
         }),
         uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
-        uploadedTrackProvider.overrideWith(
+        libraryTrackProvider.overrideWith(
           (ref, uuid) =>
               (tracks[uuid] ??= StreamController<TrackUI?>.broadcast()).stream,
         ),
@@ -1250,7 +1250,7 @@ void main() {
       c.dispose();
     });
 
-    test('r1 (7B.2d) #1 closed as a duplicate is reported as already in the '
+    test('closed as a duplicate is reported as already in the '
         'library; an import is not', () async {
       final c = await started();
       local({'a': ('committing', null)});
@@ -1417,7 +1417,7 @@ void main() {
   // advance or the note (the advance follows the durable result); the read
   // is tried again, so View track still appears. The library sync itself is
   // the model's (upload_import_sync_test.dart).
-  group('U32-FE-UPL-REVIEW-B-01 a failed read at the import', () {
+  group('a failed read at the import', () {
     test('still advances and notes the import', () async {
       final c = await started();
       local({'a': ('committing', null), 'b': ('review_ready', null)});
@@ -1494,7 +1494,7 @@ void main() {
     );
   });
 
-  group('U32-FE-UPL-REVIEW-B-01 review r1', () {
+  group('reading the track again after the import', () {
     Future<UploadReviewControls> importedWithFailedRead() async {
       final c = await started(at: 'c');
       local({'c': ('committing', null)});
@@ -1506,7 +1506,7 @@ void main() {
       return c;
     }
 
-    test('#2 a retry read still under way is not started again', () async {
+    test('a retry read still under way is not started again', () async {
       final c = await importedWithFailedRead();
       review.holdEachRead = true;
       review.calls.clear();
@@ -1526,7 +1526,7 @@ void main() {
       c.dispose();
     });
 
-    test('#3 a Refresh after the failed read fills View track; no more '
+    test('a Refresh after the failed read fills View track; no more '
         'retry reads', () async {
       final c = await importedWithFailedRead();
       review.snap = [
@@ -1564,7 +1564,7 @@ void main() {
     }
 
     test(
-      'B-07 a read refused for good is not asked again on later changes',
+      'a read refused for good is not asked again on later changes',
       () async {
         final c = await importedWithRefusedRead(
           ApiException(404, '{"detail": {"error": "upload_item_not_found"}}'),
@@ -1587,16 +1587,13 @@ void main() {
         ApiException(409, '{"detail": {"error": "busy", "retryable": true}}'),
       ),
     ]) {
-      test(
-        'B-07 a refusal that may change ($name) is still asked again',
-        () async {
-          final c = await importedWithRefusedRead(error);
-          local({'c': ('imported', null), 'b': ('review_ready', null)});
-          await settle();
-          expect(review.calls, contains('item c'));
-          c.dispose();
-        },
-      );
+      test('a refusal that may change ($name) is still asked again', () async {
+        final c = await importedWithRefusedRead(error);
+        local({'c': ('imported', null), 'b': ('review_ready', null)});
+        await settle();
+        expect(review.calls, contains('item c'));
+        c.dispose();
+      });
     }
   });
 
@@ -1630,11 +1627,11 @@ void main() {
     });
   });
 
-  group('review r1', () {
+  group('moving while the review reads its items', () {
     // The move does not wait for the re-read, so the screen, the draft and
     // the submit are on the new item at once and stay together while the
     // re-read is out.
-    test('#4 while Next re-reads the next item, the screen, the draft and '
+    test('while Next re-reads the next item, the screen, the draft and '
         'the submit stay on the item shown', () async {
       final c = await started();
       review.itemGate = Completer<void>();
@@ -1656,7 +1653,7 @@ void main() {
     });
 
     // Navigation never waits on a gated network read.
-    test('7-R1-20 a held re-read never blocks Next or Previous', () async {
+    test('a held re-read never blocks Next or Previous', () async {
       final c = await started();
       review.itemGate = Completer<void>();
       var moved = false;
@@ -1677,26 +1674,23 @@ void main() {
       c.dispose();
     });
 
-    test(
-      '7-R1-20 the re-read lands later and updates the item it read',
-      () async {
-        final c = await started();
-        review.itemGate = Completer<void>();
-        review.server['b'] = _item('b', index: 1, version: 5);
-        unawaited(c.next());
-        await settle();
-        expect(c.current!.itemUuid, 'b');
-        expect(c.current!.reviewVersion, 1);
+    test('the re-read lands later and updates the item it read', () async {
+      final c = await started();
+      review.itemGate = Completer<void>();
+      review.server['b'] = _item('b', index: 1, version: 5);
+      unawaited(c.next());
+      await settle();
+      expect(c.current!.itemUuid, 'b');
+      expect(c.current!.reviewVersion, 1);
 
-        review.itemGate!.complete();
-        await settle();
-        expect(c.current!.itemUuid, 'b');
-        expect(c.current!.reviewVersion, 5);
-        c.dispose();
-      },
-    );
+      review.itemGate!.complete();
+      await settle();
+      expect(c.current!.itemUuid, 'b');
+      expect(c.current!.reviewVersion, 5);
+      c.dispose();
+    });
 
-    test('7-R1-20 a re-read that lands after the user moved on does not move '
+    test('a re-read that lands after the user moved on does not move '
         'the review back', () async {
       final c = await started();
       review.itemGate = Completer<void>();
@@ -1714,7 +1708,7 @@ void main() {
       c.dispose();
     });
 
-    test('7-R1-20 leaving the page while a re-read is held is quiet', () async {
+    test('leaving the page while a re-read is held is quiet', () async {
       final c = await started();
       review.itemGate = Completer<void>();
       unawaited(c.next());
@@ -1726,7 +1720,7 @@ void main() {
 
     // The confirm sheet acts on the item and review version it was opened
     // for.
-    test('7-R1-01 a confirm for an item the review has moved away from '
+    test('a confirm for an item the review has moved away from '
         'sends nothing', () async {
       final c = await started();
       final target = (c.current!.itemUuid, c.current!.reviewVersion);
@@ -1744,7 +1738,7 @@ void main() {
       c.dispose();
     });
 
-    test('7-R1-01 a confirm for an older review version of the item sends '
+    test('a confirm for an older review version of the item sends '
         'nothing; the current version still can', () async {
       final c = await started();
       final opened = c.current!.reviewVersion;
@@ -1776,7 +1770,7 @@ void main() {
       c.dispose();
     });
 
-    test('7-R1-01 a confirm after the item was imported and the review '
+    test('a confirm after the item was imported and the review '
         'advanced never imports the next item', () async {
       final c = await started();
       review.server['a'] = _item('a', state: 'imported', result: 't-1');
@@ -1802,7 +1796,7 @@ void main() {
 
     // A move whose draft load lands after a newer move is dropped; the newer
     // move's item stays.
-    test('7-R1-29 at b, Next to c held, then Previous to a: the review '
+    test('at b, Next to c held, then Previous to a: the review '
         'stays at a when c finally loads', () async {
       final c = await started(at: 'b');
       review.draftGates['c'] = Completer<void>();
@@ -1822,7 +1816,7 @@ void main() {
 
     // Background re-reads of one item can land out of order; the newest read
     // wins.
-    test('R-3 an older re-read of an item landing last does not undo a newer '
+    test('an older re-read of an item landing last does not undo a newer '
         'one', () async {
       final c = await started();
       review.holdEachRead = true;
@@ -1850,7 +1844,7 @@ void main() {
     // A snapshot load (Refresh) replaces the items too: it goes through the
     // same order as the per-item re-reads, so the newest read of an item wins
     // whichever kind it is.
-    test('7-R2-04 a Refresh started before a newer re-read and landing '
+    test('a Refresh started before a newer re-read and landing '
         'after it does not undo it', () async {
       final c = await started();
       review.snapshotGate = Completer<void>();
@@ -1868,7 +1862,7 @@ void main() {
       c.dispose();
     });
 
-    test('7-R2-04 an older re-read landing after a newer Refresh does not '
+    test('an older re-read landing after a newer Refresh does not '
         'undo it', () async {
       final c = await started();
       review.holdEachRead = true;
@@ -1891,7 +1885,7 @@ void main() {
 
     // Which items the review holds comes from a snapshot too: an older
     // Refresh landing after a newer one changes nothing.
-    test('7-R2-04 an older Refresh landing after a newer one does not undo '
+    test('an older Refresh landing after a newer one does not undo '
         'its list', () async {
       final c = await started();
       final first = Completer<void>();
@@ -1910,7 +1904,7 @@ void main() {
       c.dispose();
     });
 
-    test('#4 a second tap while moving: the latest move wins', () async {
+    test('a second tap while moving: the latest move wins', () async {
       final c = await started();
       review.itemGate = Completer<void>();
       final first = c.next();
@@ -1926,7 +1920,7 @@ void main() {
 
     // The sync is not the controller's (no gate here); the advance and a
     // later move still hold.
-    test('#5 moving after the import advance: the review stays where the '
+    test('moving after the import advance: the review stays where the '
         'user went', () async {
       final c = await started();
       local({'a': ('committing', null)});
@@ -1943,7 +1937,7 @@ void main() {
       c.dispose();
     });
 
-    test('#6 a draft that cannot be saved is not an uncaught error', () async {
+    test('a draft that cannot be saved is not an uncaught error', () async {
       review.saveError = Exception('fenced');
       final c = await started();
       c.editChanged(const MetadataEdit.empty().set('title', 'x'));
@@ -1952,7 +1946,7 @@ void main() {
       c.dispose();
     });
 
-    test('#7 a draft that cannot be read still moves, with no edits', () async {
+    test('a draft that cannot be read still moves, with no edits', () async {
       final c = await started();
       review.draftError = Exception('reset');
       await c.next();
@@ -1961,18 +1955,15 @@ void main() {
       c.dispose();
     });
 
-    test(
-      '#9 a Refresh that changes the current item stops the preview',
-      () async {
-        final c = await started(at: 'b');
-        preview.calls.clear();
-        review.snap = [_item('a', index: 0), _item('c', index: 2)];
-        await c.refresh();
-        expect(c.current!.itemUuid, isNot('b'));
-        expect(preview.calls, contains('close'));
-        c.dispose();
-      },
-    );
+    test('a Refresh that changes the current item stops the preview', () async {
+      final c = await started(at: 'b');
+      preview.calls.clear();
+      review.snap = [_item('a', index: 0), _item('c', index: 2)];
+      await c.refresh();
+      expect(c.current!.itemUuid, isNot('b'));
+      expect(preview.calls, contains('close'));
+      c.dispose();
+    });
   });
 
   group('Try again', () {

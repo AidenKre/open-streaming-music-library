@@ -4,7 +4,6 @@
 // review page is open. Model code: nothing from ui/.
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
@@ -13,6 +12,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart'
     show reviewResolvedStates;
 import 'package:frontend/services/uploads/upload_manager.dart'
     show uploadIntentStoreProvider;
+import 'package:riverpod/riverpod.dart';
 
 /// Runs the library sync on the shared background runner. A sync that did
 /// not run (false) or threw is tried again on the runner's backoff, at most
