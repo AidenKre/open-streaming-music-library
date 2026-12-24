@@ -10,7 +10,7 @@ import 'package:frontend/services/quality_presets.dart';
 
 /// The state of the Downloads page from what the model says ([reading]).
 DownloadsState buildDownloadsState(DownloadsReading reading) {
-  final DownloadsReading(:isOffline, :jobs, :stats) = reading;
+  final DownloadsReading(:isOffline, :jobs) = reading;
   final pending = {
     for (final job in jobs)
       if (job.isPending) job.uuidId,
@@ -45,13 +45,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
           isRedownloading: pending.contains(track.uuidId),
         ),
     ],
-    usage: stats == null
-        ? null
-        : DownloadsUsage(
-            trackCount: stats.count,
-            // No file is empty: a sum of 0 has no known size in it.
-            bytes: stats.totalBytes > 0 ? stats.totalBytes : null,
-          ),
+    usage: reading.usage,
   );
 }
 

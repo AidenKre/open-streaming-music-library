@@ -31,8 +31,9 @@ final class ScenarioScreen {
   final List<Override> overrides;
 
   /// Makes what opens the destinations that the view models ask for, once. Its
-  /// context is inside the root navigator, and both arguments last as long as
-  /// the run. Null fails the run at the first destination, and names it.
+  /// context is inside the root navigator and below the `PageFrameScope` of the
+  /// frame, and both arguments last as long as the run. Null fails the run at
+  /// the first destination, and names it.
   final DestinationOpener Function(BuildContext context, WidgetRef ref)? opener;
 
   final List<ScenarioStep> steps;
