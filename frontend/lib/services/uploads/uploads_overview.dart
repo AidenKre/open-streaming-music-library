@@ -112,7 +112,12 @@ class UploadTallyReads {
     required this.selfCancelled,
     required this.batchesRead,
     this.unsentBatchRuns = const {},
+    this.skippedUnsent = const {},
   });
+
+  /// Per run, its files the library already had when they were picked: they
+  /// were never sent, so no batch's tally counts them.
+  final Map<String, int> skippedUnsent;
 
   final Map<String, String?> unsentBatchRuns;
   final Map<String, String?> batchRuns;

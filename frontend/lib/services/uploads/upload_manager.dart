@@ -292,6 +292,13 @@ class UploadManager {
     timer: _timer,
   );
 
+  /// The sign-in an upload is made or answered under; throws
+  /// [UploadsUnavailable] when it is gone or the manager is closed.
+  Future<String> _signIn() async {
+    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    return token ?? (throw const UploadsUnavailable());
+  }
+
   /// Hashes the sources, leaves out the ones the server would refuse, and
   /// persists the rest as `allocating` intents plus a prepared allocation
   /// submission per batch. Throws [UploadsUnavailable] (and writes nothing)
@@ -303,12 +310,9 @@ class UploadManager {
     List<FileUploadSource> sources, {
     void Function()? onRunStored,
   }) async {
-    if (isClosed) throw const UploadsUnavailable();
-    final advertised = await _feature();
-    if (advertised == null) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
-    final limits = advertised.block.limits;
+    final limits = (await _feature())?.block.limits;
+    if (limits == null) throw const UploadsUnavailable();
+    final token = await _signIn();
 
     // The setting is read at the selection and never later.
     final autoImport = _importWithoutReview();
@@ -364,12 +368,9 @@ class UploadManager {
     required bool autoImport,
     void Function()? onRunStored,
   }) async {
-    if (isClosed) throw const UploadsUnavailable();
-    final advertised = await _feature();
-    if (advertised == null) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
-    final limits = advertised.block.limits;
+    final limits = (await _feature())?.block.limits;
+    if (limits == null) throw const UploadsUnavailable();
+    final token = await _signIn();
 
     final sources = <FileUploadSource>[];
     final unreadable = <String>[];
@@ -650,9 +651,7 @@ class UploadManager {
     bool Function()? stopped,
     void Function(int audioFound)? onProgress,
   }) async {
-    if (isClosed) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     final run = await _runs.find(token, runId);
     final root = run?.rootPath;
     if (run == null ||
@@ -1313,6 +1312,13 @@ class UploadManager {
     if (token != null) await _intents.dismiss(token, itemUuid);
   }
 
+  /// Sends a file the library already has again, as an upload of its own that
+  /// is imported as a second track: only the same file is taken.
+  Future<ReselectOutcome> uploadAnyway(
+    String itemUuid, {
+    FileUploadSource? picked,
+  }) => throw UnimplementedError();
+
   /// Offers a file for an item whose source was lost (`needs_reselect`) or
   /// changed (`source_changed`). Only the identical bytes are accepted; the
   /// item is then sent again under a fresh transfer operation id.
@@ -1526,9 +1532,7 @@ class UploadManager {
     required int reviewVersion,
     required Map<String, dynamic> body,
   }) async {
-    if (isClosed) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     var intent = await _intents.find(token, itemUuid);
     if (intent == null) {
       // An item of another device: read it from the server and adopt it. An
@@ -1597,9 +1601,7 @@ class UploadManager {
       (runId == null) != (batchUuid == null),
       'give exactly one of runId and batchUuid',
     );
-    if (isClosed) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     final failed = {
       for (final MapEntry(:key, :value) in _polling.batches.value.entries)
         if ((value.importFailed ?? 0) > 0) key,

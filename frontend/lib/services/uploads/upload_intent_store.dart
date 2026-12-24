@@ -48,6 +48,7 @@ class NewUploadIntent {
     required this.displayName,
     required this.descriptor,
     this.runId,
+    this.createdAtMs,
   });
   final String itemUuid;
   final String batchUuid;
@@ -57,6 +58,9 @@ class NewUploadIntent {
 
   /// The run the intent belongs to; null = none.
   final String? runId;
+
+  /// The time the list orders the row by; null = when it is inserted.
+  final int? createdAtMs;
 }
 
 class UploadIntentRecord {
@@ -1298,6 +1302,12 @@ class UploadIntentStore {
       'SELECT last_error_code, COUNT(*) AS n FROM upload_intents '
       'WHERE local_binding_id = ?1 AND run_id = ?2 AND last_state = ?3 '
       'AND last_error_code IN (?4, ?5, ?6) GROUP BY last_error_code';
+
+  /// For each run, how many of its files the library already had when they were
+  /// picked: rows that ended `duplicate` and were never sent, so no batch of
+  /// the server counts them.
+  Future<Map<String, int>> skippedUnsentCounts(String bindingToken) =>
+      throw UnimplementedError();
 
   /// For each of [batchUuids] that has intents of this sign-in, the run its
   /// intents belong to (null when they carry none: rows adopted from the

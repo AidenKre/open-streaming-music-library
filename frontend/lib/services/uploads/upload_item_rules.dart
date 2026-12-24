@@ -337,6 +337,13 @@ bool needsUserAttention(String state, String? errorCode) =>
     uploadAttentionStates.contains(state) ||
     isServerRefusedReview(state, errorCode);
 
+/// Whether a row offers Upload anyway: the library already had its file, and
+/// the file was picked on this device ([bytesHere], from
+/// `UploadIntentRecord.bytesOnThisDevice`), so a stored digest tells it from
+/// any other file.
+bool offersUploadAnyway(String state, {required bool bytesHere}) =>
+    throw UnimplementedError();
+
 /// Whether a row offers to show its file in its folder: it is under the Failed
 /// chip, this device knows the file's [sourcePath] and it has a file manager.
 /// [waitsForFolder]: the row's run waits for its folder.
