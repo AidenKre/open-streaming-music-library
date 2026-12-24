@@ -13,6 +13,7 @@ import '../../features/top_bar/fake_top_bar.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
+import '../../helpers/reduced_motion.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/sample_bell.dart';
 import '../design/approved_places.dart' show approvedFrameTimes;
@@ -55,11 +56,7 @@ void _renderTests() {
 
     testWidgets('the approved Home at ${window.size.width} px stands on the '
         'ground without rain where the system reduces motion', (tester) async {
-      final system = tester.platformDispatcher;
-      addTearDown(system.clearAccessibilityFeaturesTestValue);
-      system.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
-        reduceMotion: true,
-      );
+      reduceMotion(tester);
       await _draw(
         tester,
         window,
