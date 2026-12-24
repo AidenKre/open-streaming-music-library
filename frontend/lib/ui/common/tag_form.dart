@@ -180,7 +180,7 @@ class _TagField extends StatefulWidget {
 }
 
 class _TagFieldState extends State<_TagField> {
-  /// More would not fit into an [int].
+  /// As many as always fit into an [int].
   static const _mostDigitsOfNumber = 18;
 
   /// The last text the user made, for a number that is typed as '007'.
