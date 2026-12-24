@@ -8,7 +8,7 @@ import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:file/file.dart' hide FileSystem;
-import 'package:file/local.dart';
+import 'package:file/memory.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,15 +71,12 @@ class _Response implements FileServiceResponse {
   String get fileExtension => '.jpg';
 }
 
-class _TempFileSystem implements FileSystem {
-  _TempFileSystem(this.root);
-  final io.Directory root;
+/// Keeps the pictures in memory: the cache deletes an old one after it has
+/// given out the new one, which can be after the end of a test.
+class _MemoryFileSystem implements FileSystem {
+  final _files = MemoryFileSystem();
   @override
-  Future<File> createFile(String name) async {
-    final file = const LocalFileSystem().file('${root.path}/$name');
-    await file.parent.create(recursive: true);
-    return file;
-  }
+  Future<File> createFile(String name) async => _files.file('/$name');
 }
 
 /// A disk cache that records each call's headers and never completes.
@@ -118,6 +115,7 @@ void main() {
   late _FileService network;
   late JsonCacheInfoRepository repo;
   late CacheManager disk;
+  late _MemoryFileSystem files;
 
   CacheManager realCache(_FileService service) {
     repo = JsonCacheInfoRepository.withFile(repoFile);
@@ -125,7 +123,7 @@ void main() {
       Config(
         'cover_art_auth_test',
         repo: repo,
-        fileSystem: _TempFileSystem(io.Directory('${dir.path}/files')),
+        fileSystem: files,
         fileService: service,
       ),
     );
@@ -135,6 +133,7 @@ void main() {
     dir = await io.Directory.systemTemp.createTemp('cover_art_auth_test_');
     repoFile = io.File('${dir.path}/cache.json');
     network = _FileService();
+    files = _MemoryFileSystem();
     disk = realCache(network);
     // Let the cache open its repository before a test can dispose it.
     await disk.getFileFromCache('warm-up');
@@ -245,7 +244,7 @@ void main() {
           credentials: _alice,
         ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
         expect(uri!.scheme, 'file');
-        expect(io.File.fromUri(uri).existsSync(), isTrue);
+        expect((await files.createFile(uri.path)).existsSync(), isTrue);
         expect(network.fetches.single.url, 'http://srv:1/cover_art/42');
         expect(
           network.fetches.single.headers?['Authorization'],
