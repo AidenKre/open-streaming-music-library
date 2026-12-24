@@ -5,6 +5,7 @@
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/sample_rate_text.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -65,10 +66,7 @@ String? _knownFieldText(
       return kbps == null ? null : '${kbps.round()} kbps';
     case DuplicateField.sampleRate:
       final hz = t.sampleRateHz;
-      if (hz == null) return null;
-      var khz = (hz / 1000).toStringAsFixed(1);
-      if (khz.endsWith('.0')) khz = khz.substring(0, khz.length - 2);
-      return '$khz kHz';
+      return hz == null ? null : formatSampleRate(hz);
     case DuplicateField.duration:
       final s = t.durationS;
       return s == null ? null : formatTrackDuration(s);

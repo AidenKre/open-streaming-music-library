@@ -109,6 +109,8 @@ final class AlbumHeader extends ValueEqual {
   final int? coverArtId;
   final int trackCount;
   final Duration? length;
+
+  /// As a person reads it: 'FLAC'.
   final String? codec;
   final int? sampleRateHz;
 

@@ -28,6 +28,7 @@ class ItemCover extends StatelessWidget {
   const ItemCover({
     super.key,
     this.shape = CoverShape.square,
+    this.tapeInk = OsmlColor.borderStrong,
     this.isPlaying = false,
     this.showsLabel = true,
     this.seed = 0,
@@ -36,8 +37,12 @@ class ItemCover extends StatelessWidget {
 
   final CoverShape shape;
 
+  /// The ink of the tape of a [CoverShape.square] one: the grey of a row or a
+  /// card, or [OsmlColor.secondInk] for the large cover of a page.
+  final OsmlColor tapeInk;
+
   /// Whether something of the item is the current track. The tape or the ring
-  /// is then in the first ink.
+  /// is then in the first ink, whatever [tapeInk] says.
   ///
   /// From a width of 90 pixels on, a square cover also has the label 'Playing'
   /// at its left edge, a little tilted: near the bottom, or near the top where
@@ -78,7 +83,11 @@ class ItemCover extends StatelessWidget {
     final taped = Transform.rotate(
       angle: (noiseAt(seed, 1, 73) - 0.5) * _widestTurn * math.pi / 180,
       child: Tape.onCover(
-        ink: isPlaying ? .firstInk : .borderStrong,
+        ink: isPlaying
+            ? .firstInk
+            : tapeInk == .borderStrong
+            ? .borderStrong
+            : throw UnimplementedError(),
         seed: seed,
         child: isPasted
             ? CropMarks(outside: 3, child: _Pasted(child: picture))
