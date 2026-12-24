@@ -22,6 +22,7 @@ DECLARATION_ONLY = (
     "frontend/lib/features/album/viewmodel/album_commands.dart",
     "frontend/lib/features/downloads/downloads_viewmodel.dart",
     "frontend/lib/features/downloads/viewmodel/downloads_commands.dart",
+    "frontend/lib/features/item_menu/item_menu.dart",
     "frontend/lib/features/item_menu/item_menu_viewmodel.dart",
     "frontend/lib/features/item_menu/viewmodel/item_menu_commands.dart",
     "frontend/lib/features/notifications/notifications_viewmodel.dart",

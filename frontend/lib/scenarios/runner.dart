@@ -65,19 +65,17 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
 Widget _rootOf(ScenarioScreen screen) => AppRoot(child: _Frame(screen));
 
 /// Stands in for the frame of the app, without any bars.
-class _Frame extends ConsumerStatefulWidget {
+class _Frame extends StatefulWidget {
   const _Frame(this.screen);
 
   final ScenarioScreen screen;
 
   @override
-  ConsumerState<_Frame> createState() => _FrameState();
+  State<_Frame> createState() => _FrameState();
 }
 
-class _FrameState extends ConsumerState<_Frame> {
+class _FrameState extends State<_Frame> {
   final _area = PanelArea();
-  late final DestinationOpener _opener =
-      widget.screen.opener?.call(context, ref) ?? const _NoOpener();
 
   @override
   void dispose() {
@@ -86,15 +84,35 @@ class _FrameState extends ConsumerState<_Frame> {
   }
 
   @override
+  Widget build(BuildContext context) => PageFrameScope(
+    panelArea: _area,
+    child: _FrameContent(widget.screen, area: _area),
+  );
+}
+
+/// Is a widget of its own because the opener takes a context that is below the
+/// [PageFrameScope].
+class _FrameContent extends ConsumerStatefulWidget {
+  const _FrameContent(this.screen, {required this.area});
+
+  final ScenarioScreen screen;
+  final PanelArea area;
+
+  @override
+  ConsumerState<_FrameContent> createState() => _FrameContentState();
+}
+
+class _FrameContentState extends ConsumerState<_FrameContent> {
+  late final DestinationOpener _opener =
+      widget.screen.opener?.call(context, ref) ?? const _NoOpener();
+
+  @override
   Widget build(BuildContext context) => FrameRegistration(
     opener: _opener,
-    area: _area,
-    child: PageFrameScope(
-      panelArea: _area,
-      child: ColoredBox(
-        color: context.osml.color(.background),
-        child: widget.screen.home,
-      ),
+    area: widget.area,
+    child: ColoredBox(
+      color: context.osml.color(.background),
+      child: widget.screen.home,
     ),
   );
 }

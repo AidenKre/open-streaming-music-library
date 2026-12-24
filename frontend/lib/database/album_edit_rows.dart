@@ -95,24 +95,25 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     return true;
   }
 
-  /// Another album of the artist with the name loses its row: an edit saved
-  /// meanwhile gave it the name, which on the server merged the two, and the
-  /// next sync brings its tracks.
   Future<void> _writeAlbumRow(int id, String? name, int? year) => customUpdate(
-    'UPDATE OR REPLACE albums SET name = ?, "year" = ? WHERE id = ?',
+    'UPDATE albums SET name = ?, "year" = ? WHERE id = ?',
     variables: [Variable(name), Variable(year), Variable.withInt(id)],
     updates: {albums},
     updateKind: UpdateKind.update,
   );
 
+  /// Whether [name] would be new to the album of [row] and another album of its
+  /// artist has it.
   Future<bool> _isOtherAlbumsName(String name, Album row) async {
     final other = await customSelect(
       'SELECT 1 FROM albums WHERE artist_id = ? AND id <> ? '
-      'AND is_single_grouping = 0 AND name_lower = lower(?)',
+      'AND is_single_grouping = 0 AND name_lower = lower(?) '
+      'AND name_lower IS NOT ? LIMIT 1',
       variables: [
         Variable.withInt(row.artistId),
         Variable.withInt(row.id),
         Variable.withString(name),
+        Variable(row.nameLower),
       ],
       readsFrom: {albums},
     ).getSingleOrNull();
