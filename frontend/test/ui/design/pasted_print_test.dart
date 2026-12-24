@@ -124,14 +124,22 @@ void _besideTests() {
   // Ink up to every edge of the cover.
   final printed = {
     // Light on the dark page, which is (9, 9, 11).
-    'dark': (blue: (66.2, 91.5, 151.7), mauve: (99.3, 56.5, 97.1)),
+    'dark': (
+      blue: (66.2, 91.5, 151.7),
+      mauve: (99.3, 56.5, 97.1),
+      both: (135.5, 123.0, 188.1),
+    ),
     // Ink on the white page.
-    'light': (blue: (123.0, 149.2, 210.8), mauve: (195.6, 151.2, 192.0)),
+    'light': (
+      blue: (123.0, 149.2, 210.8),
+      mauve: (195.6, 151.2, 192.0),
+      both: (94.3, 88.5, 158.7),
+    ),
   };
   for (final MapEntry(key: theme, value: tokens) in osmlThemes.entries) {
     testWidgets(
       'beside the cover the prints lie on the page as plates do, blue '
-      'to the right and mauve to the left, $theme',
+      'to the right, mauve to the left and both at the foot, $theme',
       (tester) async {
         final print = ValueNotifier(
           _print(const Rect.fromLTWH(0, 0, 100, 100)),
@@ -139,7 +147,7 @@ void _besideTests() {
         addTearDown(print.dispose);
         final pixels = await _pixelsOf(tester, print, tokens: tokens);
 
-        final (:blue, :mauve) = printed[theme]!;
+        final (:blue, :mauve, :both) = printed[theme]!;
         _expectColour(pixels, const Offset(104, 50), blue, reason: 'the right');
         _expectColour(
           pixels,
@@ -147,6 +155,7 @@ void _besideTests() {
           mauve,
           reason: 'the left',
         );
+        _expectColour(pixels, const Offset(50, 103), both, reason: 'the foot');
         final page = tokens.color(.background);
         for (final bare in [
           const Rect.fromLTRB(106, 0, 120, 120),
