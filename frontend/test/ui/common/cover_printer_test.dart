@@ -1,5 +1,4 @@
 // The queue that prints covers, and what carries a print out in the app.
-import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +10,8 @@ import 'package:frontend/ui/design/character_masks.dart';
 import 'package:frontend/ui/design/cover_print_job.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/held_prints.dart';
+import '../../helpers/run_async_until.dart';
 
 void main() {
   setUpAll(loadAppFonts);
@@ -60,30 +61,23 @@ class _Queue {
     addTearDown(_printer.dispose);
   }
 
-  late final _printer = CoverPrinter(_run);
+  final _prints = HeldPrints();
+  late final _printer = CoverPrinter(_prints.run);
   final List<int> shown;
   final ends = <int, String>{};
   late final Future<void> done;
 
-  Completer<Uint8List>? _open;
-  var _begun = Completer<int>();
-
-  /// The number of the next cover whose print begins.
-  Future<int> get begun => _begun.future;
-
-  Future<Uint8List> _run(CoverDrawing drawing, CoverPrintJob job) {
-    expect(_open, isNull, reason: 'one print at a time');
-    _begun.complete(job.seed);
-    return (_open = Completer()).future;
+  /// The cover whose print is the one after [ended] others.
+  Future<int> begunAfter(int ended) async {
+    await turnsUntil(
+      () => _prints.jobs.length > ended,
+      reason: 'a print to begin after $ended others',
+    );
+    return _prints.seeds.last;
   }
 
-  void finish({required bool well}) {
-    final open = _open!;
-    _open = null;
-    _begun = Completer();
-    if (well) return open.complete(Uint8List(4 * 4 * 4));
-    open.completeError(StateError('no print'));
-  }
+  void finish({required bool well}) =>
+      well ? _prints.finish(const Color(0xFF00FF00)) : _prints.fail();
 
   Future<void> _print(int cover) async {
     try {
@@ -121,8 +115,9 @@ void _queueTests() {
       final queue = _Queue(count);
       final _Ends expected = {};
 
-      for (int? turn = 0; turn != null;) {
-        expect(await queue.begun, turn, reason: 'run $run');
+      var ended = 0;
+      for (int? turn = 0; turn != null; ended++) {
+        expect(await queue.begunAfter(ended), turn, reason: 'run $run');
         for (var change = 0; change < 10; change++) {
           final cover = chance.nextInt(count);
           final leaves = queue.shown[cover] > 0 && chance.nextInt(3) > 0;

@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/character_masks.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/changed_fonts.dart';
 import '../../helpers/new_images.dart';
 
 final _characters = <InkCharacter>{('.', 300), ('@', 800), ('|', 600)};
@@ -20,15 +20,6 @@ KeptMasks _kept() {
   return kept;
 }
 
-Future<void> _reportChangedFonts() => TestDefaultBinaryMessengerBinding
-    .instance
-    .defaultBinaryMessenger
-    .handlePlatformMessage(
-      SystemChannels.system.name,
-      SystemChannels.system.codec.encodeMessage({'type': 'fontsChange'}),
-      null,
-    );
-
 void _keptTests() {
   test('the masks of a type size are drawn once, also when they are wanted '
       'again before they are there, and anew after the fonts change', () async {
@@ -44,7 +35,7 @@ void _keptTests() {
     expect(made(), 2);
     expect(larger.height, greaterThan(both.first.height));
 
-    await _reportChangedFonts();
+    await reportChangedFonts();
     expect(await kept.of(12), isNot(same(both.first)));
     expect(made(), 3);
   });

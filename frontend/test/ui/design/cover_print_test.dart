@@ -8,6 +8,8 @@ import 'package:frontend/ui/design/character_masks.dart';
 import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/cover_print_job.dart';
 
+import '../../helpers/painted_pixels.dart';
+
 void main() {
   _sizeTests();
   _colourTests();
@@ -108,30 +110,22 @@ _Print _printed(
 bool _all(InkCharacter character) => true;
 bool _none(InkCharacter character) => false;
 
+const _whole = Rect.fromLTWH(0, 0, 248, 248);
+
 class _Print {
-  _Print(this._rgba) {
-    expect(_rgba, hasLength(248 * 248 * 4));
+  _Print(Uint8List rgba)
+    : _pixels = PaintedPixels(rgba, width: 248, height: 248) {
+    expect(rgba, hasLength(248 * 248 * 4));
   }
 
-  final Uint8List _rgba;
+  final PaintedPixels _pixels;
 
-  Color _at(int x, int y) {
-    final at = (y * 248 + x) * 4;
-    return Color.fromARGB(
-      _rgba[at + 3],
-      _rgba[at],
-      _rgba[at + 1],
-      _rgba[at + 2],
-    );
-  }
-
-  List<Color> colours([Rect area = const Rect.fromLTWH(0, 0, 248, 248)]) => [
-    for (var y = area.top.round(); y < area.bottom.round(); y++)
-      for (var x = area.left.round(); x < area.right.round(); x++) _at(x, y),
+  List<Color> colours([Rect area = _whole]) => [
+    for (final pixel in _pixels.pixelsIn(area)) pixel.color,
   ];
 
   /// The colour that most pixels of [area] have.
-  Color most([Rect area = const Rect.fromLTWH(0, 0, 248, 248)]) {
+  Color most([Rect area = _whole]) {
     final counts = <Color, int>{};
     for (final color in colours(area)) {
       counts[color] = (counts[color] ?? 0) + 1;
@@ -139,12 +133,14 @@ class _Print {
     return counts.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
   }
 
-  /// The pixels that are not as in [other].
-  List<Offset> unlike(_Print other) => [
-    for (var y = 0; y < 248; y++)
-      for (var x = 0; x < 248; x++)
-        if (_at(x, y) != other._at(x, y)) Offset(x.toDouble(), y.toDouble()),
-  ];
+  /// The middles of the pixels that are not as in [other].
+  List<Offset> unlike(_Print other) {
+    final others = other.colours();
+    return [
+      for (final (index, (:at, :color)) in _pixels.pixelsIn(_whole).indexed)
+        if (color != others[index]) at,
+    ];
+  }
 }
 
 Color _grey(double light) =>
@@ -206,6 +202,49 @@ void _characterTests() {
 
     expect(heavy.where((at) => at.dx < 112), isEmpty);
     expect(heavy.where((at) => at.dx > 128).length, greaterThan(20000));
+  });
+
+  for (final (name, color, heaviest) in [
+    ('red', const Color(0xFFFF6666), {'&'}),
+    ('yellow', const Color(0xFFFFE633), {'&'}),
+    ('green', const Color(0xFF66FF33), {'#'}),
+    ('blue', const Color(0xFF6666FF), {'#'}),
+    ('grey', _grey(0.7), {'@', 'M'}),
+  ]) {
+    test('where it is light a $name picture is typed with '
+        '${heaviest.join(' and ')}', () {
+      final picture = _picture((_, _) => color);
+      final bare = _printed(picture, inked: _none);
+
+      expect({
+        for (final (character, weight) in coverCharacters)
+          if (weight == 800 &&
+              _printed(
+                picture,
+                inked: (it) => it == (character, weight),
+              ).unlike(bare).isNotEmpty)
+            character,
+      }, heaviest);
+    });
+  }
+
+  test('one streak without heavy characters, two of them wide, runs down a '
+      'light print', () {
+    final picture = _picture((_, _) => _grey(0.9));
+
+    final heavy = _printed(
+      picture,
+      inked: (character) => character.$2 == 800,
+    ).unlike(_printed(picture, inked: _none));
+
+    final inked = {for (final at in heavy) at.dx.floor()};
+    final bare = [
+      for (var x = 0; x < 248; x++)
+        if (!inked.contains(x)) x,
+    ];
+    // The masks beside it, 6 pixels wide in cells of 4, reach into it.
+    expect(bare, hasLength(6));
+    expect(bare.last - bare.first, 5);
   });
 
   const strokes = ['|', '_', '-', '/', r'\'];

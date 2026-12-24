@@ -13,7 +13,8 @@ typedef CoverPrintSize = ({int width, int columns});
 
 /// The print for a cover drawn [width] logical pixels wide. There are a few
 /// widths of prints; it is the next one that need not be enlarged, up to the
-/// largest. Its characters are as large as the drawing has them at its width.
+/// largest. Its characters are counted for the width of the print, so on a
+/// large cover, drawn a little smaller than its print, they come out finer.
 CoverPrintSize coverPrintSizeFor(double width, {required double pixelRatio}) {
   final drawn = (width * pixelRatio).round();
   final pixels = _widths.firstWhere(

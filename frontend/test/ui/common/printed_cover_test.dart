@@ -237,6 +237,23 @@ void _failingTests() {
     expect(await _shownColours(tester), {_green});
   });
 
+  testWidgets('after a print that failed a cover with another id shimmers '
+      'until its own print is there', (tester) async {
+    final stage = _stage(tester);
+    await stage.show(const [Cover(1)]);
+    await stage.untilPrinting(1);
+    stage.prints.fail();
+    await stage.untilLook(coverOf(1), .picture);
+
+    await stage.show(const [Cover(2)]);
+    await stage.untilPrinting(2);
+    expect(lookOf(tester), {CoverLook.shimmer});
+
+    stage.prints.finish(_green);
+    await stage.untilLook(coverOf(2), .picture);
+    expect(await _shownColours(tester), {_green});
+  });
+
   testWidgets('a picture that is not reached leaves the placeholder, and is '
       'printed when the connection returns', (tester) async {
     final stage = _stage(tester, ids: const []);

@@ -10,8 +10,10 @@ const _side = 112;
 typedef _Rgb = (double, double, double);
 
 /// The picture of album [number] of the approved pages, made as it is made for
-/// them, for as long as the test runs. The albums are numbered from 0, Salt and
-/// Signal, to 22, White Room; the pictures of the artists follow.
+/// them, for as long as the test runs. It has the colours before the printing,
+/// while the stand-ins of `sampleCover` have those of the print. The albums are
+/// numbered from 0, Salt and Signal, to 22, White Room; the pictures of the
+/// artists follow.
 Future<ui.Image> approvedCoverPicture(int number) async {
   final palette = _paletteOf(number);
   final rgba = Uint8List(_side * _side * 4);

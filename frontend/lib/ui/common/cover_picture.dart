@@ -69,9 +69,10 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// Gives a new load of the same cover a key of its own.
   int _retry = 0;
 
-  /// What failed to load and how often the connection had returned by then,
-  /// null when what is shown now did not fail.
-  ({_WantedPicture picture, int reconnects})? _failed;
+  /// What failed and how often the connection had returned by then, null when
+  /// what is shown now did not fail. Without a number only the printing failed,
+  /// which a connection does not mend.
+  ({_WantedPicture picture, int? reconnects})? _failed;
 
   /// Names the [Image]. One that failed shows its failure until it gets a
   /// picture, whichever it is to load, so another has to take its place.
@@ -101,7 +102,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     final failed = _failed;
     if (failed == null) return;
     if (failed.picture == wanted) {
-      if (reconnects == failed.reconnects) return;
+      if (failed.reconnects == null || failed.reconnects == reconnects) return;
       _retry = reconnects;
     }
     _failed = null;
@@ -192,12 +193,12 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
       return widget.frame?.call(picture) ?? picture;
     },
     errorBuilder: (_, error, _) {
-      if (error is CoverNotPrinted) return _plainPicture();
+      final hasPicture = error is CoverNotPrinted;
       _failed = (
         picture: wanted,
-        reconnects: ref.read(coverArtReconnectsProvider),
+        reconnects: hasPicture ? null : ref.read(coverArtReconnectsProvider),
       );
-      return widget.missing;
+      return hasPicture ? _plainPicture() : widget.missing;
     },
   );
 
