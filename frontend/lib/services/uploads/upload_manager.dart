@@ -152,8 +152,6 @@ class UploadManager {
     _visible = visible ?? ValueNotifier<bool>(false);
     _visible.addListener(_onVisibleChanged);
     if (_visible.value) _onVisibleChanged();
-    // The pruning runs once at the start for this sign-in, then once a day;
-    // nothing is stored about when it last ran.
     _prune();
     _pruneTimer = Timer.periodic(UploadRecordPruner.interval, (_) => _prune());
   }
@@ -163,7 +161,7 @@ class UploadManager {
   static const unsentWindow = 200;
 
   final UploadRecordPruner _pruner;
-  Timer? _pruneTimer;
+  late final Timer _pruneTimer;
 
   /// The pruning pass running now; [quiesce] awaits it.
   Future<void>? _pruning;
@@ -1711,8 +1709,7 @@ class UploadManager {
 
   Future<void> quiesce() async {
     if (!_closing.isCompleted) _closing.complete();
-    _pruneTimer?.cancel();
-    _pruneTimer = null;
+    _pruneTimer.cancel();
     final pruning = _pruning;
     // A stopped preparation ends after the database write it is making.
     final preparing = [
@@ -2766,11 +2763,14 @@ final class _StepParked extends _StepResult {
 /// One manager per scope, on the scope's [DurableSubmission]; quiesced when
 /// the scope is disposed and by a reset.
 final uploadManagerProvider = Provider<UploadManager>((ref) {
+  final binding = ref.read(serverBindingRepositoryProvider);
+  Future<String?> bindingToken() async =>
+      (await binding.current())?.localBindingId;
   final manager = UploadManager(
     api: ref.read(uploadsApiProvider),
     submissions: ref.read(durableSubmissionProvider),
     intents: ref.read(uploadIntentStoreProvider),
-    binding: ref.read(serverBindingRepositoryProvider),
+    binding: binding,
     gate: ref.read(serverBindingGateProvider),
     clock: ref.read(clockProvider),
     feature: () async {
@@ -2796,18 +2796,14 @@ final uploadManagerProvider = Provider<UploadManager>((ref) {
     capabilities: ref.read(capabilitiesProvider),
     shortcut: IntentPreparationShortcut(
       intents: ref.read(uploadIntentStoreProvider),
-      bindingToken: () async =>
-          (await ref.read(serverBindingRepositoryProvider).current())
-              ?.localBindingId,
+      bindingToken: bindingToken,
       digestCache: ref.read(uploadDigestCacheStoreProvider),
     ),
     known: ApiServerKnownFiles(api: ref.read(uploadsApiProvider)),
     digestCache: ref.read(uploadDigestCacheStoreProvider),
     reattach: IntentReattachLookup(
       intents: ref.read(uploadIntentStoreProvider),
-      bindingToken: () async =>
-          (await ref.read(serverBindingRepositoryProvider).current())
-              ?.localBindingId,
+      bindingToken: bindingToken,
     ),
     refreshCapabilities: () async {
       if (ref.mounted) ref.invalidate(appInfoProvider);

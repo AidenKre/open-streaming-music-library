@@ -25,7 +25,8 @@ class UploadRecordPruner {
        _now = now,
        _digestCache = digestCache;
 
-  /// How often the upload manager runs a pass while it lives.
+  /// How often the upload manager runs a pass while it lives, after the one at
+  /// its start; nothing is stored about when the last one ran.
   static const interval = Duration(days: 1);
 
   final UploadDigestCacheStore? _digestCache;
