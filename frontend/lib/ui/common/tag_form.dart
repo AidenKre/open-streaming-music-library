@@ -42,6 +42,7 @@ typedef TagSuggestions = ({String key, List<String> texts});
 class TagForm extends StatefulWidget {
   const TagForm({
     super.key,
+    required this.subject,
     required this.fields,
     required this.stored,
     required this.edit,
@@ -52,6 +53,11 @@ class TagForm extends StatefulWidget {
     this.suggestions,
     this.isReadOnly = false,
   });
+
+  /// What the tags are of: the ID of a track or a file, or the scope of many.
+  /// With another one, by `==`, every field starts anew, without the focus and
+  /// with nothing to undo.
+  final Object subject;
 
   /// What can be edited, as the server lists it. One that is not
   /// [FieldDescriptor.editable] is shown and cannot be typed in.
