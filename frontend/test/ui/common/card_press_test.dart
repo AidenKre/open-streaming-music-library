@@ -1,0 +1,285 @@
+import 'dart:ui' show CheckedState;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/tick_box.dart';
+
+import '../../helpers/app_fonts.dart';
+import '../../helpers/pressables.dart';
+import '../../helpers/typed_parts.dart';
+import 'card_samples.dart';
+import 'collection_row_samples.dart';
+import 'track_row_stage.dart';
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  for (final kind in TileKind.values) {
+    _shownTests(kind);
+    _compactTests(kind);
+    _reportTests(kind);
+    _dimmedTests(kind);
+    _menuTests(kind);
+    _hoveredGroundTests(kind);
+  }
+  for (final kind in const <TileKind>[.track, .album, .artist]) {
+    _pickingTests(kind);
+    _tickedGroundTests(kind);
+  }
+}
+
+void _shownTests(TileKind kind) {
+  for (final (:alwaysShowsMore, :atRest) in [
+    (alwaysShowsMore: true, atRest: ['...']),
+    (alwaysShowsMore: false, atRest: <String>[]),
+  ]) {
+    testWidgets('a wide ${kind.name} card shows its actions and then the menu '
+        'button under a mouse and while the keyboard is in it, at rest '
+        '$atRest', (tester) async {
+      await showTile(
+        tester,
+        kind,
+        sampleTile(kind, RowReports(), alwaysShowsMore: alwaysShowsMore),
+      );
+      expect(typedButtons(tester), atRest);
+
+      final mouse = await hoverOver(tester, kind.sampleName);
+      expect(typedButtons(tester), rowButtons);
+      final [playNext, queue, more] = [
+        for (final word in rowButtons) placeOf(tester, word),
+      ];
+      expect(playNext.right, lessThan(queue.left));
+      expect(playNext.top, moreOrLessEquals(queue.top, epsilon: 1));
+      expect(
+        more.left > queue.right || more.top > queue.bottom,
+        isTrue,
+        reason: 'the menu button at $more is not after $queue',
+      );
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(typedButtons(tester), atRest);
+
+      await pressKey(tester, LogicalKeyboardKey.tab);
+      expect(typedButtons(tester), rowButtons);
+      await dropFocus(tester);
+      expect(typedButtons(tester), atRest);
+    });
+  }
+}
+
+void _compactTests(TileKind kind) {
+  testWidgets('a compact ${kind.name} card never shows its actions', (
+    tester,
+  ) async {
+    await showTile(
+      tester,
+      kind,
+      sampleTile(kind, RowReports(), alwaysShowsMore: true),
+      screen: .compact,
+    );
+    expect(typedButtons(tester), ['...']);
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    await hoverOver(tester, kind.sampleName);
+    expect(typedButtons(tester), ['...']);
+  });
+}
+
+/// A card with every button that one of [kind] can have, and what they report.
+(Widget, List<String>) _withAllButtons(TileKind kind, RowReports reports) {
+  final hasPlay = kind == .album || kind == .framedArtist;
+  final hasShuffle = kind == .framedArtist;
+  return (
+    sampleTile(kind, reports, hasPlay: hasPlay, hasShuffle: hasShuffle),
+    [
+      if (hasPlay) 'play c9',
+      if (hasShuffle) 'shuffle c9',
+      'Play next',
+      'Queue',
+      'more c9',
+    ],
+  );
+}
+
+void _reportTests(TileKind kind) {
+  testWidgets('a click on each button of a hovered ${kind.name} card is '
+      'reported once by that button and does not open the item', (
+    tester,
+  ) async {
+    final reports = RowReports();
+    final (tile, buttons) = _withAllButtons(kind, reports);
+    await showTile(tester, kind, tile);
+    final mouse = await hoverOver(tester, kind.sampleName);
+
+    for (final Rect(center: place) in buttonPlaces(tester)) {
+      await mouse.moveTo(place);
+      await tester.pump();
+      await mouse.down(place);
+      await mouse.up();
+      await tester.pump();
+    }
+
+    expect(reports.all, unorderedEquals(buttons));
+  });
+
+  testWidgets('the keyboard goes from the ${kind.name} card through all of its '
+      'buttons, and each reports itself once', (tester) async {
+    final reports = RowReports();
+    final (tile, buttons) = _withAllButtons(kind, reports);
+    await showTile(tester, kind, tile);
+
+    for (var stop = 0; stop <= buttons.length; stop++) {
+      await pressKey(tester, LogicalKeyboardKey.tab);
+      await pressKey(tester, LogicalKeyboardKey.enter);
+    }
+
+    expect(reports.all.first, 'tap c9');
+    expect(reports.all.skip(1), unorderedEquals(buttons));
+  });
+}
+
+void _dimmedTests(TileKind kind) {
+  testWidgets('a dimmed ${kind.name} card, in which nothing can play, still '
+      'opens in every way, and its actions are not off', (tester) async {
+    final reports = RowReports();
+    await showTile(tester, kind, sampleTile(kind, reports));
+    final plain = await inkOf(tester, kind.sampleName);
+    await showTile(tester, kind, sampleTile(kind, reports, canPlay: false));
+    expect(await inkOf(tester, kind.sampleName), lessThan(0.8 * plain));
+
+    await tapWords(tester, kind.sampleName);
+    await tester.tapAt(coverPlace(tester).center);
+    await tester.pump();
+    tapSpokenRow(tester, kind.sampleName);
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    await pressKey(tester, LogicalKeyboardKey.enter);
+    expect(reports.all, List.filled(4, 'tap c9'));
+
+    reports.all.clear();
+    await tapWords(tester, 'PLAY NEXT');
+    expect(reports.all, ['Play next']);
+  });
+}
+
+void _menuTests(TileKind kind) {
+  testWidgets('every way to the menu of the ${kind.name} card gives the id and '
+      'where the whole card stands on the screen', (tester) async {
+    final reports = RowReports();
+    await showTile(
+      tester,
+      kind,
+      sampleTile(kind, reports, alwaysShowsMore: true),
+    );
+
+    await askRowForMenu(tester, kind.sampleName);
+
+    expect(reports.all, rowMenuReports);
+    final place = rowPlace(tester);
+    expect(
+      (place.left, place.top, place.width),
+      (464, 120, kind.widthOn(.wide)),
+    );
+    for (final (index, anchor) in reports.anchors.indexed) {
+      expect(
+        anchor,
+        rectMoreOrLessEquals(place, epsilon: 0.1),
+        reason: '$index: ${reports.all[index]}',
+      );
+    }
+  });
+
+  testWidgets('the ${kind.name} card of a page that wants no menu button has '
+      'none, also under a mouse', (tester) async {
+    await showTile(
+      tester,
+      kind,
+      sampleTile(kind, RowReports(), hasMore: false),
+    );
+    await hoverOver(tester, kind.sampleName);
+
+    expect(typedButtons(tester), ['PLAY NEXT', 'QUEUE']);
+  });
+}
+
+void _hoveredGroundTests(TileKind kind) {
+  testWidgets('a hovered ${kind.name} card lies on a ground, one at rest on '
+      'the page', (tester) async {
+    await showTile(tester, kind, sampleTile(kind, RowReports()));
+    expect(await groundOfRow(tester, within: kind.bare), lessThan(0.005));
+
+    await hoverOver(tester, kind.sampleName);
+    expect(await groundOfRow(tester, within: kind.bare), greaterThan(0.02));
+  });
+}
+
+void _pickingTests(TileKind kind) {
+  for (final look in TickBoxLook.values) {
+    for (final screen in RowScreen.values) {
+      testWidgets('the ${kind.name} card has no button while its box is '
+          '${look.name}, and a press on it, on the box at the corner of its '
+          'cover too, ${look.canBePicked ? 'is one tap' : 'reports nothing'}, '
+          '${screen.name}', (tester) async {
+        final reports = RowReports();
+        await showTile(
+          tester,
+          kind,
+          sampleTile(
+            kind,
+            reports,
+            canPlay: false,
+            tickBox: look,
+            alwaysShowsMore: true,
+            hasPlay: kind == .album,
+          ),
+          screen: screen,
+        );
+        await pressKey(tester, LogicalKeyboardKey.tab);
+        await hoverOver(tester, kind.sampleName);
+
+        expect(typedButtons(tester), isEmpty);
+        expect(buttonPlaces(tester), isEmpty);
+        expect(spokenLabels(tester), hasLength(1));
+        expect(
+          spokenRow(tester, kind.sampleName).flagsCollection.isChecked,
+          look.isTicked ? CheckedState.isTrue : CheckedState.isFalse,
+        );
+
+        final box = placeOf(tester, look.sign.characters).center;
+        expect((box - coverPlace(tester).topLeft).distance, lessThan(24));
+        await tester.tapAt(box);
+        await tester.pump();
+        await tapWords(tester, kind.sampleName);
+        expect(reports.all, look.canBePicked ? ['tap c9', 'tap c9'] : isEmpty);
+      });
+    }
+  }
+}
+
+void _tickedGroundTests(TileKind kind) {
+  testWidgets('a ticked ${kind.name} card lies on a stronger ground than a '
+      'hovered one, also below its words, and one that is not ticked on the '
+      'page', (tester) async {
+    Future<void> show(TickBoxLook? tickBox) => showTile(
+      tester,
+      kind,
+      sampleTile(kind, RowReports(), tickBox: tickBox),
+    );
+    Rect foot() {
+      final Size(:width, :height) = rowPlace(tester).size;
+      return Rect.fromLTRB(20, height - 5, width - 20, height - 3);
+    }
+
+    await show(.empty);
+    expect(await groundOfRow(tester), lessThan(0.005));
+    expect(await groundOfRow(tester, within: foot()), lessThan(0.005));
+
+    await show(.ticked);
+    final ticked = await groundOfRow(tester);
+    expect(await groundOfRow(tester, within: foot()), greaterThan(0.02));
+
+    await show(null);
+    await hoverOver(tester, kind.sampleName);
+    expect(ticked, greaterThan(await groundOfRow(tester) + 0.02));
+  });
+}
