@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
@@ -27,9 +27,10 @@ import 'package:riverpod/riverpod.dart';
 /// The play and queue actions on a scope find its tracks with
 /// `BrowseRepository.getTracksForScope`, passing only whether streams are
 /// unavailable now (offline, or the server check failed), and return the
-/// outcome of `PlaybackRequests.submit`. Play and Shuffle replace the queue
-/// with an album or artist, and Play also with a picked list or one track; Play
-/// Next and Add to Queue enqueue any scope.
+/// outcome of `PlaybackRequests.submit`. Each takes its place in the order of
+/// requests when it is called, before its tracks are read. Play and Shuffle
+/// replace the queue with an album or artist, and Play also with a picked list
+/// or one track; Play Next and Add to Queue enqueue any scope.
 abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playNext(LibraryScope scope);
 
@@ -121,10 +122,11 @@ class LibraryActions implements LibraryActionControls {
   Future<void> undoPlayNext(PlayNextReceipt receipt) async {
     if (!_ref.mounted) return;
     final effects = _ref.read(effectsCommandsProvider);
+    final log = _ref.read(failureLogProvider);
     try {
       await _ref.read(queuePlayerProvider.notifier).undoPlayNext(receipt);
     } catch (error, stack) {
-      developer.log(
+      log(
         'Undo of Play next failed',
         name: 'LibraryActions',
         error: error,

@@ -388,7 +388,20 @@ class PlaybackRequests {
 
   Future<PlaybackOutcome> submit(PlaybackRequest request) async {
     var intent = request.intent;
-    final outcome = await _submit(request, (read) => intent = read.intent);
+    final PlaybackOutcome outcome;
+    try {
+      outcome = await _submit(request, (read) => intent = read.intent);
+    } catch (error, stack) {
+      if (_ref.mounted) {
+        _ref.read(failureLogProvider)(
+          'Playback request failed',
+          name: 'PlaybackRequests',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+      return Failed(error);
+    }
     if (intent case final clicked? when outcome is Accepted) {
       unawaited(
         _ref
@@ -417,78 +430,65 @@ class PlaybackRequests {
       return read;
     }
 
-    try {
-      return switch (request) {
-        PlayList(:final uuids, :final startIndex, :final source) =>
-          await _replace(
-            empty: uuids.isEmpty,
-            prepare: (shuffle, repeat) =>
-                _prepareFrom(startIndex, uuids, source, shuffle, repeat),
-          ),
-        PlayListFrom(:final read, :final startUuid, :final source) =>
-          await _replace(
-            empty: false,
-            prepare: (shuffle, repeat) async {
-              final uuids = await read();
-              final start = uuids.indexOf(startUuid);
-              if (start < 0) throw const NothingToPlay(RejectedEmpty());
-              return _prepareFrom(start, uuids, source, shuffle, repeat);
-            },
-          ),
-        PlayQuery() => await _replace(
-          empty: false,
-          prepare: (shuffle, repeat) => _queue.createSessionFromQuery(
-            sourceType: request.source.sourceType,
-            sourceArtistId: request.source.artistId,
-            sourceAlbumId: request.source.albumId,
-            currentUuid: request.currentUuid,
-            orderBy: request.order,
-            repeatMode: repeat,
-            shuffleEnabled: shuffle,
-            // Offline a browse queue holds only what can play.
-            downloadedOnly:
-                request.downloadedOnly ||
-                _ref.read(streamsUnavailableProvider)(),
-            activate: false,
-          ),
+    return switch (request) {
+      PlayList(:final uuids, :final startIndex, :final source) =>
+        await _replace(
+          empty: uuids.isEmpty,
+          prepare: (shuffle, repeat) =>
+              _prepareFrom(startIndex, uuids, source, shuffle, repeat),
         ),
-        Enqueue(uuids: []) => const RejectedEmpty(),
-        Enqueue() => await _enqueue(() async => request),
-        EnqueueOnceRead() => await _enqueue(() => readFirst(request)),
-        // A scope that is no collection fails here, before it is admitted.
-        PlayMembers(:final source, :final uuids, :final shuffle) =>
-          await _replace(
-            empty: uuids.isEmpty,
-            prepare: (_, repeat) =>
-                _prepareMembers(source, uuids, shuffle, repeat),
-          ),
-        PlayOnceRead() => await _replace(
+      PlayListFrom(:final read, :final startUuid, :final source) =>
+        await _replace(
           empty: false,
-          prepare: (_, repeat) async {
-            final PlayMembers(:source, :uuids, :shuffle) = await readFirst(
-              request,
-            );
-            return _prepareMembers(source, uuids, shuffle, repeat);
+          prepare: (shuffle, repeat) async {
+            final uuids = await read();
+            final start = uuids.indexOf(startUuid);
+            if (start < 0) throw const NothingToPlay(RejectedEmpty());
+            return _prepareFrom(start, uuids, source, shuffle, repeat);
           },
         ),
-        PlayWholeList(:final read, :final source, :final shuffle) =>
-          await _replace(
-            empty: false,
-            prepare: (_, repeat) async =>
-                _prepareMembers(source, await read(), shuffle, repeat),
-          ),
-      };
-    } catch (error, stack) {
-      if (_ref.mounted) {
-        _ref.read(failureLogProvider)(
-          'Playback request failed',
-          name: 'PlaybackRequests',
-          error: error,
-          stackTrace: stack,
-        );
-      }
-      return Failed(error);
-    }
+      PlayQuery() => await _replace(
+        empty: false,
+        prepare: (shuffle, repeat) => _queue.createSessionFromQuery(
+          sourceType: request.source.sourceType,
+          sourceArtistId: request.source.artistId,
+          sourceAlbumId: request.source.albumId,
+          currentUuid: request.currentUuid,
+          orderBy: request.order,
+          repeatMode: repeat,
+          shuffleEnabled: shuffle,
+          // Offline a browse queue holds only what can play.
+          downloadedOnly:
+              request.downloadedOnly || _ref.read(streamsUnavailableProvider)(),
+          activate: false,
+        ),
+      ),
+      Enqueue(uuids: []) => const RejectedEmpty(),
+      Enqueue() => await _enqueue(() async => request),
+      EnqueueOnceRead() => await _enqueue(() => readFirst(request)),
+      // A scope that is no collection fails here, before it is admitted.
+      PlayMembers(:final source, :final uuids, :final shuffle) =>
+        await _replace(
+          empty: uuids.isEmpty,
+          prepare: (_, repeat) =>
+              _prepareMembers(source, uuids, shuffle, repeat),
+        ),
+      PlayOnceRead() => await _replace(
+        empty: false,
+        prepare: (_, repeat) async {
+          final PlayMembers(:source, :uuids, :shuffle) = await readFirst(
+            request,
+          );
+          return _prepareMembers(source, uuids, shuffle, repeat);
+        },
+      ),
+      PlayWholeList(:final read, :final source, :final shuffle) =>
+        await _replace(
+          empty: false,
+          prepare: (_, repeat) async =>
+              _prepareMembers(source, await read(), shuffle, repeat),
+        ),
+    };
   }
 
   Future<int> _prepareFrom(
