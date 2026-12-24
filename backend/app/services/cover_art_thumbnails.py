@@ -48,8 +48,13 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
 def _in_srgb(picture: Image.Image, profile: bytes | None, mode: str) -> Image.Image:
     """The picture in ``mode`` (RGB or RGBA), its colours converted to sRGB from the
     ``profile`` stored with it. Without one that fits its pixels they stay as they are."""
+    if mode == "RGBA" and picture.mode in ("L", "LA"):
+        # A grey profile fits grey pixels only, without their transparency.
+        colours = _in_srgb(picture.convert("L"), profile, "RGB")
+        colours.putalpha(picture.convert("RGBA").getchannel("A"))
+        return colours
     # A grey or CMYK profile describes only pixels of that kind, so these are not made RGB first.
-    if picture.mode != mode and not (mode == "RGB" and picture.mode in ("L", "CMYK")):
+    if picture.mode not in (mode, "L", "CMYK"):
         picture = picture.convert(mode)
     if profile:
         try:

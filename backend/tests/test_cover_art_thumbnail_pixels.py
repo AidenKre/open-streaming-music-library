@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from app.services.cover_art_thumbnails import THUMBNAIL_BACKGROUND, thumbnail_bytes
-from tests.icc_profiles import linear_grey, red_and_blue_swapped
+from tests.icc_profiles import cyan_is_middle_grey, linear_grey, red_and_blue_swapped
 
 
 def _thumbnail(path: Path, size: int) -> Image.Image:
@@ -91,8 +91,14 @@ def _is_near(shown: tuple[int, int, int], expected: tuple[int, int, int]) -> boo
         ),
         # Half of the light is 188 in sRGB.
         ("a.jpg", Image.new("L", (300, 300), 128), linear_grey(), (188, 188, 188)),
+        (
+            "a.jpg",
+            Image.new("CMYK", (300, 300), (255, 0, 0, 0)),
+            cyan_is_middle_grey(),
+            (119, 119, 119),
+        ),
     ],
-    ids=["jpeg", "png", "palette", "grey"],
+    ids=["jpeg", "png", "palette", "grey", "cmyk"],
 )
 def test_a_picture_with_its_own_profile_is_converted_to_srgb(
     tmp_path: Path,
@@ -119,6 +125,27 @@ def test_transparent_parts_stay_the_background_when_the_colours_are_converted(
         transparent = _rgb(thumb, (110, 64))
 
     assert _is_near(opaque, (30, 90, 200)), opaque
+    assert _is_near(transparent, THUMBNAIL_BACKGROUND), transparent
+
+
+@pytest.mark.parametrize(
+    "clear, transparent_colour",
+    [(Image.new("LA", (300, 300), (0, 0)), None), (Image.new("L", (300, 300), 0), 0)],
+    ids=["alpha-channel", "one-transparent-colour"],
+)
+def test_a_transparent_grey_picture_has_the_greys_of_its_profile(
+    tmp_path: Path, clear: Image.Image, transparent_colour: int | None
+) -> None:
+    raw = clear.copy()
+    raw.paste((128, 255) if raw.mode == "LA" else 128, (0, 0, 150, 300))
+    source = tmp_path / "grey.png"
+    raw.save(source, "PNG", icc_profile=linear_grey(), transparency=transparent_colour)
+
+    with _thumbnail(source, 128) as thumb:
+        opaque = _rgb(thumb, (20, 64))
+        transparent = _rgb(thumb, (110, 64))
+
+    assert _is_near(opaque, (188, 188, 188)), opaque
     assert _is_near(transparent, THUMBNAIL_BACKGROUND), transparent
 
 
