@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:frontend/api/gated_send.dart';
+import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -74,13 +75,9 @@ String deletionHistoryUnreachableText(LibraryToolsUnreachable reason) =>
 /// The session's server block, live. A different server or a 401 sign-out
 /// turns the app offline, so a page on its offline path needs the
 /// session's reason to say why.
-final libraryToolsServerBlockedProvider = Provider<ServerBlockedReason>((ref) {
-  final listenable = ref.watch(sessionServiceProvider).serverBlocked;
-  void onChange() => ref.invalidateSelf();
-  listenable.addListener(onChange);
-  ref.onDispose(() => listenable.removeListener(onChange));
-  return listenable.value;
-});
+final libraryToolsServerBlockedProvider = Provider<ServerBlockedReason>(
+  (ref) => liveValue(ref, ref.watch(sessionServiceProvider).serverBlocked),
+);
 
 /// One pending wait (no polling) for the library-tools binding to verify
 /// again, after a page read failed fast as not connected. [arm] while a
