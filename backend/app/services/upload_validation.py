@@ -453,9 +453,9 @@ def decide_fast_upload(
     """What to do with a checked file of an Import without review upload; pure, so a Retry
     meets the same rules. A library track with the same audio and the same title, artist and
     album skips it; same audio with other tags, missing tags or an incomplete check holds it
-    (``HoldReason``); anything else is imported."""
+    (``HoldReason``); anything else is imported. With ``import_duplicates`` no match counts."""
     if import_duplicates:
-        raise NotImplementedError
+        exact_matches = ()
     tags = detected_tags or {}
     file_key = tuple(tag_match_key(tags.get(name)) for name in ("title", "artist", "album"))
     for match in exact_matches:

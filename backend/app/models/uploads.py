@@ -54,8 +54,15 @@ class AllocationRequest(BaseModel):
     def _absent_flag_is_false_flag(self) -> Self:
         # An explicit false is the same request as leaving the flag out, so the
         # receipt hash (exclude_unset) must not see it.
-        if not self.auto_import:
-            self.__pydantic_fields_set__.discard("auto_import")
+        for flag in ("auto_import", "import_duplicates"):
+            if not getattr(self, flag):
+                self.__pydantic_fields_set__.discard(flag)
+        return self
+
+    @model_validator(mode="after")
+    def _import_duplicates_needs_auto_import(self) -> Self:
+        if self.import_duplicates and not self.auto_import:
+            raise ValueError("import_duplicates needs auto_import")
         return self
 
     @model_validator(mode="after")
