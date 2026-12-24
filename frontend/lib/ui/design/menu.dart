@@ -6,16 +6,14 @@ import 'package:flutter/widgets.dart';
 
 import 'anchored_route.dart';
 import 'box.dart';
-import 'loose_paper.dart';
 import 'menu_line.dart';
+import 'menu_paper.dart';
 import 'osml_theme.dart';
 import 'page_frame_scope.dart';
 import 'panel_area.dart';
-import 'paper_grain.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
 import 'rule.dart';
-import 'scrolling_content.dart';
 import 'sheet.dart';
 import 'sign.dart';
 import 'slab.dart';
@@ -177,9 +175,7 @@ double _roomBelow(MenuItem? last) => switch (last) {
   MenuSeparator() => 8,
 };
 
-/// A menu that [showMenu] places: [items] on a piece of paper with a typed
-/// frame, a [PaperGrain], a soft shadow, and a hatched print in the first ink
-/// that shows 6 pixels past its right and its bottom edge.
+/// A menu that [showMenu] places: [items] on a [MenuPaper].
 ///
 /// It is as high as its rows. Where the window has less room, it scrolls. Its
 /// box is that of the paper.
@@ -207,29 +203,13 @@ class Menu extends StatelessWidget {
     label: name,
     child: SizedBox(
       width: width._at(context),
-      child: LoosePaper(
-        lift: const (drop: 6, blur: 16, slip: 6),
-        frameInk: context.osml.color(.borderStrong),
+      child: MenuPaper(
         seed: 57,
-        child: PaperGrain(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: _frameRoom),
-            child: ScrollingContent(
-              padding: EdgeInsets.only(
-                top: 12 - _frameRoom,
-                bottom: _roomBelow(items.lastOrNull) - _frameRoom,
-              ),
-              child: _Rows(items, _Margins.inMenu),
-            ),
-          ),
-        ),
+        padding: EdgeInsets.only(top: 12, bottom: _roomBelow(items.lastOrNull)),
+        child: _Rows(items, _Margins.inMenu),
       ),
     ),
   );
-
-  /// How far the marks of the frame reach into the paper. Rows that scroll go
-  /// out of sight there.
-  static const _frameRoom = 4.0;
 }
 
 /// Opens the [Menu] that [builder] makes at [anchor], a rectangle of the
@@ -583,8 +563,6 @@ bool _isHot(Set<WidgetState> states) =>
     states.contains(WidgetState.hovered) ||
     states.contains(WidgetState.focused);
 
-const _hotWeight = FontWeight(650);
-
 /// The press target of [action], which reaches 3 pixels past its frame.
 class _ActionTarget extends StatelessWidget {
   const _ActionTarget(
@@ -658,7 +636,7 @@ class _ActionTarget extends StatelessWidget {
           .type(.body)
           .copyWith(
             color: osml.color(_inks.label),
-            fontWeight: isHot ? _hotWeight : const FontWeight(480),
+            fontWeight: isHot ? HotGround.wordWeight : const FontWeight(480),
           ),
     ),
     reason: action.disabledBecause,
@@ -734,7 +712,7 @@ class _ChoiceTarget extends StatelessWidget {
             choice.label,
             style: style.copyWith(
               color: osml.color(.text),
-              fontWeight: isHot ? _hotWeight : const FontWeight(420),
+              fontWeight: isHot ? HotGround.wordWeight : const FontWeight(420),
             ),
           ),
         ),

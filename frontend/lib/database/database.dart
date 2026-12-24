@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show protected;
+import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
@@ -14,12 +15,14 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 part 'album_edit_rows.dart';
+part 'artist_rename_queries.dart';
 part 'autocomplete_queries.dart';
 part 'batch_edit_queries.dart';
 part 'browse_queries.dart';
@@ -173,6 +176,7 @@ class AppDatabase extends _$AppDatabase
         _BrowseQueries,
         _ListTrackQueries,
         // Must follow _SearchIndex: their 'on' clauses need that mixin.
+        _ArtistRenameQueries,
         _AlbumEditRows,
         _EditOutboxQueries,
         _BatchEditQueries
