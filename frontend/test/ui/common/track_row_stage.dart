@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/album_row.dart';
@@ -11,8 +12,11 @@ import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/mouse.dart';
 import '../../helpers/osml_app.dart';
+import '../../helpers/osml_themes.dart';
 import '../../helpers/painted_pixels.dart';
+import '../../helpers/render_capture.dart';
 import '../design/print_piece.dart';
 
 /// A screen with a row on it: over the whole width of a compact one, in a
@@ -132,6 +136,82 @@ Future<void> showRowIn(
     ),
   );
 }
+
+/// Draws [rows] under each other, [width] pixels wide on a page of the size
+/// [screen], at each of the [textScales], with the keyboard on the first and a
+/// mouse over the second. Checks that each is on the screen, that all it types
+/// is on it and that no text runs into another, and what [expectRow] does.
+Future<void> drawRowSheet(
+  WidgetTester tester,
+  String page,
+  List<Widget> rows, {
+  required Size screen,
+  required double width,
+  required String theme,
+  List<double> textScales = const [1, 1.3],
+  required void Function(int index, Finder row) expectRow,
+}) async {
+  final mouse = await mouseAt(tester, Offset.zero);
+  addTearDown(mouse.removePointer);
+  await captureRenders(
+    tester,
+    page: page,
+    state: theme,
+    widths: [screen.width],
+    height: screen.height,
+    textScales: textScales,
+    builder: (_) => osmlApp(
+      osmlThemes[theme]!,
+      OsmlLayoutBuilder(
+        builder: (_, _) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
+          ),
+        ),
+      ),
+    ),
+    beforeCapture: (tester) async {
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(shownRow.at(1)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      final whole = Offset.zero & screen;
+      for (var index = 0; index < rows.length; index++) {
+        final row = shownRow.at(index);
+        expect(
+          whole.expandToInclude(tester.getRect(row)),
+          whole,
+          reason: 'row $index',
+        );
+        expectLinesFit(tester, row, name: 'row $index');
+        expectRow(index, row);
+      }
+    },
+  );
+}
+
+/// Checks that of the rows of a sheet only the first two, which have the
+/// keyboard and the mouse, show their actions, and only on a page that
+/// [isWide].
+void expectActionsWhereActive(
+  WidgetTester tester,
+  int index,
+  Finder row, {
+  required bool isWide,
+}) => expect(
+  typedOnRow(tester, row: row).contains('PLAY NEXT'),
+  isWide && index < 2,
+  reason: 'row $index',
+);
 
 Rect rowPlace(WidgetTester tester) => tester.getRect(shownRow);
 

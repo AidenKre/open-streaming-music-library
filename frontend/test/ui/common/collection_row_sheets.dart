@@ -19,8 +19,6 @@ const _longName =
     'A long name, The Orchestra of the Northern Harbour Town Hall '
     'and the Choir of the Lighthouse Keepers, Live in the Winter of 1977';
 
-const _threeOfTwelve = CollectionDownloading(counts: (saved: 3, total: 12));
-
 Widget _pictureOf(RowKind kind, ui.Image image) {
   final picture = RawImage(image: image, fit: BoxFit.fill);
   return switch (kind) {
@@ -71,7 +69,7 @@ List<Widget> _marks(RowKind kind, ui.Image image) {
       reports,
       name: 'Downloading',
       cover: cover,
-      download: _threeOfTwelve,
+      download: threeOfTwelve,
     ),
     sampleRow(
       kind,
@@ -87,7 +85,7 @@ List<Widget> _marks(RowKind kind, ui.Image image) {
       name: 'Playing, downloading',
       cover: cover,
       isPlaying: true,
-      download: _threeOfTwelve,
+      download: threeOfTwelve,
     ),
     sampleRow(kind, reports, name: _longName, cover: cover),
   ];

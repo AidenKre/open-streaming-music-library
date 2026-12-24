@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
@@ -119,6 +120,15 @@ class RowMoreSlot extends StatelessWidget {
     required this.onTap,
   });
 
+  /// In a row with a cover, and in every compact one.
+  const RowMoreSlot.besideCover({
+    super.key,
+    required bool isWide,
+    required this.isShown,
+    required this.onTap,
+  }) : look = isWide ? RowMoreLook.framedWide : RowMoreLook.framed,
+       gap = isWide ? 8 : 4;
+
   final RowMoreLook look;
   final double gap;
   final bool isShown;
@@ -153,6 +163,17 @@ class RowActionButtons extends StatelessWidget {
   final bool isShown;
   final bool isSmall;
 
+  /// How wide [actions] that are not small are at [context], on a page with
+  /// [layout], where they need not shrink.
+  static double widthAt(
+    BuildContext context,
+    OsmlLayout layout,
+    List<RowAction> actions,
+  ) => [
+    for (final action in actions)
+      context.osml.space(.sm) + _button(action).widthAt(context, layout),
+  ].fold(0, (width, next) => width + next);
+
   @override
   Widget build(BuildContext context) {
     final gap = isSmall ? 6.0 : context.osml.space(.sm);
@@ -176,15 +197,15 @@ class RowActionButtons extends StatelessWidget {
     );
   }
 
-  Widget _framed(RowAction action) => SizedBox(
-    height: 44,
-    child: Button(
-      label: action.label,
-      sign: action.sign,
-      size: .low,
-      enabled: action.enabled,
-      onTap: action.onTap,
-    ),
+  Widget _framed(RowAction action) =>
+      SizedBox(height: 44, child: _button(action));
+
+  static Button _button(RowAction action) => Button(
+    label: action.label,
+    sign: action.sign,
+    size: .low,
+    enabled: action.enabled,
+    onTap: action.onTap,
   );
 }
 

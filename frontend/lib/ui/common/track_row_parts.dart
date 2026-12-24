@@ -101,13 +101,12 @@ class TrackRowLead extends StatelessWidget {
 
   /// The room for the bars before a number.
   static const _barsWidth = 26.0;
-  static const _coverGap = 12.0;
 
   bool get _hasNumber => row.number != null && (isWide || row.cover != null);
 
   bool get _hasBars => _hasNumber && row.cover == null && row.tickBox == null;
 
-  double get _coverSize => row.number == null ? 40 : 36;
+  double get _coverSize => row.number == null ? CoverRowMeasures.coverSize : 36;
 
   /// The number takes the room up to the title. That begins at the same place
   /// with a tick box, which grows more with the text than the bars it replaces.
@@ -125,7 +124,7 @@ class TrackRowLead extends StatelessWidget {
       (row.tickBox == null ? 0 : RowTickBox.widthAt(context)) +
       (_hasBars ? _barsWidth * textScaleOf(context) : 0) +
       (_hasNumber ? _numberWidthAt(context) : 0) +
-      (row.cover == null ? 0 : _coverSize + _coverGap);
+      (row.cover == null ? 0 : _coverSize + CoverRowMeasures.coverGap);
 
   @override
   Widget build(BuildContext context) => TrackRowPart(
@@ -148,7 +147,7 @@ class TrackRowLead extends StatelessWidget {
         if (_hasNumber) TrackRowNumber(row, width: _numberWidthAt(context)),
         if (row.cover case final cover?)
           Padding(
-            padding: const EdgeInsets.only(right: _coverGap),
+            padding: const EdgeInsets.only(right: CoverRowMeasures.coverGap),
             child: SizedBox.square(dimension: _coverSize, child: cover),
           ),
       ],

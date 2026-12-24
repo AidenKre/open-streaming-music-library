@@ -33,6 +33,16 @@ class RowInput {
   /// Whether the row shows its actions.
   bool get isActive => isHovered || isFocused;
 
+  /// Whether there is room for '...' while the user picks or not. A compact row
+  /// gives it up while the user [isPicking].
+  bool hasMoreWhile({required bool isPicking}) =>
+      onMore != null && (isWide || !isPicking);
+
+  /// Whether '...' is seen in its room: [always], or while the row is active,
+  /// but never while the user [isPicking].
+  bool showsMore({required bool always, required bool isPicking}) =>
+      !isPicking && (always || isActive);
+
   /// How strongly a row with [tickBox] stands out from the page.
   RowEmphasis emphasisOf(TickBoxLook? tickBox) {
     if (tickBox == .ticked) return .full;

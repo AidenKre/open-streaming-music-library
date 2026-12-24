@@ -6,6 +6,7 @@ import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/cover.dart' show CoverShape;
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
+import 'package:frontend/ui/design/rule.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/mouse.dart';
@@ -13,16 +14,19 @@ import '../../helpers/typed_parts.dart';
 import 'collection_row_samples.dart';
 import 'track_row_stage.dart';
 
-const _threeOfTwelve = CollectionDownloading(counts: (saved: 3, total: 12));
-
 /// Facts that do not fit beside anything on a compact row.
 const _longFacts = ['The Orchestra of the Northern Harbour Town Hall, 1977'];
+
+/// Below every row.
+const _aside = Offset(0, 399);
 
 void main() {
   setUpAll(loadAppFonts);
 
   _spokenTests();
   _detailTests();
+  _hoveredDetailTests();
+  _ruleTests();
   _unknownTests();
   _hoveredDownloadTests();
   _lastLineTests();
@@ -44,7 +48,7 @@ void _spokenTests() {
         facts: const ['Mira Velde', '2025', '11 tracks'],
         detail: 'Added today',
         isPlaying: true,
-        download: _threeOfTwelve,
+        download: threeOfTwelve,
         canPlay: false,
         onTap: (_) {},
       ),
@@ -103,6 +107,78 @@ void _detailTests() {
   });
 }
 
+void _hoveredDetailTests() {
+  testWidgets('what a wide album row says beside its lines, or under its title '
+      'for want of room, stays there when a mouse brings the actions', (
+    tester,
+  ) async {
+    final mouse = await mouseAt(tester, _aside);
+    addTearDown(mouse.removePointer);
+    final reports = RowReports();
+    for (final textScale in [1.0, 1.3]) {
+      setTextScale(tester, textScale);
+      final besideLines = <double, bool>{};
+      for (final width in [758.0, 1180.0]) {
+        await showRowIn(
+          tester,
+          AlbumRow(
+            id: 'c9',
+            cover: const SizedBox.expand(),
+            title: 'Weather Report',
+            facts: const ['Tessel Grey', '2023', '10 tracks'],
+            detail: 'Added 3 weeks ago',
+            download: const CollectionDownloaded(),
+            actions: [
+              reports.action('Play next'),
+              reports.action('Queue', sign: .add),
+            ],
+            onTap: reports.tap,
+            onMore: reports.more,
+          ),
+          width: width,
+          screenWidth: 1280,
+        );
+        // The second line may be cut before it.
+        final resting = placeOf(tester, 'Downloaded').top;
+        expect(placeOf(tester, 'Added').top, resting);
+        expect(typedOnRow(tester), isNot(contains('PLAY NEXT')));
+        besideLines[width] = resting < placeOf(tester, 'Tessel Grey').top - 3;
+
+        await mouse.moveTo(rowPlace(tester).center);
+        await tester.pump();
+        expect(typedOnRow(tester), contains('PLAY NEXT'));
+        expect(
+          placeOf(tester, 'Downloaded').top,
+          resting,
+          reason: '$width pixels wide at $textScale',
+        );
+        await mouse.moveTo(_aside);
+        await tester.pump();
+      }
+      expect(besideLines, {758.0: false, 1180.0: true}, reason: '$textScale');
+    }
+  });
+}
+
+void _ruleTests() {
+  testWidgets('a ruled album row has its rule on a wide layout alone', (
+    tester,
+  ) async {
+    for (final screen in RowScreen.values) {
+      await showRow(
+        tester,
+        sampleRow(.album, RowReports(), ruled: true),
+        screen: screen,
+      );
+      expect(
+        find.descendant(of: shownRow, matching: find.byType(Rule)),
+        screen == .wide ? findsOneWidget : findsNothing,
+        reason: screen.name,
+      );
+    }
+  });
+}
+
 void _unknownTests() {
   testWidgets('a row says nothing of what is not known, and nothing of a '
       'download that is not whole', (tester) async {
@@ -139,7 +215,7 @@ void _hoveredDownloadTests() {
   testWidgets('a hovered album row never cuts the count of its download beside '
       'the moving bars and the actions, however narrow it is on a wide '
       'layout', (tester) async {
-    final mouse = await mouseAt(tester, const Offset(0, 399));
+    final mouse = await mouseAt(tester, _aside);
     addTearDown(mouse.removePointer);
     for (final textScale in [1.0, 1.3]) {
       setTextScale(tester, textScale);
@@ -150,7 +226,7 @@ void _hoveredDownloadTests() {
             .album,
             RowReports(),
             isPlaying: true,
-            download: _threeOfTwelve,
+            download: threeOfTwelve,
           ),
           width: width,
           screenWidth: 1280,
@@ -163,7 +239,7 @@ void _hoveredDownloadTests() {
           allOf(contains('3/12'), contains('PLAY NEXT')),
           reason: '$width pixels wide at $textScale',
         );
-        await mouse.moveTo(const Offset(0, 399));
+        await mouse.moveTo(_aside);
         await tester.pump();
       }
     }
@@ -181,7 +257,7 @@ void _lastLineTests() {
           cover: const SizedBox.expand(),
           name: 'Mira Velde',
           factLines: const ['5 albums', '56 tracks'],
-          download: _threeOfTwelve,
+          download: threeOfTwelve,
           onTap: (_) {},
         ),
         screen: screen,
@@ -204,7 +280,7 @@ void _downloadTests(RowKind kind) {
       spoken: 'Downloaded',
     ),
     (
-      _threeOfTwelve,
+      threeOfTwelve,
       compact: '3/12',
       wide: '3/12',
       spoken: 'Downloading, 3 of 12',

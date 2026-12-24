@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'osml_theme.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
+import 'typed_width.dart';
 
 /// Where a second print lies, from the first.
 const _secondPrintShift = Offset(-1, 1.2);
@@ -193,6 +194,28 @@ class Sign extends StatelessWidget {
   /// left and below. It takes no room of its own.
   final bool isPrintedTwice;
 
+  /// How wide it is at [context], which is below an [OsmlTextScaleCap].
+  double widthAt(BuildContext context) {
+    final scale = textScaleOf(context);
+    final style = _styleIn(context.osml);
+    return sign._marks
+        .map((mark) {
+          final character = TextSpan(
+            text: mark.character,
+            style: style.copyWith(
+              fontSize: size._pixels * mark.size,
+              letterSpacing: size._spacing * scale,
+            ),
+          );
+          return typedWidth(context, character) +
+              2 * mark.at.dx.abs() * size._pixels * scale;
+        })
+        .reduce(max);
+  }
+
+  TextStyle _styleIn(OsmlTokens osml) =>
+      osml.type(.body).copyWith(fontWeight: weight._weight);
+
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
     child: Semantics(
@@ -206,7 +229,7 @@ class Sign extends StatelessWidget {
   Widget _buildPrints(BuildContext context) {
     final osml = context.osml;
     final scaledSize = MediaQuery.textScalerOf(context).scale(size._pixels);
-    final style = osml.type(.body).copyWith(fontWeight: weight._weight);
+    final style = _styleIn(osml);
     final secondInk = osml
         .color(.secondInk)
         .withValues(alpha: _secondPrintOpacity);

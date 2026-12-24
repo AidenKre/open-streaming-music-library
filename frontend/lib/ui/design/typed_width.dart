@@ -16,20 +16,20 @@ double typedWidth(BuildContext context, TextSpan span) {
   return width;
 }
 
-/// How many lines [span] takes at [context] within [maxWidth], at most
-/// [maxLines], and how high they are together.
+/// How many lines [span] takes at [context] within [maxWidth], and how high
+/// they are together. With [maxLines] it is cut after so many, with '…'.
 ({int count, double height}) typedLines(
   BuildContext context,
   TextSpan span, {
   required double maxWidth,
-  required int maxLines,
+  int? maxLines,
 }) {
   final painter = TextPainter(
     text: span,
     textDirection: Directionality.of(context),
     textScaler: MediaQuery.textScalerOf(context),
     maxLines: maxLines,
-    ellipsis: '…',
+    ellipsis: maxLines == null ? null : '…',
   )..layout(maxWidth: maxWidth);
   final lines = (
     count: painter.computeLineMetrics().length,

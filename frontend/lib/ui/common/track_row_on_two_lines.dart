@@ -77,7 +77,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LinesBesideActions(
-    lines: _words,
+    lines: (context, room) => _words(context, room.now),
     actions: isWide && row.hasActions ? row.actions : const [],
     areActionsShown: isActive,
   );

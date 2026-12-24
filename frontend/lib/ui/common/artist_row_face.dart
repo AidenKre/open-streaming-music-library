@@ -31,7 +31,7 @@ class ArtistRowFace extends StatelessWidget {
 
   bool get _isPicking => row.tickBox != null;
 
-  bool get _hasMore => input.onMore != null && !_isPicking;
+  bool get _hasMore => input.hasMoreWhile(isPicking: _isPicking);
 
   bool get _hasActions => input.isWide && !_isPicking && row.actions.isNotEmpty;
 
@@ -272,7 +272,10 @@ class ArtistRowFace extends StatelessWidget {
     child: RowMoreSlot(
       look: .framed,
       gap: ArtistRowPlaces.moreGap,
-      isShown: row.alwaysShowsMore || input.isActive,
+      isShown: input.showsMore(
+        always: row.alwaysShowsMore,
+        isPicking: _isPicking,
+      ),
       onTap: input.onMore!,
     ),
   );

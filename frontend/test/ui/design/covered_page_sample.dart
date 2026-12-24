@@ -198,6 +198,9 @@ class _SamplePainter extends CustomPainter {
       osml != oldDelegate.osml || textScaler != oldDelegate.textScaler;
 }
 
+/// Gives the widget that shows a picture.
+typedef PictureOf = Widget Function(SamplePicture picture);
+
 /// The pictures that are on the approved pages. Each has a simple stand-in, 100
 /// by 100, in the colours and the shape it has there.
 enum SamplePicture {

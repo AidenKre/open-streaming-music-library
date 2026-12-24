@@ -3,7 +3,7 @@ import 'package:frontend/ui/common/album_row.dart';
 import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/row_action.dart';
 
-import '../design/covered_page_sample.dart' show SamplePicture;
+import '../design/covered_page_sample.dart' show PictureOf, SamplePicture;
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
@@ -18,9 +18,6 @@ typedef DrawnCollectionRow = ({
   Rect cover,
   Offset? rule,
 });
-
-/// Gives the widget that shows a picture.
-typedef PictureOf = Widget Function(SamplePicture picture);
 
 /// The album or artist rows of an approved page. A mouse stands at [mouse].
 class DrawnCollectionRows {
@@ -205,6 +202,7 @@ List<DrawnCollectionRow> _addedOnCompact(PictureOf pictureOf) => [
           title: title,
           facts: [artist],
           detail: added,
+          ruled: true,
           actions: _actions(),
           onTap: _ignore,
           onLongPress: _ignoreMenu,

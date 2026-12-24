@@ -4,7 +4,7 @@ import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-import '../design/covered_page_sample.dart' show SamplePicture;
+import '../design/covered_page_sample.dart' show PictureOf, SamplePicture;
 
 const _compact = Size(390, 844);
 const _wide = Size(1280, 800);
@@ -24,9 +24,6 @@ typedef DrawnRow = ({
   Rect? cover,
 });
 
-/// Gives the widget that shows a picture.
-typedef CoverOf = Widget Function(SamplePicture picture);
-
 /// The track rows of an approved page. A mouse is over the one that lies on
 /// [ApprovedGround.hovered].
 class DrawnRows {
@@ -43,7 +40,7 @@ class DrawnRows {
 
   final String name;
   final Size screen;
-  final List<DrawnRow> Function(CoverOf coverOf) rows;
+  final List<DrawnRow> Function(PictureOf pictureOf) rows;
   final double? _pageWidth;
 
   /// What the rows stand on.
@@ -132,8 +129,8 @@ final approvedRows = [
   DrawnRows(
     'queue',
     _wide,
-    (coverOf) => _queue(
-      coverOf,
+    (pictureOf) => _queue(
+      pictureOf,
       at: const Offset(892, 302),
       width: 320,
       pitch: 44,
@@ -145,8 +142,8 @@ final approvedRows = [
   DrawnRows(
     'queue',
     _compact,
-    (coverOf) => _queue(
-      coverOf,
+    (pictureOf) => _queue(
+      pictureOf,
       at: const Offset(6, 319),
       width: 340,
       pitch: 50,
@@ -337,14 +334,14 @@ DrawnRow _compactAlbumRow(_Track track, {required double top, String? title}) {
   );
 }
 
-List<DrawnRow> _tracksOnWide(CoverOf coverOf) => [
+List<DrawnRow> _tracksOnWide(PictureOf pictureOf) => [
   for (final (index, track) in _salt.take(8).indexed)
     if (186.0 + 52 * index case final top)
       (
         at: Rect.fromLTWH(42, top, 1180, 52),
         row: TrackRow(
           id: 'track-${track.number}',
-          cover: coverOf(.saltAndSignal),
+          cover: pictureOf(.saltAndSignal),
           title: track.title,
           artist: _artist,
           album: _album,
@@ -383,14 +380,14 @@ List<DrawnRow> _tracksOnWide(CoverOf coverOf) => [
 
 /// The approved page does not say which tracks are saved, so the rows are not
 /// told.
-List<DrawnRow> _tracksOnCompact(CoverOf coverOf) => [
+List<DrawnRow> _tracksOnCompact(PictureOf pictureOf) => [
   for (final (index, track) in _salt.take(8).indexed)
     if (276.0 + 52 * index case final top)
       (
         at: Rect.fromLTWH(0, top, 390, 52),
         row: TrackRow(
           id: 'track-${track.number}',
-          cover: coverOf(.saltAndSignal),
+          cover: pictureOf(.saltAndSignal),
           title: track.title,
           artist: _artist,
           album: _album,
@@ -486,7 +483,7 @@ const _queued = [
 /// [insets] is how far their texts stay from both ends. The approved page marks
 /// the first row by ink and weight alone, without the word 'NEXT'.
 List<DrawnRow> _queue(
-  CoverOf coverOf, {
+  PictureOf pictureOf, {
   required Offset at,
   required double width,
   required double pitch,
@@ -503,7 +500,7 @@ List<DrawnRow> _queue(
         row: TrackRow(
           id: 'entry-$index',
           number: index + 1,
-          cover: coverOf(track.album),
+          cover: pictureOf(track.album),
           title: track.title,
           artist: track.artist,
           length: Duration(seconds: track.seconds),

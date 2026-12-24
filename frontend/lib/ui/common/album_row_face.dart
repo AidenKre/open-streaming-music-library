@@ -18,48 +18,46 @@ class AlbumRowFace extends StatelessWidget {
   final AlbumRow row;
   final RowInput input;
 
-  static const _coverSize = 40.0;
-  static const _coverGap = 12.0;
-
   bool get _isPicking => row.tickBox != null;
 
-  /// A compact row gives up the room of '...' while albums are picked.
-  bool get _hasMore => input.onMore != null && (input.isWide || !_isPicking);
-
-  double get _left => input.isWide ? 8 : 16;
-
-  double get _right {
-    if (input.isWide) return 6;
-    // The frame of '...' stands 2 pixels inside its target.
-    return _hasMore ? 16 : 18;
-  }
+  bool get _hasMore => input.hasMoreWhile(isPicking: _isPicking);
 
   @override
   Widget build(BuildContext context) {
+    final left = CoverRowMeasures.left(isWide: input.isWide);
     final tickWidth = _isPicking ? RowTickBox.widthAt(context) : 0.0;
     return RowFrame(
       isPressed: input.isPressed,
       emphasis: input.emphasisOf(row.tickBox),
       groundInsets: input.groundInsetsBesideCover,
       seed: row.title.length,
-      minHeight: 52,
-      // It lies on the next row.
-      rule: row.ruled
+      minHeight: CoverRowMeasures.minHeight,
+      rule: row.ruled && input.isWide
           ? (
-              left: _left + tickWidth + _coverSize + _coverGap,
-              right: input.isWide ? 6 : 16,
-              bottom: -8,
+              left:
+                  left +
+                  tickWidth +
+                  CoverRowMeasures.coverSize +
+                  CoverRowMeasures.coverGap,
+              right: 6,
+              bottom: CoverRowMeasures.ruleBottom,
             )
           : null,
       child: Padding(
-        padding: EdgeInsets.only(left: _left, right: _right),
+        padding: EdgeInsets.only(
+          left: left,
+          right: CoverRowMeasures.right(
+            isWide: input.isWide,
+            hasMore: _hasMore,
+          ),
+        ),
         child: Row(
           children: [
             if (row.tickBox case final look?)
               _part(RowTickBox(look, label: row.title)),
             _part(
               SizedBox.square(
-                dimension: _coverSize,
+                dimension: CoverRowMeasures.coverSize,
                 child: ItemCover(
                   isPlaying: row.isPlaying,
                   seed: row.title.length,
@@ -67,13 +65,15 @@ class AlbumRowFace extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: _coverGap),
+            const SizedBox(width: CoverRowMeasures.coverGap),
             Expanded(child: _body(context)),
             if (_hasMore)
-              RowMoreSlot(
-                look: input.isWide ? .framedWide : .framed,
-                gap: input.isWide ? 8 : 4,
-                isShown: !_isPicking && (row.alwaysShowsMore || input.isActive),
+              RowMoreSlot.besideCover(
+                isWide: input.isWide,
+                isShown: input.showsMore(
+                  always: row.alwaysShowsMore,
+                  isPicking: _isPicking,
+                ),
                 onTap: input.onMore!,
               ),
           ],
@@ -110,16 +110,18 @@ class AlbumRowFace extends StatelessWidget {
       BesideLines(words, hasBars: row.isPlaying);
 
   /// On a wide layout the detail and the state stand beside the lines where
-  /// their part of [width] is enough for them, and else in the second line, as
-  /// on a compact one. The word 'Playing' is left out where it has no room.
-  Widget _words(BuildContext context, double width) {
+  /// their part of the [room] is enough for them, and else in the second line,
+  /// as on a compact one. The word 'Playing' is left out where it has no room.
+  /// The actions count as shown, so that nothing changes its place for them.
+  Widget _words(BuildContext context, LinesRoom room) {
     final state = _state;
     final detail = switch (row.detail) {
       null => null,
       final detail => RowWord(detail),
     };
     bool fits(List<RowWord> words) =>
-        _beside(words).widthAt(context) <= BesideLines.largestShare * width;
+        _beside(words).widthAt(context) <=
+        BesideLines.largestShare * room.besideActions;
 
     final marks = [?detail, ?state];
     final areBeside = input.isWide && fits(marks);

@@ -19,6 +19,8 @@ enum RowKind {
   final String sampleName;
 }
 
+const threeOfTwelve = CollectionDownloading(counts: (saved: 3, total: 12));
+
 const rowCover = ValueKey('the cover of a row');
 
 /// A row of [kind] with every button there is, those of its [actions] first

@@ -76,7 +76,8 @@ class AlbumRow extends StatelessWidget {
   /// that cannot be picked is dimmed and reports no tap.
   final TickBoxLook? tickBox;
 
-  /// Whether a thin rule runs below it, from the title on.
+  /// Whether a thin rule runs below it, from the title on, on a layout that is
+  /// not compact.
   final bool ruled;
 
   final List<RowAction> actions;

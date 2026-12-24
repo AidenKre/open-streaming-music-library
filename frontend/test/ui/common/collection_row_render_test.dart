@@ -1,15 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/item_cover.dart';
-import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/rule.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/mouse.dart';
-import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
-import '../../helpers/render_capture.dart';
 import '../design/approved_places.dart';
 import '../design/covered_page_sample.dart' show SamplePicture, sampleCover;
 import '../design/print_piece.dart';
@@ -155,7 +150,7 @@ void _sheetTests() {
       for (final theme in osmlThemes.keys) {
         testWidgets('$name: each row fits at both text sizes, '
             '${size.screen.width.round()}, $theme', (tester) async {
-          await _drawSheet(tester, name, rowsOf(sampleCover()), size, theme);
+          await _testSheet(tester, name, rowsOf(sampleCover()), size, theme);
         });
       }
     }
@@ -170,64 +165,25 @@ void _buttonSheetTests() {
         tester,
       ) async {
         final rows = artistButtonSheet(sampleCover(.lanternCoast));
-        await _drawSheet(tester, 'artist_buttons', rows, size, theme);
+        await _testSheet(tester, 'artist_buttons', rows, size, theme);
       });
     }
   }
 }
 
-/// Draws [rows] under each other at both text sizes, with the keyboard on the
-/// first and a mouse over the second.
-Future<void> _drawSheet(
+Future<void> _testSheet(
   WidgetTester tester,
   String name,
   List<Widget> rows,
   _SheetSize size,
   String theme,
-) async {
-  final mouse = await mouseAt(tester, Offset.zero);
-  addTearDown(mouse.removePointer);
-  await captureRenders(
-    tester,
-    page: 'collection_row_$name',
-    state: theme,
-    widths: [size.screen.width],
-    height: size.screen.height,
-    textScales: const [1, 1.3],
-    builder: (_) => osmlApp(
-      osmlThemes[theme]!,
-      OsmlLayoutBuilder(
-        builder: (_, _) => Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: size.width,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
-            ),
-          ),
-        ),
-      ),
-    ),
-    beforeCapture: (tester) async {
-      await tester.pump();
-      await mouse.moveTo(tester.getCenter(shownRow.at(1)));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      await tester.pump();
-
-      expect(tester.takeException(), isNull);
-      final screen = Offset.zero & size.screen;
-      for (var index = 0; index < rows.length; index++) {
-        final row = shownRow.at(index);
-        expect(
-          screen.expandToInclude(tester.getRect(row)),
-          screen,
-          reason: 'row $index',
-        );
-        expectLinesFit(tester, row, name: 'row $index');
-      }
-    },
-  );
-}
+) => drawRowSheet(
+  tester,
+  'collection_row_$name',
+  rows,
+  screen: size.screen,
+  width: size.width,
+  theme: theme,
+  expectRow: (index, row) =>
+      expectActionsWhereActive(tester, index, row, isWide: size == _wide),
+);

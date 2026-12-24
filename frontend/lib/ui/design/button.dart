@@ -10,6 +10,7 @@ import 'sign.dart';
 import 'slab.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
+import 'touch_target.dart';
 
 /// What the label of a [Button] stands on.
 enum _Ground { slab, frame, none }
@@ -167,6 +168,16 @@ class Button extends StatelessWidget {
 
   final bool _showsLabel;
 
+  /// How wide it is at [context], which is below an [OsmlTextScaleCap], on a
+  /// page with [layout], where its label has room for one line.
+  double widthAt(BuildContext context, OsmlLayout layout) =>
+      TouchTarget.widthFor(_faceIn(_letteringOn(layout)).widthAt(context));
+
+  ButtonLettering _letteringOn(OsmlLayout layout) => layout.responsive(
+    compact: _letterings.onCompact,
+    wide: _letterings.onWide,
+  );
+
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
     child: Pressable(
@@ -213,18 +224,21 @@ class Button extends StatelessWidget {
     .destructive => (label: .error, frame: .error),
   };
 
+  ({ButtonLettering onCompact, ButtonLettering onWide}) get _letterings {
+    if (_ground == .none) return (onCompact: .bare, onWide: .bare);
+    if (opensMenu) return (onCompact: .menu, onWide: .menu);
+    return (onCompact: size._lettering, onWide: size._letteringOnWide);
+  }
+
   Widget get _face {
-    if (_ground == .none) return _faceIn(.bare);
-    if (opensMenu) return _faceIn(.menu);
-    final (onCompact, onWide) = (size._lettering, size._letteringOnWide);
+    final (:onCompact, :onWide) = _letterings;
     if (onCompact == onWide) return _faceIn(onCompact);
     return OsmlLayoutBuilder(
-      builder: (_, layout) =>
-          _faceIn(layout.responsive(compact: onCompact, wide: onWide)),
+      builder: (_, layout) => _faceIn(_letteringOn(layout)),
     );
   }
 
-  Widget _faceIn(ButtonLettering lettering) => ButtonFace(
+  ButtonFace _faceIn(ButtonLettering lettering) => ButtonFace(
     label: label,
     showsLabel: _showsLabel,
     sign: sign,

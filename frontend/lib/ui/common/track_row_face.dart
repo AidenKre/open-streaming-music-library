@@ -22,8 +22,7 @@ class TrackRowFace extends StatelessWidget {
 
   bool get _hasCover => row.cover != null;
 
-  /// A compact row gives up the room of '...' while tracks are picked.
-  bool get _hasMore => input.onMore != null && (_isWide || !_isPicking);
+  bool get _hasMore => input.hasMoreWhile(isPicking: _isPicking);
 
   int get _seed => row.number ?? row.title.length;
 
@@ -43,15 +42,15 @@ class TrackRowFace extends StatelessWidget {
   }
 
   double get _left {
-    if (_isWide) return 8;
-    return _isPicking || (_hasCover && row.number == null) ? 16 : 18;
+    final isInLine = _isWide || _isPicking || (_hasCover && row.number == null);
+    return isInLine ? CoverRowMeasures.left(isWide: _isWide) : 18;
   }
 
   double get _right {
-    if (_isWide) return _hasMore && !_hasCover ? 10 : 6;
-    final edge = row.number == null ? 18.0 : 14.0;
-    // The frame of '...' stands 2 pixels inside its target.
-    return _hasMore ? edge - 2 : edge;
+    if (_isWide && _hasMore && !_hasCover) return 10;
+    final right = CoverRowMeasures.right(isWide: _isWide, hasMore: _hasMore);
+    // A compact row with a number ends 4 pixels nearer to the edge.
+    return _isWide || row.number == null ? right : right - 4;
   }
 
   @override
@@ -60,14 +59,13 @@ class TrackRowFace extends StatelessWidget {
     emphasis: _emphasis,
     groundInsets: _groundInsets,
     seed: _seed,
-    minHeight: _hasCover ? 52 : 48,
-    // It runs from the title on. Below a cover it lies a little lower, on the
-    // next row.
+    minHeight: _hasCover ? CoverRowMeasures.minHeight : 48,
+    // It runs from the title on.
     rule: row.ruled && _isWide
         ? (
             left: _left + _lead.widthAt(context),
             right: 6,
-            bottom: _hasCover ? -8 : -5,
+            bottom: _hasCover ? CoverRowMeasures.ruleBottom : -5,
           )
         : null,
     child: Padding(
@@ -87,16 +85,18 @@ class TrackRowFace extends StatelessWidget {
       : TrackRowOnTwoLines(row, isWide: _isWide, isActive: input.isActive);
 
   Widget _more() {
-    final (look, gap) = switch ((_isWide, _hasCover)) {
-      (false, _) => (RowMoreLook.framed, 4.0),
-      (true, true) => (RowMoreLook.framedWide, 8.0),
-      (true, false) => (RowMoreLook.bare, 10.0),
-    };
-    return RowMoreSlot(
-      look: look,
-      gap: gap,
-      isShown: !_isPicking && (row.alwaysShowsMore || input.isActive),
-      onTap: input.onMore!,
+    final isShown = input.showsMore(
+      always: row.alwaysShowsMore,
+      isPicking: _isPicking,
     );
+    final onTap = input.onMore!;
+    if (_hasCover || !_isWide) {
+      return RowMoreSlot.besideCover(
+        isWide: _isWide,
+        isShown: isShown,
+        onTap: onTap,
+      );
+    }
+    return RowMoreSlot(look: .bare, gap: 10, isShown: isShown, onTap: onTap);
   }
 }

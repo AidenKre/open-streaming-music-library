@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/typed_width.dart';
 
@@ -8,6 +9,11 @@ import 'playing_bars.dart';
 import 'row_action.dart';
 import 'row_buttons.dart';
 import 'row_words.dart';
+
+/// How wide the room of the lines of a row is: [now], and [besideActions] while
+/// its actions are shown. What has to stay in its place when they come is laid
+/// out for the second.
+typedef LinesRoom = ({double now, double besideActions});
 
 /// The lines of a row, with its actions at their right. The actions take room
 /// from the lines only while they are shown.
@@ -20,8 +26,8 @@ class LinesBesideActions extends StatelessWidget {
     this.leastLinesWidth = 0,
   });
 
-  /// Gives the lines, and what stands beside them, for the width that is left.
-  final Widget Function(BuildContext context, double width) lines;
+  /// Gives the lines, and what stands beside them, for the room that is left.
+  final Widget Function(BuildContext context, LinesRoom room) lines;
 
   /// Empty for none.
   final List<RowAction> actions;
@@ -34,22 +40,36 @@ class LinesBesideActions extends StatelessWidget {
   static const actionsShare = 0.65;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, room) => Row(
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (_, layout) => LayoutBuilder(
+      builder: (context, room) => _laidOut(context, layout, room.maxWidth),
+    ),
+  );
+
+  Widget _laidOut(BuildContext context, OsmlLayout layout, double width) {
+    final mostForActions = math.min(
+      actionsShare * width,
+      math.max(0.0, width - leastLinesWidth),
+    );
+    final besideActions =
+        width -
+        math.min(
+          mostForActions,
+          RowActionButtons.widthAt(context, layout, actions),
+        );
+    return Row(
       children: [
         Expanded(
           child: LayoutBuilder(
-            builder: (context, open) => lines(context, open.maxWidth),
+            builder: (context, open) => lines(context, (
+              now: open.maxWidth,
+              besideActions: besideActions,
+            )),
           ),
         ),
         if (actions.isNotEmpty)
           ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: math.min(
-                actionsShare * room.maxWidth,
-                math.max(0, room.maxWidth - leastLinesWidth),
-              ),
-            ),
+            constraints: BoxConstraints(maxWidth: mostForActions),
             child: RowActionButtons(
               actions,
               isShown: areActionsShown,
@@ -57,8 +77,8 @@ class LinesBesideActions extends StatelessWidget {
             ),
           ),
       ],
-    ),
-  );
+    );
+  }
 }
 
 /// What stands beside the lines of a row: the moving bars where it [hasBars],

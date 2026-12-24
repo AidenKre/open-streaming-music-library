@@ -10,6 +10,29 @@ import 'row_ground.dart';
 /// Where the rule below a row lies in it.
 typedef RowRulePlace = ({double left, double right, double bottom});
 
+/// The measures of a row with a cover, which rows of every kind share where
+/// they stand under each other.
+abstract final class CoverRowMeasures {
+  static const coverSize = 40.0;
+
+  /// Between the cover and what the row says.
+  static const coverGap = 12.0;
+  static const minHeight = 52.0;
+
+  /// Of the rule, which lies on the next row.
+  static const ruleBottom = -8.0;
+
+  /// The room before the first part of the row.
+  static double left({required bool isWide}) => isWide ? 8 : 16;
+
+  /// The room after the last part, which is '...' where the row [hasMore].
+  static double right({required bool isWide, required bool hasMore}) {
+    if (isWide) return 6;
+    // The frame of '...' stands 2 pixels inside its target.
+    return hasMore ? 16 : 18;
+  }
+}
+
 /// A row on its ground, with a rule below it where it has one.
 class RowFrame extends StatelessWidget {
   const RowFrame({
