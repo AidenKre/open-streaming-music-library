@@ -129,7 +129,22 @@ class BrowseRepository {
   Stream<DownloadsByAlbum> watchDownloadsByAlbum({
     Iterable<int>? albumIds,
     int? limit,
-  }) => throw UnimplementedError();
+  }) {
+    return _db
+        .watchDownloadsByAlbum(
+          albumIds: albumIds,
+          equalSizes: CollectionOrdering.albumsByTitle,
+          limit: limit,
+        )
+        .map(
+          (rows) => (
+            albums: rows
+                .map(AlbumDownloads.fromQueryRow)
+                .toList(growable: false),
+            albumCount: rows.isEmpty ? 0 : rows.first.read<int>('album_count'),
+          ),
+        );
+  }
 
   // ── Artists ─────────────────────────────────────────────────────────────
 

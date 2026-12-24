@@ -72,6 +72,7 @@ class LocalResetService {
   /// (`SettingsNotifier._syncQualityFromBackend`) and the stream-quality
   /// change (`SettingsNotifier.setStreamQualityFull`), and in
   /// `app_info_service.dart` the capabilities cache (`AppInfoService.load`).
+  /// In `last_syncs.dart` a run started before one reports nothing (`SyncRun`).
   int get generation => _generation;
   int _generation = 0;
 
@@ -249,8 +250,8 @@ class LocalResetService {
   /// without quiescing: no signed-in work runs yet. The cold-start recovery
   /// may already run in this scope and is not stopped: its two local members
   /// are the owned-file cleanup, whose pass is fenced by the binding row, and
-  /// the download reconcile, which only clears file paths of rows the wipe
-  /// deletes. A new recovery member that writes unfenced rows would break
+  /// the download reconcile, which clears file paths of rows the wipe deletes
+  /// and whose time is dropped by the new generation. A new recovery member that writes unfenced rows would break
   /// this. Clears the marker only when the whole wipe succeeds; throws like
   /// [reset] otherwise.
   Future<void> completePendingReset() async {

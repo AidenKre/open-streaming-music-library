@@ -9,6 +9,7 @@ import 'package:frontend/services/download_providers.dart'
     show localCoverArtStoreProvider;
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/sync_service.dart';
@@ -147,6 +148,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     // replaces the edit's optimistic local values, and the outbox still holds
     // them to send or resolve later. Only the values of a queued batch, and of
     // the other edits of its tracks, stay on top of what the pull writes.
+    SyncRun? pull;
     final ran = await _runGuarded((service) async {
       final flushed = await ref
           .read(editOutboxProvider)
@@ -154,11 +156,13 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       // The gate moved on mid-flush (e.g. a different-server report): send
       // nothing further this pass.
       if (!flushed) return const SyncResult();
+      pull = ref.read(lastSyncsProvider.notifier).start(SyncJob.library);
       return service.syncChanges();
     }, library: true);
+    if (ran) await pull?.endedWell();
     // Finish take-server resolutions deferred while offline or mid-sync —
     // outside the critical section; refreshTrack re-takes the guards itself.
-    if (ran) {
+    if (ran && ref.mounted) {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
     }
     // Not awaited: a batch can take minutes.
