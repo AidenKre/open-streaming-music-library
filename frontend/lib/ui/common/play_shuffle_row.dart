@@ -24,6 +24,13 @@ enum PlayShuffleSize {
     (play: 112, shuffle: 124, gap: 10),
     (play: 112, shuffle: 136, gap: 10),
     (play: 112, shuffle: 136, gap: 10),
+  ),
+
+  /// That of an artist in a frame, one of a grid.
+  artistCard(
+    (play: 120, shuffle: 140, gap: 14),
+    (play: 120, shuffle: 140, gap: 14),
+    (play: 120, shuffle: 140, gap: 14),
   );
 
   const PlayShuffleSize(this._onCompact, this._onWide, this._onWideInLessRoom);
@@ -42,8 +49,8 @@ enum PlayShuffleSize {
   }
 }
 
-/// Plays all that a page shows: the buttons Play and Shuffle beside each other,
-/// Play the main one.
+/// Plays all that a page or a card shows: the buttons Play and Shuffle beside
+/// each other, Play the main one.
 ///
 /// They are as wide as [size] says for the layout. In less room they are
 /// narrower, and where that is not enough Shuffle stands below Play. In more
@@ -62,7 +69,8 @@ class PlayShuffleRow extends StatelessWidget {
     this.isBusy = false,
     required this.onPlay,
     required this.onShuffle,
-  }) : assert(disabledBecause != '', 'A row that is off says why.');
+  }) : assert(disabledBecause != '', 'A row that is off says why.'),
+       assert(onPlay != null || onShuffle != null, 'A row has a button.');
 
   final PlayShuffleSize size;
 
@@ -87,8 +95,11 @@ class PlayShuffleRow extends StatelessWidget {
   /// takes a press, both show it, and the row stays as large as it was.
   final bool isBusy;
 
-  final VoidCallback onPlay;
-  final VoidCallback onShuffle;
+  /// Without it there is no Play.
+  final VoidCallback? onPlay;
+
+  /// Without it there is no Shuffle.
+  final VoidCallback? onShuffle;
 
   @override
   Widget build(BuildContext context) {
@@ -114,31 +125,42 @@ class PlayShuffleRow extends StatelessWidget {
     );
   }
 
-  Widget _buttons(_Widths widths, {required bool isOn}) => ButtonLines.fromLeft(
-    widths: [widths.play, widths.shuffle],
-    spacing: widths.gap,
-    children: [
-      for (final button in [
-        Button(
-          label: 'Play',
-          spokenLabel: playLabel,
-          sign: .play,
-          kind: .primary,
-          enabled: isOn,
-          isBusy: isBusy,
-          onTap: onPlay,
+  Widget _buttons(_Widths widths, {required bool isOn}) {
+    final buttons = [
+      if (onPlay case final onPlay?)
+        (
+          width: widths.play,
+          button: Button(
+            label: 'Play',
+            spokenLabel: playLabel,
+            sign: .play,
+            kind: .primary,
+            enabled: isOn,
+            isBusy: isBusy,
+            onTap: onPlay,
+          ),
         ),
-        Button(
-          label: 'Shuffle',
-          spokenLabel: shuffleLabel,
-          sign: .shuffle,
-          enabled: isOn,
-          isBusy: isBusy,
-          onTap: onShuffle,
+      if (onShuffle case final onShuffle?)
+        (
+          width: widths.shuffle,
+          button: Button(
+            label: 'Shuffle',
+            spokenLabel: shuffleLabel,
+            sign: .shuffle,
+            enabled: isOn,
+            isBusy: isBusy,
+            onTap: onShuffle,
+          ),
         ),
-      ])
-        // Their touch targets would be higher and move what stands below.
-        SizedBox(height: 44, child: button),
-    ],
-  );
+    ];
+    return ButtonLines.fromLeft(
+      widths: [for (final (:width, button: _) in buttons) width],
+      spacing: widths.gap,
+      children: [
+        for (final (width: _, :button) in buttons)
+          // Their touch targets would be higher and move what stands below.
+          SizedBox(height: 44, child: button),
+      ],
+    );
+  }
 }

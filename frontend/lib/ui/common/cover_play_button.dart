@@ -39,8 +39,6 @@ class CoverPlayButton extends StatelessWidget {
       onTap: onTap,
       builder: (context, states) => Semantics(
         button: true,
-        label: label,
-        excludeSemantics: true,
         child: Stack(
           clipBehavior: Clip.none,
           children: [

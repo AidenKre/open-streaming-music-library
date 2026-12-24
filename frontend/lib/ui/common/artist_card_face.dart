@@ -2,15 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
-import 'package:frontend/ui/design/button.dart';
-import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/sign.dart';
 
 import 'album_strip.dart';
 import 'artist_card.dart';
 import 'collection_words.dart';
 import 'item_cover.dart';
+import 'play_shuffle_row.dart';
 import 'row_buttons.dart';
 import 'row_parts.dart';
 import 'row_press.dart';
@@ -24,6 +22,10 @@ class ArtistCardFace extends StatelessWidget {
   final RowInput input;
 
   static const _pictureSize = 80.0;
+  static const _moreGap = 4.0;
+
+  /// The room that '...' takes, with the gap before it.
+  static const _moreWidth = 44 + _moreGap;
 
   bool get _hasMore => input.hasMoreWhile(isPicking: false);
 
@@ -35,7 +37,8 @@ class ArtistCardFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final buttons = _playButtons;
+    final onPlay = card.onPlay;
+    final onShuffle = card.onShuffle;
     return Box(
       marks: .sparse,
       color: .border,
@@ -52,16 +55,18 @@ class ArtistCardFace extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _part(_head(context)),
-            if (buttons.isNotEmpty)
+            if (onPlay != null || onShuffle != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 14, 17),
-                child: ButtonLines.fromLeft(
-                  widths: [for (final (:width, button: _) in buttons) width],
-                  spacing: 14,
-                  children: [
-                    for (final (width: _, :button) in buttons)
-                      SizedBox(height: 44, child: button),
-                  ],
+                child: PlayShuffleRow(
+                  size: .artistCard,
+                  playLabel: 'Play ${card.name}',
+                  shuffleLabel: 'Shuffle ${card.name}',
+                  enabled: card.canPlay,
+                  onPlay: onPlay == null ? null : () => onPlay(card.id),
+                  onShuffle: onShuffle == null
+                      ? null
+                      : () => onShuffle(card.id),
                 ),
               ),
             if (card.albumCovers.isNotEmpty || _hasActions || _hasMore) _foot(),
@@ -119,30 +124,6 @@ class ArtistCardFace extends StatelessWidget {
     ],
   );
 
-  List<({double width, Widget button})> get _playButtons => [
-    if (card.onPlay case final onPlay?)
-      (width: 120, button: _playButton('Play', .play, onPlay, kind: .primary)),
-    if (card.onShuffle case final onShuffle?)
-      (
-        width: 140,
-        button: _playButton('Shuffle', .shuffle, onShuffle, kind: .outlined),
-      ),
-  ];
-
-  Widget _playButton(
-    String verb,
-    OsmlSign sign,
-    ValueChanged<String> report, {
-    required ButtonKind kind,
-  }) => Button(
-    label: verb,
-    spokenLabel: '$verb ${card.name}',
-    sign: sign,
-    kind: kind,
-    enabled: card.canPlay,
-    onTap: () => report(card.id),
-  );
-
   /// The strip of covers, and at the right end what comes with a pointer.
   Widget _foot() {
     final showsActions = _hasActions && input.isActive;
@@ -170,7 +151,7 @@ class ArtistCardFace extends StatelessWidget {
                       0,
                       room.maxWidth -
                           AlbumStrip.coverSize -
-                          (_showsMore ? 48 : 0),
+                          (_showsMore ? _moreWidth : 0),
                     ),
                   ),
                   child: RowActionButtons(
@@ -183,7 +164,7 @@ class ArtistCardFace extends StatelessWidget {
               if (_showsMore)
                 RowMoreSlot(
                   look: .framed,
-                  gap: 4,
+                  gap: _moreGap,
                   isShown: true,
                   onTap: input.onMore!,
                 ),
