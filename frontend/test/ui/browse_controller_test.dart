@@ -12,6 +12,7 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 import '../helpers/fake_session_service.dart';
+import '../helpers/frame_parts.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/signed_in_app.dart';
 import '../helpers/stub_track_sync.dart';
@@ -113,15 +114,16 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('opening Tracks browse from Home refreshes; re-tapping Home '
-      'does not', (tester) async {
+  testWidgets('opening Tracks browse from Home refreshes; leaving its tab '
+      'and coming back does not', (tester) async {
     await _pump(tester, signedInApp());
     expect(_browse.refreshes, 0);
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
     expect(_browse.refreshes, 1);
-    await tester.tap(find.text('Home'));
-    await tester.pumpAndSettle();
+    await tapFrameTab(tester, 'Home');
+    await tapFrameTab(tester, 'Library');
+    expect(find.byType(TracksBrowsePage), findsOneWidget);
     expect(_browse.refreshes, 1);
     await teardownTree(tester);
   });

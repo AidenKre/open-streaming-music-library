@@ -81,7 +81,9 @@ void main() {
   });
 
   Future<void> pump(WidgetTester tester, {bool offline = false}) async {
-    await tester.pumpWidget(h.wrap(const AlbumsBrowsePage(), offline: offline));
+    await tester.pumpWidget(
+      h.wrapSignedIn(const AlbumsBrowsePage(), offline: offline),
+    );
     await tester.pumpAndSettle();
   }
 

@@ -70,21 +70,46 @@ final deletion = DeletionRequest(
 ///
 /// - [page] is a widget that its page shows; null when it opens none.
 /// - [tab] is the tab it belongs to; null when that is the shown one.
+/// - [above] is true for a page that covers the frame and is on no tab.
 typedef DestinationRow = ({
   Destination destination,
   Type? page,
   ShellTab? tab,
+  bool above,
   bool takesPlace,
 });
 
-DestinationRow _page(Destination destination, Type page, {ShellTab? tab}) =>
-    (destination: destination, page: page, tab: tab, takesPlace: true);
+DestinationRow _page(Destination destination, Type page, {ShellTab? tab}) => (
+  destination: destination,
+  page: page,
+  tab: tab,
+  above: false,
+  takesPlace: true,
+);
 
-DestinationRow _root(Destination destination, ShellTab tab) =>
-    (destination: destination, page: null, tab: tab, takesPlace: true);
+DestinationRow _above(Destination destination, Type page) => (
+  destination: destination,
+  page: page,
+  tab: null,
+  above: true,
+  takesPlace: true,
+);
 
-DestinationRow _action(Destination destination, {required bool takesPlace}) =>
-    (destination: destination, page: null, tab: null, takesPlace: takesPlace);
+DestinationRow _root(Destination destination, ShellTab tab) => (
+  destination: destination,
+  page: null,
+  tab: tab,
+  above: false,
+  takesPlace: true,
+);
+
+DestinationRow _action(Destination destination, {required bool takesPlace}) => (
+  destination: destination,
+  page: null,
+  tab: null,
+  above: false,
+  takesPlace: takesPlace,
+);
 
 /// At least one row for every destination type.
 final destinationRows = <DestinationRow>[
@@ -116,19 +141,22 @@ final destinationRows = <DestinationRow>[
   _action(const OpenEditConflict(), takesPlace: false),
   _action(const OpenPlayer(), takesPlace: true),
   _action(const OpenQueue(), takesPlace: true),
-  _page(const OpenSettings(), SettingsPage),
-  _page(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
-  _page(const OpenIntegrations(), IntegrationsPage),
-  _page(const OpenUploads(), UploadsPage),
+  _above(const OpenSettings(), SettingsPage),
+  _above(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
+  _above(const OpenIntegrations(), IntegrationsPage),
+  _above(const OpenUploads(), UploadsPage),
   // A file list needs the Uploads page it is opened from.
-  _page(const OpenUploadChildren(batchUuid: 'b1', itemUuid: 'i1'), UploadsPage),
-  _page(OpenUploadReview(batchUuid: 'b1'), UploadReviewPage),
-  _page(const OpenManageLibrary(), ManageLibraryPage),
+  _above(
+    const OpenUploadChildren(batchUuid: 'b1', itemUuid: 'i1'),
+    UploadsPage,
+  ),
+  _above(OpenUploadReview(batchUuid: 'b1'), UploadReviewPage),
+  _above(const OpenManageLibrary(), ManageLibraryPage),
   _action(OpenDeletionReview(deletion), takesPlace: false),
-  _page(const OpenDeletionJobs(), ManageLibraryPage),
-  _page(const OpenDuplicates(), DuplicatesPage),
-  _page(const OpenDownloads(), DownloadingPage),
-  _page(const OpenConversions(), ConversionsPage),
+  _above(const OpenDeletionJobs(), ManageLibraryPage),
+  _above(const OpenDuplicates(), DuplicatesPage),
+  _above(const OpenDownloads(), DownloadingPage),
+  _above(const OpenConversions(), ConversionsPage),
   _action(OpenConvert(songScope), takesPlace: false),
   _page(const OpenConvert(artistScope), ArtistDetailPage),
   _page(const OpenStats(), ListeningStatsPage),
@@ -136,7 +164,7 @@ final destinationRows = <DestinationRow>[
     const OpenRanking(RankingKind.albums, LocalAllTimeRange()),
     ListeningStatsPage,
   ),
-  _page(const OpenChangeServer(), SettingsPage),
+  _above(const OpenChangeServer(), SettingsPage),
   _action(
     OpenItemMenu(LibraryItemSubject(songScope), Rect.zero),
     takesPlace: false,
@@ -145,8 +173,10 @@ final destinationRows = <DestinationRow>[
 ];
 
 /// The page the switch answers to [destination].
-Widget pageOf(Destination destination) =>
-    (answerTo(destination) as OpensPage).page;
+Widget pageOf(Destination destination) => switch (answerTo(destination)) {
+  OpensPage(:final page) || OpensAboveFrame(:final page) => page,
+  ShowsTabRoot() || RunsAction() => fail('$destination opens no page'),
+};
 
 class RecordingSelection extends FakeTrackSelectionControls {
   @override

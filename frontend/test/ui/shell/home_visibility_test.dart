@@ -1,18 +1,21 @@
 // The rails re-snapshot when Home becomes visible — tab activation, popping
-// back to the Home root, app resume. The shell (a view) knows which tab and
+// back to the Home root, app resume. The frame (a view) knows which tab and
 // route are showing and forwards "Home's root is / is not what the user
 // sees" to the suggestions controller; the controller decides what that
 // means.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/ui/browse_controller.dart';
+import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
+import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/shell/detail_pages.dart';
 
 import '../../helpers/app_lifecycle.dart';
+import '../../helpers/frame_parts.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -55,14 +58,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tapTab(WidgetTester tester, String label) async {
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text(label),
-      ),
+  /// Opens a page on top of Home.
+  Future<void> openAlbum(WidgetTester tester) async {
+    openAlbumDetail(
+      tester.element(find.byType(HomePage)),
+      const AlbumUI(id: 10, artistId: 1),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(AlbumDetailPage), findsOneWidget);
   }
 
   /// Only changes matter: collapse repeats.
@@ -76,9 +79,9 @@ void main() {
   ) async {
     await pumpShell(tester);
     log.visible.clear();
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(transitions(), [false]);
-    await tapTab(tester, 'Home');
+    await tapFrameTab(tester, 'Home');
     expect(transitions(), [false, true]);
     await teardownTree(tester);
   });
@@ -88,9 +91,7 @@ void main() {
   ) async {
     await pumpShell(tester);
     log.visible.clear();
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+    await openAlbum(tester);
     expect(transitions(), [false]);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
@@ -102,11 +103,10 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
+    await openAlbum(tester);
     log.visible.clear();
-    await tapTab(tester, 'Home');
-    expect(find.byType(ArtistsBrowsePage), findsNothing);
+    await tapFrameTab(tester, 'Home');
+    expect(find.byType(AlbumDetailPage), findsNothing);
     expect(transitions(), [true]);
     await teardownTree(tester);
   });
@@ -127,7 +127,7 @@ void main() {
 
   testWidgets('resuming on the Search tab does not show Home', (tester) async {
     await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     log.visible.clear();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);

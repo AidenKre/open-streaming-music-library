@@ -317,7 +317,7 @@ void main() {
           album: 'Nebula',
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Quasar');
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();
@@ -344,7 +344,7 @@ void main() {
 
     testWidgets('an album result opens its tracks', (tester) async {
       await seedNebula(singles: false);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Nebula');
       await tester.tap(find.byType(AlbumCard));
       await tester.pumpAndSettle();
@@ -358,7 +358,7 @@ void main() {
       tester,
     ) async {
       await seedNebula(singles: true);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Nebula');
       await tester.tap(find.byType(AlbumCard));
       await tester.pumpAndSettle();
@@ -460,7 +460,9 @@ void main() {
           downloaded: true,
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
+      await tester.pumpWidget(
+        h.wrapSignedIn(const SearchPage(), offline: true),
+      );
       await search(tester, 'Nebula');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
@@ -494,7 +496,9 @@ void main() {
           album: 'Far',
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
+      await tester.pumpWidget(
+        h.wrapSignedIn(const SearchPage(), offline: true),
+      );
       await search(tester, 'Quasar');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();

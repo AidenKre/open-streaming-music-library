@@ -41,15 +41,15 @@ void _everyDestination() {
 
       for (final row in destinationRows) {
         final answer = answerTo(row.destination);
-        final (opensPage, tab) = switch (answer) {
-          OpensPage(:final tab) => (true, tab),
-          OpensAboveFrame() => (true, null),
-          ShowsTabRoot(:final tab) => (false, tab),
-          RunsAction() => (false, null),
+        final (opensPage, tab, above) = switch (answer) {
+          OpensPage(:final tab) => (true, tab, false),
+          OpensAboveFrame() => (true, null, true),
+          ShowsTabRoot(:final tab) => (false, tab, false),
+          RunsAction() => (false, null, false),
         };
         expect(
-          (opensPage, tab, answer.takesPlaceOfScreen),
-          (row.page != null, row.tab, row.takesPlace),
+          (opensPage, tab, above, answer.takesPlaceOfScreen),
+          (row.page != null, row.tab, row.above, row.takesPlace),
           reason: '${row.destination.runtimeType}',
         );
       }
@@ -259,10 +259,29 @@ void _tabDestinations() {
       final h = await SwitchHarness.pump(tester);
       h.navigation.selectTab(.search);
       await h.open(_album);
-      await h.open(const OpenSettings());
+      await h.open(_artist);
       expect(h.state.tab, ShellTab.search);
-      expect(h.state.pages, [_album, const OpenSettings()]);
+      expect(h.state.pages, [_album, _artist]);
       expect(h.top.isFirst, isTrue, reason: 'nothing is above the shell');
+      await teardownTree(tester);
+    });
+
+    testWidgets('a page above the frame is on no tab, and gives way to a page '
+        'of a tab and to the root of one', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation.open(_album, tab: .search);
+      for (final next in const [_artist, OpenLibrary()]) {
+        final (tab, pages) = (h.state.tab, h.state.pages);
+        await h.open(const OpenSettings());
+        await h.open(const OpenConversions());
+        expect((h.state.tab, h.state.pages), (tab, pages), reason: '$next');
+        expect(h.top.isFirst, isFalse, reason: '$next');
+
+        await h.open(next);
+        expect(h.top.isFirst, isTrue, reason: '$next');
+      }
+      expect(h.state.stackOf(.search), [_album, _artist]);
+      expect(h.state.tab, ShellTab.library);
       await teardownTree(tester);
     });
   });

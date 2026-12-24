@@ -89,14 +89,16 @@ Future<void> _pumpMiniPlayer(
           body: inColumn
               ? const Column(
                   mainAxisAlignment: MainAxisAlignment.end,
-                  children: [MiniPlayer()],
+                  children: [MiniPlayer(onOpenPlayer: _ignore)],
                 )
-              : const MiniPlayer(),
+              : const MiniPlayer(onOpenPlayer: _ignore),
         ),
       ),
     ),
   );
 }
+
+void _ignore() {}
 
 void main() {
   setUpAll(() {});
