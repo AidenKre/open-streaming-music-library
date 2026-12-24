@@ -37,6 +37,7 @@ DECLARATION_ONLY = (
     "frontend/lib/models/upload_filter.dart",
     "frontend/lib/services/local_resettable.dart",
     "frontend/lib/ui/design/line_look.dart",
+    "frontend/lib/ui/design/tick_box.dart",
     "frontend/lib/ui/shell/shell_tab.dart",
 )
 
