@@ -201,49 +201,6 @@ class SampleIdleControls extends StatelessWidget {
   );
 }
 
-/// The button that plays the whole library, or offline what is downloaded.
-class SampleShuffleButton extends StatelessWidget {
-  const SampleShuffleButton({super.key, this.isOffline = false});
-
-  final bool isOffline;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width:
-        (isOffline ? 233.4 : 201.2) * MediaQuery.textScalerOf(context).scale(1),
-    child: Button(
-      label: isOffline ? 'Shuffle downloaded' : 'Shuffle library',
-      sign: .shuffle,
-      onTap: _ignore,
-    ),
-  );
-}
-
-/// Whether the server is reached, with the number of tracks if it is.
-class SampleConnection extends StatelessWidget {
-  const SampleConnection({super.key, this.isOffline = false});
-
-  final bool isOffline;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (isOffline) ...const [
-        Sign(.close, label: 'Attention', ink: .error),
-        SizedBox(width: 5),
-        SampleLine('offline', .body, color: .error, weight: FontWeight(520)),
-      ] else ...const [
-        Sign(.done, label: 'Connected', ink: .success),
-        SizedBox(width: 5),
-        SampleLine('online', .body, color: .success),
-        SizedBox(width: 12),
-        SampleLine('219 tracks', .body, color: .textMuted),
-      ],
-    ],
-  );
-}
-
 /// The paper of the docked queue with its first line.
 class SampleDockedQueue extends StatelessWidget {
   const SampleDockedQueue({super.key});

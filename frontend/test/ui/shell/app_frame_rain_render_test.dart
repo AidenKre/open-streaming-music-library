@@ -3,11 +3,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/top_bar/fake_top_bar.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
@@ -105,6 +107,7 @@ Future<void> _draw(
       widths: [window.size.width],
       height: window.size.height,
       builder: (_) => ProviderScope(
+        overrides: topBarFakes(topBarSamples['online']!),
         child: osmlApp(
           tokens,
           _HomeFrame(tokens, cover, isQueueOpen: isQueueOpen),
@@ -162,8 +165,8 @@ class _HomeFrame extends StatelessWidget {
       markLettering: 'aiden music',
       markLabel: 'Aiden Music',
       bell: const SizedBox(width: 84, child: SampleBell(count: 3)),
-      shuffleButton: const SampleShuffleButton(),
-      connection: const SampleConnection(),
+      shuffleButton: const ShuffleLibraryButton(),
+      connection: const ConnectionText(),
       miniPlayer: (_, _) => SampleMiniPlayer(cover: cover),
       playerControls: (_, _) => SamplePlayerControls(cover: cover),
       onOpenPlayer: () {},

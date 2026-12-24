@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/common/select_bar.dart';
@@ -12,6 +13,7 @@ import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/top_bar/fake_top_bar.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
@@ -122,7 +124,7 @@ void _narrowRenderTests() {
         expect(buttonNamed('Queue 7').hitTestable(), findsOneWidget);
 
         final isTextUnscaled = tester.platformDispatcher.textScaleFactor == 1;
-        final shuffle = find.byType(SampleShuffleButton);
+        final shuffle = find.byType(ShuffleLibraryButton);
         final connection = find.text('219 tracks');
         for (final extra in [shuffle, connection]) {
           expect(
@@ -155,6 +157,9 @@ Future<void> _drawScene(
     height: 800,
     textScales: textScales,
     builder: (_) => ProviderScope(
+      overrides: topBarFakes(
+        topBarSamples[scene.isOffline ? 'offline' : 'online']!,
+      ),
       child: osmlApp(osmlThemes[theme]!, _SceneFrame(scene, cover)),
     ),
     beforeCapture: (tester) async {
@@ -203,8 +208,8 @@ class _SceneFrame extends ConsumerWidget {
         markLettering: 'aiden music',
         markLabel: 'Aiden Music',
         bell: const SizedBox(width: 84, child: SampleBell(count: 3)),
-        shuffleButton: SampleShuffleButton(isOffline: scene.isOffline),
-        connection: SampleConnection(isOffline: scene.isOffline),
+        shuffleButton: const ShuffleLibraryButton(),
+        connection: const ConnectionText(),
         banners: sampleBanners(scene.bannerCount),
         miniPlayer: (_, _) => const SizedBox(),
         playerControls: (_, _) => scene.isPlaying
@@ -275,7 +280,7 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
           const Rect.fromLTWH(752.8, 8, 84, 44),
           const Rect.fromLTWH(848.8, 8, 201.2, 44),
         );
-  final shuffleButton = tester.getRect(find.byType(SampleShuffleButton));
+  final shuffleButton = tester.getRect(find.byType(ShuffleLibraryButton));
   expect(
     shuffleButton,
     rectMoreOrLessEquals(shuffle, epsilon: 4),
@@ -288,7 +293,7 @@ void _expectTopBar(WidgetTester tester, _Scene scene) {
     reason: 'the bell',
   );
   expect(shuffleButton.left - bellButton.right, closeTo(12, 1));
-  final connection = tester.getRect(find.byType(SampleConnection));
+  final connection = tester.getRect(find.byType(ConnectionText));
   expect(connection.right, closeTo(1240, 1));
 
   final page = tester.getRect(find.byType(SampleWidePage));
