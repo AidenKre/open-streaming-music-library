@@ -1,15 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/main.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
+import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/signed_in_app.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'fake_home_suggestions_controls.dart';
+import 'fake_session_controls.dart';
+
+FakeHomeSuggestionsControls _suggestions(Ref ref) {
+  final fake = FakeHomeSuggestionsControls();
+  ref.onDispose(fake.dispose);
+  return fake;
+}
 
 /// Shell-level integration: the real AppShell (IndexedStack of per-tab
 /// navigators) over a real in-memory DB, checking how the filter pieces fit
@@ -51,13 +60,10 @@ void main() {
   Future<void> pumpShell(WidgetTester tester) async {
     await tester.pumpWidget(
       h.wrap(
-        const AppShell(),
+        signedInApp(),
         overrides: [
-          homeSuggestionsControlsProvider.overrideWith((ref) {
-            final fake = FakeHomeSuggestionsControls();
-            ref.onDispose(fake.dispose);
-            return fake;
-          }),
+          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+          homeSuggestionsControlsProvider.overrideWith(_suggestions),
         ],
       ),
     );

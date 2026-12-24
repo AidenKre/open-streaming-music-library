@@ -110,7 +110,7 @@ void main() {
     expect(c.count, 0);
   });
 
-  group('8B.1c: deselect and refreshRevision', () {
+  group('deselect and refreshRevision', () {
     test('deselect removes an entry by uuid alone and notifies', () {
       controls.toggle(_track('a', revision: 1));
       controls.toggle(_track('b', revision: 2));
