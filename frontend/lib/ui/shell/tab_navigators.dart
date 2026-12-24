@@ -121,21 +121,25 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
           showsScrollbar: ref.watch(
             capabilitiesProvider.select((can) => can.showsScrollbarAtFirst),
           ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              for (final tab in ShellTab.values)
-                if (tab == shown || widget.mountedTabs.contains(tab))
-                  Visibility(
-                    key: ValueKey(tab),
-                    visible: tab == shown,
-                    maintainState: true,
-                    child: _buildNavigator(
-                      tab,
-                      pagesSlideOut: tab == shown && wasShown,
+          child: _InView(
+            tab: shown,
+            page: ref.read(navigationProvider).openPagesOf(shown).lastOrNull,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final tab in ShellTab.values)
+                  if (tab == shown || widget.mountedTabs.contains(tab))
+                    Visibility(
+                      key: ValueKey(tab),
+                      visible: tab == shown,
+                      maintainState: true,
+                      child: _buildNavigator(
+                        tab,
+                        pagesSlideOut: tab == shown && wasShown,
+                      ),
                     ),
-                  ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -159,7 +163,9 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
       pages: [
         MaterialPage<void>(
           key: ValueKey(tab),
-          child: _KeptOffset(
+          child: _PageScope(
+            tab: tab,
+            page: null,
             startOffset: state.rootOffsetOf(tab),
             onOffset: (offset) => commands.setRootScrollOffset(tab, offset),
             toTopCount: _toTopCounts[tab],
@@ -172,7 +178,9 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
             onGone: () {
               if (mounted) widget.onPageGone?.call(page);
             },
-            child: _KeptOffset(
+            child: _PageScope(
+              tab: tab,
+              page: page,
               startOffset: state.offsetOf(page),
               onOffset: (offset) => commands.setScrollOffset(page, offset),
               child: _pageFor(page.destination),
@@ -229,30 +237,53 @@ class _LeavesAtOnce extends DefaultTransitionDelegate<void> {
   }
 }
 
-/// The [PageFrameScope] of one page. The page starts at the first
-/// [startOffset]; a later one is where it has scrolled itself.
-class _KeptOffset extends StatefulWidget {
-  const _KeptOffset({
+/// Which page is in view: [page], or the root of [tab] where that is null. It
+/// reaches also a page that slides out, which its navigator builds no more.
+class _InView extends InheritedWidget {
+  const _InView({required this.tab, required this.page, required super.child});
+
+  final ShellTab tab;
+  final OpenPage? page;
+
+  static bool isInView(BuildContext context, ShellTab tab, OpenPage? page) {
+    final shown = context.dependOnInheritedWidgetOfExactType<_InView>()!;
+    return shown.tab == tab && shown.page == page;
+  }
+
+  @override
+  bool updateShouldNotify(_InView old) => tab != old.tab || page != old.page;
+}
+
+/// The [PageFrameScope] of [page], or of the root of [tab] where that is null.
+/// The page starts at the first [startOffset]; a later one is where it has
+/// scrolled itself.
+class _PageScope extends StatefulWidget {
+  const _PageScope({
+    required this.tab,
+    required this.page,
     required this.startOffset,
     required this.onOffset,
     this.toTopCount,
     required this.child,
   });
 
+  final ShellTab tab;
+  final OpenPage? page;
   final double startOffset;
   final ValueChanged<double> onOffset;
   final int? toTopCount;
   final Widget child;
 
   @override
-  State<_KeptOffset> createState() => _KeptOffsetState();
+  State<_PageScope> createState() => _PageScopeState();
 }
 
-class _KeptOffsetState extends State<_KeptOffset> {
+class _PageScopeState extends State<_PageScope> {
   late final double _startOffset = widget.startOffset;
 
   @override
   Widget build(BuildContext context) => PageFrameScope(
+    isInView: _InView.isInView(context, widget.tab, widget.page),
     startOffset: _startOffset,
     onOffset: widget.onOffset,
     toTopCount: widget.toTopCount,

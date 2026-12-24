@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/shell_chrome.dart';
 
 import '../../helpers/album_destination.dart';
 import '../../helpers/frame_parts.dart';
@@ -24,6 +25,7 @@ void main() {
   _sameFrameTests();
   _tabTests();
   _coverTests();
+  _lowWindowTests();
 }
 
 /// A press on it gives its bar, and the next one takes that back.
@@ -53,19 +55,21 @@ class _SelectPageState extends State<_SelectPage> {
 }
 
 /// The page of each album is a [_SelectPage] with the name 'page' and its id.
-Future<void> _show(WidgetTester tester) => _stage.show(
-  tester,
-  overrides: [
-    destinationSwitchProvider.overrideWithValue(
-      (destination) => switch (destination) {
-        OpenAlbum(:final album) => OpensPage(
-          _SelectPage('page ${album.albumId}'),
+Future<void> _show(WidgetTester tester, {Size size = phoneWindow}) =>
+    _stage.show(
+      tester,
+      size: size,
+      overrides: [
+        destinationSwitchProvider.overrideWithValue(
+          (destination) => switch (destination) {
+            OpenAlbum(:final album) => OpensPage(
+              _SelectPage('page ${album.albumId}'),
+            ),
+            _ => answerTo(destination),
+          },
         ),
-        _ => answerTo(destination),
-      },
-    ),
-  ],
-);
+      ],
+    );
 
 Future<void> _open(WidgetTester tester, int page, ShellTab tab) async {
   navigationOf(tester).open(albumDestination(page), tab: tab);
@@ -154,6 +158,29 @@ void _coverTests() {
     await tester.pumpAndSettle();
     expect(find.text('a panel').hitTestable(), findsOneWidget);
     _expectBarOf(tester, 7);
+    await teardownTree(tester);
+  });
+}
+
+void _lowWindowTests() {
+  testWidgets('where the bar leaves a page too little room, the page is told '
+      'how much of its end is cut off', (tester) async {
+    await _show(tester, size: const Size(390, 320));
+    await _open(tester, 7, ShellTab.library);
+    double toldEnd() =>
+        ShellChromeInsets.of(tester.element(find.text('page 7'))).bottom;
+    // Of 320 pixels the tabs and the mini player take 56 each and the bar takes
+    // 60; a page is at least 240 high.
+    expect(toldEnd(), 32);
+
+    await tester.tap(find.text('page 7'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(_SelectPage)).height, 240);
+    expect(toldEnd(), 36);
+
+    await tester.tap(find.text('page 7'));
+    await tester.pumpAndSettle();
+    expect(toldEnd(), 32);
     await teardownTree(tester);
   });
 }

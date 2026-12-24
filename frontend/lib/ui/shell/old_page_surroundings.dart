@@ -11,12 +11,25 @@ import 'package:frontend/ui/shell/shell_chrome.dart';
 /// The old pages have parts that do not scroll, for which a very low window
 /// has no room. There a page is higher than its place, and the insets hold also
 /// what is cut off.
-class OldPageSurroundings extends StatelessWidget {
+class OldPageSurroundings extends StatefulWidget {
   const OldPageSurroundings({super.key, required this.child});
 
-  static const _leastHeight = 240.0;
-
   final Widget child;
+
+  @override
+  State<OldPageSurroundings> createState() => _OldPageSurroundingsState();
+}
+
+class _OldPageSurroundingsState extends State<OldPageSurroundings> {
+  /// How much of the page was cut off in the last frame. A [LayoutBuilder]
+  /// would know it at once, but builds the pages when the bar of the frame,
+  /// which they change, may already be laid out.
+  double _cutOff = 0;
+
+  void _noteRoom(Size room) {
+    final cutOff = max(0.0, _AtLeastHigh.height - room.height);
+    if (cutOff != _cutOff) setState(() => _cutOff = cutOff);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,23 +44,37 @@ class OldPageSurroundings extends StatelessWidget {
       ),
       child: Scaffold(
         body: ClipRect(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final height = max(constraints.maxHeight, _leastHeight);
-              return OverflowBox(
-                alignment: Alignment.topCenter,
-                minHeight: height,
-                maxHeight: height,
-                child: ShellChromeInsets(
-                  top: 0,
-                  bottom: covered + height - constraints.maxHeight,
-                  child: child,
-                ),
-              );
-            },
+          child: MeasuredSize(
+            onChange: _noteRoom,
+            child: CustomSingleChildLayout(
+              delegate: const _AtLeastHigh(),
+              child: ShellChromeInsets(
+                top: 0,
+                bottom: covered + _cutOff,
+                child: widget.child,
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Fills the room from its top, and reaches out of it at the bottom where it is
+/// lower than [height].
+class _AtLeastHigh extends SingleChildLayoutDelegate {
+  const _AtLeastHigh();
+
+  static const height = 240.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints room) =>
+      BoxConstraints.tightFor(
+        width: room.maxWidth,
+        height: max(room.maxHeight, height),
+      );
+
+  @override
+  bool shouldRelayout(_AtLeastHigh old) => false;
 }
