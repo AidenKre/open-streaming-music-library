@@ -21,6 +21,8 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// The root and each page have a [PageFrameScope] of their own. It starts them
 /// at the scroll offset the navigation has kept, and keeps each new one there.
 /// On a computer their scrollbars show from the start.
+/// Only the top one of the shown tab is in view, also under a menu or a sheet
+/// and as soon as the page above it is closed.
 ///
 /// A page that closes slides out, and [onPageGone] is told when it has. In a
 /// tab that was hidden until now nobody saw the page, so it goes at once.
