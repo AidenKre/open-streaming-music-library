@@ -60,6 +60,10 @@ class ShellBottomStack extends StatelessWidget {
                   builder: (context, _) => ShellBannerRegion(
                     key: bannerRegionKey,
                     maxHeight: bodyHeight * 0.3,
+                    ground: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    countStyle: Theme.of(context).textTheme.labelMedium,
                     banners: [
                       const PendingEditsBanner(),
                       const StaleDownloadsBanner(),

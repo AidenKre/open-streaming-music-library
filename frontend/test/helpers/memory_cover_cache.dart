@@ -1,0 +1,143 @@
+import 'package:file/file.dart' as fs;
+import 'package:file/memory.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+
+/// The cache's files, in memory.
+class MemoryCoverFiles implements FileSystem {
+  MemoryCoverFiles() {
+    disk.directory(_folder).createSync(recursive: true);
+  }
+
+  static const _folder = '/covers';
+  final disk = MemoryFileSystem();
+
+  @override
+  Future<fs.File> createFile(String name) async => disk.file('$_folder/$name');
+
+  /// What the cached files take, whatever the cache believes.
+  int get bytes => disk
+      .directory(_folder)
+      .listSync()
+      .whereType<fs.File>()
+      .fold(0, (sum, file) => sum + file.lengthSync());
+}
+
+/// The cache's index, in memory. "Last used" is counted, not timed, and no
+/// entry is ever old.
+class MemoryCoverIndex implements CacheInfoRepository {
+  final _entries = <String, CacheObject>{};
+  int _ids = 0;
+  int _uses = 0;
+
+  CacheObject _store(CacheObject object, int id, bool touch) {
+    final stored = CacheObject(
+      object.url,
+      key: object.key,
+      relativePath: object.relativePath,
+      validTill: object.validTill,
+      eTag: object.eTag,
+      id: id,
+      length: object.length,
+      touched: touch
+          ? DateTime(2100).add(Duration(seconds: ++_uses))
+          : object.touched,
+    );
+    return _entries[object.key] = stored;
+  }
+
+  @override
+  Future<CacheObject> insert(
+    CacheObject cacheObject, {
+    bool setTouchedToNow = true,
+  }) async => _store(
+    cacheObject,
+    _entries[cacheObject.key]?.id ?? ++_ids,
+    setTouchedToNow,
+  );
+
+  @override
+  Future<int> update(
+    CacheObject cacheObject, {
+    bool setTouchedToNow = true,
+  }) async {
+    _store(cacheObject, cacheObject.id!, setTouchedToNow);
+    return 1;
+  }
+
+  @override
+  Future<dynamic> updateOrInsert(CacheObject cacheObject) =>
+      cacheObject.id == null ? insert(cacheObject) : update(cacheObject);
+
+  @override
+  Future<CacheObject?> get(String key) async => _entries[key];
+
+  @override
+  Future<int> delete(int id) => deleteAll([id]);
+
+  @override
+  Future<int> deleteAll(Iterable<int> ids) async {
+    final gone = ids.toSet();
+    final before = _entries.length;
+    _entries.removeWhere((_, object) => gone.contains(object.id));
+    return before - _entries.length;
+  }
+
+  @override
+  Future<List<CacheObject>> getAllObjects() async => _entries.values.toList();
+
+  @override
+  Future<List<CacheObject>> getObjectsOverCapacity(int capacity) async => [];
+
+  @override
+  Future<List<CacheObject>> getOldObjects(Duration maxAge) async => [];
+
+  @override
+  Future<bool> open() async => true;
+
+  @override
+  Future<bool> close() async => true;
+
+  @override
+  Future<bool> exists() async => true;
+
+  @override
+  Future<void> deleteDataFile() async => _entries.clear();
+}
+
+/// The server: answers each URL with [lengthOf] bytes and records requests.
+class FakeCoverServer extends FileService {
+  FakeCoverServer({int Function(String url)? lengthOf})
+    : lengthOf = lengthOf ?? ((_) => 40);
+
+  final int Function(String url) lengthOf;
+  final requests = <({String url, Map<String, String>? headers})>[];
+
+  List<String> get urls => [for (final r in requests) r.url];
+
+  @override
+  Future<FileServiceResponse> get(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
+    requests.add((url: url, headers: headers));
+    return _CoverResponse(lengthOf(url));
+  }
+}
+
+class _CoverResponse implements FileServiceResponse {
+  _CoverResponse(this.length);
+  final int length;
+
+  @override
+  int get statusCode => 200;
+  @override
+  Stream<List<int>> get content => Stream.value(List<int>.filled(length, 7));
+  @override
+  int? get contentLength => length;
+  @override
+  DateTime get validTill => DateTime(2100);
+  @override
+  String? get eTag => null;
+  @override
+  String get fileExtension => '.jpg';
+}

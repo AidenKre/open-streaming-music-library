@@ -21,7 +21,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_recents_pager.dart';
-import '../../helpers/test_database.dart';
+import '../../helpers/library_seed.dart' show databaseWithAlbum;
 import '../browse_harness.dart';
 import '../fake_see_all_recents_controls.dart';
 
@@ -59,7 +59,7 @@ void main() {
   late List<bool> created;
 
   setUp(() async {
-    db = testDatabase();
+    db = await databaseWithAlbum(_album);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
     created = [];

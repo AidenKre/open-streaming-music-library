@@ -181,7 +181,7 @@ void main() {
     await flushDispose(tester);
   });
 
-  group('D5: a failed re-download says so', () {
+  group('a failed re-download says so', () {
     Future<void> pumpTwo(WidgetTester tester) async {
       await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
       await _insertTrack(db, 'b', damagedFilePath: '/dl/b');
@@ -229,7 +229,7 @@ void main() {
     });
   });
 
-  testWidgets('review: many damaged rows scroll inside the section; the '
+  testWidgets('many damaged rows scroll inside the section; the '
       'list keeps its space', (tester) async {
     tester.view.physicalSize = const Size(390, 700);
     tester.view.devicePixelRatio = 1;
@@ -248,9 +248,7 @@ void main() {
     await flushDispose(tester);
   });
 
-  testWidgets('review: a queued re-download keeps Delete available', (
-    tester,
-  ) async {
+  testWidgets('a queued re-download keeps Delete available', (tester) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
     await mount(tester);
     await settle(tester);

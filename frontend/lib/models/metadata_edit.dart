@@ -9,6 +9,9 @@ enum EditWriteMode {
 
   String get wire =>
       this == EditWriteMode.dbAndMaster ? 'db_and_master' : 'db_only';
+
+  static EditWriteMode fromWire(String wire) =>
+      values.firstWhere((mode) => mode.wire == wire, orElse: () => dbOnly);
 }
 
 /// A persistence-neutral, in-memory description of edits to a track's editable

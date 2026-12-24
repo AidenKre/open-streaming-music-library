@@ -1,8 +1,6 @@
-// What the Uploads page shows, computed from the local
-// upload intents, the running transfers' progress and whether network work
-// is possible. Pure model code: the row actions (cancel, reselect, retry,
-// archive files) and when network actions are off live here; the review and
-// attention predicates and the shared state sets live in
+// What the Uploads page shows, computed from the local upload intents, the
+// running transfers' progress and whether network work is possible. The
+// review and attention predicates and the shared state sets live in
 // upload_item_rules.dart.
 import 'dart:math' as math;
 
@@ -10,8 +8,10 @@ import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadTally, UploadUsage;
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -73,7 +73,7 @@ String? tallyText({
   int leftOut = 0,
   int needAttention = 0,
 }) {
-  final parts = [
+  return joinKnownFacts([
     if (total != null) '${formatCount(total)} ${total == 1 ? 'file' : 'files'}',
     if (tally.imported > 0) '${formatCount(tally.imported)} imported',
     if (tally.skipped > 0)
@@ -93,8 +93,7 @@ String? tallyText({
     if (tally.cancelled > 0) '${formatCount(tally.cancelled)} cancelled',
     if (tally.expired > 0) '${formatCount(tally.expired)} expired',
     if (leftOut > 0) '${formatCount(leftOut)} left out',
-  ];
-  return parts.isEmpty ? null : parts.join(' · ');
+  ]);
 }
 
 /// What the tally lines need besides the batches: the run each batch belongs
@@ -268,6 +267,7 @@ class UploadCounts {
     this.waitingForFolder = 0,
     required this.readyForReview,
     required this.needsAttention,
+    this.possibleDuplicates = 0,
     required this.done,
     required this.cancelled,
     required this.expired,
@@ -285,6 +285,7 @@ class UploadCounts {
   }) {
     var total = 0, inProgress = 0, ready = 0, attention = 0;
     var done = 0, cancelled = 0, expired = 0, waitingForFolder = 0;
+    var possibleDuplicates = 0;
     byGroup.forEach((group, n) {
       total += n;
       if (group == UploadIntentStore.waitingForFolderGroup) {
@@ -315,6 +316,7 @@ class UploadCounts {
       if (!sending && (uploadAttentionStates.contains(state) || refused)) {
         attention += n;
       }
+      if (state == ServerItemState.duplicateConflict) possibleDuplicates += n;
       if (doneStates.contains(state)) done += n;
       if (_countsCancelled(state)) cancelled += n;
       if (state == ServerItemState.expired) expired += n;
@@ -325,6 +327,7 @@ class UploadCounts {
       waitingForFolder: waitingForFolder,
       readyForReview: ready,
       needsAttention: attention,
+      possibleDuplicates: possibleDuplicates,
       done: done,
       cancelled: cancelled,
       expired: expired,
@@ -339,6 +342,9 @@ class UploadCounts {
   final int waitingForFolder;
   final int readyForReview;
   final int needsAttention;
+
+  /// Those of [needsAttention] that may be in the library already.
+  final int possibleDuplicates;
   final int done;
   final int cancelled;
   final int expired;
@@ -358,21 +364,6 @@ class UploadCounts {
     if (expired > 0) '${formatCount(expired)} expired',
   ].join(' · ');
 }
-
-/// The states of a file the server has taken past its bytes. A file the
-/// server refused (`rejected`) or never had (`on_other_device`) is not one.
-const Set<String> _statesPastTheirBytes = {
-  ServerItemState.validating,
-  ServerItemState.committing,
-  ServerItemState.reviewReady,
-  ServerItemState.duplicateConflict,
-  ServerItemState.imported,
-  ServerItemState.duplicate,
-  ServerItemState.failed,
-  ServerItemState.expired,
-  ServerItemState.expanded,
-  UploadIntentState.reviewSubmitted,
-};
 
 /// One upload run: its own counts as its row holds them (each null until
 /// known, never 0) and how many of its items are in each group.
@@ -548,7 +539,7 @@ class UploadRunSummary {
   /// the list holds), the run's own [byState] counts and the self-cancelled
   /// rows [own] of the run.
   /// While no batch of the run is held and the server has taken a file of it
-  /// past its bytes ([_statesPastTheirBytes]), the line is the file count
+  /// past its bytes ([statesPastTheirBytes]), the line is the file count
   /// alone, or null when that is unknown: the groups of the run's own rows
   /// would be partial. A run whose rows are all unsent keeps its own-rows line.
   /// [needBytes]: the files of the tally that still need their bytes
@@ -625,7 +616,7 @@ class UploadRunSummary {
     // as if they were the whole, so only the file count is shown.
     if (heldBatches.isEmpty &&
         byState.entries.any(
-          (e) => e.value > 0 && _statesPastTheirBytes.contains(e.key),
+          (e) => e.value > 0 && statesPastTheirBytes.contains(e.key),
         )) {
       return (
         line: tallyText(
@@ -1015,7 +1006,7 @@ class UploadsOverview {
   /// null when they are on.
   String? get unavailableText => switch (availability) {
     UploadsAvailability.available => null,
-    UploadsAvailability.offline => 'Unavailable while offline',
+    UploadsAvailability.offline => unavailableOfflineMessage,
     UploadsAvailability.serverBlocked =>
       'Unavailable while network features are paused',
     UploadsAvailability.cachedOnly => 'Waiting for the server to answer',

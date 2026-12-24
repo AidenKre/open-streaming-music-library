@@ -40,9 +40,9 @@ void main() {
           currentTrackProvider.overrideWithValue(null),
         ],
       );
-      final prefs = container.listen(homeLayoutPreferencesProvider, (_, _) {});
+      final prefs = container.listen(settingsProvider, (_, _) {});
       addTearDown(prefs.close);
-      await container.read(homeLayoutPreferencesProvider.future);
+      await container.read(settingsProvider.future);
 
       final controls = container.read(homeSuggestionsControlsProvider);
       await pumpEventQueue();
@@ -69,8 +69,8 @@ void main() {
       await seed.track('t3', artistId: 1, title: 'c', downloaded: true);
       await pumpEventQueue();
       await container
-          .read(homeLayoutPreferencesProvider.notifier)
-          .setHidden('home.rediscover', true);
+          .read(settingsProvider.notifier)
+          .set(Setting.showRediscover, false);
       await pumpEventQueue();
 
       expect(container.exists(httpClientProvider), isFalse);
