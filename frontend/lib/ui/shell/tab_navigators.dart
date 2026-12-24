@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
@@ -19,6 +20,7 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 ///
 /// The root and each page have a [PageFrameScope] of their own. It starts them
 /// at the scroll offset the navigation has kept, and keeps each new one there.
+/// On a computer their scrollbars show from the start.
 ///
 /// A page that closes slides out, and [onPageGone] is told when it has. In a
 /// tab that was hidden until now nobody saw the page, so it goes at once.
@@ -115,21 +117,26 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, event) => goBackOnEscape(event, goBack: _goBack),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            for (final tab in ShellTab.values)
-              if (tab == shown || widget.mountedTabs.contains(tab))
-                Visibility(
-                  key: ValueKey(tab),
-                  visible: tab == shown,
-                  maintainState: true,
-                  child: _buildNavigator(
-                    tab,
-                    pagesSlideOut: tab == shown && wasShown,
+        child: PageFrameScope(
+          showsScrollbar: ref.watch(
+            capabilitiesProvider.select((can) => can.showsScrollbarAtFirst),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              for (final tab in ShellTab.values)
+                if (tab == shown || widget.mountedTabs.contains(tab))
+                  Visibility(
+                    key: ValueKey(tab),
+                    visible: tab == shown,
+                    maintainState: true,
+                    child: _buildNavigator(
+                      tab,
+                      pagesSlideOut: tab == shown && wasShown,
+                    ),
                   ),
-                ),
-          ],
+            ],
+          ),
         ),
       ),
     );

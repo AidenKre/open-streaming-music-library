@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -20,12 +21,14 @@ class TabsHarness {
     this.mountedTabs = const {},
     this.roots = const {},
     this.pages = const {},
+    this.platform = TargetPlatform.iOS,
   });
 
   final WidgetTester tester;
   final Set<ShellTab> mountedTabs;
   final Map<ShellTab, Widget> roots;
   final Map<Destination, Widget> pages;
+  final TargetPlatform platform;
 
   /// How often the shown tab was built for each destination or tab.
   final builds = <Object, int>{};
@@ -39,6 +42,7 @@ class TabsHarness {
     overrides: [
       sessionControlsProvider.overrideWithValue(FakeSessionControls()),
       destinationSwitchProvider.overrideWithValue(_answerTo),
+      capabilitiesProvider.overrideWithValue(Capabilities(platform: platform)),
     ],
   );
 
@@ -106,6 +110,10 @@ class TabsHarness {
   /// How often the visible page was told to go to its top.
   int get toTopCount =>
       PageFrameScope.toTopCountOf(tester.element(_rowsInFront)) ?? 0;
+
+  /// Whether the scrollbar of the visible page shows from the start.
+  bool get showsScrollbar =>
+      PageFrameScope.showsScrollbarOf(tester.element(_rowsInFront));
 
   /// Whether the page of [name], a destination or the tab of a root, is built
   /// at all, visible or not.
