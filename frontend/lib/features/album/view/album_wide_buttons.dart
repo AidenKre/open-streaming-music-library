@@ -59,7 +59,7 @@ class AlbumDownloadAndSelect extends StatelessWidget {
       gap: 8,
       textsEnd: 0,
       belowTexts: 0,
-      isInMiddle: true,
+      isInMiddle: false,
     ),
     texts: AlbumDownloadLine(
       state,

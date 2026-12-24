@@ -5,6 +5,10 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/refresh_button.dart';
+import 'package:frontend/ui/design/select_button.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -97,6 +101,7 @@ void _expectWidePlaces(WidgetTester tester) {
     rectMoreOrLessEquals(const Rect.fromLTWH(60, 136, 336, 336), epsilon: 3),
   );
   expect(find.byType(TonerPatch), findsNothing);
+  _expectListButtonsOnOneLine(tester);
   expectButtonsAt(tester, const {
     'Back': Rect.fromLTWH(40, 72, 103.6, 44),
     'Go to artist': Rect.fromLTWH(62, 572, 155.2, 44),
@@ -121,6 +126,18 @@ void _expectWidePlaces(WidgetTester tester) {
   });
 }
 
+/// Checks that the frames of the buttons above the tracks have the same top,
+/// exactly.
+void _expectListButtonsOnOneLine(WidgetTester tester) {
+  double topOf(Finder button) => tester
+      .getRect(find.descendant(of: button, matching: find.byType(Box)).first)
+      .top;
+
+  final download = topOf(find.widgetWithText(Button, 'DOWNLOAD ALBUM'));
+  expect(topOf(find.byType(RefreshButton)), download, reason: 'Refresh');
+  expect(topOf(find.byType(SelectButton)), download, reason: 'Select');
+}
+
 void _besideQueueTests() {
   testWidgets('beside the docked queue the cover is smaller, and all buttons '
       'that play or queue stand on one line', (tester) async {
@@ -132,6 +149,7 @@ void _besideQueueTests() {
       isQueueOpen: true,
       prepare: _hoverOnWide(tester),
       expectDrawn: (_) {
+        _expectListButtonsOnOneLine(tester);
         expect(
           tester.getRect(find.byType(ItemCover)),
           rectMoreOrLessEquals(
@@ -203,15 +221,17 @@ void _scrolledTests() {
   });
 }
 
-/// The tracks with the long names that they have on the approved page.
-final _longRows = [
+/// The tracks with the long names that they have on the approved page of
+/// [window].
+List<AlbumTrackRow> _longRowsIn(Size window) => [
   for (final row in approvedRows)
     albumRow(
       row.id,
       number: row.number,
       title: switch (row.number) {
         2 => longTitle,
-        3 => 'Velvet Notes (Extended Session Take, Remastered 2024)',
+        3 when window == wideWindow =>
+          'Velvet Notes (Extended Session Take, Remastered 2024)',
         7 => 'Amber Garden (Live at the Old Harbour, 1979)',
         _ => row.title,
       },
@@ -221,36 +241,50 @@ final _longRows = [
     ),
 ];
 
+Future<void> _drawLongRows(
+  WidgetTester tester,
+  Size window, {
+  required String frame,
+  required Duration time,
+}) => drawAlbum(
+  tester,
+  albumState(rows: _longRowsIn(window)),
+  name: 'long_tracks_$frame',
+  windows: [window],
+  player: playerWith(
+    title: longTitle,
+    artist: longArtist,
+    coverArtId: 0,
+    shuffleOn: true,
+    repeatMode: .all,
+  ),
+  motion: true,
+  time: time,
+  prepare: (_) => window == compactWindow
+      ? _scrollToSlimHead(tester)
+      : hoverAlbumRow(tester, _hovered),
+  expectDrawn: (_) {
+    if (window == compactWindow) {
+      _expectSlimHead(tester);
+      expect(linesReading(tester, 'Velvet Notes'), hasLength(1));
+      return;
+    }
+    expectTextsAt(tester, const {
+      'Salt Line': Offset(546, 350),
+      '4:12': Offset(1120, 394),
+      '2:43': Offset(1120, 438),
+    });
+  },
+);
+
 void _longTitleTests() {
   for (final MapEntry(key: frame, value: time) in approvedFrameTimes.entries) {
     testWidgets('long titles of tracks have their approved room, at $frame', (
       tester,
     ) async {
-      await drawAlbum(
-        tester,
-        albumState(rows: _longRows),
-        name: 'long_tracks_$frame',
-        player: playerWith(
-          title: longTitle,
-          artist: longArtist,
-          coverArtId: 0,
-          shuffleOn: true,
-          repeatMode: .all,
-        ),
-        motion: true,
-        time: time,
-        prepare: (window) => window == compactWindow
-            ? _scrollToSlimHead(tester)
-            : hoverAlbumRow(tester, _hovered),
-        expectDrawn: (window) {
-          if (window == compactWindow) return _expectSlimHead(tester);
-          expectTextsAt(tester, const {
-            'Salt Line': Offset(546, 350),
-            '4:12': Offset(1120, 394),
-            '2:43': Offset(1120, 438),
-          });
-        },
-      );
+      for (final window in const [compactWindow, wideWindow]) {
+        await _drawLongRows(tester, window, frame: frame, time: time);
+      }
     });
   }
 

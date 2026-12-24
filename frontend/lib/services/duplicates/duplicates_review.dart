@@ -6,6 +6,7 @@ import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/sample_rate_text.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -60,7 +61,7 @@ String? _knownFieldText(
 ) {
   switch (field) {
     case DuplicateField.format:
-      return t.codec?.toUpperCase();
+      return AudioCodecFamily.labelOf(t.codec);
     case DuplicateField.bitrate:
       final kbps = t.bitrateKbps;
       return kbps == null ? null : '${kbps.round()} kbps';
