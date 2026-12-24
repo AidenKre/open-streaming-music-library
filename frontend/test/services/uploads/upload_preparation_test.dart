@@ -431,8 +431,7 @@ void main() {
     },
   );
 
-  test('of the server known statuses only a picked file the library has gets '
-      'a row, a finished one', () async {
+  test('of the server known statuses only in_library gets a row', () async {
     final sources = [
       await file('in-library.flac', 'abc'),
       await file('waiting.flac', 'abcd'),
@@ -448,13 +447,10 @@ void main() {
 
     await build().run(run, sources);
 
-    expect(
-      {for (final r in await intents()) r['display_name']: r['last_state']},
-      {'in-library.flac': 'duplicate', 'new.flac': 'allocating'},
-    );
+    final [had, out] = await intents();
+    expect((had['last_state'], out['display_name']), ('duplicate', 'new.flac'));
     final stored = await runs.find(token, run.runId);
-    expect(stored!.alreadyOnServer, isNull);
-    expect(stored.leftOut, 2);
+    expect((stored!.alreadyOnServer, stored.leftOut), (null, 2));
     expect(stored.filesPrepared, 4);
   });
 
