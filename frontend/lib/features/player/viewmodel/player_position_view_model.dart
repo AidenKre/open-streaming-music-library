@@ -12,7 +12,8 @@ import 'package:riverpod/riverpod.dart';
 const _reachedWithin = Duration(milliseconds: 1500);
 
 /// The position to show, in whole seconds: the finger's during a drag, the
-/// target after its release, else the player's. Zero while nothing plays.
+/// target after its release, else the player's. It is never past the end of the
+/// track, and zero while nothing plays.
 ///
 /// The target is given up once the player is within 1.5 s of it, when the seek
 /// fails and when another track plays.
@@ -35,10 +36,8 @@ class PlayerPositionViewModel extends ViewModel<Duration>
 
   @override
   void dragSeek(Duration position) {
-    final playing = ref.read(_playingProvider);
-    if (!isSeekableLength(playing.length)) return;
-    // Past the end the player stops short of the target and never reaches it.
-    _drag?.movedTo = positionWithin(position, playing.length);
+    if (!isSeekableLength(ref.read(_playingProvider).length)) return;
+    _drag?.movedTo = position;
     _show();
   }
 
@@ -52,7 +51,10 @@ class PlayerPositionViewModel extends ViewModel<Duration>
         position != null &&
         drag.itemId == playing.itemId &&
         isSeekableLength(playing.length)) {
-      final target = _Target(drag.itemId, position);
+      final target = _Target(
+        drag.itemId,
+        positionWithin(position, playing.length),
+      );
       _target = target;
       unawaited(_seek(target));
     }
@@ -60,11 +62,16 @@ class PlayerPositionViewModel extends ViewModel<Duration>
   }
 
   @override
-  void cancelSeek() => throw UnimplementedError();
+  void cancelSeek() {
+    _drag = null;
+    _show();
+  }
 
   Future<void> _seek(_Target target) async {
     try {
-      await ref.read(queuePlayerProvider.notifier).seek(target.position);
+      await ref
+          .read(queuePlayerProvider.notifier)
+          .seek(target.position, onItemId: target.itemId);
     } catch (error) {
       developer.log('Seek failed', name: 'PlayerPosition', error: error);
       if (identical(_target, target)) _target = null;
@@ -77,10 +84,14 @@ class PlayerPositionViewModel extends ViewModel<Duration>
 
   /// Gives up the drag and the target that no longer apply to [playing].
   Duration _shown(_Playing playing) {
+    // The length can turn out shorter than it was during the drag.
+    Duration within(Duration position) =>
+        positionWithin(position, playing.length);
     if (_drag?.itemId != playing.itemId) _drag = null;
     if (_target case final target?) {
       final isReached =
-          (target.position - playing.position).abs() <= _reachedWithin;
+          (within(target.position) - within(playing.position)).abs() <=
+          _reachedWithin;
       if (isReached || target.itemId != playing.itemId) _target = null;
     }
     final shown =
@@ -88,7 +99,7 @@ class PlayerPositionViewModel extends ViewModel<Duration>
         _drag?.heldAt ??
         _target?.position ??
         playing.position;
-    return Duration(seconds: shown.inSeconds);
+    return Duration(seconds: within(shown).inSeconds);
   }
 }
 

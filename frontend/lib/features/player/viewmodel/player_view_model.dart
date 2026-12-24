@@ -17,6 +17,7 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/providers/whole_library_provider.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
@@ -85,7 +86,12 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
       null => null,
       final synced => !synced,
     },
-    NothingPlayingHint.libraryEmpty => ref.watch(_libraryIsEmptyProvider).value,
+    NothingPlayingHint.libraryEmpty => switch (ref.watch(
+      hasWholeLibraryProvider,
+    )) {
+      true => ref.watch(_deviceHasNoTracksProvider).value,
+      final unknownOrNot => unknownOrNot,
+    },
   };
 
   /// Null while it is not known.
@@ -119,23 +125,21 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   @override
   void setVolume(double volume) => unawaited(_player.setVolume(volume));
 
-  // A view that leaves the tree during a drag ends the seek after that, when
-  // the whole session may be gone.
   @override
-  void startSeek() {
-    if (ref.mounted) _seek.startSeek();
-  }
+  void startSeek() => _seek.startSeek();
 
   @override
   void dragSeek(Duration position) => _seek.dragSeek(position);
 
   @override
-  void releaseSeek() {
-    if (ref.mounted) _seek.releaseSeek();
-  }
+  void releaseSeek() => _seek.releaseSeek();
 
+  // A view that leaves the tree during a drag cancels it after that, when the
+  // whole session may be gone.
   @override
-  void cancelSeek() => throw UnimplementedError();
+  void cancelSeek() {
+    if (ref.mounted) _seek.cancelSeek();
+  }
 
   @override
   void tapMiniPlayer() => _effects.open(const OpenPlayer());
@@ -151,7 +155,7 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   }
 }
 
-final _libraryIsEmptyProvider = StreamProvider<bool>(
+final _deviceHasNoTracksProvider = StreamProvider<bool>(
   (ref) => ref
       .watch(databaseProvider)
       .watchTracks(limit: 1)
