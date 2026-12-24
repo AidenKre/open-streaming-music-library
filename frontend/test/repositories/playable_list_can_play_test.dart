@@ -114,5 +114,20 @@ void _answerTests() {
         });
       }
     }
+
+    test('recent downloaded albums with no download of their own '
+        'artist', () async {
+      await seedPlayableTaps(await seedPlayableLibrary(_db, downloaded: {'b'}));
+      await (_db.update(_db.trackmetadata)..where((t) => t.uuidId.equals('b')))
+          .write(const TrackmetadataCompanion(artistId: Value(2)));
+      await _expectAnswer(
+        () => captureRecents(
+          _container,
+          kinds: [MediaKind.albums],
+          downloadedOnly: true,
+        ),
+        (any: false, downloaded: false),
+      );
+    });
   });
 }

@@ -212,14 +212,14 @@ String trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
+        final named = _trackNameColumns.contains(o.column)
+            ? _nameSortKey(column)
+            : column;
         final value = switch (o.whereKnown) {
           final known? =>
             'CASE WHEN ${aliasMap(known)}."$known" IS NOT NULL '
-                'THEN $column END',
-          null when _trackNameColumns.contains(o.column) => _nameSortKey(
-            column,
-          ),
-          null => column,
+                'THEN $named END',
+          null => named,
         };
         final key = o.nullsAs == null
             ? value

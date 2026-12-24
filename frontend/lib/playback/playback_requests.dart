@@ -151,21 +151,21 @@ final class NothingToPlay implements Exception {
 
 /// Play a list a page shows (a replacement). It takes its place in the order
 /// of requests when it is submitted, and only then does [read] give the tracks.
-sealed class PlayReadList extends PlaybackRequest {
-  const PlayReadList(this.read, this.source, {super.intent});
+sealed class PlayPageList extends PlaybackRequest {
+  const PlayPageList(this.read, this.source, {super.intent});
   final ListReader read;
   final QueueSource source;
 }
 
 /// Play every track of the list by its own [shuffle] start, not the sticky
 /// shuffle.
-final class PlayWholeList extends PlayReadList {
+final class PlayWholeList extends PlayPageList {
   const PlayWholeList(super.read, super.source, {required this.shuffle});
   final ShuffleStart shuffle;
 }
 
 /// Play the list from the track [startUuid]; a list without it starts nothing.
-final class PlayListFrom extends PlayReadList {
+final class PlayListFrom extends PlayPageList {
   const PlayListFrom(
     super.read,
     super.source, {
@@ -639,13 +639,11 @@ class PlaybackRequests {
           state.shuffle.shuffleOn,
           state.queue.repeatMode.name,
         );
-      } on NothingToQueue {
-        return const RejectedEmpty();
-      } on NothingToPlay catch (nothing) {
-        return player.isCurrentRequest(revision)
-            ? nothing.outcome
-            : const Superseded();
-      } // any other error is a failure
+      } catch (error) {
+        if (!player.isCurrentRequest(revision)) return const Superseded();
+        if (_rejectionOf(error) case final rejection?) return rejection;
+        rethrow;
+      }
       final sessionId = prepared;
       if (!player.isCurrentRequest(revision)) {
         await _discard(sessionId);
@@ -697,6 +695,14 @@ class PlaybackRequests {
       settled.complete();
     }
   }
+
+  /// How a request ends when preparing its queue threw [error]; null when that
+  /// is a failure.
+  static PlaybackOutcome? _rejectionOf(Object error) => switch (error) {
+    NothingToQueue() => const RejectedEmpty(),
+    NothingToPlay(:final outcome) => outcome,
+    _ => null,
+  };
 
   /// Nothing is prepared before this scope's startup prune, which would delete
   /// the prepared session.

@@ -519,4 +519,20 @@ void _placeTests() {
       expect(await queue.now(), ('e', 'e'));
     });
   });
+
+  test('a list that cannot be read says nothing once another Play '
+      'stands', () async {
+    final gate = GatedSelects();
+    final queue = await _library(gate: gate);
+    final recents = await captureRecents(queue.container);
+    final unreadable = RankingList(RankingKind.tracks, recents.snapshots.first);
+    final (older, _) = await _whileRead(
+      queue,
+      gate,
+      () => queue.actions.playList(unreadable),
+      () => queue.start(['e'], at: 'e'),
+    );
+    expect(older, isA<Superseded>());
+    expect(await queue.now(), ('e', 'e'));
+  });
 }

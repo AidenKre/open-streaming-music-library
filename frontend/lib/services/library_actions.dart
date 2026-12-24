@@ -278,7 +278,7 @@ class LibraryActions implements LibraryActionControls {
 
   /// Submits [request] at once, so that its place in the order of requests is
   /// that of the press. An ended session is [RejectedEmpty].
-  Future<PlaybackOutcome> _submitList(PlayReadList request) async {
+  Future<PlaybackOutcome> _submitList(PlayPageList request) async {
     final outcome = await _ref.read(playbackRequestsProvider).submit(request);
     return outcome is Failed && !_ref.mounted ? const RejectedEmpty() : outcome;
   }

@@ -397,11 +397,15 @@ void _tieTests() {
 
 /// "The Wall" (album 10) and "Wall" (album 20) of one artist. The uuids run
 /// against the order of the tracks. On "The Wall" track `e` has no number, and
-/// track `a` names a guest as its artist.
+/// track `a` names a guest as its artist. The singles `h` and `g` have no
+/// album, and the ids of their groupings run against their numbers.
 Future<void> _seedWalls() async {
   await _seed.artist(1, 'Ace');
   for (final (id, name) in [(20, 'Wall'), (10, 'The Wall')]) {
     await _seed.album(id, artistId: 1, name: name);
+  }
+  for (final (id, year) in [(30, 2001), (40, 2002)]) {
+    await _seed.album(id, artistId: 1, year: year, single: true);
   }
   for (final (uuid, albumId, album, number, artist) in [
     ('f', 20, 'Wall', 1, 'Ace'),
@@ -410,6 +414,8 @@ Future<void> _seedWalls() async {
     ('d', 10, 'The Wall', 1, 'Ace'),
     ('c', 10, 'The Wall', 2, 'Ace'),
     ('a', 10, 'The Wall', 3, 'Ace feat. Bea'),
+    ('h', 40, null, 1, 'Ace'),
+    ('g', 30, null, 2, 'Ace'),
   ]) {
     await _seed.track(
       uuid,
@@ -418,12 +424,12 @@ Future<void> _seedWalls() async {
       artistName: artist,
       albumName: album,
       trackNumber: number ?? 1,
-      unknown: {if (number == null) 'track_number'},
+      unknown: {if (number == null) 'track_number', if (album == null) 'album'},
     );
   }
 }
 
-const _wallsInOrder = ['e', 'd', 'c', 'f', 'b', 'a'];
+const _wallsInOrder = ['e', 'd', 'c', 'f', 'b', 'h', 'g', 'a'];
 
 void _oneLeadingTheTests() {
   group('names that differ by a leading "The" alone', () {
@@ -441,16 +447,13 @@ void _oneLeadingTheTests() {
 
     test("keep each artist's albums together in the album list by "
         'artist', () async {
-      for (final (artistId, artist, id, album) in [
-        (1, 'The Band', 11, 'Cahoots'),
-        (2, 'Band', 20, 'Demo'),
-        (1, 'The Band', 10, 'Stage Fright'),
+      await _seed.artist(1, 'The Band');
+      await _seed.artist(2, 'Band');
+      for (final (artistId, id, album) in [
+        (1, 11, 'Cahoots'),
+        (2, 20, 'Demo'),
+        (1, 10, 'Stage Fright'),
       ]) {
-        await _db
-            .into(_db.artists)
-            .insertOnConflictUpdate(
-              ArtistsCompanion(id: Value(artistId), name: Value(artist)),
-            );
         await _seed.album(id, artistId: artistId, name: album);
         await _seed.track('t$id', artistId: artistId, albumId: id);
       }
