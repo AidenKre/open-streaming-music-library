@@ -23,7 +23,7 @@ const allowedMetadataColumns = {
 
 /// Metadata columns a track list may be ordered by but not searched by; the
 /// backend has no such order.
-const _orderOnlyMetadataColumns = {'artist_id'};
+const _orderOnlyMetadataColumns = {'artist_id', 'album_id'};
 
 /// Columns of the subqueries a list may join for its order, each with the
 /// subquery's alias: see [_playedJoin] and [_foundJoin].
@@ -93,13 +93,21 @@ class OrderParameter {
   final bool caseInsensitive;
   final bool nullsLast;
 
+  /// The metadata column a row must have a value in to be ordered by [column];
+  /// rows without one are equal here. Null: every row is ordered.
+  final String? whereKnown;
+
   OrderParameter({
     required this.column,
     this.isAscending = true,
     this.nullsAs,
     this.caseInsensitive = false,
     this.nullsLast = false,
+    this.whereKnown,
   }) {
+    if (whereKnown != null && !allowedMetadataColumns.contains(whereKnown)) {
+      throw ArgumentError('whereKnown must be in allowedMetadataColumns');
+    }
     if (!allowedMetadataColumns.contains(column) &&
         !_orderOnlyMetadataColumns.contains(column) &&
         !_joinedColumns.containsKey(column) &&
@@ -150,7 +158,7 @@ class _TrackFilter {
     this.searchParams = const [],
     this.artistId,
     this.albumId,
-    this.filter = LibraryFilter.all,
+    this.filters = const {},
     this.singlesOnly = false,
     this.text = '',
   });
@@ -159,7 +167,7 @@ class _TrackFilter {
   _TrackFilter.of(ListQuery query)
     : this(
         artistId: query.artistId,
-        filter: query.filter,
+        filters: query.filters,
         singlesOnly: query.kind == MediaKind.singles,
         text: query.searchText,
       );
@@ -169,7 +177,7 @@ class _TrackFilter {
 
   /// Needs [artistId].
   final int? albumId;
-  final LibraryFilter filter;
+  final Set<LibraryFilter> filters;
 
   /// Only the tracks whose album is a single grouping.
   final bool singlesOnly;
@@ -198,14 +206,21 @@ String _nameSortKey(String ref) =>
 /// same way. An artist or album is compared by its [_nameSortKey].
 /// [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
 /// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
-/// [OrderParameter.nullsLast] puts NULL after every value in either direction.
+/// [OrderParameter.nullsLast] puts NULL after every value in either direction;
+/// [OrderParameter.whereKnown] makes the rows without that value equal.
 String trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
-        final value = _trackNameColumns.contains(o.column)
-            ? _nameSortKey(column)
-            : column;
+        final value = switch (o.whereKnown) {
+          final known? =>
+            'CASE WHEN ${aliasMap(known)}."$known" IS NOT NULL '
+                'THEN $column END',
+          null when _trackNameColumns.contains(o.column) => _nameSortKey(
+            column,
+          ),
+          null => column,
+        };
         final key = o.nullsAs == null
             ? value
             : 'COALESCE($value, ${o.nullsAs})';

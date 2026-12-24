@@ -60,7 +60,8 @@ final class ResolvedRecent {
   final Object entity;
 
   /// How often this artist's tracks were played, counted as the statistics
-  /// count plays; null for a track or an album.
+  /// count plays; null for a track or an album, and when the read did not ask
+  /// for it.
   final int? plays;
 }
 
@@ -111,9 +112,10 @@ class RecentlyPlayedRepository {
   ///
   /// Opens no transaction of its own and awaits nothing started outside the
   /// call, so it is safe inside `HistorySnapshotService.readPage`'s
-  /// transaction. Hydration is batched: one query per kind per round and one
-  /// for the artists' plays, never one per card. Throws [ArgumentError] when
-  /// [limit] is not positive.
+  /// transaction. Hydration is batched: one query per kind per round and,
+  /// only [withPlays], one for the artists' plays, never one per card. That one
+  /// reads the whole play history, so only a caller that shows the plays asks
+  /// for it. Throws [ArgumentError] when [limit] is not positive.
   Future<List<ResolvedRecent>> page({
     required int boundaryLocalId,
     RecentRef? after,
@@ -127,6 +129,7 @@ class RecentlyPlayedRepository {
     limit: limit,
     downloadedOnly: downloadedOnly,
     kind: kind,
+    withPlays: withPlays,
   );
 
   /// The one table list eligibility and hydration read (plus
@@ -149,6 +152,7 @@ class RecentlyPlayedRepository {
     required int limit,
     required bool downloadedOnly,
     required MediaKind? kind,
+    required bool withPlays,
   }) async {
     if (limit <= 0) throw ArgumentError.value(limit, 'limit', 'must be > 0');
     final binding = await ServerBindingRepository(_db).current();
@@ -166,7 +170,13 @@ class RecentlyPlayedRepository {
       );
       if (refs.isEmpty) break;
       out.addAll(
-        await _resolve(refs, instanceId, downloadedOnly, boundaryLocalId),
+        await _resolve(
+          refs,
+          instanceId,
+          downloadedOnly: downloadedOnly,
+          boundaryLocalId: boundaryLocalId,
+          withPlays: withPlays,
+        ),
       );
       // The last examined ref, not the last kept one, so every round advances.
       cursor = refs.last;
@@ -176,14 +186,15 @@ class RecentlyPlayedRepository {
   }
 
   /// Hydrates one batch of refs, preserving their order and dropping any whose
-  /// entity did not come back. An artist's plays are those up to
+  /// entity did not come back. [withPlays] gives an artist's plays up to
   /// [boundaryLocalId], or all when it is null.
   Future<List<ResolvedRecent>> _resolve(
     List<RecentRef> refs,
-    String instanceId,
-    bool downloadedOnly,
-    int? boundaryLocalId,
-  ) async {
+    String instanceId, {
+    required bool downloadedOnly,
+    required int? boundaryLocalId,
+    required bool withPlays,
+  }) async {
     // Collection ids by ref string; null parse means the ref is dropped.
     final collectionIds = <RecentRef, int>{};
     final trackUuids = <String>[];
@@ -222,7 +233,9 @@ class RecentlyPlayedRepository {
             artistIds,
             downloadedArtOnly: downloadedOnly,
           );
-    final plays = await _playsOfArtists(artistIds, boundaryLocalId);
+    final plays = withPlays
+        ? await _playsOfArtists(artistIds, boundaryLocalId)
+        : const <int, int>{};
 
     final trackByUuid = {for (final t in tracks) t.uuidId: t};
     final albumById = {for (final a in albums) a.id: a};
@@ -244,15 +257,14 @@ class RecentlyPlayedRepository {
           final id = collectionIds[r];
           final a = id == null ? null : artistById[id];
           if (a == null) continue;
-          out.add(ResolvedRecent(ref: r, entity: a, plays: plays[id] ?? 0));
+          out.add(ResolvedRecent(ref: r, entity: a, plays: plays[id]));
       }
     }
     return out;
   }
 
   /// The plays of the tracks that are now by each of [artistIds], in history
-  /// up to [boundaryLocalId] or, when it is null, all of it. An artist without
-  /// one is left out.
+  /// up to [boundaryLocalId] or, when it is null, all of it.
   Future<Map<int, int>> _playsOfArtists(
     List<int> artistIds,
     int? boundaryLocalId,
@@ -280,7 +292,10 @@ class RecentlyPlayedRepository {
           readsFrom: _readsFrom,
         )
         .get();
-    return {for (final row in rows) row.read<int>('k'): row.read<int>('plays')};
+    return {
+      for (final id in artistIds) id: 0,
+      for (final row in rows) row.read<int>('k'): row.read<int>('plays'),
+    };
   }
 
   /// Live hydration of exactly [refs], in the given order (See all's loaded
@@ -291,7 +306,8 @@ class RecentlyPlayedRepository {
   /// [eligibleRefs] applies, restricted to these refs) or whose collection ref
   /// fails the Dart re-check is dropped, and a dropped ref stays dropped for
   /// the life of this stream: newly eligible rows wait for an explicit Refresh.
-  /// With [boundaryLocalId] an artist's plays are those of that snapshot.
+  /// [withPlays] as in [page]; with [boundaryLocalId] they are those of that
+  /// snapshot.
   Stream<List<ResolvedRecent>> watchResolved(
     List<RecentRef> refs, {
     bool downloadedOnly = false,
@@ -309,8 +325,9 @@ class RecentlyPlayedRepository {
             if (eligible.contains((r.type.name, r.ref))) r,
         ],
         binding?.instanceId ?? '',
-        downloadedOnly,
-        boundaryLocalId,
+        downloadedOnly: downloadedOnly,
+        boundaryLocalId: boundaryLocalId,
+        withPlays: withPlays,
       );
       live = [for (final r in resolved) r.ref];
       return resolved;
@@ -372,6 +389,7 @@ class RecentlyPlayedRepository {
   /// paused, only mark the stream dirty and fold into one follow-up read, so
   /// the latest state always wins and a burst of writes costs a bounded number
   /// of reads. Nothing is shared between calls; cancelling stops everything.
+  /// [withPlays] as in [page].
   Stream<List<ResolvedRecent>> watchRecent({
     int limit = 20,
     bool downloadedOnly = false,
@@ -381,7 +399,12 @@ class RecentlyPlayedRepository {
     return watchTables(
       _db,
       _readsFrom,
-      () => _read(limit: limit, downloadedOnly: downloadedOnly, kind: kind),
+      () => _read(
+        limit: limit,
+        downloadedOnly: downloadedOnly,
+        kind: kind,
+        withPlays: withPlays,
+      ),
     );
   }
 }

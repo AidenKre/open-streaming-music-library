@@ -28,7 +28,7 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
   }) => _snapshots.capture((downloadedOnly: downloadedOnly, kind: kind));
 
   /// Live hydration of the already loaded [refs] under the token's chip and
-  /// kind, with the plays the snapshot holds.
+  /// kind; [withPlays] gives the artists' plays the snapshot holds.
   Stream<List<ResolvedRecent>> watchLoaded(
     HistorySnapshotToken token,
     List<RecentRef> refs, {
@@ -40,6 +40,7 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
       downloadedOnly: key.downloadedOnly,
       kind: key.kind,
       boundaryLocalId: token.boundaryLocalId,
+      withPlays: withPlays,
     );
   }
 
@@ -90,6 +91,7 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
         limit: n,
         downloadedOnly: key.downloadedOnly,
         kind: key.kind,
+        withPlays: withPlays,
       ),
       cursorOf: (r) => r.ref,
     );

@@ -86,10 +86,17 @@ void main() {
     (LibrarySort.dateAdded, 'idx_tracks_added_order'),
   ]) {
     test('the first page of the Tracks list by ${sort.name} is read in the '
-        'order of $index', () async {
-      final query = ListQuery(kind: MediaKind.tracks, sort: sort);
-      await BrowseRepository(db).watchTrackRows(query, limit: 100).first;
-      await expectServedByIndex('FROM trackmetadata', index: index);
+        'order of $index, whatever the filter', () async {
+      for (final filter in LibraryFilter.values) {
+        recorder.reset();
+        final query = ListQuery(
+          kind: MediaKind.tracks,
+          sort: sort,
+          filter: filter,
+        );
+        await BrowseRepository(db).watchTrackRows(query, limit: 100).first;
+        await expectServedByIndex('FROM trackmetadata', index: index);
+      }
     });
   }
 

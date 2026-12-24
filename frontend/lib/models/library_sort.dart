@@ -1,7 +1,7 @@
 /// The orders of a library list. Text compares ignoring case, an artist's or
 /// album's name also without a leading "The ". An unknown value sorts after
-/// every known one, and the last tie-break is an id, so pages of one order
-/// neither overlap nor skip.
+/// every known one, but a missing disc or track number before them. The last
+/// tie-break is an id, so pages of one order neither overlap nor skip.
 enum LibrarySort {
   /// By the track's title, or the album's or artist's name.
   title,
@@ -20,8 +20,10 @@ enum LibrarySort {
   /// artist; what was never played comes last, by title.
   recentlyPlayed,
 
-  /// Tracks only: album by album, by artist, or one artist's albums from the
-  /// oldest year with the single groupings last.
+  /// Tracks only: by the artist each track names, then album by album; a track
+  /// that names another artist than its album stands with that artist. Of one
+  /// artist: that artist's albums from the oldest year with the single
+  /// groupings last, each whole, whatever artist its tracks name.
   album,
 
   /// Only with a search text: by how well the search index says it matches.

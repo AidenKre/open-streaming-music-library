@@ -285,9 +285,9 @@ void _offlineTests() {
 
     test('a list keeps its own filter and takes what is downloaded of '
         'it', () async {
-      final queue = await _library(downloaded: {'a', 'b', 'd', 'g'});
+      final queue = await _library(downloaded: {'a', 'c', 'd', 'e'});
       await (queue.db.update(queue.db.trackmetadata)
-            ..where((t) => t.uuidId.isIn(['a', 'c', 'd'])))
+            ..where((t) => t.uuidId.isIn(['a', 'd', 'h'])))
           .write(const TrackmetadataCompanion(codec: Value('flac')));
       queue.goOffline();
       final flac = ListQuery(
@@ -492,17 +492,17 @@ void _placeTests() {
       });
     }
 
-    test('an Add to queue comes behind that list', () async {
+    test('an Add to queue goes into the queue of that list', () async {
       final (older, _) = await _whileRead(
         queue,
         gate,
         () => queue.actions.playList(
-          QueryList(ListQuery(kind: MediaKind.albums, artistId: 3)),
+          QueryList(ListQuery(kind: MediaKind.tracks, artistId: 3)),
         ),
         () => queue.addToQueue(['c']),
       );
       expect(older, isA<Accepted>());
-      expect(await queue.now(), ('fc', 'f'));
+      expect(await queue.now(), ('hcf', 'h'));
     });
 
     test('a list that turns out empty says nothing once another Play '
