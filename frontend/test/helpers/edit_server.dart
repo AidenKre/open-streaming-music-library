@@ -62,7 +62,8 @@ class EditServer {
         batches.add(body);
         ServerAnswer save() => _saveBatch(body);
         return _next.isEmpty ? save() : _next.removeAt(0)(save);
-      };
+      }
+      ..onBatchEditStatus = _statusOf;
     for (final seed in outboxLibrary) {
       tracks[seed.uuid] = ServerTrack(seed);
     }
@@ -107,6 +108,51 @@ class EditServer {
       return await held._answer.future ?? early ?? save();
     });
     return held;
+  }
+
+  /// A batch request is accepted: the batch runs in the background.
+  BackgroundBatch acceptOnce() {
+    final running = BackgroundBatch._(this);
+    _next.add((save) {
+      final id = batches.last['batch_id'] as String;
+      _background[id] = running.._save = save;
+      return (202, {'batch_id': id});
+    });
+    return running;
+  }
+
+  final _background = <String, BackgroundBatch>{};
+
+  /// How many files of a saved batch are still to be written, by its id.
+  final filesLeft = <String, int>{};
+
+  /// What the next questions about a batch are answered with, each once and in
+  /// this order, before its true state is.
+  final statusAnswers = <ServerAnswer>[];
+
+  /// The batch ids that were asked about, in order.
+  Iterable<String> get asked => [
+    for (final request in http.requestsMatching('GET /tracks/batch-edit/'))
+      request.split('/').last,
+  ];
+
+  ServerAnswer _statusOf(String id) {
+    if (statusAnswers.isNotEmpty) return statusAnswers.removeAt(0);
+    if (_receipts[id] case (_, (_, final result))) {
+      final tracks = ((result! as Map)['tracks'] as List).length;
+      return (
+        200,
+        {
+          'batch_id': id,
+          'status': 'saved',
+          'track_count': tracks,
+          'tracks_prepared': tracks,
+          'files_pending': filesLeft[id] ?? 0,
+          'result': result,
+        },
+      );
+    }
+    return _background[id]?._standing(id) ?? batchNotFound;
   }
 
   /// Another device changed [uuid].
@@ -262,6 +308,59 @@ class HeldAnswer {
   void release([ServerAnswer? instead]) => _answer.complete(instead);
 }
 
+/// A batch the server runs in the background, as the test moves it on.
+class BackgroundBatch {
+  BackgroundBatch._(this._server);
+
+  final EditServer _server;
+  ServerAnswer Function()? _save;
+  ServerAnswer? _refusal;
+  int? _prepared;
+  int _tracks = 1;
+
+  /// It runs, and [tracks] [of] its tracks are ready to be saved.
+  void prepare(int tracks, {required int of}) {
+    _prepared = tracks;
+    _tracks = of;
+  }
+
+  /// Saves it, with [filesLeft] files still to write.
+  void save({int filesLeft = 0}) {
+    final (status, result) = _save!();
+    if (status == 200) {
+      _isSaved = true;
+      _server.filesLeft[(result! as Map)['batch_id'] as String] = filesLeft;
+    } else {
+      _refusal = (status, result);
+    }
+  }
+
+  void refuse(ServerAnswer refusal) => _refusal = refusal;
+
+  /// Refuses it with [refusal] or saves it, unless it has not arrived or is
+  /// over.
+  void endIfRunning(ServerAnswer? refusal) {
+    if (_save == null || _refusal != null || _isSaved) return;
+    refusal == null ? save() : refuse(refusal);
+  }
+
+  bool _isSaved = false;
+
+  ServerAnswer _standing(String id) =>
+      _refusal ??
+      (
+        200,
+        {
+          'batch_id': id,
+          'status': _prepared == null ? 'waiting' : 'running',
+          'track_count': _tracks,
+          'tracks_prepared': _prepared ?? 0,
+          'files_pending': null,
+          'result': null,
+        },
+      );
+}
+
 /// An error of the server's own, as it sends one.
 ServerAnswer refusal(
   int status,
@@ -300,5 +399,26 @@ final diskFull = refusal(
   507,
   'insufficient_storage',
   'Not enough space. Nothing was changed.',
+  retryable: true,
+);
+
+final batchNotFound = refusal(
+  404,
+  'batch_edit_not_found',
+  'Batch edit not found.',
+  retryable: false,
+);
+
+final nameInUse = refusal(
+  409,
+  'name_in_use',
+  'The name is taken.',
+  retryable: false,
+);
+
+final databaseBusy = refusal(
+  503,
+  'database_busy',
+  'The server is busy. Try again in a moment.',
   retryable: true,
 );

@@ -135,9 +135,10 @@ abstract final class PendingEditStatus {
   static const conflicted = 'conflicted';
   static const rejected = 'rejected';
   static const takeServer = 'take_server';
+  static const sent = 'sent';
 
   /// Those of an edit whose outcome is still open.
-  static const unsettled = [pending, conflicted];
+  static const unsettled = [pending, conflicted, sent];
 }
 
 /// The app's local database. The tables declare references and cascades

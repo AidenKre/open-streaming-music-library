@@ -279,9 +279,10 @@ class PendingEdits extends Table {
 
   /// `pending` (awaiting flush), `conflicted` (server returned 409),
   /// `rejected` (permanently refused: a 422 or the track is gone; shown with
-  /// [rejectionReason] until dismissed), or `take_server` (resolution chosen;
+  /// [rejectionReason] until dismissed), `take_server` (resolution chosen;
   /// the authoritative single-track refetch hasn't succeeded yet — retried
-  /// after each sync).
+  /// after each sync), or `sent` (a batch the server accepted and saves in the
+  /// background: its result is asked for, and it is not sent again).
   TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// The server's current revision, recorded on a 409 so a "keep mine"

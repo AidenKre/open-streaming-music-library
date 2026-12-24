@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -109,8 +110,8 @@ class BatchEditSender {
         mutex.run(() => binding.runFenced(token, write));
 
     try {
-      final revisions = await api.batchEdit(next.batch);
-      await record(() => db.settleSavedBatch(next.entryId, revisions));
+      final answer = await api.batchEdit(next.batch) as BatchEditSaved;
+      await record(() => db.settleSavedBatch(next.entryId, answer.revisions));
       return true;
     } on ServerInstanceChangedException {
       // Not delivered to the bound server.

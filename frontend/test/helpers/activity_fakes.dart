@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
+import 'package:frontend/database/database.dart' show PendingEdit;
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
@@ -190,6 +192,10 @@ class ActivityFakes {
   final conversions = FakeConversionJobs();
   final downloads = FakeDownloadManager();
   final conditions = ConditionFakes();
+  final _sentBatches = StreamController<List<PendingEdit>>(sync: true);
+
+  /// The batches that run in the background on the server.
+  set sentBatches(List<PendingEdit> batches) => _sentBatches.add(batches);
 
   ProviderContainer container() {
     final container = ProviderContainer.test(
@@ -198,9 +204,11 @@ class ActivityFakes {
         deleteJobsManagerProvider.overrideWithValue(deletions),
         conversionJobsProvider.overrideWith(() => conversions),
         downloadManagerProvider.overrideWithValue(downloads),
+        sentBatchEditsProvider.overrideWith((ref) => _sentBatches.stream),
         ...conditions.overrides,
       ],
     );
+    container.listen(sentBatchEditsProvider, (_, _) {});
     conditions.attach(container);
     return container;
   }
@@ -309,4 +317,25 @@ DownloadJob downloadJob(String uuidId, DownloadStatus status) => DownloadJob(
   artist: 'Artist',
   quality: 'original',
   status: status,
+);
+
+/// An edit of the album [album] of [artist], or of the artist when [album] is
+/// null, that the server saves in the background. Both names are those from
+/// before the edit.
+PendingEdit sentBatch(
+  String batchId, {
+  String? album,
+  required String artist,
+}) => PendingEdit(
+  id: 1,
+  batchId: batchId,
+  albumId: album == null ? null : 3,
+  artistId: 7,
+  valuesJson: '{"album":"New","artist":"New"}',
+  writeMode: 'db_only',
+  status: 'sent',
+  originalValuesJson: jsonEncode({'album': ?album, 'artist': artist}),
+  sent: true,
+  onOwnRow: false,
+  updatedAt: 0,
 );

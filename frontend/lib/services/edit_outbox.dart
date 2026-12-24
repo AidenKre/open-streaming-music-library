@@ -61,13 +61,16 @@ class EditOutbox implements LossReporter {
     required this.mutex,
     required this.ref,
     ServerBindingRepository? binding,
-  }) : binding = binding ?? ServerBindingRepository(db);
+    Timer Function(Duration, void Function()) timer = Timer.new,
+  }) : binding = binding ?? ServerBindingRepository(db),
+       _timer = timer;
 
   final AppDatabase db;
   final TracksApi api;
   final AsyncMutex mutex;
   final Ref ref;
   final ServerBindingRepository binding;
+  final Timer Function(Duration, void Function()) _timer;
 
   late final _batches = BatchEditSender(
     db: db,
@@ -303,6 +306,9 @@ class EditOutbox implements LossReporter {
 
   Future<bool> _flushTrackEdits(String token) =>
       mutex.run(() => flushLocked(bindingToken: token));
+
+  /// No question about a batch is asked any more.
+  Future<void> dispose() => throw UnimplementedError();
 
   /// Sends the queued batches. Must not be called with the mutex held.
   Future<void> sendBatches() => _onVerifiedConnection(_batches.send);
@@ -732,17 +738,18 @@ class EditOutbox implements LossReporter {
     );
   }
 
-  Stream<List<PendingEdit>> watchConflicts() {
-    return (db.select(
-      db.pendingEdits,
-    )..where((t) => t.status.equals(PendingEditStatus.conflicted))).watch();
-  }
+  Stream<List<PendingEdit>> watchConflicts() =>
+      _watchThoseIn(PendingEditStatus.conflicted);
 
-  Stream<List<PendingEdit>> watchRejected() {
-    return (db.select(
-      db.pendingEdits,
-    )..where((t) => t.status.equals(PendingEditStatus.rejected))).watch();
-  }
+  Stream<List<PendingEdit>> watchRejected() =>
+      _watchThoseIn(PendingEditStatus.rejected);
+
+  /// The batches the server saves in the background.
+  Stream<List<PendingEdit>> watchSentBatches() => throw UnimplementedError();
+
+  Stream<List<PendingEdit>> _watchThoseIn(String status) => (db.select(
+    db.pendingEdits,
+  )..where((t) => t.status.equals(status))).watch();
 
   /// The server's sentences the pending edits wait with, each once.
   Stream<List<String>> watchWaitingSentences() {
@@ -798,3 +805,8 @@ final conflictedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
 final rejectedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
   return ref.watch(editOutboxProvider).watchRejected();
 });
+
+/// Live list of the batches the server saves in the background.
+final sentBatchEditsProvider = StreamProvider<List<PendingEdit>>(
+  (ref) => ref.watch(editOutboxProvider).watchSentBatches(),
+);

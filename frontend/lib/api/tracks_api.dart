@@ -63,10 +63,10 @@ class TracksApi {
   }
 
   /// Applies one edit to every track of an album or an artist, all or nothing.
-  /// Returns the new revision of each changed track. The server answers a
-  /// batch id it has saved with the first result, so a batch whose answer was
-  /// lost is sent again as it was.
-  Future<Map<String, int>> batchEdit(BatchEdit edit) async {
+  /// The server saves a large one in the background; [batchEditStatus] tells
+  /// its result. It answers a batch id it has saved with the first result, so a
+  /// batch whose answer was lost is sent again as it was.
+  Future<BatchEditAnswer> batchEdit(BatchEdit edit) async {
     final answer = await _apiClient.postJson(
       ['tracks', 'batch-edit'],
       body: {
@@ -84,9 +84,30 @@ class TracksApi {
       },
       policy: _batchPolicy,
     );
-    return {
-      for (final track in answer['tracks'] as List)
-        (track as Map)['uuid_id'] as String: track['revision'] as int,
-    };
+    return _savedBatch(answer);
+  }
+
+  /// Where the batch [batchId] stands. One the server refused in the background
+  /// throws what [batchEdit] would have thrown, and an id it does not know a
+  /// 404 `batch_edit_not_found`.
+  Future<BatchEditAnswer> batchEditStatus(String batchId) =>
+      throw UnimplementedError();
+
+  static BatchEditSaved _savedBatch(
+    Map<String, dynamic> result, {
+    int? filesLeft,
+  }) {
+    final tracks = (result['tracks'] as List).cast<Map<String, dynamic>>();
+    return BatchEditSaved(
+      revisions: {
+        for (final track in tracks)
+          track['uuid_id'] as String: track['revision'] as int,
+      },
+      unwritten: {
+        for (final track in tracks)
+          if (!(track['master_written'] as bool)) track['uuid_id'] as String,
+      },
+      filesLeft: filesLeft,
+    );
   }
 }

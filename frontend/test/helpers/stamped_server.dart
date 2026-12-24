@@ -34,6 +34,10 @@ class StampedServer {
   FutureOr<(int, Object?)> Function(Map<String, dynamic> body) onBatchEdit =
       (_) => (404, {'detail': 'gone'});
 
+  /// GET /tracks/batch-edit/{batch_id} (where a batch stands). Default: 404.
+  FutureOr<(int, Object?)> Function(String batchId) onBatchEditStatus = (_) =>
+      (404, {'detail': 'gone'});
+
   /// GET /changes after a revision. Default: nothing has changed.
   Map<String, Object?> Function(int afterRevision) onChanges = (_) => {
     'changes': <dynamic>[],
@@ -91,6 +95,11 @@ class StampedServer {
         final (status, body) = await onBatchEdit(
           (jsonDecode(req.body) as Map).cast<String, dynamic>(),
         );
+        return _answer(status, body);
+      }
+      if (req.method == 'GET' &&
+          req.url.path.startsWith('/tracks/batch-edit/')) {
+        final (status, body) = await onBatchEditStatus(segs.last);
         return _answer(status, body);
       }
       if (req.method == 'POST' && segs.length == 1 && segs[0] == 'history') {
