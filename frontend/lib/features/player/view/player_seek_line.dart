@@ -36,13 +36,14 @@ const _step = Duration(seconds: 5);
 
 String _words(Duration time) => formatTrackDuration(time.inSeconds.toDouble());
 
-TextSpan _spanOf(BuildContext context, Duration time) => TextSpan(
-  text: _words(time),
-  style: context.osml.type(.body).copyWith(fontWeight: .w500),
-);
-
-double _widthOf(BuildContext context, Duration time) =>
-    typedWidth(context, _spanOf(context, time)).ceilToDouble();
+/// How wide [time] is typed as a position, in whole pixels as a [Text] is.
+double _widthOf(BuildContext context, Duration time) => typedWidth(
+  context,
+  TextSpan(
+    text: _words(time),
+    style: context.osml.type(.body).copyWith(fontWeight: .w500),
+  ),
+).ceilToDouble();
 
 class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
   bool _isDragged = false;

@@ -44,6 +44,7 @@ class PlayerBarSection extends ConsumerWidget {
   static const _beforeCover = 2.0;
   static const _cover = 40.0;
   static const _beforeNames = 14.0;
+  static const _leastNames = 27.0;
   static const _beforeBars = 9.0;
   static const _beforePosition = 11.0;
   static const _beforeButtons = 15.0;
@@ -145,7 +146,7 @@ class PlayerBarSection extends ConsumerWidget {
     required bool isPlaying,
   }) {
     final besideBars = room - _beforeBars - PlayingBars.widthAt(context);
-    final hasBars = besideBars >= 27;
+    final hasBars = besideBars >= _leastNames;
     return Row(
       children: [
         ..._coverPlace(Cover(track.coverArtId)),
@@ -159,7 +160,11 @@ class PlayerBarSection extends ConsumerWidget {
         ),
         if (isPlaying && hasBars) ...[
           const SizedBox(width: _beforeBars),
-          const _RaisedBars(),
+          // They end at the middle of the bar.
+          Transform.translate(
+            offset: Offset(0, -PlayingBars.heightAt(context) / 2),
+            child: const PlayingBars(),
+          ),
         ],
       ],
     );
@@ -170,15 +175,4 @@ class PlayerBarSection extends ConsumerWidget {
     SizedBox.square(dimension: _cover, child: cover),
     const SizedBox(width: _beforeNames),
   ];
-}
-
-/// The moving bars beside the title: they end at the middle of the bar.
-class _RaisedBars extends StatelessWidget {
-  const _RaisedBars();
-
-  @override
-  Widget build(BuildContext context) => Transform.translate(
-    offset: Offset(0, -PlayingBars.heightAt(context) / 2),
-    child: const PlayingBars(),
-  );
 }
