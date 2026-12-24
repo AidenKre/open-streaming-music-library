@@ -41,6 +41,9 @@ class StampedServer {
     'nextCursor': null,
   };
 
+  /// The status of the answers to GET /changes.
+  int changesStatus = 200;
+
   /// GET /tracks/{uuid} (single-track refetch). Default: 404.
   (int, Object?) Function(String uuid) onGetTrack = (_) =>
       (404, {'detail': 'gone'});
@@ -82,7 +85,7 @@ class StampedServer {
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {
         final after = int.parse(req.url.queryParameters['after_revision']!);
-        return _answer(200, onChanges(after));
+        return _answer(changesStatus, onChanges(after));
       }
       if (req.method == 'POST' && req.url.path == '/tracks/batch-edit') {
         final (status, body) = await onBatchEdit(
