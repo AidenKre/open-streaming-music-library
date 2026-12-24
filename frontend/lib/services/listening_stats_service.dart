@@ -1,7 +1,7 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One statistics snapshot: the token and every read made under it.
 class StatsSnapshot {

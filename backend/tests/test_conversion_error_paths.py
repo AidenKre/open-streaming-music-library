@@ -23,7 +23,7 @@ import tests.conversion_fixtures as conv
 from app.core import permission_refusal
 from app.core.disk_full import DISK_FULL_CATEGORY
 from app.database import ANY_OWNER
-from app.database.deletion import TrackPendingDeletion
+from app.database.errors import TrackPendingDeletion
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.services import file_ops, master_replace, transcoder

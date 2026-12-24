@@ -7,7 +7,6 @@ import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
@@ -16,6 +15,7 @@ import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
@@ -63,7 +63,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           homeSuggestionsControlsProvider.overrideWith((ref) {
@@ -85,7 +85,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('M1: a row menu opened in a tab sits above the chrome; every '
+  testWidgets('a row menu opened in a tab sits above the chrome; every '
       'entry is tappable', (tester) async {
     await pumpShell(tester, size: const Size(400, 800));
     await showPlayer(tester);
@@ -115,7 +115,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('M2: the bottom stack counts only the bottom safe area', (
+  testWidgets('the bottom stack counts only the bottom safe area', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1; // padding below is physical pixels
@@ -129,7 +129,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('M3: pushing and popping a route keeps the bottom stack', (
+  testWidgets('pushing and popping a route keeps the bottom stack', (
     tester,
   ) async {
     await pumpShell(tester);
@@ -149,7 +149,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('M4: a snackbar from tab content shows above the chrome', (
+  testWidgets('a snackbar from tab content shows above the chrome', (
     tester,
   ) async {
     await pumpShell(tester);
@@ -171,7 +171,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('m1: the floating bar returns only after the pop transition', (
+  testWidgets('the floating bar returns only after the pop transition', (
     tester,
   ) async {
     await pumpShell(tester);
@@ -191,7 +191,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('m2: on a tiny window the bottom stack leaves the top bar '
+  testWidgets('on a tiny window the bottom stack leaves the top bar '
       'reachable', (tester) async {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     await showPlayer(tester);
@@ -202,7 +202,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('m3: Home keeps the side safe areas', (tester) async {
+  testWidgets('Home keeps the side safe areas', (tester) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.padding = const FakeViewPadding(left: 44, right: 44);
@@ -217,7 +217,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('m4: the chrome\'s scroll views are not primary', (tester) async {
+  testWidgets('the chrome\'s scroll views are not primary', (tester) async {
     await pumpShell(tester);
     final scrolls = tester.widgetList<SingleChildScrollView>(
       find.descendant(
@@ -231,7 +231,7 @@ void main() {
   });
 
   // Compare with the text's own (unclamped) height.
-  testWidgets('m5: the title capsule grows with the text', (tester) async {
+  testWidgets('the title capsule grows with the text', (tester) async {
     await pumpShell(tester, textScale: 2);
     final title = find.descendant(
       of: find.byKey(AppShell.topBarKey),
@@ -251,9 +251,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('m7: an empty-state message sits above the chrome', (
-    tester,
-  ) async {
+  testWidgets('an empty-state message sits above the chrome', (tester) async {
     await pumpShell(tester, size: const Size(800, 420));
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
