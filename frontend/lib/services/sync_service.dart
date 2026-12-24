@@ -298,10 +298,7 @@ class SyncService {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
       await _db.batch((batch) {
-        // Artists first (parent table). A row of another id that still has the
-        // name of an artist or album of the page is out of date and is
-        // replaced: a saved edit gave it that name on this device, and on the
-        // server it was merged into the one of the page.
+        // Artists first (parent table).
         for (final dto in tracks) {
           final meta = dto.metadata;
           final effectiveArtist = meta.albumArtist ?? meta.artist;
