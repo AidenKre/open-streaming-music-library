@@ -230,7 +230,7 @@ class BrowseHarness {
           browseRepositoryProvider.overrideWithValue(repository),
         ...overrides,
       ],
-      child: MaterialApp(home: child),
+      child: MaterialApp(debugShowCheckedModeBanner: false, home: child),
     );
   }
 }

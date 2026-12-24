@@ -202,11 +202,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
 
   bool get _isDocked => _place == .docked && widget.isQueueOpen;
 
-  bool get _hasTopBar => switch (widget.topBar) {
-    .always => true,
-    .wideOnly => _isWide,
-    .never => false,
-  };
+  bool get _hasTopBar => widget.topBar.isShown(isWide: _isWide);
 
   @override
   void dispose() {
@@ -339,7 +335,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final media = MediaQuery.of(context);
     final insets = media.padding;
     final keyboard = media.viewInsets.bottom;
-    final topBarHeight = _isWide ? WideTopBar.height : CompactTopBar.height;
+    final topBarHeight = FrameTopBar.heightOf(isWide: _isWide);
     final roomBelowTopBar = height - keyboard - insets.top - topBarHeight;
     final showsTopBar =
         _hasTopBar && (keyboard == 0 || roomBelowTopBar >= _lineOfInput);

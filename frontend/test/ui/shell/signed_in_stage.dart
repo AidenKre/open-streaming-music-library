@@ -21,6 +21,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/counting_browse.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_credentials.dart';
@@ -107,10 +108,11 @@ class SignedInStage {
   Future<void> show(
     WidgetTester tester, {
     Size size = phoneWindow,
+    EdgeInsets safeArea = EdgeInsets.zero,
     Widget? home,
     List<Override> overrides = const [],
   }) async {
-    setWindow(tester, size);
+    setWindow(tester, size, safeArea: safeArea);
     await tester.pumpWidget(app(home: home, overrides: overrides));
     await tester.pumpAndSettle();
   }
@@ -148,19 +150,13 @@ class SignedInStage {
       (await tester.runAsync(() => BrowseRepository(_db).getTrack(uuid)))!;
 }
 
-/// Counts the refreshes that a page has asked for.
-class CountingBrowse implements BrowseControls {
-  int refreshes = 0;
-
-  @override
-  Future<void> refreshLibrary() async => refreshes++;
-}
-
 /// Draws what has changed, and the end of the motion to it, also on a page
 /// that never stops moving.
 Future<void> drawMotion(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(seconds: 1));
+  // The frame's bar comes back once the page that slid out is gone.
+  await tester.pump();
 }
 
 /// The providers of the signed-in app.

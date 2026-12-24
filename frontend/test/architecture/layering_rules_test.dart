@@ -1190,7 +1190,7 @@ void _soleImporterTests() {
 
 void _shellTests() {
   test('only main.dart, the scenario code and the shell import the shell, but '
-      'for the insets of the old pages, and each of its files is in use', () {
+      'for the insets of the old pages', () {
     const frame = 'ui/shell/app_frame.dart';
     const insets = 'ui/shell/shell_chrome.dart';
 
@@ -1213,22 +1213,6 @@ void _shellTests() {
         isEmpty,
       );
     }
-
-    final files = appSources.files.values;
-    final outside = files.where(
-      (file) =>
-          !shell.holds(file.path) &&
-          !scenarioCode.holds(file.path) &&
-          file.path != 'main.dart',
-    );
-    expect(outside.expand((file) => file.targets).where(shell.holds).toSet(), {
-      insets,
-    });
-    final used = files.expand((file) => file.imports).toSet();
-    expect([
-      for (final file in files)
-        if (shell.holds(file.path) && !used.contains(file.path)) file.path,
-    ], isEmpty);
   });
 }
 

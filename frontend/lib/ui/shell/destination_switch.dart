@@ -156,23 +156,20 @@ RunsAction _above(
   takesPlaceOfScreen: takesPlaceOfScreen,
 );
 
-/// The list that the Library tab starts with is the tab's root, so it stacks no
-/// page.
-DestinationAnswer _answerToLibrary(OpenLibrary library) =>
-    library == const OpenLibrary()
-    ? const ShowsTabRoot(ShellTab.library)
-    : _oldPage(_libraryPage(library), tab: ShellTab.library);
-
 /// Picking goes to the tracks, where the old per-track actions are.
-Widget _libraryPage(OpenLibrary library) => switch (library) {
-  OpenLibrary(pick: PickPurpose()) => const TracksBrowsePage(),
-  OpenLibrary(downloadedOnly: true) => const DownloadedTracksPage(),
-  OpenLibrary(tab: MediaKind.artists) => const ArtistsBrowsePage(),
+DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
+  OpenLibrary(pick: PickPurpose()) => _inLibrary(const TracksBrowsePage()),
+  OpenLibrary(downloadedOnly: true) => _inLibrary(const DownloadedTracksPage()),
+  // The tab starts with this list, so it stacks no page.
+  OpenLibrary(tab: MediaKind.artists) => const ShowsTabRoot(ShellTab.library),
   // The old albums grid is where singles are listed.
-  OpenLibrary(tab: MediaKind.albums || MediaKind.singles) =>
+  OpenLibrary(tab: MediaKind.albums || MediaKind.singles) => _inLibrary(
     const AlbumsBrowsePage(),
-  OpenLibrary(tab: MediaKind.tracks) => const TracksBrowsePage(),
+  ),
+  OpenLibrary(tab: MediaKind.tracks) => _inLibrary(const TracksBrowsePage()),
 };
+
+OpensPage _inLibrary(Widget page) => _oldPage(page, tab: ShellTab.library);
 
 Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
   RecentlyPlayedSeeAll() => SeeAllRecentsPage(

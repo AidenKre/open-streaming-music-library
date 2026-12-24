@@ -609,10 +609,10 @@ class SectionedFeedView extends StatefulWidget {
   final double bottomPadding;
 
   @override
-  State<SectionedFeedView> createState() => SectionedFeedViewState();
+  State<SectionedFeedView> createState() => _SectionedFeedViewState();
 }
 
-class SectionedFeedViewState extends State<SectionedFeedView> with GoesToTop {
+class _SectionedFeedViewState extends State<SectionedFeedView> with GoesToTop {
   final _controller = ScrollController();
 
   @override

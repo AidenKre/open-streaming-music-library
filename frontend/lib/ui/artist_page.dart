@@ -17,7 +17,7 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 
 class ArtistsPage extends ConsumerStatefulWidget {
   /// Browse-all capability (the Downloaded chip and in-page search), not
-  /// "navigator root". The page owns no chrome (`ArtistsBrowsePage` does).
+  /// "navigator root". The page owns no Scaffold (`ArtistsBrowsePage` does).
   final bool browseAll;
   const ArtistsPage({super.key, this.browseAll = false});
 

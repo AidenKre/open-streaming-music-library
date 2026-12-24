@@ -38,17 +38,18 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 ///
 /// The roots have the top bar of the frame at every width, with the buttons of
 /// `topBarActionsProvider`; over a page above a root it is where the switch
-/// says for that page. The old pages find in a `ShellChromeInsets` what a bar
-/// or a banner covers of them, and their messages float above the bottom of the
-/// frame.
+/// says for that page, also while the page slides out. The root keeps its place
+/// below the bar meanwhile. The old pages find in a `ShellChromeInsets` what a
+/// bar or a banner covers of them, and their messages float above the bottom of
+/// the frame.
 ///
 /// The old mini player stands in the place of the mini player and of the
 /// controls of a wide frame. A tap on it, 'Now playing' and 'Queue' open the
 /// old player, over the tab that is shown.
 ///
 /// A press on the shown tab closes its pages, and at its root goes to the top.
-/// Search has the keyboard focus in its field each time it is shown at its
-/// root, and not when it is shown with a page on it. `HomeSuggestionsControls`
+/// Search has the keyboard focus in its field when its tab is chosen and it is
+/// at its root; not when a page on it closes. `HomeSuggestionsControls`
 /// is told whenever the root of Home comes into sight or goes out of it, also
 /// with the app itself.
 class SignedInFrame extends ConsumerStatefulWidget {
@@ -72,12 +73,29 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
   final _searchPage = GlobalKey<SearchPageState>();
   double _bottomHeight = 0;
 
+  /// The page that still slides out of a tab.
+  final _leaving = <ShellTab, OpenPage>{};
+
   @override
   void initState() {
     super.initState();
+    ref.listenManual(navigationProvider, (before, now) {
+      if (before != null && before.tab == now.tab) _noteLeaving(before, now);
+    });
     ref.listenManual(navigationProvider.select((now) => now.tab), (_, tab) {
       if (tab == .search) _focusSearch();
     });
+  }
+
+  void _noteLeaving(NavigationState before, NavigationState now) {
+    final tab = now.tab;
+    final change = now.stackOf(tab).length - before.stackOf(tab).length;
+    if (change < 0) _leaving[tab] = before.openPagesOf(tab).last;
+    if (change > 0) _leaving.remove(tab);
+  }
+
+  void _endLeaving(OpenPage page) {
+    if (_leaving[page.tab] == page) setState(() => _leaving.remove(page.tab));
   }
 
   /// Once the page is on screen, unless something is above its root by then.
@@ -107,6 +125,9 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     final (tab, page) = ref.watch(
       navigationProvider.select((now) => (now.tab, now.pages.lastOrNull)),
     );
+    final leaving = _leaving[tab]?.destination;
+    final topBar = _topBarOver(leaving ?? page);
+    final isAtRoot = page == null && leaving == null;
     final hasTrack = ref.watch(
       currentTrackProvider.select((track) => track != null),
     );
@@ -118,7 +139,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
           tab: tab,
           onSelectTab: (tab) => _tabs.currentState!.pressTab(tab),
           queueCount: ref.watch(queueFollowingCountProvider),
-          topBar: _topBarOver(page),
+          topBar: topBar,
           markLettering: widget.markLettering,
           markLabel: widget.markLabel,
           topBarActions: _buildTopBarActions(),
@@ -146,7 +167,12 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
               child: OldPageSurroundings(
                 child: TabNavigators(
                   key: _tabs,
-                  rootOf: (tab) => TabRootPlace(tab: tab, child: _rootOf(tab)),
+                  rootOf: (rootTab) => TabRootPlace(
+                    isHeld: rootTab != tab || !isAtRoot,
+                    topBar: topBar,
+                    child: _rootOf(rootTab),
+                  ),
+                  onPageGone: _endLeaving,
                   mountedTabs: const {.home, .library, .search},
                 ),
               ),
@@ -185,7 +211,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
 
   Widget _rootOf(ShellTab tab) => switch (tab) {
     .home => HomePage(onSearchActivated: () => open(const OpenSearch())),
-    .library => const ArtistsBrowsePage(hasAppBar: false),
+    .library => const ArtistsBrowsePage(),
     .search => SearchPage(key: _searchPage),
     // The queue is in the old player, so this tab is never shown.
     .queue => const SizedBox.shrink(),

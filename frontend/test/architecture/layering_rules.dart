@@ -16,7 +16,7 @@ final _appModels = Layer.folder('models/app/');
 final _playback = Layer.folder('playback/');
 final _design = Layer.folder('ui/design/');
 final _common = Layer.folder('ui/common/');
-final shell = Layer.folder('ui/shell/');
+final _shell = Layer.folder('ui/shell/');
 
 /// The debug-only scripted runs: they open real pages over made-up data.
 final scenarioCode = Layer(
@@ -144,12 +144,12 @@ List<Rule> layeringRules(SourceTree lib) {
       Layer(
         'all but the shell, main.dart and the scenario code',
         (target) =>
-            !shell.holds(target) &&
+            !_shell.holds(target) &&
             !scenarioCode.holds(target) &&
             target != 'main.dart',
       ),
       mayImport: [
-        Layer.anythingBut(shell),
+        Layer.anythingBut(_shell),
         Layer.files('the insets for old pages', ['ui/shell/shell_chrome.dart']),
       ],
       because: 'a page does not know the shell around it',

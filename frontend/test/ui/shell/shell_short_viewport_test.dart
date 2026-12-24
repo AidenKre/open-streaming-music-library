@@ -200,7 +200,7 @@ void main() {
   testWidgets('small window, page opened: its back button stays reachable', (
     tester,
   ) async {
-    await pumpShell(tester, size: const Size(800, 280), textScale: 2);
+    await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     openAlbumDetail(
       tester.element(find.byType(HomePage)),
       const AlbumUI(id: 10, artistId: 1),

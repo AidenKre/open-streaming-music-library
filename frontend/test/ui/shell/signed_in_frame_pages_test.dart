@@ -21,6 +21,7 @@ void main() {
   _stage = SignedInStage();
   _oneTopBarTests();
   _keptPlaceTests();
+  _keyboardTests();
   _messageTests();
 }
 
@@ -127,6 +128,36 @@ void _keptPlaceTests() {
       OpenArtist(ArtistScope(artistId: 2)),
       OpenAlbum(AlbumScope(artistId: 2, albumId: 20)),
     ]);
+    await teardownTree(tester);
+  });
+}
+
+void _keyboardTests() {
+  testWidgets('Search scrolled to its end above the keyboard has its place '
+      'after a visit to Home, where the keyboard is away', (tester) async {
+    void raiseKeyboard(double height) =>
+        tester.view.viewInsets = FakeViewPadding(bottom: height);
+    addTearDown(tester.view.resetViewInsets);
+    await _stage.addZedSongs();
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
+    raiseKeyboard(300);
+    await typeSearch(tester, 'Zed');
+    final position = tester
+        .state<ScrollableState>(_scrollableOf(SearchPage))
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final place = position.pixels;
+    expect(place, greaterThan(0));
+
+    navigationOf(tester).selectTab(ShellTab.home);
+    raiseKeyboard(0);
+    await tester.pumpAndSettle();
+    raiseKeyboard(300);
+    navigationOf(tester).selectTab(ShellTab.search);
+    await tester.pumpAndSettle();
+    expect(_offsetOf(tester, SearchPage), place);
     await teardownTree(tester);
   });
 }

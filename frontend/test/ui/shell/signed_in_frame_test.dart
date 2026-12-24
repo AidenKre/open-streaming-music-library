@@ -7,6 +7,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
 import 'package:frontend/ui/home/home_page.dart';
@@ -221,9 +222,49 @@ void _barFrameTests() {
     await tester.pump(); // one frame
     expect(find.byType(SearchPage), findsOneWidget);
     expect(frameTopBar, findsOneWidget);
+    expect(find.byType(AppBar), findsNothing, reason: 'the page left unseen');
     await tester.pumpAndSettle();
     await teardownTree(tester);
   });
+
+  for (final size in [phoneWindow, desktopWindow]) {
+    testWidgets('at ${size.width} px the top bar returns only after the pop '
+        'transition, and neither Home nor the page jumps', (tester) async {
+      await _stage.show(
+        tester,
+        size: size,
+        safeArea: const EdgeInsets.only(top: 47),
+      );
+      final album = find.byType(AlbumDetailPage);
+      double topOf(Finder part) => tester.getRect(part).top;
+      final header = find.byType(FeedHeader);
+      final headerTop = topOf(header);
+
+      openAlbumDetail(
+        tester.element(find.byType(HomePage)),
+        const AlbumUI(id: 10, artistId: 1),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(topOf(album), 0);
+      expect(topOf(header), headerTop);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(album, findsOneWidget);
+      expect(frameTopBar, findsNothing);
+      expect(topOf(album), 0);
+      expect(topOf(header), headerTop);
+
+      await tester.pumpAndSettle();
+      expect(album, findsNothing);
+      expect(frameTopBar, findsOneWidget);
+      expect(topOf(header), headerTop);
+      await teardownTree(tester);
+    });
+  }
 
   testWidgets('a page that is closed or replaced without Back keeps the top '
       'bar right', (tester) async {
@@ -424,6 +465,29 @@ void _toTopTests() {
     await tapFrameTab(tester, 'Search');
     expect(pos().pixels, 0);
     expect(searchField(tester).controller!.text, 'Zed');
+    await teardownTree(tester);
+  });
+
+  testWidgets('re-tap on the Library root scrolls the artists to the top', (
+    tester,
+  ) async {
+    await _stage.addZedSongs();
+    await _stage.show(tester, size: const Size(390, 600));
+    await tapFrameTab(tester, 'Library');
+    final grid = find.descendant(
+      of: find.byType(ArtistsPage),
+      matching: find.byType(GridView),
+    );
+    await tester.drag(grid, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final pos = tester
+        .state<ScrollableState>(
+          find.descendant(of: grid, matching: find.byType(Scrollable)),
+        )
+        .position;
+    expect(pos.pixels, greaterThan(0));
+    await tapFrameTab(tester, 'Library');
+    expect(pos.pixels, 0);
     await teardownTree(tester);
   });
 

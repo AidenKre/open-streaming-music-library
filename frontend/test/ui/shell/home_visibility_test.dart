@@ -15,17 +15,13 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
 
 import '../../helpers/app_lifecycle.dart';
+import '../../helpers/counting_browse.dart';
 import '../../helpers/frame_parts.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
-
-class _NoBrowse implements BrowseControls {
-  @override
-  Future<void> refreshLibrary() async {}
-}
 
 void main() {
   late AppDatabase db;
@@ -46,7 +42,7 @@ void main() {
       h.wrap(
         signedInApp(),
         overrides: [
-          browseControlsProvider.overrideWithValue(_NoBrowse()),
+          browseControlsProvider.overrideWithValue(CountingBrowse()),
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           homeSuggestionsControlsProvider.overrideWith((ref) {
             ref.onDispose(log.dispose);

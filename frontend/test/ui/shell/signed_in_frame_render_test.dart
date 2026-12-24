@@ -31,20 +31,24 @@ void main() {
 }
 
 /// Each root, and an album on top of Home.
-const _pages = {
-  'home': HomePage,
-  'library': ArtistsBrowsePage,
-  'search': SearchPage,
-  'album': AlbumDetailPage,
-};
+enum _Shown {
+  home(HomePage),
+  library(ArtistsBrowsePage),
+  search(SearchPage),
+  album(AlbumDetailPage);
+
+  const _Shown(this.page);
+
+  final Type page;
+}
 
 void _renderTests() {
-  for (final state in _pages.keys) {
+  for (final shown in _Shown.values) {
     for (final theme in osmlThemes.keys) {
       for (final size in [phoneWindow, desktopWindow]) {
         testWidgets(
-          '$state in the frame at ${size.width} px, $theme',
-          (tester) => _draw(tester, state, theme, size),
+          '${shown.name} in the frame at ${size.width} px, $theme',
+          (tester) => _draw(tester, shown, theme, size),
         );
       }
     }
@@ -53,7 +57,7 @@ void _renderTests() {
 
 Future<void> _draw(
   WidgetTester tester,
-  String state,
+  _Shown shown,
   String theme,
   Size size,
 ) async {
@@ -61,32 +65,34 @@ Future<void> _draw(
   await captureRenders(
     tester,
     page: 'signed_in_frame',
-    state: '${state}_$theme',
+    state: '${shown.name}_$theme',
     widths: [size.width],
     height: size.height,
     builder: (_) => _stage.app(),
     beforeCapture: (tester) async {
-      await _bringTo(tester, state);
+      await _bringTo(tester, shown);
       expect(tester.takeException(), isNull);
-      expect(find.byType(_pages[state]!), findsOneWidget);
+      expect(find.byType(shown.page), findsOneWidget);
       final frame = tester.element(find.byType(AppFrame));
       expect(OsmlTheme.of(frame), same(osmlThemes[theme]));
       size == phoneWindow ? _expectPhoneBars(tester) : _expectWideBars(tester);
-      expect(frameTopBar, state == 'album' ? findsNothing : findsOneWidget);
+      expect(frameTopBar, shown == .album ? findsNothing : findsOneWidget);
     },
   );
   await teardownTree(tester);
 }
 
-Future<void> _bringTo(WidgetTester tester, String state) async {
+Future<void> _bringTo(WidgetTester tester, _Shown shown) async {
   await tester.pumpAndSettle();
   _stage.harness.audio.showPlaying(sampleLibrary.playing, following: 7);
-  switch (state) {
-    case 'library':
+  switch (shown) {
+    case .home:
+      break;
+    case .library:
       navigationOf(tester).selectTab(ShellTab.library);
-    case 'search':
+    case .search:
       navigationOf(tester).selectTab(ShellTab.search);
-    case 'album':
+    case .album:
       effectsOf(
         tester,
       ).open(const OpenAlbum(AlbumScope(artistId: 1, albumId: 10)));

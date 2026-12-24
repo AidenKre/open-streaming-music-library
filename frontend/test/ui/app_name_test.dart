@@ -4,11 +4,11 @@ import 'package:frontend/main.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/services/capabilities.dart';
-import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 
 import '../helpers/devices.dart';
+import '../helpers/no_recovery.dart';
 import '../helpers/pump_app.dart';
 import 'shell/signed_in_stage.dart';
 
@@ -17,13 +17,6 @@ late SignedInStage _stage;
 void main() {
   _stage = SignedInStage();
   _nameTests();
-}
-
-class _NoRecovery extends RecoveryService {
-  _NoRecovery(super.ref);
-
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async {}
 }
 
 void _nameTests() {
@@ -37,7 +30,7 @@ void _nameTests() {
       home: const Frontend(),
       overrides: [
         audioServiceProvider.overrideWithValue(AudioServiceBridge()),
-        recoveryServiceProvider.overrideWith(_NoRecovery.new),
+        recoveryServiceProvider.overrideWith(NoRecovery.new),
         capabilitiesProvider.overrideWithValue(iPhoneDevice),
       ],
     );

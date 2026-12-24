@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/ui/design/dialog.dart' as osml;
+import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 
+import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
 import 'signed_in_stage.dart';
 
@@ -18,6 +23,7 @@ void main() {
   _stage = SignedInStage();
   _playerTests();
   _coveredFrameTests();
+  _toastTests();
 }
 
 final _question = find.byType(osml.Dialog);
@@ -107,6 +113,33 @@ void _coveredFrameTests() {
     await tester.pumpAndSettle();
     expect(_question, findsOneWidget);
     expect(_stage.player.calls, ['next']);
+    await teardownTree(tester);
+  });
+}
+
+void _toastTests() {
+  testWidgets('a toast stands above the player and the tabs, and further down '
+      'by their height while a page covers them', (tester) async {
+    await _stage.show(tester, size: phoneWindow);
+    await _stage.play(tester);
+    final barsHeight = phoneWindow.height - topOfFrameBottom(tester);
+    expect(barsHeight, greaterThan(0));
+    double toastBottom() => tester.getRect(find.byType(Toast)).bottom;
+
+    effectsOf(tester).showToast(const ToastMessage('Saved'));
+    await drawMotion(tester);
+    final aboveBars = toastBottom();
+
+    effectsOf(tester).open(const OpenSettings());
+    await drawMotion(tester);
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(toastBottom(), aboveBars + barsHeight);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump(); // the page leaves just after Back is answered
+    await drawMotion(tester);
+    expect(find.byType(SettingsPage), findsNothing);
+    expect(toastBottom(), aboveBars);
     await teardownTree(tester);
   });
 }

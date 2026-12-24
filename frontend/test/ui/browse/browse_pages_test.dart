@@ -77,19 +77,14 @@ void main() {
   }
 
   // The frame has the bar above the root of the Library tab.
-  testWidgets('the Artists page without a bar keeps the chip and the in-page '
+  testWidgets('the Artists page has no bar, but the chip and the in-page '
       'search', (tester) async {
-    await tester.pumpWidget(h.wrap(const ArtistsBrowsePage(hasAppBar: false)));
+    await tester.pumpWidget(h.wrap(const ArtistsBrowsePage()));
     await tester.pumpAndSettle();
     expect(find.byType(AppBar), findsNothing);
     expect(find.byType(FilterBar), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Search artists'), findsOneWidget);
     expect(find.text('Ann'), findsOneWidget);
-
-    await tester.pumpWidget(h.wrap(const ArtistsBrowsePage()));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Artists'), findsOneWidget);
-    expect(find.byTooltip('Settings'), findsOneWidget);
     await teardownTree(tester);
   });
 

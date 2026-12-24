@@ -20,6 +20,9 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// The root and each page have a [PageFrameScope] of their own. It starts them
 /// at the scroll offset the navigation has kept, and keeps each new one there.
 ///
+/// A page that closes slides out, and [onPageGone] is told when it has. In a
+/// tab that was hidden until now nobody saw the page, so it goes at once.
+///
 /// The system's back asks the top route of the shown tab to pop. A page that
 /// refuses stays, and one that goes leaves the navigation too. At a root
 /// nothing happens. Escape does the same, by the rules of `goBackOnEscape`.
@@ -28,12 +31,16 @@ class TabNavigators extends ConsumerStatefulWidget {
     super.key,
     required this.rootOf,
     this.mountedTabs = const {},
+    this.onPageGone,
   });
 
   /// Builds the root of a tab.
   final Widget Function(ShellTab tab) rootOf;
 
   final Set<ShellTab> mountedTabs;
+
+  /// Is told of each closed page once nothing of it is on screen any more.
+  final ValueChanged<OpenPage>? onPageGone;
 
   @override
   ConsumerState<TabNavigators> createState() => TabNavigatorsState();
@@ -47,6 +54,9 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
 
   /// How often the root of each tab was told to go to its top.
   final _toTopCounts = {for (final tab in ShellTab.values) tab: 0};
+
+  /// The tab that was shown until this build.
+  ShellTab? _shownBefore;
 
   /// Does what a press on [tab] in the bar does. Another tab than the shown
   /// one is shown as it was left. The shown one goes to its root, without
@@ -94,6 +104,8 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
     final (shown, _) = ref.watch(
       navigationProvider.select((state) => (state.tab, state.stacks)),
     );
+    final wasShown = shown == _shownBefore;
+    _shownBefore = shown;
     return PopScope<Object?>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -112,7 +124,10 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
                   key: ValueKey(tab),
                   visible: tab == shown,
                   maintainState: true,
-                  child: _buildNavigator(tab),
+                  child: _buildNavigator(
+                    tab,
+                    pagesSlideOut: tab == shown && wasShown,
+                  ),
                 ),
           ],
         ),
@@ -120,11 +135,14 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
     );
   }
 
-  Widget _buildNavigator(ShellTab tab) {
+  Widget _buildNavigator(ShellTab tab, {required bool pagesSlideOut}) {
     final state = ref.read(navigationProvider);
     final commands = ref.watch(navigationCommandsProvider);
     return Navigator(
       key: _navigators[tab],
+      transitionDelegate: pagesSlideOut
+          ? const DefaultTransitionDelegate<void>()
+          : const _LeavesAtOnce(),
       onDidRemovePage: (removed) {
         // The navigation may have closed the page first.
         if (removed.key case ValueKey<OpenPage>(value: final page)) {
@@ -142,8 +160,11 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
           ),
         ),
         for (final page in state.openPagesOf(tab))
-          MaterialPage<void>(
+          _ClosablePage(
             key: ValueKey(page),
+            onGone: () {
+              if (mounted) widget.onPageGone?.call(page);
+            },
             child: _KeptOffset(
               startOffset: state.offsetOf(page),
               onOffset: (offset) => commands.setScrollOffset(page, offset),
@@ -151,6 +172,52 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// A page above a root. It calls [onGone] once it has left its navigator, with
+/// its motion.
+class _ClosablePage extends MaterialPage<void> {
+  const _ClosablePage({
+    required super.key,
+    required this.onGone,
+    required super.child,
+  });
+
+  final VoidCallback onGone;
+
+  @override
+  Route<void> createRoute(BuildContext context) {
+    final route = super.createRoute(context) as ModalRoute<void>;
+    unawaited(route.completed.then((_) => onGone()));
+    return route;
+  }
+}
+
+/// Takes closed pages away without motion.
+class _LeavesAtOnce extends DefaultTransitionDelegate<void> {
+  const _LeavesAtOnce();
+
+  @override
+  Iterable<RouteTransitionRecord> resolve({
+    required List<RouteTransitionRecord> newPageRouteHistory,
+    required Map<RouteTransitionRecord?, RouteTransitionRecord>
+    locationToExitingPageRoute,
+    required Map<RouteTransitionRecord?, List<RouteTransitionRecord>>
+    pageRouteToPagelessRoutes,
+  }) {
+    for (final page in locationToExitingPageRoute.values) {
+      for (final leaving in [page, ...?pageRouteToPagelessRoutes[page]]) {
+        if (leaving.isWaitingForExitingDecision) {
+          leaving.markForComplete(leaving.route.currentResult);
+        }
+      }
+    }
+    return super.resolve(
+      newPageRouteHistory: newPageRouteHistory,
+      locationToExitingPageRoute: locationToExitingPageRoute,
+      pageRouteToPagelessRoutes: pageRouteToPagelessRoutes,
     );
   }
 }

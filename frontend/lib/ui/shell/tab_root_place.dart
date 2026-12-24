@@ -1,25 +1,45 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 
-/// Keeps the root of [tab] at the height it was last shown at while another
-/// page is shown. A page without the frame's top bar has more height; a root
-/// that got it too would scroll less far and lose its place at its end.
-class TabRootPlace extends ConsumerWidget {
-  const TabRootPlace({super.key, required this.tab, required this.child});
+/// Keeps the root of a tab where it stands below the top bar of the frame, and
+/// at the height it was last shown at, while it [isHeld]: as long as another
+/// page is shown, or slides over it. A page without the frame's top bar has
+/// more height; a root that got it too would move up, scroll less far and lose
+/// its place at its end.
+class TabRootPlace extends StatelessWidget {
+  const TabRootPlace({
+    super.key,
+    required this.isHeld,
+    required this.topBar,
+    required this.child,
+  });
 
-  final ShellTab tab;
+  final bool isHeld;
+
+  /// Where the frame has a top bar now.
+  final FrameTopBar topBar;
+
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => _HeldHeight(
-    isHeld: ref.watch(
-      navigationProvider.select(
-        (now) => now.tab != tab || now.pages.isNotEmpty,
-      ),
-    ),
-    child: child,
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, layout) {
+      final isWide = layout.atLeast(.wide);
+      final isBarAway = isHeld && !topBar.isShown(isWide: isWide);
+      final barPlace =
+          MediaQuery.paddingOf(context).top +
+          FrameTopBar.heightOf(isWide: isWide);
+      return Padding(
+        padding: EdgeInsets.only(top: isBarAway ? barPlace : 0),
+        child: MediaQuery.removePadding(
+          context: context,
+          removeTop: isBarAway,
+          child: _HeldHeight(isHeld: isHeld, child: child),
+        ),
+      );
+    },
   );
 }
 

@@ -22,7 +22,17 @@ enum FrameTopBar {
   wideOnly,
 
   /// Nowhere: the page has a bar of its own at every width.
-  never,
+  never;
+
+  bool isShown({required bool isWide}) => switch (this) {
+    .always => true,
+    .wideOnly => isWide,
+    .never => false,
+  };
+
+  /// How high the bar is below the safe area.
+  static double heightOf({required bool isWide}) =>
+      isWide ? WideTopBar.height : CompactTopBar.height;
 }
 
 /// The top bar of a frame below the wide class: the [actions] and, at its right
