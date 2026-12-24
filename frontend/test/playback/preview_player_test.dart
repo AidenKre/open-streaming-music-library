@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/local_source_policy.dart';
@@ -24,6 +23,7 @@ import 'package:http/testing.dart';
 import '../helpers/fake_audio_focus.dart'
     show FakeAudioSessionPort, FakeTimers, RelinquishingOwner;
 import '../helpers/fake_preview_engine.dart';
+import '../helpers/preview_harness.dart' show previewOverrides;
 import '../helpers/server_binding.dart' show FixedGate;
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
@@ -337,25 +337,15 @@ void main() {
 
     ProviderContainer container() {
       final c = testContainer(
-        overrides: [
-          audioFocusProvider.overrideWithValue(focus),
-          previewSourceUrisProvider.overrideWithValue(
-            PreviewSourceUris(
-              baseUrl: 'http://srv:1',
-              mediaToken: 'mt',
-              mayAttachToken: () async {
-                await gate?.future;
-                return allowed;
-              },
-              isOffline: () => offline,
-            ),
-          ),
-          previewEngineFactoryProvider.overrideWithValue(() {
-            final engine = FakePreviewEngine();
-            engines.add(engine);
-            return engine;
-          }),
-        ],
+        overrides: previewOverrides(
+          focus: focus,
+          engines: engines,
+          isOffline: () => offline,
+          mayAttachToken: () async {
+            await gate?.future;
+            return allowed;
+          },
+        ),
       );
       c.listen(previewPlayerProvider, (_, _) {});
       return c;
@@ -1025,22 +1015,7 @@ void main() {
     Future<(ProviderContainer, PreviewPlayer, FakePreviewEngine)>
     playing() async {
       final c = testContainer(
-        overrides: [
-          audioFocusProvider.overrideWithValue(focus),
-          previewSourceUrisProvider.overrideWithValue(
-            PreviewSourceUris(
-              baseUrl: 'http://srv:1',
-              mediaToken: 'mt',
-              mayAttachToken: () async => true,
-              isOffline: () => false,
-            ),
-          ),
-          previewEngineFactoryProvider.overrideWithValue(() {
-            final engine = FakePreviewEngine();
-            engines.add(engine);
-            return engine;
-          }),
-        ],
+        overrides: previewOverrides(focus: focus, engines: engines),
       );
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);
@@ -1142,22 +1117,7 @@ void main() {
       addTearDown(focus.dispose);
       final engines = <FakePreviewEngine>[];
       final c = testContainer(
-        overrides: [
-          audioFocusProvider.overrideWithValue(focus),
-          previewSourceUrisProvider.overrideWithValue(
-            PreviewSourceUris(
-              baseUrl: 'http://srv:1',
-              mediaToken: 'mt',
-              mayAttachToken: () async => true,
-              isOffline: () => false,
-            ),
-          ),
-          previewEngineFactoryProvider.overrideWithValue(() {
-            final engine = FakePreviewEngine();
-            engines.add(engine);
-            return engine;
-          }),
-        ],
+        overrides: previewOverrides(focus: focus, engines: engines),
       );
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);

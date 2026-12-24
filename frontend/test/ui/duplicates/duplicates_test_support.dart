@@ -26,8 +26,12 @@ class DuplicatesPreviewModel extends PreviewPlayer {
   @override
   PreviewState build() => const PreviewState();
 
-  void show(PreviewSource? source, PreviewStatus status) =>
-      state = PreviewState(source: source, status: status);
+  void show(
+    PreviewSource? source,
+    PreviewStatus status, {
+    Duration? position,
+  }) =>
+      state = PreviewState(source: source, status: status, position: position);
 }
 
 /// A controller over a fake server: [pages] by status then cursor (null =

@@ -18,6 +18,7 @@ void main() {
   _positionTests();
   _seekTests();
   _notLoadedTests();
+  _takenWhilePausedTests();
   _finishedTests();
   _keptPositionTests();
 }
@@ -175,6 +176,21 @@ void _notLoadedTests() {
   });
 }
 
+void _takenWhilePausedTests() {
+  test('a paused preview that the library stopped has no position', () async {
+    final harness = await _playing();
+    harness.focus.bind(AudioOutput.queue, RelinquishingOwner('queue'));
+    harness.engine.emitPosition(_tenSeconds);
+    await harness.player.pause();
+    expect(harness.playerState.position, _tenSeconds);
+
+    expect(await harness.focus.beforePlay(AudioOutput.queue), isTrue);
+
+    expect(harness.playerState.status, PreviewStatus.idle);
+    expect(harness.playerState.position, isNull);
+  });
+}
+
 void _finishedTests() {
   test('a seek back in a finished preview plays on from there', () async {
     final harness = await _finished();
@@ -226,6 +242,8 @@ void _keptPositionTests() {
     await harness.player.pause();
     harness.engine.finishLoad(_end);
     await loaded;
+    expect(harness.playerState.status, PreviewStatus.paused);
+    expect(harness.playerState.position, Duration.zero);
     await harness.player.seek(_tenSeconds);
     expect(harness.playerState.position, _tenSeconds);
 

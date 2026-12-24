@@ -201,7 +201,7 @@ class DuplicatesController extends ChangeNotifier
       }
     });
     _previewSub = _ref.container.listen(
-      previewPlayerProvider,
+      previewPlayerProvider.select((it) => (it.source, it.status)),
       (_, _) => _notify(),
     );
     _featureSub = _ref.container.listen(
@@ -218,7 +218,7 @@ class DuplicatesController extends ChangeNotifier
   }
 
   final Ref _ref;
-  late final ProviderSubscription<PreviewState> _previewSub;
+  late final ProviderSubscription<Object?> _previewSub;
   late final ProviderSubscription<Object?> _featureSub;
   late final ProviderSubscription<ServerBlockedReason> _blockedSub;
   late final ProviderSubscription<AsyncValue<TrackSyncState>> _syncSub;

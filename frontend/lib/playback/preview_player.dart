@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
@@ -146,8 +147,8 @@ class PreviewPlayer extends Notifier<PreviewState>
   /// headphones reach it (the library must not start by itself after those).
   bool _handsBack = false;
 
-  /// Set when an OS interruption paused playing preview; any later command
-  /// clears it, so the user's choice is never undone.
+  /// Set when an OS interruption paused playing preview; a later play,
+  /// pause, resume or close clears it, so the user's choice is never undone.
   bool _resumeAfterInterruption = false;
 
   @override
@@ -330,20 +331,15 @@ class PreviewPlayer extends Notifier<PreviewState>
     await _play(source, from: from ?? Duration.zero);
   }
 
-  /// Goes to [requested], or to the nearer end of the file; an unknown duration
-  /// is no upper bound. Does nothing unless a source is loaded. A finished
-  /// preview plays on, as just_audio does by itself after a seek.
+  /// Goes to [requested], or to the nearer end of the file. Does nothing unless
+  /// a source is loaded. A finished preview plays on, as just_audio does by
+  /// itself after a seek.
   Future<void> seek(Duration requested) async {
     final engine = _engine;
     if (engine == null || !_loaded) return;
     final duration = state.duration;
-    final isToEnd =
-        duration != null && duration > Duration.zero && requested >= duration;
-    final position = switch (requested) {
-      _ when isToEnd => duration,
-      _ when requested.isNegative => Duration.zero,
-      _ => requested,
-    };
+    final position = positionWithin(requested, duration);
+    final isToEnd = isSeekableLength(duration) && position == duration;
     unawaited(engine.seek(position));
     final playsOn = state.status == PreviewStatus.completed && !isToEnd;
     if (playsOn) {

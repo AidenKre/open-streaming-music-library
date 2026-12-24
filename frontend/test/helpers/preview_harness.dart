@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
@@ -11,6 +12,31 @@ import 'fake_audio_focus.dart';
 import 'fake_preview_engine.dart';
 import 'run_async_until.dart';
 import 'test_container.dart';
+
+/// The real preview player with [focus], a server at `http://srv:1`, and fake
+/// engines that are added to [engines] as they are built.
+List<Override> previewOverrides({
+  required AudioFocus focus,
+  required List<FakePreviewEngine> engines,
+  bool Function()? isOffline,
+  Future<bool> Function()? mayAttachToken,
+  void Function()? onLoad,
+}) => [
+  audioFocusProvider.overrideWithValue(focus),
+  previewSourceUrisProvider.overrideWithValue(
+    PreviewSourceUris(
+      baseUrl: 'http://srv:1',
+      mediaToken: 'mt',
+      mayAttachToken: mayAttachToken ?? () async => true,
+      isOffline: isOffline ?? () => false,
+    ),
+  ),
+  previewEngineFactoryProvider.overrideWithValue(() {
+    final engine = FakePreviewEngine(onLoad: onLoad);
+    engines.add(engine);
+    return engine;
+  }),
+];
 
 /// The real preview player on engines whose loads the test finishes, with no
 /// library that holds the output.
@@ -27,22 +53,12 @@ class PreviewHarness {
   Completer<void>? _load;
 
   late final ProviderContainer container = testContainer(
-    overrides: [
-      audioFocusProvider.overrideWithValue(focus),
-      previewSourceUrisProvider.overrideWithValue(
-        PreviewSourceUris(
-          baseUrl: 'http://srv:1',
-          mediaToken: 'mt',
-          mayAttachToken: () async => true,
-          isOffline: () => offline,
-        ),
-      ),
-      previewEngineFactoryProvider.overrideWithValue(() {
-        final engine = FakePreviewEngine(onLoad: _loadBegan);
-        engines.add(engine);
-        return engine;
-      }),
-    ],
+    overrides: previewOverrides(
+      focus: focus,
+      engines: engines,
+      isOffline: () => offline,
+      onLoad: _loadBegan,
+    ),
   );
 
   FakePreviewEngine get engine => engines.last;
