@@ -1,0 +1,419 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/ui/common/tag_form.dart';
+import 'package:frontend/ui/design/tokens.dart';
+
+import '../../helpers/app_fonts.dart';
+import '../../helpers/fake_clipboard.dart';
+import '../../helpers/osml_app.dart';
+import '../../helpers/text_fields.dart';
+import '../design/choosing.dart' show targetNamed;
+import 'tag_form_stage.dart';
+
+const _untouched = MetadataEdit.empty();
+
+final _title = fieldLabelled('Title');
+final _artist = fieldLabelled('Artist');
+final _year = fieldLabelled('Year');
+final _track = fieldLabelled('Track');
+
+Future<void> _show(
+  WidgetTester tester,
+  TagFormPage page, {
+  Size window = phoneWindow,
+}) async {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = window;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    osmlApp(
+      OsmlTokens.dark,
+      SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: page.form,
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+/// Gives [field] the focus and puts the caret before the letter at [index], or
+/// selects up to the one at [end].
+Future<void> _putCaret(
+  WidgetTester tester,
+  Finder field,
+  int index, {
+  int? end,
+}) async {
+  await tester.showKeyboard(field);
+  await tester.pump();
+  tester.testTextInput.updateEditingValue(
+    TextEditingValue(
+      text: shownIn(tester, field),
+      selection: TextSelection(baseOffset: index, extentOffset: end ?? index),
+    ),
+  );
+  await tester.pump();
+}
+
+Future<void> _empty(WidgetTester tester, Finder field) async {
+  await tester.enterText(field, '');
+  await tester.pump();
+}
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _descriptorTests();
+  _editTests();
+  _suggestionTests();
+  _rebuildTests();
+  _numberTests();
+  _hintTests();
+  _readOnlyTests();
+}
+
+void _descriptorTests() {
+  testWidgets('a descriptor no layout names, of a type the app does not know, '
+      'is a field below the others and reports its text', (tester) async {
+    final page = TagFormPage(
+      fields: const [
+        FieldDescriptor(key: 'mood', label: 'Mood', valueType: 'enum'),
+        FieldDescriptor(key: 'bpm', label: 'Beats', valueType: 'int'),
+        titleField,
+        artistField,
+      ],
+      stored: const {'mood': 'calm', 'bpm': 96},
+      compact: const TagLayout([
+        TagLine(['artist', 'title']),
+      ]),
+    );
+    await _show(tester, page);
+
+    expect(labelsOfFields(tester), ['Artist', 'Title', 'Mood', 'Beats']);
+    final mood = fieldLabelled('Mood');
+    expect(shownIn(tester, mood), 'calm');
+    expect(shownIn(tester, fieldLabelled('Beats')), '96');
+    expect(
+      tester.getTopLeft(mood).dy,
+      greaterThan(tester.getBottomLeft(_artist).dy),
+    );
+    expect(
+      tester.getTopLeft(fieldLabelled('Beats')).dy,
+      greaterThan(tester.getBottomLeft(mood).dy),
+    );
+
+    await tester.enterText(mood, 'wild');
+    expect(page.edit, _untouched.set('mood', 'wild'));
+  });
+
+  testWidgets('a field that a layout names and the server does not list is '
+      'left out, and one beside it takes the line', (tester) async {
+    await _show(
+      tester,
+      TagFormPage(
+        fields: const [titleField, artistField],
+        compact: const TagLayout([
+          TagLine(['year', 'date']),
+          TagLine(['genre', 'artist']),
+        ]),
+      ),
+    );
+
+    expect(labelsOfFields(tester), ['Artist', 'Title']);
+    expect(tester.getTopLeft(_artist), const Offset(16, 16));
+    expect(tester.getSize(_artist).width, 358);
+  });
+}
+
+void _editTests() {
+  testWidgets('an emptied field is in the edit as cleared and stays empty, '
+      'and one nobody touched is not in it', (tester) async {
+    final page = TagFormPage(
+      fields: const [titleField, artistField, trackField],
+      stored: const {'title': 'Low Tide', 'artist': 'Ada', 'track_number': 7},
+    );
+    await _show(tester, page);
+    await _putCaret(tester, _artist, 1);
+    expect(page.edit, _untouched);
+
+    await _empty(tester, _title);
+    expect(page.edit, _untouched.set('title', null));
+
+    await _empty(tester, _track);
+    expect(page.edit, _untouched.set('title', null).set('track_number', null));
+    expect(shownIn(tester, _title), isEmpty);
+    expect(shownIn(tester, _track), isEmpty);
+    expect(shownIn(tester, _artist), 'Ada');
+  });
+
+  testWidgets('a dropped edit and another file each show what is stored', (
+    tester,
+  ) async {
+    final page = TagFormPage(
+      fields: const [titleField, trackField],
+      stored: const {'title': 'Low Tide', 'track_number': 7},
+    );
+    await _show(tester, page);
+    await tester.enterText(_title, 'High Tide');
+    await tester.enterText(_track, '007');
+    await tester.pump();
+    expect(shownIn(tester, _track), '007');
+
+    page.rebuild(() => page.edit = _untouched);
+    await tester.pump();
+    expect(shownIn(tester, _title), 'Low Tide');
+    expect(shownIn(tester, _track), '7');
+
+    page.rebuild(() => page.stored = const {'title': 'Ebb'});
+    await tester.pump();
+    expect(shownIn(tester, _title), 'Ebb');
+    expect(shownIn(tester, _track), isEmpty);
+  });
+}
+
+void _suggestionTests() {
+  TagFormPage makePage() => TagFormPage(
+    fields: const [titleField, artistField],
+    suggestions: (key: 'artist', texts: const ['Mira Velde', 'Mirage']),
+  );
+
+  testWidgets('a chosen suggestion gives the same edit as its text typed', (
+    tester,
+  ) async {
+    final typed = makePage();
+    await _show(tester, typed);
+    await tester.enterText(_artist, 'Mirage');
+
+    final chosen = makePage();
+    await _show(tester, chosen);
+    await tester.showKeyboard(_artist);
+    await tester.pump();
+    await typeIn(tester, _artist, 'mi');
+    expect(chosen.edit, _untouched.set('artist', 'mi'));
+    await tester.pumpAndSettle();
+    await tester.tap(targetNamed('Mirage'));
+    await tester.pump();
+
+    expect(shownIn(tester, _artist), 'Mirage');
+    expect(chosen.edit, _untouched.set('artist', 'Mirage'));
+    expect(typed.edit, chosen.edit);
+  });
+
+  testWidgets('the suggestions for one field do not open below another', (
+    tester,
+  ) async {
+    await _show(tester, makePage());
+    await tester.showKeyboard(_title);
+    await tester.pump();
+    await typeIn(tester, _title, 'mi');
+    await tester.pumpAndSettle();
+    expect(targetNamed('Mirage'), findsNothing);
+
+    await tester.showKeyboard(_artist);
+    await tester.pump();
+    await typeIn(tester, _artist, 'mi');
+    await tester.pumpAndSettle();
+    expect(targetNamed('Mirage'), findsOne);
+  });
+}
+
+void _rebuildTests() {
+  testWidgets('a form that is built anew after each letter keeps the text and '
+      'the caret in its middle', (tester) async {
+    final page = TagFormPage(
+      fields: const [titleField, artistField],
+      stored: const {'title': 'Low Tide'},
+    );
+    await _show(tester, page);
+    await _putCaret(tester, _title, 3);
+
+    for (final (letter, text) in [
+      (' ', 'Low  Tide'),
+      ('E', 'Low E Tide'),
+      ('b', 'Low Eb Tide'),
+      ('b', 'Low Ebb Tide'),
+    ]) {
+      await typeIn(tester, _title, letter);
+      page.rebuild();
+      await tester.pump();
+      expect(shownIn(tester, _title), text);
+      expect(caretIn(tester, _title), text.length - 5);
+      expect(page.edit, _untouched.set('title', text));
+    }
+  });
+
+  testWidgets('zeros typed before a number stay where they are, and so does '
+      'the caret', (tester) async {
+    final page = TagFormPage(
+      fields: const [trackField],
+      stored: const {'track_number': 2},
+    );
+    await _show(tester, page);
+    await _putCaret(tester, _track, 0);
+
+    for (final (digit, text, value) in [
+      ('0', '02', 2),
+      ('1', '012', 12),
+      ('0', '0102', 102),
+    ]) {
+      await typeIn(tester, _track, digit);
+      expect(shownIn(tester, _track), text);
+      expect(caretIn(tester, _track), text.length - 1);
+      expect(page.edit, _untouched.set('track_number', value));
+    }
+  });
+
+  testWidgets('the field typed in keeps its caret and the focus when the '
+      'window gets wide and when the server lists one more', (tester) async {
+    final page = TagFormPage(
+      fields: const [titleField, artistField],
+      stored: const {'artist': 'Mira Velde'},
+      wide: const TagLayout([
+        TagLine(['title', 'artist']),
+      ]),
+    );
+    await _show(tester, page);
+    await _putCaret(tester, _artist, 4);
+    await typeIn(tester, _artist, 'n');
+
+    tester.view.physicalSize = const Size(1280, 800);
+    await tester.pump();
+    expect(tester.getTopLeft(_artist).dy, tester.getTopLeft(_title).dy);
+    await typeIn(tester, _artist, 'd');
+
+    page.rebuild(() => page.fields = const [yearField, artistField]);
+    await tester.pump();
+    await typeIn(tester, _artist, 'a');
+
+    expect(shownIn(tester, _artist), 'Miranda Velde');
+    expect(caretIn(tester, _artist), 7);
+    expect(page.edit, _untouched.set('artist', 'Miranda Velde'));
+  });
+}
+
+void _numberTests() {
+  testWidgets('a year takes no fifth digit and no letter that is typed', (
+    tester,
+  ) async {
+    final page = TagFormPage(fields: const [yearField]);
+    await _show(tester, page);
+    await tester.showKeyboard(_year);
+    await tester.pump();
+
+    for (final (key, text) in [
+      ('1', '1'),
+      ('x', '1'),
+      ('9', '19'),
+      ('-', '19'),
+      ('8', '198'),
+      ('4', '1984'),
+      ('5', '1984'),
+    ]) {
+      await typeIn(tester, _year, key);
+      expect(shownIn(tester, _year), text, reason: 'after $key');
+      expect(page.edit, _untouched.set('year', int.parse(text)));
+    }
+
+    await composeText(tester, '20261');
+    expect(page.edit, _untouched.set('year', 2026));
+  });
+
+  for (final (pasted, year) in [
+    ('released 1984-03', 1984),
+    ('19845', 1984),
+    ('0987', 987),
+  ]) {
+    testWidgets('"$pasted" pasted as a year gives $year', (tester) async {
+      FakeClipboard(tester, text: pasted);
+      final page = TagFormPage(fields: const [yearField]);
+      await _show(tester, page);
+
+      await tester.longPress(_year);
+      await tester.pumpAndSettle();
+      await tester.tap(targetNamed('Paste'));
+      await tester.pump();
+      expect(page.edit, _untouched.set('year', year));
+    });
+  }
+
+  testWidgets('a number takes more digits than a year, and one with too many '
+      'to count with is cut and not taken for cleared', (tester) async {
+    final page = TagFormPage(fields: const [trackField]);
+    await _show(tester, page);
+    await tester.enterText(_track, '12345');
+    expect(page.edit, _untouched.set('track_number', 12345));
+
+    await tester.enterText(_track, '1234567890123456789012345');
+    expect(page.edit, _untouched.set('track_number', 123456789012345678));
+    expect(shownIn(tester, _track), '123456789012345678');
+  });
+}
+
+void _hintTests() {
+  testWidgets('a hint stands in an untouched field without a value, and not '
+      'in one that was cleared', (tester) async {
+    const several = 'Tracks have multiple artists: Ada, Mira Velde';
+    final page = TagFormPage(
+      fields: const [titleField, artistField],
+      hints: const {'artist': several},
+    );
+    await _show(tester, page);
+    final hint = find.descendant(of: _artist, matching: find.text(several));
+    expect(find.text(several), findsOne);
+    expect(hint, findsOne);
+    expect(page.edit, _untouched);
+
+    await tester.enterText(_artist, 'Ada');
+    await tester.pump();
+    expect(hint, findsNothing);
+
+    await _empty(tester, _artist);
+    expect(page.edit, _untouched.set('artist', null));
+    expect(hint, findsNothing);
+
+    page.rebuild(() => page.edit = _untouched);
+    await tester.pump();
+    expect(hint, findsOne);
+  });
+}
+
+void _readOnlyTests() {
+  testWidgets('a press on a field that cannot be edited opens no keyboard, in '
+      'a form that is read-only and in one the server lists as fixed', (
+    tester,
+  ) async {
+    final page = TagFormPage(
+      fields: const [
+        titleField,
+        FieldDescriptor(
+          key: 'artist',
+          label: 'Artist',
+          valueType: 'text',
+          editable: false,
+        ),
+      ],
+      stored: const {'title': 'Low Tide', 'artist': 'Ada'},
+      isReadOnly: true,
+    );
+    await _show(tester, page);
+    for (final field in [_title, _artist]) {
+      await tester.tap(field);
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isFalse);
+    }
+
+    page.rebuild(() => page.isReadOnly = false);
+    await tester.pump();
+    await tester.tap(_artist);
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.tap(_title);
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(shownIn(tester, _artist), 'Ada');
+  });
+}
