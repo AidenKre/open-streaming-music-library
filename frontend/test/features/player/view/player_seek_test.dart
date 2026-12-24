@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/seekable_length.dart';
@@ -20,6 +21,7 @@ void main() {
   _reportedTests();
   _interruptedTests();
   _goneTests();
+  _givenUpTests();
   _oneStepTests();
 }
 
@@ -156,6 +158,27 @@ void _goneTests() {
     await tester.pump();
     expect(harness.player.calls, isEmpty);
   });
+}
+
+void _givenUpTests() {
+  final ways = <String, Future<void> Function(WidgetTester, TestGesture)>{
+    'the system takes away': (_, finger) => finger.cancel(),
+    'loses its slider': (tester, _) => tester.pumpWidget(const SizedBox()),
+  };
+  for (final MapEntry(key: name, value: giveUp) in ways.entries) {
+    testWidgets('a drag that $name is cancelled and not released', (
+      tester,
+    ) async {
+      final commands = await showPlayer(tester, playerWith(), width: 1280);
+      final finger = await _dragToThreeQuarters(tester);
+      expect(commands.calls.last, 'drag 189000');
+      commands.calls.clear();
+
+      await giveUp(tester, finger);
+      await tester.pump();
+      expect(commands.calls, ['cancel seek']);
+    });
+  }
 }
 
 void _oneStepTests() {

@@ -3,7 +3,7 @@ import 'dart:ui' show Rect;
 /// Dragging the place in the current track. Each does nothing while the track
 /// cannot be sought in.
 abstract interface class SeekCommands {
-  /// Holds the shown position where it is until [releaseSeek].
+  /// Holds the shown position where it is until [releaseSeek] or [cancelSeek].
   void startSeek();
 
   /// Shows [position] and sends nothing. Ignored without a [startSeek] on the
@@ -14,6 +14,10 @@ abstract interface class SeekCommands {
   /// shown position there until the player gets near it. Sends nothing when
   /// nothing was dragged or another track plays by now.
   void releaseSeek();
+
+  /// Gives up the drag and sends nothing: the shown position follows the player
+  /// again. For a drag that is taken away, or whose view goes away.
+  void cancelSeek();
 }
 
 /// What the user can do with the player, wherever it is shown.

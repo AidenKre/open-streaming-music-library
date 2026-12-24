@@ -59,6 +59,9 @@ class PlayerPositionViewModel extends ViewModel<Duration>
     _show();
   }
 
+  @override
+  void cancelSeek() => throw UnimplementedError();
+
   Future<void> _seek(_Target target) async {
     try {
       await ref.read(queuePlayerProvider.notifier).seek(target.position);

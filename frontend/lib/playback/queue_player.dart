@@ -1097,7 +1097,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Seek, clamped here (not in the view): negative targets go to 0, and a
   /// known duration bounds the end. An unknown duration is no upper bound.
-  Future<void> seek(Duration requested) {
+  Future<void> seek(Duration requested, {int? onItemId}) {
     return _serialize(() async {
       final position = positionWithin(requested, state.playback.duration);
       _startRebuildRun();

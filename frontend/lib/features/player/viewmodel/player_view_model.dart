@@ -135,6 +135,9 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   }
 
   @override
+  void cancelSeek() => throw UnimplementedError();
+
+  @override
   void tapMiniPlayer() => _effects.open(const OpenPlayer());
 
   @override
