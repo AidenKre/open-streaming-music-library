@@ -29,6 +29,7 @@ import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/duplicate_fixtures.dart';
+import '../../helpers/preview_harness.dart' show SettablePreviewPlayer;
 import 'duplicates_test_support.dart';
 
 void main() {
@@ -330,11 +331,11 @@ void main() {
   });
 
   test('nit: Play on the paused copy resumes it', () async {
-    late DuplicatesPreviewModel model;
+    late SettablePreviewPlayer model;
     await h.open(
       extra: [
         previewPlayerProvider.overrideWith(
-          () => model = DuplicatesPreviewModel(),
+          () => model = SettablePreviewPlayer(),
         ),
       ],
     );

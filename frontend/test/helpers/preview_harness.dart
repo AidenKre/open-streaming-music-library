@@ -38,6 +38,19 @@ List<Override> previewOverrides({
   }),
 ];
 
+/// A preview player that plays nothing: the test sets its state.
+class SettablePreviewPlayer extends PreviewPlayer {
+  @override
+  PreviewState build() => const PreviewState();
+
+  void show(
+    PreviewSource? source,
+    PreviewStatus status, {
+    Duration? position,
+  }) =>
+      state = PreviewState(source: source, status: status, position: position);
+}
+
 /// The real preview player on engines whose loads the test finishes, with no
 /// library that holds the output.
 class PreviewHarness {
