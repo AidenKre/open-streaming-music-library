@@ -20,6 +20,7 @@ import '../../helpers/activity_fakes.dart' show TestValue, testValue;
 import '../../helpers/fake_covers.dart';
 import '../../helpers/fake_item_menu_commands.dart';
 import '../../helpers/osml_app.dart';
+import '../../helpers/reduced_motion.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_offline.dart';
 import '../../ui/design/covered_page_sample.dart';
@@ -61,11 +62,13 @@ class ItemMenuApp {
     ),
   );
 
+  /// Draws the page until it is still.
   Future<void> show({Size window = compactWindow}) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = window;
     addTearDown(tester.view.reset);
+    reduceMotion(tester);
     await tester.pumpWidget(build(window: window, cover: sampleCover()));
     await tester.pumpAndSettle();
   }
