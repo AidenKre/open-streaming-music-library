@@ -45,6 +45,19 @@ class AppLifecycleService {
   };
 }
 
+/// Whether the app is in the foreground, as [AppLifecycleService] tells it.
+class AppIsInFront extends Notifier<bool> {
+  /// A scope starts in the foreground.
+  @override
+  bool build() => true;
+
+  void changed(bool isInFront) => throw UnimplementedError();
+}
+
+final appIsInFrontProvider = NotifierProvider<AppIsInFront, bool>(
+  AppIsInFront.new,
+);
+
 final appLifecycleServiceProvider = Provider<AppLifecycleService>(
   AppLifecycleService.new,
 );

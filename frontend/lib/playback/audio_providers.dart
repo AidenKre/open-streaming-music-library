@@ -1,6 +1,7 @@
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -48,3 +49,14 @@ final queueCurrentPlayPositionProvider = Provider<int>(
 final queueCurrentItemIdProvider = Provider<int?>(
   (ref) => ref.watch(queuePlayerProvider.select((s) => s.queue.currentItemId)),
 );
+
+/// The sound the engine plays.
+class PlayingSoundNotifier extends Notifier<PlayingSound?> {
+  @override
+  PlayingSound? build() => throw UnimplementedError();
+}
+
+final playingSoundProvider =
+    NotifierProvider<PlayingSoundNotifier, PlayingSound?>(
+      PlayingSoundNotifier.new,
+    );

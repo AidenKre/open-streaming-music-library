@@ -5,6 +5,7 @@ import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -224,10 +225,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (!old.tokenWithheld) continue;
       final built = _streamAudio(old.entry);
       if (built.withheld) continue;
-      changes.add((
-        old: old,
-        replacement: old.withAudio(built.audio, tokenWithheld: false),
-      ));
+      changes.add((old: old, replacement: old.withBuilt(built)));
     }
     if (changes.isEmpty) return;
     if ((_failedSinceLoad || _pauseFailedSinceSeed) &&
@@ -298,10 +296,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (old.identity.localPath != null || old.tokenWithheld) continue;
       if (!includeCurrent && old.entry.itemId == currentItemId) continue;
       final built = _streamAudio(old.entry, allowToken: false);
-      changes.add((
-        old: old,
-        replacement: old.withAudio(built.audio, tokenWithheld: true),
-      ));
+      changes.add((old: old, replacement: old.withBuilt(built)));
     }
     if (changes.isEmpty) return;
     _issued = [
@@ -999,6 +994,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       _observationsController.stream;
 
   @override
+  PlayingSound? get playingSound => throw UnimplementedError();
+  @override
+  Stream<PlayingSound?> get playingSounds => throw UnimplementedError();
+
+  @override
   void dispose() {
     if (_isDisposed) return;
     _isDisposed = true;
@@ -1677,10 +1677,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       case null:
         localPath = _localSources.localPathFor(entry);
     }
-    final built = _audioSourceFor(entry, localPath);
     return _Source(
       entry,
-      built.audio,
+      _audioSourceFor(entry, localPath),
       EngineSourceIdentity(
         sourceId: ++_nextSourceId,
         sessionId: _sessionId,
@@ -1689,7 +1688,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         localPath: localPath,
       ),
       _localSources.localPathFor(entry),
-      tokenWithheld: built.withheld,
     );
   }
 
@@ -1722,7 +1720,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         out.add(latest);
         continue;
       }
-      final replacement = latest.withAudio(built.audio, tokenWithheld: false);
+      final replacement = latest.withBuilt(built);
       _issued = [
         for (final s in _issued)
           s.identity.sourceId == source.identity.sourceId ? replacement : s,
@@ -1756,11 +1754,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// Local files are served verbatim (never ask, never withheld). A stream
   /// is built without the token first; the token is added only if
   /// [_permittedMediaToken] allows it and [allowToken] is true.
-  /// `withheld` is true when a token exists but did not go in.
-  ({ja.AudioSource audio, bool withheld}) _audioSourceFor(
-    QueuePlaybackEntry entry,
-    String? localPath,
-  ) {
+  _BuiltAudio _audioSourceFor(QueuePlaybackEntry entry, String? localPath) {
     if (localPath != null) {
       // Local file is always served verbatim — quality preset doesn't apply.
       return (
@@ -1771,10 +1765,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     return _streamAudio(entry);
   }
 
-  ({ja.AudioSource audio, bool withheld}) _streamAudio(
-    QueuePlaybackEntry entry, {
-    bool allowToken = true,
-  }) {
+  _BuiltAudio _streamAudio(QueuePlaybackEntry entry, {bool allowToken = true}) {
     // A codec this device can't decode streams transcoded.
     final quality = _localSources.streamQualityFor(entry, _streamQuality);
     final bare = buildTrackStreamUri(
@@ -1933,53 +1924,35 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   }
 }
 
+/// A plugin source; `withheld` is true for a stream built while a media token
+/// exists but without it.
+typedef _BuiltAudio = ({ja.UriAudioSource audio, bool withheld});
+
 /// One created plugin source and the queue entry it plays.
 class _Source {
-  const _Source(
-    this.entry,
-    this.audio,
-    this.identity,
-    this.plannedPath, {
-    this.tokenWithheld = false,
-  });
+  const _Source(this.entry, this._built, this.identity, this.plannedPath);
   final QueuePlaybackEntry entry;
-  final ja.AudioSource audio;
+  final _BuiltAudio _built;
   final EngineSourceIdentity identity;
 
   /// The rule's verdict for [entry] when this source was built, whatever kind
   /// was applied. A rebuild keeps the applied kind unless the verdict changed.
   final String? plannedPath;
 
-  /// A stream source built while a media token exists but without it.
-  final bool tokenWithheld;
+  ja.UriAudioSource get audio => _built.audio;
+  bool get tokenWithheld => _built.withheld;
 
   /// Metadata changes keep the created source and its identity.
-  _Source withEntry(QueuePlaybackEntry entry) => _Source(
-    entry,
-    audio,
-    identity,
-    plannedPath,
-    tokenWithheld: tokenWithheld,
-  );
+  _Source withEntry(QueuePlaybackEntry entry) =>
+      _Source(entry, _built, identity, plannedPath);
 
   /// The same source with the rule's newer verdict recorded.
-  _Source withPlanned(String? plannedPath) => _Source(
-    entry,
-    audio,
-    identity,
-    plannedPath,
-    tokenWithheld: tokenWithheld,
-  );
+  _Source withPlanned(String? plannedPath) =>
+      _Source(entry, _built, identity, plannedPath);
 
   /// The same entry and identity over a replacement plugin source.
-  _Source withAudio(ja.AudioSource audio, {required bool tokenWithheld}) =>
-      _Source(
-        entry,
-        audio,
-        identity,
-        plannedPath,
-        tokenWithheld: tokenWithheld,
-      );
+  _Source withBuilt(_BuiltAudio built) =>
+      _Source(entry, built, identity, plannedPath);
 }
 
 /// A failed native insert or remove, carried to [_enqueue].
