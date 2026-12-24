@@ -25,6 +25,7 @@ class ItemCover extends StatelessWidget {
     super.key,
     this.shape = CoverShape.square,
     this.isPlaying = false,
+    this.showsLabel = true,
     this.seed = 0,
     required this.child,
   });
@@ -39,6 +40,10 @@ class ItemCover extends StatelessWidget {
   /// it is less than 130 pixels wide. The label has the colours of the dark
   /// theme in every theme, as covers have.
   final bool isPlaying;
+
+  /// Whether the label 'Playing' may be seen. It gives way to what lies on the
+  /// cover for a while.
+  final bool showsLabel;
 
   /// Picks the turn, the place of the tape and the marks, so that neighbours
   /// are not held alike.
@@ -77,7 +82,7 @@ class ItemCover extends StatelessWidget {
         ),
       ),
     );
-    if (!isPlaying || width < _labelFrom) return taped;
+    if (!isPlaying || !showsLabel || width < _labelFrom) return taped;
 
     final isAtTop = width < _labelAtFootFrom;
     return Stack(

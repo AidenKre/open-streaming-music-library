@@ -171,3 +171,22 @@ class FactsAndState extends StatelessWidget {
     );
   }
 }
+
+/// How a card or a row with a line of its own for each fact types [lines]: each
+/// on one line, the last one with [state] after it. Without [lines] the [state]
+/// has a line to itself.
+List<Widget> factLinesWithState(
+  List<String> lines,
+  RowWord? state, {
+  OsmlColor ink = .textMuted,
+}) => [
+  for (final (index, line) in lines.indexed)
+    FactsAndState(
+      facts: [RowWord(line)],
+      state: index == lines.length - 1 ? state : null,
+      step: .detail,
+      ink: ink,
+    ),
+  if (lines.isEmpty && state != null)
+    FactsAndState(facts: const [], state: state, step: .detail, ink: ink),
+];

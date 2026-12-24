@@ -49,7 +49,7 @@ class DrawnJob {
   JobRow get row => JobRow(
     cover: switch (album) {
       null => null,
-      final album => RawImage(image: sampleCover(album), fit: BoxFit.fill),
+      final album => samplePicture(album),
     },
     title: title,
     details: details,

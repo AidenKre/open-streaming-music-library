@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/design/typed_character.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/changed_fonts.dart';
 import 'motion_stage.dart';
 
 void main() {
@@ -27,14 +27,6 @@ List<ui.Paragraph> _layoutsDrawnBy(void Function(Canvas canvas) draw) {
         invocation.positionalArguments.first as ui.Paragraph,
   ];
 }
-
-/// Tells the app that the fonts changed, as the engine does.
-Future<void> _reportChangedFonts(WidgetTester tester) =>
-    tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-      SystemChannels.system.name,
-      SystemChannels.system.codec.encodeMessage({'type': 'fontsChange'}),
-      null,
-    );
 
 void _keptCharacterTests() {
   const ink = Color(0xFF102030);
@@ -84,7 +76,7 @@ void _keptCharacterTests() {
         );
 
         for (var i = 0; i < reports; i++) {
-          await _reportChangedFonts(tester);
+          await reportChangedFonts();
         }
         expect(
           kept.map((layout) => layout.debugDisposed),
@@ -116,7 +108,7 @@ void _disposedCharacterTests() {
     expect(first.debugDisposed, isTrue);
 
     final second = strike();
-    await _reportChangedFonts(tester);
+    await reportChangedFonts();
     expect(second.debugDisposed, isFalse);
     characters.dispose();
     expect(second.debugDisposed, isTrue);
