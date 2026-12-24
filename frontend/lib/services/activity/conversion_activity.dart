@@ -19,6 +19,8 @@ final conversionActivityProvider = Provider<List<ActivityItem>>((ref) {
         severity: ActivitySeverity.info,
         title: 'Converting ${countText(active, '1 track', 'tracks')}',
         destination: const OpenConversions(),
+        endedTitle: 'Conversions ended',
+        isWork: true,
       ),
     if (failed > 0)
       ActivityItem(
@@ -27,6 +29,8 @@ final conversionActivityProvider = Provider<List<ActivityItem>>((ref) {
         severity: ActivitySeverity.error,
         title: countText(failed, '1 conversion failed', 'conversions failed'),
         destination: const OpenConversions(),
+        endedTitle: 'No failed conversions left',
+        isWork: false,
       ),
   ];
 });
