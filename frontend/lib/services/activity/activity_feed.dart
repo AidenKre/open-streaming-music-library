@@ -15,12 +15,13 @@ abstract interface class ActivityFeedCommands {
 /// - An item a source still reports takes that report's fields and keeps its
 ///   place and its [ActivityItem.dismissedFromBanner].
 /// - One no source reports any more stays, [ActivityItem.cleared], under its
-///   [ActivityItem.endedTitle], until it is dismissed. If its banner was
-///   dismissed before, it leaves at once, unless it [ActivityItem.isWork]: the
-///   user has yet to see that the work has ended.
+///   [ActivityItem.endedTitle], until it is dismissed. A condition or a count
+///   whose banner was dismissed before leaves at once. Work
+///   ([ActivityItem.isWork]) stays then too: the user has yet to see that it
+///   has ended.
 /// - One whose id is in `activityWithdrawnIdsProvider` leaves at once.
-/// - A cleared item that is reported again is no longer cleared. It, and one
-///   that had left, comes back with its banner not dismissed.
+/// - A cleared item that is reported again is no longer cleared, and one that
+///   had left is a new item. The banner of neither is dismissed.
 /// - A dismissed item whose report is more severe than before shows its
 ///   banner again: the user has not seen the new condition. An equal or
 ///   lower severity keeps the dismissal.
