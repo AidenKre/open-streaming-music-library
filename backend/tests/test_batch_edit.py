@@ -308,7 +308,11 @@ def _being_deleted(rig: Rig, album: list[Track]) -> Body:
 
 
 def _blanked(rig: Rig, album: list[Track]) -> Body:
-    return rig.body(album, title=None, artist=None, album=None)
+    # Only the second track has no title to keep.
+    edit = {"title": None, "base_revision": rig.track(album[1].uuid_id).revision}
+    assert rig.client.patch(f"/tracks/{album[1].uuid_id}", json=edit).status_code == 200
+    tracks = [rig.track(track.uuid_id) for track in album]
+    return rig.body(tracks, artist=None, album=None)
 
 
 def _error(response: httpx.Response) -> object:
@@ -346,6 +350,40 @@ def test_a_refused_batch_saves_nothing(
     assert response.status_code == status, response.text
     assert _error(response) == error
     assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        ({"title": "Fitter Happier"}, "Title can be edited on one track only"),
+        ({"title": None}, "Title can be edited on one track only"),
+        ({"track_number": 7}, "Track Number can be edited on one track only"),
+        (
+            {"genre": "Rock", "title": "Fitter Happier", "track_number": 7},
+            "Title and Track Number can be edited on one track only",
+        ),
+    ],
+    ids=["title", "title_cleared", "track_number", "both_among_others"],
+)
+def test_a_title_or_a_track_number_is_saved_for_one_track_and_refused_for_two(
+    rig: Rig, edit: Body, message: str
+) -> None:
+    single = rig.add("Creep", album="Pablo Honey")
+    album = [rig.add("Airbag"), rig.add("Lucky")]
+    before = rig.snapshot()
+
+    refused = rig.post(rig.body(album, **edit))
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == [
+        {"type": "value_error", "loc": ["body"], "msg": f"Value error, {message}"}
+    ]
+    assert rig.snapshot() == before
+    # What an album's tracks do share is still edited on all of them.
+    assert rig.post(rig.body(album, disc_number=2, date="1997-05-21")).status_code == 200
+    assert rig.post(rig.body([single], **edit)).status_code == 200
+    saved = rig.track(single.uuid_id).metadata
+    assert {field: getattr(saved, field) for field in edit} == edit
 
 
 @pytest.mark.parametrize(

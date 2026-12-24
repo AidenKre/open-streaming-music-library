@@ -36,7 +36,6 @@ OWNED_METHODS = frozenset(
         "list_duplicate_candidates",
         "count_duplicate_candidates",
         "insert_conversion_job",
-        "insert_journal_entry",
         "insert_journal_entries",
         "insert_history_events",
         "seed_user_setting",

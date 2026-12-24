@@ -35,8 +35,9 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
         transparent = _has_transparency(opened)
         profile = opened.info.get("icc_profile")
         upright = _in_eight_bits(ImageOps.exif_transpose(opened))
-    picture = _in_srgb(upright, profile, "RGBA" if transparent else "RGB")
-    picture.thumbnail((size, size), Image.Resampling.LANCZOS)
+    small = _resizable(upright, transparent)
+    small.thumbnail((size, size), Image.Resampling.LANCZOS)
+    picture = _in_srgb(small, profile, "RGBA" if transparent else "RGB")
     if transparent:
         backdrop = Image.new("RGBA", picture.size, (*THUMBNAIL_BACKGROUND, 255))
         picture = Image.alpha_composite(backdrop, picture)
@@ -59,17 +60,28 @@ def _in_eight_bits(picture: Image.Image) -> Image.Image:
     return Image.merge("LA", (greys, alpha))
 
 
+def _resizable(picture: Image.Image, transparent: bool) -> Image.Image:
+    """The picture in a mode whose pixels can be averaged, a transparent colour or
+    palette entry made an alpha channel. A grey or CMYK profile describes only pixels
+    of that kind, so these are not made RGB."""
+    if picture.mode in ("L", "LA"):
+        mode = "LA" if transparent else "L"
+    elif picture.mode == "CMYK":
+        mode = "CMYK"
+    else:
+        mode = "RGBA" if transparent else "RGB"
+    return picture if picture.mode == mode else picture.convert(mode)
+
+
 def _in_srgb(picture: Image.Image, profile: bytes | None, mode: str) -> Image.Image:
-    """The picture in ``mode`` (RGB or RGBA), its colours converted to sRGB from the
-    ``profile`` stored with it. Without one that fits its pixels they stay as they are."""
-    if mode == "RGBA" and picture.mode in ("L", "LA"):
+    """The ``_resizable`` picture in ``mode`` (RGB or RGBA), its colours converted to
+    sRGB from the ``profile`` stored with it. Without one that fits its pixels they stay
+    as they are."""
+    if picture.mode == "LA":
         # A grey profile fits grey pixels only, without their transparency.
-        colours = _in_srgb(picture.convert("L"), profile, "RGB")
-        colours.putalpha(picture.convert("RGBA").getchannel("A"))
+        colours = _in_srgb(picture.getchannel("L"), profile, "RGB")
+        colours.putalpha(picture.getchannel("A"))
         return colours
-    # A grey or CMYK profile describes only pixels of that kind, so these are not made RGB first.
-    if picture.mode not in (mode, "L", "CMYK"):
-        picture = picture.convert(mode)
     if profile:
         try:
             converted = ImageCms.profileToProfile(
