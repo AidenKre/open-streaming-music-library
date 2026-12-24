@@ -62,30 +62,10 @@ class _FrameDripsState extends State<FrameDrips> with StateAfterBuild {
   late bool _isCovered;
 
   @override
-  void initState() {
-    super.initState();
-    widget.area.pageCover.addListener(_followArea);
-    _takeCover();
-  }
+  Listenable get followed => widget.area.pageCover;
 
   @override
-  void didUpdateWidget(FrameDrips oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.area == oldWidget.area) return;
-    oldWidget.area.pageCover.removeListener(_followArea);
-    widget.area.pageCover.addListener(_followArea);
-    _takeCover();
-  }
-
-  @override
-  void dispose() {
-    widget.area.pageCover.removeListener(_followArea);
-    super.dispose();
-  }
-
-  void _followArea() => setStateAfterBuild(_takeCover);
-
-  void _takeCover() =>
+  void takeFollowed() =>
       _isCovered = widget.area.pageCover.value != PageCover.none;
 
   @override

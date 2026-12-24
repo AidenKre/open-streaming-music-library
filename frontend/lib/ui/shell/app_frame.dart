@@ -9,7 +9,6 @@ import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
-import 'package:frontend/ui/design/page_ground.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 import 'package:frontend/ui/shell/coverable_bar.dart';
@@ -30,7 +29,7 @@ typedef PlayerPartBuilder =
 
 /// What stands around the pages of someone who is signed in, and behind them.
 ///
-/// Behind all of it lies one [PageGround] and on that the rain, both as large
+/// Behind all of it lies one printed ground and on that the rain, both as large
 /// as the window, whatever bars, banners or keyboard are on the screen. A part
 /// without a ground of its own shows them. It rains while
 /// [allowedMotionProvider] allows it. The rain lands on the upper edge of what
@@ -277,8 +276,8 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   /// stands at the bottom, as before the first frame and above a keyboard.
   double? _landingIn(double height) {
     final (:banners, :bar) = _heights.value;
-    final stands = _isWide ? bar : banners + bar;
-    return stands == 0 ? null : height - stands;
+    final standingHeight = _isWide ? bar : banners + bar;
+    return standingHeight == 0 ? null : height - standingHeight;
   }
 
   // A page gives its bar while it is built, so whatever builds in the layout
