@@ -76,6 +76,10 @@ class ErrorCardContent extends StatelessWidget {
 
   static const _belowReason = 10.0;
 
+  /// The least room between a title that wraps and the buttons, where no words
+  /// stand between them.
+  static const _belowWrappedTitle = 14.0;
+
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
@@ -152,23 +156,32 @@ class ErrorCardContent extends StatelessWidget {
 
   Widget _title(BuildContext context) {
     final osml = context.osml;
+    final wraps = !OsmlMotion.allowedOf(context);
+    final isAlone =
+        status.reason == null &&
+        !status.actions.contains(PageAction.playOffline);
     final style = TextStyle(
       color: osml.color(.error),
       fontSize: _measures.titleSize,
       fontWeight: const FontWeight(650),
     );
     return Padding(
-      padding: EdgeInsets.only(left: _measures.titleLeft),
-      child: OsmlMotion.allowedOf(context)
-          ? OsmlMotion(
+      padding: EdgeInsets.only(
+        left: _measures.titleLeft,
+        bottom: wraps && isAlone
+            ? _belowWrappedTitle - _measures.aboveButtonsAlone
+            : 0,
+      ),
+      child: wraps
+          ? Text(status.message, style: osml.type(.title).merge(style))
+          : OsmlMotion(
               allowed: scrollsTitle,
               child: Marquee(
                 lines: [
                   MarqueeLine(status.message, step: .title, style: style),
                 ],
               ),
-            )
-          : Text(status.message, style: osml.type(.title).merge(style)),
+            ),
     );
   }
 }

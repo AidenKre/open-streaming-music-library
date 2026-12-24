@@ -34,6 +34,7 @@ void main() {
   _sentenceTests();
   _reasonTests();
   _cutTitleTests();
+  _wrappedTitleTests();
   _cardTests();
   _shapeTests();
   _smudgeTests();
@@ -443,6 +444,26 @@ void _cutTitleTests() {
     await pressKey(tester, LogicalKeyboardKey.tab);
     expect(await _moves(tester, stage), isFalse);
   });
+}
+
+void _wrappedTitleTests() {
+  for (final size in [const Size(320, 844), wideWindow]) {
+    testWidgets('a title that wraps keeps clear of the button below it, at '
+        '${size.width}', (tester) async {
+      setTextScale(tester, 1.3);
+      final stage = PageStateStage(tester, size: size);
+      await stage.show(
+        const ErrorStatus(message: longErrorTitle, canRetry: true),
+      );
+
+      final lastLine = linesOf(
+        tester,
+        pageFinder,
+      ).lastWhere((line) => longErrorTitle.endsWith(line.text));
+      final button = tester.getRect(buttonCalled('Try again'));
+      expect(button.top - lastLine.rect.bottom, inInclusiveRange(10, 20));
+    });
+  }
 }
 
 final _shownRings = find.byWidgetPredicate(

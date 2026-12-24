@@ -68,8 +68,8 @@ class PageSpec {
   ///
   /// It is asked first by the [exit] button and by all that asks the page's
   /// route to pop, as the system's back and Escape do; the page is left only
-  /// when it answers false or is null. The first page of a navigator is never
-  /// left.
+  /// when it answers false or is null, and no [PopScope] in the page refuses.
+  /// The first page of a navigator is never left.
   final bool Function()? onBack;
 
   /// Stand at the right end of the first line, before the bell.
