@@ -50,9 +50,11 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Tracks by artist (unknown last), then [tracksByTitle].
+  /// Tracks by artist (unknown last), then [tracksByTitle]. The artist id
+  /// keeps the tracks of "The Band" and "Band" apart, as in [allAlbums].
   static final List<OrderParameter> tracksByArtist = [
     OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'artist_id'),
     ...tracksByTitle,
   ];
 
