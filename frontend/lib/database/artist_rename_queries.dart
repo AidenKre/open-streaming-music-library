@@ -78,7 +78,8 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
           'JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id '
           'WHERE (tm.artist IN (SELECT value FROM json_each(?1)) '
           'OR tm.album_artist IN (SELECT value FROM json_each(?1))) '
-          'AND tm.artist_id NOT IN (SELECT value FROM json_each(?2)) '
+          'AND (tm.artist_id IS NULL '
+          'OR tm.artist_id NOT IN (SELECT value FROM json_each(?2))) '
           'ORDER BY t.uuid_id',
           variables: [
             Variable.withString(jsonEncode(spellings)),

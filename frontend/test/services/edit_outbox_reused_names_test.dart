@@ -7,6 +7,7 @@ import 'package:frontend/services/artist_merge_preview.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/library_seed.dart';
+import '../helpers/stamped_server.dart';
 import '../helpers/test_database.dart';
 
 void main() {
@@ -125,6 +126,15 @@ void _artistTests() {
     ], revision: 30);
     expect(await h.shown('q', 'artist'), 'Sextet');
     expect(await h.shown('n', 'artist'), 'Nonet');
+  });
+
+  test('a rename of one of two artists with one name takes along a track that '
+      'is under no artist and got the name from a queued edit', () async {
+    await seedTrackRow(h.db, 'u');
+    await h.editTrack('u', {'artist': 'Quintet'});
+    await h.rename(const ArtistScope(artistId: 12), 'Nonet');
+    expect(await h.shown('u', 'artist'), 'Nonet');
+    expect(await h.shown('q', 'artist'), 'Quintet');
   });
 }
 
