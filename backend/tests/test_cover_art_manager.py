@@ -19,7 +19,6 @@ from tests.cover_art_manager_fixtures import create_database as _create_database
 from tests.cover_art_manager_fixtures import create_manager as _create_manager
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
-from tests.sqlite_helpers import sqlite_error
 
 if TYPE_CHECKING:
     from app.library import Library
@@ -416,7 +415,7 @@ class TestAddAlbumArt:
             reads.append(sha256)
             if len(reads) == 1:
                 return real_read(sha256)
-            raise sqlite_error("database is locked")
+            raise sqlite3.OperationalError("database is locked")
 
         def insert(**kwargs: object) -> NoReturn:
             raise insert_error
@@ -1590,7 +1589,7 @@ class TestAFailedReadIsNotAnAbsentRow:
 
     @staticmethod
     def _locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite_error("database is locked")
+        raise sqlite3.OperationalError("database is locked")
 
     def _unreferenced(self, tmp_path: Path) -> tuple[OwnedManager, int, Path]:
         manager = _create_manager(tmp_path)
