@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'overlay_child_place.dart';
+
 /// Shows what [builder] makes over the whole window for as long as this is in
 /// the tree, and builds it anew when this moves.
 ///
@@ -28,15 +30,7 @@ class _FieldOverlayState extends State<FieldOverlay> {
     overlayChildBuilder: (context, layout) => TextFieldTapRegion(
       child: TapRegion(
         groupId: widget.region,
-        child: ExcludeFocus(
-          child: widget.builder(
-            context,
-            MatrixUtils.transformRect(
-              layout.childPaintTransform,
-              Offset.zero & layout.childSize,
-            ),
-          ),
-        ),
+        child: ExcludeFocus(child: widget.builder(context, layout.childRect)),
       ),
     ),
     child: const SizedBox.expand(),

@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/edit_menu.dart';
 import 'package:frontend/ui/design/text_field.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
@@ -20,11 +21,24 @@ final _systems = TargetPlatformVariant(systemsOfFields);
 
 const _edits = ['Cut', 'Copy', 'Paste', 'Select all'];
 
-/// What the open edit menu offers, empty while it is closed.
-List<String> _offered() => [
-  for (final edit in _edits)
-    if (targetNamed(edit).evaluate().isNotEmpty) edit,
-];
+/// What the open edit menu offers, from left to right; empty while it is
+/// closed.
+List<String> _offered() {
+  final buttons = find.descendant(
+    of: find.byType(EditMenu),
+    matching: find.byWidgetPredicate(
+      (part) => part is Semantics && (part.properties.button ?? false),
+    ),
+  );
+  final found = [
+    for (final button in buttons.evaluate())
+      (
+        label: (button.widget as Semantics).properties.label!,
+        left: (button.renderObject! as RenderBox).localToGlobal(Offset.zero).dx,
+      ),
+  ]..sort((a, b) => a.left.compareTo(b.left));
+  return [for (final button in found) button.label];
+}
 
 Rect _menuOf(WidgetTester tester) => _offered()
     .map((edit) => tester.getRect(targetNamed(edit)))
@@ -63,6 +77,23 @@ Offset _besideText(WidgetTester tester) =>
 (int, int) _selected(WidgetTester tester) {
   final selection = selectionIn(tester, _name);
   return (selection.start, selection.end);
+}
+
+/// The ink of the handles right below the lower corners of the word 'velde' in
+/// [field], null at a corner without one.
+Future<List<Rect?>> _handlesAtWord(WidgetTester tester, Finder field) async {
+  final ink = OsmlTokens.dark.color(.firstInk);
+  final pixels = await fieldPixels(tester);
+  return [
+    for (final corner in [
+      letterIn(tester, field, 5).bottomLeft,
+      letterIn(tester, field, 9).bottomRight,
+    ])
+      pixels.boundsOf(
+        Rect.fromLTWH(corner.dx - 12, corner.dy + 1, 24, 4),
+        (color) => colourDistance(color, ink) < 0.1,
+      ),
+  ];
 }
 
 /// Presses [times] times in quick succession at [place].
@@ -305,33 +336,65 @@ void _handleTests() {
     );
   }
 
+  for (final (end, from, step, to) in [
+    ('last', 9, -10, 1),
+    ('first', 5, 10, 9),
+  ]) {
+    testWidgets('the handle at the $end selected letter stops at the other end '
+        'of the selection', (tester) async {
+      FakeClipboard(tester, text: 'lindholm');
+      await showFields(tester, [const SizedBox(height: 150), _field()]);
+      await _longPress(tester, _before(tester, 7));
+      expect(_selected(tester), (5, 10));
+
+      final (start, target) = (
+        letterIn(tester, _name, from),
+        letterIn(tester, _name, to),
+      );
+      final isLast = end == 'last';
+      final grip =
+          (isLast ? start.bottomRight : start.bottomLeft) + const Offset(0, 8);
+      final finger = await tester.startGesture(grip);
+      for (final dx in [
+        grip.dx + step,
+        isLast ? target.center.dx : target.right + 10,
+      ]) {
+        await finger.moveTo(Offset(dx, grip.dy));
+        await tester.pump();
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+
+      final selection = selectionIn(tester, _name);
+      expect(selection.isCollapsed, isFalse);
+      if (isLast) {
+        expect(selection.baseOffset, 5);
+        expect(selection.extentOffset, greaterThan(5));
+      } else {
+        expect(selection.end, 10);
+      }
+    });
+  }
+
   testWidgets('a word selected by a finger has a handle at both lower corners, '
       'and one selected by a mouse has none', (tester) async {
     FakeClipboard(tester, text: 'lindholm');
-    final ink = OsmlTokens.dark.color(.firstInk);
     for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
       await showFields(tester, [
         const SizedBox(height: 150),
         _field(key: ValueKey(kind)),
       ]);
       final field = find.byKey(ValueKey(kind));
-      final (first, last) = (
-        letterIn(tester, field, 5),
-        letterIn(tester, field, 9),
-      );
-      await _tapFast(tester, first.center, times: 2, kind: kind);
+      final word = letterIn(tester, field, 5).center;
+      await _tapFast(tester, word, times: 2, kind: kind);
       await tester.pumpAndSettle();
       expect(selectionIn(tester, field).textInside('mira velde'), 'velde');
 
-      final pixels = await fieldPixels(tester);
-      for (final corner in [first.bottomLeft, last.bottomRight]) {
-        final below = Rect.fromLTWH(corner.dx - 12, corner.dy + 1, 24, 4);
-        expect(
-          pixels.boundsOf(below, (color) => colourDistance(color, ink) < 0.1),
-          kind == PointerDeviceKind.touch ? isNotNull : isNull,
-          reason: '${kind.name} at $corner',
-        );
-      }
+      expect(
+        await _handlesAtWord(tester, field),
+        everyElement(kind == PointerDeviceKind.touch ? isNotNull : isNull),
+        reason: kind.name,
+      );
     }
   });
 }
@@ -428,6 +491,26 @@ void _closingTests() {
       await tester.pumpAndSettle();
       expect(_offered(), isEmpty, reason: 'after $way');
     }
+  });
+
+  testWidgets('the edit menu and the handles go when the Tab key takes the '
+      'focus to the next field', (tester) async {
+    FakeClipboard(tester, text: 'lindholm');
+    final next = testFocusNode();
+    await showFields(tester, [
+      const SizedBox(height: 150),
+      _field(),
+      TextField(label: 'Album', text: '', onChanged: (_) {}, focusNode: next),
+    ]);
+    await _longPress(tester, _before(tester, 7));
+    expect(_offered(), _edits);
+    expect(await _handlesAtWord(tester, _name), everyElement(isNotNull));
+
+    await pressKey(tester, LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(next.hasFocus, isTrue);
+    expect(_offered(), isEmpty);
+    expect(await _handlesAtWord(tester, _name), everyElement(isNull));
   });
 }
 

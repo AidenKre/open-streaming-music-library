@@ -14,9 +14,12 @@ import 'pressed_ground.dart';
 import 'scrolling_content.dart';
 import 'window_margins.dart';
 
+/// How far the marks of a frame reach out of it, and into it.
+const _marksReach = 4.0;
+
 /// The open [suggestions] below each other on a piece of paper, over the whole
-/// window. It stands below [frame] and is as wide, or above it where it has no
-/// room below and more above.
+/// window. It stands below [frame] and is as wide with its marks, or above it
+/// where it has no room below and more above.
 class SuggestionList extends StatelessWidget {
   const SuggestionList(this.suggestions, {super.key, required this.frame});
 
@@ -30,7 +33,8 @@ class SuggestionList extends StatelessWidget {
     final names = suggestions.open;
     return CustomSingleChildLayout(
       delegate: _AtFrame(
-        frame,
+        // So that it covers the marks of the fields behind it too.
+        const EdgeInsets.symmetric(horizontal: _marksReach).inflateRect(frame),
         margins:
             windowMargins(MediaQuery.of(context)) +
             const EdgeInsets.symmetric(vertical: 8),
@@ -46,9 +50,9 @@ class SuggestionList extends StatelessWidget {
           seed: 91,
           child: PaperGrain(
             child: Padding(
-              // As far as the marks of the frame reach into the paper.
-              padding: const .symmetric(vertical: 4),
+              padding: const .symmetric(vertical: _marksReach),
               child: ScrollingContent(
+                padding: const .symmetric(horizontal: _marksReach),
                 child: Column(
                   crossAxisAlignment: .stretch,
                   children: [

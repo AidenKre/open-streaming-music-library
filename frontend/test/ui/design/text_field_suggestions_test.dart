@@ -167,6 +167,28 @@ void _openingTests() {
     }
     expect(keys, isEmpty);
   });
+
+  testWidgets('the clear button of a field without the focus opens no list', (
+    tester,
+  ) async {
+    final focus = testFocusNode();
+    final reports = <String>[];
+    await showFields(tester, [
+      _field(
+        text: 'mir',
+        hasClearButton: true,
+        focus: focus,
+        reports: reports,
+        suggest: (_) => _names,
+      ),
+    ]);
+
+    await tester.tap(targetNamed('Clear'));
+    await tester.pumpAndSettle();
+    expect(reports, ['']);
+    expect(focus.hasFocus, isFalse);
+    expect(_listed(tester), isEmpty);
+  });
 }
 
 void _choosingTests() {
@@ -499,6 +521,28 @@ void _composingTests() {
       allOf(containsPair('text', 'Mirage'), containsPair('composingBase', -1)),
     );
     expect(reports, ['mir', 'Mirage']);
+  });
+
+  testWidgets('the arrows, Enter and Escape are left to an input method while '
+      'it composes', (tester) async {
+    final reports = <String>[];
+    final keys = <LogicalKeyboardKey>[];
+    await showFields(tester, [_page(keys, _field(reports: reports))]);
+    await tester.showKeyboard(_artist);
+    await tester.pump();
+    await composeText(tester, 'mir');
+    await tester.pumpAndSettle();
+    expect(_listed(tester), _names);
+
+    for (final key in [_down, _enter, _escape]) {
+      await _key(tester, key);
+    }
+    expect(keys, [_down, _enter, _escape]);
+    expect(_marked(tester), isEmpty);
+    expect(_listed(tester), _names);
+    expect(shownIn(tester, _artist), 'mir');
+    expect(composingIn(tester, _artist), const TextRange(start: 0, end: 3));
+    expect(reports, ['mir']);
   });
 }
 
