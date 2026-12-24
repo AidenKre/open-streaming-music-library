@@ -55,7 +55,7 @@ void _headerTests() {
         coverArtId: 31,
         trackCount: 9,
         length: Duration(minutes: 27),
-        codec: 'flac',
+        codec: 'FLAC',
         sampleRateHz: 48000,
         downloadedCount: 3,
         downloadedBytes: 12000,
