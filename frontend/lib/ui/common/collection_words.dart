@@ -1,8 +1,23 @@
 import 'package:frontend/models/ui/collection_download.dart';
 
+import 'cover.dart' show CoverShape;
 import 'row_words.dart';
 
-/// How the download of an album or an artist is typed and spoken.
+/// What a row or a card stands for.
+enum ItemKind {
+  track('Track', CoverShape.square),
+  album('Album', CoverShape.square),
+  artist('Artist', CoverShape.round);
+
+  const ItemKind(this.spoken, this.coverShape);
+
+  /// What a screen reader calls it.
+  final String spoken;
+  final CoverShape coverShape;
+}
+
+/// How the download of an album or an artist, or of a single track on a card,
+/// is typed and spoken. Such a track is downloading with unknown counts.
 extension CollectionDownloadWords on CollectionDownload {
   /// Null where there is nothing to say.
   RowWord? stateOn({required bool isWide}) => switch (this) {
@@ -22,17 +37,17 @@ extension CollectionDownloadWords on CollectionDownload {
   };
 }
 
-/// All that is known of an album or an artist, for a screen reader. [kind] is
-/// what it is: 'Album'.
+/// All that is known of a track, an album or an artist, for a screen reader:
+/// 'Album, White Room, Mira Velde'.
 String spokenCollection({
-  required String kind,
+  required ItemKind kind,
   required String name,
   required List<String> facts,
   required bool isPlaying,
   required CollectionDownload download,
   required bool canPlay,
 }) => [
-  kind,
+  kind.spoken,
   name,
   ...facts,
   if (isPlaying) RowWord.playing.text,

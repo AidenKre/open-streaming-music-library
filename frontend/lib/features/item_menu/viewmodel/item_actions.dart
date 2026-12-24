@@ -145,7 +145,7 @@ List<ItemAction> _playActions(
     action(ItemActionKind.play, 'Play'),
     if (offersShuffle) action(ItemActionKind.shuffle, 'Shuffle'),
     action(ItemActionKind.playNext, 'Play next', isHoverAction: true),
-    action(ItemActionKind.addToQueue, 'Add to queue', isHoverAction: true),
+    action(ItemActionKind.addToQueue, '+ Queue', isHoverAction: true),
   ];
 }
 
