@@ -27,9 +27,12 @@ void main() {
   });
 
   _ownMoveTests(() => h, () => server);
+  _movedTogetherTests(() => h, () => server);
+  _turnTests(() => h, () => server);
   _pullTests(() => h, () => server);
   _unreadChangesTests(() => h, () => server);
   _failedPullTest(() => h, () => server);
+  _cutOffPullTest(() => h, () => server);
   _keepMineTests(() => h, () => server);
   _deletionTests(() => h, () => server);
   _goneTests(() => h, () => server);
@@ -164,6 +167,93 @@ void _ownMoveTests(_App app, _Server server) {
   });
 }
 
+void _movedTogetherTests(_App app, _Server server) {
+  test('an edit of an artist whose tracks an earlier queued edit all gave '
+      'another album artist is one request for that one', () async {
+    final h = app();
+    const tracks = ['b', 'a', 'c', 's'];
+    final first = await h.editAll(theBand, tracks, {'album_artist': 'Solo'});
+    final second = await h.editAll(theBand, tracks, {'genre': 'Jazz'});
+
+    await h.outbox.flush();
+
+    expect(server().http.requestsMatching('PATCH'), isEmpty);
+    expect(server().saved, [first, second]);
+    expect(server().batches, hasLength(2));
+    expect(_listed(server().batches.last), tracks);
+    expect(server().conflicts, 0);
+    expect(server().valuesOf('genre').values, everyElement('Jazz'));
+    expect(await h.entries(), isEmpty);
+    expect(await h.shownOnAll('genre'), server().valuesOf('genre'));
+  });
+
+  test('an edit of an album that was moved is one request when it was moved to '
+      'one of its own, and leaves out the tracks that were in the other album '
+      'when it was merged', () async {
+    final h = app();
+    server().add(
+      const SeedTrack(
+        uuid: 'n',
+        title: 'Night',
+        artistId: 7,
+        artist: 'The Band',
+        albumId: 60,
+        album: 'Noon',
+      ),
+    );
+    await h.editAll(firstAlbum, ['b', 'a'], {'album': 'Noon'});
+    await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    await h.editTrack('s', {'year': 1999});
+    final alone = await h.editAll(singles, ['s'], {'genre': 'Rock'});
+
+    await h.outbox.flush();
+
+    expect(await h.entries(), isEmpty);
+    expect(server().saved, contains(alone));
+    expect(server().valuesOf('genre'), {
+      'b': 'Jazz',
+      'a': 'Jazz',
+      'c': null,
+      's': 'Rock',
+      'n': null,
+    });
+  });
+}
+
+void _turnTests(_App app, _Server server) {
+  for (final (name, send)
+      in <(String, Future<void> Function(EditOutbox, EditOutboxHarness))>[
+        ('a flush', (outbox, _) => outbox.flush()),
+        ('a sync', (_, h) => h.sync()),
+      ]) {
+    test(
+      'whoever waits to save an edit gets a turn while $name sends the edits '
+      'of several tracks',
+      () async {
+        final h = app();
+        for (final uuid in ['b', 'a', 'c']) {
+          await h.editTrack(uuid, {'title': 'New'});
+        }
+        final order = <String>[];
+        final others = <Future<void>>[];
+        final patch = server().http.onPatchTrack;
+        server().http.onPatchTrack = (uuid, body) {
+          order.add(uuid);
+          others.add(h.outbox.mutex.run(() async => order.add('after $uuid')));
+          return patch(uuid, body);
+        };
+
+        await send(h.outbox, h);
+        await Future.wait(others);
+
+        expect(order, ['b', 'after b', 'a', 'after a', 'c', 'after c']);
+        expect(server().valuesOf('title')['c'], 'New');
+        expect(await h.entries(), isEmpty);
+      },
+    );
+  }
+}
+
 void _pullTests(_App app, _Server server) {
   test('an edit of an album waits, and another one goes, while this device '
       'cannot read where the server moved a track; the next sync sends '
@@ -287,6 +377,54 @@ void _failedPullTest(_App app, _Server server) {
     expect(await h.entries(), hasLength(2));
     expect(server().http.requestsMatching('GET /changes'), hasLength(1));
     expect((h.outbox as _CountedOutbox).sends, 0);
+  });
+}
+
+void _cutOffPullTest(_App app, _Server server) {
+  test('an edit of an album waits when the sync after a refusal over a deleted '
+      'track ends before it reads the changes, and the next sync saves it '
+      'without that track', () async {
+    final db = app().db;
+    final gate = ControlledGate(db);
+    addTearDown(gate.dispose);
+    await verifyGate(gate, url: 'http://test', instanceId: testInstanceId);
+    final h = EditOutboxHarness(
+      db,
+      container: testContainer(
+        db: db,
+        api: server().http.client,
+        gate: gate.gate,
+        offline: false,
+      ),
+    );
+    final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    await h.editTrack('c', {'title': 'One'});
+    await h.editTrack('s', {'title': 'Two'});
+    server().delete('b');
+    final patch = server().http.onPatchTrack;
+    late Future<void> reconnected;
+    server().http.onPatchTrack = (uuid, _) {
+      if (server().batches.isNotEmpty) {
+        reconnected = gate.gate.startConnection('http://test');
+      }
+      return trackPendingDeletion;
+    };
+
+    await h.outbox.flush();
+    expect(server().http.requestsMatching('GET /changes'), isEmpty);
+    final entry = await h.batchEntry(id);
+    expect((entry.status, entry.sent), ('pending', false));
+    expect(await h.shown('a', 'genre'), 'Jazz');
+
+    server().http.onPatchTrack = patch;
+    gate.respond(testInstanceId);
+    await reconnected;
+    await h.sync();
+    await h.outbox.sendBatches();
+    expect(server().saved, [id]);
+    expect(_listed(server().batches.last), ['a']);
+    expect(server().valuesOf('genre')['a'], 'Jazz');
+    expect(await h.entries(), isEmpty);
   });
 }
 
