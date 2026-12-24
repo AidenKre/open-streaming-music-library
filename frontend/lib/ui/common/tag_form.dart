@@ -1,6 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/text_field.dart';
 
 /// The fields of a [TagForm] that stand beside each other, from the left and
 /// equally wide.
@@ -86,6 +89,148 @@ class TagForm extends StatefulWidget {
 }
 
 class _TagFormState extends State<TagForm> {
+  static const _tightGap = 2.0;
+  static const _gap = 14.0;
+
+  /// By the key of the field. With them a field keeps its text, its caret and
+  /// the focus when it moves to another line.
+  final _places = <String, GlobalKey>{};
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, layout) {
+      final form = layout.responsive(
+        compact: widget.compact,
+        wide: widget.wide,
+      );
+      final fields = {for (final field in widget.fields) field.key: field};
+      return Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .stretch,
+        spacing: form.isTight ? _tightGap : _gap,
+        children: [
+          for (final line in _linesOf(form))
+            if (line.keys.any(fields.containsKey))
+              Padding(
+                padding: .only(left: line.indent),
+                child: Row(
+                  // A label that takes two lines leaves the frames level.
+                  crossAxisAlignment: .end,
+                  spacing: layout.responsive(compact: 16, wide: 12),
+                  children: [
+                    for (final key in line.keys)
+                      if (fields[key] case final field?)
+                        Expanded(child: _buildField(field)),
+                  ],
+                ),
+              ),
+        ],
+      );
+    },
+  );
+
+  Iterable<TagLine> _linesOf(TagLayout layout) {
+    final named = {for (final line in layout.lines) ...line.keys};
+    return layout.lines.followedBy([
+      for (final field in widget.fields)
+        if (!named.contains(field.key)) TagLine([field.key]),
+    ]);
+  }
+
+  Widget _buildField(FieldDescriptor field) {
+    final key = field.key;
+    final suggestions = widget.suggestions;
+    return _TagField(
+      key: _places.putIfAbsent(key, GlobalKey.new),
+      field: field,
+      value: widget.edit.effective(key, widget.stored[key]),
+      isEdited: widget.edit.isTouched(key),
+      hint: widget.hints[key],
+      suggestions: suggestions != null && suggestions.key == key
+          ? suggestions.texts
+          : const [],
+      enabled: field.editable && !widget.isReadOnly,
+      onChanged: (value) => widget.onChanged(key, value),
+    );
+  }
+}
+
+class _TagField extends StatefulWidget {
+  const _TagField({
+    super.key,
+    required this.field,
+    required this.value,
+    required this.isEdited,
+    required this.hint,
+    required this.suggestions,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final FieldDescriptor field;
+  final Object? value;
+  final bool isEdited;
+  final String? hint;
+  final List<String> suggestions;
+  final bool enabled;
+  final ValueChanged<Object?> onChanged;
+
+  @override
+  State<_TagField> createState() => _TagFieldState();
+}
+
+class _TagFieldState extends State<_TagField> {
+  /// More would not fit into an [int].
+  static const _mostDigitsOfNumber = 18;
+
+  /// The last text the user made, for a number that is typed as '007'.
+  String? _typed;
+
+  /// Null for a field that takes any text.
+  int? get _mostDigits => switch (widget.field.valueType) {
+    'year' => 4,
+    'int' => _mostDigitsOfNumber,
+    _ => null,
+  };
+
+  Object? _valueOf(String text) {
+    if (text.isEmpty) return null;
+    return _mostDigits == null ? text : int.tryParse(text);
+  }
+
+  String get _text {
+    final (typed, value) = (_typed, widget.value);
+    final isTyped = widget.isEdited && typed != null;
+    if (isTyped && _valueOf(typed) == value) return typed;
+    return value?.toString() ?? '';
+  }
+
+  void _change(String text) {
+    _typed = text;
+    widget.onChanged(_valueOf(text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mostDigits = _mostDigits;
+    return TextField(
+      label: widget.field.label,
+      hint: widget.isEdited ? null : widget.hint,
+      text: _text,
+      onChanged: _change,
+      enabled: widget.enabled,
+      keyboard: mostDigits == null ? .text : .number,
+      inputFormatters: [
+        if (mostDigits != null) ...[
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(
+            mostDigits,
+            maxLengthEnforcement: .enforced,
+          ),
+        ],
+      ],
+      autocorrect: false,
+      suggestions: widget.suggestions,
+    );
+  }
 }

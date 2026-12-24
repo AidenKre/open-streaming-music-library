@@ -107,7 +107,7 @@ void _descriptorTests() {
     );
 
     await tester.enterText(mood, 'wild');
-    expect(page.edit, _untouched.set('mood', 'wild'));
+    expect(page.edit.toPayload(), {'mood': 'wild'});
   });
 
   testWidgets('a field that a layout names and the server does not list is '
@@ -138,13 +138,13 @@ void _editTests() {
     );
     await _show(tester, page);
     await _putCaret(tester, _artist, 1);
-    expect(page.edit, _untouched);
+    expect(page.edit.toPayload(), isEmpty);
 
     await _empty(tester, _title);
-    expect(page.edit, _untouched.set('title', null));
+    expect(page.edit.toPayload(), {'title': null});
 
     await _empty(tester, _track);
-    expect(page.edit, _untouched.set('title', null).set('track_number', null));
+    expect(page.edit.toPayload(), {'title': null, 'track_number': null});
     expect(shownIn(tester, _title), isEmpty);
     expect(shownIn(tester, _track), isEmpty);
     expect(shownIn(tester, _artist), 'Ada');
@@ -187,20 +187,21 @@ void _suggestionTests() {
     final typed = makePage();
     await _show(tester, typed);
     await tester.enterText(_artist, 'Mirage');
+    await tester.pump();
 
     final chosen = makePage();
     await _show(tester, chosen);
     await tester.showKeyboard(_artist);
     await tester.pump();
     await typeIn(tester, _artist, 'mi');
-    expect(chosen.edit, _untouched.set('artist', 'mi'));
+    expect(chosen.edit.toPayload(), {'artist': 'mi'});
     await tester.pumpAndSettle();
     await tester.tap(targetNamed('Mirage'));
     await tester.pump();
 
     expect(shownIn(tester, _artist), 'Mirage');
-    expect(chosen.edit, _untouched.set('artist', 'Mirage'));
-    expect(typed.edit, chosen.edit);
+    expect(chosen.edit.toPayload(), {'artist': 'Mirage'});
+    expect(typed.edit.toPayload(), chosen.edit.toPayload());
   });
 
   testWidgets('the suggestions for one field do not open below another', (
@@ -242,7 +243,7 @@ void _rebuildTests() {
       await tester.pump();
       expect(shownIn(tester, _title), text);
       expect(caretIn(tester, _title), text.length - 5);
-      expect(page.edit, _untouched.set('title', text));
+      expect(page.edit.toPayload(), {'title': text});
     }
   });
 
@@ -263,7 +264,7 @@ void _rebuildTests() {
       await typeIn(tester, _track, digit);
       expect(shownIn(tester, _track), text);
       expect(caretIn(tester, _track), text.length - 1);
-      expect(page.edit, _untouched.set('track_number', value));
+      expect(page.edit.toPayload(), {'track_number': value});
     }
   });
 
@@ -291,7 +292,7 @@ void _rebuildTests() {
 
     expect(shownIn(tester, _artist), 'Miranda Velde');
     expect(caretIn(tester, _artist), 7);
-    expect(page.edit, _untouched.set('artist', 'Miranda Velde'));
+    expect(page.edit.toPayload(), {'artist': 'Miranda Velde'});
   });
 }
 
@@ -304,22 +305,23 @@ void _numberTests() {
     await tester.showKeyboard(_year);
     await tester.pump();
 
-    for (final (key, text) in [
-      ('1', '1'),
-      ('x', '1'),
-      ('9', '19'),
-      ('-', '19'),
-      ('8', '198'),
-      ('4', '1984'),
-      ('5', '1984'),
+    for (final (key, year) in [
+      ('1', 1),
+      ('x', 1),
+      ('9', 19),
+      ('-', 19),
+      ('8', 198),
+      ('4', 1984),
+      ('5', 1984),
     ]) {
       await typeIn(tester, _year, key);
-      expect(shownIn(tester, _year), text, reason: 'after $key');
-      expect(page.edit, _untouched.set('year', int.parse(text)));
+      expect(shownIn(tester, _year), '$year', reason: 'after $key');
+      expect(page.edit.toPayload(), {'year': year});
     }
 
+    await _empty(tester, _year);
     await composeText(tester, '20261');
-    expect(page.edit, _untouched.set('year', 2026));
+    expect(page.edit.toPayload(), {'year': 2026});
   });
 
   for (final (pasted, year) in [
@@ -336,7 +338,7 @@ void _numberTests() {
       await tester.pumpAndSettle();
       await tester.tap(targetNamed('Paste'));
       await tester.pump();
-      expect(page.edit, _untouched.set('year', year));
+      expect(page.edit.toPayload(), {'year': year});
     });
   }
 
@@ -345,10 +347,11 @@ void _numberTests() {
     final page = TagFormPage(fields: const [trackField]);
     await _show(tester, page);
     await tester.enterText(_track, '12345');
-    expect(page.edit, _untouched.set('track_number', 12345));
+    expect(page.edit.toPayload(), {'track_number': 12345});
 
     await tester.enterText(_track, '1234567890123456789012345');
-    expect(page.edit, _untouched.set('track_number', 123456789012345678));
+    await tester.pump();
+    expect(page.edit.toPayload(), {'track_number': 123456789012345678});
     expect(shownIn(tester, _track), '123456789012345678');
   });
 }
@@ -365,14 +368,14 @@ void _hintTests() {
     final hint = find.descendant(of: _artist, matching: find.text(several));
     expect(find.text(several), findsOne);
     expect(hint, findsOne);
-    expect(page.edit, _untouched);
+    expect(page.edit.toPayload(), isEmpty);
 
     await tester.enterText(_artist, 'Ada');
     await tester.pump();
     expect(hint, findsNothing);
 
     await _empty(tester, _artist);
-    expect(page.edit, _untouched.set('artist', null));
+    expect(page.edit.toPayload(), {'artist': null});
     expect(hint, findsNothing);
 
     page.rebuild(() => page.edit = _untouched);

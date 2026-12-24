@@ -83,9 +83,28 @@ final _states = <String, _State>{
     enter: _openSuggestions,
   ),
   'several_genres': (
-    page: () =>
-        getInfoPage(stored: {...nightDrive, 'genre': null})
-          ..hints = const {'genre': _genres},
+    page: () => TagFormPage(
+      fields: const [
+        albumField,
+        albumArtistField,
+        yearField,
+        dateField,
+        genreField,
+      ],
+      stored: {...nightDrive, 'genre': null},
+      compact: const TagLayout([
+        TagLine(['album']),
+        TagLine(['album_artist']),
+        TagLine(['genre']),
+        TagLine(['year', 'date']),
+      ]),
+      wide: const TagLayout([
+        TagLine(['album', 'album_artist']),
+        TagLine(['genre']),
+        TagLine(['year', 'date']),
+      ]),
+      hints: const {'genre': _genres},
+    ),
     enter: null,
   ),
   'read_only': (page: () => getInfoPage()..isReadOnly = true, enter: null),
@@ -173,6 +192,8 @@ Future<void> _drawState(
     final labels = labelsOfFields(tester);
     expect(labels, isNotEmpty);
     for (final label in labels) {
+      // The list below it is drawn over the page.
+      if (label == 'Artist' && state.enter != null) continue;
       expectLinesFit(tester, fieldLabelled(label!), name: label);
     }
   },
