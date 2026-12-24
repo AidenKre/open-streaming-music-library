@@ -11,21 +11,29 @@ import '../../helpers/library_harness.dart' show conversionOf;
 class MenuSample {
   const MenuSample({
     required this.subject,
-    required this.head,
+    required ItemMenuHead head,
+    ItemMenuHead? sheetHead,
     required this.facts,
     this.anchor = const Rect.fromLTWH(790, 206, 0, 0),
-  });
+  }) : _head = head,
+       _sheetHead = sheetHead;
 
   final ItemMenuSubject subject;
-  final ItemMenuHead head;
+  final ItemMenuHead _head;
+
+  /// The head in a sheet, where it says less.
+  final ItemMenuHead? _sheetHead;
   final ItemMenuFacts facts;
 
   /// Where the menu is opened on the approved wide page.
   final Rect anchor;
 
+  ItemMenuHead head({required bool isAnchored}) =>
+      isAnchored ? _head : _sheetHead ?? _head;
+
   ItemMenuState state({required bool isAnchored, bool isOpen = true}) =>
       ItemMenuState(
-        head: head,
+        head: head(isAnchored: isAnchored),
         actions: buildRowActions(subject, facts),
         isAnchored: isAnchored,
         isOpen: isOpen,
@@ -60,6 +68,11 @@ final menuSamples = <String, MenuSample>{
     head: const ItemMenuHead(
       title: 'Long Division',
       subtitle: 'The Quiet Engines · 2021 · 11 tracks',
+      coverArtId: sampleCoverId,
+    ),
+    sheetHead: const ItemMenuHead(
+      title: 'Long Division',
+      subtitle: 'The Quiet Engines · 2021',
       coverArtId: sampleCoverId,
     ),
     facts: ItemMenuFacts(

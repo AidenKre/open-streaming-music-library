@@ -28,7 +28,8 @@ void Function(BuildContext context, WidgetRef ref) openItemMenu(
   final menu = itemMenuStateProvider(subject);
   if (ref.read(menu).isOpen) return _open(context, ref, subject, anchor);
 
-  // The state of a menu that has just closed is there until the next frame.
+  // The state of a closed menu stays until the menu has faded out, and for the
+  // frame after that. A request during the fade opens nothing.
   final providers = ProviderScope.containerOf(context, listen: false);
   unawaited(
     providers.pump().then((_) {
@@ -129,7 +130,7 @@ MenuAction _rowFor(ItemAction action, ItemMenuCommands commands) {
   final (sign, :isDestructive) = _lookOf(kind);
   return MenuAction(
     sign: sign,
-    label: kind == .addToQueue ? '+ Queue' : label,
+    label: label,
     isDestructive: isDestructive,
     enabled: !isOff,
     disabledBecause: offReason,

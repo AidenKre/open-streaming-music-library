@@ -35,12 +35,12 @@ const _drawnAs = <ItemActionKind, (String, OsmlSign, {bool isDestructive})>{
   .removeFromQueue: ('Remove from queue', .close, isDestructive: false),
 };
 
-/// An action of every kind. The model has Play next before Add to queue.
+/// An action of every kind. The model has Play next before + Queue.
 const _everyAction = [
   ItemAction(.play, label: 'Play'),
   ItemAction(.shuffle, label: 'Shuffle'),
   ItemAction(.playNext, label: 'Play next', isHoverAction: true),
-  ItemAction(.addToQueue, label: 'Add to queue', isHoverAction: true),
+  ItemAction(.addToQueue, label: '+ Queue', isHoverAction: true),
   ItemAction(.goToAlbum, label: 'Go to album'),
   ItemAction(.goToArtist, label: 'Go to artist'),
   ItemAction(.download, label: 'Download'),
@@ -163,7 +163,7 @@ void _offTests() {
         ItemAction(.playNext, label: 'Play next', isOff: true),
         ItemAction(
           .addToQueue,
-          label: 'Add to queue',
+          label: '+ Queue',
           isOff: true,
           offReason: 'Nothing here plays offline.',
         ),
@@ -217,16 +217,18 @@ void _headTests() {
       ]) {
         final sample = menuSamples[name]!;
         await stage.openSample(sample, isAnchored: false);
+        var head = sample.head(isAnchored: false);
         final cover = tester.widget<Cover>(find.byType(Cover));
         expect((cover.coverArtId, cover.shape), (31, shape), reason: name);
-        expect(find.text(sample.head.title), findsOneWidget);
-        expect(find.text(sample.head.subtitle!), findsOneWidget);
+        expect(find.text(head.title), findsOneWidget);
+        expect(find.text(head.subtitle!), findsOneWidget);
         await goBack(tester);
 
         await stage.openSample(sample, isAnchored: true);
+        head = sample.head(isAnchored: true);
         expect(find.byType(Cover), findsNothing, reason: name);
-        expect(find.text(sample.head.title), findsOneWidget);
-        expect(find.text(sample.head.subtitle!), findsOneWidget);
+        expect(find.text(head.title), findsOneWidget);
+        expect(find.text(head.subtitle!), findsOneWidget);
         await goBack(tester);
       }
     });

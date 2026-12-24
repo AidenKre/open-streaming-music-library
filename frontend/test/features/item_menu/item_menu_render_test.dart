@@ -80,6 +80,7 @@ const _approvedInSheet = <String, Map<String, Offset>>{
   },
   'album_partly': {
     'Long Division': Offset(84, 450),
+    'The Quiet Engines · 2021': Offset(84, 470),
     'Play': Offset(70, 523),
     'Shuffle': Offset(70, 567),
     '+ Queue': Offset(70, 611),
