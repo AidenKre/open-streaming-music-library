@@ -69,7 +69,7 @@ from app.services.metadata import (
     write_metadata_tags,
 )
 from app.services.path_sanitize import PathEscapesRoot, assert_within
-from app.services.staged_files import StagedKind, read_staged_name, staged_name
+from app.services.staged_files import StagedKind, is_staged_name, staged_name
 from app.services.storage_ledger import CONVERSION, InsufficientStorage, StorageLedger
 from app.services.track_locks import TrackLocks
 from app.services.transcoder import (
@@ -1193,7 +1193,8 @@ class ConversionOrchestrator:
         try:
             fsync_file(run.tagged_temp)
         except OSError as e:
-            raise ConversionFailed(WRITE_FAILED_ERROR) from e
+            text = CONVERSION_DISK_FULL_ERROR if is_disk_full(e) else WRITE_FAILED_ERROR
+            raise ConversionFailed(text) from e
         audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels)
         return _Converted(audio, identity, audio_unchanged, source_side)
 
@@ -1779,7 +1780,7 @@ def reconcile_conversion_jobs(database: Database, staging_dir: Path) -> None:
     if not staging_dir.is_dir():
         return
     for path in staging_dir.iterdir():
-        if read_staged_name(path.name) is not None and str(path) not in owned:
+        if is_staged_name(path.name) and str(path) not in owned:
             _remove_staged_entry(path)
 
 

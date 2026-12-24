@@ -12,22 +12,14 @@ NO_SPACE_TEXT = "No space left on device"
 _FULL_ERRNOS = (errno.ENOSPC, errno.EDQUOT)
 
 
-def _is_full_itself(exc: BaseException) -> bool:
+def is_disk_full(exc: BaseException) -> bool:
+    """True when ``exc`` is a full disk: an OSError with ENOSPC or EDQUOT, SQLite's
+    result code for one, or any error whose ``category`` is "disk full"."""
     if isinstance(exc, OSError) and exc.errno in _FULL_ERRNOS:
         return True
     if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
         return True
     return getattr(exc, "category", None) == DISK_FULL_CATEGORY
-
-
-def is_disk_full(exc: BaseException) -> bool:
-    """True when ``exc`` is a full disk: an OSError with ENOSPC or EDQUOT, SQLite's
-    result code for one, or any error whose ``category`` is "disk full".
-    A wrapper raised ``from`` such an error counts: its cause is read once."""
-    if _is_full_itself(exc):
-        return True
-    cause = exc.__cause__
-    return cause is not None and _is_full_itself(cause)
 
 
 def output_says_disk_full(output: str | bytes) -> bool:

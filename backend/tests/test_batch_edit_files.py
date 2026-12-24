@@ -18,7 +18,6 @@ from app.routers import request_slot
 from app.routers import tracks as tracks_router
 from app.services import file_ops, track_editor
 from app.services.conversion import LibraryFolderUnusable
-from app.services.ffmpeg_runner import FfmpegError
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_editor import TAG_WRITE_HEADROOM_BYTES
@@ -180,8 +179,7 @@ def _full_at_the_reservation(rig: FileRig, album: list[Track]) -> None:
 
 
 def _full_at_a_copy(rig: FileRig, album: list[Track]) -> None:
-    error = TagWriteError("tag write failed")
-    error.__cause__ = FfmpegError("ffmpeg failed", category="disk full")
+    error = TagWriteError("tag write failed", category="disk full")
     rig.writer.fails[Path(album[1].file_path)] = error
 
 
@@ -393,8 +391,8 @@ def test_one_bad_track_refuses_the_batch_with_the_single_edits_answer(
         (
             _unreadable_file,
             "track_file_unreadable",
-            "The server doesn't have permission to read this music. "
-            "The server's admin needs to fix it.",
+            'The server doesn\'t have permission to read the file of "Lucky". '
+            "The server's admin needs to fix it. Nothing was changed.",
             False,
         ),
         (

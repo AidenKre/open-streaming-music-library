@@ -48,28 +48,16 @@ def test_ffmpeg_error_of_the_category_is_full() -> None:
     assert not is_disk_full(FfmpegError("ffmpeg exited 1: x", category="exit 1"))
 
 
-def test_wrapper_is_full_through_its_cause() -> None:
-    try:
-        try:
-            raise FfmpegError("ffmpeg exited 1: x", category=DISK_FULL_CATEGORY)
-        except FfmpegError as error:
-            raise TagWriteError("tag write failed") from error
-    except TagWriteError as wrapped:
-        assert is_disk_full(wrapped)
-    try:
-        raise TagWriteError("tag write failed")
-    except TagWriteError as plain:
-        assert not is_disk_full(plain)
+def test_a_failed_tag_write_is_full_when_its_tool_met_a_full_disk() -> None:
+    assert is_disk_full(TagWriteError("tag write failed", category=DISK_FULL_CATEGORY))
+    assert not is_disk_full(TagWriteError("tag write failed", category="exit 1"))
+    assert not is_disk_full(TagWriteError("tag write failed"))
 
 
-def test_cause_is_followed_once_only() -> None:
-    inner = OSError(errno.ENOSPC, "full")
-    middle = RuntimeError("middle")
-    middle.__cause__ = inner
-    outer = RuntimeError("outer")
-    outer.__cause__ = middle
-    assert is_disk_full(middle)
-    assert not is_disk_full(outer)
+def test_an_error_is_judged_by_itself_and_not_by_its_cause() -> None:
+    wrapper = RuntimeError("wrapper")
+    wrapper.__cause__ = OSError(errno.ENOSPC, "full")
+    assert not is_disk_full(wrapper)
 
 
 def test_output_says_disk_full_on_text_and_bytes() -> None:

@@ -10,7 +10,6 @@ from collections.abc import Iterable
 from fastapi import HTTPException
 
 from app.core.api_errors import ApiError
-from app.core.permission_refusal import PERMISSION_REFUSED_MESSAGE
 from app.services.storage_ledger import InsufficientStorage
 
 
@@ -95,11 +94,12 @@ def batch_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
     )
 
 
-def batch_file_unreadable(uuid_id: str) -> TrackEditError:
+def batch_file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
     return TrackEditError(
         500,
         "track_file_unreadable",
-        PERMISSION_REFUSED_MESSAGE,
+        f"The server doesn't have permission to read the file of {_named(title)}. "
+        "The server's admin needs to fix it. Nothing was changed.",
         retryable=False,
         uuid_id=uuid_id,
     )

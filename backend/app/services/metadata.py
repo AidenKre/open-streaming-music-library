@@ -40,7 +40,12 @@ COVER_ART_MAX_PIXELS = 36_000_000
 
 class TagWriteError(Exception):
     """Raised when writing tags to a master file fails (ffmpeg non-zero exit,
-    timeout, or the re-probe verification did not confirm the change)."""
+    timeout, or the re-probe verification did not confirm the change).
+    ``category`` is the tool's own, when it was the tool that failed."""
+
+    def __init__(self, message: str, *, category: str | None = None) -> None:
+        super().__init__(message)
+        self.category = category
 
 
 class TagReadbackError(TagWriteError):
@@ -124,7 +129,7 @@ def write_metadata_tags(
     except FfmpegError as e:
         # The category only: ffmpeg's text names the file and the tag values.
         logger.warning("tag write failed: %s", describe_tool_error(e))
-        raise TagWriteError("tag write failed") from e
+        raise TagWriteError("tag write failed", category=e.category) from e
 
     # Verify the output is still a probe-able audio file (catches a silently
     # corrupt remux). Field-level verification is intentionally light — ffmpeg

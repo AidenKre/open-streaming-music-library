@@ -476,7 +476,7 @@ def test_a_tag_write_that_meets_a_full_disk_reads_the_disk_full_text(
                 "ffmpeg exited 1", "No space left on device", category=DISK_FULL_CATEGORY
             )
         except FfmpegError as error:
-            raise TagWriteError("tag write failed") from error
+            raise TagWriteError("tag write failed", category=error.category) from error
 
     monkeypatch.setattr(conv_mod, "write_metadata_tags", full)
 

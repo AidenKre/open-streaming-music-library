@@ -70,7 +70,7 @@ def _stopped_by_a_track(stop: TrackStopsBatch) -> HTTPException:
         case NewPathOccupied():
             answer = batch_path_occupied(stop.uuid_id, stop.title)
         case MasterFileRefused():
-            answer = batch_file_unreadable(stop.uuid_id)
+            answer = batch_file_unreadable(stop.uuid_id, stop.title)
         case _:
             answer = batch_file_not_written(stop.uuid_id, stop.title, stop.error)
     return answer.to_http()

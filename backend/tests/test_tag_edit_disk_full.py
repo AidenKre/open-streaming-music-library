@@ -415,7 +415,7 @@ def _stage_by_copy(source: Path, dest: Path, tags: object, **_kwargs: object) ->
 
 def _stage_fails(error: FfmpegError) -> Callable[..., NoReturn]:
     def stage(source: object, dest: object, tags: object, **_kwargs: object) -> NoReturn:
-        raise TagWriteError("tag write failed") from error
+        raise TagWriteError("tag write failed", category=error.category) from error
 
     return stage
 
