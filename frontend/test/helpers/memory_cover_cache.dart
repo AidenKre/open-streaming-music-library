@@ -1,8 +1,47 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:file/file.dart' as fs;
 import 'package:file/memory.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/cover_cache.dart';
+
+/// The app's cover cache, of at most [limit] bytes, with its files, its index
+/// and the server in memory.
+class MemoryCoverCache {
+  MemoryCoverCache({
+    this.limit = 150 * 1000 * 1000,
+    int Function(String url)? lengthOf,
+  }) : server = FakeCoverServer(lengthOf: lengthOf);
+
+  final int limit;
+  final FakeCoverServer server;
+  final files = MemoryCoverFiles();
+  final index = MemoryCoverIndex();
+  late final CoverDiskCache cache = open();
+
+  /// Another cache over the same files and index: the next run of the app.
+  CoverDiskCache open() => CoverDiskCache(
+    repo: index,
+    fileSystem: files,
+    fileService: server,
+    limitBytes: limit,
+  );
+
+  Future<void> fetch(String url, [CoverDiskCache? from]) async {
+    await (from ?? cache).getSingleFile(url);
+    await pumpEventQueue();
+  }
+
+  Future<void> put(String url, int length) async {
+    await cache.putFile(url, Uint8List(length), key: url);
+    await pumpEventQueue();
+  }
+
+  Future<bool> holds(String key) async =>
+      await cache.getFileFromCache(key) != null;
+}
 
 /// The cache's files, in memory.
 class MemoryCoverFiles implements FileSystem {

@@ -87,6 +87,11 @@ class CoverDiskCache extends CacheManager {
   late final _ledger = _Ledger(this);
   final _arrivals = <_Arrival>{};
 
+  /// How often the cache was cleared. Who makes a picture from a cached one
+  /// sees by it whether that one has been cleared since.
+  int get clears => _clears;
+  int _clears = 0;
+
   /// The bytes of the cached pictures.
   Future<int> sizeInBytes() => _ledger.sizeInBytes();
 
@@ -126,12 +131,13 @@ class CoverDiskCache extends CacheManager {
     Duration maxAge = const Duration(days: 30),
     String fileExtension = 'file',
   }) async {
+    final cacheKey = key ?? coverCacheKey(url);
     final file = await _arrive(
-      key ?? url,
+      cacheKey,
       () => super.putFile(
         url,
         fileBytes,
-        key: key,
+        key: cacheKey,
         eTag: eTag,
         maxAge: maxAge,
         fileExtension: fileExtension,
@@ -143,6 +149,7 @@ class CoverDiskCache extends CacheManager {
 
   @override
   Future<void> emptyCache() {
+    _clears++;
     for (final arrival in _arrivals) {
       arrival.isOutdated = true;
     }

@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
-import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -103,11 +102,7 @@ void _lookTests() {
 /// The app's own cache, with the small thumbnail of cover 1 in it: [picture] as
 /// a file.
 Future<CoverArtCacheManager> _cacheOf(ui.Image picture) async {
-  final disk = CoverDiskCache(
-    repo: MemoryCoverIndex(),
-    fileSystem: MemoryCoverFiles(),
-    fileService: FakeCoverServer(),
-  );
+  final disk = MemoryCoverCache().cache;
   final file = await picture.toByteData(format: ui.ImageByteFormat.png);
   await disk.putFile(
     'http://s/cover_art/1?size=128',
