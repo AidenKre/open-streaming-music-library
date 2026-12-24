@@ -22,6 +22,7 @@ import '../../helpers/reduced_motion.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
+import '../design/print_stage.dart' show useScreen;
 import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
 import 'app_frame_stage.dart' show setWindow;
@@ -59,11 +60,7 @@ void main() {
     double textScale = 1,
   }) async {
     reduceMotion(tester);
-    if (size != null) {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-    }
+    if (size != null) useScreen(tester, size: size, pixelRatio: 1);
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
