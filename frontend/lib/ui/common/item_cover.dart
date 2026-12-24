@@ -11,6 +11,7 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import 'cover.dart' show Cover, CoverShape;
+import 'crop_marks.dart';
 import 'printed_cover.dart';
 
 /// The cover of an album or the picture of an artist, held on the page the way
@@ -79,28 +80,27 @@ class ItemCover extends StatelessWidget {
       child: Tape.onCover(
         ink: isPlaying ? .firstInk : .borderStrong,
         seed: seed,
-        child: CustomPaint(
-          foregroundPainter: isPasted
-              ? _CropMarksPainter(context.osml.color(.borderStrong))
-              : null,
-          child: isPasted ? _Pasted(child: picture) : picture,
-        ),
+        child: isPasted
+            ? CropMarks(outside: 3, child: _Pasted(child: picture))
+            : picture,
       ),
     );
-    if (!isPlaying || !showsLabel || width < _labelFrom) return taped;
+    if (width < _labelFrom) return taped;
 
+    // Also without the label, so that the picture keeps its place in the tree.
     final isAtTop = width < _labelAtFootFrom;
     return Stack(
       fit: StackFit.expand,
       clipBehavior: Clip.none,
       children: [
         taped,
-        Positioned(
-          left: -6,
-          top: isAtTop ? 8 : null,
-          bottom: isAtTop ? null : -1,
-          child: const _PlayingLabel(),
-        ),
+        if (isPlaying && showsLabel)
+          Positioned(
+            left: -6,
+            top: isAtTop ? 8 : null,
+            bottom: isAtTop ? null : -1,
+            child: const _PlayingLabel(),
+          ),
       ],
     );
   }
@@ -197,31 +197,4 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter old) => ink != old.ink || seed != old.seed;
-}
-
-/// Prints the marks a sheet is cut along, outside the corners of a cover.
-class _CropMarksPainter extends CustomPainter {
-  const _CropMarksPainter(this.ink);
-
-  final Color ink;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final marks = InkMarks.kept(canvas, weight: FontWeight.w500);
-    final cut = (Offset.zero & size).inflate(3);
-    for (final (corner, outward) in [
-      (cut.topLeft, const Offset(-1, -1)),
-      (cut.topRight, const Offset(1, -1)),
-      (cut.bottomLeft, const Offset(-1, 1)),
-      (cut.bottomRight, const Offset(1, 1)),
-    ]) {
-      marks
-        ..strike('-', corner.translate(9 * outward.dx, 0), 11, ink)
-        ..strike('|', corner.translate(0, 10 * outward.dy), 11, ink);
-    }
-    marks.dispose();
-  }
-
-  @override
-  bool shouldRepaint(_CropMarksPainter old) => ink != old.ink;
 }
