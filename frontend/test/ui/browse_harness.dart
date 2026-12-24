@@ -49,8 +49,17 @@ class RecordingAudio extends QueuePlayer {
   /// Click intents of the requests recorded in [calls], in order.
   final List<HistoryIntent?> intents = [];
 
+  /// The transport commands, oldest first. They change nothing.
+  final transport = <String>[];
+
   @override
   AudioState build() => const AudioState();
+
+  @override
+  Future<void> togglePlayPause() async => transport.add('toggle');
+
+  @override
+  Future<void> skipNext() async => transport.add('next');
 
   /// Show [track] as the (paused) current track, so the mini player and the
   /// full player can open in widget tests.

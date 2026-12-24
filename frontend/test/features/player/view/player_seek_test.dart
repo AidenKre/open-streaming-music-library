@@ -1,0 +1,143 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/ui/design/slider.dart';
+
+import '../../../helpers/app_fonts.dart';
+import '../../../helpers/pump_app.dart';
+import '../../../ui/design/slider_rig.dart' show isSliderFocused;
+import '../player_harness.dart';
+import 'player_stage.dart';
+
+/// The slider of the wide bar over the real view models.
+void main() {
+  setUpAll(loadAppFonts);
+
+  _dragTests();
+  _interruptedTests();
+  _oneStepTests();
+}
+
+final _track = playerTrack('night', title: 'Night Drive');
+
+/// The track of 4:12 at [seconds].
+AudioState _playingAt(int seconds, {int itemId = 1}) => playingAt(
+  Duration(seconds: seconds),
+  track: _track,
+  itemId: itemId,
+  length: sampleLength,
+);
+
+/// Shows the wide bar at 1:48 of the track.
+Future<PlayerHarness> _show(WidgetTester tester) async {
+  final harness = PlayerHarness(playing: _playingAt(108));
+  await pumpApp(
+    tester,
+    const PlayerPlace(),
+    surface: const Size(1280, 800),
+    wrap: (place, _) => UncontrolledProviderScope(
+      container: harness.container,
+      child: playerApp(place),
+    ),
+  );
+  return harness;
+}
+
+/// Has the player report that it is at [seconds] of the entry [itemId].
+Future<void> _report(
+  WidgetTester tester,
+  PlayerHarness harness,
+  int seconds, {
+  int itemId = 1,
+}) async {
+  harness.player.report(_playingAt(seconds, itemId: itemId));
+  await tester.pump();
+}
+
+/// The place on the line for [part] of the track.
+Offset _at(WidgetTester tester, double part) {
+  final line = tester.getRect(find.byType(Slider));
+  return Offset(line.left + line.width * part, line.center.dy);
+}
+
+/// Puts a finger on the line and moves it to 3:09, three quarters of it.
+Future<TestGesture> _dragToThreeQuarters(WidgetTester tester) async {
+  final finger = await tester.startGesture(_at(tester, 0.25));
+  for (final part in [0.4, 0.6, 0.75]) {
+    await finger.moveTo(_at(tester, part));
+    await tester.pump();
+  }
+  return finger;
+}
+
+void _dragTests() {
+  testWidgets('a drag shows the place under the finger, whatever the player '
+      'reports meanwhile, and sends one seek when it is let go', (
+    tester,
+  ) async {
+    final harness = await _show(tester);
+    final finger = await _dragToThreeQuarters(tester);
+    expect(find.text('3:09'), findsOneWidget);
+    await _report(tester, harness, 112);
+    expect(find.text('3:09'), findsOneWidget);
+
+    await finger.moveTo(_at(tester, 0.5));
+    await tester.pump();
+    expect(harness.player.calls, isEmpty);
+
+    await finger.up();
+    await tester.pump();
+    expect(harness.player.calls, ['seek 126000']);
+    expect(find.text('2:06'), findsOneWidget);
+  });
+}
+
+void _interruptedTests() {
+  testWidgets('a drag that the system takes away sends no seek, and the player '
+      'is followed again', (tester) async {
+    final harness = await _show(tester);
+    final finger = await _dragToThreeQuarters(tester);
+
+    await finger.cancel();
+    await _report(tester, harness, 120);
+    expect(harness.player.calls, isEmpty);
+    expect(find.text('2:00'), findsOneWidget);
+  });
+
+  testWidgets('a drag that began in one track sends no seek in the next, and '
+      'the drag after it does', (tester) async {
+    final harness = await _show(tester);
+    final finger = await _dragToThreeQuarters(tester);
+    await _report(tester, harness, 1, itemId: 2);
+    await finger.moveTo(_at(tester, 0.5));
+    await finger.up();
+    await tester.pump();
+    expect(harness.player.calls, isEmpty);
+    expect(find.text('0:01'), findsOneWidget);
+
+    final next = await _dragToThreeQuarters(tester);
+    await next.up();
+    await tester.pump();
+    expect(harness.player.calls, ['seek 189000']);
+  });
+}
+
+void _oneStepTests() {
+  testWidgets('a tap on the line sends one seek to its place, and an arrow key '
+      'one 5 seconds on', (tester) async {
+    final harness = await _show(tester);
+    await tester.tapAt(_at(tester, 0.5));
+    await tester.pump();
+    expect(harness.player.calls, ['seek 126000']);
+
+    await _report(tester, harness, 126);
+    for (var presses = 0; !isSliderFocused() && presses < 20; presses++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(harness.player.calls, ['seek 126000', 'seek 131000']);
+  });
+}
