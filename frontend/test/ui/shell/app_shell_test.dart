@@ -12,7 +12,6 @@ import 'package:frontend/ui/feed/feed_header.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
@@ -21,6 +20,7 @@ import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
@@ -91,7 +91,7 @@ void main() {
     // dispatch starts there).
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         overrides: [
           browseControlsProvider.overrideWithValue(browse),
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),

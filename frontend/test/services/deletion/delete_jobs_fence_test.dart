@@ -95,7 +95,7 @@ void main() {
     });
   });
 
-  group('a reset in the middle (exit proof; 8-A03)', () {
+  group('a reset in the middle', () {
     test('a late acceptance after the fence is a no-op', () async {
       final hold = Completer<DeletionJobDto>();
       h.api.onCreateJob = (_) => hold.future;

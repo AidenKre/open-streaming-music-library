@@ -9,8 +9,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
+from app.core.api_errors import cover_art_not_found
 from app.core.byte_range import ranged_file_response
-from app.core.media_types import CODEC_MIME, MIME_EXTENSION
+from app.core.media_types import CODEC_MIME, COVER_ART_MIME, MIME_EXTENSION
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
@@ -178,7 +179,8 @@ def get_changes(
     """Revision-based incremental sync. Returns ordered upsert/delete entries
     with ``revision > after_revision``; the client persists the last applied
     entry's revision and pages until ``nextCursor`` is null. ``after_revision=0``
-    is a full resync."""
+    is a full resync. An entry's revision is its place in the stream, not the
+    revision of the track inside it (see ``ChangeEntry``)."""
     try:
         changes, latest_revision, next_cursor = library.get_changes(
             after_revision=after_revision, limit=limit
@@ -214,31 +216,40 @@ def get_changes(
     )
 
 
-_IMAGE_MIME: dict[str, str] = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-    ".gif": "image/gif",
-    ".bmp": "image/bmp",
-    ".tiff": "image/tiff",
-}
-
-
 @router.get("/cover_art/{cover_art_id}")
 def get_cover_art(
+    request: Request,
     cover_art_id: int = Path(..., le=SQLITE_INTEGER_MAX),
+    size: int | None = Query(None),
     library: Library = Depends(current_library),
 ) -> FileResponse:
+    """The stored picture, or with ``size`` its JPEG thumbnail
+    (``THUMBNAIL_SIZES``; any other size is 422)."""
     art = library.get_owned_cover_art(cover_art_id)
     path = None if art is None else art.file_path
     if path is None or not path.exists():
-        raise HTTPException(status_code=404, detail="Cover art not found")
-    media_type = _IMAGE_MIME.get(path.suffix.lower(), "image/jpeg")
+        raise cover_art_not_found()
+    if size is not None:
+        try:
+            thumbnail = request.app.state.cover_art_manager.get_thumbnail(cover_art_id, size)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Unsupported thumbnail size") from exc
+        if thumbnail is None:
+            raise cover_art_not_found()
+        if thumbnail != path:
+            return FileResponse(
+                thumbnail,
+                media_type="image/jpeg",
+                headers={"Cache-Control": "private, max-age=31536000, immutable"},
+            )
+    media_type = COVER_ART_MIME.get(path.suffix.lower(), "image/jpeg")
     return FileResponse(
         path,
         media_type=media_type,
-        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+        # The full picture standing in for a thumbnail must not be kept as one.
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable" if size is None else "no-store"
+        },
     )
 
 
