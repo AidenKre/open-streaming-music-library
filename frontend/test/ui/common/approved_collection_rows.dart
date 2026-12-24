@@ -74,10 +74,10 @@ List<RowAction> _actions() => [
 const _artists = <(String, String, String, SamplePicture)>[
   ('Halcyon Pier', '6 albums', '54 tracks · 194 min', .halcyonPier),
   ('Lantern Coast', '3 albums', '28 tracks · 105 min', .lanternCoast),
-  ('Mira Velde', '5 albums · 7 singles', '56 tracks · 202 min', .signalDrift),
-  ('Oda Brink', '2 albums', '20 tracks · 68 min', .quietHours),
-  ('The Quiet Engines', '4 albums', '37 tracks · 136 min', .cinderRoad),
-  ('Tessel Grey', '3 albums', '24 tracks · 83 min', .paperOrchard),
+  ('Mira Velde', '5 albums · 7 singles', '56 tracks · 202 min', .miraVelde),
+  ('Oda Brink', '2 albums', '20 tracks · 68 min', .odaBrink),
+  ('The Quiet Engines', '4 albums', '37 tracks · 136 min', .theQuietEngines),
+  ('Tessel Grey', '3 albums', '24 tracks · 83 min', .tesselGrey),
 ];
 
 /// The approved page has a Play with its word where the row has two round
@@ -111,7 +111,7 @@ List<DrawnCollectionRow> _artistsOnCompact(PictureOf pictureOf) => [
 
 ArtistRow _found(PictureOf pictureOf, String facts) => ArtistRow(
   id: 'artist-2',
-  cover: ClipOval(child: pictureOf(.signalDrift)),
+  cover: ClipOval(child: pictureOf(.miraVelde)),
   name: 'Mira Velde',
   factLines: [facts],
   actions: _actions(),
@@ -164,12 +164,20 @@ const _albums = <(String, String, int, int, String, double, SamplePicture)>[
     11,
     'Friday',
     810,
-    .paperOrchard,
+    .longDivision,
   ),
   ('Two Lamps', 'Lantern Coast', 2020, 11, 'last week', 1009, .twoLamps),
-  ('Weather Report', 'Tessel Grey', 2023, 10, '2 weeks ago', 991, .quietHours),
-  ('Ferry Songs', 'Oda Brink', 2022, 11, '3 weeks ago', 991, .cinderRoad),
-  ('Grey Weather', 'Tessel Grey', 2025, 6, '3 weeks ago', 991, .saltAndSignal),
+  (
+    'Weather Report',
+    'Tessel Grey',
+    2023,
+    10,
+    '2 weeks ago',
+    991,
+    .weatherReport,
+  ),
+  ('Ferry Songs', 'Oda Brink', 2022, 11, '3 weeks ago', 991, .ferrySongs),
+  ('Grey Weather', 'Tessel Grey', 2025, 6, '3 weeks ago', 991, .greyWeather),
   (
     'Northbound Light',
     'Tessel Grey',
@@ -177,7 +185,7 @@ const _albums = <(String, String, int, int, String, double, SamplePicture)>[
     8,
     'last month',
     1000,
-    .signalDrift,
+    .northboundLight,
   ),
 ];
 

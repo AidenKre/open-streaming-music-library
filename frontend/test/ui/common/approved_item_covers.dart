@@ -34,7 +34,7 @@ final approvedItemCovers = <DrawnItemCovers>[
         .signalFires,
       ]),
       ..._line(const Offset(22, 513), 166, 180, const [
-        .paperOrchard,
+        .longDivision,
         .twoLamps,
       ]),
     ],
@@ -47,16 +47,16 @@ final approvedItemCovers = <DrawnItemCovers>[
       ..._line(const Offset(46, 190), 140, 163, const [
         .whiteRoom,
         .signalFires,
-        .paperOrchard,
+        .longDivision,
         .twoLamps,
-        .quietHours,
+        .weatherReport,
       ]),
       ..._line(const Offset(46, 392), 140, 163, const [
-        .cinderRoad,
-        .saltAndSignal,
-        .signalDrift,
-        .lowTideHymns,
-        .signalFires,
+        .ferrySongs,
+        .greyWeather,
+        .northboundLight,
+        .lampRow,
+        .tidalGlass,
       ]),
     ],
   ),
@@ -115,7 +115,7 @@ final approvedItemCovers = <DrawnItemCovers>[
           .saltAndSignal,
           .whiteRoom,
           .signalFires,
-          .paperOrchard,
+          .longDivision,
           .twoLamps,
         ],
       ).indexed)
@@ -151,10 +151,10 @@ List<DrawnItemCover> _line(
 
 List<DrawnItemCover> _artists(Offset first, double pitch, int count) => [
   for (final (index, picture) in const <SamplePicture>[
-    .signalDrift,
+    .miraVelde,
     .lanternCoast,
-    .cinderRoad,
-    .quietHours,
+    .theQuietEngines,
+    .odaBrink,
     .halcyonPier,
   ].take(count).indexed)
     (

@@ -12,6 +12,7 @@ import 'collection_words.dart';
 import 'item_cover.dart';
 import 'playing_bars.dart';
 import 'row_buttons.dart';
+import 'row_lines.dart';
 import 'row_parts.dart';
 import 'row_press.dart';
 import 'row_words.dart';
@@ -204,7 +205,9 @@ class ArtistRowFace extends StatelessWidget {
         Padding(
           padding: EdgeInsets.only(top: places.actions - places.nameLine),
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 0.65 * width),
+            constraints: BoxConstraints(
+              maxWidth: LinesBesideActions.actionsShare * width,
+            ),
             child: RowActionButtons(
               row.actions,
               isShown: input.isActive,

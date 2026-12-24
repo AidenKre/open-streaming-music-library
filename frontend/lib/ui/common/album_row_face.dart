@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/typed_width.dart';
@@ -7,8 +5,8 @@ import 'package:frontend/ui/design/typed_width.dart';
 import 'album_row.dart';
 import 'collection_words.dart';
 import 'item_cover.dart';
-import 'playing_bars.dart';
 import 'row_buttons.dart';
+import 'row_lines.dart';
 import 'row_parts.dart';
 import 'row_press.dart';
 import 'row_words.dart';
@@ -70,7 +68,7 @@ class AlbumRowFace extends StatelessWidget {
               ),
             ),
             const SizedBox(width: _coverGap),
-            Expanded(child: _body()),
+            Expanded(child: _body(context)),
             if (_hasMore)
               RowMoreSlot(
                 look: input.isWide ? .framedWide : .framed,
@@ -89,31 +87,11 @@ class AlbumRowFace extends StatelessWidget {
 
   RowWord? get _state => row.download.stateOn(isWide: input.isWide);
 
-  /// The lines, what stands beside them, and the actions.
-  Widget _body() => LayoutBuilder(
-    builder: (context, room) => Row(
-      children: [
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, open) => _words(context, open.maxWidth),
-          ),
-        ),
-        if (input.isWide && !_isPicking && row.actions.isNotEmpty)
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: math.min(
-                0.65 * room.maxWidth,
-                math.max(0, room.maxWidth - _leastLines(context)),
-              ),
-            ),
-            child: RowActionButtons(
-              row.actions,
-              isShown: input.isActive,
-              isSmall: false,
-            ),
-          ),
-      ],
-    ),
+  Widget _body(BuildContext context) => LinesBesideActions(
+    lines: _words,
+    actions: input.isWide && !_isPicking ? row.actions : const [],
+    areActionsShown: input.isActive,
+    leastLinesWidth: _leastLines(context),
   );
 
   /// The room in which the state of the download is whole under the title,
@@ -125,15 +103,15 @@ class AlbumRowFace extends StatelessWidget {
             context,
             RowWords.spanOf(context.osml, [state], step: .detail),
           ).ceilToDouble() +
-          (row.isPlaying ? _besideWidth(context, const []) : 0),
+          (row.isPlaying ? _beside(const []).widthAt(context) : 0),
   };
 
-  /// Before what stands beside the lines.
-  static const _gap = 12.0;
+  BesideLines _beside(List<RowWord> words) =>
+      BesideLines(words, hasBars: row.isPlaying);
 
-  /// On a wide layout the detail and the state stand beside the lines where 60%
-  /// of [width] are enough for them, and else in the second line, as on a
-  /// compact one. The word 'Playing' is left out where it has no room.
+  /// On a wide layout the detail and the state stand beside the lines where
+  /// their part of [width] is enough for them, and else in the second line, as
+  /// on a compact one. The word 'Playing' is left out where it has no room.
   Widget _words(BuildContext context, double width) {
     final state = _state;
     final detail = switch (row.detail) {
@@ -141,7 +119,7 @@ class AlbumRowFace extends StatelessWidget {
       final detail => RowWord(detail),
     };
     bool fits(List<RowWord> words) =>
-        _besideWidth(context, words) <= 0.6 * width;
+        _beside(words).widthAt(context) <= BesideLines.largestShare * width;
 
     final marks = [?detail, ?state];
     final areBeside = input.isWide && fits(marks);
@@ -164,25 +142,10 @@ class AlbumRowFace extends StatelessWidget {
             ),
           ),
         ),
-        if (row.isPlaying) ...[
-          const SizedBox(width: _gap),
-          _part(const PlayingBars()),
-          SizedBox(width: _afterBars(beside)),
-        ],
-        if (beside.isNotEmpty) ...[
-          if (!row.isPlaying) const SizedBox(width: _gap),
-          _part(RowWords(beside)),
-        ],
+        if (row.isPlaying || beside.isNotEmpty) _part(_beside(beside)),
       ],
     );
   }
-
-  double _afterBars(List<RowWord> words) => words.isEmpty ? 3 : 11;
-
-  double _besideWidth(BuildContext context, List<RowWord> words) =>
-      _gap +
-      (row.isPlaying ? PlayingBars.widthAt(context) + _afterBars(words) : 0) +
-      typedWidth(context, RowWords.spanOf(context.osml, words)).ceil();
 
   Widget _lines(
     BuildContext context, {

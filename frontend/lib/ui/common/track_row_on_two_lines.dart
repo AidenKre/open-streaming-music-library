@@ -1,12 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
-import 'package:frontend/ui/design/typed_width.dart';
 
-import 'playing_bars.dart';
-import 'row_buttons.dart';
+import 'row_lines.dart';
 import 'row_words.dart';
 import 'track_row.dart';
 import 'track_row_parts.dart';
@@ -79,38 +76,26 @@ class TrackRowOnTwoLines extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, room) => Row(
-      children: [
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, open) => _words(context, open.maxWidth),
-          ),
-        ),
-        if (isWide && row.hasActions)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 0.65 * room.maxWidth),
-            child: RowActionButtons(
-              row.actions,
-              isShown: isActive,
-              isSmall: false,
-            ),
-          ),
-      ],
-    ),
+  Widget build(BuildContext context) => LinesBesideActions(
+    lines: _words,
+    actions: isWide && row.hasActions ? row.actions : const [],
+    areActionsShown: isActive,
   );
 
-  /// The lines and what stands beside them, which gets at most 60% of [width].
-  /// Where that is too little for all of it, Download is left out.
+  /// The lines and what stands beside them, which gets only a part of
+  /// [width]. Where that is too little for all of it, Download is left out.
   Widget _words(BuildContext context, double width) {
     final downloadWidth = isWide && row.offersDownload
-        ? _gap + TrackRowDownload(row).widthAt(context) + _afterDownload
+        ? BesideLines.gap +
+              TrackRowDownload(row).widthAt(context) +
+              _afterDownload
         : 0.0;
+    final beside = _beside;
+    final room = BesideLines.largestShare * width;
     final hasDownload =
         downloadWidth > 0 &&
-        downloadWidth + math.max(_leastBeside, _besideWidth(context)) <=
-            0.6 * width;
-    final beside = 0.6 * width - (hasDownload ? downloadWidth : 0);
+        downloadWidth + math.max(_leastBeside, beside.widthAt(context)) <= room;
+    final besideWidth = room - (hasDownload ? downloadWidth : 0);
     return Row(
       children: [
         Expanded(
@@ -128,22 +113,24 @@ class TrackRowOnTwoLines extends StatelessWidget {
         ),
         if (hasDownload)
           Padding(
-            padding: const EdgeInsets.only(left: _gap, right: _afterDownload),
+            padding: const EdgeInsets.only(
+              left: BesideLines.gap,
+              right: _afterDownload,
+            ),
             child: TrackRowDownload(row),
           ),
-        if (beside >= _leastBeside)
+        if (besideWidth >= _leastBeside)
           TrackRowPart(
             row,
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: beside),
-              child: _beside(),
+              constraints: BoxConstraints(maxWidth: besideWidth),
+              child: beside,
             ),
           ),
       ],
     );
   }
 
-  static const _gap = 12.0;
   static const _afterDownload = 6.0;
 
   /// Below this, nothing of use fits beside the lines.
@@ -184,32 +171,11 @@ class TrackRowOnTwoLines extends StatelessWidget {
   /// cover is marked as playing by its ground and its words alone.
   bool get _hasBars => row.isPlaying && (isWide || row.cover != null);
 
-  double get _afterBars => _besideLines.isEmpty ? 3 : 11;
-
-  /// How wide all that stands beside the lines is, without Download.
-  double _besideWidth(BuildContext context) {
-    final words = _besideLines;
-    return (_hasBars ? PlayingBars.widthAt(context) + _afterBars : 0) +
-        (words.isEmpty
-            ? 0
-            : _gap + typedWidth(context, RowWords.spanOf(context.osml, words)));
-  }
-
-  Widget _beside() {
-    final words = _besideLines;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (words.isNotEmpty) const SizedBox(width: _gap),
-        if (_hasBars) ...[const PlayingBars(), SizedBox(width: _afterBars)],
-        if (words.isNotEmpty)
-          Flexible(
-            child: RowWords(
-              words,
-              explanation: _hasStatesBeside ? row.codecExplanation : null,
-            ),
-          ),
-      ],
-    );
-  }
+  /// All that stands beside the lines but Download.
+  BesideLines get _beside => BesideLines(
+    _besideLines,
+    hasBars: _hasBars,
+    hasGap: _besideLines.isNotEmpty,
+    explanation: _hasStatesBeside ? row.codecExplanation : null,
+  );
 }
