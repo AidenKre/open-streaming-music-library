@@ -27,6 +27,7 @@ import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
+import 'download_job.dart';
 import 'fake_recents_pager.dart' show track;
 import 'test_offline.dart';
 
@@ -311,8 +312,8 @@ ConversionJob conversionJob(int jobId, ConversionStatus status) =>
       status: status,
     );
 
-DownloadJob downloadJob(String uuidId, DownloadStatus status) => DownloadJob(
-  uuidId: uuidId,
+DownloadJob downloadJob(String uuidId, DownloadStatus status) => trackJob(
+  uuidId,
   title: 'Song',
   artist: 'Artist',
   quality: 'original',

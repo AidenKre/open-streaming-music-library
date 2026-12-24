@@ -26,6 +26,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -92,7 +93,10 @@ class UploadIntentRecord {
   final String? parentItemUuid;
   final int selectionIndex;
   final String displayName;
+
+  /// The state's name as it was stored; [state] is what it means.
   final String lastState;
+  UploadItemState get state => UploadItemState.of(lastState);
   final String? lastErrorCode;
   final String? operationUuid;
   final String? transferOperationUuid;

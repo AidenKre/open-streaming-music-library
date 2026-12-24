@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 /// Lifecycle state of a [DownloadJob], modelled as a sealed hierarchy so the
@@ -39,7 +40,14 @@ class Failed extends DownloadStatus {
   /// The server's own sentence for a final refusal, shown as it is; null
   /// for every other failure. In memory only, like [message].
   final String? serverSentence;
-  const Failed({required this.message, this.serverSentence});
+
+  /// The server refused for good.
+  final bool isFinal;
+  const Failed({
+    required this.message,
+    this.serverSentence,
+    this.isFinal = false,
+  });
 
   /// Whether another try could go better: false once the server refused for
   /// good.
@@ -50,25 +58,8 @@ class Failed extends DownloadStatus {
 /// users can have at most one in-flight download per uuid.
 @immutable
 class DownloadJob {
-  final String uuidId;
-  final String? title;
-  final String? artist;
-  final int? albumId;
-  final int? artistId;
-
-  /// The track's album tag: null, or blank, for a single, though the singles of
-  /// an artist and year have an [albumId].
-  final String? albumTitle;
-  final int? coverArtId;
-
-  /// The track's length in seconds.
-  final double? duration;
-
-  /// The size of the track's file on the server.
-  final int? masterSizeBytes;
-
-  /// The bitrate of the track's file on the server.
-  final double? masterBitrateKbps;
+  /// The track as it was when the job was made.
+  final TrackUI track;
   final String quality;
   final DownloadStatus status;
   // When non-null, this job is a "replace" of an existing download at the
@@ -82,21 +73,14 @@ class DownloadJob {
   final String? unsupportedCodec;
 
   const DownloadJob({
-    required this.uuidId,
-    required this.title,
-    required this.artist,
+    required this.track,
     required this.quality,
     required this.status,
-    this.albumId,
-    this.artistId,
-    this.albumTitle,
-    this.coverArtId,
-    this.duration,
-    this.masterSizeBytes,
-    this.masterBitrateKbps,
     this.replacesFilePath,
     this.unsupportedCodec,
   });
+
+  String get uuidId => track.uuidId;
 
   bool get isQueued => status is Queued;
   bool get isActive => status is Active;
@@ -115,22 +99,13 @@ class DownloadJob {
   /// known.
   int? get expectedBytes => expectedDownloadBytes(
     quality: quality,
-    duration: duration,
-    masterSizeBytes: masterSizeBytes,
-    masterBitrateKbps: masterBitrateKbps,
+    duration: track.duration,
+    masterSizeBytes: track.masterSizeBytes,
+    masterBitrateKbps: track.bitrateKbps,
   );
 
   DownloadJob withStatus(DownloadStatus status) => DownloadJob(
-    uuidId: uuidId,
-    title: title,
-    artist: artist,
-    albumId: albumId,
-    artistId: artistId,
-    albumTitle: albumTitle,
-    coverArtId: coverArtId,
-    duration: duration,
-    masterSizeBytes: masterSizeBytes,
-    masterBitrateKbps: masterBitrateKbps,
+    track: track,
     quality: quality,
     status: status,
     replacesFilePath: replacesFilePath,

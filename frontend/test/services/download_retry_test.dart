@@ -148,10 +148,10 @@ void _factsTests() {
           (
             job.uuidId,
             job.isCompleted,
-            job.albumTitle,
-            job.coverArtId,
-            job.duration,
-            job.masterSizeBytes,
+            job.track.album,
+            job.track.coverArtId,
+            job.track.duration,
+            job.track.masterSizeBytes,
           ),
       ],
       const [
@@ -195,7 +195,7 @@ void _retryTests() {
     expect(
       [
         for (final job in rig.jobs)
-          (job.uuidId, job.title, job.quality, job.isQueued),
+          (job.uuidId, job.track.title, job.quality, job.isQueued),
       ],
       unorderedEquals([
         ('a', 'Track a', '192', false),

@@ -145,7 +145,7 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
 });
 
 /// True iff any queued/active job belongs to the scope picked by [scopeId]
-/// (e.g. `(j) => j.albumId`). One implementation shared by the album/artist
+/// (e.g. `(j) => j.track.albumId`). One implementation shared by the album/artist
 /// variants so a fix can't land in one and miss the other.
 bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
   final manager = ref.watch(downloadManagerListenableProvider);
@@ -154,12 +154,12 @@ bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
 
 /// True iff any queued/active jobs belong to the given album.
 final albumIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, albumId) => _isDownloading(ref, albumId, (j) => j.albumId),
+  (ref, albumId) => _isDownloading(ref, albumId, (j) => j.track.albumId),
 );
 
 /// True iff any queued/active jobs belong to the given artist.
 final artistIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, artistId) => _isDownloading(ref, artistId, (j) => j.artistId),
+  (ref, artistId) => _isDownloading(ref, artistId, (j) => j.track.artistId),
 );
 
 /// Recomputes the calling count map when a sync or a single-track refresh

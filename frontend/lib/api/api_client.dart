@@ -114,6 +114,11 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
+/// A 2xx answer whose body is not JSON at all.
+class MalformedBodyException extends ApiException {
+  MalformedBodyException(super.statusCode, super.message);
+}
+
 /// How [ApiException.message] starts for a 2xx answer whose body is not
 /// JSON at all; [ApiClient.healthCheck] reports it as
 /// [HealthResult.bodyNotJson].

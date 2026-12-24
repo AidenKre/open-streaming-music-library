@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -37,6 +38,9 @@ class TrackSyncState {
   /// restored from an older backup (`ServerRegressedException`): a Retry
   /// cannot help, only a reset. Set and cleared with [libraryError].
   final bool libraryServerRestored;
+
+  /// How the last library sync ended, or that one runs.
+  SyncLine get library => throw UnimplementedError();
   final int queueMutationVersion;
   final int downloadMutationVersion;
   final Set<int> affectedQueueSessionIds;

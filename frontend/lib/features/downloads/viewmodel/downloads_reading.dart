@@ -53,4 +53,4 @@ DownloadsReading watchDownloadsReading(Ref ref) {
 /// without the name of an album: the singles of an artist share an album id and
 /// are no album to a person.
 int? rowAlbumOf(DownloadJob job) =>
-    namesAlbum(job.albumTitle) ? job.albumId : null;
+    namesAlbum(job.track.album) ? job.track.albumId : null;
