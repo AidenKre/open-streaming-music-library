@@ -13,7 +13,6 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -28,7 +27,6 @@ import '../../helpers/test_credentials.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
-import '../fake_player_controls.dart';
 import '../fake_session_controls.dart';
 import 'app_frame_stage.dart' show setWindow;
 
@@ -54,7 +52,6 @@ class SignedInStage {
       harness = await BrowseHarness.create(_db);
       _wasShown = false;
       session = FakeSessionControls();
-      player = FakePlayerControls();
       browse = CountingBrowse();
       suggestions = FakeHomeSuggestionsControls();
     });
@@ -88,7 +85,6 @@ class SignedInStage {
   late BrowseHarness harness;
   late bool _wasShown;
   late FakeSessionControls session;
-  late FakePlayerControls player;
   late CountingBrowse browse;
   late FakeHomeSuggestionsControls suggestions;
 
@@ -146,7 +142,6 @@ class SignedInStage {
           ),
           credentialStoreTestOverride(),
           sessionControlsProvider.overrideWithValue(session),
-          playerControlsProvider.overrideWithValue(player),
           browseControlsProvider.overrideWithValue(browse),
           homeSuggestionsControlsProvider.overrideWithValue(suggestions),
           ...overrides,

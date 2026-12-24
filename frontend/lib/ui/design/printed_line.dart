@@ -17,7 +17,12 @@ typedef _Setting = ({
   /// How far before the value the last sign stands.
   double shortOfValue,
   MarkLine dashes,
+
+  /// How far after the value the dashes begin.
   double dashesFrom,
+
+  /// Whether the dashes begin at the start of a line that has no signs.
+  bool fillsEmptyLine,
   FontWeight dashesWeight,
   bool isPrintedTwice,
   Size handle,
@@ -91,9 +96,10 @@ class _LinePainter extends CustomPainter {
       signs: '=',
       size: 10,
       gap: 6,
-      shortOfValue: 2,
+      shortOfValue: 0,
       dashes: const MarkLine('-', gap: 6, size: 10),
       dashesFrom: 6,
+      fillsEmptyLine: true,
       dashesWeight: FontWeight.w500,
       isPrintedTwice: false,
       handle: const Size(7, 20),
@@ -105,6 +111,7 @@ class _LinePainter extends CustomPainter {
       shortOfValue: 8,
       dashes: _looseDashes,
       dashesFrom: 10,
+      fillsEmptyLine: false,
       dashesWeight: FontWeight.w400,
       isPrintedTwice: false,
       handle: const Size(7, 20),
@@ -116,6 +123,7 @@ class _LinePainter extends CustomPainter {
       shortOfValue: 8,
       dashes: _looseDashes,
       dashesFrom: 10,
+      fillsEmptyLine: false,
       dashesWeight: FontWeight.w400,
       isPrintedTwice: true,
       handle: const Size(9, 28),
@@ -131,12 +139,12 @@ class _LinePainter extends CustomPainter {
     if (value case final value?) {
       // On a whole pixel the handle keeps its shape from value to value.
       final reached = (size.width * value).roundToDouble();
-      _paintDashes(
-        canvas,
-        start.translate(reached + _setting.dashesFrom, 0),
-        size.width,
-      );
-      _paintSigns(heavy, start, reached);
+      final hasSigns = reached >= 8;
+      final dashesFrom = hasSigns || !_setting.fillsEmptyLine
+          ? reached + _setting.dashesFrom
+          : 0.0;
+      _paintDashes(canvas, start.translate(dashesFrom, 0), size.width);
+      if (hasSigns) _paintSigns(heavy, start, reached);
       if (inks.handle case final ink?) {
         _paintHandle(canvas, start.translate(reached, 1), ink);
       }
@@ -168,7 +176,6 @@ class _LinePainter extends CustomPainter {
   void _paintSigns(InkMarks marks, Offset start, double reached) {
     final _Setting(:signs, :size, :gap, :shortOfValue, :isPrintedTwice) =
         _setting;
-    if (reached < 8) return;
     final end = start.translate(reached - shortOfValue, 0);
     if (isPrintedTwice) {
       const secondPrint = Offset(3, 3);

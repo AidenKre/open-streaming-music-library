@@ -20,9 +20,11 @@ void main() {
   _commandTests();
   _openTests();
   _buttonStateTests();
+  _buttonSizeTests();
   _barsTests();
   _lineTests();
   _timeTests();
+  _sliderPlaceTests();
   _nothingPlayingTests();
 }
 
@@ -95,21 +97,17 @@ void _buttonStateTests() {
   testWidgets('the play button shows what the listener wants, also while the '
       'track loads', (tester) async {
     for (final width in [390.0, 1280.0]) {
-      for (final (state, label) in [
-        (playerWith(), 'Pause'),
-        (playerWith(playing: false), 'Play'),
-        (playerWith(loading: true), 'Pause'),
-        (playerWith(playing: false, loading: true), 'Play'),
+      for (final (state, label, sign) in [
+        (playerWith(), 'Pause', OsmlSign.pause),
+        (playerWith(playing: false), 'Play', OsmlSign.play),
+        (playerWith(loading: true), 'Pause', OsmlSign.pause),
+        (playerWith(playing: false, loading: true), 'Play', OsmlSign.play),
       ]) {
         await showPlayer(tester, state, width: width);
         final buttons = playerButtons(tester);
         final play = buttons[buttons.length ~/ 2];
         expect(play.label, label, reason: '$width');
-        expect(
-          play.sign,
-          label == 'Play' ? OsmlSign.play : OsmlSign.pause,
-          reason: '$width',
-        );
+        expect(play.sign, sign, reason: '$width');
         expect(play.isBusy, isFalse, reason: '$width');
       }
     }
@@ -130,6 +128,25 @@ void _buttonStateTests() {
         expect(buttons.last.label, repeat, reason: '$width');
         expect(buttons.last.isOn, repeatOn, reason: '$width $repeat');
       }
+    }
+  });
+}
+
+void _buttonSizeTests() {
+  testWidgets('the mini player has smaller buttons than the wide bar', (
+    tester,
+  ) async {
+    for (final (width, size) in [
+      (390.0, RoundButtonSize.miniPlayer),
+      (480.0, RoundButtonSize.miniPlayer),
+      (1000.0, RoundButtonSize.small),
+    ]) {
+      await showPlayer(tester, playerWith(), width: width);
+      expect(
+        {for (final button in playerButtons(tester)) button.size},
+        {size},
+        reason: '$width',
+      );
     }
   });
 }
@@ -220,6 +237,26 @@ void _timeTests() {
 
     await showPlayer(tester, playerWith(artist: null), width: 390);
     expect(_textsOf(tester), ['Night Drive']);
+  });
+}
+
+void _sliderPlaceTests() {
+  testWidgets('the slider stays where it is when the position gets another '
+      'digit', (tester) async {
+    Future<Rect> sliderAt(Duration position) async {
+      await showPlayer(
+        tester,
+        playerWith(length: const Duration(minutes: 12)),
+        width: 1280,
+        position: position,
+      );
+      return tester.getRect(find.byType(Slider));
+    }
+
+    expect(
+      await sliderAt(const Duration(minutes: 10)),
+      await sliderAt(const Duration(minutes: 9, seconds: 59)),
+    );
   });
 }
 

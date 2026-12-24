@@ -9,13 +9,12 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/slider.dart';
 import 'package:frontend/ui/design/typed_width.dart';
 
-/// The position in the track, a slider that moves it, and the [length], in one
+/// The position in the [track], a slider that moves it, and the length, in one
 /// line as wide as its room.
 class PlayerSeekLine extends ConsumerStatefulWidget {
-  const PlayerSeekLine({super.key, required this.length});
+  const PlayerSeekLine({super.key, required this.track});
 
-  /// Null while it is unknown.
-  final Duration? length;
+  final PlayerTrack track;
 
   static const _beforeSlider = 12.0;
   static const _afterSlider = 14.0;
@@ -48,10 +47,20 @@ double _widthOf(BuildContext context, Duration time) => typedWidth(
 class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
   bool _isDragged = false;
 
-  PlayerCommands get _commands => ref.read(playerCommandsProvider);
+  /// Kept for [dispose], which cannot read a provider.
+  late PlayerCommands _commands;
 
   Duration? get _seekableLength =>
-      isSeekableLength(widget.length) ? widget.length : null;
+      widget.track.canSeek ? widget.track.length : null;
+
+  @override
+  void dispose() {
+    if (_isDragged) {
+      // No provider may change while the tree is built.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _seekNowhere());
+    }
+    super.dispose();
+  }
 
   /// The place at [value], from 0 to 1, of a track of [length].
   Duration _placeAt(double value, Duration length) =>
@@ -73,18 +82,21 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
     _commands.releaseSeek();
   }
 
-  /// A seek that is let go before it was moved goes nowhere.
   void _giveUp(double _) {
     _isDragged = false;
-    _commands
-      ..startSeek()
-      ..releaseSeek();
+    _seekNowhere();
   }
+
+  /// A seek that is let go before it was moved goes nowhere.
+  void _seekNowhere() => _commands
+    ..startSeek()
+    ..releaseSeek();
 
   @override
   Widget build(BuildContext context) {
-    final position = ref.watch(playerPositionProvider);
-    final length = widget.length;
+    _commands = ref.watch(playerCommandsProvider);
+    final length = widget.track.length;
+    final position = positionWithin(ref.watch(playerPositionProvider), length);
     final osml = context.osml;
     // As wide as the length, so that the slider stays where it is.
     final positionWidth = math.max(
@@ -131,11 +143,11 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
     final length = _seekableLength;
     return Slider(
       label: 'Position',
-      value: partOfTrack(position, widget.length),
+      value: partOfTrack(position, length),
       valueInWords: (value) => length == null
           ? ''
           : '${_words(_placeAt(value, length))} of ${_words(length)}',
-      step: partOfTrack(_step, widget.length) ?? 0,
+      step: partOfTrack(_step, length) ?? 0,
       onChanging: _dragTo,
       onChanged: _release,
       onCancelled: _giveUp,

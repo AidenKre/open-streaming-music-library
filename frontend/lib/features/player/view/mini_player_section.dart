@@ -84,7 +84,7 @@ class MiniPlayerSection extends ConsumerWidget {
 
   Widget _nothingPlaying(NothingPlayingHint? hint) => _beside(
     const CoverPlaceholder(),
-    PlayerNames('Nothing playing', below: hint?.short, belowStep: .detail),
+    PlayerNames(nothingPlayingTitle, below: hint?.short, belowStep: .detail),
     after: _side,
   );
 
@@ -103,6 +103,7 @@ class MiniPlayerSection extends ConsumerWidget {
           ),
         ),
         PlayerButtons(
+          size: .miniPlayer,
           apart: 44,
           hasShuffleAndRepeat: room.maxWidth >= _roomForAllButtons,
         ),

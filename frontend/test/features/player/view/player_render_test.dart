@@ -164,11 +164,18 @@ void _longTitleTests() {
   }
 }
 
+/// Whether [line] is the start of the long title or artist, cut with '…'.
+bool _isCut(String line) {
+  if (!line.endsWith('…')) return false;
+  final start = line.substring(0, line.length - 1);
+  return longTitle.startsWith(start) || longArtist.startsWith(start);
+}
+
 void _expectCut(WidgetTester tester, double width) {
   _expectPlaces(tester, width);
   final cut = [
     for (final line in linesOf(tester, playerSection))
-      if (line.text.startsWith(RegExp('Sym|The'))) line.text,
+      if (_isCut(line.text)) line.text,
   ];
   expect(cut, hasLength(2));
   if (width == 390) {

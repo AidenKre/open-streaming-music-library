@@ -77,7 +77,7 @@ class PlayerBarSection extends ConsumerWidget {
       SizedBox(
         width: math.min(464 * textScaleOf(context), 0.6 * width),
         child: PlayerNames(
-          'Nothing playing',
+          nothingPlayingTitle,
           below: hint?.sentence,
           belowStep: .detail,
         ),
@@ -93,10 +93,14 @@ class PlayerBarSection extends ConsumerWidget {
     double width, {
     required bool isPlaying,
   }) {
+    final buttonsWidth = PlayerButtons.widthOf(
+      apart: _buttonsApart,
+      hasShuffleAndRepeat: true,
+    );
     final afterCover =
         width -
         (_beforeCover + _cover + _beforeNames) -
-        (_beforeButtons + 5 * _buttonsApart + _afterButtons);
+        (_beforeButtons + buttonsWidth + _afterButtons);
     final seekWidth = _seekWidth(context, track.length, afterCover);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,10 +119,14 @@ class PlayerBarSection extends ConsumerWidget {
         const SizedBox(width: _beforePosition),
         SizedBox(
           width: seekWidth,
-          child: PaintedApart(child: PlayerSeekLine(length: track.length)),
+          child: PaintedApart(child: PlayerSeekLine(track: track)),
         ),
         const SizedBox(width: _beforeButtons),
-        const PlayerButtons(apart: _buttonsApart, hasShuffleAndRepeat: true),
+        const PlayerButtons(
+          size: .small,
+          apart: _buttonsApart,
+          hasShuffleAndRepeat: true,
+        ),
         const SizedBox(width: _afterButtons),
       ],
     );

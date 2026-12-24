@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/ui/design/printed_line.dart';
 import 'package:frontend/ui/design/slider.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -15,7 +17,9 @@ void main() {
   setUpAll(loadAppFonts);
 
   _dragTests();
+  _reportedTests();
   _interruptedTests();
+  _goneTests();
   _oneStepTests();
 }
 
@@ -93,6 +97,16 @@ void _dragTests() {
   });
 }
 
+void _reportedTests() {
+  testWidgets('a position past the end that the player reports is shown as the '
+      'length', (tester) async {
+    final harness = await _show(tester);
+    await _report(tester, harness, 254);
+    expect(find.text('4:12'), findsNWidgets(2));
+    expect(find.text('4:14'), findsNothing);
+  });
+}
+
 void _interruptedTests() {
   testWidgets('a drag that the system takes away sends no seek, and the player '
       'is followed again', (tester) async {
@@ -120,6 +134,27 @@ void _interruptedTests() {
     await next.up();
     await tester.pump();
     expect(harness.player.calls, ['seek 189000']);
+  });
+}
+
+void _goneTests() {
+  testWidgets('a drag that is going on when the window gets too narrow for the '
+      'wide bar sends no seek, and the mini player follows the player', (
+    tester,
+  ) async {
+    final harness = await _show(tester);
+    final finger = await _dragToThreeQuarters(tester);
+
+    tester.view.physicalSize = const Size(800, 800);
+    await tester.pump();
+    expect(find.byType(Slider), findsNothing);
+    await _report(tester, harness, 120);
+    final line = tester.widget<PrintedLine>(find.byType(PrintedLine));
+    expect(line.value, partOfTrack(const Duration(minutes: 2), sampleLength));
+
+    await finger.up();
+    await tester.pump();
+    expect(harness.player.calls, isEmpty);
   });
 }
 

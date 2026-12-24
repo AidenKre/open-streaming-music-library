@@ -156,7 +156,7 @@ class _Sheet extends StatelessWidget {
 
 const _values = {'0%': 0.0, '43%': 0.43, '100%': 1.0, 'unknown': null};
 
-/// Both parts in both looks at each of [_values].
+/// Both parts in every look at each of [_values].
 Map<String, Widget> _everyValue() => {
   for (final look in LineLook.values) ...{
     for (final MapEntry(key: words, :value) in _values.entries)
