@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/preview_player.dart';
 
 /// Every preview input: the upload review and
@@ -40,11 +41,3 @@ class PreviewController implements PreviewControls {
   @override
   Future<void> close() => _player.close();
 }
-
-/// What the user is told for a preview status, or null when nothing.
-String? previewStatusMessage(PreviewStatus status) => switch (status) {
-  PreviewStatus.needsConnection => 'Preview needs a connection',
-  PreviewStatus.unavailable => 'Preview unavailable',
-  PreviewStatus.failed => "Preview couldn't play",
-  _ => null,
-};

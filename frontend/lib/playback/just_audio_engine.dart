@@ -2061,29 +2061,22 @@ class JustAudioPreviewEngine implements PreviewEngine {
   }
 
   @override
-  Future<void> play() async {
-    unawaited(
-      _player.play().catchError(
-        (Object error) => _logError('preview play failed', error),
-      ),
-    );
-  }
+  Future<void> play() async => unawaited(_attempt('play', _player.play));
 
   @override
-  Future<void> pause() async {
-    try {
-      await _player.pause();
-    } catch (error) {
-      _logError('preview pause failed', error);
-    }
-  }
+  Future<void> pause() => _attempt('pause', _player.pause);
 
   @override
-  Future<void> stop() async {
+  Future<void> seek(Duration position) => throw UnimplementedError();
+
+  @override
+  Future<void> stop() => _attempt('stop', _player.stop);
+
+  Future<void> _attempt(String name, Future<void> Function() command) async {
     try {
-      await _player.stop();
+      await command();
     } catch (error) {
-      _logError('preview stop failed', error);
+      _logError('preview $name failed', error);
     }
   }
 
@@ -2095,6 +2088,9 @@ class JustAudioPreviewEngine implements PreviewEngine {
           _processingFrom(state.processingState),
         ),
       );
+
+  @override
+  Stream<Duration> get positions => throw UnimplementedError();
 
   @override
   void dispose() {

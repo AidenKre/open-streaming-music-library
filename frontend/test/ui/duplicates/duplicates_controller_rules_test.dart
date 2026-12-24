@@ -20,6 +20,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/playback/preview_player.dart';

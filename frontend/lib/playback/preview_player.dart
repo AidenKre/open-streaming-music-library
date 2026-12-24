@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
@@ -14,54 +15,6 @@ import 'package:frontend/providers/track_codec_lookup_provider.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:riverpod/riverpod.dart';
-
-/// What the preview player plays: one source, never a queue row.
-sealed class PreviewSource {
-  const PreviewSource();
-}
-
-/// A staged upload's original audio (its preview route).
-final class StagedUploadPreview extends PreviewSource {
-  const StagedUploadPreview(this.itemUuid);
-  final String itemUuid;
-
-  @override
-  bool operator ==(Object other) =>
-      other is StagedUploadPreview && other.itemUuid == itemUuid;
-
-  @override
-  int get hashCode => Object.hash(StagedUploadPreview, itemUuid);
-}
-
-/// A library track through its normal stream URL (duplicate audition).
-final class LibraryTrackPreview extends PreviewSource {
-  const LibraryTrackPreview(this.trackUuid);
-  final String trackUuid;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LibraryTrackPreview && other.trackUuid == trackUuid;
-
-  @override
-  int get hashCode => Object.hash(LibraryTrackPreview, trackUuid);
-}
-
-/// The preview player's state. [needsConnection]: offline (no cache);
-/// [unavailable]: the token may not go to this server, or there is none.
-enum PreviewStatus {
-  idle,
-  loading,
-  playing,
-  paused,
-  completed,
-  needsConnection,
-  unavailable,
-  failed,
-}
-
-/// Whether a preview is active: playing, or still loading (it can be stopped).
-bool previewIsActive(PreviewStatus s) =>
-    s == PreviewStatus.playing || s == PreviewStatus.loading;
 
 /// Where a preview source can be heard ([uri]), or why not ([refusal]).
 class PreviewUriResolution {
@@ -152,18 +105,6 @@ final previewSourceUrisProvider = Provider<PreviewSourceUris>((ref) {
     sourceCodecOf: ref.read(trackSourceCodecLookupProvider),
   );
 });
-
-/// What the preview player is doing. [duration]: null = unknown.
-class PreviewState {
-  const PreviewState({
-    this.source,
-    this.status = PreviewStatus.idle,
-    this.duration,
-  });
-  final PreviewSource? source;
-  final PreviewStatus status;
-  final Duration? duration;
-}
 
 /// Builds the preview player's own engine, on demand.
 final previewEngineFactoryProvider = Provider<PreviewEngine Function()>(
@@ -348,6 +289,8 @@ class PreviewPlayer extends Notifier<PreviewState>
     final source = state.source;
     if (source != null) await play(source);
   }
+
+  Future<void> seek(Duration requested) => throw UnimplementedError();
 
   /// Reset participant: closes admission synchronously, cancels
   /// pending loads, stops and disposes the engine and releases the output.

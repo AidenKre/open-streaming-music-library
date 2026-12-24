@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/preview_player.dart';
