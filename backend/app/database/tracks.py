@@ -8,7 +8,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from sqlite3 import Connection
 from typing import Any, NamedTuple
@@ -43,6 +43,7 @@ from app.database.track_writes import (
     AudioColumns,
     ConversionJobActive,
     ConversionJobNotRunning,
+    JournalRow,
     _SizeUnchanged,
     _with_path,
 )
@@ -395,9 +396,8 @@ class TracksPart(DatabaseCore):
             if journal is None:
                 return EditApplied(revision, None)
             old_path, temp_path = journal
-            entry = self._insert_journal_row_in(
-                conn, "inplace", uuid_id, old_path, None, temp_path, owner_id=owner_id
-            )
+            row = JournalRow("inplace", uuid_id, old_path, temp_path=temp_path)
+            entry = self._insert_journal_row_in(conn, row, owner_id=owner_id)
             return EditApplied(revision, entry)
 
     @staticmethod
@@ -508,9 +508,8 @@ class TracksPart(DatabaseCore):
         if copy.staged is None:
             self._mark_audio_identity_stale_in(conn, uuid_id, "tag_write")
             return SavedTrack(revision, copied=True)
-        entry = self._insert_journal_row_in(
-            conn, "inplace", uuid_id, copy.path, None, copy.staged, owner_id=owner_id
-        )
+        row = JournalRow("inplace", uuid_id, copy.path, temp_path=copy.staged)
+        entry = self._insert_journal_row_in(conn, row, owner_id=owner_id)
         return SavedTrack(revision, copied=True, journal_id=entry)
 
     # ── Edit journal (crash-safety for master-file writes) ──────────────────
@@ -530,27 +529,22 @@ class TracksPart(DatabaseCore):
         finished (or reverted)."""
         _require_owner(owner_id)
         with self._connection(commit=True) as conn:
-            return self._insert_journal_row_in(
-                conn, intent, uuid_id, old_path, new_path, temp_path, owner_id=owner_id
-            )
+            row = JournalRow(intent, uuid_id, old_path, new_path, temp_path)
+            return self._insert_journal_row_in(conn, row, owner_id=owner_id)
+
+    def insert_journal_entries(self, rows: Iterable[JournalRow], *, owner_id: int) -> list[int]:
+        """``insert_journal_entry`` for several steps, recorded in one commit: the
+        row ids, in the order of ``rows``."""
+        raise NotImplementedError
 
     @staticmethod
-    def _insert_journal_row_in(
-        conn: Connection,
-        intent: str,
-        uuid_id: str,
-        old_path: str | None,
-        new_path: str | None,
-        temp_path: str | None,
-        *,
-        owner_id: int,
-    ) -> int:
+    def _insert_journal_row_in(conn: Connection, row: JournalRow, *, owner_id: int) -> int:
         """The ``edit_journal`` row's insert, inside the caller's transaction."""
         cursor = conn.execute(
             "INSERT INTO edit_journal "
             "(intent, uuid_id, old_path, new_path, temp_path, created_at, owner_id) "
             "VALUES (?, ?, ?, ?, ?, unixepoch(), ?)",
-            (intent, uuid_id, old_path, new_path, temp_path, owner_id),
+            (*row, owner_id),
         )
         return not_none(cursor.lastrowid, "the journal row's id")
 

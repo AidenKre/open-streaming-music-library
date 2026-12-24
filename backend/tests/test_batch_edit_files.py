@@ -5,6 +5,7 @@ import errno
 import os
 import sqlite3
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, cast
@@ -15,7 +16,7 @@ import pytest
 from app.models.track import Track
 from app.routers import request_slot
 from app.routers import tracks as tracks_router
-from app.services import track_editor
+from app.services import file_ops, track_editor
 from app.services.conversion import LibraryFolderUnusable
 from app.services.ffmpeg_runner import FfmpegError
 from app.services.metadata import TagWriteError
@@ -26,11 +27,17 @@ from tests.conftest import AppClient
 from tests.identity_editor_fixtures import _identity, _settle
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
+from tests.sqlite_helpers import trace_connections
 
 NOT_ENOUGH_SPACE = {
     "error": "insufficient_storage",
     "message": "Not enough space. Nothing was changed.",
     "retryable": True,
+}
+FILE_IN_THE_WAY = {
+    "error": "name_in_use",
+    "message": "A file is already where a track's file would go. Nothing was changed.",
+    "retryable": False,
 }
 
 
@@ -190,9 +197,8 @@ def test_a_full_disk_changes_nothing_and_says_so(
     assert rig.state() == before
 
 
-def test_room_for_every_copy_is_reserved_before_the_first_one(rig: FileRig) -> None:
-    album = _album(rig)
-    needed = sum(Path(t.file_path).stat().st_size for t in album) + TAG_WRITE_HEADROOM_BYTES
+def _held_at_each_copy(rig: FileRig) -> list[object]:
+    """Filled with the reservations there are each time a copy begins."""
     held: list[object] = []
     copy = cast("Callable[..., None]", rig.writer)
 
@@ -201,6 +207,13 @@ def test_room_for_every_copy_is_reserved_before_the_first_one(rig: FileRig) -> N
         copy(*args, **kwargs)
 
     rig.patch.setattr(track_editor, "write_metadata_tags", watched)
+    return held
+
+
+def test_room_for_every_copy_is_reserved_before_the_first_one(rig: FileRig) -> None:
+    album = _album(rig)
+    needed = sum(Path(t.file_path).stat().st_size for t in album) + TAG_WRITE_HEADROOM_BYTES
+    held = _held_at_each_copy(rig)
     rig.set_free_space(needed - 1)
 
     assert rig.write(album, genre="Rock").status_code == 507
@@ -208,35 +221,65 @@ def test_room_for_every_copy_is_reserved_before_the_first_one(rig: FileRig) -> N
 
     rig.set_free_space(needed)
     assert written(rig.write(album, genre="Rock")) == {t.uuid_id: True for t in album}
-    assert held == [[("tag_write", needed)]] * 3
+    assert held[0] == [("tag_write", needed)]
+    assert len(held) == 3
+
+
+def test_the_room_held_falls_by_the_size_of_each_finished_copy(rig: FileRig) -> None:
+    album = _album(rig)
+    first, second, third = (Path(t.file_path).stat().st_size for t in album)
+    falling = [
+        [("tag_write", TAG_WRITE_HEADROOM_BYTES + size)]
+        for size in (first + second + third, second + third, third)
+    ]
+    held = _held_at_each_copy(rig)
+    save = cast("Callable[..., object]", rig.db.apply_batch_metadata_edit)
+
+    def watched(*args: object, **kwargs: object) -> object:
+        held.append(rig.sql("SELECT purpose, bytes FROM storage_reservations"))
+        return save(*args, **kwargs)
+
+    rig.patch.setattr(rig.db, "apply_batch_metadata_edit", watched)
+    _failed_tag_write(rig, album[2])
+
+    assert rig.write(album, genre="Rock").status_code == 500
+
+    assert held == falling
+    assert rig.sql("SELECT * FROM storage_reservations") == []
+    rig.writer.fails.clear()
+    held.clear()
+
+    assert written(rig.write(album, genre="Rock")) == {t.uuid_id: True for t in album}
+
+    assert held == [*falling, [("tag_write", TAG_WRITE_HEADROOM_BYTES)]]
+    assert rig.sql("SELECT * FROM storage_reservations") == []
+    # Room that cannot be given back yet stays held; that ends no batch.
+    rig.sql(
+        "CREATE TRIGGER no_change BEFORE UPDATE ON storage_reservations"
+        " BEGIN SELECT RAISE(ABORT, 'no change'); END"
+    )
+    again = rig.write([rig.track(t.uuid_id) for t in album], genre="Jazz")
+    assert written(again) == {t.uuid_id: True for t in album}
+    assert rig.sql("SELECT * FROM storage_reservations") == []
 
 
 def test_a_full_disk_while_the_moves_are_recorded_leaves_no_copy_behind(rig: FileRig) -> None:
     album = _album(rig)
     before = rig.state()
-    insert = cast("Callable[..., int]", rig.db.insert_journal_entry)
-    delete = cast("Callable[..., None]", rig.db.delete_journal_entry)
-    recorded: list[int] = []
+    staged: list[int] = []
 
-    def insert_one(*args: object, **kwargs: object) -> int:
-        if recorded:
-            raise sqlite3.OperationalError("database or disk is full")
-        recorded.append(insert(*args, **kwargs))
-        return recorded[0]
+    def full(rows: list[object], **_kwargs: object) -> NoReturn:
+        staged.append(len(rig.staged()))
+        assert len(rows) == len(album)
+        raise sqlite3.OperationalError("database or disk is full")
 
-    def delete_once_there_is_room(*args: object, **kwargs: object) -> None:
-        if len(rig.staged()) == len(album):
-            raise sqlite3.OperationalError("database or disk is full")
-        delete(*args, **kwargs)
-
-    rig.patch.setattr(rig.db, "insert_journal_entry", insert_one)
-    rig.patch.setattr(rig.db, "delete_journal_entry", delete_once_there_is_room)
+    rig.patch.setattr(rig.db, "insert_journal_entries", full)
 
     response = rig.write(album, album="OKNOTOK")
 
     assert response.status_code == 507, response.text
     assert response.json()["detail"] == NOT_ENOUGH_SPACE
-    assert len(recorded) == 1
+    assert staged == [3]
     assert rig.state() == before
 
 
@@ -406,25 +449,103 @@ def test_a_path_two_tracks_would_have_refuses_the_batch_before_any_copy(
 # --- a failure while the files move ---------------------------------------------------
 
 
+def _new_place(rig: FileRig, track: Track) -> Path:
+    """Where the track's file goes when its album becomes "OKNOTOK"."""
+    return rig.folder / "Radiohead" / "OKNOTOK" / Path(track.file_path).name
+
+
+@pytest.mark.parametrize("make", [Path.touch, Path.mkdir], ids=["file", "folder"])
+def test_anything_that_lies_at_one_new_place_refuses_the_batch_before_any_copy(
+    rig: FileRig, make: Callable[[Path], None]
+) -> None:
+    album = _album(rig)
+    stray = _new_place(rig, album[1])
+    stray.parent.mkdir()
+    make(stray)
+    before = rig.state()
+
+    response = rig.write(album, album="OKNOTOK")
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == FILE_IN_THE_WAY
+    assert rig.writer.sources == []
+    assert rig.state() == before
+
+
 def test_a_failed_placement_takes_every_placed_copy_back(rig: FileRig) -> None:
     album = _album(rig)
-    # A file no track names is where the last track's copy should go.
-    stray = rig.folder / "Radiohead" / "OKNOTOK" / Path(album[-1].file_path).name
+    stray = _new_place(rig, album[-1])
     stray.parent.mkdir()
-    stray.write_bytes(b"stray")
     body = rig.body(album, album="OKNOTOK", write_mode="db_and_master")
     before = rig.state()
+    copy = cast("Callable[..., None]", rig.writer)
+
+    def appears_meanwhile(*args: object, **kwargs: object) -> None:
+        copy(*args, **kwargs)
+        stray.write_bytes(b"stray")
+
+    rig.patch.setattr(track_editor, "write_metadata_tags", appears_meanwhile)
 
     response = rig.post(body)
 
-    assert response.status_code == 500, response.text
-    assert response.json()["detail"] == (
-        "Master file write failed: could not place the master at its new location"
-    )
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == FILE_IN_THE_WAY
     assert len(rig.writer.sources) == 3
-    assert rig.state() == before
+    assert stray.read_bytes() == b"stray"
+    single = rig.client.patch(
+        f"/tracks/{album[-1].uuid_id}",
+        json={
+            "base_revision": album[-1].revision,
+            "write_mode": "db_and_master",
+            "album": "OKNOTOK",
+        },
+    )
+    assert _refusal(single) == _refusal(response)
+    rig.patch.setattr(track_editor, "write_metadata_tags", copy)
     stray.unlink()
+    assert (rig.snapshot(), rig.files()) == before
     assert written(rig.post(body)) == {t.uuid_id: True for t in album}
+
+
+def test_the_moves_are_recorded_in_one_commit_and_each_folder_is_synced_once(
+    rig: FileRig,
+) -> None:
+    tracks = [
+        rig.add_file("Airbag"),
+        rig.add_file("Lucky"),
+        rig.add_file("Optimistic", album="Kid A"),
+    ]
+    statements: list[str] = []
+    rig.patch.setattr(
+        "app.database.core.sqlite3.connect", trace_connections(sqlite3.connect, statements)
+    )
+    new = rig.folder / "On a Friday"
+    synced: Counter[Path] = Counter()
+    placed: set[tuple[int, int]] = set()
+
+    def sync(folder: Path) -> None:
+        synced[folder] += 1
+        saved = rig.sql("SELECT COUNT(*) FROM trackmetadata WHERE artist = 'On a Friday'")
+        placed.add((len(list(new.rglob("*.flac"))), saved[0][0]))
+
+    rig.patch.setattr(file_ops, "fsync_dir", sync)
+
+    response = rig.write(tracks, artist_id=tracks[0].metadata.artist_id, artist="On a Friday")
+
+    assert written(response) == {t.uuid_id: True for t in tracks}
+    # After the last move, before the save.
+    assert placed == {(3, 0)}
+    assert synced == {
+        new / "OK Computer": 1,
+        new / "Kid A": 1,
+        new: 1,
+        rig.folder: 1,
+        rig.music / ".staging": 1,
+    }
+    ends = [s for s in statements if s == "COMMIT" or s.startswith("INSERT INTO edit_journal")]
+    journal = [n for n, s in enumerate(ends) if s != "COMMIT"]
+    assert journal == list(range(journal[0], journal[0] + 3))
+    assert ends[journal[-1] + 1] == "COMMIT"
 
 
 def test_a_failed_save_takes_every_placed_copy_back(rig: FileRig) -> None:
@@ -520,7 +641,7 @@ def _fail_nth_write(rig: FileRig, nth: int) -> list[str]:
         return call
 
     for name in (
-        "insert_journal_entry",
+        "insert_journal_entries",
         "apply_batch_metadata_edit",
         "mark_audio_identity_stale",
         "delete_journal_entry",

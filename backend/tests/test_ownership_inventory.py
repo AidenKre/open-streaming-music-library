@@ -19,7 +19,7 @@ import pytest
 from app.core.storage_limit import StorageLimitKind
 from app.database import ANY_OWNER
 from app.database.database import Database
-from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo, JournalRow
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
@@ -37,6 +37,7 @@ OWNED = {
     "add_track",
     "insert_conversion_job",
     "insert_journal_entry",
+    "insert_journal_entries",
     "insert_history_events",
     "seed_user_setting",
     "get_tracks",
@@ -274,6 +275,8 @@ IDENTITY_RECONCILE = {
 STORAGE_LEDGER = {
     "reserve_storage",
     "release_storage",
+    # By the ledger's own id, like the release.
+    "lower_storage",
     "storage_totals",
     # The startup reconcile: releases every lease of another (dead) boot id.
     "release_storage_leases_except",
@@ -590,6 +593,9 @@ def _event() -> HistoryEvent:
             db, "u", "aac", "m4a", 192, owner_id=owner
         ),
         lambda db, owner: Database.insert_journal_entry(db, "inplace", "u", owner_id=owner),
+        lambda db, owner: Database.insert_journal_entries(
+            db, [JournalRow("inplace", "u")], owner_id=owner
+        ),
         lambda db, owner: Database.insert_history_events(db, [_event()], owner_id=owner),
         lambda db, owner: Database.seed_user_setting(db, owner_id=owner, key="k", value="v"),
     ],
@@ -597,6 +603,7 @@ def _event() -> HistoryEvent:
         "add_track",
         "insert_conversion_job",
         "insert_journal_entry",
+        "insert_journal_entries",
         "insert_history_events",
         "seed_user_setting",
     ],

@@ -223,6 +223,10 @@ class StorageLedger:
         )
         self._admitter(nbytes, counts, credit)(totals)
 
+    def lower(self, reservation_id: int, nbytes: int) -> None:
+        """Give back ``nbytes`` of a reservation, and never more than it holds."""
+        raise NotImplementedError
+
     def release(self, reservation_id: int) -> bool:
         return self._database.release_storage(reservation_id)
 
