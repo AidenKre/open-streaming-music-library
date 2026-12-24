@@ -59,7 +59,10 @@ class NativeFileLocation implements FileLocation {
     if (await _succeeds(_markFile(manager, path))) {
       return ShowFileAnswer.fileMarked;
     }
-    final paths = manager == FileManager.explorer ? p.windows : p.posix;
+    final paths = switch (manager) {
+      FileManager.explorer => p.windows,
+      FileManager.finder || FileManager.freedesktop => p.posix,
+    };
     if (await _succeeds(_openFolder(manager, paths.dirname(path)))) {
       return ShowFileAnswer.folderOpened;
     }

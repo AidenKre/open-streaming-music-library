@@ -143,6 +143,10 @@ void _linuxTests() {
       ]) {
         expect(await computer.show(_linuxFile), ShowFileAnswer.notOpened);
       }
+
+      final withoutFolder = _Computer(TargetPlatform.linux);
+      expect(await withoutFolder.show(_linuxFile), ShowFileAnswer.notOpened);
+      expect(withoutFolder.asked, isEmpty);
     });
   });
 }
@@ -281,7 +285,9 @@ void _privacyTests() {
           );
           expect(
             device.asked,
-            hasLength(Capabilities(platform: platform).offersAddFolder ? 2 : 0),
+            hasLength(
+              Capabilities(platform: platform).fileManager == null ? 0 : 2,
+            ),
             reason: platform.name,
           );
         }

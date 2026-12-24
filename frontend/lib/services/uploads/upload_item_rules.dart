@@ -316,7 +316,7 @@ const serverRetryableCodes = {
 
 /// The error codes of a `review_ready` item the server will refuse again, so
 /// the user cannot fix it by confirming: it is shown as not
-/// importable, needs attention, and offers only Cancel.
+/// importable, needs attention, and cannot be reviewed.
 const serverRefusedReviewCodes = {'upload_library_changed'};
 
 bool isServerRefusedReview(String state, String? errorCode) =>
