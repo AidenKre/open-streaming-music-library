@@ -10,10 +10,12 @@ void main() {
 
   ErrorStatus error({
     String message = 'No answer',
+    String? reason,
     bool canRetry = true,
     PageAction first = PageAction.uploadFiles,
   }) => ErrorStatus(
     message: message,
+    reason: reason,
     canRetry: canRetry,
     actions: actions(first),
   );
@@ -39,6 +41,7 @@ void main() {
     );
     expect(EmptyStatus(message: 'a') == EmptyStatus(message: 'b'), isFalse);
     expect(error() == error(message: 'Refused'), isFalse);
+    expect(error() == error(reason: 'Timeout'), isFalse);
     expect(error() == error(canRetry: false), isFalse);
     expect(error() == error(first: PageAction.playOffline), isFalse);
     expect(LoadingStatus() == ReadyStatus(), isFalse);

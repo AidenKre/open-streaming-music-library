@@ -8,13 +8,13 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_controller.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/signed_in_app.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_offline.dart';
 import 'browse_harness.dart' show teardownTree;
@@ -69,7 +69,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
-          home: home ?? const SessionHost(root: SettingsPage()),
+          home: home ?? signedInApp(root: const SettingsPage()),
         ),
       ),
     );

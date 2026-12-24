@@ -4,9 +4,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/ui/app_theme.dart';
+import 'package:frontend/ui/design/motion.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/shell/app_root.dart';
 
 /// How long the screen stays still after each `SCENARIO_SHOT` line.
 const scenarioHold = Duration(seconds: 2);
@@ -33,8 +40,10 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
   throw FormatException("No scenario is called '$name'. Known: $known");
 }
 
-/// [screen] under its overrides, in the theme of the app and with no debug
-/// banner.
+/// [screen] under its overrides, in the themes of the app and with no debug
+/// banner. It stands in an [AppRoot], which shows the questions and toasts and
+/// hands the destinations to the opener of [screen]. The page stands on the
+/// ground of the theme. The parts of the design layer do not move.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: screen.overrides,
   child: MaterialApp(
@@ -42,12 +51,71 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
     theme: appTheme(),
     // On a phone the initial route is the scenario name, not a page, and
     // Flutter refuses `home` beside onGenerateInitialRoutes.
-    routes: {Navigator.defaultRouteName: (_) => screen.home},
+    routes: {Navigator.defaultRouteName: (_) => _rootOf(screen)},
     onGenerateInitialRoutes: (_) => [
-      MaterialPageRoute<void>(builder: (_) => screen.home),
+      MaterialPageRoute<void>(builder: (_) => _rootOf(screen)),
     ],
+    builder: (_, navigator) => OsmlTheme(
+      tokens: OsmlTokens.dark,
+      child: OsmlMotion(allowed: false, child: navigator!),
+    ),
   ),
 );
+
+Widget _rootOf(ScenarioScreen screen) => AppRoot(child: _Frame(screen));
+
+/// Stands in for the frame of the app, without any bars.
+class _Frame extends ConsumerStatefulWidget {
+  const _Frame(this.screen);
+
+  final ScenarioScreen screen;
+
+  @override
+  ConsumerState<_Frame> createState() => _FrameState();
+}
+
+class _FrameState extends ConsumerState<_Frame> {
+  final _area = PanelArea();
+  late final DestinationOpener _opener =
+      widget.screen.opener?.call(context, ref) ?? const _NoOpener();
+
+  @override
+  void dispose() {
+    _area.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FrameRegistration(
+    opener: _opener,
+    area: _area,
+    child: PageFrameScope(
+      panelArea: _area,
+      child: ColoredBox(
+        color: context.osml.color(.background),
+        child: widget.screen.home,
+      ),
+    ),
+  );
+}
+
+/// Reports each destination as an error, which fails the run.
+class _NoOpener implements DestinationOpener {
+  const _NoOpener();
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) => false;
+
+  @override
+  void open(Destination destination) => FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: _Failure(
+        'The scenario has no opener for ${destination.runtimeType}',
+      ),
+      library: 'the scenario runner',
+    ),
+  );
+}
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
 /// steps in order. For each step: await `run`, wait until the result is drawn
@@ -57,10 +125,10 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
 /// after it.
 ///
 /// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
-/// step that throws, or an error reported to `FlutterError.onError` while the
-/// run lasts. It never completes with an error, and it puts
-/// `FlutterError.onError` back before completing. Outside a debug build
-/// nothing is opened or started.
+/// step that throws, a destination without an opener, or an error reported to
+/// `FlutterError.onError` while the run lasts. It never completes with an
+/// error, and it puts `FlutterError.onError` back before completing. Outside a
+/// debug build nothing is opened or started.
 Future<void> runScenario(
   List<String> args, {
   required List<Scenario> scenarios,

@@ -12,8 +12,9 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
-import '../design/covered_page_sample.dart' show sampleCover;
+import '../../helpers/sample_bell.dart';
 import '../design/print_piece.dart' show linesOf;
+import '../design/sample_pictures.dart';
 import 'app_frame_samples.dart';
 
 /// What a picture shows of the frame.
@@ -130,7 +131,7 @@ class _SceneFrame extends StatelessWidget {
         markLettering: 'aiden music',
         markLabel: 'Aiden Music',
         topBarActions: sampleActions,
-        bell: const SampleBell(),
+        bell: const SampleBell(count: 3),
         banners: [if (scene.hasBanner) const SampleBanner()],
         miniPlayer: (_, _) => SampleMiniPlayer(cover: cover),
         playerControls: (_, _) => const SizedBox(),

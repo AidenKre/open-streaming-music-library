@@ -146,22 +146,30 @@ class PlayableListRepository {
   static const _rowsPerLook = 500;
 
   Future<List<String>> _queryTracks(ListQuery query) async {
-    final downloadedOnly = query.filter == LibraryFilter.downloaded;
     switch (query.kind) {
       case MediaKind.singles || MediaKind.tracks:
         return _browse.getListTrackUuids(query);
       case MediaKind.artists:
         final ids = await _browse.getListArtistIds(query);
-        return _tracksOf([
-          for (final id in ids) _ArtistRow(id),
-        ], downloadedOnly: downloadedOnly);
+        final tracks = await _browse.getTrackUuidsByArtist(
+          ids,
+          filter: query.filter,
+        );
+        return _inTurn(ids, tracks);
       case MediaKind.albums:
         final ids = await _browse.getListAlbumIds(query);
-        return _tracksOf([
-          for (final id in ids) _AlbumRow(id),
-        ], downloadedOnly: downloadedOnly);
+        final tracks = await _browse.getTrackUuidsByAlbum(
+          ids,
+          filter: query.filter,
+        );
+        return _inTurn(ids, tracks);
     }
   }
+
+  /// The [tracks] of each of [ids], in the order of [ids].
+  static List<String> _inTurn(List<int> ids, Map<int, List<String>> tracks) => [
+    for (final id in ids) ...?tracks[id],
+  ];
 
   /// The tracks of [snapshots] in turn, each once, at its first place.
   Future<List<String>> _snapshotTracks(
@@ -219,14 +227,15 @@ class PlayableListRepository {
     List<_Row> rows, {
     required bool downloadedOnly,
   }) async {
+    final filter = LibraryFilter.ofDownloadedOnly(downloadedOnly);
     final byArtist = await _browse.getTrackUuidsByArtist([
       for (final row in rows)
         if (row is _ArtistRow) row.id,
-    ], downloadedOnly: downloadedOnly);
+    ], filter: filter);
     final byAlbum = await _browse.getTrackUuidsByAlbum([
       for (final row in rows)
         if (row is _AlbumRow) row.id,
-    ], downloadedOnly: downloadedOnly);
+    ], filter: filter);
     final tracks = [
       for (final row in rows)
         if (row is _TrackRow) row.uuid,

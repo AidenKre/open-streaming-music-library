@@ -2,6 +2,7 @@
 // states, the local intent states, the sets several places agree on, and the
 // attention and review predicates. Pure model code: raw strings, no I/O,
 // nothing from ui/.
+import 'package:frontend/models/upload_filter.dart';
 
 /// The states of an upload run (`upload_runs.state`), exactly the schema's
 /// list.
@@ -164,6 +165,31 @@ const doneStates = {
   ServerItemState.imported,
   ServerItemState.duplicate,
   ServerItemState.expanded,
+};
+
+/// The chip of the Uploads list an item is under by its state alone;
+/// [UploadFilter.all] = under All only.
+const uploadFilterOfState = {
+  UploadIntentState.transferring: UploadFilter.uploading,
+  ServerItemState.receiving: UploadFilter.uploading,
+  ServerItemState.validating: UploadFilter.uploading,
+  UploadIntentState.reviewSubmitted: UploadFilter.uploading,
+  ServerItemState.committing: UploadFilter.uploading,
+  UploadIntentState.allocating: UploadFilter.waiting,
+  ServerItemState.allocated: UploadFilter.waiting,
+  UploadIntentState.onOtherDevice: UploadFilter.waiting,
+  ServerItemState.reviewReady: UploadFilter.toReview,
+  ServerItemState.duplicateConflict: UploadFilter.toReview,
+  ServerItemState.failed: UploadFilter.failed,
+  UploadIntentState.rejected: UploadFilter.failed,
+  UploadIntentState.sourceChanged: UploadFilter.failed,
+  UploadIntentState.needsReselect: UploadFilter.failed,
+  ServerItemState.imported: UploadFilter.done,
+  ServerItemState.duplicate: UploadFilter.done,
+  ServerItemState.expanded: UploadFilter.done,
+  UploadIntentState.cancelling: UploadFilter.all,
+  ServerItemState.cancelled: UploadFilter.all,
+  ServerItemState.expired: UploadFilter.all,
 };
 
 /// States in which an Uploads row offers Cancel.

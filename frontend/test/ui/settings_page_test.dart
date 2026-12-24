@@ -10,7 +10,6 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
@@ -20,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/signed_in_app.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_offline.dart';
 import 'browse_harness.dart' show teardownTree;
@@ -82,7 +82,7 @@ Widget _wrapNestedSettingsLauncher(
     child: MaterialApp(
       theme: ThemeData(splashFactory: NoSplash.splashFactory),
       home: Builder(
-        builder: (_) => SessionHost(
+        builder: (_) => signedInApp(
           root: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute<void>(
               builder: (_) => Consumer(

@@ -98,6 +98,44 @@ mixin _DownloadStateQueries on _$AppDatabase {
     );
   }
 
+  /// Reactive rows of the downloads of each album that has one, or only of
+  /// [albumIds], for `AlbumDownloads.fromQueryRow`: the first [limit] by size,
+  /// largest first and unknown last, then in [equalSizes] order.
+  /// `album_count` is their number without the limit. The ids are one
+  /// variable, a JSON list: a long list would pass SQLite's limit on variables.
+  Stream<List<QueryRow>> watchDownloadsByAlbum({
+    required List<AlbumOrderParameter> equalSizes,
+    Iterable<int>? albumIds,
+    int? limit,
+  }) {
+    final order = [
+      _orderTerm(
+        'downloaded_bytes',
+        isAscending: false,
+        isName: false,
+        nullsLast: true,
+      ),
+      for (final o in equalSizes) _albumOrderTerm(o, _albumColRef(o.column)),
+    ];
+    return customSelect(
+      'SELECT a.id, a.name, COUNT(*) AS track_count, '
+      '${_completeSum('t.file_size_bytes')} AS downloaded_bytes, '
+      'COUNT(*) OVER () AS album_count '
+      'FROM albums AS a '
+      'INNER JOIN trackmetadata AS tm ON tm.album_id = a.id '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'WHERE $usableDownloadPredicate AND NOT $singleGroupingPredicate '
+      '${albumIds == null ? '' : 'AND a.id IN '
+                '(SELECT value FROM json_each(?)) '}'
+      'GROUP BY a.id ORDER BY ${order.join(', ')} LIMIT ? OFFSET ?',
+      variables: [
+        if (albumIds != null) Variable.withString(jsonEncode([...albumIds])),
+        ..._pageVariables(limit, 0),
+      ],
+      readsFrom: {albums, trackmetadata, tracks},
+    ).watch();
+  }
+
   /// The cover ids of [uuids] whose track has a download (a file or a kept
   /// damaged copy).
   Future<Set<int>> downloadedCoverArtIds(List<String> uuids) async {

@@ -140,7 +140,7 @@ def test_the_picture_is_served_with_its_own_type_and_not_stored(
         CaptureResult(1, png(), "failed"),
         CaptureOverflow("ffmpeg stdout exceeded 16777216 bytes"),
         CaptureResult(0, b"not a picture", ""),
-        CaptureResult(0, png()[:60], ""),
+        CaptureResult(0, png()[: png().index(b"IDAT") + 8], ""),
         CaptureResult(0, picture("TGA"), ""),
     ],
     ids=["none", "tool-failed", "too-many-bytes", "no-picture", "cut-short", "format-not-kept"],

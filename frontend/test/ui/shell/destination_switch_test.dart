@@ -98,6 +98,10 @@ void _listPages() {
           (pageOf(d) as SeeAllRecentsPage).initialDownloaded;
 
       expect(downloaded(const OpenRecentlyPlayed()), isFalse);
+      expect(
+        downloaded(const OpenRecentlyPlayed(downloadedOnly: true)),
+        isTrue,
+      );
       const kind = RecentlyPlayedSeeAll(MediaKind.tracks);
       expect(downloaded(const OpenSeeAll(kind)), isFalse);
       expect(downloaded(const OpenSeeAll(kind, downloadedOnly: true)), isTrue);

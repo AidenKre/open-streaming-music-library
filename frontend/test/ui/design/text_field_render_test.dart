@@ -9,6 +9,7 @@ import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/text_fields.dart';
 import 'approved_fields.dart';
+import 'print_piece.dart';
 
 void _ignore(String _) {}
 
@@ -162,43 +163,33 @@ Future<void> _drawPage(
 /// How far a part may be from its approved place, in pixels.
 const _tolerance = 2.0;
 
-Rect _rectOf(Map<String, Object> place) {
-  final [left, top, width, height] = place['rect']! as List<double>;
-  return Rect.fromLTWH(left, top, width, height);
-}
-
 void _expectApprovedPlaces(WidgetTester tester, FieldPage page) {
-  final places = placesOn(tester.element(find.byType(WidgetsApp)));
-  Rect placeOf(String kind, String key, String name, {Rect? within}) {
-    final place = (places[kind]! as List<Object>)
-        .cast<Map<String, Object>>()
-        .firstWhere(
-          (place) =>
-              place[key] == name &&
-              (within?.contains(_rectOf(place).topLeft) ?? true),
-          orElse: () => fail('$name is not among the $kind: $places'),
-        );
-    return _rectOf(place);
-  }
+  final targets = targetsOf(tester, find.byType(WidgetsApp));
+  final lines = linesOf(tester, find.byType(WidgetsApp));
 
   for (final field in page.fields) {
     final name = field.label ?? field.hint!;
+    final target = targets.firstWhere(
+      (target) => target.name == 'field $name',
+      orElse: () => fail('field $name is not among $targets'),
+    );
     expect(
-      placeOf('targets', 'name', 'field $name'),
+      target.rect,
       rectMoreOrLessEquals(field.frame, epsilon: _tolerance),
       reason: name,
     );
 
     final shown = field.isObscured ? '*' * field.text.length : field.text;
-    final letters = placeOf(
-      'texts',
-      'text',
-      shown.isEmpty ? name : shown,
-      // Two fields can hold the same words.
-      within: field.frame,
+    final words = shown.isEmpty ? name : shown;
+    final letters = lines.firstWhere(
+      (line) =>
+          line.text == words &&
+          // Two fields can hold the same words.
+          field.frame.contains(line.rect.topLeft),
+      orElse: () => fail('$words is not in its field among $lines'),
     );
     expect(
-      letters.centerLeft,
+      letters.rect.centerLeft,
       offsetMoreOrLessEquals(
         field.frame.centerLeft + Offset(field.indent, 0),
         epsilon: _tolerance,

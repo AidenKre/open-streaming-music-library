@@ -74,6 +74,11 @@ ApiClient api = testApiClient(
   MockClient((_) async => throw StateError('unset')),
 );
 
+Future<void> _refuseTrackU2(AppDatabase db) => db.customStatement(
+  "CREATE TRIGGER refused BEFORE INSERT ON tracks WHEN NEW.uuid_id = 'u2' "
+  "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+);
+
 void main() {
   late AppDatabase db;
   late ServerBindingRepository binding;
@@ -187,8 +192,8 @@ void main() {
   });
 
   test('a page and its cursor advance commit atomically', () async {
-    // The third entry violates the unique (name, artist) regular-album
-    // index, so applying the page fails after earlier runs of it.
+    // The page fails at its third entry, after earlier runs of it.
+    await _refuseTrackU2(db);
     pages[0] = _page([
       _upsert('u1', 1, albumId: 10, album: 'Same'),
       {'type': 'delete', 'revision': 2, 'uuid_id': 'u-missing'},
