@@ -193,7 +193,8 @@ void _printTests() {
     }
 
     // One window of 844 pixels above the first in sight, 21, is kept too.
-    for (final id in [12, 13]) {
+    final kept = [for (var id = 12; id <= 22; id++) id];
+    for (final id in kept) {
       prints.finish(const Color(0xFF00FF00));
       await runAsyncUntil(
         tester,
@@ -201,13 +202,13 @@ void _printTests() {
         reason: 'cover $id to be printed',
       );
     }
-    expect(prints.seeds, [1, 12, 13]);
+    expect(prints.seeds, [1, ...kept]);
     await runAsyncUntil(
       tester,
-      () => pictureIn(tester, coverOf(12)) != null,
-      reason: 'the print of cover 12 to appear',
+      () => pictureIn(tester, coverOf(21)) != null,
+      reason: 'the print of cover 21 to appear',
     );
-    expect(lookOf(tester, coverOf(13)), {CoverLook.shimmer});
+    expect(lookOf(tester, coverOf(22)), {CoverLook.shimmer});
   });
 }
 

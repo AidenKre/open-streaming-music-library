@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show Color;
 
@@ -13,15 +14,36 @@ typedef CoverPrintSize = ({int width, int columns});
 /// The print for a cover drawn [width] logical pixels wide. There are a few
 /// widths of prints; it is the next one that need not be enlarged, up to the
 /// largest. Its characters are as large as the drawing has them at its width.
-CoverPrintSize coverPrintSizeFor(double width, {required double pixelRatio}) =>
-    throw UnimplementedError();
+CoverPrintSize coverPrintSizeFor(double width, {required double pixelRatio}) {
+  final drawn = (width * pixelRatio).round();
+  final pixels = _widths.firstWhere(
+    (width) => width >= drawn,
+    orElse: () => _widths.last,
+  );
+  return (width: pixels, columns: _columnsOf(pixels / pixelRatio));
+}
+
+/// Each is about a quarter larger than the one before.
+const _widths = [
+  64, 80, 100, 128, 160, 200, 256, 320, //
+  400, 512, 640, 800, 1024, 1280, 1600, 2048,
+];
+
+/// The characters in a row of a cover [width] logical pixels wide: 62, but for
+/// a small cover, where they would be too fine, and a large one, where they
+/// would be too coarse.
+int _columnsOf(double width) {
+  final cell = (width / 62).clamp(2.2, 3.6);
+  return max(1, (width / cell).round());
+}
 
 extension CoverPrintMeasures on CoverPrintSize {
   /// The type size of the characters, in pixels.
-  double get characterSize => throw UnimplementedError();
+  double get characterSize => (width / columns * 1.78 * 2).round() / 2;
 
-  /// The width at which the print reads its picture.
-  int get pictureWidth => throw UnimplementedError();
+  /// The width of the picture the print needs: it reads two places of it for a
+  /// character.
+  int get pictureWidth => 2 * columns;
 }
 
 /// All that a cover is printed from, in plain values an isolate can be sent.

@@ -152,15 +152,16 @@ class CoverArtCacheManager implements LocalResettable {
     int coverArtId, {
     required CoverStyle style,
     required DrawnCoverSize size,
-  }) => throw UnimplementedError();
+  }) => coverCacheKey(_url(coverArtId), style: style, size: size);
 
   /// The file [storeDrawnCover] was given for [key]; null when there is none.
-  Future<Uint8List?> drawnCover(String key) => throw UnimplementedError();
+  Future<Uint8List?> drawnCover(String key) async =>
+      (await _cache?.getFileFromCache(key))?.file.readAsBytes();
 
   /// Keeps [file], a drawn cover, in the disk cache. The system's media
   /// controls never get it.
-  Future<void> storeDrawnCover(String key, Uint8List file) =>
-      throw UnimplementedError();
+  Future<void> storeDrawnCover(String key, Uint8List file) async =>
+      _cache?.putFile(key, file);
 
   Future<void> clear() async {
     await _cache?.emptyCache();

@@ -1,10 +1,13 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/ui/design/character_masks.dart';
+import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/cover_print_job.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 /// Carries out [drawing] for [job].
 typedef CoverPrintRunner =
@@ -12,12 +15,15 @@ typedef CoverPrintRunner =
 
 /// Runs the drawing of every printed cover, in an isolate in the background.
 final coverPrintRunnerProvider = Provider<CoverPrintRunner>(
-  (ref) => throw UnimplementedError(),
+  (ref) =>
+      (drawing, job) => compute(drawing, job, debugLabel: 'cover print'),
 );
 
-final coverPrinterProvider = Provider<CoverPrinter>(
-  (ref) => CoverPrinter(ref.watch(coverPrintRunnerProvider)),
-);
+final coverPrinterProvider = Provider<CoverPrinter>((ref) {
+  final printer = CoverPrinter(ref.watch(coverPrintRunnerProvider));
+  ref.onDispose(printer.dispose);
+  return printer;
+});
 
 /// A cover whose picture is there but could not be printed.
 class CoverNotPrinted implements Exception {
@@ -32,14 +38,44 @@ class CoverNotPrinted implements Exception {
 /// Prints covers one after the other, and knows which of them are on the
 /// screen. A cover is named by the [ImageProvider] that shows it.
 class CoverPrinter {
-  CoverPrinter(CoverPrintRunner run);
+  CoverPrinter(this._run);
+
+  final CoverPrintRunner _run;
+  final _masks = KeptMasks(coverCharacters);
+
+  /// How many widgets show each cover.
+  final _shown = <ImageProvider, int>{};
+
+  /// Those of them that failed.
+  final _failed = <ImageProvider>{};
+
+  /// The end of the last print that was asked for.
+  Future<void> _last = Future.value();
 
   /// Notes that one more widget shows [cover].
-  void show(ImageProvider cover) => throw UnimplementedError();
+  void show(ImageProvider cover) =>
+      _shown.update(cover, (widgets) => widgets + 1, ifAbsent: () => 1);
 
-  /// Notes that one widget less shows [cover]. After the last one, a cover that
-  /// failed is forgotten, so that it is loaded anew when it is shown again.
-  void leave(ImageProvider cover) => throw UnimplementedError();
+  /// Notes that one widget less shows [cover].
+  void leave(ImageProvider cover) {
+    final widgets = _shown[cover]! - 1;
+    if (widgets > 0) {
+      _shown[cover] = widgets;
+      return;
+    }
+    _shown.remove(cover);
+    if (_failed.remove(cover)) _forget(cover);
+  }
+
+  /// Notes that the load of [cover] came to nothing. It is loaded anew when it
+  /// is shown again after every widget that shows it now has left.
+  void giveUp(ImageProvider cover) =>
+      isShown(cover) ? _failed.add(cover) : _forget(cover);
+
+  void _forget(ImageProvider cover) =>
+      PaintingBinding.instance.imageCache.evict(cover);
+
+  bool isShown(ImageProvider cover) => _shown.containsKey(cover);
 
   /// Prints [cover] in its turn, or gives null when nothing shows it by then.
   /// Throws a [CoverNotPrinted] when that fails.
@@ -49,7 +85,45 @@ class CoverPrinter {
     required PicturePixels picture,
     required CoverPrintSize size,
     required int seed,
-  }) => throw UnimplementedError();
+  }) {
+    Future<ui.Image?> inTurn() async {
+      try {
+        final masks = await _masks.of(size.characterSize);
+        if (!isShown(cover)) return null;
+        final job = CoverPrintJob(
+          picture: picture,
+          size: size,
+          masks: masks,
+          // In the light theme too: a cover looks the same in both.
+          paper: OsmlTokens.dark.color(.background),
+          seed: seed,
+        );
+        return await _imageOf(await _run(drawing, job), size.width);
+      } catch (error) {
+        throw CoverNotPrinted(error);
+      }
+    }
 
-  void dispose() {}
+    final print = _last.then((_) => inTurn());
+    _last = print.then<void>((_) {}, onError: (_) {});
+    return print;
+  }
+
+  void dispose() => _masks.dispose();
+}
+
+Future<ui.Image> _imageOf(Uint8List pixels, int width) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(pixels);
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: width,
+    height: width,
+    pixelFormat: .rgba8888,
+  );
+  final codec = await descriptor.instantiateCodec();
+  final frame = await codec.getNextFrame();
+  codec.dispose();
+  descriptor.dispose();
+  buffer.dispose();
+  return frame.image;
 }

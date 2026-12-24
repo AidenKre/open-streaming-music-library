@@ -14,7 +14,11 @@ String coverCacheKey(
   String url, {
   CoverStyle style = CoverStyle.plain,
   DrawnCoverSize? size,
-}) => style == CoverStyle.plain ? url : '$url#${style.name}';
+}) {
+  if (style == CoverStyle.plain) return url;
+  final drawn = '$url#${style.name}';
+  return size == null ? drawn : '$drawn@${size.width}/${size.columns}';
+}
 
 /// One cached picture: its index row, its file's path and the bytes it takes.
 typedef _Entry = ({CacheObject object, String path, int bytes});

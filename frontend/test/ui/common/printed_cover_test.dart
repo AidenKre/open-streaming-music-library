@@ -18,6 +18,9 @@ import 'cover_stage.dart';
 const _green = Color(0xFF00FF00);
 const _blue = Color(0xFF0000FF);
 
+/// The colours of the picture itself.
+final _hasStripes = containsAll(const [Color(0xFFFF0000), _green, _blue]);
+
 /// Inside the first cover of a stage.
 final _firstCover = (coverCorner & const Size(60, 60)).deflate(5);
 
@@ -68,10 +71,7 @@ void _settingTests() {
       }
       await stage.untilLook(coverOf(1), .picture);
       expect(stage.prints.jobs, hasLength(prints));
-      expect(
-        await _shownColours(tester),
-        prints == 1 ? {_green} : hasLength(3),
-      );
+      expect(await _shownColours(tester), prints == 1 ? {_green} : _hasStripes);
     });
   }
 
@@ -214,7 +214,7 @@ void _failingTests() {
     await stage.untilPrinting(1);
     stage.prints.fail();
     await stage.untilLook(coverOf(1), .picture);
-    expect(await _shownColours(tester), hasLength(3), reason: 'the stripes');
+    expect(await _shownColours(tester), _hasStripes);
 
     // As a tab does that is left and opened again.
     await show(ticking: false);

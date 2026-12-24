@@ -1,16 +1,165 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:frontend/models/cover_size.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/ui/design/cover_print_job.dart';
+
+import 'cover_printer.dart';
 
 /// How covers are printed: the [drawing], and the [style] it draws, which the
 /// prints are stored under.
 typedef CoverPrint = ({CoverStyle style, CoverDrawing drawing});
 
+/// The print of a cover: the stored one, or a new one, which is then stored.
+///
+/// A widget tells the [printer] while it shows this. One that nothing shows any
+/// more when its turn comes, or when it fails, is not kept, so that it is
+/// loaded anew when it is shown again; until then a failure stays.
+///
+/// It fails with a [CoverNotPrinted] when only the printing failed.
 class PrintedCover extends ImageProvider<PrintedCover> {
-  const PrintedCover();
+  PrintedCover({
+    required this.covers,
+    required this.printer,
+    required this.coverArtId,
+    required this.print,
+    required this.size,
+    this.retry = 0,
+  }) : _key = covers.drawnCoverKey(coverArtId, style: print.style, size: size);
+
+  final CoverArtCacheManager covers;
+  final CoverPrinter printer;
+  final int coverArtId;
+  final CoverPrint print;
+  final CoverPrintSize size;
+
+  /// Another value is another image: a load that failed is tried again.
+  final int retry;
+
+  /// What the print is stored under.
+  final String _key;
 
   @override
   Future<PrintedCover> obtainKey(ImageConfiguration configuration) =>
       SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    PrintedCover key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(_load(decode));
+
+  Future<ImageInfo> _load(ImageDecoderCallback decode) async {
+    try {
+      final image = await _stored(decode) ?? await _printed();
+      if (image != null) return ImageInfo(image: image);
+      printer.giveUp(this);
+    } catch (_) {
+      printer.giveUp(this);
+      if (printer.isShown(this)) rethrow;
+    }
+    // Nothing waits for it any more, and an error would be reported.
+    return Completer<ImageInfo>().future;
+  }
+
+  /// Null when there is none, or none that can be read.
+  Future<ui.Image?> _stored(ImageDecoderCallback decode) async {
+    try {
+      final file = await covers.drawnCover(_key);
+      if (file == null) return null;
+      final codec = await decode(await ui.ImmutableBuffer.fromUint8List(file));
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      return frame.image;
+    } catch (error) {
+      _log('stored print not read', error);
+      return null;
+    }
+  }
+
+  /// Null when nothing showed the cover when its turn came.
+  Future<ui.Image?> _printed() async {
+    final picture = await _loadedPicture();
+    final PicturePixels pixels;
+    try {
+      pixels = await _pixelsOf(picture.image);
+    } finally {
+      picture.dispose();
+    }
+    final image = await printer.print(
+      this,
+      drawing: print.drawing,
+      picture: pixels,
+      size: size,
+      seed: coverArtId,
+    );
+    if (image != null) unawaited(_store(image.clone()));
+    return image;
+  }
+
+  /// The picture of the cover, no larger than the print needs it.
+  Future<ImageInfo> _loadedPicture() {
+    final loaded = Completer<ImageInfo>();
+    final stream = covers
+        .imageProvider(
+          coverArtId,
+          cacheWidth: size.pictureWidth,
+          cacheHeight: size.pictureWidth,
+          retry: retry,
+          size: CoverSize.forWidth(size.pictureWidth),
+        )
+        .resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (picture, _) {
+        stream.removeListener(listener);
+        loaded.complete(picture);
+      },
+      onError: (error, stack) {
+        stream.removeListener(listener);
+        loaded.completeError(error, stack);
+      },
+    );
+    stream.addListener(listener);
+    return loaded.future;
+  }
+
+  Future<void> _store(ui.Image image) async {
+    try {
+      final file = await image.toByteData(format: ui.ImageByteFormat.png);
+      await covers.storeDrawnCover(_key, file!.buffer.asUint8List());
+    } catch (error) {
+      _log('print not stored', error);
+    } finally {
+      image.dispose();
+    }
+  }
+
+  void _log(String what, Object error) =>
+      developer.log('$what: ${error.runtimeType}', name: 'PrintedCover');
+
+  @override
+  bool operator ==(Object other) =>
+      other is PrintedCover && other._key == _key && other.retry == retry;
+
+  @override
+  int get hashCode => Object.hash(_key, retry);
+
+  @override
+  String toString() => 'PrintedCover($_key, retry: $retry)';
+}
+
+Future<PicturePixels> _pixelsOf(ui.Image image) async {
+  final bytes = await image.toByteData();
+  if (bytes == null) throw const CoverNotPrinted('the picture is not readable');
+  return (
+    rgba: bytes.buffer.asUint8List(),
+    width: image.width,
+    height: image.height,
+  );
 }
