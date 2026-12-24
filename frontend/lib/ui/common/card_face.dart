@@ -105,7 +105,7 @@ class CardFace extends StatelessWidget {
     final edge = _places.cover;
     final widest = math.max(0.0, width - 2 * edge);
     final size = math.min(card.coverSize ?? widest, widest);
-    final onPlay = _isPicking ? null : card.onPlay;
+    final button = _isPicking ? null : _playOrPause();
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -129,20 +129,37 @@ class CardFace extends StatelessWidget {
             top: _places.tick,
             child: _part(CoverTickBox(look, seed: card.title.length)),
           ),
-        if (onPlay != null)
+        if (button != null)
           Positioned(
             left: edge + size - CoverPlayButton.size,
             top: edge + size - CoverPlayButton.size,
-            child: CoverPlayButton(
-              label: 'Play ${card.title}',
-              enabled: card.canPlay,
-              onTap: () => onPlay(card.id),
-            ),
+            child: button,
           ),
         if (_hasActions)
-          _actions(coverFoot: edge + size, hasPlay: onPlay != null),
+          _actions(coverFoot: edge + size, hasPlay: button != null),
       ],
     );
+  }
+
+  /// What is heard can be paused, also where nothing of it can be started.
+  CoverPlayButton? _playOrPause() {
+    if (card.onPause case final onPause?) {
+      return CoverPlayButton(
+        sign: .pause,
+        label: 'Pause ${card.title}',
+        enabled: true,
+        onTap: () => onPause(card.id),
+      );
+    }
+    if (card.onPlay case final onPlay?) {
+      return CoverPlayButton(
+        sign: .play,
+        label: 'Play ${card.title}',
+        enabled: card.canPlay,
+        onTap: () => onPlay(card.id),
+      );
+    }
+    return null;
   }
 
   Widget _part(Widget child) =>

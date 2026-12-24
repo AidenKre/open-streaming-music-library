@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/row_action.dart';
+import 'package:frontend/ui/design/sign.dart';
 
 import '../design/sample_pictures.dart';
 
@@ -10,14 +11,14 @@ const _wide = Size(1280, 800);
 
 /// A card where an approved page has it. [words] are texts it types, each with
 /// the top left corner of its letters, [cover] is its cover or picture, [play]
-/// where its button Play is, [tick] the middle of its tick and [strip] its
-/// small covers.
+/// its button that plays or pauses, [tick] the middle of its tick and [strip]
+/// its small covers.
 typedef DrawnCard = ({
   Rect at,
   Widget card,
   Map<String, Offset> words,
   Rect cover,
-  Rect? play,
+  ({Rect at, OsmlSign sign})? play,
   Offset? tick,
   List<Rect> strip,
 });
@@ -99,11 +100,15 @@ DrawnCard _album(
     actions: _actions(),
     onTap: _ignore,
     onPlay: hasPlay ? _ignore : null,
+    onPause: hasPlay && isPlaying ? _ignore : null,
   ),
   words: {album.title: words, album.facts: words.translate(0, 19)},
   cover: cover,
   play: hasPlay
-      ? Rect.fromLTWH(cover.right - 44, cover.bottom - 44, 44, 44)
+      ? (
+          at: Rect.fromLTWH(cover.right - 44, cover.bottom - 44, 44, 44),
+          sign: isPlaying ? .pause : .play,
+        )
       : null,
   tick: null,
   strip: const [],
@@ -250,6 +255,7 @@ List<DrawnCard> _artistOnCompact(PictureOf pictureOf) => [
           actions: _actions(),
           onTap: _ignore,
           onPlay: _ignore,
+          onPause: index == 0 ? _ignore : null,
         ),
         words: {
           title.substring(0, lineBreak): Offset(left + 5, 309),
@@ -257,7 +263,10 @@ List<DrawnCard> _artistOnCompact(PictureOf pictureOf) => [
           '$year': Offset(left + 5, 347),
         },
         cover: Rect.fromLTWH(left + 7, 204, 93, 93),
-        play: Rect.fromLTWH(left + 56, 253, 44, 44),
+        play: (
+          at: Rect.fromLTWH(left + 56, 253, 44, 44),
+          sign: index == 0 ? .pause : .play,
+        ),
         tick: null,
         strip: const [],
       ),
@@ -438,7 +447,7 @@ List<DrawnCard> _artistsOnWide(PictureOf pictureOf) => [
           },
         },
         cover: Rect.fromLTWH(left + 20, top + 22, 80, 80),
-        play: Rect.fromLTWH(left + 16, top + 120, 120, 44),
+        play: (at: Rect.fromLTWH(left + 16, top + 120, 120, 44), sign: .play),
         tick: null,
         strip: [
           for (var at = 0; at < artist.albums.length; at++)

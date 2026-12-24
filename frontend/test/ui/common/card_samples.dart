@@ -74,6 +74,7 @@ Widget sampleTile(
   bool alwaysShowsMore = false,
   bool hasActions = true,
   bool hasPlay = false,
+  bool hasPause = false,
   bool hasShuffle = false,
   bool hasMore = true,
 }) {
@@ -98,6 +99,7 @@ Widget sampleTile(
     alwaysShowsMore: alwaysShowsMore,
     onTap: reports.tap,
     onPlay: hasPlay ? reports.play : null,
+    onPause: hasPause ? reports.pause : null,
     onLongPress: reports.longPress,
     onRightClick: reports.rightClick,
     onMore: hasMore ? reports.more : null,

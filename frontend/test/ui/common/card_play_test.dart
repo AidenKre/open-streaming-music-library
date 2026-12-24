@@ -1,7 +1,9 @@
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/tick_box.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart' show pressKey;
@@ -11,6 +13,7 @@ import 'collection_row_samples.dart';
 import 'track_row_stage.dart';
 
 const _playAlbum = 'Play White Room';
+const _pauseAlbum = 'Pause White Room';
 const _playArtist = 'Play Mira Velde';
 const _shuffleArtist = 'Shuffle Mira Velde';
 
@@ -18,6 +21,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _albumReportTests();
+  _pauseTests();
   _artistReportTests();
   _givenTests();
   _offTests();
@@ -63,6 +67,61 @@ void _albumReportTests() {
       expect(reports.all, List.filled(4, 'play c9'));
     });
   }
+}
+
+void _pauseTests() {
+  for (final canPlay in [true, false]) {
+    testWidgets('Pause stands in the place of Play on the cover of an album, '
+        'is spoken with its name, and each press on it is reported once and '
+        'does not open the album, '
+        '${canPlay ? 'which can play' : 'of which nothing can be started'}', (
+      tester,
+    ) async {
+      final reports = RowReports();
+      Widget tile({required bool hasPause}) => sampleTile(
+        .album,
+        reports,
+        isPlaying: true,
+        canPlay: canPlay,
+        hasPlay: true,
+        hasPause: hasPause,
+      );
+      await showTile(tester, .album, tile(hasPause: false));
+      final play = buttonOf(tester, _playAlbum);
+
+      await showTile(tester, .album, tile(hasPause: true));
+      expect(spokenLabels(tester).skip(1), [_pauseAlbum]);
+      expect(buttonOf(tester, _pauseAlbum), play);
+
+      await _pressInEveryWay(tester, _pauseAlbum);
+      expect(reports.all, List.filled(4, 'pause c9'));
+    });
+  }
+
+  testWidgets('an album that is heard has no Pause while it can be picked', (
+    tester,
+  ) async {
+    for (final look in [null, ...TickBoxLook.values]) {
+      await showTile(
+        tester,
+        .album,
+        sampleTile(
+          .album,
+          RowReports(),
+          isPlaying: true,
+          tickBox: look,
+          hasPlay: true,
+          hasPause: true,
+        ),
+      );
+      expect(
+        spokenLabels(tester).skip(1),
+        look == null ? [_pauseAlbum] : isEmpty,
+        reason: '$look',
+      );
+      expect(buttonPlaces(tester), hasLength(look == null ? 1 : 0));
+    }
+  });
 }
 
 void _artistReportTests() {

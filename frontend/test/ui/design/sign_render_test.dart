@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/row_parts.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/switch.dart';
@@ -52,10 +53,6 @@ Widget _signOf(DrawnSign drawn, OsmlTokens osml) {
   );
 }
 
-/// A tick box as a row types it.
-Sign _tickBox(TickBoxLook look, String label) =>
-    Sign(look.sign, label: label, weight: look.weight, ink: look.ink);
-
 /// The parts of [page], each where the approved picture has it.
 class _ApprovedSigns extends StatelessWidget {
   const _ApprovedSigns(this.page);
@@ -76,13 +73,17 @@ class _ApprovedSigns extends StatelessWidget {
             child: FittedBox(child: Text(text, style: word)),
           ),
         for (final MapEntry(key: place, value: box) in page.tickBoxes.entries)
-          _centredAt(
-            place.center,
-            Opacity(
-              key: ValueKey(place),
-              // As the row fades that cannot be picked.
-              opacity: box.look == .unpickable ? 0.5 : 1,
-              child: _tickBox(box.look, box.label),
+          Positioned(
+            left: place.left,
+            top: place.center.dy,
+            child: FractionalTranslation(
+              translation: const Offset(0, -0.5),
+              child: Opacity(
+                key: ValueKey(place),
+                // As the row fades that cannot be picked.
+                opacity: box.look == .unpickable ? 0.5 : 1,
+                child: RowTickBox(box.look, label: box.label),
+              ),
             ),
           ),
         for (final MapEntry(key: place, value: drawn) in page.switches.entries)
@@ -204,7 +205,8 @@ class _ControlSheet extends StatelessWidget {
         ),
       Row(
         children: [
-          for (final look in TickBoxLook.values) _tickBox(look, look.name),
+          for (final look in TickBoxLook.values)
+            RowTickBox(look, label: look.name),
         ],
       ),
     ],

@@ -1,12 +1,13 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/cover_play_button.dart';
 import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/sign.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
 import '../design/approved_places.dart';
-import '../design/print_piece.dart';
 import '../design/sample_pictures.dart';
 import 'approved_cards.dart';
 import 'card_samples.dart';
@@ -84,14 +85,34 @@ void _expectCovers(WidgetTester tester, Finder card, DrawnCard drawn) {
     );
   }
 
-  final plays = [
-    for (final (:name, :rect) in targetsOf(tester, card))
-      if (name.startsWith('button Play ') && name != 'button Play next')
-        rect.shift(tester.getTopLeft(card)),
-  ];
-  expect(plays, [
-    if (drawn.play case final place?) rectMoreOrLessEquals(place, epsilon: 3),
-  ], reason: 'Play of $near');
+  _expectPlay(tester, card, drawn);
+}
+
+/// The button on a cover, or Play in the frame of an artist.
+final _play = find.byWidgetPredicate(
+  (part) =>
+      part is CoverPlayButton || (part is Button && part.sign == OsmlSign.play),
+);
+
+void _expectPlay(WidgetTester tester, Finder card, DrawnCard drawn) {
+  final near = drawn.words.keys.first;
+  final button = find.descendant(of: card, matching: _play);
+  final place = drawn.play;
+  if (place == null) {
+    expect(button, findsNothing, reason: 'Play of $near');
+    return;
+  }
+  expect(
+    tester.getRect(button),
+    rectMoreOrLessEquals(place.at, epsilon: 3),
+    reason: 'Play or Pause of $near',
+  );
+  final sign = find.descendant(of: button, matching: find.byType(Sign));
+  expect(
+    tester.widget<Sign>(sign).sign,
+    place.sign,
+    reason: 'the sign on the button of $near',
+  );
 }
 
 typedef _SheetSize = ({Size screen, double tileWidth});

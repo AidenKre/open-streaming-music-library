@@ -45,6 +45,8 @@ class RowReports {
 
   void play(String id) => all.add('play $id');
 
+  void pause(String id) => all.add('pause $id');
+
   void shuffle(String id) => all.add('shuffle $id');
 
   void longPress(String id, Rect anchor) => _menu('long press $id', anchor);

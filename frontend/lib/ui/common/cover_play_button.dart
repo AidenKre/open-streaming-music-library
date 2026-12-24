@@ -6,20 +6,23 @@ import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
 
-/// Plays what a cover stands for: a square chip of paper, 44 pixels wide and
-/// high, that lies on the cover.
+/// Plays or pauses what a cover stands for: a square chip of paper, 44 pixels
+/// wide and high, that lies on the cover.
 ///
 /// A disabled one is a faint frame with a muted sign. A screen reader finds a
 /// button named [label].
 class CoverPlayButton extends StatelessWidget {
   const CoverPlayButton({
     super.key,
+    required this.sign,
     required this.label,
     required this.enabled,
     required this.onTap,
   });
 
-  /// Says what it plays: 'Play White Room'.
+  final OsmlSign sign;
+
+  /// Says what it plays or pauses: 'Play White Room'.
   final String label;
 
   final bool enabled;
@@ -61,7 +64,7 @@ class CoverPlayButton extends StatelessWidget {
                   isPressed: states.contains(WidgetState.pressed),
                   child: Center(
                     child: Sign(
-                      .play,
+                      sign,
                       label: label,
                       ink: enabled ? .textInverse : .textMuted,
                     ),

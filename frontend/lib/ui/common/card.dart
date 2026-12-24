@@ -15,7 +15,7 @@ import 'row_press.dart';
 ///
 /// On a layout that is not compact it has its [actions] while it is hovered or
 /// the keyboard focus is in it: side by side along the lower edge of the cover,
-/// where the label 'Playing' gives way to them, or just above the play button.
+/// where the label 'Playing' gives way to them, or just above Play or Pause.
 /// '...' stands under the cover, at the right of what the card says, which
 /// gives way to it. Nothing else moves when they come. With a [tickBox] there
 /// is no button. A press on a button is not a tap on the card.
@@ -40,12 +40,13 @@ class Card extends StatelessWidget {
     this.alwaysShowsMore = true,
     required this.onTap,
     this.onPlay,
+    this.onPause,
     this.onLongPress,
     this.onRightClick,
     this.onMore,
   }) : assert(
-         onPlay == null || kind == ItemKind.album,
-         'Only an album has a play button on its cover.',
+         (onPlay == null && onPause == null) || kind == ItemKind.album,
+         'Only an album has a button on its cover that plays or pauses it.',
        );
 
   /// What the callbacks are given. Never shown.
@@ -78,8 +79,8 @@ class Card extends StatelessWidget {
   final CollectionDownload download;
 
   /// Whether it, or anything of it, can play now. A card where nothing can is
-  /// dimmed and its play button is off, and it still opens. The [actions] say
-  /// for themselves whether they are off.
+  /// dimmed and its Play is off, and it still opens. The [actions] say for
+  /// themselves whether they are off.
   final bool canPlay;
 
   /// The box at the top left corner of the cover while the user picks; null at
@@ -100,6 +101,10 @@ class Card extends StatelessWidget {
   /// Called for Play, a small square button in the lower right corner of the
   /// cover of an album that is always shown. Without it there is none.
   final ValueChanged<String>? onPlay;
+
+  /// Called for Pause, which stands in the place of Play while the album is
+  /// heard. Null at other times.
+  final ValueChanged<String>? onPause;
 
   /// Called for a long press, after which no tap is reported, and for the
   /// screen reader's 'More actions'.

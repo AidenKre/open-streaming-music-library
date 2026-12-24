@@ -45,6 +45,7 @@ Widget _tile(
   CollectionDownload download = const CollectionNotDownloaded(),
   bool canPlay = true,
   bool hasPlay = false,
+  bool hasPause = false,
   bool hasShuffle = false,
 }) => sampleTile(
   kind,
@@ -57,6 +58,7 @@ Widget _tile(
   download: download,
   canPlay: canPlay,
   hasPlay: hasPlay,
+  hasPause: hasPause,
   hasShuffle: hasShuffle,
 );
 
@@ -96,6 +98,7 @@ List<Widget> _albumPlay() => [
   _tile(.album, 'Under a mouse', isPlaying: true, hasPlay: true),
   _tile(.album, 'At rest', hasPlay: true),
   _tile(.album, 'Playing', isPlaying: true, hasPlay: true),
+  _tile(.album, 'Heard', isPlaying: true, hasPlay: true, hasPause: true),
   _tile(.album, 'Off', canPlay: false, hasPlay: true),
   _tile(.album, 'Without Play'),
 ];

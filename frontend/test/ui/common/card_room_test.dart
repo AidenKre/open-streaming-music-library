@@ -24,17 +24,18 @@ void _coverButtonTests() {
     (width: 160.0, coverSize: 118.0),
     (width: 156.0, coverSize: null),
   ]) {
-    for (final hasPlay in [true, false]) {
+    for (final button in ['Play', 'Pause', null]) {
       testWidgets('no two buttons of a hovered album card overlap, at both '
           'text sizes, and its actions stand just above '
-          '${hasPlay ? 'Play' : 'the foot of the cover'}, cover: '
+          '${button ?? 'the foot of the cover'}, cover: '
           '${coverSize ?? 'as wide as the card'}', (tester) async {
         final mouse = await hoverOverNothing(tester);
         final tile = sampleTile(
           .album,
           RowReports(),
           coverSize: coverSize,
-          hasPlay: hasPlay,
+          hasPlay: button != null,
+          hasPause: button == 'Pause',
         );
         for (final textScale in [1.0, 1.3]) {
           setTextScale(tester, textScale);
@@ -43,11 +44,15 @@ void _coverButtonTests() {
           await tester.pump();
 
           final reason = 'at $textScale';
-          expectButtonsApart(tester, count: hasPlay ? 4 : 3, reason: reason);
+          expectButtonsApart(
+            tester,
+            count: button == null ? 3 : 4,
+            reason: reason,
+          );
           final cover = coverPlace(tester);
-          final foot = hasPlay
-              ? buttonOf(tester, 'Play White Room').top
-              : cover.bottom;
+          final foot = button == null
+              ? cover.bottom
+              : buttonOf(tester, '$button White Room').top;
           final actions = placeOf(tester, 'PLAY NEXT');
           expect(actions.top, greaterThan(cover.top), reason: reason);
           // Between the letters and the foot is the edge of the button.
