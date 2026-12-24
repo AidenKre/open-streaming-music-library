@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart' show Bidi;
 
 import 'motion.dart';
 import 'osml_theme.dart';
@@ -17,8 +18,8 @@ const _speed = 22.0;
 const _gap = 56.0;
 
 /// The time from one start of a scrolling line to the next: it rests 3 s, then
-/// glides left by its [textWidth] and a gap of 56 px, at 22 px/s and with half
-/// a second to get up to speed and half a second to stop.
+/// glides by its [textWidth] and a gap of 56 px, at 22 px/s and with half a
+/// second to get up to speed and half a second to stop.
 ///
 /// The gap and the speed are those of [pace] 1, the body step, and grow with
 /// it.
@@ -35,9 +36,8 @@ double _glideLength(double textWidth, double pace) => textWidth + _gap * pace;
 double _glideTime(double textWidth, double pace) =>
     _glideLength(textWidth, pace) / (_speed * pace) + _easing;
 
-/// How far left of its start a line [textWidth] wide stands at [time], in
-/// pixels, from 0 to [textWidth] and the gap, where its start has come round
-/// again.
+/// How far a line [textWidth] wide has gone from its rest at [time], in pixels,
+/// from 0 to [textWidth] and the gap, where its start has come round again.
 ///
 /// [cycle] is the longest [marqueeCycle] of the lines shown together: a line
 /// that has come round sooner waits there for the end of it. Null for a line
@@ -99,6 +99,9 @@ class MarqueeLine {
 /// the box, a headline 2 px outside it. Wherever text runs on, a column of ':'
 /// stands beside it, its middle 4 px outside the box, or 6 px beside a
 /// headline. The columns are not clipped and take no room.
+///
+/// It glides left, and a text in a right-to-left script, which rests with its
+/// beginning at the right side of the box, glides right.
 ///
 /// Where [OsmlMotion] does not allow motion a line too long is cut with '…'.
 ///
@@ -165,12 +168,14 @@ class _Letters {
     required this.pace,
     required this.textScaler,
     required this.textDirection,
+    required this.glidesRight,
     required this.print,
   });
 
   factory _Letters.of(BuildContext context, MarqueeLine line) {
     final osml = context.osml;
     final step = osml.type(line.step);
+    final isRightToLeft = Bidi.detectRtlDirectionality(line.text);
     return _Letters(
       line.text,
       step: line.step,
@@ -180,7 +185,8 @@ class _Letters {
       horizontalScale: osml.horizontalScale(line.step),
       pace: max(1, step.fontSize! / osml.type(.body).fontSize!),
       textScaler: MediaQuery.textScalerOf(context),
-      textDirection: Directionality.of(context),
+      textDirection: isRightToLeft ? .rtl : Directionality.of(context),
+      glidesRight: isRightToLeft,
       print: line.print,
     );
   }
@@ -192,6 +198,10 @@ class _Letters {
   final double pace;
   final TextScaler textScaler;
   final TextDirection textDirection;
+
+  /// Whether the text begins at its right end.
+  final bool glidesRight;
+
   final Widget Function(String text)? print;
 
   /// The size the whole text is drawn at.
@@ -234,6 +244,7 @@ class _Letters {
     pace: pace,
     textScaler: textScaler,
     textDirection: textDirection,
+    glidesRight: glidesRight,
     print: print,
   );
 
@@ -262,25 +273,28 @@ class _Print extends StatelessWidget {
     alignment: Alignment.topLeft,
     child: SizedBox.fromSize(
       size: line.size,
-      child: switch (line.print) {
-        final print? => OverflowBox(
-          alignment: Alignment.topLeft,
-          minWidth: 0,
-          minHeight: 0,
-          maxWidth: double.infinity,
-          maxHeight: double.infinity,
-          child: print(line.text),
-        ),
-        null => FittedBox(
-          fit: BoxFit.fill,
-          child: Text(
-            line.text,
-            style: line.style,
-            softWrap: false,
-            maxLines: 1,
+      child: Directionality(
+        textDirection: line.textDirection,
+        child: switch (line.print) {
+          final print? => OverflowBox(
+            alignment: Alignment.topLeft,
+            minWidth: 0,
+            minHeight: 0,
+            maxWidth: double.infinity,
+            maxHeight: double.infinity,
+            child: print(line.text),
           ),
-        ),
-      },
+          null => FittedBox(
+            fit: BoxFit.fill,
+            child: Text(
+              line.text,
+              style: line.style,
+              softWrap: false,
+              maxLines: 1,
+            ),
+          ),
+        },
+      ),
     ),
   );
 }
@@ -335,7 +349,7 @@ class _Cut extends CustomClipper<Rect> {
   bool shouldReclip(_Cut oldClipper) => _past != oldClipper._past;
 }
 
-/// Moves a line left, with a second print of it behind the gap.
+/// Moves a line, with a second print of it behind the gap.
 class _Glide extends FlowDelegate {
   _Glide(this.line, {required this.time, required this.cycle})
     : super(repaint: time);
@@ -350,12 +364,15 @@ class _Glide extends FlowDelegate {
 
   @override
   void paintChildren(FlowPaintingContext context) {
-    final first = -line.shiftAt(time.value, cycle);
-    final second = first + _glideLength(line.size.width, line.pace);
-    for (final (print, left) in [first, second].indexed) {
+    final shift = line.shiftAt(time.value, cycle);
+    final toSecond = _glideLength(line.size.width, line.pace);
+    final (rest, direction) = line.glidesRight
+        ? (context.size.width - line.size.width, 1)
+        : (0.0, -1);
+    for (final (print, gone) in [shift, shift - toSecond].indexed) {
       context.paintChild(
         print,
-        transform: Matrix4.translationValues(left, 0, 0),
+        transform: Matrix4.translationValues(rest + direction * gone, 0, 0),
       );
     }
   }
@@ -367,6 +384,7 @@ class _Glide extends FlowDelegate {
   bool shouldRepaint(_Glide oldDelegate) =>
       line.size != oldDelegate.line.size ||
       line.pace != oldDelegate.line.pace ||
+      line.glidesRight != oldDelegate.line.glidesRight ||
       time != oldDelegate.time ||
       cycle != oldDelegate.cycle;
 }
@@ -392,10 +410,13 @@ class _Columns extends CustomPainter {
       OsmlTypeface.headline => _besideHeadline(),
     };
     final shift = line.shiftAt(time.value, cycle);
-    if (shift > 0.5 && shift < line.size.width - 0.5) {
+    final hasLeftRest = shift > 0.5 && shift < line.size.width - 0.5;
+    if (hasLeftRest || line.glidesRight) {
       _type(canvas, column, -column.fromBox);
     }
-    _type(canvas, column, size.width + column.fromBox);
+    if (hasLeftRest || !line.glidesRight) {
+      _type(canvas, column, size.width + column.fromBox);
+    }
   }
 
   void _type(Canvas canvas, _Column column, double x) {
@@ -439,6 +460,7 @@ class _Columns extends CustomPainter {
       line.size != oldDelegate.line.size ||
       line.style != oldDelegate.line.style ||
       line.fontSize != oldDelegate.line.fontSize ||
+      line.glidesRight != oldDelegate.line.glidesRight ||
       line.step != oldDelegate.line.step ||
       time != oldDelegate.time ||
       cycle != oldDelegate.cycle ||

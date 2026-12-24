@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
 import 'package:frontend/ui/design/menu.dart';
+import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../helpers/pump_app.dart';
-import '../../helpers/queued_toasts.dart';
 import 'destination_switch_harness.dart';
 
 void main() {
@@ -155,15 +154,16 @@ void _flows() {
     testWidgets('an external link that no browser opens is told in a toast, '
         'and one that opens is not', (tester) async {
       final h = await SwitchHarness.pump(tester);
-      final container = ProviderScope.containerOf(h.context);
       await h.open(const OpenExternalLink(LastfmTermsLink()));
-      expect(queuedToasts(container), isEmpty);
+      await tester.pumpAndSettle();
+      expect(find.byType(Toast), findsNothing);
 
       h.browser.answer = false;
       await h.open(const OpenExternalLink(LastfmTermsLink()));
+      await tester.pumpAndSettle();
       expect(
-        [for (final toast in queuedToasts(container)) toast.message],
-        ["Couldn't open your browser."],
+        tester.widget<Toast>(find.byType(Toast)).title,
+        "Couldn't open your browser.",
       );
       await teardownTree(tester);
     });

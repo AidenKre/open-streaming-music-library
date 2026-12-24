@@ -28,6 +28,9 @@ Uri? lastfmProfileUri(String accountName) {
   );
 }
 
+/// What is said of a link that [LastfmLinks] could not open.
+const lastfmLinkNotOpenedText = "Couldn't open your browser.";
+
 class LastfmLinks {
   LastfmLinks(this._browser);
 
