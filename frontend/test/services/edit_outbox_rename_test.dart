@@ -372,7 +372,7 @@ void _refusalTests() {
       await h.outbox.flush();
       expect([for (final sent in server.batches) sent['batch_id']], [first]);
 
-      await h.takeBack(first);
+      await h.refuse(first);
       expect(await h.artists(), {5: 'Various', 7: 'The Band'});
       expect(
         (await h.catalog())['albums'],
