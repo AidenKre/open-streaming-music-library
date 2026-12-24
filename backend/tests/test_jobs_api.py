@@ -8,6 +8,7 @@ from typing import NoReturn, Protocol
 
 import pytest
 
+from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.conversion import ConversionOrchestrator
@@ -447,11 +448,15 @@ class TestPostJobsRefusalAnswers:
         # The kept-row check runs before _validate_request: even an invalid
         # request (same lossless codec) is answered pending_recovery.
         track = _add_track_with_file(shared_held, app_root, codec="flac")
-        shared_held.app.state.admin_library.insert_journal_entry(
-            "convert",
-            track.uuid_id,
-            old_path=str(track.file_path),
-            temp_path=str(app_root / "pending.tagged.flac"),
+        shared_held.app.state.admin_library.insert_journal_entries(
+            [
+                JournalRow(
+                    "convert",
+                    track.uuid_id,
+                    old_path=str(track.file_path),
+                    temp_path=str(app_root / "pending.tagged.flac"),
+                )
+            ]
         )
 
         r = _post_job(shared_held, track.uuid_id, "flac", track.revision)
@@ -512,11 +517,15 @@ class TestPostJobsConflicts:
     ) -> None:
         client = held_client
         track = _add_track_with_file(client, tmp_path, codec="flac")
-        client.app.state.admin_library.insert_journal_entry(
-            "convert",
-            track.uuid_id,
-            old_path=str(track.file_path),
-            temp_path=str(tmp_path / "pending.tagged.flac"),
+        client.app.state.admin_library.insert_journal_entries(
+            [
+                JournalRow(
+                    "convert",
+                    track.uuid_id,
+                    old_path=str(track.file_path),
+                    temp_path=str(tmp_path / "pending.tagged.flac"),
+                )
+            ]
         )
 
         r = _post_job(client, track.uuid_id, "aac", track.revision, 192)
@@ -545,12 +554,16 @@ class TestPostJobsConflicts:
         staging.mkdir(parents=True, exist_ok=True)
         staged = staging / f"{track.uuid_id}.{job_id}.tagged.flac"
         staged.write_bytes(b"converted-bytes")
-        library.insert_journal_entry(
-            "convert",
-            track.uuid_id,
-            old_path=str(track.file_path),
-            temp_path=str(staged),
-            conversion_job_id=job_id,
+        library.insert_journal_entries(
+            [
+                JournalRow(
+                    "convert",
+                    track.uuid_id,
+                    old_path=str(track.file_path),
+                    temp_path=str(staged),
+                    conversion_job_id=job_id,
+                )
+            ]
         )
 
         r = _post_job(client, track.uuid_id, "aac", track.revision, 192)
@@ -581,19 +594,27 @@ class TestPostJobsConflicts:
         staging.mkdir(parents=True, exist_ok=True)
         staged = staging / f"{waiting.uuid_id}.{job_id}.tagged.flac"
         staged.write_bytes(b"converted-bytes")
-        library.insert_journal_entry(
-            "convert",
-            waiting.uuid_id,
-            old_path=str(waiting.file_path),
-            temp_path=str(staged),
-            conversion_job_id=job_id,
+        library.insert_journal_entries(
+            [
+                JournalRow(
+                    "convert",
+                    waiting.uuid_id,
+                    old_path=str(waiting.file_path),
+                    temp_path=str(staged),
+                    conversion_job_id=job_id,
+                )
+            ]
         )
         track = _add_track_with_file(client, tmp_path, codec="flac")
-        library.insert_journal_entry(
-            "convert",
-            track.uuid_id,
-            old_path=str(track.file_path),
-            temp_path=str(tmp_path / "pending.tagged.flac"),
+        library.insert_journal_entries(
+            [
+                JournalRow(
+                    "convert",
+                    track.uuid_id,
+                    old_path=str(track.file_path),
+                    temp_path=str(tmp_path / "pending.tagged.flac"),
+                )
+            ]
         )
 
         r = _post_job(client, track.uuid_id, "aac", track.revision, 192)
@@ -901,11 +922,15 @@ class TestStartupRecovery:
             orphan = staging / f"{running_track.uuid_id}.tagged.m4a"
             orphan.write_bytes(b"left by the crash")
             # An unfinished same-path convert whose temp is already gone.
-            client.app.state.admin_library.insert_journal_entry(
-                "convert",
-                running_track.uuid_id,
-                old_path=str(running_track.file_path),
-                temp_path=str(staging / f"{running_track.uuid_id}.tagged.flac"),
+            client.app.state.admin_library.insert_journal_entries(
+                [
+                    JournalRow(
+                        "convert",
+                        running_track.uuid_id,
+                        old_path=str(running_track.file_path),
+                        temp_path=str(staging / f"{running_track.uuid_id}.tagged.flac"),
+                    )
+                ]
             )
             # Shutting the TestClient down here stands in for the crash: a crash
             # puts no running job back to queued.

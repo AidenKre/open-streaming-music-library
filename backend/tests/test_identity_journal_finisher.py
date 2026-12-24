@@ -18,6 +18,7 @@ from typing import NoReturn
 import pytest
 
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.models.write_mode import WriteMode
 from app.services.track_editor import finish_kept_journal_rows
@@ -94,8 +95,8 @@ def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(
     staging.mkdir(parents=True, exist_ok=True)
     temp = staging / f"{track.uuid_id}.m4a"
     temp.write_bytes(b"staged bytes not yet in place")
-    _lib(db).insert_journal_entry(
-        "inplace", track.uuid_id, old_path=str(audio), temp_path=str(temp)
+    _lib(db).insert_journal_entries(
+        [JournalRow("inplace", track.uuid_id, old_path=str(audio), temp_path=str(temp))]
     )
 
     assert finish_kept_journal_rows(db, library, TrackLocks()) == 1
@@ -139,8 +140,8 @@ def test_a_row_that_keeps_failing_is_logged_once_not_on_every_pass(
     db = _db(tmp_path)
     library = tmp_path / "music"
     track = _add_track(db, library / "owner" / "a.m4a", "T", "Art")
-    _lib(db).insert_journal_entry(
-        "inplace", track.uuid_id, old_path=str(library / "owner" / "a.m4a")
+    _lib(db).insert_journal_entries(
+        [JournalRow("inplace", track.uuid_id, old_path=str(library / "owner" / "a.m4a"))]
     )
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
@@ -182,17 +183,17 @@ def test_a_new_failing_row_after_a_finished_one_is_logged_again(
     caplog.set_level("WARNING", logger="app.services.track_editor")
     reported = set()
 
-    first_id = _lib(db).insert_journal_entry(
-        "inplace", first.uuid_id, old_path=str(library / "owner" / "a.m4a")
-    )
+    first_id = _lib(db).insert_journal_entries(
+        [JournalRow("inplace", first.uuid_id, old_path=str(library / "owner" / "a.m4a"))]
+    )[0]
     assert finish_kept_journal_rows(db, library, TrackLocks(), reported=reported) == 0
     failing.clear()
     assert finish_kept_journal_rows(db, library, TrackLocks(), reported=reported) == 1  # finished
 
     failing.add(second.uuid_id)
-    second_id = _lib(db).insert_journal_entry(
-        "inplace", second.uuid_id, old_path=str(library / "owner" / "b.m4a")
-    )
+    second_id = _lib(db).insert_journal_entries(
+        [JournalRow("inplace", second.uuid_id, old_path=str(library / "owner" / "b.m4a"))]
+    )[0]
     assert second_id > first_id  # the finished row's id is not handed out again
     for _ in range(3):
         assert finish_kept_journal_rows(db, library, TrackLocks(), reported=reported) == 0
@@ -216,11 +217,15 @@ def test_a_journal_id_is_not_handed_out_again_after_the_table_empties_and_the_se
     db = _db(tmp_path)
     old_path = str(tmp_path / "music" / "owner" / "a.m4a")
     track = _add_track(db, tmp_path / "music" / "owner" / "a.m4a", "A", "Art")
-    first_id = _lib(db).insert_journal_entry("inplace", track.uuid_id, old_path=old_path)
+    first_id = _lib(db).insert_journal_entries(
+        [JournalRow("inplace", track.uuid_id, old_path=old_path)]
+    )[0]
     _lib(db).delete_journal_entry(first_id)
 
     restarted = _db(tmp_path)  # the next start opens the same file
     assert restarted.list_journal_entries() == []
-    later_id = _lib(restarted).insert_journal_entry("inplace", track.uuid_id, old_path=old_path)
+    later_id = _lib(restarted).insert_journal_entries(
+        [JournalRow("inplace", track.uuid_id, old_path=old_path)]
+    )[0]
 
     assert later_id > first_id

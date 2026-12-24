@@ -13,6 +13,7 @@ from typing import NoReturn, cast
 import httpx
 import pytest
 
+from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.routers import request_slot
 from app.routers import tracks as tracks_router
@@ -343,8 +344,9 @@ def _unfinished_operation(rig: FileRig, track: Track) -> None:
     # An earlier move whose old file only the next start may delete.
     old = rig.folder / "old.flac"
     old.write_bytes(b"old|{}")
-    rig.db.insert_journal_entry(
-        "relocate", track.uuid_id, str(old), str(track.file_path), owner_id=rig.owner
+    rig.db.insert_journal_entries(
+        [JournalRow("relocate", track.uuid_id, str(old), str(track.file_path))],
+        owner_id=rig.owner,
     )
 
 

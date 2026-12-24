@@ -10,7 +10,7 @@ from typing import cast
 import httpx
 import pytest
 
-from app.database.track_writes import AudioColumns, ConversionResult
+from app.database.track_writes import AudioColumns, ConversionResult, JournalRow
 from app.models.track import Track
 from app.routers import batch_edit as batch_edit_router
 from app.routers import tracks as tracks_router
@@ -199,8 +199,9 @@ def _file_operation_unfinished(jobs: TurnRig, album: list[Track]) -> None:
     track, old = album[0], jobs.folder / "old.flac"
     with jobs.locks.lock_all([track.uuid_id], 0.0):
         old.write_bytes(b"old|{}")
-        jobs.db.insert_journal_entry(
-            "convert", track.uuid_id, str(old), str(track.file_path), owner_id=jobs.owner
+        jobs.db.insert_journal_entries(
+            [JournalRow("convert", track.uuid_id, str(old), str(track.file_path))],
+            owner_id=jobs.owner,
         )
 
 

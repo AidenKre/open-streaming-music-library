@@ -15,6 +15,7 @@ import pytest
 
 from app.database.batch_edit_jobs import BatchEditJob, UnendedBatch
 from app.database.batch_edits import SavedBatch
+from app.database.track_writes import JournalRow
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.track import Track
 from app.routers import batch_edit as batch_edit_router
@@ -251,7 +252,9 @@ def test_the_status_counts_the_files_the_server_has_still_to_swap_in(
     assert jobs.post(body).status_code == (202 if limit == 2 else 200)
     jobs.worker.process_one()
     # Another operation's row on a track of the batch is no file of the batch.
-    converting = jobs.db.insert_journal_entry("convert", done.uuid_id, owner_id=jobs.owner)
+    converting = jobs.db.insert_journal_entries(
+        [JournalRow("convert", done.uuid_id)], owner_id=jobs.owner
+    )[0]
 
     status = jobs.status(body)
     assert (status["status"], status["files_pending"]) == ("saved", 2)

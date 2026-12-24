@@ -308,9 +308,11 @@ def _being_deleted(rig: Rig, album: list[Track]) -> Body:
 
 
 def _blanked(rig: Rig, album: list[Track]) -> Body:
-    return rig.body(
-        [rig.add("Pyramid Song", album="Amnesiac")], title=None, artist=None, album=None
-    )
+    # Only the second track has no title to keep.
+    edit = {"title": None, "base_revision": rig.track(album[1].uuid_id).revision}
+    assert rig.client.patch(f"/tracks/{album[1].uuid_id}", json=edit).status_code == 200
+    tracks = [rig.track(track.uuid_id) for track in album]
+    return rig.body(tracks, artist=None, album=None)
 
 
 def _error(response: httpx.Response) -> object:

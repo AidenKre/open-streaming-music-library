@@ -19,6 +19,7 @@ from typing import Any, cast
 
 from app.database.browse import SearchResults, TrackChange
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.database.tracks import EditApplied
 from app.models.album import Album
 from app.models.artist import Artist
@@ -38,6 +39,21 @@ def _with_default_owner[R](method: Callable[..., R]) -> Callable[..., R]:
     return wrapper
 
 
+def _insert_journal_entry(
+    database: Database,
+    intent: str,
+    uuid_id: str,
+    old_path: str | None = None,
+    new_path: str | None = None,
+    temp_path: str | None = None,
+    conversion_job_id: int | None = None,
+    *,
+    owner_id: int,
+) -> int:
+    row = JournalRow(intent, uuid_id, old_path, new_path, temp_path, conversion_job_id)
+    return database.insert_journal_entries([row], owner_id=owner_id)[0]
+
+
 class OwnedTestDatabase(Database):
     # None until initialize() seeds the owner (a few tests never initialize);
     # typed int so the tests that did initialize can use it as an owner.
@@ -47,7 +63,8 @@ class OwnedTestDatabase(Database):
     # method that requires ``owner_id`` (most are called with an explicit one).
     add_track: Callable[..., bool] = _with_default_owner(Database.add_track)
     insert_conversion_job: Callable[..., int] = _with_default_owner(Database.insert_conversion_job)
-    insert_journal_entry: Callable[..., int] = _with_default_owner(Database.insert_journal_entry)
+    # Test set-up, not a method of the product's ``Database``: one row by its columns.
+    insert_journal_entry: Callable[..., int] = _with_default_owner(_insert_journal_entry)
     insert_history_events: Callable[..., list[str]] = _with_default_owner(
         Database.insert_history_events
     )
