@@ -37,8 +37,8 @@ void main() {
   });
 
   // A restored server has a line of its own.
-  test('a library sync that found the server restored: serverRestored, '
-      'offline idle', () async {
+  test('a library sync that found the server restored says so, '
+      'and nothing offline', () async {
     final (c, sync, off) = await librarySyncContainer(
       const TrackSyncState(error: 'boom', library: ServerRestoredLine()),
     );
@@ -80,22 +80,22 @@ void main() {
       library: SyncRefusedLine(sentence),
     );
 
-    test('the sentence for a non-retryable refusal; null for an ordinary '
-        'failure', () async {
+    test('the sentence for a non-retryable refusal; the common line for an '
+        'ordinary failure', () async {
       final (c, sync, _) = await librarySyncContainer(refused);
       expect(c.read(syncLineProvider), const SyncRefusedLine(sentence));
       sync.set(const TrackSyncState(error: 'boom', library: SyncFailedLine()));
       expect(c.read(syncLineProvider), const SyncFailedLine());
     });
 
-    test('null offline', () async {
+    test('nothing offline', () async {
       final (c, _, off) = await librarySyncContainer(refused, offline: true);
       expect(c.read(syncLineProvider), const NoSyncLine());
       off.set(false);
       expect(c.read(syncLineProvider), const SyncRefusedLine(sentence));
     });
 
-    test('null while a sync runs, and after a later success', () async {
+    test('gone while a sync runs, and after a later success', () async {
       final (c, sync, _) = await librarySyncContainer(refused);
       sync.set(const TrackSyncState(isSyncing: true, library: SyncingLine()));
       expect(c.read(syncLineProvider), const SyncingLine());

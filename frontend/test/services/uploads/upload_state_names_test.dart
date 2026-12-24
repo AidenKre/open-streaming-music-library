@@ -67,7 +67,7 @@ Set<String> _knownNames() => {
 };
 
 void _chipTests() {
-  test('every state the rules file names, and every derived group, is under '
+  test('every state, and every group of the list, is under '
       'one chip or under All only', () {
     expect(chipOfState.keys.toSet(), {
       ..._serverStates,
@@ -97,7 +97,7 @@ void _chipTests() {
 void main() {
   _chipTests();
 
-  test('the rules file names exactly the server and the local states', () {
+  test("the known states are exactly the server's and the local ones", () {
     expect(_knownNames(), {..._serverStates, ..._localStates});
   });
 
@@ -119,8 +119,8 @@ void main() {
     expect(_knownNames(), containsAll(listed));
   });
 
-  test('no upload state name is written as a string literal except as its '
-      'constant in the rules file', () {
+  test('no upload state name is written as a string literal in the uploads '
+      'code', () {
     final names = {..._serverStates, ..._localStates};
     // A whole single- or double-quoted literal that is exactly a state name.
     final literal = RegExp('([\'"])(${names.join('|')})\\1');

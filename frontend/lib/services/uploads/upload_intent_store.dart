@@ -1037,16 +1037,19 @@ class UploadIntentStore {
   /// Whether a row of [_pageQuery], whose first variable is the sign-in, is
   /// under [filter], as its [UploadGroup.chip] says.
   static Expression<bool> _isUnder(UploadFilter filter) {
-    String holds(UploadGroup group) => group.chip == filter ? '1' : '0';
+    String all(UploadGroup group) => group.chip == filter ? '1' : '0';
     final states = UploadItemState.values.where((s) => s.chip == filter);
-    return CustomExpression(
-      'CASE $_groupKindSql '
-      "WHEN '${_GroupKind.refused.name}' "
-      'THEN ${holds(const RefusedReviewUploads())} '
-      "WHEN '${_GroupKind.folder.name}' "
-      'THEN ${holds(const WaitingForFolderUploads())} '
-      'ELSE last_state IN (${_quoted(states.wireNames)}) END',
-    );
+    String rowsOf(_GroupKind kind) => switch (kind) {
+      _GroupKind.refused => all(const RefusedReviewUploads()),
+      _GroupKind.folder => all(const WaitingForFolderUploads()),
+      _GroupKind.otherDevice ||
+      _GroupKind.state => 'last_state IN (${_quoted(states.wireNames)})',
+    };
+    final cases = [
+      for (final kind in _GroupKind.values)
+        "WHEN '${kind.name}' THEN ${rowsOf(kind)}",
+    ];
+    return CustomExpression('CASE $_groupKindSql ${cases.join(' ')} END');
   }
 
   /// How many rows of [groups], an emission of [watchTopLevelCounts], are

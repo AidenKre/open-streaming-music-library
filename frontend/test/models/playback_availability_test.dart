@@ -107,7 +107,7 @@ void main() {
     );
   });
 
-  test('offline partial with an undecodable download does not play', () {
+  test('offline partial with only an undecodable download does not play', () {
     final a = PlaybackAvailability.of(
       offline: true,
       downloaded: 1,

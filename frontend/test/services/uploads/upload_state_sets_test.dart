@@ -463,7 +463,7 @@ void main() {
     });
   });
 
-  group('the two byte-waiting sets are written once', () {
+  group('the two byte-waiting sets are listed only in the state table', () {
     // Every `{...}` or `[...]` literal in the upload code that lists states,
     // with those it holds, and the file it is in; the state table is outside.
     late final List<(String, Set<String>)> literals = () {
@@ -489,7 +489,7 @@ void main() {
         if (names.length == wanted.length && names.containsAll(wanted)) file,
     };
 
-    test('"needs its bytes from this device" is listed in one file', () {
+    test('"needs its bytes from this device" is listed nowhere else', () {
       expect(
         files({'allocating', 'needsReselect', 'allocated', 'transferring'}),
         isEmpty,
@@ -497,7 +497,7 @@ void main() {
       expect(UploadStateGroup.needsBytesHere.states, hasLength(4));
     });
 
-    test('"still waiting for bytes" is listed in one file', () {
+    test('"still waiting for bytes" is listed nowhere else', () {
       expect(files({'needsReselect', 'allocated', 'transferring'}), isEmpty);
       expect(UploadStateGroup.waitingForBytes.states, hasLength(3));
     });

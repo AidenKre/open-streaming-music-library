@@ -468,7 +468,7 @@ void main() {
       subscribe: valuesOf(c, uploadRunCountsProvider),
       matches: (v) => v.value?['run-1']?[UploadItemState.imported] == 1,
     );
-    final stateChanged = waitForEmission<AsyncValue<Map<UploadGroup, int>>>(
+    final stateChanged = waitForEmission<AsyncValue<Map<UploadGroup, int>?>>(
       subscribe: valuesOf(c, uploadStateCountsProvider),
       matches: (v) => v.value?[const SameStateUploads(.imported)] == 257,
     );

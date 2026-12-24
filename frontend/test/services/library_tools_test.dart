@@ -14,6 +14,7 @@ import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/services/duplicates/possible_duplicates_count.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/library_tools.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
 import '../helpers/run_async_until.dart';
@@ -219,9 +220,10 @@ void _uploadCountTests() {
     });
 
     test('stands without a number when it is bound to none', () async {
-      final groups = StreamController<Map<UploadGroup, int>>();
+      final db = testDatabase();
+      final groups = StreamController<Map<UploadGroup, int>?>();
       addTearDown(groups.close);
-      final c = containerOn(testDatabase(), [
+      final c = containerOn(db, [
         uploadStateCountsProvider.overrideWith((ref) => groups.stream),
       ]);
       // A number first, so that the unknown one is seen to arrive.
@@ -231,12 +233,23 @@ void _uploadCountTests() {
         ('Uploads', 3),
         ('Listening stats', null),
       ]);
-      groups.add({});
+      groups.add(null);
       await _showsLines(c, [
         ('Downloaded', 1),
         ('Uploads', null),
         ('Listening stats', null),
       ]);
+
+      // Read from the device, it is not known either, and the Uploads page
+      // opens all the same.
+      final read = containerOn(db);
+      final counts = read.listen(uploadStateCountsProvider.future, (_, _) {});
+      expect(await counts.read(), isNull);
+      final page = Completer<UploadsOverview>();
+      read.listen(uploadsOverviewProvider, (_, overview) {
+        if (overview != null && !page.isCompleted) page.complete(overview);
+      }, fireImmediately: true);
+      expect((await page.future).counts.total, 0);
     });
   });
 }

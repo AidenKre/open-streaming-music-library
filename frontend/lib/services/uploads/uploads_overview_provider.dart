@@ -74,14 +74,14 @@ final uploadRunCountsProvider =
 
 /// The current binding's counts of the list's rows by group (a ZIP's files
 /// are counted under their archive, a dismissed upload not at all): one
-/// grouped query; empty without a binding.
-final uploadStateCountsProvider = StreamProvider<Map<UploadGroup, int>>((ref) {
+/// grouped query; null without a binding, where nothing is known.
+final uploadStateCountsProvider = StreamProvider<Map<UploadGroup, int>?>((ref) {
   final store = ref.read(uploadIntentStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
   return () async* {
     final token = (await binding.current())?.localBindingId;
     if (token == null) {
-      yield const <UploadGroup, int>{};
+      yield null;
       return;
     }
     yield* store.watchTopLevelCounts(token);
@@ -204,16 +204,16 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // Listened (not watched) so the block starts loading with the intents
   // without rebuilding this provider while they are still on their way.
   ref.listen(uploadsFeatureProvider, (_, _) {});
-  final stateCounts = ref.watch(uploadStateCountsProvider).value;
+  final stateCounts = ref.watch(uploadStateCountsProvider);
   final runCounts = ref.watch(uploadRunCountsProvider).value;
-  if (stateCounts == null || runCounts == null) return null;
+  if (!stateCounts.hasValue || runCounts == null) return null;
   final featureAsync = ref.watch(uploadsFeatureProvider);
   // An error counts as no block, except FeatureInfoUnknown: nothing is known
   // about the server yet, so the page waits for it rather than saying the
   // server doesn't offer uploads.
   final feature = featureAsync.value;
   return UploadsOverview.of(
-    topLevelCounts: stateCounts,
+    topLevelCounts: stateCounts.value ?? const {},
     runCounts: runCounts,
     runs: ref.watch(uploadRunsProvider).value ?? const [],
     batches: ref.watch(uploadBatchesProvider),

@@ -752,8 +752,7 @@ class UploadsOverview {
     /// check failed): rows read Paused.
     bool transfersPaused = false,
 
-    /// The store's top-level counts (its derived group keys): the header's
-    /// counts.
+    /// The number of the list's rows in each group: the header's counts.
     Map<UploadGroup, int> topLevelCounts = const {},
 
     /// Run id to last state to count (the store's grouped query), and the run
