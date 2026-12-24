@@ -11,6 +11,11 @@ typedef PicturePixels = ({Uint8List rgba, int width, int height});
 /// with [columns] characters in a row.
 typedef CoverPrintSize = ({int width, int columns});
 
+/// The colours of a print that does not have those of the picture: [text] for a
+/// part without much colour, [first] for a green or blue one and [second] for a
+/// red or yellow one.
+typedef CoverInks = ({Color text, Color first, Color second});
+
 /// The print for a cover drawn [width] logical pixels wide. There are a few
 /// widths of prints; it is the next one that need not be enlarged, up to the
 /// largest. A print is shown at its own width or up to an eighth smaller, so
@@ -56,6 +61,7 @@ class CoverPrintJob {
     required this.size,
     required this.masks,
     required this.paper,
+    required this.inks,
     required this.seed,
   });
 
@@ -68,6 +74,8 @@ class CoverPrintJob {
   final CharacterMasks masks;
 
   final Color paper;
+
+  final CoverInks inks;
 
   /// Picks the flaws of the print, so that two covers do not have the same.
   final int seed;

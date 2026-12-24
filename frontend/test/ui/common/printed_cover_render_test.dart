@@ -1,3 +1,5 @@
+import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -165,6 +167,7 @@ void main() {
 
   _pageTests();
   _pairTests();
+  _inkTests();
 }
 
 void _pageTests() {
@@ -195,7 +198,54 @@ void _pairTests() {
   }
 }
 
-Future<void> _draw(
+void _inkTests() {
+  for (final (:page, :screen, :covers) in [
+    ..._pages.where((it) => it.page == 'albums'),
+    for (final pair in _pairs)
+      (page: 'pairs_${pair.page}', screen: pair.screen, covers: pair.covers),
+  ]) {
+    testWidgets("the covers of $page at ${screen.width.round()} are printed in "
+        "the dark theme's inks, the same in both themes", (tester) async {
+      final printed = <String, List<Uint8List>>{};
+      for (final theme in osmlThemes.keys) {
+        printed[theme] = await _draw(
+          tester,
+          [
+            for (final (:at, :album, :style, :shape) in covers)
+              _print(
+                album,
+                at,
+                style: style == .plain ? .plain : .asciiThemeInks,
+                shape: shape,
+              ),
+          ],
+          page: 'inks_$page',
+          theme: theme,
+          screen: screen,
+        );
+      }
+
+      expect(printed['dark'], isNotEmpty);
+      expect(printed['light'], printed['dark']);
+      for (final pixels in printed['dark']!) {
+        expect(_greenPixels(pixels), 0);
+      }
+    });
+  }
+}
+
+/// How many of [pixels] are greener than they are red and blue. No mixture of
+/// the two inks, the text colour and the paper of the dark theme is.
+int _greenPixels(Uint8List pixels) {
+  var count = 0;
+  for (var at = 0; at < pixels.length; at += 4) {
+    if (pixels[at + 1] > max(pixels[at], pixels[at + 2])) count++;
+  }
+  return count;
+}
+
+/// The pixels of every print among [covers], after they were drawn.
+Future<List<Uint8List>> _draw(
   WidgetTester tester,
   List<_Drawn> covers, {
   required String page,
@@ -210,6 +260,7 @@ Future<void> _draw(
   });
   final cache = FakeCovers(ready: pictures);
   final offline = TestOffline(false);
+  final prints = <Uint8List>[];
   await captureRenders(
     tester,
     page: 'printed_$page',
@@ -260,7 +311,16 @@ Future<void> _draw(
               : greaterThanOrEqualTo(2 * drawn.at.width),
           reason: '$index',
         );
+        if (drawn.style != .plain) {
+          prints.add(await _pixelsOf(tester, pictureIn(tester, cover)!));
+        }
       }
     },
   );
+  return prints;
+}
+
+Future<Uint8List> _pixelsOf(WidgetTester tester, ui.Image image) async {
+  final pixels = await tester.runAsync(image.toByteData);
+  return pixels!.buffer.asUint8List();
 }

@@ -49,6 +49,10 @@ Uint8List printInFullColour(CoverPrintJob job) {
   return sheet.inked();
 }
 
+/// Prints the picture of [job] as [printInFullColour] does, but in its inks on
+/// the bare paper, with more contrast: dark shades are left out.
+Uint8List printInTwoInks(CoverPrintJob job) => throw UnimplementedError();
+
 /// The picture in one cell for each character, row by row.
 class _Cells {
   _Cells(PicturePixels picture, this.columns)
