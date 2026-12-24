@@ -94,7 +94,8 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 /// Does at once what the switch answers to [destination]: opens a page through
 /// the shared navigation, shows a tab at its root, or runs an action.
 ///
-/// [context] is below the session host, and [ref] outlives the actions started
+/// [context] is below the session host and below the frame's `PageFrameScope`,
+/// whose panel area the item menu opens in. [ref] outlives the actions started
 /// here.
 void openDestination(
   BuildContext context,
@@ -114,8 +115,9 @@ void openDestination(
   }
 }
 
-/// Opens destinations as the app's [DestinationSwitch] answers them, with what
-/// [openDestination] takes.
+/// Opens destinations as the app's [DestinationSwitch] answers them. Its
+/// [context] and [ref] are passed on to [openDestination]: the context is below
+/// the session host and below the frame's `PageFrameScope`.
 class SwitchOpener implements DestinationOpener {
   const SwitchOpener(this.context, this.ref);
 

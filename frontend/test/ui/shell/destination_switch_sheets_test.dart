@@ -107,6 +107,24 @@ void _opener() {
       expect(h.state.pages, [const OpenAlbum(albumScope)]);
       await teardownTree(tester);
     });
+
+    testWidgets('opens the item menu in the panel area of the frame, which '
+        'closes it', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      SwitchOpener(h.context, h.ref).open(
+        const OpenItemMenu(
+          LibraryItemSubject(albumScope),
+          Rect.fromLTWH(20, 30, 200, 40),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Menu), findsOneWidget);
+
+      expect(h.area.close(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byType(Menu), findsNothing);
+      await teardownTree(tester);
+    });
   });
 }
 

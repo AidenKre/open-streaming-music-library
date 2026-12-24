@@ -3,6 +3,8 @@ import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/menu.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
+import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/sheet.dart';
 import 'package:frontend/ui/design/toast.dart';
 
@@ -17,6 +19,12 @@ void main() {
 /// off, a question, or the first line of a toast.
 String _shown(WidgetTester tester) {
   if (find.byType(Sheet).evaluate().isNotEmpty) {
+    final page = tester.element(find.byType(PageTemplate));
+    expect(
+      PageFrameScope.panelAreaOf(page).isPlayerCovered.value,
+      isTrue,
+      reason: 'the menu is in the panel area of the frame',
+    );
     final actions = [
       for (final item in tester.widget<MenuItems>(find.byType(MenuItems)).items)
         ...switch (item) {
@@ -26,7 +34,7 @@ String _shown(WidgetTester tester) {
         },
     ];
     final off = actions.where((it) => it.disabledBecause != null).length;
-    final deletes = actions.any((it) => it.label.startsWith('Delete'));
+    final deletes = actions.any((it) => it.isDestructive);
     return '${spokenOnOpening()}, $off off${deletes ? ', deletes' : ''}';
   }
   if (find.byType(Dialog).evaluate().isNotEmpty) return spokenOnOpening()!;

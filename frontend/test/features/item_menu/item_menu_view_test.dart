@@ -85,6 +85,10 @@ void _rowTests() {
           'next in one, ${isAnchored ? 'in a menu' : 'in a sheet'}', (
         tester,
       ) async {
+        final everyKind = ItemActionKind.values.toSet();
+        expect(_drawnAs.keys.toSet(), everyKind);
+        expect({for (final action in _everyAction) action.kind}, everyKind);
+
         final stage = ItemMenuStage(tester);
         await stage.show(window: wideWindow);
         await stage.open(_menuWith(_everyAction, isAnchored: isAnchored));
