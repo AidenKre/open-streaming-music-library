@@ -3,7 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/app_settings.dart';
@@ -152,6 +152,61 @@ class PrintedCover extends ImageProvider<PrintedCover> {
 
   @override
   String toString() => 'PrintedCover($_key, retry: $retry)';
+}
+
+/// The print that a cover shows, for what holds the cover on the page and draws
+/// the print once more. Null while the cover shows none: without a picture,
+/// while it loads, or in a style that is not printed.
+class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
+  PrintedCover? _followed;
+  ImageStream? _stream;
+  ImageInfo? _shown;
+
+  late final _listener = ImageStreamListener(
+    (image, _) => _take(image),
+    // The cover itself shows what has become of it.
+    onError: (_, _) => _take(null),
+  );
+
+  @override
+  ui.Image? get value => _shown?.image;
+
+  /// Takes the image of [print] as soon as it is there.
+  void follow(PrintedCover? print) {
+    if (print == _followed) return;
+    _stream?.removeListener(_listener);
+    if (_shown != null) _take(null);
+    _followed = print;
+    _stream = print?.resolve(ImageConfiguration.empty)?..addListener(_listener);
+  }
+
+  void _take(ImageInfo? image) {
+    final old = _shown;
+    _shown = image;
+    notifyListeners();
+    old?.dispose();
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _shown?.dispose();
+    super.dispose();
+  }
+}
+
+/// Tells the cover in [child] that something holds it, which lays the paper
+/// under its print. The cover makes [shown] follow the print it shows.
+class ShownPrintScope extends InheritedWidget {
+  const ShownPrintScope({super.key, required this.shown, required super.child});
+
+  final ShownPrint shown;
+
+  static ShownPrint? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShownPrintScope>()?.shown;
+
+  @override
+  bool updateShouldNotify(ShownPrintScope old) => shown != old.shown;
 }
 
 Future<PicturePixels> _pixelsOf(ui.Image image) async {

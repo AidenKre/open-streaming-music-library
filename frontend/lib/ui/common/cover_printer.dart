@@ -90,12 +90,17 @@ class CoverPrinter {
       try {
         final masks = await _masks.of(size.characterSize);
         if (!isShown(cover)) return null;
+        // In the light theme too: a cover looks the same in both.
+        const theme = OsmlTokens.dark;
         final job = CoverPrintJob(
           picture: picture,
           size: size,
           masks: masks,
-          // In the light theme too: a cover looks the same in both.
-          paper: OsmlTokens.dark.color(.background),
+          inks: (
+            text: theme.color(.text),
+            first: theme.color(.firstInk),
+            second: theme.color(.secondInk),
+          ),
           seed: seed,
         );
         return await _imageOf(await _run(drawing, job), size.width);
