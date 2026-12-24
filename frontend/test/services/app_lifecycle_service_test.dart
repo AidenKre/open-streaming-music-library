@@ -1,15 +1,17 @@
 import 'dart:ui' show AppLifecycleState;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/services/app_lifecycle_service.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/history_sync_triggers.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
+
+import '../helpers/devices.dart';
 
 class _Triggers extends HistorySyncTriggers {
   _Triggers() : super(request: (_) {});
@@ -46,12 +48,13 @@ void main() {
   late _Recorder recorder;
   var recorderBuilds = 0;
 
-  ProviderContainer scope() {
+  ProviderContainer scope([Capabilities? device]) {
     triggers = _Triggers();
     recorder = _Recorder();
     recorderBuilds = 0;
     final c = ProviderContainer(
       overrides: [
+        if (device != null) capabilitiesProvider.overrideWithValue(device),
         historySyncTriggersProvider.overrideWithValue(triggers),
         recoveryServiceProvider.overrideWith(
           (ref) => recovery = _Recovery(ref),
@@ -94,17 +97,14 @@ void main() {
     expect(recorderBuilds, 0);
   });
 
-  void onPlatform(TargetPlatform platform) {
-    debugDefaultTargetPlatformOverride = platform;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-  }
-
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+  for (final (name, device) in [
+    ('android', androidDevice),
+    ('iOS', iPhoneDevice),
+  ]) {
     for (final state in AppLifecycleState.values) {
-      test('${platform.name} ${state.name}: history polls only when resumed; '
+      test('$name ${state.name}: history polls only when resumed; '
           'the recorder hears every state', () {
-        onPlatform(platform);
-        final c = scope();
+        final c = scope(device);
         c.read(recoveryServiceProvider);
         c.listen(listenRecorderProvider, (_, _) {});
         c.read(appLifecycleServiceProvider).changed(state);
@@ -123,19 +123,18 @@ void main() {
   // Desktop: `inactive` is a visible window without focus: the history
   // poll keeps running; only a hidden (or paused/detached) window
   // counts as background.
-  for (final platform in [
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
+  for (final (name, device) in [
+    ('macOS', macDevice),
+    ('windows', windowsDevice),
+    ('linux', linuxDevice),
   ]) {
     for (final state in AppLifecycleState.values) {
       final polls =
           state == AppLifecycleState.resumed ||
           state == AppLifecycleState.inactive;
-      test('${platform.name} ${state.name}: history polls '
+      test('$name ${state.name}: history polls '
           '${polls ? 'while the window is visible' : 'not at all'}', () {
-        onPlatform(platform);
-        final c = scope();
+        final c = scope(device);
         c.read(recoveryServiceProvider);
         c.listen(listenRecorderProvider, (_, _) {});
         c.read(appLifecycleServiceProvider).changed(state);

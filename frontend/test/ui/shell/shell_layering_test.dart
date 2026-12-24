@@ -11,7 +11,6 @@ import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/shell/glass.dart';
@@ -26,6 +25,7 @@ import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
@@ -81,7 +81,7 @@ void main() {
     }
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         offline: offline,
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
@@ -114,7 +114,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('#1 keyboard: the inset is reserved once; the stack returns '
+  testWidgets('keyboard: the inset is reserved once; the stack returns '
       'with the tab, query and results kept', (tester) async {
     await pumpShell(tester, size: const Size(800, 600));
     await typeSearch(tester, 'Zed');
@@ -180,7 +180,7 @@ void main() {
       ),
     ),
   ]) {
-    testWidgets('#2 the $name sheet from tab content sits above the chrome', (
+    testWidgets('the $name sheet from tab content sits above the chrome', (
       tester,
     ) async {
       await pumpShell(tester);
@@ -197,7 +197,7 @@ void main() {
     });
   }
 
-  testWidgets('#3 Home and Search feeds end above the chrome', (tester) async {
+  testWidgets('Home and Search feeds end above the chrome', (tester) async {
     await pumpShell(tester, size: const Size(800, 420));
     h.audio.showTrack(await track(tester));
     await tester.pumpAndSettle();
@@ -229,7 +229,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('#4 notifications count follows the banners shown; the label '
+  testWidgets('notifications count follows the banners shown; the label '
       'goes when they do', (tester) async {
     final stale = StreamController<List<TrackUI>>.broadcast();
     addTearDown(stale.close);
@@ -253,9 +253,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('#5 stack order with every surface shown (strict)', (
-    tester,
-  ) async {
+  testWidgets('stack order with every surface shown (strict)', (tester) async {
     final t = await track(tester);
     await pumpShell(
       tester,

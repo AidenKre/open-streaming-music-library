@@ -1,0 +1,158 @@
+import 'dart:async';
+import 'dart:ui' show Rect;
+
+import 'package:frontend/features/player/viewmodel/player_commands.dart';
+import 'package:frontend/features/player/viewmodel/player_position_view_model.dart';
+import 'package:frontend/features/player/viewmodel/player_state.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/allowed_motion.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_sync_status.dart';
+import 'package:riverpod/riverpod.dart';
+
+class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
+  @override
+  PlayerState build() {
+    final track = ref.watch(currentTrackProvider);
+    final processing = ref.watch(
+      queuePlayerProvider.select((player) => player.playback.processing),
+    );
+    return PlayerState(
+      track: track == null ? null : _trackState(track),
+      nothingPlayingHint: track == null ? _nothingPlayingHint() : null,
+      playing: ref.watch(audioPlayWhenReadyProvider),
+      loading: switch (processing) {
+        EngineProcessingState.loading ||
+        EngineProcessingState.buffering => true,
+        EngineProcessingState.idle ||
+        EngineProcessingState.ready ||
+        EngineProcessingState.completed => false,
+      },
+      shuffleOn: ref.watch(shuffleProvider),
+      repeatMode: ref.watch(repeatModeProvider),
+      volume: ref.watch(audioVolumeProvider),
+      visualizerRuns: ref.watch(
+        allowedMotionProvider.select((allowed) => allowed.visualizer),
+      ),
+    );
+  }
+
+  PlayerTrack _trackState(TrackUI track) {
+    final unsupported = ref
+        .watch(codecSupportProvider)
+        .unsupportedCodecOf(track);
+    return PlayerTrack(
+      title: trackTitleOrUnknown(track.title),
+      artist: track.artist,
+      album: track.album,
+      coverArtId: track.hasAlbumArt ? track.coverArtId : null,
+      length: ref.watch(audioDurationProvider),
+      unsupportedCodec: unsupported == null
+          ? null
+          : unsupportedCodecSentence(unsupported),
+    );
+  }
+
+  /// Whatever is not known yet gives no hint.
+  NothingPlayingHint? _nothingPlayingHint() {
+    for (final hint in NothingPlayingHint.values) {
+      final holds = _holds(hint);
+      if (holds == null) return null;
+      if (holds) return hint;
+    }
+    return null;
+  }
+
+  /// Null while it is not known.
+  bool? _holds(NothingPlayingHint hint) => switch (hint) {
+    NothingPlayingHint.downloadsPlayOffline =>
+      ref.watch(offlineModeProvider) ? _hasDownloads : false,
+    NothingPlayingHint.libraryLoading => switch (ref
+        .watch(libraryCatalogSyncedProvider)
+        .value) {
+      null => null,
+      final synced => !synced,
+    },
+    NothingPlayingHint.libraryEmpty => ref.watch(_libraryIsEmptyProvider).value,
+  };
+
+  /// Null while it is not known.
+  bool? get _hasDownloads =>
+      switch (ref.watch(downloadedStatsProvider).value?.trackCount) {
+        null => null,
+        final count => count > 0,
+      };
+
+  QueuePlayer get _player => ref.read(queuePlayerProvider.notifier);
+
+  SeekCommands get _seek => ref.read(seekCommandsProvider);
+
+  EffectsCommands get _effects => ref.read(effectsCommandsProvider);
+
+  @override
+  void togglePlayPause() => unawaited(_player.togglePlayPause());
+
+  @override
+  void skipNext() => unawaited(_player.skipNext());
+
+  @override
+  void skipPrevious() => unawaited(_player.skipPrevious());
+
+  @override
+  void toggleShuffle() => unawaited(_player.toggleShuffle());
+
+  @override
+  void cycleRepeat() => unawaited(_player.cycleQueueRepeatMode());
+
+  @override
+  void setVolume(double volume) => unawaited(_player.setVolume(volume));
+
+  @override
+  void startSeek() => _seek.startSeek();
+
+  @override
+  void dragSeek(Duration position) => _seek.dragSeek(position);
+
+  @override
+  void releaseSeek() => _seek.releaseSeek();
+
+  @override
+  void tapMiniPlayer() => _effects.open(const OpenPlayer());
+
+  @override
+  void pressNowPlaying() => _effects.open(const OpenPlayer());
+
+  @override
+  void pressMore(Rect anchor) {
+    final track = ref.read(currentTrackProvider);
+    if (track == null) return;
+    _effects.open(OpenItemMenu(LibraryItemSubject(TrackScope(track)), anchor));
+  }
+}
+
+final _libraryIsEmptyProvider = StreamProvider<bool>(
+  (ref) => ref
+      .watch(databaseProvider)
+      .watchTracks(limit: 1)
+      .map((tracks) => tracks.isEmpty),
+);
+
+final playerStateProvider = NotifierProvider<PlayerViewModel, PlayerState>(
+  PlayerViewModel.new,
+);
+
+final playerCommandsProvider = Provider<PlayerCommands>(
+  (ref) => ref.watch(playerStateProvider.notifier),
+);

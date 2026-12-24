@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
@@ -148,12 +149,9 @@ class TrackTile extends StatelessWidget {
                   if (trailing == null && unsupportedCodec != null) ...[
                     const SizedBox(width: 8),
                     Tooltip(
-                      message:
-                          'This device can’t play $unsupportedCodec. '
-                          'Online it streams transcoded; offline it is '
-                          'skipped.',
+                      message: unsupportedCodecExplanation(unsupportedCodec!),
                       child: Text(
-                        'Unsupported codec',
+                        unsupportedCodecLabel,
                         style: textTheme.labelSmall?.copyWith(
                           color: colors.error,
                         ),
