@@ -343,6 +343,8 @@ void _keepMineTests(_App app, _Server server) {
   test('Keep mine renames an artist without a track that another device gave '
       'another artist', () async {
     final h = app();
+    server().change('a', {'artist': 'Guest'});
+    await h.sync();
     final id = await h.rename(theBand, 'Octet');
     server().change('c', solo);
     server().change('s', {'album_artist': 'Solo'});
@@ -352,9 +354,10 @@ void _keepMineTests(_App app, _Server server) {
     expect(await h.entries(), isEmpty);
     expect(server().saved, [id]);
     expect(server().http.requestsMatching('PATCH'), isEmpty);
-    const artists = {'b': 'Octet', 'a': 'Octet', 'c': 'Solo', 's': 'Octet'};
+    const artists = {'b': 'Octet', 'a': 'Guest', 'c': 'Solo', 's': 'Octet'};
+    const albumArtists = {'b': 'Octet', 'a': 'Octet', 'c': 'Solo', 's': 'Solo'};
     expect(server().valuesOf('artist'), artists);
-    expect(server().valuesOf('album_artist'), {...artists, 's': 'Solo'});
+    expect(server().valuesOf('album_artist'), albumArtists);
     expect(await h.shownOnAll('artist'), artists);
     expect((await h.artists()).values, unorderedEquals(['Octet', 'Solo']));
   });
