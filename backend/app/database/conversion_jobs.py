@@ -203,7 +203,7 @@ class ConversionJobsPart(DatabaseCore):
         again), the journal row ``undo.journal_id`` is deleted and the job goes
         done -> failed with ``undo.error_text`` and ``undo.retryable``. The audio
         identity stays marked stale from the commit: the worker hashes the file
-        again.
+        again and finds its bit depth, unknown until then.
 
         Only a conversion still as its commit left it is undone: the owner's
         job ``done`` and its own ``convert`` journal row still there. Otherwise
@@ -316,7 +316,12 @@ class ConversionJobsPart(DatabaseCore):
             if cursor.rowcount == 0:
                 raise ConversionJobNotRunning(job_id)
             revision = self._apply_conversion_result(
-                conn, uuid_id, result.audio, file_path=result.file_path, file_size=file_size
+                conn,
+                uuid_id,
+                result.audio,
+                file_path=result.file_path,
+                file_size=file_size,
+                bits_per_sample=self._bit_depth(result.identity),
             )
             # The original's bytes are no longer stored: adding that file again uploads it.
             conn.execute(

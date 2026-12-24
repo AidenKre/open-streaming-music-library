@@ -3,6 +3,8 @@ import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 void main() {
+  _expectedBytesTests();
+
   group('isValidQuality', () {
     test('accepts every preset', () {
       for (final q in qualityPresets) {
@@ -52,5 +54,29 @@ void main() {
       expect(uri.pathSegments, ['api', 'v2', 'tracks', 'xyz', 'stream']);
       expect(uri.queryParameters['quality'], '256');
     });
+  });
+}
+
+void _expectedBytesTests() {
+  test('a download takes the size on the server for Original, else its bitrate '
+      'times its length, and is unknown without the value it needs', () {
+    for (final (quality, duration, masterSizeBytes, bytes) in const [
+      ('original', 200.0, 9000000, 9000000),
+      ('original', null, 9000000, 9000000),
+      ('original', 200.0, null, null),
+      ('192', 200.0, 9000000, 4800000),
+      ('128', 200.5, null, 3208000),
+      ('192', null, 9000000, null),
+    ]) {
+      expect(
+        expectedDownloadBytes(
+          quality: quality,
+          duration: duration,
+          masterSizeBytes: masterSizeBytes,
+        ),
+        bytes,
+        reason: '$quality, $duration s, $masterSizeBytes bytes',
+      );
+    }
   });
 }

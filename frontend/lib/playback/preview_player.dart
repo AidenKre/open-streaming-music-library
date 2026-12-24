@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
@@ -14,6 +13,7 @@ import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/providers/track_codec_lookup_provider.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// What the preview player plays: one source, never a queue row.
 sealed class PreviewSource {

@@ -1,0 +1,144 @@
+import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/button_lines.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/reason_line.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+
+/// How wide the two buttons are where they have the room, and the gap between
+/// them.
+typedef _Widths = ({double play, double shuffle, double gap});
+
+/// How wide the buttons of a [PlayShuffleRow] are.
+enum PlayShuffleSize {
+  /// That of an album page, and of the library and other lists.
+  album(
+    (play: 136, shuffle: 146, gap: 12),
+    (play: 132, shuffle: 150, gap: 14),
+    (play: 104, shuffle: 128, gap: 10),
+  ),
+
+  /// That of an artist page and its full lists, which is narrower.
+  artist(
+    (play: 112, shuffle: 124, gap: 10),
+    (play: 112, shuffle: 136, gap: 10),
+    (play: 112, shuffle: 136, gap: 10),
+  );
+
+  const PlayShuffleSize(this._onCompact, this._onWide, this._onWideInLessRoom);
+
+  final _Widths _onCompact;
+  final _Widths _onWide;
+
+  /// On a wide layout where [_onWide] has no room, as on an album page beside
+  /// the docked queue.
+  final _Widths _onWideInLessRoom;
+
+  _Widths _widthsIn(double room, {required bool isWide}) {
+    if (!isWide) return _onCompact;
+    final (:play, :shuffle, :gap) = _onWide;
+    return play + gap + shuffle <= room ? _onWide : _onWideInLessRoom;
+  }
+}
+
+/// Plays all that a page shows: the buttons Play and Shuffle beside each other,
+/// Play the main one.
+///
+/// They are as wide as [size] says for the layout. In less room they are
+/// narrower, and where that is not enough Shuffle stands below Play. In more
+/// room they begin at the left and stay as they are. The row has no margins.
+///
+/// A screen reader finds two buttons, [playLabel] and [shuffleLabel], and after
+/// them the reason why they are off, where there is one.
+class PlayShuffleRow extends StatelessWidget {
+  const PlayShuffleRow({
+    super.key,
+    this.size = PlayShuffleSize.album,
+    this.playLabel = 'Play',
+    this.shuffleLabel = 'Shuffle',
+    this.enabled = true,
+    this.disabledBecause,
+    this.isBusy = false,
+    required this.onPlay,
+    required this.onShuffle,
+  }) : assert(disabledBecause != '', 'A row that is off says why.');
+
+  final PlayShuffleSize size;
+
+  /// What the button that reads PLAY is spoken as: 'Play albums'.
+  final String playLabel;
+
+  /// What the button that reads SHUFFLE is spoken as. On a page that has
+  /// another such button it says what this one shuffles: 'Shuffle albums'.
+  final String shuffleLabel;
+
+  /// Whether there is anything to play. In a row that is off without a reason,
+  /// such as that of an empty list, both buttons are off and nothing says why.
+  final bool enabled;
+
+  /// Why nothing can be played now, a sentence in a line below the buttons:
+  /// 'Nothing here plays offline.' Null while nothing is in the way. With a
+  /// reason both buttons are off, whatever [enabled] says, and stay where they
+  /// are.
+  final String? disabledBecause;
+
+  /// Whether what one of the buttons started still goes on. Until then neither
+  /// takes a press, both show it, and the row stays as large as it was.
+  final bool isBusy;
+
+  final VoidCallback onPlay;
+  final VoidCallback onShuffle;
+
+  @override
+  Widget build(BuildContext context) {
+    final reason = disabledBecause;
+    final isOn = enabled && reason == null;
+    return OsmlTextScaleCap(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: context.osml.space(.sm),
+        children: [
+          OsmlLayoutBuilder(
+            builder: (_, layout) => LayoutBuilder(
+              builder: (_, room) => _buttons(
+                size._widthsIn(room.maxWidth, isWide: layout.atLeast(.wide)),
+                isOn: isOn,
+              ),
+            ),
+          ),
+          if (reason != null) ReasonLine(reason),
+        ],
+      ),
+    );
+  }
+
+  Widget _buttons(_Widths widths, {required bool isOn}) => ButtonLines.fromLeft(
+    widths: [widths.play, widths.shuffle],
+    spacing: widths.gap,
+    children: [
+      for (final button in [
+        Button(
+          label: 'Play',
+          spokenLabel: playLabel,
+          sign: .play,
+          kind: .primary,
+          enabled: isOn,
+          isBusy: isBusy,
+          onTap: onPlay,
+        ),
+        Button(
+          label: 'Shuffle',
+          spokenLabel: shuffleLabel,
+          sign: .shuffle,
+          enabled: isOn,
+          isBusy: isBusy,
+          onTap: onShuffle,
+        ),
+      ])
+        // Their touch targets would be higher and move what stands below.
+        SizedBox(height: 44, child: button),
+    ],
+  );
+}

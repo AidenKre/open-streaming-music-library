@@ -67,8 +67,7 @@ void main() {
       expect(texts.values.toSet().length, PreviewVerdict.values.length);
     });
 
-    test('a file the server could not check says so, in the owner\'s words '
-        '(sign-off OPEN-8-07 row 2)', () {
+    test('a file the server could not check says so', () {
       expect(
         previewVerdictText(PreviewVerdict.fileStatusUnknown),
         "The server can't check this file, so it may refuse to delete it.",
@@ -85,7 +84,7 @@ void main() {
       },
     );
 
-    test('a missing master is the spec\'s catalog-entry removal', () {
+    test('a missing master is told as removing the catalog entry', () {
       expect(
         previewVerdictText(PreviewVerdict.missingMaster),
         contains('Remove missing-file catalog entry'),
@@ -148,7 +147,7 @@ void main() {
     });
 
     test('a deletion that failed for a database error other than busy says '
-        'nothing was removed (sign-off DEV-8-17 item 4)', () {
+        'nothing was removed', () {
       expect(
         deleteItemOutcomeText(_item('failed', error: 'internal_error')),
         "Not deleted: the server couldn't finish the deletion, so nothing was "
