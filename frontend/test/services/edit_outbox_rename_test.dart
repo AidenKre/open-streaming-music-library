@@ -159,29 +159,13 @@ extension on EditOutboxHarness {
     },
   };
 
-  Future<Set<int>> foundArtists(String query) async => {
-    for (final row in (await db.getSearchResults(query)).artists)
-      row.read<int>('id'),
-  };
-
   /// A library sync that brings [tracks] as the server has them, in a change
   /// stream that has got to [revision].
   Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
       syncEntries(db, await seedTestBinding(db), [
-        for (final track in tracks)
-          {
-            'type': 'upsert',
-            'revision': revision ?? track.revision,
-            'uuid_id': track.uuid,
-            'track': _withYear(seedTrackJson(track), track.albumYear),
-          },
+        for (final track in tracks) seedTrackEntry(track, revision: revision),
       ]);
 }
-
-Map<String, Object?> _withYear(Map<String, Object?> track, int? year) => {
-  ...track,
-  'metadata': {...track['metadata']! as Map<String, Object?>, 'year': year},
-};
 
 void _shownTests() {
   test('a plain rename shows at once in the lists and in search and keeps the '

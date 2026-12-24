@@ -192,6 +192,12 @@ class EditOutboxHarness {
       if (!row.isSingleGrouping) row.id: (row.name, row.year),
   };
 
+  /// The ids of the artists that [query] finds.
+  Future<Set<int>> foundArtists(String query) async => {
+    for (final row in (await db.getSearchResults(query)).artists)
+      row.read<int>('id'),
+  };
+
   /// The ids of the albums that [query] finds.
   Future<Set<int>> foundAlbums(String query) async => {
     for (final row in (await db.getSearchResults(query)).albums)
