@@ -65,6 +65,7 @@ void _landingTests() {
       setWindow(tester, window, safeArea: safeArea);
       final stage = FrameStage(tester, banners: [0], allowsRain: true);
       await stage.show();
+      expect(isRaining(tester), isTrue);
       _expectInks(tester);
 
       for (final (index, (bottom, edge)) in steps.indexed) {
