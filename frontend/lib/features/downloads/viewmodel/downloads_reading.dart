@@ -21,7 +21,9 @@ typedef DownloadsReading = ({
   /// album's id. An album of which that is not known is not in it.
   Map<int, int> albumTrackCounts,
   List<TrackUI> changed,
-  List<TrackUI> damaged,
+
+  /// Null until they have been read.
+  List<TrackUI>? damaged,
 
   /// Null until it has been read.
   DownloadsUsage? usage,
@@ -44,7 +46,7 @@ DownloadsReading watchDownloadsReading(Ref ref) {
         albumId: ?ref.watch(albumDownloadCountsProvider(albumId)).value?.total,
     },
     changed: ref.watch(staleDownloadsProvider).value ?? const [],
-    damaged: ref.watch(damagedDownloadsProvider).value ?? const [],
+    damaged: ref.watch(damagedDownloadsProvider).value,
     usage: ref.watch(downloadedStatsProvider).value,
   );
 }
@@ -53,4 +55,4 @@ DownloadsReading watchDownloadsReading(Ref ref) {
 /// without the name of an album: the singles of an artist share an album id and
 /// are no album to a person.
 int? rowAlbumOf(DownloadJob job) =>
-    namesAlbum(job.albumTitle) ? job.albumId : null;
+    namesAlbum(job.track.album) ? job.track.albumId : null;

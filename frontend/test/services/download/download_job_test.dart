@@ -1,15 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/download/download_queue.dart';
 
+import '../../helpers/download_job.dart';
+
 /// A job of a track of 100 seconds, whose file on the server has 5 MB.
-DownloadJob _job(String quality, {String? unsupportedCodec}) => DownloadJob(
-  uuidId: 'a',
-  title: 'Song',
-  artist: 'Artist',
+DownloadJob _job(String quality, {String? unsupportedCodec}) => trackJob(
+  'a',
   quality: quality,
-  status: const Queued(),
-  duration: 100,
-  masterSizeBytes: 5000000,
+  seconds: 100,
+  masterBytes: 5000000,
   unsupportedCodec: unsupportedCodec,
 );
 
@@ -38,6 +37,7 @@ void _failureTests() {
       const Failed(
         message: 'HTTP 403',
         serverSentence: 'Not for you.',
+        isFinal: true,
       ).canRetry,
       isFalse,
     );

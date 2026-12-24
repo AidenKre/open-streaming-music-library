@@ -94,7 +94,7 @@ class ApiException implements Exception {
   /// FastAPI field-validation errors, parsed through the shared envelope.
   List<dynamic>? get validationErrors => _detail is List ? _detail : null;
 
-  /// Lets legacy callers keep showing only string-detail rejections.
+  /// Whether the server gave its reason as one plain sentence.
   bool get hasStringDetail => _detail is String;
 
   String? get detailMessage {
@@ -114,10 +114,11 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
-/// How [ApiException.message] starts for a 2xx answer whose body is not
-/// JSON at all; [ApiClient.healthCheck] reports it as
-/// [HealthResult.bodyNotJson].
-const _malformedJson = 'Malformed JSON response: ';
+/// A 2xx answer whose body is not JSON at all, such as a web page.
+class MalformedBodyException extends ApiException {
+  MalformedBodyException(int statusCode, String reason)
+    : super(statusCode, 'Malformed JSON response: $reason');
+}
 
 /// Thrown when the retry helper exhausts attempts on a transport-level error
 /// (socket dropped, DNS failure, timeout, low-level http.ClientException).
@@ -879,9 +880,8 @@ class ApiClient {
       try {
         return jsonDecode(response.body) as Map<String, dynamic>;
       } on FormatException catch (e) {
-        // Server returned 2xx but the body wasn't valid JSON. Retrying won't
-        // help, so surface as an ApiException — caller decides what to do.
-        throw ApiException(response.statusCode, '$_malformedJson${e.message}');
+        // Another try won't help: the caller decides what to do.
+        throw MalformedBodyException(response.statusCode, e.message);
       } on TypeError catch (e) {
         // jsonDecode produced something other than Map<String, dynamic>
         // (e.g. a top-level array or string). Same logic: not retryable.
@@ -930,7 +930,7 @@ class ApiClient {
         HealthStatus.serverError,
         'Server error: ${e.statusCode}',
         e.statusCode,
-        _isSuccess(e.statusCode) && e.message.startsWith(_malformedJson),
+        e is MalformedBodyException,
       );
     } on NetworkException catch (e) {
       return HealthResult(

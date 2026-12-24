@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -38,13 +40,13 @@ class _GatedDb extends AppDatabase {
   }
 
   @override
-  Future<Map<int, ({int total, int downloaded})>> getAllAlbumDownloadCounts() {
+  Future<Map<int, DownloadCounts>> getAllAlbumDownloadCounts() {
     albumCountQueries++;
     return _held(super.getAllAlbumDownloadCounts);
   }
 
   @override
-  Future<Map<int, ({int total, int downloaded})>> getAllArtistDownloadCounts() {
+  Future<Map<int, DownloadCounts>> getAllArtistDownloadCounts() {
     artistCountQueries++;
     return _held(super.getAllArtistDownloadCounts);
   }
@@ -56,6 +58,7 @@ class _SyncStates extends TrackSyncNotifier {
 }
 
 late _GatedDb _db;
+late CodecSupport _codecs;
 late TestOffline _offline;
 late StreamController<int> _versions;
 late ProviderContainer _container;
@@ -106,12 +109,14 @@ void main() {
   setUp(() async {
     _db = _GatedDb();
     _cards = [];
+    _codecs = const CodecSupport.unknown();
     await seedLibrary(_db, _seed);
     _offline = TestOffline(true);
     _versions = StreamController<int>();
     _container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(_db),
+        codecSupportProvider.overrideWith((ref) => _codecs),
         offlineModeProvider.overrideWith(() => _offline),
         downloadStatusVersionProvider.overrideWith((ref) => _versions.stream),
         trackSyncProvider.overrideWith(_SyncStates.new),
@@ -132,6 +137,7 @@ void main() {
   _syncTests();
   _reloadTests();
   _scopeTests();
+  _codecTests();
 }
 
 PlaybackAvailability _read(LibraryScope scope) =>
@@ -403,5 +409,49 @@ void _scopeTests() {
     expect((await _settle(scope)).canPlay, isFalse);
     _offline.set(false);
     expect((await _settle(scope)).canPlay, isTrue);
+  });
+}
+
+/// Records the codec of the file of a downloaded track.
+Future<void> _keepAs(String uuid, String? codec) =>
+    (_db.update(_db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+      TracksCompanion(downloadedCodec: Value(codec)),
+    );
+
+void _codecTests() {
+  test('offline an album or an artist plays only with a download in a codec '
+      'that this device decodes', () async {
+    _codecs = const CodecSupport({AudioCodecFamily.aac});
+    await markDownloaded(_db, 'c');
+    await _keepAs('a', 'alac');
+    await _keepAs('b', 'alac');
+    await _keepAs('c', 'flac');
+    // Album 1 is one file, album 2 two, each in a codec of its own.
+    const albumOne = AlbumScope(artistId: 1, albumId: 1);
+    const albumTwo = AlbumScope(artistId: 1, albumId: 2);
+    const artist = ArtistScope(artistId: 1);
+    for (final scope in [albumOne, albumTwo, artist]) {
+      final read = await _settle(scope);
+      expect((read.canPlay, read.hasAnyDownloaded), (false, true));
+    }
+    expect(_container.read(albumDownloadCountsProvider(2)).value, (
+      downloaded: 2,
+      total: 2,
+    ));
+    _offline.set(false);
+    expect((await _settle(albumTwo)).canPlay, isTrue);
+    _offline.set(true);
+
+    // One file that plays is enough; a codec that is not known counts as one.
+    for (final codec in ['aac', null]) {
+      await _keepAs('c', 'flac');
+      await _keepAs('b', codec);
+      _versions.add(1);
+      await _container.read(downloadStatusVersionProvider.future);
+      await _container.pump();
+      expect((await _settle(albumOne)).canPlay, isFalse, reason: '$codec');
+      expect((await _settle(albumTwo)).canPlay, isTrue, reason: '$codec');
+      expect((await _settle(artist)).canPlay, isTrue, reason: '$codec');
+    }
   });
 }

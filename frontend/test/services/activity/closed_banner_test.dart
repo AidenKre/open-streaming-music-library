@@ -2,9 +2,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 
 import '../../helpers/activity_fakes.dart';
 
@@ -18,7 +18,7 @@ typedef _Case = ({
 void _reportUploads(
   ActivityFakes fakes,
   ProviderContainer container,
-  Map<String, int> byState,
+  Map<UploadItemState, int> byState,
 ) => container.read(fakes.overview.notifier).set(uploadsInStates(byState));
 
 final List<_Case> _cases = [
@@ -41,7 +41,7 @@ final List<_Case> _cases = [
   (
     id: 'upload:attention',
     report: (fakes, container, count) =>
-        _reportUploads(fakes, container, {ServerItemState.failed: count}),
+        _reportUploads(fakes, container, {UploadItemState.failed: count}),
     comesBack: true,
   ),
   (
@@ -53,7 +53,7 @@ final List<_Case> _cases = [
   (
     id: 'upload:review',
     report: (fakes, container, count) =>
-        _reportUploads(fakes, container, {ServerItemState.reviewReady: count}),
+        _reportUploads(fakes, container, {UploadItemState.reviewReady: count}),
     comesBack: false,
   ),
   (

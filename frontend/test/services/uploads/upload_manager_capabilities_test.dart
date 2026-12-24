@@ -13,7 +13,6 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
@@ -183,7 +182,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: UploadIntentState.allocating);
+      ], state: .allocating);
       // Something observes the block, as the Uploads page does.
       c.listen(uploadsFeatureProvider, (_, _) {});
 

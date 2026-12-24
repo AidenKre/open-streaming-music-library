@@ -33,15 +33,15 @@ const _states = ['allocated', 'failed', 'rejected', 'review_ready'];
 Map<String, String?> _textsFor(String code) {
   final texts = <String, String?>{};
   for (final state in _states) {
-    texts['status $state'] = uploadStatusText(state, errorCode: code);
-    texts['detail $state'] = uploadDetailText(state, errorCode: code);
+    texts['status $state'] = uploadStatusText(.of(state), errorCode: code);
+    texts['detail $state'] = uploadDetailText(.of(state), errorCode: code);
   }
   texts['status failed, from an archive'] = uploadStatusText(
-    'failed',
+    .failed,
     errorCode: code,
   );
   texts['detail failed, from an archive'] = uploadDetailText(
-    'failed',
+    .failed,
     errorCode: code,
     fromArchive: true,
   );
