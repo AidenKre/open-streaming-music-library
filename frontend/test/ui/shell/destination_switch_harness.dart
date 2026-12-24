@@ -1,0 +1,262 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/listening_stats.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/models/track_selection.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/external_browser.dart';
+import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/ui/conversion_controller.dart';
+import 'package:frontend/ui/conversions_page.dart';
+import 'package:frontend/ui/downloading_page.dart';
+import 'package:frontend/ui/duplicates/duplicates_page.dart';
+import 'package:frontend/ui/edit_controller.dart';
+import 'package:frontend/ui/feed/see_all_recents_page.dart';
+import 'package:frontend/ui/get_info_page.dart';
+import 'package:frontend/ui/integrations/integrations_page.dart';
+import 'package:frontend/ui/listening_stats_page.dart';
+import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
+import 'package:frontend/ui/manage_library/manage_library_page.dart';
+import 'package:frontend/ui/search_page.dart';
+import 'package:frontend/ui/selection/track_selection_controller.dart';
+import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
+import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/destination_answer.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/uploads/upload_review_page.dart';
+import 'package:frontend/ui/uploads/uploads_page.dart';
+
+import '../../helpers/fake_external_browser.dart';
+import '../../helpers/fake_library_actions.dart';
+import '../../helpers/signed_in_app.dart';
+import '../fake_conversion_controls.dart';
+import '../fake_session_controls.dart';
+import '../fake_track_selection_controls.dart';
+
+const albumScope = AlbumScope(artistId: 4, albumId: 9);
+const artistScope = ArtistScope(artistId: 4);
+final song = TrackUI(
+  uuidId: 'u1',
+  title: 'Song',
+  artist: 'Ann',
+  createdAt: 0,
+  lastUpdated: 0,
+  duration: 180,
+  bitrateKbps: 900,
+  sampleRateHz: 44100,
+  channels: 2,
+  hasAlbumArt: false,
+);
+final songScope = TrackScope(song);
+final songsScope = TracksScope([song]);
+final deletion = DeletionRequest(
+  const [SelectedTrack(uuid: 'u1', baseRevision: 3)],
+  details: const {
+    'u1': ['FLAC'],
+  },
+);
+
+/// What the switch answers to one destination.
+///
+/// - [page] is a widget that its page shows; null when it opens none.
+/// - [tab] is the tab it belongs to; null when that is the shown one.
+typedef DestinationRow = ({
+  Destination destination,
+  Type? page,
+  ShellTab? tab,
+  bool takesPlace,
+});
+
+DestinationRow _page(Destination destination, Type page, {ShellTab? tab}) =>
+    (destination: destination, page: page, tab: tab, takesPlace: true);
+
+DestinationRow _root(Destination destination, ShellTab tab) =>
+    (destination: destination, page: null, tab: tab, takesPlace: true);
+
+DestinationRow _action(Destination destination, {required bool takesPlace}) =>
+    (destination: destination, page: null, tab: null, takesPlace: takesPlace);
+
+/// At least one row for every destination type.
+final destinationRows = <DestinationRow>[
+  _root(const OpenLibrary(), .library),
+  _page(
+    const OpenLibrary(tab: MediaKind.tracks),
+    TracksBrowsePage,
+    tab: .library,
+  ),
+  _page(const OpenAlbum(albumScope), AlbumDetailPage),
+  _page(const OpenArtist(artistScope), ArtistDetailPage),
+  _page(const OpenRecentlyPlayed(), SeeAllRecentsPage),
+  _page(const OpenRecentlyAdded(), TracksBrowsePage),
+  _root(const OpenSearch(), .search),
+  _page(
+    const OpenSeeAll(RecentlyPlayedSeeAll(MediaKind.tracks)),
+    SeeAllRecentsPage,
+  ),
+  _page(
+    const OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),
+    TracksBrowsePage,
+  ),
+  _page(
+    const OpenSeeAll(SearchSeeAll(MediaKind.artists, query: 'a')),
+    SearchPage,
+  ),
+  _page(OpenGetInfo(songScope), GetInfoPage),
+  _page(const OpenGetInfo(albumScope), AlbumDetailPage),
+  _action(const OpenEditConflict(), takesPlace: false),
+  _action(const OpenPlayer(), takesPlace: true),
+  _action(const OpenQueue(), takesPlace: true),
+  _page(const OpenSettings(), SettingsPage),
+  _page(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
+  _page(const OpenIntegrations(), IntegrationsPage),
+  _page(const OpenUploads(), UploadsPage),
+  // A file list needs the Uploads page it is opened from.
+  _page(const OpenUploadChildren(batchUuid: 'b1', itemUuid: 'i1'), UploadsPage),
+  _page(OpenUploadReview(batchUuid: 'b1'), UploadReviewPage),
+  _page(const OpenManageLibrary(), ManageLibraryPage),
+  _action(OpenDeletionReview(deletion), takesPlace: false),
+  _page(const OpenDeletionJobs(), ManageLibraryPage),
+  _page(const OpenDuplicates(), DuplicatesPage),
+  _page(const OpenDownloads(), DownloadingPage),
+  _page(const OpenConversions(), ConversionsPage),
+  _action(OpenConvert(songScope), takesPlace: false),
+  _page(const OpenConvert(artistScope), ArtistDetailPage),
+  _page(const OpenStats(), ListeningStatsPage),
+  _page(
+    const OpenRanking(RankingKind.albums, LocalAllTimeRange()),
+    ListeningStatsPage,
+  ),
+  _page(const OpenChangeServer(), SettingsPage),
+  _action(
+    OpenItemMenu(LibraryItemSubject(songScope), Rect.zero),
+    takesPlace: false,
+  ),
+  _action(const OpenExternalLink(LastfmTermsLink()), takesPlace: false),
+];
+
+/// The page the switch answers to [destination].
+Widget pageOf(Destination destination) =>
+    (answerTo(destination) as OpensPage).page;
+
+class RecordingSelection extends FakeTrackSelectionControls {
+  @override
+  void dispose() {
+    calls.add('dispose');
+    super.dispose();
+  }
+}
+
+/// A review that stays previewing; records what the switch does with it.
+class FakeReview extends Fake implements DeletionReviewControls {
+  final calls = <String>[];
+
+  @override
+  Future<void> requestPreview() async => calls.add('requestPreview');
+
+  @override
+  void dispose() => calls.add('dispose');
+}
+
+/// Runs the switch below the session host, with every model behind the sheets
+/// faked. No sheet is built unless a test pumps: [onSession] reads what an
+/// opened one would build. Pages are only in the navigation [state].
+class SwitchHarness {
+  SwitchHarness(this.tester);
+
+  final WidgetTester tester;
+  final actions = FakeLibraryActions();
+  final browser = FakeExternalBrowser();
+  final conversions = FakeConversionControls();
+  final selection = RecordingSelection();
+  final review = FakeReview();
+  TrackSelectionControls? reviewedSelection;
+
+  late BuildContext context;
+  late WidgetRef ref;
+
+  NavigatorState get session => Navigator.of(context);
+
+  NavigationCommands get navigation => ref.read(navigationCommandsProvider);
+
+  NavigationState get state => ref.read(navigationProvider);
+
+  static Future<SwitchHarness> pump(WidgetTester tester) async {
+    final h = SwitchHarness(tester);
+    await tester.pumpWidget(h._app());
+    await tester.pump();
+    return h;
+  }
+
+  Widget _app() => ProviderScope(
+    overrides: [
+      sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+      libraryActionsProvider.overrideWithValue(actions),
+      externalBrowserProvider.overrideWithValue(browser),
+      conversionControlsProvider.overrideWithValue(conversions),
+      trackSelectionControllerFactoryProvider.overrideWithValue(
+        () => selection,
+      ),
+      deletionReviewControllerFactoryProvider.overrideWithValue((picked) {
+        reviewedSelection = picked;
+        return review;
+      }),
+      playbackAvailabilityProvider.overrideWith(
+        (ref, scope) =>
+            PlaybackAvailability.of(offline: false, downloaded: 1, total: 1),
+      ),
+      conflictedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
+      rejectedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
+    ],
+    child: MaterialApp(
+      home: signedInApp(
+        root: Consumer(
+          builder: (context, ref, _) {
+            this.context = context;
+            this.ref = ref;
+            return const Scaffold(body: Text('host'));
+          },
+        ),
+      ),
+    ),
+  );
+
+  /// The route on top of the session's navigator.
+  Route<dynamic> get top {
+    late Route<dynamic> found;
+    session.popUntil((route) {
+      found = route;
+      return true;
+    });
+    return found;
+  }
+
+  /// Opens [destination] and lets what it started go on.
+  Future<void> open(Destination destination) async {
+    openDestination(context, ref, destination);
+    await tester.idle();
+  }
+
+  /// Opens [destination], which must put a sheet above the shell and leave the
+  /// tabs as they are. Gives what the sheet shows.
+  Future<Widget> onSession(Destination destination) async {
+    final before = top;
+    final (tab, pages) = (state.tab, state.pages);
+    await open(destination);
+    final sheet = top;
+    expect(sheet, isNot(same(before)), reason: '$destination opens a sheet');
+    expect((state.tab, state.pages), (tab, pages), reason: 'the tabs');
+    return (sheet as ModalBottomSheetRoute).builder(session.context);
+  }
+
+  void closeAll() => session.popUntil((route) => route.isFirst);
+}

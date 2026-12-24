@@ -5,11 +5,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/shell/glass.dart';
 
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
@@ -39,7 +39,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
         ],

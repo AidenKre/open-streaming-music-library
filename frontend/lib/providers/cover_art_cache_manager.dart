@@ -1,19 +1,21 @@
 import 'dart:io' show File;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The process-wide disk cache, overridden at startup; null means no disk
 /// cache.
-final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
+final coverArtDiskCacheProvider = Provider<CoverDiskCache?>((ref) => null);
 
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it
@@ -32,11 +34,13 @@ class CoverArtReconnects extends Notifier<int> {
   }
 }
 
+/// The most pixels a cover is decoded at, wide and high.
+const maxDecodedCoverPixels = 2048;
+
 /// Encapsulates all cover-art caching logic.
 ///
-/// Consumers use this class to obtain image providers for widgets,
-/// prefetch upcoming artwork, and resolve file-based URIs for the
-/// system media notification (audio service).
+/// Consumers use this class to obtain image providers for widgets and to
+/// resolve file-based URIs for the system media notification (audio service).
 class CoverArtCacheManager implements LocalResettable {
   CoverArtCacheManager({
     required ApiClient api,
@@ -94,58 +98,51 @@ class CoverArtCacheManager implements LocalResettable {
     throw StateError('cover art not available without the token');
   }
 
-  String _url(int coverArtId) =>
-      _api?.coverArtUrl(coverArtId) ?? '/cover_art/$coverArtId';
+  /// Also the key the picture is cached under.
+  String _url(int coverArtId, {CoverSize? size}) =>
+      _api?.coverArtUrl(coverArtId, size: size) ?? '/cover_art/$coverArtId';
 
   /// Returns an [ImageProvider] backed by the disk cache.
+  ///
+  /// With a [size] it is the server's thumbnail of that size, else the
+  /// original picture; each is cached under its own URL. Without a disk cache
+  /// it is loaded over the network.
   ///
   /// If the image has been downloaded locally (via [LocalCoverArtStore]) it is
   /// served from disk without a network request. Otherwise falls through to
   /// the network cache.
   ///
-  /// Optional [cacheWidth] and [cacheHeight] allow the image to be decoded at
-  /// the size the UI actually needs instead of full resolution. A different
-  /// [retry] gives a different image key, so a load that failed is tried
-  /// again instead of served from the image cache.
+  /// Optional [cacheWidth] and [cacheHeight] are the box the image is to cover:
+  /// it is decoded in its own proportions and no larger than that takes,
+  /// instead of at full resolution. A different [retry] gives a different image
+  /// key, so a load that failed is tried again instead of served from the image
+  /// cache.
   ImageProvider imageProvider(
     int coverArtId, {
     int? cacheWidth,
     int? cacheHeight,
     int retry = 0,
+    CoverSize? size,
+  }) {
+    final whole = _wholeImage(coverArtId, retry: retry, size: size);
+    if (cacheWidth == null && cacheHeight == null) return whole;
+    return _CoveringImage(whole, width: cacheWidth, height: cacheHeight);
+  }
+
+  ImageProvider _wholeImage(
+    int coverArtId, {
+    required int retry,
+    required CoverSize? size,
   }) {
     final local = _localStore;
     if (local != null && local.has(coverArtId)) {
-      return ResizeImage.resizeIfNeeded(
-        cacheWidth,
-        cacheHeight,
-        FileImage(local.fileFor(coverArtId)),
-      );
+      return FileImage(local.fileFor(coverArtId));
     }
-    final url = _url(coverArtId);
+    final url = _url(coverArtId, size: size);
     final cache = _cache;
-    final ImageProvider provider = cache == null
+    return cache == null
         ? NetworkImage(url)
         : CoverArtImageProvider(url, () => _fetch(cache, url), retry: retry);
-    return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, provider);
-  }
-
-  /// Prefetches cover art so it is ready when the UI or audio service needs it.
-  ///
-  /// Called from grid item builders, so it runs on every rebuild: it must be
-  /// cheap for art that's already here and must never throw. Locally
-  /// downloaded art is skipped; `getSingleFile` serves a still-valid cached
-  /// copy without touching the network (`downloadFile` always re-downloads).
-  /// Fire-and-forget and best-effort, so a failed fetch (offline, server
-  /// error) is dropped -- `ignore()` keeps it from surfacing as an unhandled
-  /// async error.
-  void prefetch(List<int> coverArtIds) {
-    final cache = _cache;
-    if (cache == null) return;
-    final local = _localStore;
-    for (final id in coverArtIds.toSet()) {
-      if (local != null && local.has(id)) continue;
-      _fetch(cache, _url(id)).ignore();
-    }
   }
 
   Future<void> clear() async {
@@ -196,6 +193,40 @@ class CoverArtCacheManager implements LocalResettable {
       }
     }
     return null;
+  }
+}
+
+/// Decodes an image in its own proportions, just large enough to cover [width]
+/// by [height]; a plain [ResizeImage] squeezes it to exactly that. It is never
+/// enlarged, nor wider or higher than [maxDecodedCoverPixels].
+class _CoveringImage extends ResizeImage {
+  const _CoveringImage(super.imageProvider, {super.width, super.height});
+
+  @override
+  ImageStreamCompleter loadImage(
+    ResizeImageKey key,
+    ImageDecoderCallback decode,
+  ) => super.loadImage(
+    key,
+    (buffer, {getTargetSize}) => decode(buffer, getTargetSize: _decodedSize),
+  );
+
+  ui.TargetImageSize _decodedSize(int fullWidth, int fullHeight) {
+    final toCover = math.max(
+      (width ?? 0) / fullWidth,
+      (height ?? 0) / fullHeight,
+    );
+    final longest = math.max(fullWidth, fullHeight);
+    final scale = [
+      toCover,
+      1.0,
+      maxDecodedCoverPixels / longest,
+    ].reduce(math.min);
+    int scaled(int length) => math.max(1, (length * scale).round());
+    return ui.TargetImageSize(
+      width: scaled(fullWidth),
+      height: scaled(fullHeight),
+    );
   }
 }
 

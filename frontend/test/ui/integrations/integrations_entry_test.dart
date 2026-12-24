@@ -12,6 +12,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -19,14 +20,16 @@ import 'package:frontend/services/lastfm/lastfm_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/integrations/integrations_controller.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/settings/library_tools_settings.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 
 import '../../helpers/fake_lastfm_api.dart';
+import '../../helpers/signed_in_app.dart';
 import '../browse_harness.dart' show teardownTree;
 import '../fake_session_controls.dart';
+import '../shell/destination_switch_harness.dart' show pageOf;
 import 'fake_integrations_controls.dart';
 
 Future<void> _settle() async {
@@ -56,8 +59,9 @@ Future<bool> _entry(ProviderContainer c) async {
   return c.read(lastfmIntegrationsEntryProvider);
 }
 
-SettingsRowContribution _row(ProviderContainer c) => c
-    .read(settingsRowsProvider)
+SettingsRow _row(ProviderContainer c) => c
+    .read(settingsSectionsProvider)
+    .expand((s) => s.rows)
     .singleWhere((r) => r.isAvailable == lastfmIntegrationsEntryProvider);
 
 void main() {
@@ -213,7 +217,7 @@ void main() {
   group('the row and the destination', () {
     test('the row is under Library tools', () {
       final c = _scope(FakeLastfmApi());
-      expect(_row(c).sectionId, 'library_tools');
+      expect(libraryToolsSettings.rows, contains(_row(c)));
     });
 
     testWidgets('the row opens SessionDestination.integrations', (
@@ -230,7 +234,7 @@ void main() {
             integrationsControllerFactoryProvider.overrideWithValue(() => fake),
           ],
           child: MaterialApp(
-            home: SessionHost(
+            home: signedInApp(
               root: Scaffold(body: Builder(builder: row.build)),
             ),
           ),
@@ -251,10 +255,7 @@ void main() {
     });
 
     test('the destination builds the Integrations page', () {
-      expect(
-        sessionDestinationPage(SessionDestination.integrations),
-        isA<IntegrationsPage>(),
-      );
+      expect(pageOf(const OpenIntegrations()), isA<IntegrationsPage>());
     });
   });
 }
