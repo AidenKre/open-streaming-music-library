@@ -1,0 +1,165 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/ui/row_download.dart';
+import 'package:frontend/ui/common/row_action.dart';
+import 'package:frontend/ui/common/track_row.dart';
+
+import '../../helpers/app_fonts.dart';
+import '../../helpers/mouse.dart';
+import '../../helpers/pressables.dart' show pressKey;
+import 'track_row_stage.dart';
+
+/// Below every row.
+const _aside = Offset(0, 399);
+
+TrackRow _row(
+  RowReports reports, {
+  String title = 'Dune',
+  RowDownload download = const NotDownloaded(),
+}) => TrackRow(
+  id: 't7',
+  cover: const SizedBox.expand(),
+  title: title,
+  length: const Duration(minutes: 3, seconds: 21),
+  download: download,
+  actions: [
+    reports.action('Play next'),
+    reports.action('Queue', sign: .add),
+  ],
+  onTap: reports.tap,
+  onMore: reports.more,
+  onDownload: reports.download,
+);
+
+/// All the row has typed but its actions.
+String _wordsOf(WidgetTester tester) =>
+    typedOnRow(tester).replaceFirst('PLAY NEXT + QUEUE ', '');
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _mouseTests();
+  _keyboardTest();
+  _measuringTest();
+}
+
+void _mouseTests() {
+  testWidgets('a wide row with a cover has the same words at rest and under '
+      'the mouse from 430 to 660 pixels, and its Download can be clicked', (
+    tester,
+  ) async {
+    final mouse = await mouseAt(tester, _aside);
+    addTearDown(mouse.removePointer);
+    for (var width = 430.0; width <= 660; width += 10) {
+      final reports = RowReports();
+      await showRowIn(tester, _row(reports), width: width, screenWidth: 1280);
+      final atRest = _wordsOf(tester);
+      expect(atRest, stringContainsInOrder(['Dune', 'Download', '3:21']));
+
+      await mouse.moveTo(rowPlace(tester).center);
+      await tester.pump();
+      expect(typedOnRow(tester), contains('PLAY NEXT + QUEUE'));
+      expect(_wordsOf(tester), atRest, reason: '$width pixels wide');
+      await tapWords(tester, 'Download');
+      expect(reports.all, ['download t7'], reason: '$width pixels wide');
+      await mouse.moveTo(_aside);
+      await tester.pump();
+    }
+  });
+
+  testWidgets('"Download again" can be clicked in every wide row with a cover, '
+      'and a long title gives way to it', (tester) async {
+    final mouse = await mouseAt(tester, _aside);
+    addTearDown(mouse.removePointer);
+    for (var width = 430.0; width <= 1180; width += 50) {
+      final reports = RowReports();
+      await showRowIn(
+        tester,
+        _row(
+          reports,
+          title: 'Symphony No. 5 in C Minor, Op. 67 (Live, 1977), Second Take',
+          download: const DownloadDamaged(),
+        ),
+        width: width,
+        screenWidth: 1280,
+      );
+      await mouse.moveTo(rowPlace(tester).center);
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '$width pixels wide');
+      for (final word in ['Download again', 'PLAY NEXT', 'QUEUE']) {
+        await tapWords(tester, word);
+      }
+      expect(reports.all, [
+        'download t7',
+        'Play next',
+        'Queue',
+      ], reason: '$width pixels wide');
+      await mouse.moveTo(_aside);
+      await tester.pump();
+    }
+  });
+}
+
+void _keyboardTest() {
+  testWidgets('a wide row with a cover has the same words while the keyboard '
+      'is on it', (tester) async {
+    for (final width in [494.0, 660.0]) {
+      await showRowIn(
+        tester,
+        _row(RowReports()),
+        width: width,
+        screenWidth: 1280,
+      );
+      final atRest = _wordsOf(tester);
+
+      await pressKey(tester, LogicalKeyboardKey.tab);
+      expect(typedOnRow(tester), contains('PLAY NEXT + QUEUE'));
+      expect(_wordsOf(tester), atRest, reason: '$width pixels wide');
+      await dropFocus(tester);
+    }
+  });
+}
+
+/// An action that notes in [reads] each time its label is asked for.
+class _WatchedAction extends RowAction {
+  const _WatchedAction(this.reads, {required super.label})
+    : super(onTap: _nothing);
+
+  final List<String> reads;
+
+  @override
+  String get label {
+    reads.add(super.label);
+    return super.label;
+  }
+
+  static void _nothing() {}
+}
+
+void _measuringTest() {
+  testWidgets('a track row with room for all it says beside its actions asks '
+      'for their labels to draw them, and not to measure them', (tester) async {
+    for (final cover in [const SizedBox.expand(), null]) {
+      final reads = <String>[];
+      await showRowIn(
+        tester,
+        TrackRow(
+          id: 't7',
+          cover: cover,
+          title: 'Dune',
+          length: const Duration(minutes: 3, seconds: 21),
+          download: const DownloadSaved(quality: null),
+          actions: [
+            _WatchedAction(reads, label: 'Play next'),
+            _WatchedAction(reads, label: 'Queue'),
+          ],
+          onTap: (_) {},
+        ),
+        width: 1180,
+        screenWidth: 1280,
+      );
+      expect(reads, ['Play next', 'Queue'], reason: 'with the cover $cover');
+    }
+  });
+}

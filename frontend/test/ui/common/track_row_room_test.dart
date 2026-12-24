@@ -21,6 +21,7 @@ TrackRow _fullRow({required bool hasCover, required int? number}) {
     title: 'Salt Line of a very long evening somewhere',
     artist: 'The Quiet Engines',
     album: 'Salt and Signal',
+    columns: const {.artist, .album, .state},
     length: const Duration(hours: 1),
     detail: 'last week',
     isNext: true,
@@ -272,7 +273,6 @@ void _titleTests() {
         ],
         onTap: reports.tap,
         onMore: reports.more,
-        onDownload: reports.download,
       );
       final mouse = await mouseAt(tester, _aside);
       addTearDown(mouse.removePointer);
