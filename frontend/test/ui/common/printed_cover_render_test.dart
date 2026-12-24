@@ -208,6 +208,10 @@ void _inkTests() {
         "the dark theme's inks, the same in both themes", (tester) async {
       final printed = <String, List<Uint8List>>{};
       for (final theme in osmlThemes.keys) {
+        // Or the second theme shows the prints of the first.
+        imageCache
+          ..clear()
+          ..clearLiveImages();
         printed[theme] = await _draw(
           tester,
           [
