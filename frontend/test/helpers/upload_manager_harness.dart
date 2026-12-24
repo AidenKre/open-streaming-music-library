@@ -8,6 +8,7 @@ import 'package:frontend/database/database.dart' hide UploadRun;
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -20,6 +21,7 @@ import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
+import 'devices.dart';
 import 'fake_clock.dart';
 import 'fake_uploads_api.dart';
 import 'server_binding.dart';
@@ -127,11 +129,18 @@ class ManualTimer implements Timer {
 class ManualTimers {
   final all = <ManualTimer>[];
 
+  Completer<void>? _nextStart;
+
   Timer call(Duration d, void Function() f) {
     final t = ManualTimer(d, f);
     all.add(t);
+    _nextStart?.complete();
+    _nextStart = null;
     return t;
   }
+
+  /// Completes when the code under test starts the next timer.
+  Future<void> get nextStart => (_nextStart ??= Completer<void>()).future;
 
   List<ManualTimer> get active => [
     for (final t in all)
@@ -283,9 +292,9 @@ class UploadHarness {
   UploadDigestCacheStore? digestCache;
   Future<FileUploadSource> Function(String path)? openWalked;
 
-  /// Whether the manager takes its platform for macOS (a relaunch takes the
-  /// current value). Default: not macOS.
-  bool Function() isMacOS = () => false;
+  /// The device the manager runs on (a relaunch takes the current value).
+  /// Default: Linux, where a relaunch resumes a folder run by itself.
+  Capabilities capabilities = linuxDevice;
 
   /// The paths whose content the preparation read, when [countingOpen] is
   /// [openWalked] (the transfers' reads go through [openSource] and are not
@@ -359,7 +368,7 @@ class UploadHarness {
     reattach: reattach,
     digestCache: digestCache,
     openWalked: openWalked,
-    isMacOS: isMacOS,
+    capabilities: capabilities,
     newUuid: () => 'u-${++_n}',
     timer: timers.call,
     passBackoff: BackoffSchedule(jitter: 0),
