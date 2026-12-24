@@ -6,8 +6,9 @@ import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/typed_width.dart';
 
 /// The first [covers] of an artist's albums as small squares side by side, as
-/// many as there is room for and at least one.
-class AlbumStrip extends StatelessWidget {
+/// many as there is room for and at least one. One that was shown keeps its
+/// state while there is no room for it, so that it is not loaded again.
+class AlbumStrip extends StatefulWidget {
   const AlbumStrip(
     this.covers, {
     super.key,
@@ -25,29 +26,53 @@ class AlbumStrip extends StatelessWidget {
   final int? albumCount;
 
   static const coverSize = 38.0;
+
+  @override
+  State<AlbumStrip> createState() => _AlbumStripState();
+}
+
+class _AlbumStripState extends State<AlbumStrip> {
   static const _gap = 12.0;
+
+  /// The most covers that were shown at a time.
+  int _kept = 0;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, room) {
-      var shown = math.min(most, covers.length);
+      var shown = math.min(widget.most, widget.covers.length);
       while (shown > 1 && _widthOf(context, shown) > room.maxWidth) {
         shown--;
       }
+      _kept = math.max(_kept, shown);
       return Row(
-        spacing: _gap,
         children: [
-          for (final cover in covers.take(shown))
-            SizedBox.square(dimension: coverSize, child: cover),
+          for (final (index, cover) in widget.covers.take(_kept).indexed)
+            Visibility(
+              visible: index < shown,
+              maintainState: true,
+              child: Padding(
+                padding: EdgeInsets.only(left: index == 0 ? 0 : _gap),
+                child: SizedBox.square(
+                  dimension: AlbumStrip.coverSize,
+                  child: cover,
+                ),
+              ),
+            ),
           if (_restAfter(shown) case final rest?)
-            Flexible(child: Text.rich(_typed(context.osml, rest), maxLines: 1)),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(left: _gap),
+                child: Text.rich(_typed(context.osml, rest), maxLines: 1),
+              ),
+            ),
         ],
       );
     },
   );
 
   double _widthOf(BuildContext context, int shown) =>
-      shown * (coverSize + _gap) -
+      shown * (AlbumStrip.coverSize + _gap) -
       _gap +
       switch (_restAfter(shown)) {
         null => 0,
@@ -57,7 +82,7 @@ class AlbumStrip extends StatelessWidget {
 
   /// How many albums are left after [shown] covers; null where nothing says so.
   int? _restAfter(int shown) {
-    final rest = (albumCount ?? 0) - shown;
+    final rest = (widget.albumCount ?? 0) - shown;
     return shown > 0 && rest > 0 ? rest : null;
   }
 

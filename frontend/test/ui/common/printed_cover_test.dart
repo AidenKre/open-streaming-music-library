@@ -321,7 +321,9 @@ void _passedTests() {
     );
 
     final atEnd = loaded().skip(atStart.length);
-    expect(atEnd, everyElement(greaterThan(190)));
+    // The covers of the last frame before the stop, from 187 on, are still
+    // there when the page stands.
+    expect(atEnd, everyElement(greaterThan(186)));
     expect(atEnd, containsAll([200, 201, 202, 203]));
     expect(loaded().toSet(), hasLength(loaded().length));
   });
