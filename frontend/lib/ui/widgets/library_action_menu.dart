@@ -57,14 +57,13 @@ final class LibraryMenuDownload extends LibraryMenuEntry {
 /// Every entry acts on [scope] through [actions]; enablement comes only from
 /// [availability] (play/queue: `canPlay`; Download: `canDownload`; Delete:
 /// `hasAnyDownloaded`; a damaged track download: its re-download and the
-/// Delete of the kept file). Navigation entries are the surface's callbacks
+/// Delete of the kept file). Get Info is the surface's callback
 /// (`library_routes.dart`), shown only when supplied. Surface-specific rows
 /// (Convert, Cancel conversion) come in through [extraActions], last.
 List<LibraryMenuEntry> buildLibraryActionMenu(
   LibraryScope scope,
   PlaybackAvailability availability, {
   required LibraryActionControls actions,
-  VoidCallback? onOpenDetail,
   VoidCallback? onGetInfo,
   List<LibraryMenuEntry> extraActions = const [],
 }) {
@@ -83,12 +82,6 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
     deleteDownloadsFailedMessage(scope),
   );
   return [
-    if (onOpenDetail != null)
-      LibraryMenuAction(
-        icon: Icons.open_in_new,
-        label: scope is ArtistScope ? 'Go to artist' : 'Go to album',
-        onSelected: onOpenDetail,
-      ),
     if (onGetInfo != null)
       LibraryMenuAction(
         icon: Icons.info_outline,

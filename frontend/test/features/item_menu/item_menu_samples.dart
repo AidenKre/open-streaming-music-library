@@ -155,6 +155,11 @@ final menuSamples = <String, MenuSample>{
       subtitle: 'Artist · 5 albums · 7 singles · 56 tracks',
       coverArtId: sampleCoverId,
     ),
+    sheetHead: const ItemMenuHead(
+      title: 'Mira Velde',
+      subtitle: 'Artist · 5 albums · 7 singles',
+      coverArtId: sampleCoverId,
+    ),
     facts: ItemMenuFacts(
       availability: _onDevice(19, of: 56),
       downloadedCount: 19,
@@ -174,6 +179,7 @@ final menuSamples = <String, MenuSample>{
     },
     approvedInSheet: const {
       'Mira Velde': Offset(84, 494),
+      'Artist · 5 albums · 7 singles': Offset(84, 514),
       'Play': Offset(70, 567),
       'Shuffle': Offset(70, 611),
       '+ Queue': Offset(70, 655),

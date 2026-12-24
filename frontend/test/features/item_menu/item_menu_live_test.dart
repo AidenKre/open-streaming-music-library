@@ -105,6 +105,10 @@ void _goneTests() {
         for (final (item, other) in [
           (_song, const AlbumScope(artistId: 1, albumId: 3)),
           (_paperHearts, const AlbumScope(artistId: 1, albumId: 4)),
+          (
+            const ArtistScope(artistId: 2),
+            const AlbumScope(artistId: 3, albumId: 7),
+          ),
         ]) {
           await live.open(item);
           live.library.removeFromLibrary(other);

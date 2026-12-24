@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/album_summary.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -86,11 +89,7 @@ class ScenarioItems {
     }),
     artistSummaryProvider.overrideWith((ref, id) {
       _follow(ref);
-      return Stream.value((
-        artist: sampleLibrary.artists.firstWhere((it) => it.id == id),
-        albums: sampleLibrary.albums.where((it) => it.artistId == id).length,
-        singles: sampleLibrary.singles.where((it) => it.artistId == id).length,
-      ));
+      return Stream.value(_artistSummaryOf(ArtistScope(artistId: id)));
     }),
     albumDownloadCountsProvider.overrideWith((ref, id) {
       _follow(ref);
@@ -160,34 +159,32 @@ class ScenarioItems {
     );
   }
 
+  ({ArtistUI artist, int albums, int singles})? _artistSummaryOf(
+    ArtistScope scope,
+  ) {
+    final tracks = tracksOf(scope);
+    if (tracks.isEmpty) return null;
+    return (
+      artist: sampleLibrary.artists.firstWhere((it) => it.id == scope.artistId),
+      albums: {for (final track in tracks) ?track.albumId}.length,
+      singles: tracks.where((it) => it.albumId == null).length,
+    );
+  }
+
   /// The track [uuid] with its download as it is now.
   TrackUI? _trackNow(String uuid) {
     if (_gone.contains(uuid)) return null;
-    final track = sampleLibrary.tracks.firstWhere((it) => it.uuidId == uuid);
-    final path = 'sample/$uuid.m4a';
-    return TrackUI(
-      uuidId: uuid,
-      createdAt: track.createdAt,
-      lastUpdated: track.lastUpdated,
-      title: track.title,
-      artist: track.artist,
-      album: track.album,
-      artistId: track.artistId,
-      albumId: track.albumId,
-      codec: track.codec,
-      duration: track.duration,
-      bitrateKbps: track.bitrateKbps,
-      sampleRateHz: track.sampleRateHz,
-      channels: track.channels,
-      hasAlbumArt: false,
-      filePath: _onDevice.contains(uuid) || uuid == damagedUuid ? path : null,
-      damagedFilePath: uuid == damagedUuid ? path : null,
+    return sampleLibrary.withDownload(
+      sampleLibrary.tracks.firstWhere((it) => it.uuidId == uuid),
+      isDownloaded: _onDevice.contains(uuid),
+      isDamaged: uuid == damagedUuid,
     );
   }
 }
 
 /// Says that all it is asked to play was accepted, and changes the downloads of
-/// [ScenarioItems].
+/// [ScenarioItems]. It overrides every action: one that it left out would run
+/// on the real library and server.
 class ScenarioLibraryActions extends LibraryActions {
   ScenarioLibraryActions(super._ref, this._items);
 
@@ -233,7 +230,38 @@ class ScenarioLibraryActions extends LibraryActions {
   Future<void> undoPlayNext(PlayNextReceipt receipt) async {}
 
   @override
+  Future<PlaybackOutcome> playFromList(
+    List<TrackUI> tracks,
+    int startIndex, {
+    required String source,
+  }) async => _started;
+
+  @override
+  Future<PlaybackOutcome> playQuery(
+    TrackUI track, {
+    AlbumScope? album,
+    required bool downloadedOnly,
+  }) async => _started;
+
+  @override
+  Future<PlaybackOutcome> playList(PlayableList list) async => _started;
+
+  @override
+  Future<PlaybackOutcome> shuffleList(PlayableList list) async => _started;
+
+  @override
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) async =>
+      _started;
+
+  @override
+  Stream<bool> watchCanPlay(PlayableList list) => Stream.value(true);
+
+  @override
   Future<void> download(LibraryScope scope) async => _items.addDownloads(scope);
+
+  @override
+  Future<void> downloadAtQuality(LibraryScope scope, String quality) =>
+      download(scope);
 
   @override
   Future<void> deleteDownloads(LibraryScope scope) async =>

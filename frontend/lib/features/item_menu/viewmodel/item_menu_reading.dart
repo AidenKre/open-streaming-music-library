@@ -26,8 +26,8 @@ typedef ItemMenuReading = ({
 });
 
 /// Reads the item of [subject], and has the caller of [ref] built again when
-/// any of it changes. The number of an album's tracks is in its head only where
-/// the menu [isAnchored]: a sheet has no room for it.
+/// any of it changes. The number of tracks of an album or an artist is in the
+/// head only where the menu [isAnchored]: a sheet has no room for it.
 ItemMenuReading watchItemMenuReading(
   Ref ref,
   ItemMenuSubject subject, {
@@ -40,7 +40,12 @@ ItemMenuReading watchItemMenuReading(
     scope,
     isAnchored: isAnchored,
   ),
-  final ArtistScope scope => _watchArtist(ref, subject, scope),
+  final ArtistScope scope => _watchArtist(
+    ref,
+    subject,
+    scope,
+    isAnchored: isAnchored,
+  ),
   TracksScope() => subject.refusePickedList(),
 };
 
@@ -122,8 +127,9 @@ ItemMenuReading _watchAlbum(
 ItemMenuReading _watchArtist(
   Ref ref,
   ItemMenuSubject subject,
-  ArtistScope scope,
-) {
+  ArtistScope scope, {
+  required bool isAnchored,
+}) {
   final read = ref.watch(artistSummaryProvider(scope.artistId));
   final counts = ref.watch(artistDownloadCountsProvider(scope.artistId)).value;
   return (
@@ -135,7 +141,8 @@ ItemMenuReading _watchArtist(
           'Artist',
           if (albums > 0) countText(albums, '1 album', 'albums'),
           if (singles > 0) countText(singles, '1 single', 'singles'),
-          if (counts != null) countText(counts.total, '1 track', 'tracks'),
+          if (isAnchored && counts != null)
+            countText(counts.total, '1 track', 'tracks'),
         ]),
         coverArtId: artist.coverArtId,
       ),

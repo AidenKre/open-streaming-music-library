@@ -249,7 +249,7 @@ void _headTests() {
         'an artist with singles',
         ann,
         'Ann',
-        'Artist · 2 albums · 2 singles · 15 tracks',
+        'Artist · 2 albums · 2 singles',
         'Artist · 2 albums · 2 singles · 15 tracks',
         31,
       ),
@@ -257,7 +257,7 @@ void _headTests() {
         'an artist without',
         bo,
         'Bo',
-        'Artist · 1 album · 1 track',
+        'Artist · 1 album',
         'Artist · 1 album · 1 track',
         null,
       ),
@@ -286,7 +286,7 @@ void _headTests() {
         subject,
         (state) =>
             state.head ==
-            ItemMenuHead(title: name, subtitle: 'Artist · 1 album · 1 track'),
+            ItemMenuHead(title: name, subtitle: 'Artist · 1 album'),
       );
       await showsName('Bo');
 

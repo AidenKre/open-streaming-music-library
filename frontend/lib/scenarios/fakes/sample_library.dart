@@ -50,6 +50,26 @@ final class SampleLibrary {
   /// The 3 tracks of the first album that the listener deletes.
   List<TrackUI> get deleting => _deleting;
 
+  /// [track], one of [tracks], with a download on the device or without. One
+  /// that [isDamaged] is there too, but is no usable download.
+  TrackUI withDownload(
+    TrackUI track, {
+    required bool isDownloaded,
+    bool isDamaged = false,
+  }) => _track(
+    (
+      title: track.title!,
+      seconds: track.duration!.toInt(),
+      isDownloaded: isDownloaded,
+    ),
+    uuid: track.uuidId,
+    artist: _Artist.values.firstWhere((it) => it.id == track.artistId),
+    album: _albums.where((it) => it.id == track.albumId).firstOrNull,
+    number: track.trackNumber,
+    year: track.year!,
+    isDamaged: isDamaged,
+  );
+
   final _artists = List<ArtistUI>.unmodifiable([
     for (final artist in _Artist.values)
       ArtistUI(id: artist.id, name: artist.name),
@@ -72,7 +92,7 @@ final class SampleLibrary {
     for (final (index, (title, year, seconds)) in _drawnSingles.indexed)
       _track(
         (title: title, seconds: seconds, isDownloaded: false),
-        id: 'single-${index + 1}',
+        uuid: 'sample-single-${index + 1}',
         artist: _Artist.miraVelde,
         year: year,
       ),
@@ -132,7 +152,7 @@ Map<int, List<TrackUI>> _tracksOfAlbums(List<AlbumUI> albums) {
       for (var place = 0; place < trackCount; place++)
         _track(
           named[place] ?? unnamedAt(index, place),
-          id: 'album-${album.id}-${place + 1}',
+          uuid: 'sample-album-${album.id}-${place + 1}',
           artist: artist,
           album: album,
           number: place + 1,
@@ -149,16 +169,19 @@ Map<int, List<TrackUI>> _tracksOfAlbums(List<AlbumUI> albums) {
 
 TrackUI _track(
   _DrawnTrack drawn, {
-  required String id,
+  required String uuid,
   required _Artist artist,
   AlbumUI? album,
   int? number,
   required int year,
+  bool isDamaged = false,
 }) {
   final (:title, :seconds, :isDownloaded) = drawn;
+  final path = '$uuid.m4a';
+  final hasFile = isDownloaded || isDamaged;
   int bytesAt(int kbps) => kbps * 1000 ~/ 8 * seconds;
   return TrackUI(
-    uuidId: 'sample-$id',
+    uuidId: uuid,
     createdAt: _addedAt,
     lastUpdated: _addedAt,
     revision: 1,
@@ -178,12 +201,13 @@ TrackUI _track(
     bitDepth: 16,
     masterSizeBytes: bytesAt(_flacKbps),
     hasAlbumArt: false,
-    filePath: isDownloaded ? 'sample/$id.m4a' : null,
-    downloadedCodec: isDownloaded ? 'aac' : null,
-    downloadedBitrateKbps: isDownloaded ? _downloadKbps : null,
-    downloadedQuality: isDownloaded ? '$_downloadKbps' : null,
-    downloadedAtRevision: isDownloaded ? 1 : null,
-    fileSizeBytes: isDownloaded ? bytesAt(_downloadKbps) : null,
+    filePath: hasFile ? path : null,
+    damagedFilePath: isDamaged ? path : null,
+    downloadedCodec: hasFile ? 'aac' : null,
+    downloadedBitrateKbps: hasFile ? _downloadKbps : null,
+    downloadedQuality: hasFile ? '$_downloadKbps' : null,
+    downloadedAtRevision: hasFile ? 1 : null,
+    fileSizeBytes: hasFile ? bytesAt(_downloadKbps) : null,
   );
 }
 
