@@ -85,9 +85,10 @@ class BatchEditSender {
   /// The person edited again.
   void releaseAll() => _held.clear();
 
-  /// Sends every batch that may go, each once. A call during a pass runs
-  /// another one after it, since what may go can have changed. A
-  /// [ServerInstanceChangedException] is the caller's to report.
+  /// Sends every batch that may go, each once; one that lost deleted tracks
+  /// goes again. A call during a pass runs another one after it, since what may
+  /// go can have changed. A [ServerInstanceChangedException] is the caller's to
+  /// report.
   Future<void> send(String bindingToken) {
     _token = bindingToken;
     return _nextPass ??= _passes.run(() {
@@ -99,6 +100,7 @@ class BatchEditSender {
   Future<void> _pass(String token) async {
     final tried = <int>{};
     final syncedFor = <int>{};
+    var canSync = true;
     try {
       while (true) {
         final next = await mutex.run(() async {
@@ -116,7 +118,8 @@ class BatchEditSender {
           case null:
             return;
           case OutdatedBatch(:final entryId):
-            (await _sync() ? syncedFor : tried).add(entryId);
+            canSync = canSync && await _sync();
+            (canSync ? syncedFor : tried).add(entryId);
             continue;
           case EmptiedBatch():
             break;
@@ -232,8 +235,9 @@ class BatchEditSender {
     // either answer says that there is none.
     final isGone = e.statusCode == 404 && e.errorCode != _unknownBatch;
     final isUnsaved = isGone || e.errorCode == _trackPendingDeletion;
+    // Without the server's changes, a deleted track may still be listed here.
+    final knowsDeletions = !isGone || await _sync();
     if (isUnsaved) {
-      if (isGone) await _sync();
       final goesAgain = await mutex.run(
         () => binding.runFenced(
           token,
@@ -242,7 +246,7 @@ class BatchEditSender {
       );
       if (goesAgain) return RefusedBatch.goesAgain;
     }
-    if (_rejectionOf(e, batch.target) case final reason?) {
+    if (_rejectionOf(e, batch.target) case final reason? when knowsDeletions) {
       await _record(token, () => db.rejectEdit(batch.entryId, reason));
       // What may be edited can have changed on the server.
       if (e.statusCode == 422 && ref.mounted) ref.invalidate(appInfoProvider);

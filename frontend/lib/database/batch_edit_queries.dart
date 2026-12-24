@@ -48,7 +48,7 @@ mixin _BatchEditQueries
   Future<NextBatch?> takeBatchToSend({
     required Set<int> leavingOut,
     required int syncedTo,
-    Set<int> syncedFor = const {},
+    required Set<int> syncedFor,
   }) => transaction(() async {
     final entry = await _firstToSend(leavingOut);
     if (entry == null) return null;
@@ -137,7 +137,7 @@ mixin _BatchEditQueries
   Future<bool> _alignTracks(PendingEdit entry) async {
     final id = entry.id;
     // The rows show merges that are not saved yet, this batch's own among them.
-    final isGivenOn = await withRowEditsLifted(() async {
+    final allGotOwnEdits = await withRowEditsLifted(() async {
       final listed = await _tracksOfBatch(id);
       final inPlace = await _tracksInPlace(entry, listed);
       final left = {
@@ -162,7 +162,7 @@ mixin _BatchEditQueries
       await deleteEdit(id);
       return true;
     });
-    if (isGivenOn) return false;
+    if (allGotOwnEdits) return false;
     if (await _hasTracks(id)) return true;
     await rejectEdit(id, collectionGoneRejectionReason(_targetOf(entry)));
     return false;

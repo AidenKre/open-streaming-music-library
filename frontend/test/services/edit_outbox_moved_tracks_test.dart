@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
+import '../helpers/library_seed.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -27,6 +28,7 @@ void main() {
 
   _ownMoveTests(() => h, () => server);
   _pullTests(() => h, () => server);
+  _unreadChangesTests(() => h, () => server);
   _failedPullTest(() => h, () => server);
   _keepMineTests(() => h, () => server);
   _deletionTests(() => h, () => server);
@@ -190,6 +192,57 @@ void _pullTests(_App app, _Server server) {
   });
 }
 
+void _unreadChangesTests(_App app, _Server server) {
+  test('an edit of an album waits when the changes cannot be read after a '
+      'refusal over a deleted track, and goes on without that track after the '
+      'next sync', () async {
+    final h = app();
+    final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    server().loseAnswerOnce(saved: false);
+    await h.outbox.flush();
+    server().delete('b');
+    server().http.changesStatus = 403;
+    await h.outbox.flush();
+    final entry = await h.batchEntry(id);
+    expect((entry.status, entry.sent), ('pending', false));
+    expect(await h.shown('a', 'genre'), 'Jazz');
+
+    server().http.changesStatus = 200;
+    await h.sync();
+    await h.outbox.sendBatches();
+    expect(server().saved, [id]);
+    expect(server().valuesOf('genre')['a'], 'Jazz');
+    expect(await h.entries(), isEmpty);
+  });
+
+  test('an edit of an artist reaches its tracks after the server merged it '
+      'into an artist this device did not know', () async {
+    final h = app();
+    server().add(
+      const SeedTrack(
+        uuid: 'n',
+        title: 'Night',
+        artistId: 50,
+        artist: 'Octet',
+        albumId: 60,
+        album: 'Noon',
+      ),
+    );
+    await h.rename(theBand, 'Octet');
+    await h.editAll(theBand, ['b', 'a', 'c', 's'], {'genre': 'Jazz'});
+    await h.outbox.flush();
+    expect(await h.entries(), isEmpty);
+    expect(server().valuesOf('genre'), {
+      'b': 'Jazz',
+      'a': 'Jazz',
+      'c': 'Jazz',
+      's': 'Jazz',
+      'n': null,
+    });
+    expect((await h.artists()).values, ['Octet']);
+  });
+}
+
 /// Counts how often the queue was told to send its batches.
 class _CountedOutbox extends EditOutbox {
   _CountedOutbox(Ref ref)
@@ -227,8 +280,11 @@ void _failedPullTest(_App app, _Server server) {
     );
     await h.editTrack('a', {'album': 'Other'});
     await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    await h.editTrack('c', {'album': 'Other'});
+    await h.editAll(otherAlbum, ['c'], {'genre': 'Rock'});
     server().http.changesStatus = 403;
     await h.outbox.flush();
+    expect(await h.entries(), hasLength(2));
     expect(server().http.requestsMatching('GET /changes'), hasLength(1));
     expect((h.outbox as _CountedOutbox).sends, 0);
   });
@@ -289,6 +345,7 @@ void _keepMineTests(_App app, _Server server) {
     final h = app();
     final id = await h.rename(theBand, 'Octet');
     server().change('c', solo);
+    server().change('s', {'album_artist': 'Solo'});
     await h.outbox.flush();
     await h.outbox.resolveKeepMine((await h.batchEntry(id)).id);
 
@@ -297,6 +354,7 @@ void _keepMineTests(_App app, _Server server) {
     expect(server().http.requestsMatching('PATCH'), isEmpty);
     const artists = {'b': 'Octet', 'a': 'Octet', 'c': 'Solo', 's': 'Octet'};
     expect(server().valuesOf('artist'), artists);
+    expect(server().valuesOf('album_artist'), {...artists, 's': 'Solo'});
     expect(await h.shownOnAll('artist'), artists);
     expect((await h.artists()).values, unorderedEquals(['Octet', 'Solo']));
   });
@@ -394,8 +452,12 @@ void _deletionTests(_App app, _Server server) {
     await h.outbox.flush();
     server().delete('b');
     background.refuse((404, {'detail': 'Track not found'}));
+    final emptied = h.db
+        .select(h.db.pendingEdits)
+        .watch()
+        .firstWhere((entries) => entries.isEmpty);
     await h.outbox.sendBatches();
-    await h.outbox.flush();
+    await emptied;
     expect(server().saved, [id]);
     expect(_listed(server().batches.last), ['a']);
     expect(await h.entries(), isEmpty);
