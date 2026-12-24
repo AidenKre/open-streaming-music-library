@@ -123,24 +123,38 @@ void _waterLineTests() {
     (_phone, 'the tabs, where nothing plays', 0.0),
     (_desktop, 'the bar', 56.0),
   ]) {
-    testWidgets('at ${window.width} px the line of water shows in both inks '
-        'down to $bar', (tester) async {
+    testWidgets('at ${window.width} px the line of water shows palely in '
+        'both inks down to $bar', (tester) async {
       setWindow(tester, window);
-      final stage = FrameStage(tester, allowsRain: true);
-      stage.miniPlayer.value = miniPlayer;
-      await stage.show();
-      await tester.pump(const Duration(seconds: 1));
+      final edge = window.height - (window == _phone ? 56 : 62);
+      Future<List<Color>> aboveBar({required bool allowsRain}) async {
+        final stage = FrameStage(tester, allowsRain: allowsRain);
+        stage.miniPlayer.value = miniPlayer;
+        await stage.show();
+        await tester.pump(const Duration(seconds: 1));
+        final place = Rect.fromLTRB(0, edge - 5, window.width, edge);
+        return [
+          for (final pixel in (await _look(tester)).pixelsIn(place))
+            pixel.color,
+        ];
+      }
 
-      final edge = landingOf(tester)!;
-      final aboveBar = Rect.fromLTRB(0, edge - 5, window.width, edge);
-      final seen = (await _look(tester)).coloursIn(aboveBar);
+      final wet = await aboveBar(allowsRain: true);
+      expect(landingOf(tester), edge);
+      await tester.pumpWidget(const SizedBox());
+      final dry = await aboveBar(allowsRain: false);
+      final color = OsmlTokens.dark.color;
       for (final ink in [OsmlColor.firstInk, OsmlColor.secondInk]) {
-        final color = OsmlTokens.dark.color(ink);
-        expect(
-          seen.any((seen) => colourDistance(seen, color) < 0.1),
-          isTrue,
-          reason: ink.name,
+        // As pale as rain is behind a text.
+        final pale = Color.lerp(color(.background), color(ink), 0.2)!;
+        int paleIn(List<Color> pixels) =>
+            pixels.where((seen) => colourDistance(seen, pale) < 0.04).length;
+        // The ground has a little of the second ink itself.
+        expect(paleIn(wet), greaterThan(paleIn(dry)), reason: ink.name);
+        final full = wet.where(
+          (seen) => colourDistance(seen, color(ink)) < 0.1,
         );
+        expect(full, isEmpty, reason: ink.name);
       }
     });
   }
