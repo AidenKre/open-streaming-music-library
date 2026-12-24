@@ -591,7 +591,15 @@ def test_get_track_ok(client: AppClient) -> None:
 
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"uuid_id", "metadata", "created_at", "last_updated", "revision"}
+    assert set(body) == {
+        "uuid_id",
+        "metadata",
+        "created_at",
+        "last_updated",
+        "revision",
+        "master_size",
+        "bits_per_sample",
+    }
     assert body["uuid_id"] == track.uuid_id
     stored = client.app.state.admin_library.get_track_by_uuid(track.uuid_id)
     assert body["revision"] == stored.revision
