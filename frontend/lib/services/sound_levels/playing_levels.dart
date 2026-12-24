@@ -52,9 +52,6 @@ class PlayingLevels extends Notifier<LevelBuffer> {
   /// The sound the source failed at. It is tried again with the next one.
   int? _failedId;
 
-  /// The source is being told something, and may send levels meanwhile.
-  bool _isTelling = false;
-
   @override
   LevelBuffer build() {
     _source = ref.watch(soundLevelsProvider);
@@ -115,25 +112,22 @@ class PlayingLevels extends Notifier<LevelBuffer> {
   }
 
   void _tell(void Function() call) {
-    _isTelling = true;
     try {
       call();
     } catch (error) {
       _giveUp(error);
-    } finally {
-      _isTelling = false;
     }
   }
 
   void _add(StampedLevels levels) {
     if (levels.soundId != _followed?.sound.id) return;
     _levels = _levels.add(levels);
-    if (!_isTelling) state = _shown;
+    state = _shown;
   }
 
   void _failed(Object error) {
     _giveUp(error);
-    if (!_isTelling && _isRead) state = _shown;
+    if (_isRead) state = _shown;
   }
 
   void _giveUp(Object error) {
