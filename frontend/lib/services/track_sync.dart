@@ -147,24 +147,27 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   Future<bool> _syncOnce({bool sendsBatches = true}) async {
     // Null while the server's changes were not asked for.
     SyncRun? pull;
-    // Flush pending edits, then pull, in one mutex-guarded critical section:
-    // no edit is queued between the two, and every edit the flush delivered
-    // is on the server before the pull's blind full-row upsert reads the
-    // track back. An edit still unsent when the pull runs (the flush stopped
-    // or skipped it, or it is in conflict or rejected) stays in the outbox;
-    // if the pull carries a newer server version of that track, the upsert
-    // replaces the edit's optimistic local values, and the outbox still holds
-    // them to send or resolve later. Only the values of a queued batch, and of
-    // the other edits of its tracks, stay on top of what the pull writes.
+    // Flush pending edits, then pull once none is left to send, in the same
+    // hold of the mutex: no edit is queued between the two, and every edit the
+    // flush delivered is on the server before the pull's blind full-row upsert
+    // reads the track back. An edit still unsent when the pull runs (the flush
+    // stopped or skipped it, or it is in conflict or rejected) stays in the
+    // outbox; if the pull carries a newer server version of that track, the
+    // upsert replaces the edit's optimistic local values, and the outbox still
+    // holds them to send or resolve later. Only the values of a queued batch,
+    // and of the other edits of its tracks, stay on top of what the pull
+    // writes.
     final ran = await _runGuarded((service) async {
-      final flushed = await ref
-          .read(editOutboxProvider)
-          .flushLocked(bindingToken: service.bindingToken);
-      // The gate moved on mid-flush (e.g. a different-server report): send
-      // nothing further this pass.
-      if (!flushed) return const SyncResult();
-      pull = ref.read(lastSyncsProvider.notifier).start(SyncJob.library);
-      return service.syncChanges();
+      final pulled = await ref.read(editOutboxProvider).flushTrackEditsThen(
+        service.bindingToken,
+        () {
+          pull = ref.read(lastSyncsProvider.notifier).start(SyncJob.library);
+          return service.syncChanges();
+        },
+      );
+      // Null when the gate moved on mid-flush (e.g. a different-server report):
+      // nothing further is sent this pass.
+      return pulled ?? const SyncResult();
     }, library: true);
     if (ran) await pull?.endedWell();
     // Finish take-server resolutions deferred while offline or mid-sync —
@@ -176,7 +179,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     if (sendsBatches && ref.mounted) {
       unawaited(ref.read(editOutboxProvider).sendBatches());
     }
-    return ran;
+    return ran && pull != null;
   }
 
   /// Reconcile a single track to current server truth (refetch + apply, or
@@ -188,20 +191,24 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// after the next sync.
   Future<bool> refreshTrack(String uuidId, {bool rebuildParentFts = true}) {
     return _runGuarded(
-      (service) => service.refetchAndApplyTrack(
-        uuidId,
-        rebuildParentFts: rebuildParentFts,
-      ),
+      (service) => ref
+          .read(editSyncMutexProvider)
+          .run(
+            () => service.refetchAndApplyTrack(
+              uuidId,
+              rebuildParentFts: rebuildParentFts,
+            ),
+          ),
     );
   }
 
   /// Runs one sync operation with the shared guards: offline no-ops,
   /// `isSyncing` serializes concurrent entrants (two operations publishing
   /// the same mutation version would make the queue player's
-  /// `<=`-version guard drop the second one's queue reconciliation), the op
-  /// executes under the edit/sync mutex, and the result is mapped onto the
-  /// state that is current AT PUBLISH TIME. Returns true when [op] ran and
-  /// its result was published.
+  /// `<=`-version guard drop the second one's queue reconciliation), and the
+  /// result is mapped onto the state that is current AT PUBLISH TIME. [op]
+  /// takes the edit/sync mutex itself for all that it writes to the library.
+  /// Returns true when [op] ran and its result was published.
   Future<bool> _runGuarded(
     Future<SyncResult> Function(SyncService service) op, {
     bool library = false,
@@ -277,9 +284,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
         removeUnusedCovers: (ids, inUse) =>
             ref.read(localCoverArtStoreProvider).removeEachIfUnused(ids, inUse),
       );
-      final mutex = ref.read(editSyncMutexProvider);
-      final built = service;
-      final result = await mutex.run(() => op(built));
+      final result = await op(service);
       final latest = state.value ?? current;
       state = AsyncData(
         _publishedState(

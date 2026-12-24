@@ -2325,7 +2325,7 @@ void main() {
       // The flush took its token, then waited on the edit mutex while the
       // reset fence committed (the sheet said these edits will be lost).
       await ServerBindingRepository(db).fence();
-      await outbox.flushLocked(bindingToken: token);
+      await outbox.flushTrackEditsThen(token, () async => true);
       expect(_patchCalls, isEmpty, reason: 'no PATCH after the fence');
       expect((await db.select(db.pendingEdits).get()).single.status, 'pending');
     });

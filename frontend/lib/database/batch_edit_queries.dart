@@ -35,7 +35,12 @@ typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
 /// Sending the queued batches, and what each answer does with them and with
 /// the edits behind them.
 mixin _BatchEditQueries
-    on _$AppDatabase, _SearchIndex, _AlbumEditRows, _EditOutboxQueries {
+    on
+        _$AppDatabase,
+        _SearchIndex,
+        _AlbumEditRows,
+        _EditOutboxQueries,
+        _MovedTrackQueries {
   /// The first waiting batch that is not in [leavingOut] and shares no track
   /// with an earlier edit that is still open. The rename of an artist also
   /// waits for every earlier batch that can change names: whether it merges two
@@ -50,17 +55,16 @@ mixin _BatchEditQueries
     required int syncedTo,
     required Set<int> syncedFor,
   }) => transaction(() async {
-    final entry = await _firstToSend(leavingOut);
-    if (entry == null) return null;
-    final id = entry.id;
-    if (!entry.sent) {
-      if (!syncedFor.contains(id) && await _isOutdated(id, syncedTo)) {
-        return OutdatedBatch(id);
-      }
-      if (!await _alignTracks(entry)) return EmptiedBatch(id);
+    final first = await _firstToSend(leavingOut);
+    if (first == null) return null;
+    final id = first.id;
+    if (!first.sent && !syncedFor.contains(id)) {
+      if (await _isOutdated(id, syncedTo)) return OutdatedBatch(id);
     }
+    final entry = first.sent ? first : await _alignTracks(first);
+    if (entry == null) return EmptiedBatch(id);
     await _writeEntry(id, const PendingEditsCompanion(sent: Value(true)));
-    return ReadyBatch(id, await _batchOf(entry), sentBefore: entry.sent);
+    return ReadyBatch(id, await _batchOf(entry), sentBefore: first.sent);
   });
 
   Future<PendingEdit?> _firstToSend(Set<int> leavingOut) async {
@@ -83,58 +87,13 @@ mixin _BatchEditQueries
     return row == null ? null : pendingEdits.mapFromRow(row);
   }
 
-  /// Whether the server may list a track of batch [id] elsewhere than this
-  /// device does: the device does not know the track, or not the version the
-  /// edit builds on, or edits it saved after [syncedTo] can have moved it.
-  Future<bool> _isOutdated(int id, int syncedTo) async {
-    final track = await customSelect(
-      'SELECT 1 FROM pending_batch_tracks b '
-      'LEFT JOIN tracks t ON t.uuid_id = b.uuid_id WHERE b.edit_id = ?1 '
-      // With a snapshot it was here when the edit was made: it was deleted.
-      'AND ((t.uuid_id IS NULL AND b.original_values_json IS NULL) '
-      'OR t.revision < b.base_revision '
-      'OR (t.revision > ?2 AND ?2 < '
-      '(SELECT value FROM local_counters WHERE key = ?3))) LIMIT 1',
-      variables: [
-        Variable.withInt(id),
-        Variable.withInt(syncedTo),
-        Variable.withString(_ownMoveCounter),
-      ],
-      readsFrom: {pendingBatchTracks, tracks, localCounters},
-    ).getSingleOrNull();
-    return track != null;
-  }
-
-  /// The counter with the last revision of an edit of this device that can have
-  /// moved its tracks to another artist or album.
-  static const _ownMoveCounter = 'own_move';
-
-  /// The fields the server lists a track by; singles by their year.
-  static const _listingFields = {
-    'artist',
-    'album_artist',
-    'album',
-    'year',
-    newArtistNameField,
-  };
-
-  /// The server saved [entry], and its tracks have [revisions] now.
-  Future<void> _noteOwnMove(PendingEdit entry, Iterable<int> revisions) async {
-    if (revisions.isEmpty || !entry.values.keys.any(_listingFields.contains)) {
-      return;
-    }
-    await customStatement(
-      'INSERT INTO local_counters (key, value) VALUES (?, ?) '
-      'ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)',
-      [_ownMoveCounter, revisions.reduce(max)],
-    );
-  }
-
   /// Brings the tracks of the batch [entry] in line with the album or artist it
-  /// names. One that is listed elsewhere gets the values as an edit of its own;
-  /// one without the name of the artist to rename, or no longer on this device,
-  /// just leaves. Returns false when no track is left and [entry] is over.
-  Future<bool> _alignTracks(PendingEdit entry) async {
+  /// names. When all of them went to another one together, the batch is for
+  /// that one now. Else one that is listed elsewhere gets the values as an edit
+  /// of its own; one without the name of the artist to rename, or no longer on
+  /// this device, just leaves. Returns the entry as it is now, or null when no
+  /// track is left and it is over.
+  Future<PendingEdit?> _alignTracks(PendingEdit entry) async {
     final id = entry.id;
     // The rows show merges that are not saved yet, this batch's own among them.
     final allGotOwnEdits = await withRowEditsLifted(() async {
@@ -148,7 +107,19 @@ mixin _BatchEditQueries
       final here = (await readEditableColumnsOf(left.keys.toSet())).keys;
       final moved = [for (final uuid in here) left[uuid]!];
       final isRename = entry.newArtistName != null;
-      if (isRename) {
+      final newTarget = isRename || inPlace.isNotEmpty
+          ? null
+          : await _whereAllWent(entry, moved.length);
+      if (newTarget != null) {
+        await _writeEntry(
+          id,
+          PendingEditsCompanion(
+            artistId: Value(newTarget.artistId),
+            albumId: Value(newTarget is AlbumScope ? newTarget.albumId : null),
+          ),
+        );
+        left.removeWhere((uuid, _) => here.contains(uuid));
+      } else if (isRename) {
         await _takeBackOnTracks(id, only: here.toSet());
       } else {
         await _giveOwnEdits(entry, moved);
@@ -162,10 +133,12 @@ mixin _BatchEditQueries
       await deleteEdit(id);
       return true;
     });
-    if (allGotOwnEdits) return false;
-    if (await _hasTracks(id)) return true;
+    if (allGotOwnEdits) return null;
+    if (await _hasTracks(id)) {
+      return (select(pendingEdits)..where((t) => t.id.equals(id))).getSingle();
+    }
     await rejectEdit(id, collectionGoneRejectionReason(_targetOf(entry)));
-    return false;
+    return null;
   }
 
   /// Those of [listed] that are under the album or artist of [entry], or have
@@ -185,10 +158,7 @@ mixin _BatchEditQueries
             track.uuidId,
       };
     }
-    final (column, target) = switch (_targetOf(entry)) {
-      AlbumScope(:final albumId) => ('album_id', albumId),
-      ArtistScope(:final artistId) => ('artist_id', artistId),
-    };
+    final (column, target) = _MovedTrackQueries._listedBy(_targetOf(entry));
     final rows = await customSelect(
       'SELECT b.uuid_id FROM pending_batch_tracks b '
       'JOIN trackmetadata tm ON tm.uuid_id = b.uuid_id '
@@ -309,7 +279,8 @@ mixin _BatchEditQueries
   /// server has: the names a rename gets there can differ from those worked out
   /// here. A merge of two artists stays on the rows of the library while a sync
   /// has brought only some of the tracks: the others are not the old artist's
-  /// any more either.
+  /// any more either. The new name of an artist stays on their own row until a
+  /// sync has written that row, which it does with a track listed under them.
   Future<void> settleSavedBatch(int entryId, Map<String, int> revisions) =>
       transaction(() async {
         final entry = await (select(
@@ -318,7 +289,12 @@ mixin _BatchEditQueries
         if (entry == null) return;
         final synced = await _syncedSince(revisions);
         if (synced.isNotEmpty) {
-          if (synced.length < revisions.length && _showsMerge(entry)) {
+          final keepsRows = entry.newArtistName == null
+              ? false
+              : _showsMerge(entry)
+              ? synced.length < revisions.length
+              : !await _listsAnyOf(entry.artistId!, synced);
+          if (keepsRows) {
             await _takeBackOnTracks(entryId, only: synced);
           } else {
             await takeBackEdit(entry, only: synced);
@@ -338,6 +314,22 @@ mixin _BatchEditQueries
         }
         await _noteOwnMove(entry, revisions.values);
         await deleteEdit(entryId);
+      });
+
+  /// Whether one of [uuids] is listed under artist [artistId], leaving aside
+  /// the merges that are not saved yet.
+  Future<bool> _listsAnyOf(int artistId, Set<String> uuids) =>
+      withRowEditsLifted(() async {
+        final listed = await customSelect(
+          'SELECT 1 FROM trackmetadata WHERE artist_id = ? '
+          'AND uuid_id IN (SELECT value FROM json_each(?)) LIMIT 1',
+          variables: [
+            Variable.withInt(artistId),
+            Variable.withString(jsonEncode([...uuids])),
+          ],
+          readsFrom: {trackmetadata},
+        ).getSingleOrNull();
+        return listed != null;
       });
 
   /// Those of [revisions] this device has at that revision or a later one.

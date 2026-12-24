@@ -18,6 +18,7 @@ import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/batch_edit_follower.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
@@ -39,6 +40,18 @@ EditWriteMode _escalate(EditWriteMode a, EditWriteMode b) =>
 
 /// What a Get info save needs before it may be submitted.
 enum EditSavePlan { noChanges, confirmMasterWrite, ready }
+
+/// What one turn of sending the edits of single tracks did.
+enum _FlushStep {
+  /// One edit was tried, and another one waits.
+  triedOne,
+
+  /// There is nothing more to send now.
+  done,
+
+  /// Nothing further may be sent on this connection.
+  stopped,
+}
 
 /// The coalescing outbox for metadata edits, in the order they were made. An
 /// edit writes optimistically to the local DB and queues here. A track has one
@@ -81,7 +94,7 @@ class EditOutbox implements LossReporter {
     mutex: mutex,
     binding: binding,
     ref: ref,
-    sendTrackEdits: (token) => flushLocked(bindingToken: token),
+    sendTrackEdits: _flushTrackEdits,
     onSaving: () => _follower.wake(),
     onFilesLeft: (batchId) => _follower.askForFiles(batchId),
   );
@@ -276,9 +289,11 @@ class EditOutbox implements LossReporter {
   Future<List<BatchEditTrack>> tracksToRename(ArtistScope artist) =>
       db.tracksNamingArtist(artist.artistId);
 
-  /// Applies [edit] at once to every one of [tracks], which are those of
-  /// [target], and queues it as one batch; an artist gets a new name with
-  /// [newArtistNameField] and [tracksToRename]. Returns the new batch's id, or
+  /// Applies [edit] at once to every one of [tracks], which are those this
+  /// device lists under [target], and to those that the person's own edits
+  /// moved there since the last sync, and queues it as one batch; an artist
+  /// gets a new name with [newArtistNameField] and [tracksToRename], which has
+  /// the moved ones already. Returns the new batch's id, or
   /// null when nothing was queued: the edit changes nothing, the new name is
   /// blank, or this device has none of the tracks any more.
   Future<String?> enqueueBatch({
@@ -288,25 +303,40 @@ class EditOutbox implements LossReporter {
     required EditWriteMode writeMode,
   }) async {
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return null;
-    if (edit.isTouched(newArtistNameField) &&
+    final isRename = edit.isTouched(newArtistNameField);
+    if (isRename &&
         savedName(edit.values[newArtistNameField] as String?) == null) {
       return null;
     }
     final token = await _captureToken();
-    final batch = BatchEdit(
-      batchId: const Uuid().v4(),
-      target: target,
-      tracks: tracks,
-      values: edit.toPayload(),
-      writeMode: writeMode,
-    );
+    final batchId = const Uuid().v4();
     final now = ref.read(clockProvider).nowUtcMs();
+    final listed = {for (final track in tracks) track.uuidId};
     final queued = await mutex.run(
-      () => binding.runFenced(token, () => db.queueBatchEdit(batch, now: now)),
+      () => binding.runFenced(token, () async {
+        final moved = isRename
+            ? const <BatchEditTrack>[]
+            : await db.tracksMovedInto(
+                target,
+                syncedTo: await SyncCursorStore(db).read(SyncStream.catalog),
+              );
+        final batch = BatchEdit(
+          batchId: batchId,
+          target: target,
+          tracks: [
+            ...tracks,
+            for (final track in moved)
+              if (!listed.contains(track.uuidId)) track,
+          ],
+          values: edit.toPayload(),
+          writeMode: writeMode,
+        );
+        return db.queueBatchEdit(batch, now: now);
+      }),
     );
     if (!queued) return null;
     _batches.releaseAll();
-    return batch.batchId;
+    return batchId;
   }
 
   /// Sends what waits: the pending rows of single tracks under the shared
@@ -316,8 +346,9 @@ class EditOutbox implements LossReporter {
     if (await _flushTrackEdits(token)) await _batches.send(token);
   });
 
-  Future<bool> _flushTrackEdits(String token) =>
-      mutex.run(() => flushLocked(bindingToken: token));
+  /// Whether anything further may be sent.
+  Future<bool> _flushTrackEdits(String token) async =>
+      await flushTrackEditsThen(token, () async => true) ?? false;
 
   /// Sends the queued batches and asks about those the server saves in the
   /// background. Must not be called with the mutex held.
@@ -360,65 +391,73 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// Sends the rows of single tracks, never a batch, for callers that already
-  /// hold the mutex. Every write a response causes is fenced by
-  /// [bindingToken], the verified connection's binding token. Returns false
-  /// when the flush stopped because the gate no longer carries that token (a
-  /// different-server report, a new connection or a sign-out): the caller must
-  /// send nothing further, e.g. skip its pull.
-  Future<bool> flushLocked({required String bindingToken}) async {
-    if (ref.read(offlineModeProvider)) return true;
+  /// Sends the rows of single tracks, never a batch, and then runs [then] with
+  /// the mutex held since it found no other row to send. It holds the mutex for
+  /// one row at a time, so an edit or a sync that waits gets its turn in
+  /// between. Must not be called with the mutex held. Every write a response
+  /// causes is fenced by [bindingToken], the verified connection's binding
+  /// token. Returns null, without [then], when the gate no longer carries that
+  /// token (a different-server report, a new connection or a sign-out): the
+  /// caller must send nothing further.
+  Future<T?> flushTrackEditsThen<T extends Object>(
+    String bindingToken,
+    Future<T> Function() then,
+  ) async {
     final tried = <int>{};
-    // An edit behind another one of its track goes in the next round.
     while (true) {
-      // The token may predate a reset fence (the flush waited on the mutex
-      // meanwhile): read the rows only while the binding still carries it, so
-      // edits the reset sheet said will be lost are never sent.
-      final List<PendingEdit> waiting;
-      try {
-        waiting = await binding.runFenced(bindingToken, db.trackEditsToSend);
-      } on BindingFencedException {
-        return true;
-      }
-      final rows = waiting.where((row) => tried.add(row.id)).toList();
-      if (rows.isEmpty) return true;
-      if (await _flushRows(rows, bindingToken) case final goOn?) return goOn;
+      final (step, result) = await mutex.run(() async {
+        final step = await _flushNext(bindingToken, tried);
+        return (step, step == _FlushStep.done ? await then() : null);
+      });
+      if (step != _FlushStep.triedOne) return result;
     }
   }
 
-  /// Null when each of [rows] was tried; otherwise the flush ends, with the
-  /// answer of [flushLocked].
-  Future<bool?> _flushRows(List<PendingEdit> rows, String bindingToken) async {
-    // One at a time: the stamp check must be able to stop the flush at the
-    // first response from another server instance.
-    for (final row in rows) {
-      // A different-server report, a new connection or a sign-out since the
-      // token was captured stops the flush: nothing further is sent.
-      final gateState = ref.read(serverBindingGateProvider).state;
-      if (gateState is! BindingVerified || gateState.token != bindingToken) {
-        return false;
-      }
-      try {
-        await _flushOne(row, bindingToken);
-      } on ServerInstanceChangedException {
-        rethrow; // not delivered: the row stays as it was, nothing more is sent
-      } on NetworkException catch (e) {
-        // The rest would only repeat the retries while holding the mutex.
-        developer.log('flush stopped at ${row.uuidId}: $e', name: 'EditOutbox');
-        return true;
-      } catch (e) {
-        // Leave this row pending and move on, so one stuck track can't block
-        // the rest of the outbox.
-        developer.log('flush skipped ${row.uuidId}: $e', name: 'EditOutbox');
-      }
+  /// Sends the next row that is not in [tried]. An edit behind another one of
+  /// its track comes up once that one is saved.
+  Future<_FlushStep> _flushNext(String bindingToken, Set<int> tried) async {
+    if (!ref.mounted) return _FlushStep.stopped;
+    if (ref.read(offlineModeProvider)) return _FlushStep.done;
+    // The token may predate a reset fence (the flush waited on the mutex
+    // meanwhile): read the row only while the binding still carries it, so
+    // edits the reset sheet said will be lost are never sent.
+    final PendingEdit? row;
+    try {
+      row = await binding.runFenced(
+        bindingToken,
+        () => db.nextTrackEditToSend(tried),
+      );
+    } on BindingFencedException {
+      return _FlushStep.done;
     }
-    return null;
+    if (row == null) return _FlushStep.done;
+    // One at a time: a different-server report, a new connection or a sign-out
+    // since the token was captured must stop the flush at the first response
+    // from another server instance.
+    final gateState = ref.read(serverBindingGateProvider).state;
+    if (gateState is! BindingVerified || gateState.token != bindingToken) {
+      return _FlushStep.stopped;
+    }
+    tried.add(row.id);
+    try {
+      await _flushOne(row, bindingToken);
+    } on ServerInstanceChangedException {
+      rethrow; // not delivered: the row stays as it was, nothing more is sent
+    } on NetworkException catch (e) {
+      // The rest would only repeat the retries.
+      developer.log('flush stopped at ${row.uuidId}: $e', name: 'EditOutbox');
+      return _FlushStep.done;
+    } catch (e) {
+      // Leave this row pending and move on, so one stuck track can't block
+      // the rest of the outbox.
+      developer.log('flush skipped ${row.uuidId}: $e', name: 'EditOutbox');
+    }
+    return await db.nextTrackEditToSend(tried) == null
+        ? _FlushStep.done
+        : _FlushStep.triedOne;
   }
 
   Future<void> _flushOne(PendingEdit row, String bindingToken) async {
-    // Re-checked per row, right before its request: a fence may land while
-    // other rows are in flight.
-    if ((await binding.current())?.localBindingId != bindingToken) return;
     final values = row.values;
     final body = <String, dynamic>{
       ...values,

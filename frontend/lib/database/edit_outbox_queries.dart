@@ -378,19 +378,21 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     return row == null ? null : pendingEdits.mapFromRow(row);
   }
 
-  /// The pending track edits in the order they were made. One that follows
-  /// another edit of its track waits behind it and is left out; a rejected
-  /// edit holds nothing up.
-  Future<List<PendingEdit>> trackEditsToSend() async {
-    final rows = await customSelect(
+  /// The first pending track edit that is not in [leavingOut]. One that
+  /// follows another edit of its track waits behind it; a rejected edit holds
+  /// nothing up.
+  Future<PendingEdit?> nextTrackEditToSend(Set<int> leavingOut) async {
+    final row = await customSelect(
       'SELECT e.* FROM pending_edits e WHERE e.uuid_id IS NOT NULL '
       "AND e.status = '${PendingEditStatus.pending}' "
+      'AND e.id NOT IN (${leavingOut.join(', ')}) '
       'AND NOT EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
       'WHERE earlier.uuid_id = e.uuid_id AND earlier.id < e.id '
-      "AND earlier.status <> '${PendingEditStatus.rejected}') ORDER BY e.id",
+      "AND earlier.status <> '${PendingEditStatus.rejected}') "
+      'ORDER BY e.id LIMIT 1',
       readsFrom: {pendingEdits, pendingBatchTracks},
-    ).get();
-    return [for (final row in rows) await pendingEdits.mapFromRow(row)];
+    ).getSingleOrNull();
+    return row == null ? null : pendingEdits.mapFromRow(row);
   }
 
   /// Raises a track's stored `revision` to [revision]; never lowers it, so a

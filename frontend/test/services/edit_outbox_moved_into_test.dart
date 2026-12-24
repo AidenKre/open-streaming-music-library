@@ -98,7 +98,7 @@ void _albumTests(_App app, _Server server) {
         'other years', () async {
       final h = app();
       server().add(placedTrack('t', (7, 'The Band'), (30, null)));
-      server().change('t', {'year': 1999});
+      server().tracks['t']!.fields['year'] = 1999;
       await h.sync();
       await h.editTrack('s', {'year': 1999});
       await h.editTrack('c', {'album': null, 'year': 1998});
@@ -106,7 +106,7 @@ void _albumTests(_App app, _Server server) {
         const AlbumScope(artistId: 7, albumId: 30),
         ['t'],
         {'genre': 'Jazz'},
-        revisions: {'t': 3},
+        revisions: {'t': 2},
       );
       await h.outbox.flush();
       expect(server().conflicts, 0);
@@ -224,10 +224,13 @@ void _propertyTests(_App app, _Server server) {
             await edits.editOne('G$step');
           default:
             await h.sync();
+            // The sync does not wait for the batches it sends.
+            await h.outbox.sendBatches();
         }
       }
       await h.outbox.flush();
       await h.sync();
+      expect(server().conflicts, 0);
       expect({...server().valuesOf('album')}..remove('s'), edits.albums);
       await _expectSaved(h, server(), {...edits.genres, 's': null});
     });

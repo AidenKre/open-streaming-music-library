@@ -6,7 +6,7 @@
 // [reviewActionFailedText] shows its sentence as the server sends it. Model
 // code: nothing from ui/.
 import 'package:frontend/api/api_client.dart'
-    show ApiException, NetworkException;
+    show ApiException, NetworkException, libraryFolderUnusableCode;
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
@@ -339,7 +339,7 @@ String? uploadDetailText(
       "This file could not be imported: the server's library folder was "
           "changed outside the server. After the server's admin fixes "
           'it, cancel this upload and add the file again.',
-    'library_folder_unusable' =>
+    libraryFolderUnusableCode =>
       "This account's music folder on the server is not usable. The "
           "server's admin needs to fix it.",
     _ =>

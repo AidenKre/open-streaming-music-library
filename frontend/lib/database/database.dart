@@ -32,6 +32,7 @@ part 'database.g.dart';
 part 'download_state_queries.dart';
 part 'edit_outbox_queries.dart';
 part 'list_track_queries.dart';
+part 'moved_track_queries.dart';
 part 'query_parameters.dart';
 part 'search_index.dart';
 part 'tables.dart';
@@ -192,6 +193,7 @@ class AppDatabase extends _$AppDatabase
         _ArtistRenameQueries,
         _AlbumEditRows,
         _EditOutboxQueries,
+        _MovedTrackQueries,
         _BatchEditQueries
     implements LocalResettable {
   AppDatabase(super.e);

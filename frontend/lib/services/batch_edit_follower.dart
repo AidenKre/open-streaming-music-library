@@ -58,7 +58,7 @@ class BatchEditFollower {
   }) {
     _runner = SingleFlightRunner(
       name: 'batch-edits',
-      pass: (_) => _pass(),
+      pass: _pass,
       backoff: BackoffSchedule(),
       timer: timer,
     );
@@ -67,10 +67,15 @@ class BatchEditFollower {
   /// The time between two questions while a batch runs.
   static const _batchInterval = Duration(seconds: 5);
 
-  /// The time between two questions while only files are left. Longer, since
-  /// each answer lists every track of the batch, and a file the server could
-  /// not write waits for its next start.
+  /// The time between two questions about the files of a saved batch. Longer,
+  /// since each answer lists every track of the batch; and it doubles, up to
+  /// [_maxFilesInterval], while no file was written, since one that the server
+  /// could not write may wait for its next start.
   static const _filesInterval = Duration(seconds: 30);
+  static const _maxFilesInterval = Duration(minutes: 30);
+
+  /// The reason of a pass that asks about files before their time.
+  static const _askReason = 'ask';
 
   /// Records how a batch ended.
   final BatchEditSender sender;
@@ -85,6 +90,14 @@ class BatchEditFollower {
 
   late final SingleFlightRunner _runner;
 
+  /// When the files of each saved batch are asked about again: the time between
+  /// two questions, and how much of it is left. A batch that is not in it is
+  /// asked about at once.
+  final _filesWaits = <String, ({Duration interval, Duration left})>{};
+
+  /// The time after which the next pass was to run by itself.
+  Duration? _rerunAfter;
+
   FollowedBatchEdits get _told => sender.ref.read(followedBatchEditsProvider);
 
   void _tell({Map<String, double>? progress, Map<String, int?>? filesLeft}) {
@@ -98,12 +111,12 @@ class BatchEditFollower {
         );
   }
 
-  /// Asks now.
+  /// Asks now about the batches that run, and about files whose time has come.
   void wake() => _runner.request('wake', bypassBackoff: true);
 
-  /// Asks now, and completes with the answers.
+  /// Asks now, about files left too, and completes with the answers.
   Future<void> ask() {
-    wake();
+    _runner.request(_askReason, bypassBackoff: true);
     return _runner.whenIdle();
   }
 
@@ -115,7 +128,8 @@ class BatchEditFollower {
 
   Future<void> quiesce() => _runner.quiesce();
 
-  Future<PassOutcome> _pass() async {
+  Future<PassOutcome> _pass(Set<String> reasons) async {
+    _countDownFilesWaits(reasons);
     PassOutcome outcome = const PassDone();
     await onVerifiedConnection((token) async {
       // For when the server turns out to be another one.
@@ -125,11 +139,32 @@ class BatchEditFollower {
     return outcome;
   }
 
+  void _countDownFilesWaits(Set<String> reasons) {
+    // Without a reason the time since the last pass is up. How much of it has
+    // passed for another pass is not known, and does not count.
+    final passed = reasons.isEmpty ? _rerunAfter : null;
+    _rerunAfter = null;
+    _filesWaits.updateAll(
+      (_, wait) => (
+        interval: wait.interval,
+        left: reasons.contains(_askReason)
+            ? Duration.zero
+            : wait.left - (passed ?? Duration.zero),
+      ),
+    );
+  }
+
+  Duration _filesWaitOf(String batchId) =>
+      _filesWaits[batchId]?.left ?? Duration.zero;
+
   Future<PassOutcome> _askAboutAll(String token) async {
     const again = PassFailed(BackoffReason.transient);
     var isRunning = false;
     var isUnread = false;
-    final withFilesLeft = _told.filesLeft.keys;
+    final filesDue = [
+      for (final batchId in _told.filesLeft.keys)
+        if (_filesWaitOf(batchId) <= Duration.zero) batchId,
+    ];
     final sent = await sender.binding.runFenced(token, sender.db.sentBatches);
     for (final batch in sent) {
       if (!sender.mayAsk(token)) return again;
@@ -140,7 +175,7 @@ class BatchEditFollower {
           isRunning = isRunning || !hasEnded;
       }
     }
-    for (final batchId in withFilesLeft) {
+    for (final batchId in filesDue) {
       if (!sender.mayAsk(token)) return again;
       final answer = await _read(() => sender.api.batchEditStatus(batchId));
       if (answer case BatchEditSaved(:final filesLeft?)) {
@@ -150,13 +185,9 @@ class BatchEditFollower {
       }
     }
     if (isUnread) return again;
-    return PassDone(
-      rerunAfter: isRunning
-          ? _batchInterval
-          : _told.filesLeft.isEmpty
-          ? null
-          : _filesInterval,
-    );
+    final filesWaits = _told.filesLeft.keys.map(_filesWaitOf).toList()..sort();
+    _rerunAfter = isRunning ? _batchInterval : filesWaits.firstOrNull;
+    return PassDone(rerunAfter: _rerunAfter);
   }
 
   /// What [question] gives; null when the answer says nothing of the batch, so
@@ -188,7 +219,8 @@ class BatchEditFollower {
         batch,
         e,
         token,
-        maybeSaved: false,
+        // The batch can have ended with it, or the question alone.
+        maybeSaved: e.errorCode == libraryFolderUnusableCode,
       );
       _tellEnded(batchId);
       if (outcome != RefusedBatch.waits) onOutOfTheWay();
@@ -210,11 +242,21 @@ class BatchEditFollower {
   void _tellEnded(String batchId) =>
       _tell(progress: {..._told.progress}..remove(batchId));
 
-  void _tellFiles(String batchId, int left) => _tell(
-    filesLeft: left == 0
-        ? ({..._told.filesLeft}..remove(batchId))
-        : {..._told.filesLeft, batchId: left},
-  );
+  void _tellFiles(String batchId, int left) {
+    final before = _told.filesLeft[batchId];
+    if (left == 0) {
+      _filesWaits.remove(batchId);
+      _tell(filesLeft: {..._told.filesLeft}..remove(batchId));
+      return;
+    }
+    final last = _filesWaits[batchId]?.interval;
+    var interval = _filesInterval;
+    if (last != null && before != null && left >= before) {
+      interval = last * 2 > _maxFilesInterval ? _maxFilesInterval : last * 2;
+    }
+    _filesWaits[batchId] = (interval: interval, left: interval);
+    _tell(filesLeft: {..._told.filesLeft, batchId: left});
+  }
 
   /// Whether [e] is how the server ended the batch. Any other answer, such as
   /// a proxy's or that of a busy database, is about the question alone.
