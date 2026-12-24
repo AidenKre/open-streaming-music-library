@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/album_row.dart';
+import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/artist_row.dart';
+import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -42,6 +44,8 @@ class RowReports {
 
   void play(String id) => all.add('play $id');
 
+  void pause(String id) => all.add('pause $id');
+
   void shuffle(String id) => all.add('shuffle $id');
 
   void longPress(String id, Rect anchor) => _menu('long press $id', anchor);
@@ -64,19 +68,26 @@ class RowReports {
       );
 }
 
-/// The row of a track, an album or an artist.
+/// The row or the card of a track, an album or an artist.
 final shownRow = find.byWidgetPredicate(
-  (part) => part is TrackRow || part is AlbumRow || part is ArtistRow,
+  (part) =>
+      part is TrackRow ||
+      part is AlbumRow ||
+      part is ArtistRow ||
+      part is Card ||
+      part is ArtistCard,
 );
 
 const _screenKey = ValueKey('the screen of a row');
 
-/// Shows [row] with its top edge at [top] and as high as it likes to be, or
-/// puts it in the place of the one shown before. Null takes that one away.
+/// Shows [row] with its top edge at [top], [width] pixels wide or else as the
+/// [screen] has its rows, and as high as it likes to be, or puts it in the
+/// place of the one shown before. Null takes that one away.
 Future<void> showRow(
   WidgetTester tester,
   Widget? row, {
   RowScreen screen = .wide,
+  double? width,
   double top = 120,
   bool motion = false,
 }) async {
@@ -99,7 +110,7 @@ Future<void> showRow(
                     Positioned(
                       left: screen.left,
                       top: top,
-                      width: screen.width,
+                      width: width ?? screen.width,
                       child: row,
                     ),
                 ],
@@ -136,16 +147,18 @@ Future<void> showRowIn(
   );
 }
 
-/// Draws [rows] under each other, [width] pixels wide on a page of the size
-/// [screen], at each of the [textScales], with the keyboard on the first and a
-/// mouse over the second. Checks that each is on the screen, that all it types
-/// is on it and that no text runs into another, and what [expectRow] does.
+/// Draws [rows] on a page of the size [screen] at each of the [textScales],
+/// with the keyboard on the first and a mouse over the second. They stand under
+/// each other, [width] pixels wide, or with a [tileWidth] as tiles of that
+/// width in lines. Checks that each is on the screen, that all it types is on
+/// it and that no text runs into another, and what [expectRow] does.
 Future<void> drawRowSheet(
   WidgetTester tester,
   String page,
   List<Widget> rows, {
   required Size screen,
   required double width,
+  double? tileWidth,
   required String theme,
   List<double> textScales = const [1, 1.3],
   required void Function(int index, Finder row) expectRow,
@@ -166,11 +179,13 @@ Future<void> drawRowSheet(
           alignment: Alignment.topLeft,
           child: SizedBox(
             width: width,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
-            ),
+            child: tileWidth == null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: rows,
+                  )
+                : _TileLines(rows, tileWidth: tileWidth),
           ),
         ),
       ),
@@ -198,6 +213,26 @@ Future<void> drawRowSheet(
   );
 }
 
+/// [tiles] in lines from the left, with room between them.
+class _TileLines extends StatelessWidget {
+  const _TileLines(this.tiles, {required this.tileWidth});
+
+  final List<Widget> tiles;
+  final double tileWidth;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(8),
+    child: Wrap(
+      spacing: 14,
+      runSpacing: 14,
+      children: [
+        for (final tile in tiles) SizedBox(width: tileWidth, child: tile),
+      ],
+    ),
+  );
+}
+
 /// Checks that of the rows of a sheet only the first two, which have the
 /// keyboard and the mouse, show their actions, and only on a page that
 /// [isWide].
@@ -219,12 +254,15 @@ Future<PaintedPixels> paintedScreen(WidgetTester tester) =>
     PaintedPixels.of(tester, find.byKey(_screenKey));
 
 /// How much stands out from the page in the middle of a row that has nothing
-/// typed there.
-Future<double> groundOfRow(WidgetTester tester) async {
+/// typed there, or else in [within], a place from the top left corner of the
+/// row where it has nothing typed.
+Future<double> groundOfRow(WidgetTester tester, {Rect? within}) async {
   final pixels = await paintedScreen(tester);
+  final row = rowPlace(tester);
   return pixels.inkOn(
     OsmlTokens.dark.color(.background),
-    Rect.fromCenter(center: rowPlace(tester).center, width: 60, height: 8),
+    within?.shift(row.topLeft) ??
+        Rect.fromCenter(center: row.center, width: 60, height: 8),
   );
 }
 

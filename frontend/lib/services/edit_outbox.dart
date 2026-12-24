@@ -270,7 +270,7 @@ class EditOutbox implements LossReporter {
 
   /// The tracks that an edit with [newArtistNameField] of [artist] lists: all
   /// with the artist's name as Artist or Album artist, also those listed under
-  /// another artist.
+  /// an artist of another name.
   Future<List<BatchEditTrack>> tracksToRename(ArtistScope artist) =>
       db.tracksNamingArtist(artist.artistId);
 

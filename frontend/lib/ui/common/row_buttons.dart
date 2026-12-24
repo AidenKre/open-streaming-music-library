@@ -42,18 +42,20 @@ enum RowMoreLook {
   const RowMoreLook({
     required OsmlSign sign,
     required SignWeight weight,
-    required Size target,
+    required this.target,
     required Size? frame,
     required int seed,
   }) : _sign = sign,
        _weight = weight,
-       _target = target,
        _frame = frame,
        _seed = seed;
 
   final OsmlSign _sign;
   final SignWeight _weight;
-  final Size _target;
+
+  /// How large the place is that takes a press.
+  final Size target;
+
   final Size? _frame;
 
   /// Picks the marks of the frame.
@@ -71,7 +73,7 @@ class RowMoreButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scale = textScaleOf(context);
-    final Size(:width, :height) = look._target;
+    final Size(:width, :height) = look.target;
     final sign = Sign(
       look._sign,
       label: 'More',
@@ -147,8 +149,9 @@ class RowMoreSlot extends StatelessWidget {
   );
 }
 
-/// The [actions] of a row side by side, each in a frame and with a gap before
-/// it. Hidden ones take no room, and where there is too little they shrink.
+/// The [actions] of a row side by side, each in a frame, with a gap between two
+/// of them and [gapBefore] before the first. Hidden ones take no room, and
+/// where there is too little they shrink.
 class RowActionButtons extends StatelessWidget {
   /// [isSmall] is for a row in which they may cover what it says: each then
   /// lies on paper of its own.
@@ -157,11 +160,30 @@ class RowActionButtons extends StatelessWidget {
     super.key,
     required this.isShown,
     required this.isSmall,
-  });
+    this.gapBefore,
+  }) : _slip = _SlipSize.inRow;
+
+  /// Small ones that lie on a cover, without a gap before the first.
+  const RowActionButtons.onCover(
+    this.actions, {
+    super.key,
+    required this.isShown,
+  }) : isSmall = true,
+       gapBefore = 0,
+       _slip = _SlipSize.onCover;
 
   final List<RowAction> actions;
   final bool isShown;
   final bool isSmall;
+
+  /// Before the first of them; null for as much as there is between two.
+  final double? gapBefore;
+
+  /// How high those on a cover are.
+  static final double heightOnCover = _SlipSize.onCover.height;
+
+  /// How large each is where they are small.
+  final _SlipSize _slip;
 
   /// How wide [actions] that are not small are at [context], on a page with
   /// [layout], where they need not shrink.
@@ -176,12 +198,12 @@ class RowActionButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gap = isSmall ? 6.0 : context.osml.space(.sm);
+    final gap = isSmall ? _slip.gap : context.osml.space(.sm);
     return Visibility(
       visible: isShown,
       maintainState: true,
       child: Padding(
-        padding: EdgeInsets.only(left: gap),
+        padding: EdgeInsets.only(left: gapBefore ?? gap),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Row(
@@ -189,7 +211,7 @@ class RowActionButtons extends StatelessWidget {
             spacing: gap,
             children: [
               for (final action in actions)
-                isSmall ? _Slip(action) : _framed(action),
+                isSmall ? _Slip(action, _slip) : _framed(action),
             ],
           ),
         ),
@@ -209,18 +231,38 @@ class RowActionButtons extends StatelessWidget {
   );
 }
 
+enum _SlipSize {
+  inRow(height: 30, side: 9, gap: 6),
+  onCover(height: 28, side: 6, gap: 4);
+
+  const _SlipSize({
+    required this.height,
+    required this.side,
+    required this.gap,
+  });
+
+  final double height;
+
+  /// The room at each side of the letters.
+  final double side;
+
+  /// Between two slips.
+  final double gap;
+}
+
 /// An action in small letters on a slip of paper.
 class _Slip extends StatelessWidget {
-  const _Slip(this.action);
+  const _Slip(this.action, this.size);
 
   final RowAction action;
+  final _SlipSize size;
 
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
     final RowAction(:label, :sign, :enabled, :onTap) = action;
     return SizedBox(
-      height: 30,
+      height: size.height,
       child: Pressable(
         enabled: enabled,
         onTap: onTap,
@@ -235,7 +277,7 @@ class _Slip extends StatelessWidget {
             child: PressedGround(
               isPressed: states.contains(WidgetState.pressed),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 9),
+                padding: EdgeInsets.symmetric(horizontal: size.side),
                 child: Center(
                   widthFactor: 1,
                   child: Text(
