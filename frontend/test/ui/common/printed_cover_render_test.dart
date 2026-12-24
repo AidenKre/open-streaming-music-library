@@ -1,3 +1,6 @@
+import 'dart:math';
+import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +10,7 @@ import 'package:frontend/ui/common/cover.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
+import '../../helpers/painted_pixels.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/test_offline.dart';
 import 'cover_stage.dart';
@@ -160,6 +164,7 @@ void main() {
 
   _pageTests();
   _pairTests();
+  _inkTests();
 }
 
 void _pageTests() {
@@ -190,7 +195,57 @@ void _pairTests() {
   }
 }
 
-Future<void> _draw(
+void _inkTests() {
+  for (final (:page, :screen, :covers) in [
+    ..._pages.where((it) => it.page == 'albums'),
+    for (final pair in _pairs)
+      (page: 'pairs_${pair.page}', screen: pair.screen, covers: pair.covers),
+  ]) {
+    testWidgets("the covers of $page at ${screen.width.round()} are printed in "
+        "the dark theme's inks, the same in both themes", (tester) async {
+      final printed = <String, List<PaintedPixels>>{};
+      for (final theme in osmlThemes.keys) {
+        // Or the second theme shows the prints of the first.
+        imageCache
+          ..clear()
+          ..clearLiveImages();
+        printed[theme] = await _draw(
+          tester,
+          [
+            for (final (:at, :album, :style, :shape) in covers)
+              _print(
+                album,
+                at,
+                style: style == .plain ? .plain : .asciiThemeInks,
+                shape: shape,
+              ),
+          ],
+          page: 'inks_$page',
+          theme: theme,
+          screen: screen,
+        );
+      }
+
+      final bytes = printed.map(
+        (theme, prints) => MapEntry(theme, [
+          for (final print in prints) print.bytesIn(Rect.largest),
+        ]),
+      );
+      expect(bytes['dark'], isNotEmpty);
+      expect(bytes['light'], bytes['dark']);
+      for (final print in printed['dark']!) {
+        expect(print.coloursIn(Rect.largest).where(_isGreen), isEmpty);
+      }
+    });
+  }
+}
+
+/// Whether [color] is clearly greener than it is red and blue. No mixture of
+/// the two inks, the text colour and the paper of the dark theme is.
+bool _isGreen(Color color) => color.g > max(color.r, color.b) + 2.5 / 255;
+
+/// The pixels of every print among [covers], after they were drawn.
+Future<List<PaintedPixels>> _draw(
   WidgetTester tester,
   List<_Drawn> covers, {
   required String page,
@@ -201,6 +256,7 @@ Future<void> _draw(
     for (final drawn in covers) drawn.album,
   });
   final offline = TestOffline(false);
+  final prints = <PaintedPixels>[];
   await captureRenders(
     tester,
     page: 'printed_$page',
@@ -243,7 +299,20 @@ Future<void> _draw(
               : greaterThanOrEqualTo(2 * drawn.at.width),
           reason: '$index',
         );
+        if (drawn.style != .plain) {
+          prints.add(await _pixelsOf(tester, pictureIn(tester, cover)!));
+        }
       }
     },
+  );
+  return prints;
+}
+
+Future<PaintedPixels> _pixelsOf(WidgetTester tester, ui.Image image) async {
+  final pixels = await tester.runAsync(image.toByteData);
+  return PaintedPixels(
+    pixels!.buffer.asUint8List(),
+    width: image.width,
+    height: image.height,
   );
 }

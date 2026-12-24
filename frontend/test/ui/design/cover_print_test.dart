@@ -1,5 +1,6 @@
 // A cover printed in typed characters: how large the print and its characters
 // are, which character stands where, and in which colour.
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show Color, Offset, Rect;
 
@@ -14,6 +15,8 @@ void main() {
   _sizeTests();
   _colourTests();
   _characterTests();
+  _inkTests();
+  _contrastTests();
   _cutTests();
 }
 
@@ -88,32 +91,55 @@ PicturePixels _picture(
   return (rgba: rgba.takeBytes(), width: width, height: height);
 }
 
-/// Masks 6 by 8 pixels, full of ink for the characters that [inked] picks and
-/// empty for the others.
-CharacterMasks _masks(bool Function(InkCharacter character) inked) =>
-    CharacterMasks(
-      characters: coverCharacters,
-      width: 6,
-      height: 8,
-      ink: Uint8List.fromList([
-        for (final character in coverCharacters)
-          for (var pixel = 0; pixel < 6 * 8; pixel++)
-            inked(character) ? 255 : 0,
-      ]),
-    );
+/// Masks [width] by [height] pixels, full of ink for the characters that
+/// [inked] picks and empty for the others.
+CharacterMasks _masks(
+  bool Function(InkCharacter character) inked, {
+  required int width,
+  required int height,
+}) => CharacterMasks(
+  characters: coverCharacters,
+  width: width,
+  height: height,
+  ink: Uint8List.fromList([
+    for (final character in coverCharacters)
+      for (var pixel = 0; pixel < width * height; pixel++)
+        inked(character) ? 255 : 0,
+  ]),
+);
 
-/// The print of [picture] with only the characters that [inked] picks.
+const _inks = (
+  text: Color(0xFFFFFFFF),
+  first: Color(0xFF00FF80),
+  second: Color(0xFFFF8000),
+);
+
+/// The print of [picture] with only the characters that [inked] picks, each a
+/// block larger than its cell, or a dot of two by two pixels in its middle.
 _Print _printed(
   PicturePixels picture, {
+  CoverDrawing drawing = printInFullColour,
   bool Function(InkCharacter character) inked = _all,
+  bool asDots = false,
 }) => _Print(
-  printInFullColour(
-    CoverPrintJob(picture: picture, size: _size, masks: _masks(inked), seed: 3),
+  drawing(
+    CoverPrintJob(
+      picture: picture,
+      size: _size,
+      masks: asDots
+          ? _masks(inked, width: 2, height: 2)
+          : _masks(inked, width: 6, height: 8),
+      inks: _inks,
+      seed: 3,
+    ),
   ),
 );
 
 bool _all(InkCharacter character) => true;
 bool _none(InkCharacter character) => false;
+
+/// Where nothing is printed.
+const _clear = Color(0x00000000);
 
 const _whole = Rect.fromLTWH(0, 0, 248, 248);
 
@@ -185,9 +211,8 @@ void _colourTests() {
       _picture((u, _) => _grey(u < 0.5 ? 0 : 1)),
     ).colours(const Rect.fromLTWH(0, 0, 100, 248));
 
-    const clear = Color(0x00000000);
-    expect(print.where((color) => color == clear).length, greaterThan(10000));
-    expect(print.where((color) => color != clear), isNotEmpty);
+    expect(print.where((color) => color == _clear).length, greaterThan(10000));
+    expect(print.where((color) => color != _clear), isNotEmpty);
     // The dirt is black too, and lets some of the paper through.
     for (final Color(:a, :r, :g, :b) in print) {
       expect(a, lessThan(0.9));
@@ -211,6 +236,7 @@ void _colourTests() {
           picture: _picture((_, _) => const Color(0xFFCC3366)),
           size: _size,
           masks: masks,
+          inks: _inks,
           seed: 3,
         ),
       ),
@@ -308,6 +334,141 @@ void _characterTests() {
     });
   }
 }
+
+/// Whether [character] stands for a tone or an edge, and is not dirt or struck
+/// between two others.
+bool _isInItsCell(InkCharacter character) =>
+    character.$2 != 400 && character.$2 != 700;
+
+void _inkTests() {
+  for (final (name, color, ink) in [
+    ('grey', _grey(0.7), _inks.text),
+    ('blue', const Color(0xFF3333FF), _inks.first),
+    ('green', const Color(0xFF66FF33), _inks.first),
+    ('red', const Color(0xFFFF6666), _inks.second),
+    ('yellow', const Color(0xFFFFE633), _inks.second),
+    // Half way from the text colour to the second ink.
+    ('pale red', const Color(0xFFFFADAD), const Color(0xFFFFBF7F)),
+  ]) {
+    test('of two inks and the text colour a $name picture gets its own', () {
+      final print = _printed(
+        _picture((_, _) => color),
+        drawing: printInTwoInks,
+      );
+
+      expect(colourDistance(print.most(), ink), lessThan(0.02));
+    });
+  }
+
+  test('between the characters in two inks the print is clear', () {
+    final print = _printed(
+      _picture((_, _) => const Color(0xFFFF6666)),
+      drawing: printInTwoInks,
+      inked: _none,
+    );
+
+    expect(print.colours().toSet(), {_clear});
+  });
+
+  for (final (what, light, colours) in [
+    ('a dark shade is left bare', 0.2, {_clear}),
+    // White that covers six tenths of the paper.
+    ('a middle shade is typed lightly', 0.5, {_clear, const Color(0x99999999)}),
+  ]) {
+    test('beside a light part $what in two inks', () {
+      final print = _printed(
+        _picture((u, _) => _grey(u < 0.5 ? light : 0.9)),
+        drawing: printInTwoInks,
+        inked: _isInItsCell,
+        asDots: true,
+      );
+
+      expect(print.colours(_farFromTheLight).toSet(), colours);
+    });
+  }
+
+  for (final (name, color, columns, rows) in [
+    (
+      'without colour stands in the middle of its cell',
+      _grey(0.7),
+      {1, 2},
+      {2, 3},
+    ),
+    (
+      'in an ink stands a little to the lower right',
+      const Color(0xFFFF6666),
+      {2, 3},
+      {3, 4},
+    ),
+  ]) {
+    test('of a print in two inks a character $name', () {
+      _Print print(bool Function(InkCharacter character) inked) => _printed(
+        _picture((_, _) => color),
+        drawing: printInTwoInks,
+        inked: inked,
+        asDots: true,
+      );
+      // A cell is 4 pixels wide and, in the first rows, 6 high.
+      final dots = print(
+        _isInItsCell,
+      ).unlike(print(_none)).where((at) => at.dy < 24);
+
+      expect({for (final at in dots) at.dx.floor() % 4}, columns);
+      expect({for (final at in dots) at.dy.floor() % 6}, rows);
+    });
+  }
+}
+
+void _contrastTests() {
+  test('in two inks a soft edge, too, is typed with a stroke along it', () {
+    final picture = _picture((u, _) => _grey(u < 0.5 ? 0.9 : 0.76));
+    _Print print(bool Function(InkCharacter character) inked) =>
+        _printed(picture, drawing: printInTwoInks, inked: inked);
+
+    final strokes = print((it) => it == ('|', 600.0)).unlike(print(_none));
+
+    expect(strokes.length, greaterThan(1000));
+    // Its cell is beside the middle, and the masks reach out of it.
+    for (final at in strokes) {
+      expect(at.dx, closeTo(124, 6));
+    }
+  });
+
+  test('in two inks a narrow line of a middle shade in the dark is typed more '
+      'strongly than a wide part of it', () {
+    List<double> strengthsIn(Rect area, bool Function(double u) isMiddle) => [
+      for (final color in _printed(
+        _picture(
+          (u, _) => _grey(
+            u > 0.75
+                ? 0.9
+                : isMiddle(u)
+                ? 0.5
+                : 0.2,
+          ),
+        ),
+        drawing: printInTwoInks,
+        inked: _isInItsCell,
+        asDots: true,
+      ).colours(area))
+        if (color != _clear) color.r,
+    ];
+
+    // The line is the column of characters from 40 to 44.
+    final line = strengthsIn(
+      const Rect.fromLTWH(40, 0, 4, 248),
+      (u) => u >= 40 / 248 && u < 44 / 248,
+    );
+    final wide = strengthsIn(_farFromTheLight, (_) => true);
+
+    expect(line, isNotEmpty);
+    expect(wide, isNotEmpty);
+    expect(line.reduce(min), greaterThan(wide.reduce(max) + 0.15));
+  });
+}
+
+/// A part of the left half whose surroundings are all in that half.
+const _farFromTheLight = Rect.fromLTWH(0, 0, 80, 248);
 
 void _cutTests() {
   Color quarters(double u, double v) => switch ((u < 0.5, v < 0.5)) {

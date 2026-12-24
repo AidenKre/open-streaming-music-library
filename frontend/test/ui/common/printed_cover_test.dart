@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -34,18 +35,20 @@ void main() {
   _failingTests();
   _storingTests();
   _themeTests();
+  _inkTests();
 }
 
 CoverStage _stage(
   WidgetTester tester, {
   Iterable<int> ids = const [1, 2, 3, 4],
   double pixelRatio = 1,
+  CoverStyle style = .asciiFullColor,
 }) {
   final picture = stripes();
   return CoverStage(
     tester,
     pixelRatio: pixelRatio,
-    style: .asciiFullColor,
+    style: style,
     ready: {for (final id in ids) id: picture},
   );
 }
@@ -375,4 +378,58 @@ void _themeTests() {
       }
     },
   );
+}
+
+void _inkTests() {
+  testWidgets("a cover in the theme's inks is printed in those of the dark "
+      'theme while the app is light, and a change of the theme prints '
+      'nothing', (tester) async {
+    final stage = _stage(tester, style: .asciiThemeInks);
+    const row = [Cover(null), Cover(1)];
+    await stage.show(row, tokens: OsmlTokens.light);
+    await stage.untilPrinting(1);
+
+    expect(stage.prints.drawings.single, printInTwoInks);
+    final job = stage.prints.jobs.single;
+    expect(job.inks, (
+      text: const Color(0xFFDAD7D0),
+      first: const Color(0xFF7898D4),
+      second: const Color(0xFFB27AAA),
+    ));
+    stage.prints.finish(_green);
+    await stage.untilLook(coverOf(1), .picture);
+    final ui.Image light = pictureIn(tester, coverOf(1))!;
+
+    await stage.show(row);
+    expect(pictureIn(tester, coverOf(1))!.isCloneOf(light), isTrue);
+    await stage.show([...row, const Cover(2)]);
+    await stage.untilPrinting(2);
+
+    expect(stage.prints.seeds, [1, 2]);
+    expect(stage.prints.jobs.last.inks, job.inks);
+    expect(lookOf(tester, coverOf(null)), {CoverLook.placeholder});
+    expect(stage.covers.loadedIds, [1, 2]);
+  });
+
+  testWidgets("a cover in the theme's inks is stored as such, and the one "
+      'stored in full colour is not taken for it', (tester) async {
+    final stage = _stage(tester, style: .asciiThemeInks);
+    final other = Uint8List(9);
+    stage.covers.drawn['1#asciiFullColor@64/27'] = other;
+
+    await stage.show(const [Cover(1)]);
+    await stage.untilPrinting(1);
+    stage.prints.finish(_green);
+    await runAsyncUntil(
+      tester,
+      () => stage.covers.drawn.length == 2,
+      reason: 'the print to be stored',
+    );
+
+    expect(stage.covers.drawn.keys, [
+      '1#asciiFullColor@64/27',
+      '1#asciiThemeInks@64/27',
+    ]);
+    expect(stage.covers.drawn.values.first, same(other));
+  });
 }
