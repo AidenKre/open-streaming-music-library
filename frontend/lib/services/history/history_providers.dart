@@ -10,6 +10,7 @@ import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/history/history_sync_triggers.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -52,6 +53,7 @@ final historySyncServiceProvider = Provider<HistorySyncService>((ref) {
       _ => null,
     },
     verifiedConnection: () => gate.verifiedConnection,
+    startRun: () => ref.read(lastSyncsProvider.notifier).start(SyncJob.history),
     onServerInstanceChanged: (e, connection) {
       // The gate drops the report unless that connection is still the
       // verified one.

@@ -1,4 +1,5 @@
 import 'package:frontend/models/activity/activity_item.dart';
+import 'package:frontend/services/activity/batch_edit_activity.dart';
 import 'package:frontend/services/activity/conversion_activity.dart';
 import 'package:frontend/services/activity/download_activity.dart';
 import 'package:frontend/services/activity/library_sync_activity.dart';
@@ -25,6 +26,10 @@ _adapterOf(ActivityKind kind) => switch (kind) {
   ),
   ActivityKind.download => (
     items: downloadActivityProvider,
+    withdrawnIds: null,
+  ),
+  ActivityKind.batchEdit => (
+    items: batchEditActivityProvider,
     withdrawnIds: null,
   ),
   ActivityKind.offline => (

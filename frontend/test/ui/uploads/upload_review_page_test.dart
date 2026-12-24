@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';

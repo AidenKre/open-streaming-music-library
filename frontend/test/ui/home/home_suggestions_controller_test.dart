@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/suggestions.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -200,11 +201,14 @@ const _scrolledIn = RailEngagement(atStart: false, pointerDown: false);
 const _touchedAtStart = RailEngagement(atStart: true, pointerDown: true);
 const _scrolledTouched = RailEngagement(atStart: false, pointerDown: true);
 
+DownloadsUsage _usage(int trackCount, int bytes) =>
+    DownloadsUsage(trackCount: trackCount, bytes: bytes, quality: null);
+
 void main() {
   late _FakeService service;
   late FakeHomeControls home;
   late _RecordingActions actions;
-  late StreamController<({int count, int totalBytes})> downloads;
+  late StreamController<DownloadsUsage> downloads;
   late ProviderContainer container;
   late HomeSuggestionsControls controls;
   late int notifications;
@@ -485,7 +489,7 @@ void main() {
         await land();
         controls.setHomeVisible(false);
         service.last.staleness.add(SnapshotStaleness.newActivity);
-        downloads.add((count: 3, totalBytes: 10));
+        downloads.add(_usage(3, 10));
         await settle();
         expect(service.captures, hasLength(1));
         expect(ready(_rd).showNotice, isFalse);
@@ -653,11 +657,11 @@ void main() {
         'scrolled one', () async {
       await start();
       // The watch's first value is the baseline, not a change.
-      downloads.add((count: 0, totalBytes: 0));
+      downloads.add(_usage(0, 0));
       await land();
       expect(service.captures, hasLength(1));
       controls.setRailEngagement(_more, _scrolledIn);
-      downloads.add((count: 1, totalBytes: 5));
+      downloads.add(_usage(1, 5));
       await settle();
       expect(service.captures, hasLength(2));
       await land();
@@ -767,8 +771,8 @@ void main() {
 
     test('a download change during a load refreshes once it lands', () async {
       await start();
-      downloads.add((count: 0, totalBytes: 0)); // baseline
-      downloads.add((count: 1, totalBytes: 5)); // a download finished
+      downloads.add(_usage(0, 0)); // baseline
+      downloads.add(_usage(1, 5)); // a download finished
       await settle();
       expect(service.captures, hasLength(1));
       await land();

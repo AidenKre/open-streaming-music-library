@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -14,6 +15,7 @@ import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download_manager.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -117,15 +119,15 @@ final downloadReconciliationServiceProvider =
       return DownloadReconciliationService(
         db: ref.read(databaseProvider),
         statusReader: manager.statusReader,
+        startRun: () =>
+            ref.read(lastSyncsProvider.notifier).start(SyncJob.downloadCheck),
       );
     });
 
-/// Live count and total size of downloaded tracks for the Downloads tab header.
-final downloadedStatsProvider = StreamProvider<({int count, int totalBytes})>((
-  ref,
-) {
-  return ref.watch(databaseProvider).watchDownloadedStats();
-});
+/// The downloads that play, counted again whenever one is added or deleted.
+final downloadedStatsProvider = StreamProvider<DownloadsUsage>(
+  (ref) => ref.watch(databaseProvider).watchDownloadedStats(),
+);
 
 /// Bumps every time a track is downloaded or deleted, so derived providers
 /// (album/artist downloaded badges) can revalidate.

@@ -6,30 +6,19 @@ import 'package:flutter/widgets.dart';
 import 'motion.dart';
 import 'noise.dart';
 import 'osml_theme.dart';
+import 'press.dart';
 import 'typed_character.dart';
 import 'typed_frame.dart';
 
-/// The characters of a cover place, thin to heavy. Neighbours take the next.
-const _screens = [
-  '.:;+x%#@',
-  '.,coO08@',
-  '.-~+==##',
-  "'\"//(X%&",
-  r':;*?&$@M',
-  ".'!|][H#",
-  "'`^\"*+%#",
-];
-
-/// The weight of each character of a screen.
-const _weights = [
-  FontWeight(300),
-  FontWeight(340),
-  FontWeight(380),
-  FontWeight(430),
-  FontWeight(500),
-  FontWeight(580),
-  FontWeight(680),
-  FontWeight(800),
+/// The characters of a cover place. Neighbours take the next.
+const _screens = <ToneCharacters>[
+  .toner,
+  .round,
+  .lined,
+  .hatched,
+  .heavy,
+  .posts,
+  .ticked,
 ];
 
 /// How strongly a loading place is printed at [time], from 0.3 to 1: one wave
@@ -229,13 +218,13 @@ class _CoverPainter extends _ShimmerPainter {
         final grain = 0.5 * (noiseAt(column, row, 7 + seed) - 0.5);
         final tone = 0.6 * _wave(time.value, across + 0.15 * seed) + grain;
         if (tone <= 0.02) continue;
-        final step = (tone * screen.length).floor();
+        final (character, weight) = screen.at(tone);
         typeCharacter(
           canvas,
-          screen[step],
+          character,
           Offset(x, y),
           size: 10.5,
-          weight: _weights[step],
+          weight: FontWeight(weight.round()),
           color: ink,
         );
       }

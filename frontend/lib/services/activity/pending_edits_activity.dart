@@ -22,6 +22,7 @@ final editsToAnswerActivityProvider = Provider<List<ActivityItem>>((ref) {
       ),
       destination: const OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
+      isWork: false,
     ),
   ];
 });
@@ -41,6 +42,7 @@ final waitingEditsActivityProvider = Provider<List<ActivityItem>>((ref) {
       detail: sentences.isEmpty ? null : sentences.join('\n'),
       destination: sentences.isEmpty ? null : const OpenEditConflict(),
       endedTitle: 'No edit is waiting',
+      isWork: false,
     ),
   ];
 });

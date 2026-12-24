@@ -129,11 +129,18 @@ class ManualTimer implements Timer {
 class ManualTimers {
   final all = <ManualTimer>[];
 
+  Completer<void>? _nextStart;
+
   Timer call(Duration d, void Function() f) {
     final t = ManualTimer(d, f);
     all.add(t);
+    _nextStart?.complete();
+    _nextStart = null;
     return t;
   }
+
+  /// Completes when the code under test starts the next timer.
+  Future<void> get nextStart => (_nextStart ??= Completer<void>()).future;
 
   List<ManualTimer> get active => [
     for (final t in all)

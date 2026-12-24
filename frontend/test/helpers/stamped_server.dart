@@ -34,12 +34,19 @@ class StampedServer {
   FutureOr<(int, Object?)> Function(Map<String, dynamic> body) onBatchEdit =
       (_) => (404, {'detail': 'gone'});
 
+  /// GET /tracks/batch-edit/{batch_id} (where a batch stands). Default: 404.
+  FutureOr<(int, Object?)> Function(String batchId) onBatchEditStatus = (_) =>
+      (404, {'detail': 'gone'});
+
   /// GET /changes after a revision. Default: nothing has changed.
   Map<String, Object?> Function(int afterRevision) onChanges = (_) => {
     'changes': <dynamic>[],
     'latestRevision': 0,
     'nextCursor': null,
   };
+
+  /// The status of the answers to GET /changes.
+  int changesStatus = 200;
 
   /// GET /tracks/{uuid} (single-track refetch). Default: 404.
   (int, Object?) Function(String uuid) onGetTrack = (_) =>
@@ -82,12 +89,17 @@ class StampedServer {
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {
         final after = int.parse(req.url.queryParameters['after_revision']!);
-        return _answer(200, onChanges(after));
+        return _answer(changesStatus, onChanges(after));
       }
       if (req.method == 'POST' && req.url.path == '/tracks/batch-edit') {
         final (status, body) = await onBatchEdit(
           (jsonDecode(req.body) as Map).cast<String, dynamic>(),
         );
+        return _answer(status, body);
+      }
+      if (req.method == 'GET' &&
+          req.url.path.startsWith('/tracks/batch-edit/')) {
+        final (status, body) = await onBatchEditStatus(segs.last);
         return _answer(status, body);
       }
       if (req.method == 'POST' && segs.length == 1 && segs[0] == 'history') {

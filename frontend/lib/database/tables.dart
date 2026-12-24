@@ -279,9 +279,10 @@ class PendingEdits extends Table {
 
   /// `pending` (awaiting flush), `conflicted` (server returned 409),
   /// `rejected` (permanently refused: a 422 or the track is gone; shown with
-  /// [rejectionReason] until dismissed), or `take_server` (resolution chosen;
+  /// [rejectionReason] until dismissed), `take_server` (resolution chosen;
   /// the authoritative single-track refetch hasn't succeeded yet — retried
-  /// after each sync).
+  /// after each sync), or `sent` (a batch the server accepted and saves in the
+  /// background: its result is asked for, and it is not sent again).
   TextColumn get status => text().withDefault(const Constant('pending'))();
 
   /// The server's current revision, recorded on a 409 so a "keep mine"
@@ -292,19 +293,21 @@ class PendingEdits extends Table {
   /// Snapshot of the track's editable columns captured at the first edit joined
   /// here (JSON). Lets "take server"/discard revert the optimistic local write
   /// without a network round-trip. For a batch: the `album`, `artist` and
-  /// `year` of the album's or artist's own row before the edit.
+  /// `year` of the album's or artist's own row before the edit, and while a
+  /// merge of two artists shows, all that it moved (`merged`).
   TextColumn get originalValuesJson => text().nullable()();
 
   /// The sentence shown with the edit in the pending-edits banner: why it was
   /// rejected, until dismissed, or what a pending one waits for.
   TextColumn get rejectionReason => text().nullable()();
 
-  /// True from the moment a batch is sent until its answer is known, also when
+  /// True from the moment a batch is sent until its result is known, also when
   /// the answer was lost. Its request stays as it was sent for that long.
   BoolColumn get sent => boolean().withDefault(const Constant(false))();
 
-  /// True while the album's own row shows this batch's name and year.
-  BoolColumn get onAlbumRow => boolean().withDefault(const Constant(false))();
+  /// True while this batch shows on the library's rows of its album or artist,
+  /// beside the tags of its tracks.
+  BoolColumn get onOwnRow => boolean().withDefault(const Constant(false))();
 
   IntColumn get updatedAt => integer()();
 
@@ -334,6 +337,10 @@ class PendingBatchTracks extends Table {
   /// The track's editable columns before the edit (JSON); null for a track the
   /// batch was not made with and this device does not show the edit on.
   TextColumn get originalValuesJson => text().nullable()();
+
+  /// What the batch writes on this track (JSON) where that differs from track
+  /// to track, as in the rename of an artist; null: the values of the entry.
+  TextColumn get valuesJson => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {editId, uuidId};
@@ -549,17 +556,21 @@ class OwnedFileCleanupEntries extends Table {
 )
 @TableIndex(
   name: 'idx_upload_intents_run',
-  columns: {#localBindingId, #runId, #lastState},
+  columns: {#localBindingId, #runId, #lastState, #batchUuid},
 )
 @TableIndex(
   name: 'idx_upload_intents_order',
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #createdAt,
     #batchUuid,
     #selectionIndex,
     #itemUuid,
+    #lastState,
+    #lastErrorCode,
+    #expectedSha256,
   },
 )
 @TableIndex(
@@ -567,6 +578,7 @@ class OwnedFileCleanupEntries extends Table {
   columns: {
     #localBindingId,
     #parentItemUuid,
+    #dismissed,
     #lastState,
     #lastErrorCode,
     #batchUuid,
@@ -628,6 +640,10 @@ class UploadIntents extends Table {
 
   /// The server's "may be retried" flag for a failed item; NULL = unknown.
   BoolColumn get lastErrorRetryable => boolean().nullable()();
+
+  /// The person took the ended upload off this device's list. The row stays:
+  /// its run counts it, and the server's list does not bring it back.
+  BoolColumn get dismissed => boolean().withDefault(const Constant(false))();
 
   @override
   List<String> get customConstraints => const ['PRIMARY KEY(item_uuid)'];

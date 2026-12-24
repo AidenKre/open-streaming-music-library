@@ -9,12 +9,17 @@ typedef OutgoingBatch = ({
   bool sentBefore,
 });
 
+/// A batch the server accepted and saves in the background.
+typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
+
 /// Sending the queued batches, and what each answer does with them and with
 /// the edits behind them.
 mixin _BatchEditQueries
     on _$AppDatabase, _SearchIndex, _AlbumEditRows, _EditOutboxQueries {
   /// The first batch to send, now marked as sent: a waiting one that is not in
   /// [leavingOut] and shares no track with an earlier edit that is still open.
+  /// The rename of an artist also waits for every earlier batch that can change
+  /// names: whether it merges two artists depends on them.
   Future<OutgoingBatch?> takeBatchToSend({required Set<int> leavingOut}) =>
       transaction(() async {
         final row = await customSelect(
@@ -25,6 +30,10 @@ mixin _BatchEditQueries
           'WHERE own.edit_id = e.id '
           'AND EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
           'WHERE earlier.uuid_id = own.uuid_id AND earlier.id < e.id '
+          "AND earlier.status <> '${PendingEditStatus.rejected}')) "
+          'AND (NOT ${_isRename('e')} OR NOT EXISTS ('
+          'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
+          'AND (earlier.album_id IS NOT NULL OR ${_isRename('earlier')}) '
           "AND earlier.status <> '${PendingEditStatus.rejected}')) "
           'ORDER BY e.id LIMIT 1',
           readsFrom: {pendingEdits, pendingBatchTracks},
@@ -42,21 +51,66 @@ mixin _BatchEditQueries
         );
       });
 
+  /// Whether [entry], a row of `pending_edits`, gives an artist another name.
+  static String _isRename(String entry) =>
+      "(json_extract($entry.values_json, '\$.$newArtistNameField') "
+      'IS NOT NULL)';
+
   /// How many rows it wrote: 0 when the entry is gone.
   Future<int> _writeEntry(int id, PendingEditsCompanion values) =>
       (update(pendingEdits)..where((t) => t.id.equals(id))).write(values);
 
-  /// The server did not save [batch] and may do so later: it goes on waiting,
-  /// with [sentence] when the server gave one. Its request stays fixed only if
-  /// an earlier one may still have been saved.
-  Future<void> keepBatchWaiting(OutgoingBatch batch, {String? sentence}) =>
-      _writeEntry(
-        batch.entryId,
-        PendingEditsCompanion(
-          sent: Value(batch.sentBefore),
-          rejectionReason: Value.absentIfNull(sentence),
-        ),
-      );
+  /// The server did not save the batch [entryId] and may do so later: it waits
+  /// to be sent again, with [sentence] when the server gave one. Its request
+  /// stays fixed only if one that was sent [maybeSaved] it.
+  Future<void> keepBatchWaiting(
+    int entryId, {
+    required bool maybeSaved,
+    String? sentence,
+  }) => _writeEntry(
+    entryId,
+    PendingEditsCompanion(
+      status: const Value(PendingEditStatus.pending),
+      sent: Value(maybeSaved),
+      rejectionReason: Value.absentIfNull(sentence),
+    ),
+  );
+
+  /// The server accepted the batch [entryId] and saves it in the background.
+  Future<void> keepBatchSent(int entryId) => _writeEntry(
+    entryId,
+    const PendingEditsCompanion(
+      status: Value(PendingEditStatus.sent),
+      rejectionReason: Value(null),
+    ),
+  );
+
+  /// The batches the server saves in the background, in their order.
+  Future<List<SentBatch>> sentBatches() async => [
+    for (final entry in await _sentBatches().get())
+      (entryId: entry.id, batchId: entry.batchId!, target: _targetOf(entry)),
+  ];
+
+  /// Live form of [sentBatches], as the entries of the queue.
+  Stream<List<PendingEdit>> watchSentBatches() => _sentBatches().watch();
+
+  Selectable<PendingEdit> _sentBatches() => select(pendingEdits)
+    ..where((t) => t.status.equals(PendingEditStatus.sent))
+    ..orderBy([(t) => OrderingTerm.asc(t.id)]);
+
+  /// The codecs of those of [uuids] this device has.
+  Future<Set<String?>> codecsOf(Set<String> uuids) async {
+    final codecs = <String?>{};
+    for (final chunk in _chunked(uuids)) {
+      final query = selectOnly(trackmetadata, distinct: true)
+        ..addColumns([trackmetadata.codec])
+        ..where(trackmetadata.uuidId.isIn(chunk));
+      for (final row in await query.get()) {
+        codecs.add(row.read(trackmetadata.codec));
+      }
+    }
+    return codecs;
+  }
 
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
   /// that a sync has brought in a still newer version since shows that one.
@@ -213,6 +267,7 @@ mixin _BatchEditQueries
       updates: {pendingBatchTracks},
       updateKind: UpdateKind.update,
     );
+    await _renameOnJoinedTracks(entryId);
     final uuids = {
       for (final track in await _tracksOfBatch(entryId)) track.uuidId,
     };
@@ -226,10 +281,40 @@ mixin _BatchEditQueries
     return true;
   });
 
+  /// Works out what the rename of an artist writes on the tracks that joined
+  /// it in a conflict. Does nothing for another edit.
+  Future<void> _renameOnJoinedTracks(int entryId) async {
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(entryId))).getSingle();
+    final newName = entry.newArtistName;
+    if (newName == null) return;
+    final joined = {
+      for (final track in await _tracksOfBatch(entryId))
+        if (track.valuesJson == null) track.uuidId,
+    };
+    await withRowEditsLifted(() async {
+      final values = await _renameValues(
+        entry.artistId!,
+        newName,
+        await readEditableColumnsOf(joined),
+      );
+      for (final MapEntry(key: uuid, value: own)
+          in (values ?? const {}).entries) {
+        await (update(pendingBatchTracks)
+              ..where((t) => t.editId.equals(entryId) & t.uuidId.equals(uuid)))
+            .write(
+              PendingBatchTracksCompanion(valuesJson: Value(jsonEncode(own))),
+            );
+      }
+    });
+  }
+
   /// "Take server": the entry in conflict is given up, and goes once
-  /// [finishTakeServer] has run for each of its tracks. An album's own row
-  /// stops showing it at once. Returns false when there is nothing to resolve.
-  Future<bool> markTakeServer(int entryId) => withAlbumEditsLifted(() async {
+  /// [finishTakeServer] has run for each of its tracks. The rows of its album
+  /// or renamed artist stop showing it at once. Returns false when there is
+  /// nothing to resolve.
+  Future<bool> markTakeServer(int entryId) => withRowEditsLifted(() async {
     final marked =
         await (update(pendingEdits)
               ..where((t) => t.id.equals(entryId))
@@ -315,8 +400,7 @@ mixin _BatchEditQueries
     final edits = await _waitingEditsAroundBatches(uuids);
     if (edits.isEmpty) return;
     final rows = await readEditableColumnsOf(edits.keys.toSet());
-    // Tracks that get the same values are written together.
-    final shown = <String, Set<String>>{};
+    final shown = <String, Map<String, Object?>>{};
     for (final MapEntry(key: uuid, value: own) in edits.entries) {
       var row = rows[uuid];
       if (row == null) continue; // not on this device
@@ -336,11 +420,10 @@ mixin _BatchEditQueries
         await _setSnapshot(edit, row!);
         row = {...row, ...edit.values};
       }
-      final values = {for (final edit in own) ...edit.values};
-      (shown[jsonEncode(values)] ??= {}).add(uuid);
+      shown[uuid] = {for (final edit in own) ...edit.values};
     }
-    for (final MapEntry(key: values, value: tracks) in shown.entries) {
-      await _writeEditableColumns(tracks, _decodeFields(values));
+    for (final (values, tracks) in _EditOutboxQueries._byValues(shown)) {
+      await _writeEditableColumns(tracks, values);
     }
   }
 

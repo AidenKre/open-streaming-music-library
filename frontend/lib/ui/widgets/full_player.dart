@@ -6,6 +6,7 @@ import 'package:frontend/features/player/player_viewmodel.dart'
     show unsupportedCodecSentence;
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -158,7 +159,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
         _pendingSeekPosition != null && _pendingSeekItemId != currentItemId;
     _clearPendingSeekIfApplied(position, stale: pendingSeekStale);
 
-    final displayedPosition = _clampPosition(
+    final displayedPosition = positionWithin(
       _isScrubbing
           ? (_scrubPosition ?? position)
           : (pendingSeekStale ? position : (_pendingSeekPosition ?? position)),
@@ -395,16 +396,6 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
         }
       }),
     );
-  }
-
-  /// Display bound only (the seek command is clamped by the model). An
-  /// unknown duration bounds nothing: show the real position.
-  Duration _clampPosition(Duration position, Duration? duration) {
-    if (position.isNegative) return Duration.zero;
-    if (duration != null && duration > Duration.zero && position > duration) {
-      return duration;
-    }
-    return position;
   }
 
   void _clearPendingSeekIfApplied(Duration livePosition, {bool stale = false}) {

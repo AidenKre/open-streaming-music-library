@@ -24,7 +24,9 @@ class AppLifecycleService {
   final Ref _ref;
 
   void changed(AppLifecycleState state) {
-    _ref.read(historySyncTriggersProvider).setForeground(_isForeground(state));
+    final isInFront = _isForeground(state);
+    _ref.read(historySyncTriggersProvider).setForeground(isInFront);
+    _ref.read(appIsInFrontProvider.notifier).changed(isInFront);
     if (state == AppLifecycleState.resumed) {
       unawaited(
         _ref.read(recoveryServiceProvider).runFor(RecoveryTrigger.appResume),
@@ -44,6 +46,19 @@ class AppLifecycleService {
     AppLifecycleState.detached => false,
   };
 }
+
+/// Whether the app is in the foreground, as [AppLifecycleService] tells it.
+class AppIsInFront extends Notifier<bool> {
+  /// A scope starts in the foreground.
+  @override
+  bool build() => true;
+
+  void changed(bool isInFront) => state = isInFront;
+}
+
+final appIsInFrontProvider = NotifierProvider<AppIsInFront, bool>(
+  AppIsInFront.new,
+);
 
 final appLifecycleServiceProvider = Provider<AppLifecycleService>(
   AppLifecycleService.new,

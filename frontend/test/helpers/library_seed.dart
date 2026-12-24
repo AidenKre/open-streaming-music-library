@@ -14,6 +14,7 @@ class SeedTrack {
     required this.title,
     required this.artistId,
     required this.artist,
+    this.artistTags,
     this.albumId,
     this.album,
     this.downloaded = false,
@@ -28,6 +29,9 @@ class SeedTrack {
   final String title;
   final int artistId;
   final String artist;
+
+  /// The Artist and Album artist tags, when they are not both [artist].
+  final ({String? artist, String? albumArtist})? artistTags;
   final int? albumId;
   final String? album;
   final bool downloaded;
@@ -40,6 +44,33 @@ class SeedTrack {
 
   /// The server revision the track is seeded at.
   final int revision;
+}
+
+/// [t] as the server sends it.
+Map<String, Object?> seedTrackJson(SeedTrack t) {
+  final tags = t.artistTags ?? (artist: t.artist, albumArtist: t.artist);
+  return {
+    'uuid_id': t.uuid,
+    'created_at': 1000,
+    'last_updated': 1000,
+    'revision': t.revision,
+    'metadata': {
+      'title': t.title,
+      'artist': tags.artist,
+      'album': t.album,
+      'album_artist': tags.albumArtist,
+      'artist_id': t.artistId,
+      'album_id': t.albumId,
+      'track_number': t.trackNumber,
+      'disc_number': t.discNumber,
+      'codec': 'flac',
+      'duration': 60.0,
+      'bitrate_kbps': 900.0,
+      'sample_rate_hz': 44100,
+      'channels': 2,
+      'has_album_art': false,
+    },
+  };
 }
 
 /// Safe to call again on a seeded DB: existing artists/albums are kept.
@@ -74,28 +105,7 @@ Future<void> seedLibrary(AppDatabase db, List<SeedTrack> tracks) async {
       );
     }
     for (final t in tracks) {
-      final dto = ClientTrackDto.fromJson({
-        'uuid_id': t.uuid,
-        'created_at': 1000,
-        'last_updated': 1000,
-        'revision': t.revision,
-        'metadata': {
-          'title': t.title,
-          'artist': t.artist,
-          'album': t.album,
-          'album_artist': t.artist,
-          'artist_id': t.artistId,
-          'album_id': t.albumId,
-          'track_number': t.trackNumber,
-          'disc_number': t.discNumber,
-          'codec': 'flac',
-          'duration': 60.0,
-          'bitrate_kbps': 900.0,
-          'sample_rate_hz': 44100,
-          'channels': 2,
-          'has_album_art': false,
-        },
-      });
+      final dto = ClientTrackDto.fromJson(seedTrackJson(t));
       batch.insert(db.tracks, tracksCompanionFromDto(dto));
       batch.insert(db.trackmetadata, trackmetadataCompanionFromDto(dto));
     }
