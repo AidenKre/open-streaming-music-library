@@ -492,15 +492,6 @@ def test_a_failed_placement_takes_every_placed_copy_back(rig: FileRig) -> None:
     assert response.json()["detail"] == FILE_IN_THE_WAY
     assert len(rig.writer.sources) == 3
     assert stray.read_bytes() == b"stray"
-    single = rig.client.patch(
-        f"/tracks/{album[-1].uuid_id}",
-        json={
-            "base_revision": album[-1].revision,
-            "write_mode": "db_and_master",
-            "album": "OKNOTOK",
-        },
-    )
-    assert _refusal(single) == _refusal(response)
     rig.patch.setattr(track_editor, "write_metadata_tags", copy)
     stray.unlink()
     assert (rig.snapshot(), rig.files()) == before

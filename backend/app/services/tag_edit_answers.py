@@ -35,9 +35,15 @@ from app.services.track_edit_errors import (
     empty_edit,
     master_write_failed,
     name_in_use,
+    new_path_occupied,
     track_not_found,
 )
-from app.services.track_editor import MasterFileRefused, MasterWriteError, NameInUse
+from app.services.track_editor import (
+    MasterFileRefused,
+    MasterWriteError,
+    NameInUse,
+    NewPathOccupied,
+)
 
 
 @contextmanager
@@ -64,6 +70,8 @@ def batch_edit_errors() -> Iterator[None]:
             yield
     except (LocksBusy, BatchPlanChanged) as err:
         raise server_busy().to_http() from err
+    except NewPathOccupied as err:
+        raise new_path_occupied().to_http() from err
     except TrackNotFound as err:
         raise track_not_found() from err
     except BatchTargetNotFound as err:

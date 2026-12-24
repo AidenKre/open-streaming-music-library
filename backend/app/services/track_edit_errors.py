@@ -60,6 +60,16 @@ def name_in_use() -> TrackEditError:
     )
 
 
+def new_path_occupied() -> TrackEditError:
+    """The code of ``name_in_use``: to a client the new name is taken either way."""
+    return TrackEditError(
+        409,
+        "name_in_use",
+        "A file is already where a track's file would go. Nothing was changed.",
+        retryable=False,
+    )
+
+
 def album_name_in_use(album_name: str) -> TrackEditError:
     return TrackEditError(
         409,

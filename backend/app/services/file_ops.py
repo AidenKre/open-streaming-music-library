@@ -16,7 +16,7 @@ import os
 import re
 import shutil
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,17 +61,27 @@ def move_back(destination_path: Path, file_path: Path) -> bool:
 
 
 def flush_move(placed: Path, came_from: Path, root: Path | None = None) -> None:
-    """Force a rename to disk, best effort (see fsync_dir): the folder that now
-    names the file and, when ``root`` is given, every folder above it up to and
-    including ``root`` (move_file may have created them), then the folder the
-    file came from."""
-    folder = placed.parent
-    fsync_dir(folder)
-    if root is not None:
-        while folder != root and root in folder.parents:
-            folder = folder.parent
-            fsync_dir(folder)
-    fsync_dir(came_from.parent)
+    """``flush_moves`` for one file."""
+    flush_moves([(placed, came_from)], root)
+
+
+def flush_moves(moves: Sequence[tuple[Path, Path]], root: Path | None = None) -> None:
+    """Force renames to disk, best effort (see fsync_dir), each folder once.
+    ``moves`` holds where each file is now and where it came from: the folders that
+    now name the files are flushed and, when ``root`` is given, every folder above
+    them up to and including ``root`` (move_file may have created them), then the
+    folders the files came from."""
+    folders: list[Path] = []
+    for placed, _ in moves:
+        folder = placed.parent
+        folders.append(folder)
+        if root is not None:
+            while folder != root and root in folder.parents:
+                folder = folder.parent
+                folders.append(folder)
+    folders += [came_from.parent for _, came_from in moves]
+    for folder in dict.fromkeys(folders):
+        fsync_dir(folder)
 
 
 def _is_regular_file(path: Path) -> bool:

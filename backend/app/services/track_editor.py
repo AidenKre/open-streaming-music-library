@@ -1,5 +1,6 @@
 import contextlib
 import logging
+import math
 import os
 import time
 import unicodedata
@@ -80,6 +81,10 @@ class NameInUse(Exception):
     """A tag edit's new path is another track's: the edit was not made."""
 
 
+class NewPathOccupied(Exception):
+    """A file no track names is at a new path of a batch edit: the edit was not made."""
+
+
 class MasterSwapPending(Exception):
     """An in-place ``db_and_master`` edit committed and kept its journal row,
     but swapping the new master in failed; the kept row finishes the swap
@@ -98,6 +103,9 @@ logger = logging.getLogger(__name__)
 # Room a tag edit reserves beyond the sources' sizes for its staged copies.
 TAG_WRITE_HEADROOM_BYTES = 16 * 1024 * 1024
 
+# How often at most a batch looks at all its tracks again while it copies their files.
+CHANGE_CHECKS = 100
+
 
 @dataclass(frozen=True)
 class _PlannedCopy:
@@ -108,11 +116,41 @@ class _PlannedCopy:
     dest: Path  # ``source`` itself when the edit keeps the path
     tag_fields: dict
     size: int
-    revision: int  # the track's when the copy was planned
 
     @property
     def moves(self) -> bool:
         return self.dest != self.source
+
+
+@dataclass(frozen=True)
+class _BatchPlan:
+    """A batch edit that writes files, as it was found before the first look at one."""
+
+    library: Library
+    request: TrackBatchEditRequest
+    edits: dict[str, dict]
+    """The fields of each track, by uuid."""
+
+    base_revisions: dict[str, int | None]
+
+    def refuse_if_changed(self) -> None:
+        """Raise what the save would when the batch is no longer the one that was planned."""
+        if self.library.plan_batch_edit(self.request) != self.edits:
+            raise BatchPlanChanged()
+
+    def track(self, uuid_id: str) -> Track:
+        """The track, still as the request lists it. Refuses the batch when it is not: its
+        file may be another one, elsewhere, or in quarantine, where it would pass for a
+        missing one."""
+        track = self.library.get_track_by_uuid(uuid_id)
+        if (
+            track is None
+            or track.revision != self.base_revisions[uuid_id]
+            or self.library.is_pending_deletion(uuid_id)
+        ):
+            self.refuse_if_changed()
+            raise BatchPlanChanged()
+        return track
 
 
 class BatchTurns(Protocol):
@@ -230,7 +268,8 @@ class TrackEditor:
         ``db_and_master`` prepares the copy of every file first, with the refusals
         of ``apply_edit`` for any one track; a failure up to the save changes
         nothing. A listed track that changed between two of the ``turns`` refuses the
-        batch as the save would, also when the change came after its copy.
+        batch as the save would: at its own next turn, or when all are looked at again,
+        at most ``CHANGE_CHECKS`` times while the files are copied and before the save.
         ``on_prepared`` gets the number of tracks that need nothing more before the
         save, between two turns: all at once for ``db_only``, else after each file.
         What it raises ends the edit like a copy that failed."""
@@ -239,89 +278,64 @@ class TrackEditor:
             with turns.saving():
                 saved = library.apply_batch_metadata_edit(request, now=int(time.time()))
         else:
-            plan = library.plan_batch_edit(request)
-            saved = (
-                plan
-                if isinstance(plan, SavedBatch)
-                else self._apply_batch_with_masters(library, request, plan, turns, on_prepared)
-            )
+            edits = library.plan_batch_edit(request)
+            if isinstance(edits, SavedBatch):
+                saved = edits
+            else:
+                plan = _BatchPlan(library, request, edits, request.base_revisions())
+                saved = self._apply_batch_with_masters(plan, turns, on_prepared)
         return batch_answer(str(request.batch_id), saved, library.unfinished_batch_files(saved))
 
     def _apply_batch_with_masters(
-        self,
-        library: Library,
-        request: TrackBatchEditRequest,
-        edits: dict[str, dict],
-        turns: BatchTurns,
-        on_prepared: Callable[[int], None],
+        self, plan: _BatchPlan, turns: BatchTurns, on_prepared: Callable[[int], None]
     ) -> SavedBatch:
-        """``edits``: the fields of each track, by uuid."""
-        copies: list[_PlannedCopy] = []
-        for uuid_id, fields in edits.items():
-            with turns.planning(uuid_id):
-                # Its file may be in quarantine, where it would pass for a missing one.
-                if library.is_pending_deletion(uuid_id):
-                    raise TrackPendingDeletion(uuid_id)
-                track = library.get_track_by_uuid(uuid_id)
-                if track is None:
-                    raise TrackNotFound(uuid_id)
-                copy = self._plan_copy(library, track, fields)
-            if copy is not None:
-                copies.append(copy)
-        try:
-            refuse_taken_paths(library, ((c.uuid_id, c.dest) for c in copies if c.moves))
-        except MoveRefused as refused:
-            raise NameInUse() from refused
+        copies = self._plan_copies(plan, turns)
+        check_every = math.ceil(len(copies) / CHANGE_CHECKS)
         # Room for all of them, or none is made.
-        reservation = self._reserve(library, str(request.batch_id), copies)
+        reservation = self._reserve(plan.library, str(plan.request.batch_id), copies)
         try:
             # Entered while the copies are still to be deleted on a failure, and held until
             # the save, which looks after them itself, has ended.
             with contextlib.ExitStack() as save_turn:
                 with _staged_copies() as staged:
-                    without_copy = len(edits) - len(copies)
+                    without_copy = len(plan.edits) - len(copies)
                     on_prepared(without_copy)
                     for copy in copies:
+                        if len(staged) % check_every == 0:
+                            plan.refuse_if_changed()
                         with turns.copying(copy.uuid_id) as slot:
-                            self._refuse_changed_track(library, request, edits, copy)
+                            plan.track(copy.uuid_id)
                             staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
+                        self._give_back(reservation, copy.size)
                         on_prepared(without_copy + len(staged))
                     save_turn.enter_context(turns.saving())
-                    self._refuse_changed_batch(library, request, edits)
-                    self._finish_rows_kept_since(library, copies)
-                saved = self._save_batch(library, request, edits, copies, staged)
+                    # Before a copy is placed where a changed track's file may be by now.
+                    plan.refuse_if_changed()
+                    self._finish_rows_kept_since(plan.library, copies)
+                saved = self._save_batch(plan, copies, staged)
         finally:
             if reservation is not None:
                 self._release(reservation)
         self._notify_identity()
         return saved
 
-    @staticmethod
-    def _refuse_changed_batch(
-        library: Library, request: TrackBatchEditRequest, edits: dict[str, dict]
-    ) -> None:
-        """Raise what the save would when the batch is no longer the one ``edits`` was
-        planned for: before a copy is placed where a changed track's file may be by now."""
-        if library.plan_batch_edit(request) != edits:
-            raise BatchPlanChanged()
-
-    def _refuse_changed_track(
-        self,
-        library: Library,
-        request: TrackBatchEditRequest,
-        edits: dict[str, dict],
-        copy: _PlannedCopy,
-    ) -> None:
-        """Refuse the batch when the track is not as it was when ``copy`` was planned:
-        its file may be another one, or elsewhere."""
-        track = library.get_track_by_uuid(copy.uuid_id)
-        if (
-            track is None
-            or track.revision != copy.revision
-            or library.is_pending_deletion(copy.uuid_id)
-        ):
-            self._refuse_changed_batch(library, request, edits)
-            raise BatchPlanChanged()
+    def _plan_copies(self, plan: _BatchPlan, turns: BatchTurns) -> list[_PlannedCopy]:
+        """The new files the batch makes, once every track's file was looked at and
+        nothing lies where one of them would go."""
+        copies: list[_PlannedCopy] = []
+        for uuid_id, fields in plan.edits.items():
+            with turns.planning(uuid_id):
+                copy = self._plan_copy(plan.library, plan.track(uuid_id), fields)
+            if copy is not None:
+                copies.append(copy)
+        moving = [copy for copy in copies if copy.moves]
+        try:
+            refuse_taken_paths(plan.library, ((copy.uuid_id, copy.dest) for copy in moving))
+        except MoveRefused as refused:
+            raise NameInUse() from refused
+        if any(os.path.lexists(copy.dest) for copy in moving):
+            raise NewPathOccupied()
+        return copies
 
     def _finish_rows_kept_since(self, library: Library, copies: Sequence[_PlannedCopy]) -> None:
         """``_finish_kept_rows`` for the tracks a file operation left a row of after
@@ -332,14 +346,10 @@ class TrackEditor:
                 self._finish_kept_rows(library, copy.uuid_id)
 
     def _save_batch(
-        self,
-        library: Library,
-        request: TrackBatchEditRequest,
-        edits: dict[str, dict],
-        copies: Sequence[_PlannedCopy],
-        staged: dict[str, Path],
+        self, plan: _BatchPlan, copies: Sequence[_PlannedCopy], staged: dict[str, Path]
     ) -> SavedBatch:
         """Place the copies that move, save every track, then swap in the others."""
+        library = plan.library
         root = not_none(library.root, "the library's root")
         moves = [
             Move(c.uuid_id, "relocate", c.source, c.dest, staged[c.uuid_id])
@@ -360,10 +370,10 @@ class TrackEditor:
         def save() -> SavedBatch:
             nonlocal saved
             answer: SavedBatch = library.apply_batch_metadata_edit(
-                request,
+                plan.request,
                 now=int(time.time()),
                 copies={c.uuid_id: prepared(c) for c in copies},
-                planned=edits,
+                planned=plan.edits,
             )
             saved = answer
             return answer
@@ -393,6 +403,8 @@ class TrackEditor:
             for _, temp in swaps:
                 temp.unlink(missing_ok=True)
             if isinstance(e, MoveRefused):
+                if e.reason == MoveRefused.OCCUPIED:
+                    raise NewPathOccupied() from None
                 raise self._placement_error(library, root, e) from None
             if isinstance(e, DatabaseRefused) and is_disk_full(e):
                 raise TagEditDiskFull() from e
@@ -478,7 +490,7 @@ class TrackEditor:
         if _another_spelling_of(dest, source):
             dest = source
         tag_fields = _reconcile_fields(merged, fields)
-        return _PlannedCopy(track.uuid_id, source, dest, tag_fields, size, track.revision)
+        return _PlannedCopy(track.uuid_id, source, dest, tag_fields, size)
 
     def _apply_with_master(
         self,
@@ -537,6 +549,13 @@ class TrackEditor:
             # Never replaces the edit's outcome; the next start's reconcile
             # releases the lease of this server run.
             logger.warning("tag edit storage release failed (%s)", type(e).__name__)
+
+    def _give_back(self, reservation: int | None, nbytes: int) -> None:
+        """``nbytes`` of the reserved room are on the disk now. Room that cannot be
+        given back stays held until the edit ends."""
+        if reservation is not None:
+            with contextlib.suppress(DatabaseError):
+                not_none(self._ledger, "the storage ledger").lower(reservation, nbytes)
 
     def _reserve(
         self, library: Library, subject_ref: str, copies: Sequence[_PlannedCopy]
