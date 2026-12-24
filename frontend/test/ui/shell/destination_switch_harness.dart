@@ -27,7 +27,6 @@ import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
@@ -39,6 +38,7 @@ import 'package:frontend/ui/uploads/uploads_page.dart';
 
 import '../../helpers/fake_external_browser.dart';
 import '../../helpers/fake_library_actions.dart';
+import '../../helpers/signed_in_app.dart';
 import '../fake_conversion_controls.dart';
 import '../fake_session_controls.dart';
 import '../fake_track_selection_controls.dart';
@@ -218,7 +218,7 @@ class SwitchHarness {
       rejectedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
     ],
     child: MaterialApp(
-      home: SessionHost(
+      home: signedInApp(
         root: Consumer(
           builder: (context, ref, _) {
             this.context = context;

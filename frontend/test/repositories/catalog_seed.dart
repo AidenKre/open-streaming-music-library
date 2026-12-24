@@ -32,10 +32,10 @@ class CatalogSeed {
         ),
       );
 
-  /// A synced track. [art] sets `has_album_art` + `cover_art_id`;
-  /// [downloaded] records a local file of [fileSize] bytes in [quality],
-  /// [damaged] marks it damaged too. [unknown] names the metadata keys left
-  /// without a value.
+  /// A synced track. [masterSize] is the size of its file on the server;
+  /// [art] sets `has_album_art` + `cover_art_id`; [downloaded] records a local
+  /// file of [fileSize] bytes in [quality], [damaged] marks it damaged too.
+  /// [unknown] names the metadata keys left without a value.
   Future<void> track(
     String uuid, {
     int? artistId,
@@ -53,6 +53,7 @@ class CatalogSeed {
     bool downloaded = false,
     bool damaged = false,
     int? fileSize,
+    int? masterSize,
     String? quality,
     Set<String> unknown = const {},
   }) async {
@@ -61,6 +62,7 @@ class CatalogSeed {
       'created_at': createdAt,
       'last_updated': 1700000100,
       'revision': 1,
+      'master_size': masterSize,
       'metadata': {
         'title': title ?? 'Track $uuid',
         'artist': artistName ?? 'artist-$artistId',

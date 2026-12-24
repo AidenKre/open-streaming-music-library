@@ -2,9 +2,9 @@ import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
 
-const _account = 'listener_01';
 const _connectionId = 'c0ffee00-0000-4000-8000-000000000001';
 final _authorizationUrl = LastfmAuthorizationUrl.tryParse(
   'https://www.last.fm/api/auth/'
@@ -36,7 +36,7 @@ class ScenarioLastfmApi implements LastfmApi {
     _status = _withAccount(LastfmAccountState.connectedDisabled);
     return LastfmCompleted(
       connectionId: _connectionId,
-      accountName: _account,
+      accountName: SampleLibrary.lastfmAccount,
       state: _status.state,
     );
   }
@@ -64,7 +64,7 @@ LastfmStatus _withAccount(LastfmAccountState state) => LastfmStatus(
   service: LastfmServerState.running,
   state: state,
   needsReconnect: false,
-  accountName: _account,
+  accountName: SampleLibrary.lastfmAccount,
   connectionId: _connectionId,
   counts: _noListens,
 );

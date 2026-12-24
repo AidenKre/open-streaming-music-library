@@ -12,12 +12,12 @@ import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_conversion_controls.dart';
@@ -109,7 +109,7 @@ Future<void> _pumpAndOpen(
     ),
   );
   await tester.pumpWidget(
-    wrap(SessionHost(root: ShellChromeInsets(top: 90, bottom: 40, child: tab))),
+    wrap(signedInApp(root: ShellChromeInsets(top: 90, bottom: 40, child: tab))),
   );
   await tester.pump();
   open(context, ref);

@@ -9,7 +9,6 @@ import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/tracks_page.dart';
@@ -17,6 +16,7 @@ import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
@@ -75,7 +75,7 @@ void main() {
   Future<void> pumpShell(WidgetTester tester) async {
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
         ],

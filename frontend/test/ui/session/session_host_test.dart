@@ -13,6 +13,7 @@ import 'package:frontend/ui/settings_page.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
@@ -41,7 +42,7 @@ void main() {
     late BuildContext nested;
     await tester.pumpWidget(
       harness.wrap(
-        SessionHost(
+        signedInApp(
           // A nested navigator stands in for a shell tab.
           root: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute<void>(
@@ -113,7 +114,7 @@ void main() {
     final fake = FakeSessionControls();
     await tester.pumpWidget(
       harness.wrap(
-        const SessionHost(root: Text('shell')),
+        signedInApp(root: const Text('shell')),
         overrides: [
           noSessionApi,
           sessionControlsProvider.overrideWithValue(fake),
@@ -124,7 +125,7 @@ void main() {
     // Rebuilds don't re-activate (no network work per rebuild).
     await tester.pumpWidget(
       harness.wrap(
-        const SessionHost(root: Text('shell again')),
+        signedInApp(root: const Text('shell again')),
         overrides: [
           noSessionApi,
           sessionControlsProvider.overrideWithValue(fake),

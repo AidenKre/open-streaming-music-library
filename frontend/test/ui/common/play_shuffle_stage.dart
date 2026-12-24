@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 
+import '../../helpers/sample_bell.dart';
 import '../design/covered_page_sample.dart';
 import '../design/page_samples.dart';
 import '../design/page_stage.dart' show compactWindow, wideWindow;
@@ -175,7 +176,7 @@ const _AlbumPlaces _onCompact = (
   listTop: 662,
 );
 
-const _AlbumPlaces _onWide = (
+final _AlbumPlaces _onWide = (
   window: wideWindow,
   page: albumOnWide,
   bar: barOnWide,
@@ -190,7 +191,7 @@ const _AlbumPlaces _onWide = (
   listTop: 336,
 );
 
-const _AlbumPlaces _besideQueue = (
+final _AlbumPlaces _besideQueue = (
   window: wideWindow,
   page: albumBesideQueue,
   bar: barOnWide,

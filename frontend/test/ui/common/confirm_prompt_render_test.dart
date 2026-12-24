@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/dialog.dart';
 
@@ -25,10 +26,10 @@ void _drop() {}
 /// A prompt, and the page of a phone that it is opened from.
 typedef _Scene = ({SamplePage onCompact, ConfirmPrompt prompt});
 
-const _tracks =
-    'Salt Line\nSalt and Signal · 3:21\n'
-    'Velvet Notes\nSalt and Signal · 2:43\n'
-    'Hollow Road\nSalt and Signal · 4:29';
+final _tracks = [
+  for (final track in sampleLibrary.deleting)
+    '${track.title}\n${track.album} · ${track.formattedDuration}',
+].join('\n');
 
 final _scenes = <String, _Scene>{
   'plain': (

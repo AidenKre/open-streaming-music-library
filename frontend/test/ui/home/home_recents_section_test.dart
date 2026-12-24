@@ -18,7 +18,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_home_controls.dart';
-import '../../helpers/test_database.dart';
+import '../../helpers/library_seed.dart' show databaseWithAlbum;
 import '../browse_harness.dart';
 
 TrackUI _track(String uuid) => TrackUI(
@@ -52,7 +52,7 @@ void main() {
   late BrowseHarness harness;
 
   setUp(() async {
-    db = testDatabase(closeAtEnd: false);
+    db = await databaseWithAlbum(_album, closeAtEnd: false);
     harness = await BrowseHarness.create(db);
   });
   tearDown(() async {

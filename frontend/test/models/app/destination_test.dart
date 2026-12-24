@@ -101,7 +101,10 @@ final List<_Case> _cases = [
     make: () => OpenArtist(ArtistScope(artistId: 4)),
     others: [OpenArtist(ArtistScope(artistId: 5))],
   ),
-  _plain(OpenRecentlyPlayed.new),
+  (
+    make: OpenRecentlyPlayed.new,
+    others: [OpenRecentlyPlayed(downloadedOnly: true)],
+  ),
   _plain(OpenRecentlyAdded.new),
   _plain(OpenSearch.new),
   (

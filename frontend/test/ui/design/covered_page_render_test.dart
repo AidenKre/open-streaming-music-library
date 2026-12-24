@@ -29,8 +29,8 @@ class _Scene {
   final Size panel;
 }
 
-const _scenes = [
-  _Scene(
+final _scenes = [
+  const _Scene(
     state: 'dialog',
     window: compactWindow,
     page: albumOnCompact,
@@ -42,9 +42,9 @@ const _scenes = [
     window: wideWindow,
     page: albumOnWide,
     place: .centred,
-    panel: Size(440, 382),
+    panel: const Size(440, 382),
   ),
-  _Scene(
+  const _Scene(
     state: 'item_menu',
     window: compactWindow,
     page: albumsOnCompact,
