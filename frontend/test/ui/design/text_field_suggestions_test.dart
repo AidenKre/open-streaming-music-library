@@ -64,12 +64,13 @@ KeptField _field({
   ),
 );
 
-/// Notes in [keys] each key that [child] leaves to the page.
+/// Notes in [keys] each key that [child] leaves to the page, once for its press
+/// and once for every repeat.
 Widget _page(List<LogicalKeyboardKey> keys, Widget child) => Focus(
   canRequestFocus: false,
   skipTraversal: true,
   onKeyEvent: (_, event) {
-    if (event is KeyDownEvent) keys.add(event.logicalKey);
+    if (event is! KeyUpEvent) keys.add(event.logicalKey);
     return KeyEventResult.ignored;
   },
   child: child,
@@ -98,6 +99,7 @@ void main() {
 
   _openingTests();
   _choosingTests();
+  _heldKeyTests();
   _markingTests();
   _changeTests();
   _escapeTests();
@@ -236,6 +238,44 @@ void _choosingTests() {
       await _key(tester, LogicalKeyboardKey.backspace);
       expect(reports, ['mir', 'Mirage', 'Mirag']);
       expect(_listed(tester), ['Mirage']);
+    });
+  }
+}
+
+void _heldKeyTests() {
+  for (final key in [_enter, LogicalKeyboardKey.numpadEnter]) {
+    testWidgets('${key.keyLabel} held down on a marked suggestion chooses it '
+        'once and does nothing else, and its next press is for the page', (
+      tester,
+    ) async {
+      final focus = testFocusNode();
+      final (reports, submitted) = (<String>[], <String>[]);
+      final keys = <LogicalKeyboardKey>[];
+      await showFields(tester, [
+        _page(
+          keys,
+          _field(reports: reports, submitted: submitted, focus: focus),
+        ),
+      ]);
+      await _type(tester, 'mir');
+      await _key(tester, _down);
+      await _key(tester, _down);
+
+      await tester.sendKeyDownEvent(key);
+      for (var repeat = 0; repeat < 3; repeat++) {
+        await tester.sendKeyRepeatEvent(key);
+        await tester.pumpAndSettle();
+      }
+      expect(reports, ['mir', 'Mira Velde']);
+      expect([submitted, keys], [isEmpty, isEmpty]);
+      expect(focus.hasFocus, isTrue);
+      expect(_listed(tester), isEmpty);
+      await tester.sendKeyUpEvent(key);
+
+      await tester.sendKeyDownEvent(key);
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyUpEvent(key);
+      expect(keys, [key, key]);
     });
   }
 }
