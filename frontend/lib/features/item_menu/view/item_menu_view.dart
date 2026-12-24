@@ -48,21 +48,17 @@ void _open(
   late final AreaRoute<void> route;
   final menu = ref.listenManual(itemMenuStateProvider(subject), (_, state) {
     // The state may change while the tree is built, when no route may close.
-    if (!state.isOpen) scheduleMicrotask(() => _close(route));
+    if (state.isOpen) return;
+    scheduleMicrotask(() {
+      if (route.isActive) route.cancelNow();
+    });
   });
 
   final area = PageFrameScope.panelAreaOf(context);
+  Widget buildMenu(BuildContext _) => ItemMenu(subject);
   route = menu.read().isAnchored
-      ? AnchoredRoute(
-          area: area,
-          anchor: anchor,
-          builder: (_) => ItemMenu(subject),
-        )
-      : PanelRoute(
-          area: area,
-          place: .bottom,
-          builder: (_) => _ItemSheet(subject),
-        );
+      ? AnchoredRoute(area: area, anchor: anchor, builder: buildMenu)
+      : PanelRoute(area: area, place: .bottom, builder: buildMenu);
   unawaited(
     route.openFrom(context).then((_) {
       // Closed with the widget of [ref], when the whole app is gone.
@@ -75,31 +71,12 @@ void _open(
   );
 }
 
-void _close(AreaRoute<void> route) {
-  if (route.isActive) route.cancelNow();
-}
-
-/// What a screen reader says when the menu of [head] opens.
-String _nameOf(ItemMenuHead? head) => head?.title ?? 'More actions';
-
-class _ItemSheet extends ConsumerWidget {
-  const _ItemSheet(this.subject);
-
-  final ItemMenuSubject subject;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Sheet(
-    name: _nameOf(ref.watch(itemMenuStateProvider(subject)).head),
-    child: ItemMenu(subject),
-  );
-}
-
 /// What can be done with [subject], one row for each action of its menu:
 /// '+ Queue' and 'Play next' share one, and an action that is off says why in a
 /// second line. The head names the item, in a sheet beside its cover, which is
 /// round for an artist. Until the item is read there is no head.
 ///
-/// It is a menu or the content of a sheet, as its state says.
+/// It is a [Menu] or a [Sheet], as its state says.
 class ItemMenu extends ConsumerWidget {
   const ItemMenu(this.subject, {super.key});
 
@@ -111,6 +88,7 @@ class ItemMenu extends ConsumerWidget {
       itemMenuStateProvider(subject),
     );
     final commands = ref.watch(itemMenuCommandsProvider(subject));
+    final name = head?.title ?? 'More actions';
     final items = [
       if (head != null)
         MenuHeader(
@@ -121,8 +99,8 @@ class ItemMenu extends ConsumerWidget {
       ..._rowsOf(actions, commands),
     ];
     return isAnchored
-        ? Menu(name: _nameOf(head), items: items)
-        : MenuItems(items);
+        ? Menu(name: name, items: items)
+        : Sheet(name: name, child: MenuItems(items));
   }
 
   CoverShape get _coverShape => switch (subject.scope) {
@@ -132,26 +110,23 @@ class ItemMenu extends ConsumerWidget {
 }
 
 List<MenuItem> _rowsOf(List<ItemAction> actions, ItemMenuCommands commands) {
-  final rows = {
+  final rows = <ItemActionKind, MenuItem>{
     for (final action in actions) action.kind: _rowFor(action, commands),
   };
-  return [
-    for (final MapEntry(key: kind, value: row) in rows.entries)
-      ...switch ((
-        kind,
-        rows[ItemActionKind.addToQueue],
-        rows[ItemActionKind.playNext],
-      )) {
-        (.playNext, final toQueue?, _) => [MenuSplit(toQueue, row)],
-        (.addToQueue, _, _?) => const [],
-        _ => [row],
-      },
-  ];
+  if ((rows[ItemActionKind.addToQueue], rows[ItemActionKind.playNext]) case (
+    final MenuAction toQueue,
+    final MenuAction playNext,
+  )) {
+    rows
+      ..[ItemActionKind.playNext] = MenuSplit(toQueue, playNext)
+      ..remove(ItemActionKind.addToQueue);
+  }
+  return [...rows.values];
 }
 
 MenuAction _rowFor(ItemAction action, ItemMenuCommands commands) {
   final ItemAction(:kind, :label, :isOff, :offReason) = action;
-  final (sign, isDestructive: isDestructive) = _lookOf(kind);
+  final (sign, :isDestructive) = _lookOf(kind);
   return MenuAction(
     sign: sign,
     label: kind == .addToQueue ? '+ Queue' : label,
