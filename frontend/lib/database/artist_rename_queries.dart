@@ -196,17 +196,23 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
       }
       left = true;
       if (albumId != null) {
-        await _putAlbum(album, artistId: id, name: album['name'] as String?);
+        await _putAlbum(
+          album,
+          artistId: album['artist_id'] as int,
+          name: album['name'] as String?,
+        );
       }
     }
     if (left) await _putArtist(id, before['artist']! as String);
     return true;
   }
 
-  /// Every album listed under an artist, each with the uuids of its tracks as
-  /// a JSON list. The id is null for tracks that are on no album.
+  /// Every album with tracks listed under an artist, each with the uuids of
+  /// those as a JSON list. The id is null for tracks that are on no album. Its
+  /// own artist is another one while a sync has brought only some of the tracks
+  /// that moved there.
   Future<List<Map<String, Object?>>> _listedUnder(int artistId) => customSelect(
-    'SELECT a.id, a.name, a.year, a.is_single_grouping, '
+    'SELECT a.id, a.name, a.artist_id, a.year, a.is_single_grouping, '
     'json_group_array(tm.uuid_id) AS tracks FROM trackmetadata tm '
     'LEFT JOIN albums a ON a.id = tm.album_id '
     'WHERE tm.artist_id = ? GROUP BY a.id',
@@ -231,7 +237,8 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   }
 
   /// Every album keeps its id, but the singles of a year join those the other
-  /// artist has of that year, in the row with the lowest id.
+  /// artist has of that year, in the row with the lowest id. A row that is the
+  /// other artist's already stays: tracks of both are in it.
   Future<void> _moveTo(
     ArtistMerge merge,
     int artistId,
@@ -254,7 +261,8 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     };
     for (final album in moved) {
       final id = album['id'] as int?;
-      final joined = album['is_single_grouping'] == 1
+      final joined =
+          album['is_single_grouping'] == 1 && album['artist_id'] != into
           ? singles[album['year']]
           : null;
       await _putTracks(album['tracks']! as String, into, joined ?? id);
