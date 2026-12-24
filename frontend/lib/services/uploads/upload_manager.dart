@@ -50,6 +50,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_other_device.dart';
 import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -151,21 +152,16 @@ class UploadManager {
     _visible = visible ?? ValueNotifier<bool>(false);
     _visible.addListener(_onVisibleChanged);
     if (_visible.value) _onVisibleChanged();
-    // The pruning runs once at the start for this sign-in, then once a day;
-    // nothing is stored about when it last ran.
     _prune();
-    _pruneTimer = Timer.periodic(pruneInterval, (_) => _prune());
+    _pruneTimer = Timer.periodic(UploadRecordPruner.interval, (_) => _prune());
   }
 
   /// A stored batch is allocated only while fewer than this many allocated
   /// items of the binding are unsent.
   static const unsentWindow = 200;
 
-  /// How often the pruning of ended uploads runs while the manager lives.
-  static const pruneInterval = Duration(days: 1);
-
   final UploadRecordPruner _pruner;
-  Timer? _pruneTimer;
+  late final Timer _pruneTimer;
 
   /// The pruning pass running now; [quiesce] awaits it.
   Future<void>? _pruning;
@@ -1311,6 +1307,12 @@ class UploadManager {
     _runner.request('cancel', bypassBackoff: true);
   }
 
+  /// Takes one ended file off this device's list; the server is not told.
+  Future<void> dismiss(String itemUuid) async {
+    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    if (token != null) await _intents.dismiss(token, itemUuid);
+  }
+
   /// Offers a file for an item whose source was lost (`needs_reselect`) or
   /// changed (`source_changed`). Only the identical bytes are accepted; the
   /// item is then sent again under a fresh transfer operation id.
@@ -1707,8 +1709,7 @@ class UploadManager {
 
   Future<void> quiesce() async {
     if (!_closing.isCompleted) _closing.complete();
-    _pruneTimer?.cancel();
-    _pruneTimer = null;
+    _pruneTimer.cancel();
     final pruning = _pruning;
     // A stopped preparation ends after the database write it is making.
     final preparing = [
@@ -2762,11 +2763,14 @@ final class _StepParked extends _StepResult {
 /// One manager per scope, on the scope's [DurableSubmission]; quiesced when
 /// the scope is disposed and by a reset.
 final uploadManagerProvider = Provider<UploadManager>((ref) {
+  final binding = ref.read(serverBindingRepositoryProvider);
+  Future<String?> bindingToken() async =>
+      (await binding.current())?.localBindingId;
   final manager = UploadManager(
     api: ref.read(uploadsApiProvider),
     submissions: ref.read(durableSubmissionProvider),
     intents: ref.read(uploadIntentStoreProvider),
-    binding: ref.read(serverBindingRepositoryProvider),
+    binding: binding,
     gate: ref.read(serverBindingGateProvider),
     clock: ref.read(clockProvider),
     feature: () async {
@@ -2792,18 +2796,14 @@ final uploadManagerProvider = Provider<UploadManager>((ref) {
     capabilities: ref.read(capabilitiesProvider),
     shortcut: IntentPreparationShortcut(
       intents: ref.read(uploadIntentStoreProvider),
-      bindingToken: () async =>
-          (await ref.read(serverBindingRepositoryProvider).current())
-              ?.localBindingId,
+      bindingToken: bindingToken,
       digestCache: ref.read(uploadDigestCacheStoreProvider),
     ),
     known: ApiServerKnownFiles(api: ref.read(uploadsApiProvider)),
     digestCache: ref.read(uploadDigestCacheStoreProvider),
     reattach: IntentReattachLookup(
       intents: ref.read(uploadIntentStoreProvider),
-      bindingToken: () async =>
-          (await ref.read(serverBindingRepositoryProvider).current())
-              ?.localBindingId,
+      bindingToken: bindingToken,
     ),
     refreshCapabilities: () async {
       if (ref.mounted) ref.invalidate(appInfoProvider);

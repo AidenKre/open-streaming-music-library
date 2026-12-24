@@ -1,6 +1,6 @@
-import 'package:frontend/features/player/viewmodel/seekable_length.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/models/seekable_length.dart';
 
 /// The player as every view of it draws it, but for the position.
 final class PlayerState extends ValueEqual {

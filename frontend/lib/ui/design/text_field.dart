@@ -7,10 +7,18 @@ import 'block_caret.dart';
 import 'box.dart';
 import 'contrast.dart';
 import 'field_clear_button.dart';
+import 'field_measures.dart';
+import 'field_overlay.dart';
+import 'field_press_area.dart';
+import 'field_selection.dart';
+import 'field_suggestions.dart';
+import 'key_press.dart';
 import 'layout.dart';
 import 'osml_theme.dart';
+import 'selection_tools.dart';
 import 'sign.dart';
 import 'spaced_capitals.dart';
+import 'suggestion_list.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_frame.dart';
@@ -31,6 +39,8 @@ const _besideLabel = 3.4;
 const _underFrame = 6.0;
 
 const _selectionStrength = 0.4;
+
+final _controls = FieldSelectionControls();
 
 /// How large a [TextField] is drawn. Each is higher where the text scale or
 /// several lines need it.
@@ -64,8 +74,28 @@ enum TextFieldSize {
 /// it lifts, so that a page can be scrolled from here. A press outside takes
 /// the focus away, but for that of a finger.
 ///
+/// The text is selected by what each pointer is used to, on every system alike:
+///
+/// - A mouse selects as it is dragged, or pressed with Shift. Two presses
+///   select a word and three the whole text. A right click opens the edit menu
+///   at the pointer; a selection it is in stays, and elsewhere it puts the
+///   caret there first.
+/// - A long press or two taps of a finger select a word. It gets the edit menu
+///   and, at the lower corner of its first and of its last letter, a handle in
+///   [OsmlColor.firstInk] to drag, which opens the menu again. A long press
+///   beside the text puts the caret there and opens the menu.
+///
+/// The edit menu is a row of what can be done of Cut, Copy, Paste and Select
+/// all. It stands above the selection, or below it where it has no room above,
+/// 8 pixels or more from the edges of the window. It closes with a press
+/// outside of it, with Escape and as soon as something is typed. Copy leaves
+/// the selection as it is, and Select all leaves the menu open. It and the
+/// handles are not shown while a scroll view around the field has what they
+/// belong to out of sight.
+///
 /// A screen reader finds a text field named [label], or [hint] without one. It
 /// says the [helper] with it, and the [hint] of an empty field with a [label].
+/// It can select in the field, cut, copy and paste.
 class TextField extends StatefulWidget {
   const TextField({
     super.key,
@@ -77,6 +107,7 @@ class TextField extends StatefulWidget {
     this.error,
     this.size = TextFieldSize.regular,
     this.enabled = true,
+    this.isReadOnly = false,
     this.isObscured = false,
     this.isMultiLine = false,
     this.keyboard = TextInputType.text,
@@ -90,6 +121,7 @@ class TextField extends StatefulWidget {
     this.sign,
     this.note,
     this.hasClearButton = false,
+    this.suggestions = const [],
   }) : assert(
          (label ?? hint ?? '') != '',
          'A field without a label is named by its hint.',
@@ -110,11 +142,11 @@ class TextField extends StatefulWidget {
   /// What stands in the field. The caller keeps it up to date from
   /// [onChanged]. A new one that differs from what is typed takes its place,
   /// with the caret at its end, and is not reported; any other rebuild leaves
-  /// the text and the caret alone.
+  /// the text and the caret alone, also while an input method composes.
   final String text;
 
-  /// Called once with the whole text for each change the user makes, and with
-  /// '' for a press on the clear button.
+  /// Called once with the whole text for each change the user makes, with ''
+  /// for a press on the clear button and with a chosen one of [suggestions].
   final ValueChanged<String> onChanged;
 
   /// What the text has to be, in a line below the frame: 'At least 8
@@ -128,8 +160,12 @@ class TextField extends StatefulWidget {
   final TextFieldSize size;
 
   /// Whether it can be typed in. One that cannot takes no press and no focus,
-  /// and has no clear button.
+  /// has no clear button, and has its frame and its text in fainter inks.
   final bool enabled;
+
+  /// Whether it only shows its [text]. It then takes as little as one that is
+  /// not [enabled], and is drawn like one that is.
+  final bool isReadOnly;
 
   /// Whether each letter is drawn as '*', for a password. Nothing typed is
   /// corrected, suggested or learned then. A phone may show the last typed
@@ -180,120 +216,41 @@ class TextField extends StatefulWidget {
   /// calls it 'Clear'.
   final bool hasClearButton;
 
+  /// What the user may be about to type, no two the same: names that begin with
+  /// [text]. They are not used where [isMultiLine].
+  ///
+  /// They stand in a list over the page, below the frame and as wide, or above
+  /// it where they have no room below and more above. It keeps clear of the
+  /// on-screen keyboard, scrolls where it is too long, and stays at the frame
+  /// when the page scrolls. It is not shown while the frame is out of sight.
+  ///
+  /// The list opens once the user has typed or deleted something and there are
+  /// any. It closes with a choice, Escape, a press outside of it and the frame,
+  /// and the loss of the focus, and then stays closed until something is typed
+  /// again, whatever new ones are given.
+  ///
+  /// A press chooses one. So does Enter for the marked one: the arrows down and
+  /// up mark the next and the one before, and go round at the ends. None is
+  /// marked at first, and Enter is then the [action] key. The marked one stays
+  /// marked for as long as it is among those given. The chosen one takes the
+  /// place of the whole text, with the caret at its end. While an input method
+  /// composes, all these keys are its own.
+  ///
+  /// The focus stays in the field, and Tab passes the list by. A screen reader
+  /// finds a button for each, the marked one selected, and says how many there
+  /// are when that changes: '3 suggestions'.
+  final List<String> suggestions;
+
   @override
   State<TextField> createState() => _TextFieldState();
-}
-
-/// What the sizes of a field differ in, at the text scale 1.
-class _Measures {
-  const _Measures({
-    required this.height,
-    required this.marksUnderLabel,
-    required this.seedUnderLabel,
-    this.hasPatchUnderLabel = false,
-    this.underLabel = 7,
-    this.typeSize,
-    this.lineHeight = _lineHeight,
-    this.caret = const Size(9, 22),
-    this.caretAmplitude = 0.5,
-    this.caretGap = 2,
-    this.signSize = .regular,
-    this.signRoom = 46,
-    this.clearButton = .sign,
-    this.aroundClearButton = EdgeInsets.zero,
-    this.roomAfterNote = 0,
-  });
-
-  factory _Measures.of(TextFieldSize size, OsmlLayout layout) => switch (size) {
-    .low || .regular => _Measures(
-      height: size == .low ? 38 : 44,
-      marksUnderLabel: .brokenLightly,
-      seedUnderLabel: 3,
-      hasPatchUnderLabel: true,
-      caret: const Size(8, 24),
-      caretAmplitude: 0.4,
-    ),
-    .tall => const _Measures(
-      height: 48,
-      marksUnderLabel: .broken,
-      seedUnderLabel: 30,
-      underLabel: 5,
-      caretGap: 4,
-    ),
-    .large => layout.responsive(
-      compact: const _Measures(
-        height: 46,
-        marksUnderLabel: .broken,
-        seedUnderLabel: 30,
-        typeSize: 20,
-        lineHeight: 1.3,
-        caret: Size(8.4, 21),
-        caretGap: 6,
-        signSize: .large,
-        signRoom: 62,
-        clearButton: .word,
-      ),
-      wide: const _Measures(
-        height: 50,
-        marksUnderLabel: .broken,
-        seedUnderLabel: 30,
-        typeSize: 24,
-        lineHeight: 1.3,
-        caret: Size(10, 25),
-        caretGap: 6,
-        signSize: .large,
-        signRoom: 62,
-        clearButton: .framed,
-        aroundClearButton: EdgeInsets.fromLTRB(0, 3, 6, 3),
-        roomAfterNote: 30,
-      ),
-    ),
-  };
-
-  /// What [lineHeight] is for a text in the size of [OsmlType.body].
-  static const _lineHeight = 1.55;
-
-  /// Of the frame around one line.
-  final double height;
-
-  /// Those of the frame under a label, without the focus.
-  final FrameMarks marksUnderLabel;
-
-  /// Added to the length of the label, so that each field has its own frame.
-  final int seedUnderLabel;
-
-  /// Whether a field with a label stands on a patch also without the focus.
-  final bool hasPatchUnderLabel;
-
-  final double underLabel;
-
-  /// Of what is typed; null for that of [OsmlType.body].
-  final double? typeSize;
-  final double lineHeight;
-  final Size caret;
-
-  /// How far the edges of the caret wander.
-  final double caretAmplitude;
-
-  /// From the last letter to the caret after it.
-  final double caretGap;
-
-  final SignSize signSize;
-
-  /// From the frame to the text after the sign, which stands in its middle.
-  final double signRoom;
-
-  final ClearButtonLook clearButton;
-  final EdgeInsets aroundClearButton;
-
-  /// Between the note and the clear button.
-  final double roomAfterNote;
 }
 
 class _TextFieldState extends State<TextField> {
   final _typing = GlobalKey<EditableTextState>();
   final _caret = BlockCaret();
   late final _controller = TextEditingController(text: widget.text);
+  late final _selection = FieldSelection(_typing, _controller);
+  late final _suggestions = FieldSuggestions(onChosen: _choose);
   FocusNode? _ownFocusNode;
 
   FocusNode get _focusNode =>
@@ -301,30 +258,49 @@ class _TextFieldState extends State<TextField> {
 
   String get _name => widget.label ?? widget.hint!;
 
+  FieldMeasures _measuresIn(OsmlLayout layout) => switch (widget.size) {
+    .low => const .regular(height: 38),
+    .regular => const .regular(height: 44),
+    .tall => .tall,
+    .large => layout.responsive(
+      compact: FieldMeasures.large,
+      wide: FieldMeasures.largeWide,
+    ),
+  };
+
   bool get _isEmpty => _controller.text.isEmpty;
 
-  bool get _canClear => widget.hasClearButton && widget.enabled && !_isEmpty;
+  bool get _canType => widget.enabled && !widget.isReadOnly;
+
+  bool get _canClear => widget.hasClearButton && _canType && !_isEmpty;
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(_caret.startAgain);
+    _giveSuggestions();
   }
+
+  void _giveSuggestions() =>
+      _suggestions.give(widget.isMultiLine ? const [] : widget.suggestions);
 
   @override
   void didUpdateWidget(TextField oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _giveSuggestions();
     final text = widget.text;
-    if (text != oldWidget.text && text != _controller.text) {
-      _controller.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-    }
+    if (text != oldWidget.text && text != _controller.text) _replaceText(text);
   }
+
+  void _replaceText(String text) => _controller.value = TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
 
   @override
   void dispose() {
+    _suggestions.dispose();
+    _selection.dispose();
     _controller.dispose();
     _caret.dispose();
     _ownFocusNode?.dispose();
@@ -333,29 +309,72 @@ class _TextFieldState extends State<TextField> {
 
   void _clear() {
     _controller.clear();
-    widget.onChanged('');
+    _report('');
   }
 
-  void _pressAt(Offset position) => _typing.currentState!
-    ..renderEditable.selectPositionAt(from: position, cause: .tap)
-    ..requestKeyboard();
+  void _choose(String suggestion) {
+    _replaceText(suggestion);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _typing.currentState?.bringIntoView(_controller.selection.extent),
+    );
+    widget.onChanged(suggestion);
+  }
+
+  /// Reports a [text] that the user has typed or deleted something of.
+  void _report(String text) {
+    // A password manager and the clear button need no focus.
+    if (_focusNode.hasFocus) _suggestions.openAfterTyping();
+    widget.onChanged(text);
+  }
+
+  void _closeOverlays() {
+    _selection.closeMenu();
+    _suggestions.close();
+  }
+
+  void _focusMoved(bool hasFocus) {
+    if (hasFocus) return;
+    _selection.letGo();
+    _suggestions.close();
+  }
+
+  KeyEventResult _keyPressed(FocusNode _, KeyEvent event) {
+    // The input method has the keys until it is done.
+    if (!_controller.value.composing.isCollapsed) return .ignored;
+    if (_selection.isMenuOpen && event.isPressOf(.escape)) {
+      _selection.closeMenu();
+      return .handled;
+    }
+    return _suggestions.pressKey(event);
+  }
 
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
     // In one region with every other field, so that a press on the clear
     // button of one does not take the focus from another.
     child: TextFieldTapRegion(
-      child: OsmlLayoutBuilder(
-        builder: (context, layout) => ListenableBuilder(
-          listenable: Listenable.merge([_focusNode, _controller]),
-          builder: (context, _) =>
-              _buildParts(context, _Measures.of(widget.size, layout)),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: _focusMoved,
+        onKeyEvent: _keyPressed,
+        child: OsmlLayoutBuilder(
+          builder: (context, layout) => ListenableBuilder(
+            listenable: Listenable.merge([
+              _focusNode,
+              _controller,
+              _selection,
+              _suggestions,
+            ]),
+            builder: (context, _) => _buildParts(context, _measuresIn(layout)),
+          ),
         ),
       ),
     ),
   );
 
-  Widget _buildParts(BuildContext context, _Measures measures) {
+  Widget _buildParts(BuildContext context, FieldMeasures measures) {
     final osml = context.osml;
     final aside = osml.space(.xxs);
     return Column(
@@ -376,15 +395,25 @@ class _TextFieldState extends State<TextField> {
               ),
             ),
           ),
-        Semantics(
-          container: true,
-          label: _name,
-          hint: _spokenHint,
-          enabled: widget.enabled,
-          onTap: widget.enabled
-              ? () => _typing.currentState!.requestKeyboard()
-              : null,
-          child: _buildFrame(measures),
+        TapRegion(
+          groupId: this,
+          onTapOutside: (_) => _closeOverlays(),
+          child: Stack(
+            fit: .passthrough,
+            children: [
+              Semantics(
+                container: true,
+                label: _name,
+                hint: _spokenHint,
+                enabled: widget.enabled,
+                onTap: _canType
+                    ? () => _typing.currentState!.requestKeyboard()
+                    : null,
+                child: _buildFrame(measures),
+              ),
+              ..._buildOverlays(),
+            ],
+          ),
         ),
         if (widget.error ?? widget.helper case final line?)
           Padding(
@@ -394,6 +423,25 @@ class _TextFieldState extends State<TextField> {
       ],
     );
   }
+
+  List<Widget> _buildOverlays() => [
+    if (_suggestions.open.isNotEmpty)
+      Positioned.fill(
+        key: const ValueKey(SuggestionList),
+        child: FieldOverlay(
+          region: this,
+          builder: (_, place, _) => SuggestionList(_suggestions, frame: place),
+        ),
+      ),
+    if (_selection.hasHandles || _selection.isMenuOpen)
+      Positioned.fill(
+        key: const ValueKey(SelectionTools),
+        child: FieldOverlay(
+          region: this,
+          builder: (_, _, sight) => SelectionTools(_selection, sight: sight),
+        ),
+      ),
+  ];
 
   /// What a screen reader says after the name of the field.
   String? get _spokenHint {
@@ -417,7 +465,7 @@ class _TextFieldState extends State<TextField> {
         : ExcludeSemantics(child: text);
   }
 
-  Widget _buildFrame(_Measures measures) {
+  Widget _buildFrame(FieldMeasures measures) {
     final hasFocus = _focusNode.hasFocus;
     final (marks, seed, hasPatch) = switch (widget.label) {
       _ when hasFocus => (FrameMarks.closed, 23, true),
@@ -472,30 +520,11 @@ class _TextFieldState extends State<TextField> {
     return _focusNode.hasFocus || isSearching ? .firstInk : .borderStrong;
   }
 
-  Widget _buildPressArea({Widget? child}) => MouseRegion(
-    cursor: _cursor,
-    child: GestureDetector(
-      behavior: .opaque,
-      excludeFromSemantics: true,
-      onTapDown: widget.enabled
-          ? (press) {
-              if (press.kind == .mouse) _pressAt(press.globalPosition);
-            }
-          : null,
-      onTapUp: widget.enabled
-          ? (press) {
-              if (press.kind != .mouse) _pressAt(press.globalPosition);
-            }
-          : null,
-      child: child,
-    ),
-  );
-
-  MouseCursor get _cursor =>
-      widget.enabled ? SystemMouseCursors.text : SystemMouseCursors.basic;
+  Widget _buildPressArea({Widget? child}) =>
+      FieldPressArea(selection: _selection, enabled: _canType, child: child);
 
   /// The sign, the text and the note.
-  Widget _buildInside(_Measures measures) {
+  Widget _buildInside(FieldMeasures measures) {
     final sign = widget.sign;
     final isActive = widget.enabled && (_focusNode.hasFocus || !_isEmpty);
     return Container(
@@ -535,7 +564,7 @@ class _TextFieldState extends State<TextField> {
 
   Widget _buildTextAndNote(
     BuildContext context,
-    _Measures measures,
+    FieldMeasures measures,
     double room,
   ) {
     final osml = context.osml;
@@ -543,7 +572,7 @@ class _TextFieldState extends State<TextField> {
     final untyped = osml
         .type(.body)
         .copyWith(
-          height: _Measures._lineHeight,
+          height: measures.untypedLineHeight,
           // Otherwise a higher line would move its letters down.
           leadingDistribution: .even,
           color: osml.color(.textMuted),
@@ -602,7 +631,7 @@ class _TextFieldState extends State<TextField> {
 
   Widget _buildText(
     BuildContext context,
-    _Measures measures, {
+    FieldMeasures measures, {
     required TextStyle untyped,
     required TextStyle typed,
   }) {
@@ -638,7 +667,7 @@ class _TextFieldState extends State<TextField> {
             ),
           ),
         ExcludeFocus(
-          excluding: !widget.enabled,
+          excluding: !_canType,
           // The editable would cut the caret off where it is higher than the
           // line.
           child: ClipRect(
@@ -652,7 +681,7 @@ class _TextFieldState extends State<TextField> {
 
   Widget _buildTyped(
     BuildContext context,
-    _Measures measures, {
+    FieldMeasures measures, {
     required Size caret,
     required TextStyle style,
   }) {
@@ -668,9 +697,14 @@ class _TextFieldState extends State<TextField> {
       controller: _controller,
       focusNode: _focusNode,
       autofocus: widget.autofocus,
-      readOnly: !widget.enabled,
-      enableInteractiveSelection: widget.enabled,
-      onChanged: widget.onChanged,
+      readOnly: !_canType,
+      enableInteractiveSelection: _canType,
+      onChanged: _report,
+      onSelectionChanged: (_, cause) {
+        if (cause == .keyboard) _selection.letGo();
+      },
+      selectionControls: _controls,
+      scrollController: _selection.scroll,
       onSubmitted: widget.onSubmit,
       onTapOutside: (press) {
         if (press.kind != .touch) _focusNode.unfocus();
@@ -707,7 +741,8 @@ class _TextFieldState extends State<TextField> {
       selectAllOnFocus: false,
       selectionHeightStyle: ui.BoxHeightStyle.max,
       selectionWidthStyle: ui.BoxWidthStyle.tight,
-      mouseCursor: _cursor,
+      // That of the press area around it.
+      mouseCursor: MouseCursor.defer,
       rendererIgnoresPointer: true,
       clipBehavior: .none,
     );

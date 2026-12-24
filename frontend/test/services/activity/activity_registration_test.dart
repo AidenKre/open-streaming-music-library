@@ -23,7 +23,8 @@ _condition(ActivityKind kind) => switch (kind) {
   ActivityKind.upload ||
   ActivityKind.deletion ||
   ActivityKind.conversion ||
-  ActivityKind.download => null,
+  ActivityKind.download ||
+  ActivityKind.batchEdit => null,
   ActivityKind.offline => (
     hold: (fakes, _) => fakes.conditions.offline = true,
     end: (fakes, _) => fakes.conditions.offline = false,
@@ -109,6 +110,7 @@ void _registrationTests() {
       fakes.deletions.put([deleteJob('op', DeleteJobPhase.submitting)]);
       fakes.conversions.put([conversionJob(1, const ConversionRunning())]);
       fakes.downloads.put([downloadJob('a', const Queued())]);
+      fakes.sentBatches = [sentBatch('id', artist: 'The Band')];
       await container.pump();
 
       final items = container.read(activityFeedProvider);
@@ -119,6 +121,7 @@ void _registrationTests() {
           'deletion:op': const OpenDeletionJobs(),
           'conversion:active': const OpenConversions(),
           'download:active': const OpenDownloads(),
+          'batch-edit:id': null,
         },
       );
       expect(
@@ -128,6 +131,7 @@ void _registrationTests() {
           'deletion:op': ActivityKind.deletion,
           'conversion:active': ActivityKind.conversion,
           'download:active': ActivityKind.download,
+          'batch-edit:id': ActivityKind.batchEdit,
         },
       );
       expect({

@@ -1,3 +1,4 @@
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
@@ -22,7 +23,7 @@ typedef DownloadsReading = ({
   List<TrackUI> damaged,
 
   /// Null until it has been read.
-  ({int count, int totalBytes})? stats,
+  DownloadsUsage? usage,
 });
 
 /// Reads the downloads, and has the caller of [ref] built again when any of it
@@ -43,7 +44,7 @@ DownloadsReading watchDownloadsReading(Ref ref) {
     },
     changed: ref.watch(staleDownloadsProvider).value ?? const [],
     damaged: ref.watch(damagedDownloadsProvider).value ?? const [],
-    stats: ref.watch(downloadedStatsProvider).value,
+    usage: ref.watch(downloadedStatsProvider).value,
   );
 }
 

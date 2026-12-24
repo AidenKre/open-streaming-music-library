@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -163,17 +162,6 @@ Rect placeOf(WidgetTester tester, String words, {Finder? row}) {
 
 Future<void> tapWords(WidgetTester tester, String words) async {
   await tester.tapAt(placeOf(tester, words).center);
-  await tester.pump();
-}
-
-Future<void> rightClickAt(WidgetTester tester, Offset place) async {
-  final mouse = await tester.startGesture(
-    place,
-    buttons: kSecondaryButton,
-    kind: PointerDeviceKind.mouse,
-  );
-  await mouse.up();
-  await mouse.removePointer();
   await tester.pump();
 }
 
