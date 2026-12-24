@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -16,6 +17,7 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/conversions_page.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/downloading_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/edit_controller.dart';
@@ -38,6 +40,7 @@ import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
 import '../../helpers/fake_external_browser.dart';
+import '../../helpers/fake_item_menu_commands.dart';
 import '../../helpers/fake_library_actions.dart';
 import '../fake_conversion_controls.dart';
 import '../fake_session_controls.dart';
@@ -179,6 +182,10 @@ class SwitchHarness {
   final conversions = FakeConversionControls();
   final selection = RecordingSelection();
   final review = FakeReview();
+
+  /// What the item menus that were opened are about. Each is anchored and has
+  /// the action Play.
+  final menus = <ItemMenuSubject>{};
   TrackSelectionControls? reviewedSelection;
 
   late BuildContext context;
@@ -216,8 +223,19 @@ class SwitchHarness {
       ),
       conflictedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
       rejectedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
+      itemMenuStateProvider.overrideWithBuild((_, menu) {
+        menus.add(menu.subject);
+        return ItemMenuState(
+          head: null,
+          actions: const [ItemAction(.play, label: 'Play')],
+          isAnchored: true,
+          isOpen: true,
+        );
+      }),
+      itemMenuCommandsProvider.overrideWith((_, _) => FakeItemMenuCommands()),
     ],
     child: MaterialApp(
+      builder: (_, navigator) => OsmlTheme(tokens: .dark, child: navigator!),
       home: SessionHost(
         root: Consumer(
           builder: (context, ref, _) {

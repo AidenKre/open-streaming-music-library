@@ -29,6 +29,7 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
@@ -117,6 +118,22 @@ void openDestination(
     case RunsAction(:final run):
       run(context, ref);
   }
+}
+
+/// Opens destinations as the app's [DestinationSwitch] answers them, with what
+/// [openDestination] takes.
+class SwitchOpener implements DestinationOpener {
+  const SwitchOpener(this.context, this.ref);
+
+  final BuildContext context;
+  final WidgetRef ref;
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) =>
+      throw UnimplementedError();
+
+  @override
+  void open(Destination destination) => throw UnimplementedError();
 }
 
 /// An action whose sheets and dialogs open above the shell, on the session's
