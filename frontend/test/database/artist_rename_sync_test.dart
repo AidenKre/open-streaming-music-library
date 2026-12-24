@@ -53,6 +53,7 @@ const _catalogOnServer = {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _albumNameTests();
+  _partlySyncedBatchTests();
   _singlesTests();
   _orderTests();
 }
@@ -133,26 +134,57 @@ void _albumNameTests() {
     expect(await h.catalog(), _catalogOnServer);
   });
 
-  test('an album stays with the artist the server gave it when its other '
-      'track is deleted after the answer', () async {
-    final device = await _MergingDevice.start();
-    final h = device.h;
-    await device.syncPage(['q', 'a']);
-    await device.syncPage(['c']);
-    await device.recordAnswer();
-    await syncEntries(h.db, await seedTestBinding(h.db), [
-      for (final (i, uuid) in ['b', 's', 'u'].indexed)
-        {'type': 'delete', 'revision': 40 + i, 'uuid_id': uuid, 'track': null},
-    ]);
-    expect(await h.catalog(), {
-      'artists': {4: 'Quintet'},
-      'albums': _catalogOnServer['albums'],
-      'tracks': {
-        'q': '4/1 Quintet, Quintet, Dawn',
-        'a': '4/3 Quintet, Quintet, Morning',
-        'c': '4/2 Quintet, Quintet, Evening',
+  for (final isAnswerFirst in [true, false]) {
+    test(
+      'an album stays with the artist the server gave it when its other '
+      'track is deleted ${isAnswerFirst ? 'after' : 'before'} the answer',
+      () async {
+        final device = await _MergingDevice.start();
+        final h = device.h;
+        await device.syncPage(['q', 'a']);
+        await device.syncPage(['c']);
+        if (isAnswerFirst) await device.recordAnswer();
+        await syncEntries(h.db, await seedTestBinding(h.db), [
+          for (final (i, uuid) in ['b', 's', 'u'].indexed)
+            {
+              'type': 'delete',
+              'revision': 40 + i,
+              'uuid_id': uuid,
+              'track': null,
+            },
+        ]);
+        if (!isAnswerFirst) await device.recordAnswer();
+        expect(await h.catalog(), {
+          'artists': {4: 'Quintet'},
+          'albums': _catalogOnServer['albums'],
+          'tracks': {
+            'q': '4/1 Quintet, Quintet, Dawn',
+            'a': '4/3 Quintet, Quintet, Morning',
+            'c': '4/2 Quintet, Quintet, Evening',
+          },
+        });
       },
-    });
+    );
+  }
+}
+
+void _partlySyncedBatchTests() {
+  test('the tracks of a batch edit that a sync has not brought yet keep the '
+      'edit once the answer is recorded', () async {
+    final h = await EditOutboxHarness.seeded(testDatabase());
+    final batch = await h.batchEntry(
+      await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Folk'}),
+    );
+    await h.db.keepBatchSent(batch.id);
+    // Someone has cleared the genre on the server meanwhile.
+    final onServer = placedTrack('a', (7, 'The Band'), (3, 'Morning'), 1970);
+    await syncEntries(h.db, await seedTestBinding(h.db), [
+      _MergingDevice._entry(onServer, 32),
+    ]);
+
+    await h.db.settleSavedBatch(batch.id, {'a': 30, 'b': 31});
+    expect(await h.shown('a', 'genre'), isNull);
+    expect(await h.shown('b', 'genre'), 'Folk');
   });
 }
 
