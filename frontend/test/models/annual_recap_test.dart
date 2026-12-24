@@ -121,7 +121,7 @@ void main() {
       expect(next.isYearSoFar, isFalse);
     });
 
-    test('the generated time is the token\'s captured now (SC-20)', () {
+    test('the generated time is the token\'s captured now', () {
       final token = tokenAt(now);
       final recap = AnnualRecap.fromStats(stats(2025), token);
       expect(recap.generatedAtUtcMs, now);
@@ -257,7 +257,7 @@ void main() {
       expect(recap.busiestMonth!.startUtcMs, utc(2025, 1));
     });
 
-    test('isEmpty: no listening time (review F4)', () {
+    test('isEmpty: no listening time', () {
       expect(
         AnnualRecap.fromStats(stats(2025, monthly: [0]), tokenAt(now)).isEmpty,
         isTrue,

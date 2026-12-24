@@ -14,6 +14,7 @@ from app.database.identity_states import (
     IDENTITY_COLUMNS,
     STALE_REASONS,
 )
+from app.database.revisions import FileFacts, Revisions
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -39,6 +40,24 @@ class IdentityWrites:
             return values
         columns = identity_to_columns(identity)
         return {name: columns[name] for name in IDENTITY_COLUMNS}
+
+    @staticmethod
+    def _bit_depth(identity: "AudioIdentity | None") -> int | None:
+        """The bit depth an analysis found: None for a lossy file and without a result."""
+        return IdentityWrites._identity_column_values(identity)["bits_per_sample"]
+
+    @staticmethod
+    def _record_worker_facts_in(conn: Connection, uuid_id: str, values: Mapping[str, Any]) -> None:
+        """Record on the track what a worker step's identity ``values`` say of its
+        file. An exact step carries the bit depth it found and a fresh stat of the
+        file it read: its size heals a writer that missed one. A step without a
+        stat heals nothing."""
+        facts: FileFacts = {}
+        if values.get("stat_size") is not None:
+            facts["file_size"] = values["stat_size"]
+        if "bits_per_sample" in values:
+            facts["bits_per_sample"] = values["bits_per_sample"]
+        Revisions._record_file_facts_in(conn, uuid_id, facts)
 
     @staticmethod
     def _drop_open_pairs_in(conn: Connection, uuid_id: str, kind: str) -> None:
@@ -117,8 +136,8 @@ class IdentityWrites:
         / 'settle' the audio changed, so the digest is cleared (unknown until
         recomputed, never a wrong exact match), open exact pairs are dropped,
         and the fingerprint is re-pended unless it is 'unavailable' (a mark
-        never claims a fingerprinter exists). Returns whether a row existed;
-        never inserts one."""
+        never claims a fingerprinter exists); the track's bit depth is unknown
+        again too. Returns whether a row existed; never inserts one."""
         if reason not in STALE_REASONS:
             raise ValueError(f"unknown audio identity stale reason {reason!r}")
         fp_state = (
@@ -138,6 +157,7 @@ class IdentityWrites:
         )
         if cursor.rowcount > 0 and reason != "tag_write":
             IdentityWrites._drop_open_pairs_in(conn, uuid_id, "exact")
+            Revisions._record_file_facts_in(conn, uuid_id, {"bits_per_sample": None})
         return cursor.rowcount > 0
 
     @staticmethod
@@ -159,13 +179,18 @@ class IdentityWrites:
         removed in the same transaction (dismissed pairs stay). The old stat
         snapshot described the old master: it is replaced by ``stat`` (the new
         master's, stored only when an identity value is written), else NULL.
-        The track's ``file_size`` is written from ``stat`` too (NULL without one):
-        the size of the placed file, never the old master's."""
-        conn.execute(
-            "UPDATE tracks SET file_size = ? WHERE uuid_id = ?",
-            (None if stat is None else stat[0], uuid_id),
-        )
+        The track's ``file_size`` is written from ``stat`` too (NULL without one),
+        and its bit depth from ``identity``: those of the placed file, never the
+        old master's."""
         values = IdentityWrites._identity_column_values(identity)
+        Revisions._record_file_facts_in(
+            conn,
+            uuid_id,
+            {
+                "file_size": None if stat is None else stat[0],
+                "bits_per_sample": values["bits_per_sample"],
+            },
+        )
         values.update(match_state="pending", priority=0, attempts=0, next_attempt_at=None)
         values.update(IdentityWrites._stat_columns(values["exact_state"], stat))
         sets = [f"{n} = ?" for n in values]

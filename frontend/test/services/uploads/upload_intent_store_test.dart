@@ -343,7 +343,7 @@ void main() {
   // A row of an earlier sign-in (a rotated binding) is dead. When the current
   // binding's server listing names its item, the item is adopted for the
   // current binding afresh, never re-bound: nothing the dead row held is kept.
-  group('7-R2-02 a listed item with a row of an earlier sign-in', () {
+  group('a listed item with a row of an earlier sign-in', () {
     UploadItem listed(
       String uuid, {
       String state = 'review_ready',

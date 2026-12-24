@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/ui/downloading_page.dart';
@@ -13,10 +14,12 @@ import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_uploads_controls.dart';
+import '../shell/destination_switch_harness.dart' show pageOf;
 
 /// The top bar renders the derived TopBarAction list and navigates through
 /// the session host.
@@ -32,7 +35,7 @@ void main() {
   });
 
   Widget shell({List<Object> overrides = const []}) => harness.wrap(
-    SessionHost(
+    signedInApp(
       root: Navigator(
         onGenerateRoute: (_) => MaterialPageRoute<void>(
           builder: (_) => Consumer(
@@ -47,7 +50,7 @@ void main() {
     overrides: overrides.cast(),
   );
 
-  testWidgets('Phase 4 shows Downloads and Settings only', (tester) async {
+  testWidgets('shows Downloads and Settings only', (tester) async {
     await tester.pumpWidget(shell());
     final tooltips = [
       for (final b in tester.widgetList<IconButton>(find.byType(IconButton)))
@@ -113,7 +116,7 @@ void main() {
   Widget uploadsShell({AppInfo appInfo = const AppInfo()}) {
     final fake = FakeUploadsControls(overview: fakeUploadsOverview(const []));
     return harness.wrap(
-      SessionHost(
+      signedInApp(
         root: Navigator(
           onGenerateRoute: (_) => MaterialPageRoute<void>(
             builder: (_) => Consumer(
@@ -183,9 +186,6 @@ void main() {
   });
 
   test('the uploads destination is the Uploads page', () {
-    expect(
-      sessionDestinationPage(SessionDestination.uploads),
-      isA<UploadsPage>(),
-    );
+    expect(pageOf(const OpenUploads()), isA<UploadsPage>());
   });
 }
