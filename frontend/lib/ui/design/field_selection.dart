@@ -187,7 +187,9 @@ class FieldSelection extends ChangeNotifier {
       .last => (_selection.start, offset <= _selection.start),
     };
     if (isPast) return;
-    _select(TextSelection(baseOffset: fixed, extentOffset: offset), .drag);
+    // As a drag it would scroll to the other end on Android.
+    _select(TextSelection(baseOffset: fixed, extentOffset: offset), .toolbar);
+    _editing.bringIntoView(TextPosition(offset: offset));
   }
 
   /// Does [edit] and closes the menu, but for one that selects.

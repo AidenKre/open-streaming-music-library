@@ -40,6 +40,9 @@ enum FrameMarks {
 
 typedef _EdgeMarks = ({String level, String upright});
 
+/// How far the marks of a frame reach out of it, and into it.
+const frameMarksReach = EdgeInsets.all(4);
+
 /// Types [marks] along the four edges of [frame], half of each outside, and a
 /// '+' on each corner.
 ///

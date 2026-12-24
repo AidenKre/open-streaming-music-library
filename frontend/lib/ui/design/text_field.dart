@@ -220,7 +220,7 @@ class TextField extends StatefulWidget {
   /// when the page scrolls. It is not shown while the frame is out of sight.
   ///
   /// The list opens once the user has typed or deleted something and there are
-  /// any. It closes with a choice, Escape, a press outside of it and the field,
+  /// any. It closes with a choice, Escape, a press outside of it and the frame,
   /// and the loss of the focus, and then stays closed until something is typed
   /// again, whatever new ones are given.
   ///
@@ -346,26 +346,21 @@ class _TextFieldState extends State<TextField> {
     // In one region with every other field, so that a press on the clear
     // button of one does not take the focus from another.
     child: TextFieldTapRegion(
-      child: TapRegion(
-        groupId: this,
-        onTapOutside: (_) => _closeOverlays(),
-        child: Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          includeSemantics: false,
-          onFocusChange: _focusMoved,
-          onKeyEvent: _keyPressed,
-          child: OsmlLayoutBuilder(
-            builder: (context, layout) => ListenableBuilder(
-              listenable: Listenable.merge([
-                _focusNode,
-                _controller,
-                _selection,
-                _suggestions,
-              ]),
-              builder: (context, _) =>
-                  _buildParts(context, _measuresIn(layout)),
-            ),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: _focusMoved,
+        onKeyEvent: _keyPressed,
+        child: OsmlLayoutBuilder(
+          builder: (context, layout) => ListenableBuilder(
+            listenable: Listenable.merge([
+              _focusNode,
+              _controller,
+              _selection,
+              _suggestions,
+            ]),
+            builder: (context, _) => _buildParts(context, _measuresIn(layout)),
           ),
         ),
       ),
@@ -393,21 +388,25 @@ class _TextFieldState extends State<TextField> {
               ),
             ),
           ),
-        Stack(
-          fit: .passthrough,
-          children: [
-            Semantics(
-              container: true,
-              label: _name,
-              hint: _spokenHint,
-              enabled: widget.enabled,
-              onTap: widget.enabled
-                  ? () => _typing.currentState!.requestKeyboard()
-                  : null,
-              child: _buildFrame(measures),
-            ),
-            ..._buildOverlays(),
-          ],
+        TapRegion(
+          groupId: this,
+          onTapOutside: (_) => _closeOverlays(),
+          child: Stack(
+            fit: .passthrough,
+            children: [
+              Semantics(
+                container: true,
+                label: _name,
+                hint: _spokenHint,
+                enabled: widget.enabled,
+                onTap: widget.enabled
+                    ? () => _typing.currentState!.requestKeyboard()
+                    : null,
+                child: _buildFrame(measures),
+              ),
+              ..._buildOverlays(),
+            ],
+          ),
         ),
         if (widget.error ?? widget.helper case final line?)
           Padding(

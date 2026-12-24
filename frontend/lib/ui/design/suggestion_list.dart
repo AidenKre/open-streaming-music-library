@@ -10,10 +10,8 @@ import 'menu_paper.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
+import 'typed_frame.dart';
 import 'window_margins.dart';
-
-/// How far the marks of a frame reach out of it, and into it.
-const _marksReach = 4.0;
 
 /// The open [suggestions] below each other on a piece of paper, over the whole
 /// window. It stands below [frame] and is as wide with its marks, or above it
@@ -32,7 +30,9 @@ class SuggestionList extends StatelessWidget {
     return CustomSingleChildLayout(
       delegate: _AtFrame(
         // So that it covers the marks of the fields behind it too.
-        const EdgeInsets.symmetric(horizontal: _marksReach).inflateRect(frame),
+        EdgeInsets.symmetric(
+          horizontal: frameMarksReach.left,
+        ).inflateRect(frame),
         margins:
             windowMargins(MediaQuery.of(context)) +
             const EdgeInsets.symmetric(vertical: 8),
@@ -44,7 +44,7 @@ class SuggestionList extends StatelessWidget {
         label: '${names.length} suggestion${names.length == 1 ? '' : 's'}',
         child: MenuPaper(
           seed: 91,
-          padding: const .all(_marksReach),
+          padding: frameMarksReach,
           child: Column(
             crossAxisAlignment: .stretch,
             children: [

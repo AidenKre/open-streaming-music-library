@@ -19,6 +19,10 @@ final _name = named('name');
 
 final _systems = TargetPlatformVariant(systemsOfFields);
 
+/// Wider than a field of 240 pixels.
+const _wideText =
+    'salt and signal by mira velde and the players of the old harbour hall';
+
 const _edits = ['Cut', 'Copy', 'Paste', 'Select all'];
 
 /// What the open edit menu offers, from left to right; empty while it is
@@ -130,6 +134,7 @@ void main() {
   _mouseTests();
   _pasteTests();
   _handleTests();
+  _handlePlaceTests();
   _offerTests();
   _editTests();
   _closingTests();
@@ -175,8 +180,7 @@ void _mouseTests() {
 
   testWidgets('a mouse dragged on from two presses keeps the word it started '
       'on while the text scrolls under it', (tester) async {
-    const text =
-        'salt and signal by mira velde and the players of the old harbour hall';
+    const text = _wideText;
     final signal = (text.indexOf('signal'), text.indexOf(' by'));
     await showFields(tester, width: 240, [_field(text: text)]);
     final frame = tester.getRect(_name);
@@ -405,6 +409,40 @@ void _handleTests() {
       }
     });
   }
+}
+
+void _handlePlaceTests() {
+  testWidgets(
+    'the first handle of a selection wider than the field follows the finger',
+    variant: _systems,
+    (tester) async {
+      FakeClipboard(tester, text: 'lindholm');
+      await showFields(tester, width: 240, [
+        const SizedBox(height: 150),
+        _field(text: _wideText),
+      ]);
+      await _longPress(tester, _before(tester, 1));
+      await _press(tester, 'Select all');
+      expect(_selected(tester), (0, _wideText.length));
+      tester
+          .widget<EditableText>(find.byType(EditableText))
+          .scrollController!
+          .jumpTo(0);
+      await tester.pumpAndSettle();
+
+      final firstLetter = letterIn(tester, _name, 0);
+      final grip = firstLetter.bottomLeft + const Offset(-4, 8);
+      final finger = await tester.startGesture(grip);
+      for (var step = 1; step <= 13; step++) {
+        await finger.moveTo(grip + Offset(6.0 * step, 0));
+        await tester.pump();
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(_selected(tester), (9, _wideText.length));
+      expect(letterIn(tester, _name, 0), firstLetter);
+    },
+  );
 
   testWidgets('a word selected by a finger has a handle at both lower corners, '
       'and one selected by a mouse has none', (tester) async {
@@ -504,6 +542,9 @@ void _closingTests() {
     'a finger outside': (tester) => tester.tapAt(outsideFields),
     'a mouse outside': (tester) =>
         tester.tapAt(outsideFields, kind: PointerDeviceKind.mouse),
+    'a finger on the label': (tester) => tester.tapAt(
+      tester.getRect(find.byType(TextField)).topRight + const Offset(-6, 6),
+    ),
     'a tap in the field': (tester) => tester.tapAt(_before(tester, 1)),
     'a typed letter': (tester) => typeIn(tester, _name, 'a'),
     'Escape': (tester) => pressKey(tester, LogicalKeyboardKey.escape),

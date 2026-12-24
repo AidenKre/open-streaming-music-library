@@ -4,6 +4,7 @@ import 'loose_paper.dart';
 import 'osml_theme.dart';
 import 'paper_grain.dart';
 import 'scrolling_content.dart';
+import 'typed_frame.dart';
 
 /// The paper of a menu, or of a list that opens like one: with a typed frame, a
 /// [PaperGrain], a soft shadow, and a hatched print in the first ink that shows
@@ -21,14 +22,14 @@ class MenuPaper extends StatelessWidget {
   /// Picks how the paper is cut and the marks of its frame.
   final int seed;
 
-  /// From the edges of the paper to [child], 4 pixels or more above and below.
+  /// From the edges of the paper to [child], [frameMarksReach] or more above
+  /// and below.
   final EdgeInsets padding;
 
   final Widget child;
 
-  /// How far the marks of the frame reach into the paper. What scrolls goes out
-  /// of sight there.
-  static const _marksRoom = EdgeInsets.symmetric(vertical: 4);
+  /// What scrolls goes out of sight at the marks of the frame.
+  static final _marksRoom = EdgeInsets.symmetric(vertical: frameMarksReach.top);
 
   @override
   Widget build(BuildContext context) => LoosePaper(
