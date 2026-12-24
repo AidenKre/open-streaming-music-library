@@ -88,10 +88,7 @@ Future<void> _draw(
         osmlThemes[theme]!,
         OsmlMotion(
           allowed: scene.allowsMotion,
-          child: SampleApp(
-            cover: cover,
-            spec: _spec(scene, isWide: isWide),
-          ),
+          child: SampleApp(cover: cover, spec: _spec(scene, window)),
         ),
       ),
       beforeCapture: (tester) async {
@@ -116,14 +113,15 @@ Future<void> _draw(
   }
 }
 
-/// The page of the approved drawings, whose first line is that of Home.
-PageSpec _spec(StateScene scene, {required bool isWide}) => PageSpec(
+/// The page of the approved drawings, whose first line is that of Home. A small
+/// window has no room for its settings.
+PageSpec _spec(StateScene scene, Size window) => PageSpec(
   leading: const AppMark(lettering: 'aiden music', label: 'Aiden Music'),
   headerButtons: [
-    if (!isWide)
+    if (window == compactWindow)
       Button(label: 'Settings', kind: .quiet, sign: .settings, onTap: () {}),
   ],
-  body: scene.body(isWide: isWide),
+  body: scene.body(isWide: window == wideWindow),
 );
 
 /// All words and buttons of the page are whole between the sides of the

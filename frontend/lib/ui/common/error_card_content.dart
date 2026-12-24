@@ -65,7 +65,8 @@ class ErrorCardContent extends StatelessWidget {
   /// Whether the card is wide enough for the words to stand beside the mark.
   final bool isRoomy;
 
-  /// Whether a title too long for its line scrolls. Otherwise it is cut.
+  /// Whether a title too long for its line scrolls. Otherwise it is cut, or
+  /// wraps where [OsmlMotion] does not allow motion.
   final bool scrollsTitle;
 
   final ValueChanged<PageAction> onAction;
@@ -149,25 +150,27 @@ class ErrorCardContent extends StatelessWidget {
     );
   }
 
-  Widget _title(BuildContext context) => Padding(
-    padding: EdgeInsets.only(left: _measures.titleLeft),
-    child: OsmlMotion(
-      allowed: scrollsTitle && OsmlMotion.allowedOf(context),
-      child: Marquee(
-        lines: [
-          MarqueeLine(
-            status.message,
-            step: .title,
-            style: TextStyle(
-              color: context.osml.color(.error),
-              fontSize: _measures.titleSize,
-              fontWeight: const FontWeight(650),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
+  Widget _title(BuildContext context) {
+    final osml = context.osml;
+    final style = TextStyle(
+      color: osml.color(.error),
+      fontSize: _measures.titleSize,
+      fontWeight: const FontWeight(650),
+    );
+    return Padding(
+      padding: EdgeInsets.only(left: _measures.titleLeft),
+      child: OsmlMotion.allowedOf(context)
+          ? OsmlMotion(
+              allowed: scrollsTitle,
+              child: Marquee(
+                lines: [
+                  MarqueeLine(status.message, step: .title, style: style),
+                ],
+              ),
+            )
+          : Text(status.message, style: osml.type(.title).merge(style)),
+    );
+  }
 }
 
 /// The buttons, equally wide in a narrow card and from the left in a roomy one.
