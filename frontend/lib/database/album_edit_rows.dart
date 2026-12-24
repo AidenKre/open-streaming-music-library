@@ -95,8 +95,11 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     return true;
   }
 
+  /// Another album of the artist with the name loses its row: an edit saved
+  /// meanwhile gave it the name, which on the server merged the two, and the
+  /// next sync brings its tracks.
   Future<void> _writeAlbumRow(int id, String? name, int? year) => customUpdate(
-    'UPDATE albums SET name = ?, "year" = ? WHERE id = ?',
+    'UPDATE OR REPLACE albums SET name = ?, "year" = ? WHERE id = ?',
     variables: [Variable(name), Variable(year), Variable.withInt(id)],
     updates: {albums},
     updateKind: UpdateKind.update,

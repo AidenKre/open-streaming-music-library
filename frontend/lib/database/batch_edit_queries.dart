@@ -15,6 +15,8 @@ mixin _BatchEditQueries
     on _$AppDatabase, _SearchIndex, _AlbumEditRows, _EditOutboxQueries {
   /// The first batch to send, now marked as sent: a waiting one that is not in
   /// [leavingOut] and shares no track with an earlier edit that is still open.
+  /// The rename of an artist also waits for every earlier batch that can change
+  /// names: whether it merges two artists depends on them.
   Future<OutgoingBatch?> takeBatchToSend({required Set<int> leavingOut}) =>
       transaction(() async {
         final row = await customSelect(
@@ -25,6 +27,10 @@ mixin _BatchEditQueries
           'WHERE own.edit_id = e.id '
           'AND EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
           'WHERE earlier.uuid_id = own.uuid_id AND earlier.id < e.id '
+          "AND earlier.status <> '${PendingEditStatus.rejected}')) "
+          'AND (NOT ${_isRename('e')} OR NOT EXISTS ('
+          'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
+          'AND (earlier.album_id IS NOT NULL OR ${_isRename('earlier')}) '
           "AND earlier.status <> '${PendingEditStatus.rejected}')) "
           'ORDER BY e.id LIMIT 1',
           readsFrom: {pendingEdits, pendingBatchTracks},
@@ -41,6 +47,11 @@ mixin _BatchEditQueries
           sentBefore: entry.sent,
         );
       });
+
+  /// Whether [entry], a row of `pending_edits`, gives an artist another name.
+  static String _isRename(String entry) =>
+      "(json_extract($entry.values_json, '\$.$newArtistNameField') "
+      'IS NOT NULL)';
 
   /// How many rows it wrote: 0 when the entry is gone.
   Future<int> _writeEntry(int id, PendingEditsCompanion values) =>

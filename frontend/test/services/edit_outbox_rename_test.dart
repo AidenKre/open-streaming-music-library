@@ -111,6 +111,7 @@ void main() {
   _shownTests();
   _refusalTests();
   _syncTests();
+  _deletionTests();
   _conflictTests();
   _propertyTests();
 }
@@ -328,21 +329,60 @@ void _refusalTests() {
     expect(await h.catalog(), before);
   });
 
-  test('a refusal gives the old name back though another artist was given it '
-      'meanwhile', () async {
-    final h = await _app();
-    final first = await h.rename(theBand, 'Octet');
-    final second = await h.rename(_quintet, 'The Band');
-    expect(await h.artists(), {4: 'The Band', 5: 'Various', 7: 'Octet'});
-    await h.db.settleSavedBatch((await h.batchEntry(second)).id, {
-      'q': 8,
-      'r': 9,
-    });
+  test('a merge is not shown when the artist has the new album name '
+      'already', () async {
+    final h = await _app([
+      ..._others,
+      const SeedTrack(
+        uuid: 'z',
+        title: 'Zeal',
+        artistId: 7,
+        artist: 'The Band',
+        albumId: 11,
+        album: 'MORNING (the band)',
+      ),
+    ]);
+    final before = await h.catalog();
+    final id = await h.rename(theBand, 'Quintet');
+    final waiting = await h.catalog();
+    expect(waiting['artists'], before['artists']);
+    expect(waiting['albums'], before['albums']);
+    expect(await h.shown('c', 'artist'), 'Quintet');
 
-    await h.takeBack(first);
-    expect((await h.artists())[7], 'The Band');
-    expect(await h.foundArtists('Octet'), isEmpty);
+    await h.takeBack(id);
+    expect(await h.catalog(), before);
   });
+
+  for (final (what, edit) in [
+    ('rename', (EditOutboxHarness h) => h.rename(theBand, 'Octet')),
+    (
+      'album edit',
+      (EditOutboxHarness h) =>
+          h.editAll(firstAlbum, ['a', 'b'], {'album': 'Noon'}),
+    ),
+  ]) {
+    test('a rename is sent after an earlier $what that the server keeps '
+        'waiting, and meets the old names once that one is refused', () async {
+      final server = EditServer()..answerOnce(diskFull);
+      final h = await EditOutboxHarness.onServer(testDatabase(), server);
+      await seedLibrary(h.db, _others);
+      final first = await edit(h);
+      final second = await h.rename(_quintet, 'The Band');
+
+      await h.outbox.flush();
+      expect([for (final sent in server.batches) sent['batch_id']], [first]);
+
+      await h.takeBack(first);
+      expect(await h.artists(), {5: 'Various', 7: 'The Band'});
+      expect(
+        (await h.catalog())['albums'],
+        containsPair(1, 'morning (Quintet) by The Band'),
+      );
+      expect(await h.foundArtists('Octet'), isEmpty);
+      await h.outbox.flush();
+      expect(server.batches.last['batch_id'], second);
+    });
+  }
 }
 
 void _syncTests() {
@@ -418,7 +458,9 @@ void _syncTests() {
       12: 'Evening by Nonet',
     });
   });
+}
 
+void _deletionTests() {
   test('a merge whose tracks were all deleted on the server leaves nothing of '
       'the old artist', () async {
     final h = await _app();
@@ -438,6 +480,34 @@ void _syncTests() {
     });
     expect(await h.foundArtists('Band'), isEmpty);
   });
+
+  for (final name in ['Octet', 'Quintet']) {
+    test('an artist whose tracks were deleted on the server does not come back '
+        'when the new name "$name" is refused', () async {
+      final h = await _app();
+      final id = await h.rename(theBand, name);
+      await syncEntries(h.db, await seedTestBinding(h.db), [
+        for (final (i, uuid) in ['a', 'b', 'c', 's', 't'].indexed)
+          {
+            'type': 'delete',
+            'revision': 20 + i,
+            'uuid_id': uuid,
+            'track': null,
+          },
+      ]);
+
+      await h.takeBack(id);
+      expect(await h.catalog(), {
+        'artists': {4: 'Quintet', 5: 'Various'},
+        'albums': {1: 'morning by Quintet', 6: 'Evening by Various'},
+        'tracks': {
+          'q': '4/1 Quintet, Quintet, morning',
+          'r': '4/8 Quintet, Quintet, null',
+          'v': '5/6  the band, Various, Evening',
+        },
+      });
+    });
+  }
 }
 
 void _conflictTests() {

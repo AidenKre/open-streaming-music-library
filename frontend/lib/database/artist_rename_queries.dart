@@ -277,9 +277,6 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     mode: InsertMode.insertOrReplace,
   );
 
-  /// Another artist with the name loses its row: an edit saved meanwhile gave
-  /// it the name, which on the server merged the two, and the next sync brings
-  /// its tracks.
   Future<void> _putArtist(int id, String name) => into(artists).insert(
     ArtistsCompanion(id: Value(id), name: Value(name)),
     mode: InsertMode.insertOrReplace,
