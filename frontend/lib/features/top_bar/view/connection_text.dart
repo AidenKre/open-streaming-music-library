@@ -13,6 +13,14 @@ import 'package:frontend/ui/design/tokens.dart';
 class ConnectionText extends ConsumerWidget {
   const ConnectionText({super.key});
 
+  /// How far the line stands below the middle of the bar.
+  static const _drop = Offset(0, 1.5);
+
+  /// How far each sign stands from the middle of its room in the line. The star
+  /// is drawn in the upper half of its box.
+  static const _starShift = Offset(-0.5, 2.25);
+  static const _crossShift = Offset(-2.5, -0.75);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final (isOffline, trackCount) = ref.watch(
@@ -27,21 +35,35 @@ class ConnectionText extends ConsumerWidget {
       child: Semantics(
         label: [connection, ?count].join(', '),
         excludeSemantics: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Sign(isOffline ? .close : .done, label: connection, ink: ink),
-            const SizedBox(width: 5),
-            _Words(
-              connection,
-              ink: ink,
-              weight: isOffline ? const FontWeight(520) : null,
+        child: Builder(
+          builder: (context) => Transform.translate(
+            offset: _drop * textScaleOf(context),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Transform.translate(
+                  offset:
+                      (isOffline ? _crossShift : _starShift) *
+                      textScaleOf(context),
+                  child: Sign(
+                    isOffline ? .close : .done,
+                    label: connection,
+                    ink: ink,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                _Words(
+                  connection,
+                  ink: ink,
+                  weight: isOffline ? const FontWeight(520) : null,
+                ),
+                if (count != null) ...[
+                  SizedBox(width: context.osml.space(.md)),
+                  _Words(count, ink: .textMuted),
+                ],
+              ],
             ),
-            if (count != null) ...[
-              SizedBox(width: context.osml.space(.md)),
-              _Words(count, ink: .textMuted),
-            ],
-          ],
+          ),
         ),
       ),
     );
