@@ -2,16 +2,12 @@
 // rows have one name: the one that gives it up and the one that gets it.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
-import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/library_seed.dart';
-import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
-import '../helpers/test_sync_service.dart';
 
 void main() {
   _artistTests();
@@ -27,25 +23,6 @@ Future<EditOutboxHarness> _app([List<SeedTrack> more = const []]) async {
 }
 
 extension on EditOutboxHarness {
-  /// Saves the page of a sync that brings [tracks], from [revision] on.
-  Future<void> syncPage(List<SeedTrack> tracks, {int revision = 20}) async =>
-      syncEntries(db, await seedTestBinding(db), [
-        for (final (i, track) in tracks.indexed)
-          seedTrackEntry(track, revision: revision + i),
-      ]);
-
-  Future<String> rename(ArtistScope artist, String newName) async =>
-      (await outbox.enqueueBatch(
-        target: artist,
-        tracks: await outbox.tracksToRename(artist),
-        edit: const MetadataEdit.empty().set(newArtistNameField, newName),
-        writeMode: EditWriteMode.dbOnly,
-      ))!;
-
-  Future<Map<int, String>> artists() async => {
-    for (final row in await db.select(db.artists).get()) row.id: row.name,
-  };
-
   /// The artist and album that [uuids] are listed under.
   Future<List<(int?, int?)>> places(List<String> uuids) async {
     final rows = {
@@ -72,10 +49,10 @@ void _artistTests() {
       placedTrack('q', old, (1, 'morning')),
       placedTrack('r', old, (8, null)),
     ]);
-    await h.syncPage([
+    await h.syncTracks([
       for (final (uuid, artist, album) in firstPage)
         placedTrack(uuid, artist, album),
-    ]);
+    ], revision: 20);
   });
 
   test('a new name that two artists have merges into the one with the lowest '
@@ -105,7 +82,7 @@ void _artistTests() {
     final id = await h.rename(theBand, 'Quintet');
     expect(await h.places(['a']), [(4, 3)]);
 
-    await h.syncPage([
+    await h.syncTracks([
       placedTrack('q', (4, 'Sextet'), (1, 'Evening')),
       placedTrack('o', (4, 'Sextet'), (13, 'Morning')),
       placedTrack('r', (4, 'Sextet'), (15, null)),
@@ -130,6 +107,25 @@ void _artistTests() {
     await h.rename(const ArtistScope(artistId: 12), 'QUINTET');
     expect(await h.artists(), {4: 'Quintet', 7: 'The Band', 12: 'QUINTET'});
   });
+
+  test('a rename of one of two artists with one name leaves the tracks of the '
+      'other as they are, before and after the next page', () async {
+    const artist = ArtistScope(artistId: 12);
+    final previews = h.container.read(artistMergePreviewsProvider);
+    expect((await previews.read(artist, 'the band'))?.changedTracks, 1);
+    await h.rename(artist, 'Nonet');
+    expect(await h.artists(), {4: 'Quintet', 7: 'The Band', 12: 'Nonet'});
+    expect(await h.shown('n', 'artist'), 'Nonet');
+    for (final uuid in ['o', 'p', 'q', 'r']) {
+      expect(await h.shown(uuid, 'artist'), 'Quintet', reason: uuid);
+    }
+
+    await h.syncTracks([
+      placedTrack('q', (4, 'Sextet'), (1, 'Evening')),
+    ], revision: 30);
+    expect(await h.shown('q', 'artist'), 'Sextet');
+    expect(await h.shown('n', 'artist'), 'Nonet');
+  });
 }
 
 void _albumTests() {
@@ -137,9 +133,9 @@ void _albumTests() {
       'those two shows its new year', () async {
     final h = await _app();
     await h.editAll(otherAlbum, ['c'], {'year': 1999});
-    await h.syncPage([
+    await h.syncTracks([
       placedTrack('n', (7, 'The Band'), (22, 'Evening'), 1990),
-    ]);
+    ], revision: 20);
     const between = {
       3: ('Morning', 1970),
       2: ('Evening', 1999),
@@ -151,7 +147,7 @@ void _albumTests() {
     expect(await h.albumRows(), between);
     expect(await h.shown('a', 'album'), 'EVENING');
 
-    await h.syncPage([
+    await h.syncTracks([
       placedTrack('c', (7, 'The Band'), (2, 'Dusk'), 1980),
     ], revision: 30);
     final synced = {...between, 2: ('Dusk', 1999)};
@@ -167,10 +163,10 @@ void _takeBackTests() {
     final h = await _app();
     final album = await h.editAll(firstAlbum, ['a', 'b'], {'album': 'Sunrise'});
     final artist = await h.rename(theBand, 'Octet');
-    await h.syncPage([
+    await h.syncTracks([
       placedTrack('n', (7, 'The Band'), (22, 'Morning'), 1990),
       placedTrack('o', (12, 'The Band'), (23, 'Noon'), 1991),
-    ]);
+    ], revision: 20);
     expect(await h.artists(), {7: 'Octet', 12: 'The Band'});
 
     await h.takeBack(artist);

@@ -123,19 +123,6 @@ Future<EditOutboxHarness> _app([List<SeedTrack> more = _others]) async {
 }
 
 extension on EditOutboxHarness {
-  Future<String> rename(ArtistScope artist, String newName) async =>
-      (await outbox.enqueueBatch(
-        target: artist,
-        tracks: await outbox.tracksToRename(artist),
-        edit: const MetadataEdit.empty().set(newArtistNameField, newName),
-        writeMode: EditWriteMode.dbOnly,
-      ))!;
-
-  Future<Map<int, String>> artists() async => {
-    for (final row in await db.watchArtists().first)
-      row.read<int>('id'): row.read<String>('name'),
-  };
-
   /// The artists and albums as their lists have them, and of each track the
   /// ids of its artist and album and its tags.
   Future<Map<String, Object?>> catalog() async => {
@@ -158,13 +145,6 @@ extension on EditOutboxHarness {
             '${t.artist}, ${t.albumArtist}, ${t.album}',
     },
   };
-
-  /// A library sync that brings [tracks] as the server has them, in a change
-  /// stream that has got to [revision].
-  Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
-      syncEntries(db, await seedTestBinding(db), [
-        for (final track in tracks) seedTrackEntry(track, revision: revision),
-      ]);
 }
 
 void _shownTests() {

@@ -11,6 +11,15 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   Future<Artist?> _artist(int id) =>
       (select(artists)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// The artists whose name has this [tagMatchKey], in the order of their ids.
+  Future<List<Artist>> _artistsNamed(String key) async {
+    final byId = select(artists)..orderBy([(t) => OrderingTerm.asc(t.id)]);
+    return [
+      for (final artist in await byId.get())
+        if (tagMatchKey(artist.name) == key) artist,
+    ];
+  }
+
   /// Null when artist [artistId] keeps its rows and gets the name [newName]: no
   /// other artist has it, or it is the artist's own in other letter case. Of
   /// several artists with the name, the one with the lowest id.
@@ -20,10 +29,7 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     if (key == null || artist == null || tagMatchKey(artist.name) == key) {
       return null;
     }
-    final byId = select(artists)..orderBy([(t) => OrderingTerm.asc(t.id)]);
-    final into = (await byId.get()).firstWhereOrNull(
-      (other) => tagMatchKey(other.name) == key,
-    );
+    final into = (await _artistsNamed(key)).firstOrNull;
     if (into == null) return null;
     final shared = await customSelect(
       'SELECT a.id, a.name FROM albums a '
@@ -49,7 +55,8 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   }
 
   /// The tracks, by uuid, with the name of artist [artistId] as Artist or
-  /// Album artist, whichever artist they are listed under.
+  /// Album artist, whichever artist they are listed under, but not under
+  /// another one of the same name: there the tags name that one.
   Future<List<BatchEditTrack>> tracksNamingArtist(int artistId) async {
     final key = tagMatchKey((await _artist(artistId))?.name);
     if (key == null) return const [];
@@ -62,13 +69,21 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
       for (final tag in tags)
         if (tagMatchKey(tag) == key) tag,
     ];
+    final namesakes = [
+      for (final other in await _artistsNamed(key))
+        if (other.id != artistId) other.id,
+    ];
     return customSelect(
           'SELECT t.uuid_id, t.revision FROM tracks t '
           'JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id '
-          'WHERE tm.artist IN (SELECT value FROM json_each(?1)) '
-          'OR tm.album_artist IN (SELECT value FROM json_each(?1)) '
+          'WHERE (tm.artist IN (SELECT value FROM json_each(?1)) '
+          'OR tm.album_artist IN (SELECT value FROM json_each(?1))) '
+          'AND tm.artist_id NOT IN (SELECT value FROM json_each(?2)) '
           'ORDER BY t.uuid_id',
-          variables: [Variable.withString(jsonEncode(spellings))],
+          variables: [
+            Variable.withString(jsonEncode(spellings)),
+            Variable.withString(jsonEncode(namesakes)),
+          ],
           readsFrom: {tracks, trackmetadata},
         )
         .map(

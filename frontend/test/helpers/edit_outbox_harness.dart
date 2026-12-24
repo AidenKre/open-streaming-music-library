@@ -12,6 +12,7 @@ import 'edit_server.dart';
 import 'library_seed.dart';
 import 'server_binding.dart';
 import 'test_container.dart';
+import 'test_sync_service.dart';
 
 /// The artist of [outboxLibrary], and its album rows.
 const theBand = ArtistScope(artistId: 7);
@@ -133,6 +134,22 @@ class EditOutboxHarness {
     writeMode: mode,
   ))!;
 
+  /// Queues the new name of an artist; the batch's id.
+  Future<String> rename(ArtistScope artist, String newName) async =>
+      (await outbox.enqueueBatch(
+        target: artist,
+        tracks: await outbox.tracksToRename(artist),
+        edit: const MetadataEdit.empty().set(newArtistNameField, newName),
+        writeMode: EditWriteMode.dbOnly,
+      ))!;
+
+  /// A library sync that brings [tracks] as the server has them, in a change
+  /// stream that has got to [revision].
+  Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
+      syncEntries(db, await seedTestBinding(db), [
+        for (final track in tracks) seedTrackEntry(track, revision: revision),
+      ]);
+
   MetadataEdit _edit(Map<String, Object?> values) => values.entries.fold(
     const MetadataEdit.empty(),
     (edit, e) => edit.set(e.key, e.value),
@@ -184,6 +201,12 @@ class EditOutboxHarness {
           for (final track in outboxLibrary) track.uuid,
         })).entries)
       uuid: columns[field],
+  };
+
+  /// The names in the list of artists, by id.
+  Future<Map<int, String>> artists() async => {
+    for (final row in await db.watchArtists().first)
+      row.read<int>('id'): row.read<String>('name'),
   };
 
   /// Name and year of each named album row, by id.
