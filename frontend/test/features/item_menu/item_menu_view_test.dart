@@ -39,8 +39,8 @@ const _drawnAs = <ItemActionKind, (String, OsmlSign, {bool isDestructive})>{
 const _everyAction = [
   ItemAction(.play, label: 'Play'),
   ItemAction(.shuffle, label: 'Shuffle'),
-  ItemAction(.playNext, label: 'Play next', isHoverAction: true),
-  ItemAction(.addToQueue, label: '+ Queue', isHoverAction: true),
+  ItemAction(.playNext, label: 'Play next'),
+  ItemAction(.addToQueue, label: '+ Queue'),
   ItemAction(.goToAlbum, label: 'Go to album'),
   ItemAction(.goToArtist, label: 'Go to artist'),
   ItemAction(.download, label: 'Download'),

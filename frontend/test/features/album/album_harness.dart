@@ -9,6 +9,7 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download/download_queue.dart';
@@ -46,21 +47,31 @@ const longTrackCount = 250;
 /// known. The singles s1 form a grouping (12), and album 15, with n1, has no
 /// name.
 class AlbumHarness extends LibraryHarness {
-  AlbumHarness._({required super.offline, required int onDevice})
-    : _onDevice = onDevice;
+  AlbumHarness._({
+    required super.offline,
+    required int onDevice,
+    required CodecSupport codecs,
+  }) : _onDevice = onDevice,
+       _codecs = codecs;
 
   /// Not listened to yet; [onDevice] is how many tracks of Air are on the
-  /// device.
+  /// device, and [codecs] what that can play.
   static Future<AlbumHarness> create({
     bool offline = false,
     int onDevice = 3,
+    CodecSupport codecs = const CodecSupport.unknown(),
   }) async {
-    final harness = AlbumHarness._(offline: offline, onDevice: onDevice);
+    final harness = AlbumHarness._(
+      offline: offline,
+      onDevice: onDevice,
+      codecs: codecs,
+    );
     await harness.start();
     return harness;
   }
 
   final int _onDevice;
+  final CodecSupport _codecs;
   final downloads = FakeDownloadManager();
   final session = FakeSessionService();
   late final reads = SteeredReads(db);
@@ -71,6 +82,7 @@ class AlbumHarness extends LibraryHarness {
     downloadManagerProvider.overrideWithValue(downloads),
     sessionServiceProvider.overrideWithValue(session),
     browseRepositoryProvider.overrideWithValue(reads),
+    codecSupportProvider.overrideWithValue(_codecs),
   ];
 
   @override

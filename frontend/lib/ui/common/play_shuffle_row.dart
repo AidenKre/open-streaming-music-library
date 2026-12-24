@@ -10,7 +10,11 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 /// them.
 typedef _Widths = ({double play, double shuffle, double gap});
 
-/// How wide the buttons of a [PlayShuffleRow] are.
+/// A button that stands after Shuffle in a [PlayShuffleRow], and how wide it is
+/// where it has the room.
+typedef FurtherButton = ({double width, Widget button});
+
+/// How wide Play and Shuffle of a [PlayShuffleRow] are.
 enum PlayShuffleSize {
   /// That of an album page, and of the library and other lists.
   album(
@@ -42,18 +46,26 @@ enum PlayShuffleSize {
   /// the docked queue.
   final _Widths _onWideInLessRoom;
 
-  _Widths _widthsIn(double room, {required bool isWide}) {
+  _Widths _widthsIn(
+    double room, {
+    required bool isWide,
+    required List<FurtherButton> further,
+  }) {
     if (!isWide) return _onCompact;
     final (:play, :shuffle, :gap) = _onWide;
-    return play + gap + shuffle <= room ? _onWide : _onWideInLessRoom;
+    final all = further.fold(
+      play + gap + shuffle,
+      (sum, button) => sum + gap + button.width,
+    );
+    return all <= room ? _onWide : _onWideInLessRoom;
   }
 }
 
 /// Plays all that a page or a card shows: the buttons Play and Shuffle beside
-/// each other, Play the main one.
+/// each other, Play the main one, and after them the [further] ones.
 ///
-/// They are as wide as [size] says for the layout. In less room they are
-/// narrower, and where that is not enough Shuffle stands below Play. In more
+/// The two are as wide as [size] says for the layout. In less room all are
+/// narrower, and where that is not enough the last ones stand below. In more
 /// room they begin at the left and stay as they are. The row has no margins.
 ///
 /// A screen reader finds a button for each callback that is given, [playLabel]
@@ -70,6 +82,7 @@ class PlayShuffleRow extends StatelessWidget {
     this.isBusy = false,
     required this.onPlay,
     required this.onShuffle,
+    this.further = const [],
   }) : assert(disabledBecause != '', 'A row that is off says why.'),
        assert(onPlay != null || onShuffle != null, 'A row has a button.');
 
@@ -102,6 +115,10 @@ class PlayShuffleRow extends StatelessWidget {
   /// Without it there is no Shuffle.
   final VoidCallback? onShuffle;
 
+  /// What else can be done with all of it, such as '+ Queue'. The caller says
+  /// of each whether it is on.
+  final List<FurtherButton> further;
+
   @override
   Widget build(BuildContext context) {
     final reason = disabledBecause;
@@ -115,7 +132,11 @@ class PlayShuffleRow extends StatelessWidget {
           OsmlLayoutBuilder(
             builder: (_, layout) => LayoutBuilder(
               builder: (_, room) => _buttons(
-                size._widthsIn(room.maxWidth, isWide: layout.atLeast(.wide)),
+                size._widthsIn(
+                  room.maxWidth,
+                  isWide: layout.atLeast(.wide),
+                  further: further,
+                ),
                 isOn: isOn,
               ),
             ),
@@ -127,7 +148,7 @@ class PlayShuffleRow extends StatelessWidget {
   }
 
   Widget _buttons(_Widths widths, {required bool isOn}) {
-    final buttons = [
+    final buttons = <FurtherButton>[
       if (onPlay case final onPlay?)
         (
           width: widths.play,
@@ -153,6 +174,7 @@ class PlayShuffleRow extends StatelessWidget {
             onTap: onShuffle,
           ),
         ),
+      ...further,
     ];
     return ButtonLines.fromLeft(
       widths: [for (final (:width, button: _) in buttons) width],

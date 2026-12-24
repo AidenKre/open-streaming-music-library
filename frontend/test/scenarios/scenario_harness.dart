@@ -12,6 +12,10 @@ class ScenarioProbe {
   final WidgetTester tester;
   final lines = <String>[];
   int starts = 0;
+
+  /// What a run waits for once a frame is laid out. A widget test paints
+  /// nothing, so the engine never reports a frame here.
+  Future<void> Function(int frame) painted = (_) async {};
   bool finished = false;
 
   /// Called for each printed line, with the screen as it was when the line was
@@ -55,6 +59,7 @@ class ScenarioProbe {
           scenarios: scenarios,
           debug: debug,
           start: _attach,
+          painted: painted,
         ).whenComplete(() => finished = true),
       );
     });

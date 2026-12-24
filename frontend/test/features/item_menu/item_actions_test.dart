@@ -57,10 +57,13 @@ ItemMenuFacts _facts(
   isCurrentEntry: isCurrentEntry,
 );
 
+bool _isHoverAction(ItemAction action) =>
+    hoverActions.any((shown) => shown.kind == action.kind);
+
 /// Everything an action says, on one line.
 String _line(ItemAction action) => [
   '${action.kind.name}: ${action.label}',
-  if (action.isHoverAction) 'hover',
+  if (_isHoverAction(action)) 'hover',
   if (action.isOff) 'off (${action.offReason})',
 ].join(', ');
 
@@ -363,7 +366,7 @@ void _hoverTests() {
         expect(
           [
             for (final action in actions)
-              if (action.isHoverAction) (action.kind, action.isOff),
+              if (_isHoverAction(action)) (action.kind, action.isOff),
           ],
           [
             (ItemActionKind.playNext, offline),
