@@ -235,10 +235,20 @@ class _ScenarioLibrary implements BrowseRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A download in [ScenarioItems] is there at once, so none waits or runs.
-class _NoDownloadsUnderWay extends ChangeNotifier implements DownloadManager {
+/// A download in [ScenarioItems] is there at once, so none waits or runs, and
+/// there is never a change to tell a listener.
+class _NoDownloadsUnderWay implements DownloadManager {
   @override
   DownloadQueueState get state => const DownloadQueueState();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
