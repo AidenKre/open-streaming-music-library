@@ -108,6 +108,10 @@ Future<void> _draw(
         await tester.pump(time);
         expect(tester.takeException(), isNull);
         _expectInWindow(tester, window, scrolls: scene.hasFocus);
+        if (!scene.allowsMotion) {
+          final words = linesOf(tester, pageFinder).map((line) => line.text);
+          expect(words.join(' '), contains(longErrorTitle));
+        }
         if (textScale == 1) {
           _expectAsDrawn(tester, isWide ? scene.onWide : scene.onCompact);
         }

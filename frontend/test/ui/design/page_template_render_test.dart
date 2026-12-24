@@ -218,6 +218,14 @@ void _expectInWindow(
     expect(rect.left, greaterThanOrEqualTo(0), reason: name);
     expect(rect.right, lessThanOrEqualTo(window.width), reason: name);
   }
+  // One that is wholly outside is no target.
+  final refresh = find.byType(RefreshButton);
+  for (var i = 0; i < refresh.evaluate().length; i++) {
+    expect(
+      tester.getRect(refresh.at(i)).right,
+      lessThanOrEqualTo(window.width),
+    );
+  }
 }
 
 /// Neither a title, nor the mark, nor anything that can be pressed lies over
