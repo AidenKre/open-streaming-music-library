@@ -1103,14 +1103,14 @@
             "dsl_features": []
           },
           {
-            "name": "on_album_row",
-            "getter_name": "onAlbumRow",
+            "name": "on_own_row",
+            "getter_name": "onOwnRow",
             "moor_type": "bool",
             "nullable": false,
             "customConstraints": null,
-            "defaultConstraints": "CHECK (\"on_album_row\" IN (0, 1))",
+            "defaultConstraints": "CHECK (\"on_own_row\" IN (0, 1))",
             "dialectAwareDefaultConstraints": {
-              "sqlite": "CHECK (\"on_album_row\" IN (0, 1))"
+              "sqlite": "CHECK (\"on_own_row\" IN (0, 1))"
             },
             "default_dart": "const CustomExpression('0')",
             "default_client_dart": null,
@@ -1205,6 +1205,16 @@
           {
             "name": "original_values_json",
             "getter_name": "originalValuesJson",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "values_json",
+            "getter_name": "valuesJson",
             "moor_type": "string",
             "nullable": true,
             "customConstraints": null,
@@ -3468,7 +3478,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"pending_edits\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid_id\" TEXT NULL, \"batch_id\" TEXT NULL UNIQUE, \"album_id\" INTEGER NULL, \"artist_id\" INTEGER NULL, \"values_json\" TEXT NOT NULL, \"write_mode\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"status\" TEXT NOT NULL DEFAULT 'pending', \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"rejection_reason\" TEXT NULL, \"sent\" INTEGER NOT NULL DEFAULT 0 CHECK (\"sent\" IN (0, 1)), \"on_album_row\" INTEGER NOT NULL DEFAULT 0 CHECK (\"on_album_row\" IN (0, 1)), \"updated_at\" INTEGER NOT NULL, CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL)), CHECK ((batch_id IS NULL) = (artist_id IS NULL)), CHECK (album_id IS NULL OR batch_id IS NOT NULL));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"pending_edits\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid_id\" TEXT NULL, \"batch_id\" TEXT NULL UNIQUE, \"album_id\" INTEGER NULL, \"artist_id\" INTEGER NULL, \"values_json\" TEXT NOT NULL, \"write_mode\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"status\" TEXT NOT NULL DEFAULT 'pending', \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"rejection_reason\" TEXT NULL, \"sent\" INTEGER NOT NULL DEFAULT 0 CHECK (\"sent\" IN (0, 1)), \"on_own_row\" INTEGER NOT NULL DEFAULT 0 CHECK (\"on_own_row\" IN (0, 1)), \"updated_at\" INTEGER NOT NULL, CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL)), CHECK ((batch_id IS NULL) = (artist_id IS NULL)), CHECK (album_id IS NULL OR batch_id IS NOT NULL));"
         }
       ]
     },
@@ -3477,7 +3487,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"pending_batch_tracks\" (\"edit_id\" INTEGER NOT NULL REFERENCES pending_edits (id) ON DELETE CASCADE, \"uuid_id\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, PRIMARY KEY (\"edit_id\", \"uuid_id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"pending_batch_tracks\" (\"edit_id\" INTEGER NOT NULL REFERENCES pending_edits (id) ON DELETE CASCADE, \"uuid_id\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"values_json\" TEXT NULL, PRIMARY KEY (\"edit_id\", \"uuid_id\"));"
         }
       ]
     },

@@ -295,10 +295,13 @@ class SyncService {
 
   /// Returns how many artist and album rows the orphan prune removed.
   Future<int> _upsertTracks(List<ClientTrackDto> tracks) async {
-    // A name a queued album edit shows may be another album's by now.
-    return _db.withAlbumEditsLifted(() async {
+    // A name a queued edit shows may be another album's or artist's by now.
+    return _db.withRowEditsLifted(() async {
       await _db.batch((batch) {
-        // Upsert artists first (parent table)
+        // Artists first (parent table). A row of another id that still has the
+        // name of an artist or album of the page is out of date and is
+        // replaced: a saved edit gave it that name on this device, and on the
+        // server it was merged into the one of the page.
         for (final dto in tracks) {
           final meta = dto.metadata;
           final effectiveArtist = meta.albumArtist ?? meta.artist;
@@ -310,9 +313,7 @@ class SyncService {
             batch.insert(
               _db.artists,
               artistRow,
-              onConflict: DoUpdate(
-                (_) => ArtistsCompanion(name: Value(effectiveArtist)),
-              ),
+              mode: InsertMode.insertOrReplace,
             );
           }
         }
@@ -332,14 +333,7 @@ class SyncService {
             batch.insert(
               _db.albums,
               albumRow,
-              onConflict: DoUpdate(
-                (_) => AlbumsCompanion(
-                  name: hasAlbumName ? Value(meta.album) : const Value(null),
-                  artistId: Value(meta.artistId!),
-                  year: Value(meta.year),
-                  isSingleGrouping: Value(!hasAlbumName),
-                ),
-              ),
+              mode: InsertMode.insertOrReplace,
             );
           }
         }
