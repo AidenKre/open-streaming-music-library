@@ -11,6 +11,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     tellReduceMotion(to: flutterViewController.engine.binaryMessenger)
     tellDeviceStorage(to: flutterViewController.engine.binaryMessenger)
+    showFiles(for: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }
@@ -47,6 +48,26 @@ class MainFlutterWindow: NSWindow {
       let values = try? URL(fileURLWithPath: folder, isDirectory: true)
         .resourceValues(forKeys: [.volumeTotalCapacityKey])
       result(values?.volumeTotalCapacity)
+    }
+  }
+
+  /// Dart asks for files to be shown in Finder here: the sandbox lets the app
+  /// ask Finder, not start a program that does.
+  private func showFiles(for messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "osml/file_location", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard let path = call.arguments as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      switch call.method {
+      case "markFile":
+        result(NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: ""))
+      case "openFolder":
+        result(NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
     }
   }
 }

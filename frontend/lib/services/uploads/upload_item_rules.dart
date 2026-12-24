@@ -318,7 +318,7 @@ const serverRetryableCodes = {
 
 /// The error codes of a `review_ready` item the server will refuse again, so
 /// the user cannot fix it by confirming: it is shown as not
-/// importable, needs attention, and offers only Cancel.
+/// importable, needs attention, and cannot be reviewed.
 const serverRefusedReviewCodes = {'upload_library_changed'};
 
 bool isServerRefusedReview(String state, String? errorCode) =>
@@ -336,3 +336,19 @@ bool offersReview(String state, String? errorCode) =>
 bool needsUserAttention(String state, String? errorCode) =>
     uploadAttentionStates.contains(state) ||
     isServerRefusedReview(state, errorCode);
+
+/// Whether a row offers to show its file in its folder: it is under the Failed
+/// chip, this device knows the file's [sourcePath] and it has a file manager.
+/// [waitsForFolder]: the row's run waits for its folder.
+bool offersShowFile(
+  String state,
+  String? errorCode, {
+  required String? sourcePath,
+  required bool hasFileManager,
+  required bool waitsForFolder,
+}) {
+  if (!hasFileManager || sourcePath == null || sourcePath.isEmpty) return false;
+  if (waitsForFolder && needsBytesHereStates.contains(state)) return false;
+  return uploadFilterOfState[state] == UploadFilter.failed ||
+      isServerRefusedReview(state, errorCode);
+}
