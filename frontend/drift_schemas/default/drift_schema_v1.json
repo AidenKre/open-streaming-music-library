@@ -41,10 +41,6 @@
             "moor_type": "string",
             "nullable": false,
             "customConstraints": null,
-            "defaultConstraints": "UNIQUE",
-            "dialectAwareDefaultConstraints": {
-              "sqlite": "UNIQUE"
-            },
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": [
@@ -66,8 +62,7 @@
                   },
                   "stored": true
                 }
-              },
-              "unique"
+              }
             ]
           }
         ],
@@ -2488,12 +2483,12 @@
     {
       "id": 21,
       "references": [
-        1
+        0
       ],
       "type": "index",
       "data": {
-        "on": 1,
-        "name": "idx_albums_name_lower",
+        "on": 0,
+        "name": "idx_artists_name_lower",
         "sql": null,
         "unique": false,
         "columns": [
@@ -2512,12 +2507,12 @@
       "type": "index",
       "data": {
         "on": 1,
-        "name": "idx_albums_artist_id",
+        "name": "idx_albums_name_lower",
         "sql": null,
         "unique": false,
         "columns": [
           {
-            "column": "artist_id",
+            "column": "name_lower",
             "order_by": null
           }
         ]
@@ -2531,10 +2526,15 @@
       "type": "index",
       "data": {
         "on": 1,
-        "name": "idx_albums_regular",
-        "sql": "CREATE UNIQUE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0",
-        "unique": true,
-        "columns": []
+        "name": "idx_albums_artist_id",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "artist_id",
+            "order_by": null
+          }
+        ]
       }
     },
     {
@@ -2545,14 +2545,28 @@
       "type": "index",
       "data": {
         "on": 1,
-        "name": "idx_albums_singles",
-        "sql": "CREATE UNIQUE INDEX idx_albums_singles ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1",
-        "unique": true,
+        "name": "idx_albums_regular",
+        "sql": "CREATE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0",
+        "unique": false,
         "columns": []
       }
     },
     {
       "id": 25,
+      "references": [
+        1
+      ],
+      "type": "index",
+      "data": {
+        "on": 1,
+        "name": "idx_albums_singles",
+        "sql": "CREATE INDEX idx_albums_singles ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1",
+        "unique": false,
+        "columns": []
+      }
+    },
+    {
+      "id": 26,
       "references": [
         2
       ],
@@ -2571,7 +2585,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 27,
       "references": [
         2
       ],
@@ -2585,7 +2599,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 28,
       "references": [
         3
       ],
@@ -2604,7 +2618,7 @@
       }
     },
     {
-      "id": 28,
+      "id": 29,
       "references": [
         3
       ],
@@ -2623,7 +2637,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 30,
       "references": [
         3
       ],
@@ -2642,7 +2656,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 31,
       "references": [
         3
       ],
@@ -2661,7 +2675,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 32,
       "references": [
         3
       ],
@@ -2680,7 +2694,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 33,
       "references": [
         3
       ],
@@ -2699,7 +2713,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 34,
       "references": [
         3
       ],
@@ -2718,7 +2732,7 @@
       }
     },
     {
-      "id": 34,
+      "id": 35,
       "references": [
         3
       ],
@@ -2737,7 +2751,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 36,
       "references": [
         3
       ],
@@ -2756,7 +2770,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 37,
       "references": [
         3
       ],
@@ -2770,7 +2784,7 @@
       }
     },
     {
-      "id": 37,
+      "id": 38,
       "references": [
         3
       ],
@@ -2789,7 +2803,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 39,
       "references": [
         3
       ],
@@ -2808,7 +2822,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 40,
       "references": [
         3
       ],
@@ -2827,7 +2841,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 41,
       "references": [
         3
       ],
@@ -2846,7 +2860,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 42,
       "references": [
         3
       ],
@@ -2865,7 +2879,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 43,
       "references": [
         3
       ],
@@ -2884,7 +2898,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 44,
       "references": [
         3
       ],
@@ -2903,7 +2917,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 45,
       "references": [
         3
       ],
@@ -2922,7 +2936,7 @@
       }
     },
     {
-      "id": 45,
+      "id": 46,
       "references": [
         3
       ],
@@ -2936,7 +2950,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 47,
       "references": [
         3
       ],
@@ -2950,7 +2964,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 48,
       "references": [
         3
       ],
@@ -2964,7 +2978,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 49,
       "references": [
         5
       ],
@@ -2991,7 +3005,7 @@
       }
     },
     {
-      "id": 49,
+      "id": 50,
       "references": [
         5
       ],
@@ -3014,7 +3028,7 @@
       }
     },
     {
-      "id": 50,
+      "id": 51,
       "references": [
         6
       ],
@@ -3037,7 +3051,7 @@
       }
     },
     {
-      "id": 51,
+      "id": 52,
       "references": [
         6
       ],
@@ -3060,7 +3074,7 @@
       }
     },
     {
-      "id": 52,
+      "id": 53,
       "references": [
         7
       ],
@@ -3079,7 +3093,7 @@
       }
     },
     {
-      "id": 53,
+      "id": 54,
       "references": [
         8
       ],
@@ -3098,7 +3112,7 @@
       }
     },
     {
-      "id": 54,
+      "id": 55,
       "references": [
         11
       ],
@@ -3121,7 +3135,7 @@
       }
     },
     {
-      "id": 55,
+      "id": 56,
       "references": [
         11
       ],
@@ -3135,7 +3149,7 @@
       }
     },
     {
-      "id": 56,
+      "id": 57,
       "references": [
         15
       ],
@@ -3149,7 +3163,7 @@
       }
     },
     {
-      "id": 57,
+      "id": 58,
       "references": [
         16
       ],
@@ -3176,7 +3190,7 @@
       }
     },
     {
-      "id": 58,
+      "id": 59,
       "references": [
         17
       ],
@@ -3203,7 +3217,7 @@
       }
     },
     {
-      "id": 59,
+      "id": 60,
       "references": [
         17
       ],
@@ -3242,7 +3256,7 @@
       }
     },
     {
-      "id": 60,
+      "id": 61,
       "references": [
         17
       ],
@@ -3265,7 +3279,7 @@
       }
     },
     {
-      "id": 61,
+      "id": 62,
       "references": [
         17
       ],
@@ -3288,7 +3302,7 @@
       }
     },
     {
-      "id": 62,
+      "id": 63,
       "references": [
         17
       ],
@@ -3319,7 +3333,7 @@
       }
     },
     {
-      "id": 63,
+      "id": 64,
       "references": [
         17
       ],
@@ -3370,7 +3384,7 @@
       }
     },
     {
-      "id": 64,
+      "id": 65,
       "references": [
         17
       ],
@@ -3415,7 +3429,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"artists\" (\"id\" INTEGER NOT NULL, \"name\" TEXT NOT NULL, \"name_lower\" TEXT NOT NULL GENERATED ALWAYS AS (LOWER(\"name\")) STORED UNIQUE, PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"artists\" (\"id\" INTEGER NOT NULL, \"name\" TEXT NOT NULL, \"name_lower\" TEXT NOT NULL GENERATED ALWAYS AS (LOWER(\"name\")) STORED, PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -3600,6 +3614,15 @@
       ]
     },
     {
+      "name": "idx_artists_name_lower",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_artists_name_lower ON artists (name_lower)"
+        }
+      ]
+    },
+    {
       "name": "idx_albums_name_lower",
       "sql": [
         {
@@ -3622,7 +3645,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE UNIQUE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0"
+          "sql": "CREATE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0"
         }
       ]
     },
@@ -3631,7 +3654,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE UNIQUE INDEX idx_albums_singles ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1"
+          "sql": "CREATE INDEX idx_albums_singles ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1"
         }
       ]
     },

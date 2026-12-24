@@ -11,21 +11,25 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   Future<Artist?> _artist(int id) =>
       (select(artists)..where((t) => t.id.equals(id))).getSingleOrNull();
 
-  /// Null when no other artist has the name [newName], so that artist
-  /// [artistId] keeps its rows and gets the name.
+  /// Null when artist [artistId] keeps its rows and gets the name [newName]: no
+  /// other artist has it, or it is the artist's own in other letter case. Of
+  /// several artists with the name, the one with the lowest id.
   Future<ArtistMerge?> artistMergeOf(int artistId, String newName) async {
     final key = tagMatchKey(newName);
     final artist = await _artist(artistId);
-    if (key == null || artist == null) return null;
-    final into = (await select(artists).get()).firstWhereOrNull(
-      (other) => other.id != artistId && tagMatchKey(other.name) == key,
+    if (key == null || artist == null || tagMatchKey(artist.name) == key) {
+      return null;
+    }
+    final byId = select(artists)..orderBy([(t) => OrderingTerm.asc(t.id)]);
+    final into = (await byId.get()).firstWhereOrNull(
+      (other) => tagMatchKey(other.name) == key,
     );
     if (into == null) return null;
     final shared = await customSelect(
       'SELECT a.id, a.name FROM albums a '
-      'JOIN albums b ON b.name_lower = a.name_lower '
-      'WHERE a.artist_id = ? AND b.artist_id = ? '
-      'AND a.is_single_grouping = 0 AND b.is_single_grouping = 0 '
+      'WHERE a.artist_id = ? AND a.is_single_grouping = 0 '
+      'AND EXISTS (SELECT 1 FROM albums b WHERE b.name_lower = a.name_lower '
+      'AND b.artist_id = ? AND b.is_single_grouping = 0) '
       'ORDER BY a.id',
       variables: [Variable.withInt(artistId), Variable.withInt(into.id)],
       readsFrom: {albums},
@@ -211,7 +215,7 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   }
 
   /// Every album keeps its id, but the singles of a year join those the other
-  /// artist has of that year.
+  /// artist has of that year, in the row with the lowest id.
   Future<void> _moveTo(
     ArtistMerge merge,
     int artistId,
@@ -223,10 +227,12 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     };
     final singles = {
       for (final album
-          in await (select(albums)..where(
-                (t) =>
-                    t.artistId.equals(into) & t.isSingleGrouping.equals(true),
-              ))
+          in await (select(albums)
+                ..where(
+                  (t) =>
+                      t.artistId.equals(into) & t.isSingleGrouping.equals(true),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.id)]))
               .get())
         album.year: album.id,
     };
