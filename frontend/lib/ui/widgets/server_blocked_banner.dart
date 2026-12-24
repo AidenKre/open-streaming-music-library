@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
@@ -31,9 +32,8 @@ class _ServerBlockedBannerState extends ConsumerState<ServerBlockedBanner> {
       listenable: session,
       builder: (context, _) {
         final reason = session.serverBlocked;
-        if (reason == ServerBlockedReason.none) {
-          return const SizedBox.shrink();
-        }
+        final texts = serverBlockedTexts(reason);
+        if (texts == null) return const SizedBox.shrink();
         final signedOut = reason == ServerBlockedReason.signedOut;
         final colors = Theme.of(context).colorScheme;
         final onBanner = colors.onError;
@@ -58,12 +58,8 @@ class _ServerBlockedBannerState extends ConsumerState<ServerBlockedBanner> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          signedOut
-                              ? 'Signed out: sign in again to resume network '
-                                    'features.'
-                              : 'Different server: this library belongs to '
-                                    'another server. Network features are '
-                                    'paused.',
+                          '${texts.title}: ${texts.detail[0].toLowerCase()}'
+                          '${texts.detail.substring(1)}',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: onBanner,

@@ -251,6 +251,7 @@ const _tables = {
   'queue_session_items',
   'queue_session_play_order',
   'pending_edits',
+  'pending_batch_tracks',
   'server_binding',
   'sync_cursors',
   'history_events',
@@ -297,6 +298,8 @@ const _indexes = {
   'idx_queue_session_items_session_uuid',
   'idx_queue_session_play_order_session_position',
   'idx_queue_session_play_order_session_item',
+  'idx_pending_edits_uuid',
+  'idx_pending_batch_tracks_uuid',
   'idx_history_events_pending',
   'idx_history_events_kind_occurred',
   'idx_active_listens_accumulating',
@@ -1333,9 +1336,8 @@ void main() {
 
     // The tracked snapshot is the baseline the first upgrade step will be
     // generated against: while version 1 is edited directly, it must still
-    // describe today's tables (re-export it with `drift_dev schema dump`).
-    // Every property the file records is compared (see _snapshotDifferences;
-    // the group below proves each kind of difference is reported).
+    // describe today's tables. Every property the file records is compared (see
+    // _snapshotDifferences; the group below proves each kind is reported).
     test('matches the tracked version-1 schema snapshot', () async {
       final diffs = await _snapshotDifferences(db, _readSnapshot());
       expect(
@@ -1354,8 +1356,6 @@ void main() {
       );
     });
 
-    // The run table's CHECKs refuse a kind, a state or an auto_import that
-    // the contract does not list.
     test(
       'upload_runs refuses a kind, state or auto_import outside the lists',
       () async {
@@ -1479,6 +1479,7 @@ void main() {
           'local_binding_id',
           'run_id',
           'last_state',
+          'batch_uuid',
         ]);
         final names = {
           for (final c in await _columns(db, 'upload_intents')) c.$1,
@@ -1504,12 +1505,9 @@ void main() {
             r['name']! as String,
         ];
         expect(columns, [
-          'local_binding_id',
-          'parent_item_uuid',
-          'created_at',
-          'batch_uuid',
-          'selection_index',
-          'item_uuid',
+          ...['local_binding_id', 'parent_item_uuid'],
+          ...['created_at', 'batch_uuid', 'selection_index', 'item_uuid'],
+          ...['last_state', 'last_error_code', 'expected_sha256'],
         ]);
       },
     );
@@ -2183,7 +2181,7 @@ void main() {
 
   group('a fresh install: submissions, upload intents '
       'and the cleanup queue', () {
-    test('durable_submissions.state accepts only the SC-14 states', () async {
+    test('durable_submissions.state accepts only the known states', () async {
       final db = testDatabase();
       for (final s in [
         'prepared',

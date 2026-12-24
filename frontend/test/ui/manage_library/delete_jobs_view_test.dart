@@ -372,7 +372,7 @@ void main() {
       expect(find.textContaining("Couldn't load"), findsOne);
       await tester.tap(find.text('Retry'));
       await tester.pump();
-      // B-06: Retry repeats the failed request (the controller knows which).
+      // Retry repeats the failed request (the controller knows which).
       expect(fake.calls, ['loadReceipts', 'retryReceipts']);
       await teardownTree(tester);
     });
