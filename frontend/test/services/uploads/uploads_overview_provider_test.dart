@@ -14,6 +14,8 @@ import 'package:frontend/database/database.dart'
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadTally, UploadUsage;
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
@@ -34,6 +36,7 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart' show testContainer;
 import '../../helpers/test_database.dart' show testDatabase;
 import '../../helpers/test_offline.dart';
+import '../../helpers/upload_groups.dart';
 import '../../helpers/upload_intent_record.dart' show seedUploadRun;
 
 class _FakeManager implements UploadManager {
@@ -63,8 +66,8 @@ const _live = AdvertisedFeature(
 );
 
 void main() {
-  late StreamController<Map<String, int>> stateCounts;
-  late StreamController<Map<String, Map<String, int>>> runCounts;
+  late StreamController<Map<UploadGroup, int>> stateCounts;
+  late StreamController<Map<String, Map<UploadItemState, int>>> runCounts;
   // Completed when the provider listens to the scripted stream: a broadcast
   // stream drops what is added before anyone listens.
   late Completer<void> stateCountsListened;
@@ -76,16 +79,17 @@ void main() {
   setUp(() {
     final stateListened = stateCountsListened = Completer<void>();
     final runListened = runCountsListened = Completer<void>();
-    stateCounts = StreamController<Map<String, int>>.broadcast(
+    stateCounts = StreamController<Map<UploadGroup, int>>.broadcast(
       onListen: () {
         if (!stateListened.isCompleted) stateListened.complete();
       },
     );
-    runCounts = StreamController<Map<String, Map<String, int>>>.broadcast(
-      onListen: () {
-        if (!runListened.isCompleted) runListened.complete();
-      },
-    );
+    runCounts =
+        StreamController<Map<String, Map<UploadItemState, int>>>.broadcast(
+          onListen: () {
+            if (!runListened.isCompleted) runListened.complete();
+          },
+        );
     final m = manager = _FakeManager();
     // Registered before any container, so it runs after every disposal.
     addTearDown(() {
@@ -107,7 +111,7 @@ void main() {
     overrides: [
       uploadStateCountsProvider.overrideWith((ref) => stateCounts.stream),
       uploadRunCountsProvider.overrideWith((ref) async* {
-        yield const <String, Map<String, int>>{};
+        yield const <String, Map<UploadItemState, int>>{};
         yield* runCounts.stream;
       }),
       uploadRunsProvider.overrideWith(
@@ -175,11 +179,15 @@ void main() {
   /// overview's first value that [matches] holds for.
   Future<UploadsOverview?> sendStateCounts(
     ProviderContainer c,
-    Map<String, int> counts,
+    Map<UploadItemState, int> counts,
     bool Function(UploadsOverview overview) matches,
   ) async {
     await stateCountsListened.future;
-    return overviewWhere(c, matches, trigger: () => stateCounts.add(counts));
+    return overviewWhere(
+      c,
+      matches,
+      trigger: () => stateCounts.add(groupsByState(counts)),
+    );
   }
 
   test('null until the counts load, then the totals of every intent', () async {
@@ -187,19 +195,19 @@ void main() {
     final read = watch(c);
     // Every other input is ready; only the state counts are withheld.
     await featureSettled(c);
-    await waitForEmission<AsyncValue<Map<String, Map<String, int>>>>(
+    await waitForEmission<AsyncValue<Map<String, Map<UploadItemState, int>>>>(
       subscribe: valuesOf(c, uploadRunCountsProvider),
       matches: (v) => v.hasValue,
     );
     await stateCountsListened.future;
     expect(read(), isNull);
     await sendStateCounts(c, {
-      'allocated': 1,
-      'review_ready': 1,
+      .allocated: 1,
+      .reviewReady: 1,
     }, (o) => o.counts.total == 2);
     expect(read()!.counts.total, 2);
     expect(read()!.availability, UploadsAvailability.available);
-    await sendStateCounts(c, {'imported': 1}, (o) => o.counts.total == 1);
+    await sendStateCounts(c, {.imported: 1}, (o) => o.counts.total == 1);
     expect(read()!.counts.total, 1);
     expect(read()!.counts.done, 1);
   });
@@ -209,7 +217,7 @@ void main() {
     () async {
       final c = container();
       final read = watch(c);
-      await sendStateCounts(c, {'allocated': 1}, (o) => o.counts.total == 1);
+      await sendStateCounts(c, {.allocated: 1}, (o) => o.counts.total == 1);
       // The one item with no run is counted by itself.
       expect(read()!.counts.total, 1);
       await runCountsListened.future;
@@ -218,9 +226,9 @@ void main() {
         (o) => o.counts.total == 50001 && o.counts.done == 10000,
         trigger: () {
           runCounts.add({
-            'r1': {'allocated': 40000, 'imported': 10000},
+            'r1': {.allocated: 40000, .imported: 10000},
           });
-          stateCounts.add({'allocated': 40001, 'imported': 10000});
+          stateCounts.add(groupsByState({.allocated: 40001, .imported: 10000}));
         },
       );
       expect(read()!.counts.total, 50001);
@@ -232,7 +240,7 @@ void main() {
   test("the manager's progress is live", () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(c, {'transferring': 1}, (_) => true);
+    await sendStateCounts(c, {UploadItemState.transferring: 1}, (_) => true);
     // No property of the overview shows the progress without a row: the
     // provider it watches is observed.
     await waitForEmission<Map<String, int>>(
@@ -248,7 +256,9 @@ void main() {
       'which shows no per-file progress', () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(c, {'transferring': 1}, (o) => o.counts.total == 1);
+    await sendStateCounts(c, {
+      UploadItemState.transferring: 1,
+    }, (o) => o.counts.total == 1);
     final seen = <UploadsOverview?>[];
     final sub = c.listen(uploadsOverviewProvider, (_, next) => seen.add(next));
     addTearDown(sub.close);
@@ -262,7 +272,7 @@ void main() {
     await overviewWhere(
       c,
       (o) => o.counts.total == 2,
-      trigger: () => stateCounts.add({'transferring': 2}),
+      trigger: () => stateCounts.add(groupsByState({.transferring: 2})),
     );
 
     expect(seen, hasLength(1), reason: 'only the counts changed it');
@@ -272,7 +282,7 @@ void main() {
   test("the manager's other-device reading is live", () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(c, {'on_other_device': 1}, (_) => true);
+    await sendStateCounts(c, {UploadItemState.onOtherDevice: 1}, (_) => true);
     expect(read()!.otherDeviceSending, isEmpty);
     await overviewWhere(
       c,
@@ -286,7 +296,7 @@ void main() {
     final c = container();
     final read = watch(c);
     await sendStateCounts(c, {
-      'review_ready': 1,
+      UploadItemState.reviewReady: 1,
     }, (o) => o.counts.readyForReview == 1);
     expect(read()!.counts.readyForReview, 1);
     await overviewWhere(
@@ -307,7 +317,7 @@ void main() {
   test('a different server or sign-out pauses network actions, live', () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(c, {'allocated': 1}, (_) => true);
+    await sendStateCounts(c, {.allocated: 1}, (_) => true);
     await overviewWhere(
       c,
       (o) => o.availability == UploadsAvailability.serverBlocked,
@@ -341,7 +351,7 @@ void main() {
     );
     final read = watch(c);
     await featureSettled(c);
-    await sendStateCounts(c, {'allocated': 1}, (_) => true);
+    await sendStateCounts(c, {.allocated: 1}, (_) => true);
     expect(read()!.availability, UploadsAvailability.cachedOnly);
     expect(read()!.canAddFiles, isFalse);
   });
@@ -350,7 +360,7 @@ void main() {
     final never = Completer<AdvertisedFeature<UploadsFeature>?>();
     final c = container(feature: () => never.future);
     final read = watch(c);
-    await sendStateCounts(c, {'allocated': 1}, (_) => true);
+    await sendStateCounts(c, {.allocated: 1}, (_) => true);
     expect(read()!.availability, UploadsAvailability.cachedOnly);
   });
 
@@ -373,7 +383,7 @@ void main() {
         final c = container(feature: unknown);
         final read = watch(c);
         await featureSettled(c);
-        await sendStateCounts(c, {'allocated': 1}, (_) => true);
+        await sendStateCounts(c, {.allocated: 1}, (_) => true);
         expect(read()!.availability, UploadsAvailability.cachedOnly);
         expect(read()!.canAddFiles, isFalse);
       },
@@ -443,29 +453,30 @@ void main() {
       ..counting = true;
     final read = watch(c);
     await overviewWhere(c, (o) => o.counts.total == 512);
-    await waitForEmission<AsyncValue<Map<String, Map<String, int>>>>(
+    await waitForEmission<AsyncValue<Map<String, Map<UploadItemState, int>>>>(
       subscribe: valuesOf(c, uploadRunCountsProvider),
       matches: (v) => v.hasValue,
     );
     expect(read()!.counts.total, 512);
-    expect(c.read(uploadStateCountsProvider).value, {
-      'imported': 256,
-      'allocated': 256,
-    });
+    expect(
+      c.read(uploadStateCountsProvider).value,
+      groupsByState({.imported: 256, .allocated: 256}),
+    );
     // Every fifth row has no run: the runs hold 409 of the 512.
     expect(c.read(uploadRunCountsProvider).value, {
-      'run-0': {'imported': 204},
-      'run-1': {'allocated': 205},
+      'run-0': {UploadItemState.imported: 204},
+      'run-1': {UploadItemState.allocated: 205},
     });
 
     final runsChanged =
-        waitForEmission<AsyncValue<Map<String, Map<String, int>>>>(
+        waitForEmission<AsyncValue<Map<String, Map<UploadItemState, int>>>>(
           subscribe: valuesOf(c, uploadRunCountsProvider),
-          matches: (v) => v.value?['run-1']?['imported'] == 1,
+          matches: (v) => v.value?['run-1']?[UploadItemState.imported] == 1,
         );
-    final stateChanged = waitForEmission<AsyncValue<Map<String, int>>>(
+    final stateChanged = waitForEmission<AsyncValue<Map<UploadGroup, int>>>(
       subscribe: valuesOf(c, uploadStateCountsProvider),
-      matches: (v) => v.value?['imported'] == 257,
+      matches: (v) =>
+          v.value?[const SameStateUploads(UploadItemState.imported)] == 257,
     );
     await overviewWhere(
       c,
@@ -481,13 +492,13 @@ void main() {
     counter.counting = false;
     expect(read()!.counts.done, 257);
     expect(read()!.counts.total, 512);
-    expect(c.read(uploadStateCountsProvider).value, {
-      'imported': 257,
-      'allocated': 255,
-    });
+    expect(
+      c.read(uploadStateCountsProvider).value,
+      groupsByState({.imported: 257, .allocated: 255}),
+    );
     expect(c.read(uploadRunCountsProvider).value, {
-      'run-0': {'imported': 204},
-      'run-1': {'allocated': 204, 'imported': 1},
+      'run-0': {UploadItemState.imported: 204},
+      'run-1': {UploadItemState.allocated: 204, UploadItemState.imported: 1},
     });
     // Only the grouped answers: a handful of rows, never one per intent.
     expect(counter.rows, lessThan(100));
@@ -787,12 +798,12 @@ void main() {
         addTearDown(sub.close);
         await stateCountsListened.future;
 
-        stateCounts.add({'transferring': 1});
+        stateCounts.add(groupsByState({.transferring: 1}));
         await pumpEventQueue();
         expect(reads, 0, reason: 'work started: nothing is read before a tick');
 
         // No batch changed and the timer was never advanced.
-        stateCounts.add({'imported': 1});
+        stateCounts.add(groupsByState({.imported: 1}));
         await withinTime(
           usageRead.future,
           limit: const Duration(seconds: 2),

@@ -19,7 +19,6 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -704,7 +703,7 @@ void main() {
         parentItemUuid: null,
         selectionIndex: i,
         displayName: 'f$i.flac',
-        lastState: UploadIntentState.allocating,
+        lastState: 'allocating',
         lastErrorCode: null,
         operationUuid: null,
         transferOperationUuid: null,

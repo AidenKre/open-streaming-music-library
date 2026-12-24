@@ -12,13 +12,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart'
     show databaseProvider, serverBindingRepositoryProvider;
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart' show clockProvider;
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_loss_reporter.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show uploadIntentStoreProvider;
@@ -34,6 +35,7 @@ import '../../helpers/query_probes.dart';
 import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
+import '../../helpers/upload_groups.dart';
 import '../../helpers/upload_intent_record.dart' show newIntent, seedUploadRun;
 
 Future<List<Map<String, Object?>>> _rows(AppDatabase db) async => [
@@ -83,7 +85,7 @@ void main() {
     await store.insertAll(token, [
       _intent('i-1', 0),
       _intent('i-2', 1),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     final rows = await _rows(db);
     expect(rows, [
@@ -135,7 +137,7 @@ void main() {
         ),
       ),
       _intent('i-2', 1),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     final rows = await db
         .customSelect(
@@ -162,7 +164,7 @@ void main() {
     await store.insertAll(token, [
       _intent('i-1', 0),
       _intent('i-2', 1),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     counter.reset();
     final found = await store.findByPath(token, '/music/i-2.flac');
@@ -180,16 +182,14 @@ void main() {
   });
 
   test('a token from before a reset or a logout writes nothing', () async {
-    await store.insertAll(token, [
-      _intent('i-1', 0),
-    ], state: UploadIntentState.allocating);
+    await store.insertAll(token, [_intent('i-1', 0)], state: .allocating);
     final before = await _rows(db);
 
     await binding.rotate(); // logout
     await expectLater(
       store.insertAll(token, [
         _intent('i-2', 0, batch: 'b-2'),
-      ], state: UploadIntentState.allocating),
+      ], state: .allocating),
       throwsA(isA<BindingFencedException>()),
     );
     await expectLater(
@@ -204,7 +204,7 @@ void main() {
     await store.insertAll(token, [
       _intent('i-1', 0),
       _intent('i-2', 1),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     clock.advance(const Duration(seconds: 2));
 
     await store.update(
@@ -237,11 +237,11 @@ void main() {
     await store.insertAll(token, [
       _intent('i-1', 0),
       _intent('i-2', 1),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     await store.update(
       token,
       ['i-1', 'i-2'],
-      lastState: const Value(UploadIntentState.rejected),
+      lastState: Value('rejected'),
       lastErrorCode: const Value('upload_limit_exceeded'),
     );
     expect(
@@ -255,11 +255,11 @@ void main() {
     await store.insertAll(token, [
       _intent('i-b', 1),
       _intent('i-a', 0),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     clock.advance(const Duration(seconds: 1));
     await store.insertAll(token, [
       _intent('i-c', 0, batch: 'b-2'),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     // A row left by an earlier sign-in (raw insert under another token).
     await db.customStatement(
       "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
@@ -280,9 +280,7 @@ void main() {
 
   test('a row whose descriptor is missing reads back with a null '
       'descriptor (the source must be reselected)', () async {
-    await store.insertAll(token, [
-      _intent('i-1', 0),
-    ], state: UploadIntentState.allocated);
+    await store.insertAll(token, [_intent('i-1', 0)], state: .allocated);
     await store.update(token, ['i-1'], source: const Value(null));
     expect((await store.forBinding(token)).single.descriptor, isNull);
   });
@@ -300,9 +298,7 @@ void main() {
   test(
     'update writes a source into both stored places and clears both',
     () async {
-      await store.insertAll(token, [
-        _intent('i-1', 0),
-      ], state: UploadIntentState.allocated);
+      await store.insertAll(token, [_intent('i-1', 0)], state: .allocated);
 
       await store.update(
         token,
@@ -368,9 +364,7 @@ void main() {
 
     test('top-level: adopted under the current binding, sourceless, with no '
         'digest, operations or draft', () async {
-      await store.insertAll(token, [
-        _intent('i-1', 0),
-      ], state: UploadIntentState.transferring);
+      await store.insertAll(token, [_intent('i-1', 0)], state: .transferring);
       await store.update(
         token,
         ['i-1'],
@@ -402,9 +396,7 @@ void main() {
     test(
       'a ZIP child of an adopted archive, through either adoption path',
       () async {
-        await store.insertAll(token, [
-          _intent('zip', 0),
-        ], state: UploadIntentState.allocated);
+        await store.insertAll(token, [_intent('zip', 0)], state: .allocated);
         await store.adoptChildren(token, [
           listed('c-1', parent: 'zip'),
           listed('c-2', parent: 'zip'),
@@ -430,7 +422,7 @@ void main() {
     );
 
     test('a row of the current binding is never replaced', () async {
-      await store.insertAll(token, [_intent('i-1', 0)], state: 'review_ready');
+      await store.insertAll(token, [_intent('i-1', 0)], state: .reviewReady);
       final before = await rowOf('i-1');
 
       await store.adoptListedItems(token, [listed('i-1', state: 'failed')]);
@@ -444,7 +436,7 @@ void main() {
         await store.insertAll(token, [
           _intent('i-1', 0),
           _intent('i-2', 1),
-        ], state: 'review_ready');
+        ], state: .reviewReady);
         final current = await signOutAndIn();
 
         await store.adoptListedItems(current, [listed('i-1')]);
@@ -477,9 +469,7 @@ void main() {
 
       test('a kept row is left for the take-over, which gives it back with '
           'its source and draft', () async {
-        await store.insertAll(token, [
-          _intent('i-1', 0),
-        ], state: UploadIntentState.allocated);
+        await store.insertAll(token, [_intent('i-1', 0)], state: .allocated);
         await store.update(token, [
           'i-1',
         ], draftJson: const Value('{"title":"Mine"}'));
@@ -494,7 +484,7 @@ void main() {
 
         final r = await rowOf('i-1');
         expect(r['local_binding_id'], current);
-        expect(r['last_state'], UploadIntentState.allocated);
+        expect(r['last_state'], 'allocated');
         expect(r['source_path'], isNotNull);
         expect(r['source_path'], pathBefore);
         expect(r['draft_json'], '{"title":"Mine"}');
@@ -511,9 +501,7 @@ void main() {
             ],
           );
           addTearDown(container.dispose);
-          await store.insertAll(token, [
-            _intent('i-1', 0),
-          ], state: UploadIntentState.allocated);
+          await store.insertAll(token, [_intent('i-1', 0)], state: .allocated);
           await store.update(token, [
             'i-1',
           ], draftJson: const Value('{"title":"Mine"}'));
@@ -530,7 +518,7 @@ void main() {
 
           final r = await rowOf('i-1');
           expect(r['local_binding_id'], token);
-          expect(r['last_state'], UploadIntentState.allocated);
+          expect(r['last_state'], 'allocated');
           expect(r['source_path'], isNotNull);
           expect(r['source_path'], pathBefore);
           expect(r['draft_json'], '{"title":"Mine"}');
@@ -540,9 +528,7 @@ void main() {
       test(
         'a row of a token that was not kept is still adopted afresh',
         () async {
-          await store.insertAll(token, [
-            _intent('i-1', 0),
-          ], state: UploadIntentState.allocated);
+          await store.insertAll(token, [_intent('i-1', 0)], state: .allocated);
           await records.keepForNextLogin('another-sign-in');
           final current = await signOutAndIn();
 
@@ -552,7 +538,7 @@ void main() {
 
           final r = await rowOf('i-1');
           expect(r['local_binding_id'], current);
-          expect(r['last_state'], UploadIntentState.onOtherDevice);
+          expect(r['last_state'], 'on_other_device');
           expect(r['source_path'], isNull);
         },
       );
@@ -606,8 +592,15 @@ void main() {
       final intentSql = _intentReads(counter);
 
       expect(counts, {
-        'run-a': {'imported': 20000, 'allocated': 5000, 'failed': 1},
-        'run-b': {'review_ready': 24998, 'imported': 1},
+        'run-a': {
+          UploadItemState.imported: 20000,
+          UploadItemState.allocated: 5000,
+          UploadItemState.failed: 1,
+        },
+        'run-b': {
+          UploadItemState.reviewReady: 24998,
+          UploadItemState.imported: 1,
+        },
       });
       expect(intentSql, hasLength(1));
       final plan = await db
@@ -631,7 +624,7 @@ void main() {
 
     testWidgets('a change of a state is emitted again', (tester) async {
       await insertMany(token, 'run-a', {'allocated': 2});
-      final seen = <Map<String, Map<String, int>>>[];
+      final seen = <Map<String, Map<UploadItemState, int>>>[];
       final sub = store.watchRunCounts(token).listen(seen.add);
       await tester.pump();
       await db.customUpdate(
@@ -641,7 +634,7 @@ void main() {
       );
       await tester.pump(UploadIntentStore.countGap);
       expect(seen.last, {
-        'run-a': {'allocated': 1, 'imported': 1},
+        'run-a': {UploadItemState.allocated: 1, UploadItemState.imported: 1},
       });
       unawaited(sub.cancel());
       await tester.pump();
@@ -668,7 +661,7 @@ void main() {
           );
         }
       });
-      final seen = <Map<String, Map<String, int>>>[];
+      final seen = <Map<String, Map<UploadItemState, int>>>[];
       final sub = store.watchRunCounts(token).listen(seen.add);
       await tester.pump();
       expect(seen, hasLength(1));
@@ -712,7 +705,8 @@ void main() {
       final changed = Completer<void>();
       final sub = store.watchRunCounts(token).listen((counts) {
         if (!loaded.isCompleted) loaded.complete();
-        if (counts['quiet-run']?['imported'] == 1 && !changed.isCompleted) {
+        if (counts['quiet-run']?[UploadItemState.imported] == 1 &&
+            !changed.isCompleted) {
           changed.complete();
         }
       });
@@ -781,7 +775,11 @@ void main() {
       final counts = await store.watchStateCounts(token).first;
       final intentSql = _intentReads(counter);
 
-      expect(counts, {'imported': 44998, 'allocated': 5000, 'failed': 2});
+      expect(counts, {
+        UploadItemState.imported: 44998,
+        UploadItemState.allocated: 5000,
+        UploadItemState.failed: 2,
+      });
       expect(intentSql, hasLength(1));
       final plan = await db
           .customSelect(
@@ -806,11 +804,11 @@ void main() {
       'emits when a count changes, not when only another column does',
       (tester) async {
         await insertMany(token, {'allocated': 2});
-        final seen = <Map<String, int>>[];
+        final seen = <Map<UploadItemState, int>>[];
         final sub = store.watchStateCounts(token).listen(seen.add);
         await tester.pump();
         expect(seen, [
-          {'allocated': 2},
+          {UploadItemState.allocated: 2},
         ]);
         await db.customUpdate(
           "UPDATE upload_intents SET display_name = 'renamed.flac' "
@@ -825,7 +823,10 @@ void main() {
           updates: {db.uploadIntents},
         );
         await tester.pump(UploadIntentStore.countGap);
-        expect(seen.last, {'allocated': 1, 'imported': 1});
+        expect(seen.last, {
+          UploadItemState.allocated: 1,
+          UploadItemState.imported: 1,
+        });
         expect(seen, hasLength(2));
         unawaited(sub.cancel());
         await tester.pump();
@@ -842,7 +843,7 @@ void main() {
         'counts', (tester) async {
       await insertMany(token, {'allocated': 100});
       counter.reset();
-      final seen = <Map<String, int>>[];
+      final seen = <Map<UploadItemState, int>>[];
       final sub = store.watchStateCounts(token).listen(seen.add);
       await tester.pump();
       for (var i = 0; i < 100; i++) {
@@ -859,7 +860,7 @@ void main() {
         counter.countMatching((sql) => sql == UploadIntentStore.stateCountsSql),
         lessThanOrEqualTo(3),
       );
-      expect(seen.last, {'imported': 100});
+      expect(seen.last, {UploadItemState.imported: 100});
       unawaited(sub.cancel());
       await tester.pump();
     });
@@ -922,7 +923,7 @@ void main() {
       final counts = await store.watchTopLevelCounts(token).first;
       final intentSql = _intentReads(counter);
 
-      expect(counts, {'expanded': 1});
+      expect(counts, groupsByState({.expanded: 1}));
       expect(intentSql, hasLength(1));
       final plan = await db
           .customSelect(
@@ -954,12 +955,10 @@ void main() {
       await insertRow('g', 'failed', code: 'upload_library_changed');
 
       expect(await store.watchTopLevelCounts(token).first, {
-        UploadIntentStore.refusedReviewGroup: 1,
-        'review_ready': 1,
-        '${UploadIntentStore.otherDeviceGroupPrefix}b-7': 2,
-        '${UploadIntentStore.otherDeviceGroupPrefix}b-8': 1,
-        'on_other_device': 1,
-        'failed': 1,
+        const RefusedReviewUploads(): 1,
+        const OtherDeviceUploads('b-7'): 2,
+        const OtherDeviceUploads('b-8'): 1,
+        ...groupsByState({.reviewReady: 1, .onOtherDevice: 1, .failed: 1}),
       });
     });
 
@@ -1017,12 +1016,11 @@ void main() {
       final counts = await store.watchTopLevelCounts(token).first;
 
       expect(counts, {
-        UploadIntentStore.waitingForFolderGroup: 3,
-        'imported': 1,
-        'allocated': 2,
+        const WaitingForFolderUploads(): 3,
+        ...groupsByState({.imported: 1, .allocated: 2}),
       });
       final waiting = UploadCounts.fromTopLevelCounts(
-        {UploadIntentStore.waitingForFolderGroup: 3},
+        {const WaitingForFolderUploads(): 3},
         online: true,
         otherDeviceSending: const {},
       );
@@ -1030,7 +1028,7 @@ void main() {
       expect(waiting.inProgress, 0);
       expect(
         UploadCounts.fromTopLevelCounts(
-          {UploadIntentStore.waitingForFolderGroup: 1},
+          {const WaitingForFolderUploads(): 1},
           online: true,
           otherDeviceSending: const {},
         ).summaryText,
@@ -1049,16 +1047,16 @@ void main() {
           state: 'needs_folder',
         );
         await insertRow('w1', 'allocated', batch: 'b-w', runId: 'r-wait');
-        final seen = <Map<String, int>>[];
+        final seen = <Map<UploadGroup, int>>[];
         final sub = store.watchTopLevelCounts(token).listen(seen.add);
         await tester.pump();
-        expect(seen.last, {UploadIntentStore.waitingForFolderGroup: 1});
+        expect(seen.last, {const WaitingForFolderUploads(): 1});
 
         await (db.update(db.uploadRuns)..where((r) => r.runId.equals('r-wait')))
             .write(const UploadRunsCompanion(state: Value('sending')));
         await tester.pump(UploadIntentStore.countGap);
 
-        expect(seen.last, {'allocated': 1});
+        expect(seen.last, groupsByState({.allocated: 1}));
         unawaited(sub.cancel());
         await tester.pump();
       },
@@ -1068,11 +1066,11 @@ void main() {
       'emits when a count changes, not when only another column does',
       (tester) async {
         await insertRow('a', 'allocated');
-        final seen = <Map<String, int>>[];
+        final seen = <Map<UploadGroup, int>>[];
         final sub = store.watchTopLevelCounts(token).listen(seen.add);
         await tester.pump();
         expect(seen, [
-          {'allocated': 1},
+          groupsByState({.allocated: 1}),
         ]);
         await db.customUpdate(
           "UPDATE upload_intents SET display_name = 'renamed.flac' "
@@ -1094,7 +1092,7 @@ void main() {
         _intent('a', 0),
         _intent('b', 1),
         _intent('c', 0, batch: 'b-2'),
-      ], state: 'allocating');
+      ], state: .allocating);
       await db
           .into(db.uploadIntents)
           .insert(
@@ -1136,7 +1134,7 @@ void main() {
     });
 
     test('a write to another batch does not emit again', () async {
-      await store.insertAll(token, [_intent('a', 0)], state: 'allocating');
+      await store.insertAll(token, [_intent('a', 0)], state: .allocating);
       final seen = <List<String>>[];
       final sub = store
           .watchBatch(token, 'b-1')
@@ -1148,7 +1146,7 @@ void main() {
       ]);
       await store.insertAll(token, [
         _intent('z', 0, batch: 'b-2'),
-      ], state: 'allocating');
+      ], state: .allocating);
       await pumpEventQueue();
       expect(seen.last, ['a']);
     });
@@ -1184,7 +1182,7 @@ void main() {
         _intent('b', 1),
         _intent('c', 0, batch: 'b-2'),
         _intent('d', 0, batch: 'b-3'),
-      ], state: 'allocating');
+      ], state: .allocating);
       await otherSignIn('other', 'b-1');
 
       counter.reset();
@@ -1214,7 +1212,7 @@ void main() {
       await store.insertAll(token, [
         _intent('a', 0),
         _intent('c', 0, batch: 'b-2'),
-      ], state: 'allocating');
+      ], state: .allocating);
       final seen = <List<UploadIntentRecord>>[];
       final sub = store.watchBatches(token, ['b-1', 'b-2']).listen(seen.add);
       addTearDown(sub.cancel);
@@ -1234,7 +1232,7 @@ void main() {
         _intent('first', 0, batch: 'k-0'),
         _intent('last', 0, batch: 'k-500'),
         _intent('elsewhere', 0, batch: 'not-listed'),
-      ], state: 'allocating');
+      ], state: .allocating);
       final listed = [for (var n = 0; n <= 500; n++) 'k-$n'];
 
       counter.reset();
@@ -1253,7 +1251,7 @@ void main() {
     });
 
     test('an empty list emits nothing to read', () async {
-      await store.insertAll(token, [_intent('a', 0)], state: 'allocating');
+      await store.insertAll(token, [_intent('a', 0)], state: .allocating);
 
       counter.reset();
       final rows = await store.watchBatches(token, const []).first;
@@ -1270,7 +1268,7 @@ void main() {
         _intent('a', 0),
         _intent('b', 1),
         _intent('c', 2, batch: 'b-2'),
-      ], state: 'allocating');
+      ], state: .allocating);
       await db.customUpdate(
         "UPDATE upload_intents SET last_state = 'imported' "
         "WHERE item_uuid = 'b'",
@@ -1293,8 +1291,8 @@ void main() {
 
       counter.reset();
       final rows = await store.forBindingInStates(token, {
-        'allocating',
-        'cancelling',
+        UploadItemState.allocating,
+        UploadItemState.cancelling,
       });
       final intentSql = _intentReads(counter);
 
@@ -1361,7 +1359,7 @@ void main() {
       final narrowed = await store.forRun(
         token,
         'run-1',
-        states: {'allocating', 'cancelling'},
+        states: {UploadItemState.allocating, UploadItemState.cancelling},
       );
       final intentSql = _intentReads(counter);
 
@@ -1395,12 +1393,15 @@ void main() {
       await store.insertAll(token, [
         _intent('a', 0),
         _intent('b', 1),
-      ], state: 'allocated');
+      ], state: .allocated);
       expect(
-        await store.countInStates(token, {'allocated', 'transferring'}),
+        await store.countInStates(token, {
+          UploadItemState.allocated,
+          UploadItemState.transferring,
+        }),
         2,
       );
-      expect(await store.countInStates(token, {'imported'}), 0);
+      expect(await store.countInStates(token, {UploadItemState.imported}), 0);
     });
 
     test('countInStates leaves out the rows of a run in the excluded state, '
@@ -1428,16 +1429,19 @@ void main() {
         inRun('w-2', 1, waiting.runId),
         inRun('o-1', 2, other.runId),
         inRun('none', 3, null),
-      ], state: 'allocated');
+      ], state: .allocated);
 
       expect(
-        await store.countInStates(token, {'allocated', 'transferring'}),
+        await store.countInStates(token, {
+          UploadItemState.allocated,
+          UploadItemState.transferring,
+        }),
         4,
       );
       counter.reset();
       final counted = await store.countInStates(token, {
-        'allocated',
-        'transferring',
+        UploadItemState.allocated,
+        UploadItemState.transferring,
       }, excludeRunsInState: 'needs_folder');
       final intentSql = _intentReads(counter);
       expect(counted, 2);
@@ -1550,7 +1554,7 @@ void main() {
       expect(seen.last, ['000000', '000001', '000002']);
       await store.insertAll(token, [
         _intent('late', 0, batch: 'b-late'),
-      ], state: UploadIntentState.allocating);
+      ], state: .allocating);
       await pumpEventQueue();
       expect(seen.last, hasLength(4));
       await sub.cancel();
@@ -2204,14 +2208,14 @@ void main() {
 
     test('dropping its never-allocated files deletes each one and ends each '
         'cancelled one, no statement binding more than 500 ids', () async {
-      await seedRun('wait', UploadIntentState.allocating);
-      await seedRun('stop', UploadIntentState.cancelling);
+      await seedRun('wait', 'allocating');
+      await seedRun('stop', 'cancelling');
       writes.reset();
 
       expect(await bigStore.dropUnallocated(bigToken, 'big-run'), files);
 
-      expect(await runRows(state: UploadIntentState.allocating), 0);
-      expect(await runRows(state: ServerItemState.cancelled), files);
+      expect(await runRows(state: 'allocating'), 0);
+      expect(await runRows(state: 'cancelled'), files);
       expect(await runRows(), files);
       expect(writes.statements, isNotEmpty);
       for (final w in writes.statements) {
@@ -2225,16 +2229,12 @@ void main() {
 
     test('an update of all its files writes every row, no statement binding '
         'more than 500 ids', () async {
-      final ids = await seedRun('wait', UploadIntentState.allocating);
+      final ids = await seedRun('wait', 'allocating');
       writes.reset();
 
-      await bigStore.update(
-        bigToken,
-        ids,
-        lastState: const Value(ServerItemState.cancelled),
-      );
+      await bigStore.update(bigToken, ids, lastState: Value('cancelled'));
 
-      expect(await runRows(state: ServerItemState.cancelled), files);
+      expect(await runRows(state: 'cancelled'), files);
       expect(writes.statements, isNotEmpty);
       for (final w in writes.statements) {
         expect(

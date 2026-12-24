@@ -2,17 +2,11 @@
 // when newly ready items are announced. No I/O; nothing from ui/.
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show
-        ServerItemState,
-        isServerRefusedReview,
-        offersReview,
-        reviewInFlightStates,
-        reviewResolvedStates,
-        reviewableStates,
-        sentFromOtherDevice;
+    show isServerRefusedReview, offersReview, sentFromOtherDevice;
 import 'package:frontend/services/uploads/upload_status_text.dart';
 
 /// The order of reads of review items: the newest-started read of an item
@@ -95,9 +89,9 @@ class ReviewItemView {
     /// retry with the edits.
     bool hasEdit = false,
   }) {
-    final state = intent?.lastState ?? item.rawState;
+    final state = intent?.state ?? item.state;
     final code = intent != null ? intent.lastErrorCode : item.error?.code;
-    final reviewable = state == ServerItemState.reviewReady;
+    final reviewable = state == UploadItemState.reviewReady;
     // Cancel is written on this device first and sent when the server is
     // back, so it needs neither the connection nor moving transfers, as the
     // Uploads page's X; everything else needs transfers moving.
@@ -108,7 +102,7 @@ class ReviewItemView {
       sameUpload: sameUpload,
       nowUtcMs: nowUtcMs,
     );
-    final conflict = state == ServerItemState.duplicateConflict
+    final conflict = state == UploadItemState.duplicateConflict
         ? DuplicateConflictView.of(item)
         : null;
     final canAct = reviewable && moving;
@@ -124,7 +118,7 @@ class ReviewItemView {
             !hasEdit &&
             item.error?.retryable != false
         ? ReviewTryAgain.importAsIs
-        : state == ServerItemState.failed &&
+        : state == UploadItemState.failed &&
               code == 'upload_source_missing' &&
               bytesHere &&
               item.parentItemUuid == null &&
@@ -154,11 +148,11 @@ class ReviewItemView {
       statusText: texts.status,
       errorText: texts.detail,
       reviewable: reviewable,
-      inFlight: reviewInFlightStates.contains(state),
-      done: reviewResolvedStates.contains(state),
+      inFlight: UploadStateGroup.reviewInFlight.contains(state),
+      done: UploadStateGroup.reviewResolved.contains(state),
       canConfirm: canConfirm && !duplicates.needsChoice,
       canSkip: canSkip,
-      canCancel: reviewableStates.contains(state),
+      canCancel: UploadStateGroup.reviewable.contains(state),
       canPreview: reviewable && moving,
       tagWriteSupported: item.tagWriteSupported,
       resultTrackUuid: item.resultTrackUuid,
@@ -169,8 +163,8 @@ class ReviewItemView {
           ? duplicates.useExistingTrackUuid
           : (conflict != null && moving ? conflict.useExistingTrackUuid : null),
       dontImportTrackUuid: canAct ? duplicates.dontImportTrackUuid : null,
-      canBackToReview: state == ServerItemState.duplicateConflict && moving,
-      canPlayExisting: moving && reviewableStates.contains(state),
+      canBackToReview: state == UploadItemState.duplicateConflict && moving,
+      canPlayExisting: moving && UploadStateGroup.reviewable.contains(state),
       tryAgain: tryAgain,
     );
   }
@@ -205,10 +199,13 @@ class ReviewItemView {
 
 /// "Advance only after durable imported/duplicate result": true when [after]
 /// is such a result and [before] is known and was not one already.
-bool reviewAdvances({required String? before, required String after}) =>
-    reviewResolvedStates.contains(after) &&
+bool reviewAdvances({
+  required UploadItemState? before,
+  required UploadItemState after,
+}) =>
+    UploadStateGroup.reviewResolved.contains(after) &&
     before != null &&
-    !reviewResolvedStates.contains(before);
+    !UploadStateGroup.reviewResolved.contains(before);
 
 /// "New arriving ready items appear through More items ready - Refresh":
 /// some intent of [batchUuids] is ready and not in the [snapshot].
@@ -219,8 +216,8 @@ bool moreItemsReady({
 }) => intents.any(
   (i) =>
       batchUuids.contains(i.batchUuid) &&
-      i.lastState == ServerItemState.reviewReady &&
-      offersReview(i.lastState, i.lastErrorCode) &&
+      i.state == UploadItemState.reviewReady &&
+      offersReview(i.state, i.lastErrorCode) &&
       !snapshot.contains(i.itemUuid),
 );
 

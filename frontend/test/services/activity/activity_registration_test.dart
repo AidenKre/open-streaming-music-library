@@ -59,7 +59,7 @@ _condition(ActivityKind kind) => switch (kind) {
   ActivityKind.possibleDuplicates => (
     hold: (fakes, container) => container
         .read(fakes.overview.notifier)
-        .set(uploadsInStates({ServerItemState.duplicateConflict: 1})),
+        .set(uploadsInStates({.duplicateConflict: 1})),
     end: (fakes, container) =>
         container.read(fakes.overview.notifier).set(uploadsInStates({})),
     endedTitle: 'No upload is a possible duplicate',

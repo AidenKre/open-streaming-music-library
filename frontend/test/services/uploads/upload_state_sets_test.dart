@@ -8,6 +8,7 @@ import 'package:drift/drift.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -241,7 +242,7 @@ void main() {
       final h = await _Store.create();
       await h.store.insertAll(h.token, [
         for (var i = 0; i < 100; i++) _new('i-$i'),
-      ], state: 'review_ready');
+      ], state: .reviewReady);
       h.counter.begun = 0;
       await h.store.mirrorReviewStates(h.token, [
         for (var i = 0; i < 100; i++) _item('i-$i', 'imported'),
@@ -255,7 +256,7 @@ void main() {
     test('a late ready read over a failed row is taken back by the next '
         'read', () async {
       final h = await _Store.create();
-      await h.store.insertAll(h.token, [_new('i-1')], state: 'failed');
+      await h.store.insertAll(h.token, [_new('i-1')], state: .failed);
       // A read that began while the item was still ready lands late.
       await h.store.mirrorReviewStates(h.token, [_item('i-1', 'review_ready')]);
       expect((await _rows(h.db))['i-1']!.$1, 'review_ready');
@@ -325,7 +326,7 @@ void main() {
       for (final s in _every) {
         await h.store.insertAll(h.token, [
           _new('i-$s'),
-        ], state: 'duplicate_conflict');
+        ], state: .duplicateConflict);
         await h.manager.submitReviewAction(
           'i-$s',
           ReviewActionKind.resolveDuplicate,
@@ -457,17 +458,18 @@ void main() {
 
     test('Review tags is offered for the reviewable states', () async {
       for (final s in _every) {
-        expect(offersReview(s, null), _reviewable.contains(s), reason: s);
+        expect(offersReview(.of(s), null), _reviewable.contains(s), reason: s);
       }
     });
   });
 
   group('the two byte-waiting sets are written once', () {
-    // Every `{...}` or `[...]` literal in the upload code that lists state
-    // names, with the names it holds, and the file it is in.
+    // Every `{...}` or `[...]` literal in the upload code that lists states,
+    // with those it holds, and the file it is in. The state table is not
+    // among them: no other file may list one of its groups by hand.
     late final List<(String, Set<String>)> literals = () {
       final literal = RegExp(r'[\{\[][^{}\[\]]*[\}\]]');
-      final name = RegExp(r'(?:UploadIntentState|ServerItemState)\.(\w+)');
+      final name = RegExp(r'(?:UploadItemState)?\.(\w+)');
       return [
         for (final MapEntry(key: path, value: source) in libSources().entries)
           if (path.endsWith('.dart') &&
@@ -491,13 +493,22 @@ void main() {
     test('"needs its bytes from this device" is listed in one file', () {
       expect(
         files({'allocating', 'needsReselect', 'allocated', 'transferring'}),
-        {'upload_item_rules.dart'},
+        isEmpty,
       );
+      expect(UploadStateGroup.needsBytesHere.states.wireNames.toSet(), {
+        'allocating',
+        'needs_reselect',
+        'allocated',
+        'transferring',
+      });
     });
 
     test('"still waiting for bytes" is listed in one file', () {
-      expect(files({'needsReselect', 'allocated', 'transferring'}), {
-        'upload_item_rules.dart',
+      expect(files({'needsReselect', 'allocated', 'transferring'}), isEmpty);
+      expect(UploadStateGroup.waitingForBytes.states.wireNames.toSet(), {
+        'needs_reselect',
+        'allocated',
+        'transferring',
       });
     });
   });

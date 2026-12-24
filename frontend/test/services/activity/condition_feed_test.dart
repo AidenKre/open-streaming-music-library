@@ -6,7 +6,6 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/activity/upload_activity.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 
 import '../../helpers/activity_fakes.dart';
 
@@ -143,9 +142,9 @@ void _uploadTests() {
     final fakes = ActivityFakes();
     final container = fakes.container();
     final overview = uploadsInStates({
-      ServerItemState.failed: 1,
-      ServerItemState.duplicateConflict: 1,
-      ServerItemState.reviewReady: 3,
+      .failed: 1,
+      .duplicateConflict: 1,
+      .reviewReady: 3,
     });
     container.read(fakes.overview.notifier).set(overview);
 
@@ -170,7 +169,7 @@ void _uploadTests() {
 
     container
         .read(fakes.overview.notifier)
-        .set(uploadsInStates({ServerItemState.duplicateConflict: 2}));
+        .set(uploadsInStates({.duplicateConflict: 2}));
     expect(container.read(uploadActivityProvider), isEmpty);
   });
 }

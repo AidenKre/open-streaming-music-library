@@ -11,6 +11,7 @@ import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
@@ -31,6 +32,7 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'download_job.dart';
 import 'fake_recents_pager.dart' show track;
 import 'test_offline.dart';
+import 'upload_groups.dart';
 
 /// A value a test sets, as a provider the overrides can watch.
 class TestValue<T> extends Notifier<T> {
@@ -233,10 +235,11 @@ UploadsOverview uploadsOverview(
 );
 
 /// An overview of the uploads in each state of [byState], without runs.
-UploadsOverview uploadsInStates(Map<String, int> byState) => UploadsOverview.of(
-  availability: UploadsAvailability.available,
-  topLevelCounts: byState,
-);
+UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
+    UploadsOverview.of(
+      availability: UploadsAvailability.available,
+      topLevelCounts: groupsByState(byState),
+    );
 
 /// A run whose files still to send are those it has not prepared plus the
 /// [queued] ones, which wait for the server to get their bytes.
@@ -267,8 +270,8 @@ UploadRunSummary uploadRun(
     updatedAt: 0,
   ),
   {
-    if (queued > 0) ServerItemState.allocated: queued,
-    if (imported > 0) ServerItemState.imported: imported,
+    if (queued > 0) UploadItemState.allocated: queued,
+    if (imported > 0) UploadItemState.imported: imported,
   },
 );
 

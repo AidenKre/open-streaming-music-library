@@ -183,7 +183,12 @@ enum UploadItemState {
   });
 
   /// The state called [wireName]; [unknown] for any other name.
-  factory UploadItemState.of(String wireName) => throw UnimplementedError();
+  factory UploadItemState.of(String wireName) =>
+      _byWireName[wireName] ?? unknown;
+
+  static final _byWireName = {
+    for (final state in values) state.wireName: state,
+  };
 
   /// The state's name on the server and in this device's rows.
   final String wireName;
@@ -287,4 +292,8 @@ enum UploadStateGroup {
   };
 
   bool contains(UploadItemState state) => state.groups.contains(this);
+}
+
+extension UploadItemStateNames on Iterable<UploadItemState> {
+  Iterable<String> get wireNames => map((state) => state.wireName);
 }

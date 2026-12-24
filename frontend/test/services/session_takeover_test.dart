@@ -409,7 +409,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: 'transferring');
+      ], state: .transferring);
       await sessionEndedLogOut();
       await scope().read(sessionServiceProvider).login('alice', 'pw');
       final now = await current();

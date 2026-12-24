@@ -22,7 +22,7 @@ bool _offers(
   bool hasFileManager = true,
   bool waitsForFolder = false,
 }) => offersShowFile(
-  state,
+  .of(state),
   errorCode,
   sourcePath: sourcePath,
   hasFileManager: hasFileManager,
@@ -109,7 +109,7 @@ void _stateTests() {
           final item = '$state $run $code';
           await store.insertAll(token, [
             newIntent(item, batch: 'b-$run', runId: run),
-          ], state: state);
+          ], state: .of(state));
           await store.update(token, [item], lastErrorCode: Value(code));
         }
       }
@@ -148,7 +148,7 @@ void _locationTests() {
   test('a failed file of another device does not offer it, one picked here '
       'does', () async {
     final (store, _, token) = await _signedInStore();
-    await store.insertAll(token, [newIntent('picked-here')], state: 'failed');
+    await store.insertAll(token, [newIntent('picked-here')], state: .failed);
     await store.adoptListedItems(token, [
       UploadItem.fromJson(itemJson('elsewhere', state: 'failed')),
     ]);

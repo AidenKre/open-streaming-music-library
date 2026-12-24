@@ -11,6 +11,8 @@ import 'package:frontend/models/dto/upload_dtos.dart'
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -261,8 +263,8 @@ class UploadRow {
 
 /// A file the page counts as cancelled: one that is, and one the user
 /// cancelled whose server was not told yet (`cancelling`).
-bool _countsCancelled(String state) =>
-    state == ServerItemState.cancelled || state == UploadIntentState.cancelling;
+bool _countsCancelled(UploadItemState state) =>
+    state == UploadItemState.cancelled || state == UploadItemState.cancelling;
 
 /// How many items are in each group.
 class UploadCounts {
@@ -278,13 +280,12 @@ class UploadCounts {
     required this.expired,
   });
 
-  /// The groups of [byGroup], the top-level counts of the store (its derived
-  /// group keys), worded as each row is: a refused review needs attention and
-  /// is not ready for review, and an adopted `on_other_device` row another
-  /// device is sending ([otherDeviceSending], while [online]) does not need
-  /// attention.
+  /// The groups of [byGroup], the top-level counts of the store, worded as
+  /// each row is: a refused review needs attention and is not ready for
+  /// review, and an adopted `on_other_device` row another device is sending
+  /// ([otherDeviceSending], while [online]) does not need attention.
   factory UploadCounts.fromTopLevelCounts(
-    Map<String, int> byGroup, {
+    Map<UploadGroup, int> byGroup, {
     required bool online,
     required Set<String> otherDeviceSending,
   }) {
@@ -293,38 +294,34 @@ class UploadCounts {
     var possibleDuplicates = 0;
     byGroup.forEach((group, n) {
       total += n;
-      if (group == UploadIntentStore.waitingForFolderGroup) {
-        waitingForFolder += n;
-        return;
-      }
-      final refused = group == UploadIntentStore.refusedReviewGroup;
-      final adopted = group.startsWith(
-        UploadIntentStore.otherDeviceGroupPrefix,
-      );
-      final state = refused
-          ? ServerItemState.reviewReady
-          : adopted
-          ? UploadIntentState.onOtherDevice
-          : group;
-      if (inProgressStates.contains(state)) inProgress += n;
-      if (state == ServerItemState.reviewReady && !refused) ready += n;
-      final sending =
-          adopted &&
-          sentFromOtherDevice(
+      final UploadItemState state;
+      final bool needsAttention;
+      switch (group) {
+        case WaitingForFolderUploads():
+          waitingForFolder += n;
+          return;
+        case RefusedReviewUploads():
+          attention += n;
+          return;
+        case OtherDeviceUploads(:final batchUuid):
+          state = UploadItemState.onOtherDevice;
+          needsAttention = !sentFromOtherDevice(
             state,
             bytesHere: false,
             online: online,
-            batchSending: otherDeviceSending.contains(
-              group.substring(UploadIntentStore.otherDeviceGroupPrefix.length),
-            ),
+            batchSending: otherDeviceSending.contains(batchUuid),
           );
-      if (!sending && (uploadAttentionStates.contains(state) || refused)) {
-        attention += n;
+        case SameStateUploads(state: final same):
+          state = same;
+          needsAttention = UploadStateGroup.attention.contains(state);
       }
-      if (state == ServerItemState.duplicateConflict) possibleDuplicates += n;
-      if (doneStates.contains(state)) done += n;
+      if (needsAttention) attention += n;
+      if (UploadStateGroup.inProgress.contains(state)) inProgress += n;
+      if (state == UploadItemState.reviewReady) ready += n;
+      if (state == UploadItemState.duplicateConflict) possibleDuplicates += n;
+      if (UploadStateGroup.done.contains(state)) done += n;
       if (_countsCancelled(state)) cancelled += n;
-      if (state == ServerItemState.expired) expired += n;
+      if (state == UploadItemState.expired) expired += n;
     });
     return UploadCounts(
       total: total,
@@ -375,7 +372,7 @@ class UploadCounts {
 class UploadRunSummary {
   UploadRunSummary(
     UploadRun run,
-    Map<String, int> byState, {
+    Map<UploadItemState, int> byState, {
     this.tallyLine,
     this.importFailed,
     this.reviewBatchUuid,
@@ -394,7 +391,7 @@ class UploadRunSummary {
        notSentLimit = run.notSentLimit,
        rows = byState.values.fold(0, (a, b) => a + b),
        keptCount = tallyKept,
-       waitingForBytes = needsBytesHereStates.fold(
+       waitingForBytes = UploadStateGroup.needsBytesHere.states.fold(
          0,
          (sum, state) => sum + (byState[state] ?? 0),
        ),
@@ -544,9 +541,10 @@ class UploadRunSummary {
   /// the list holds), the run's own [byState] counts and the self-cancelled
   /// rows [own] of the run.
   /// While no batch of the run is held and the server has taken a file of it
-  /// past its bytes ([statesPastTheirBytes]), the line is the file count
-  /// alone, or null when that is unknown: the groups of the run's own rows
-  /// would be partial. A run whose rows are all unsent keeps its own-rows line.
+  /// past its bytes ([UploadStateGroup.pastTheirBytes]), the line is the file
+  /// count alone, or null when that is unknown: the groups of the run's own
+  /// rows would be partial. A run whose rows are all unsent keeps its own-rows
+  /// line.
   /// [needBytes]: the files of the tally that still need their bytes
   /// (queued or partly received), null while the tally is not known or no
   /// batch of the run is read.
@@ -565,7 +563,7 @@ class UploadRunSummary {
   })
   tallyOf(
     UploadRun run,
-    Map<String, int> byState,
+    Map<UploadItemState, int> byState,
     Iterable<UploadBatch> heldBatches,
     ({int all, int failed}) own, {
     Set<String> unseenBatches = const {},
@@ -618,11 +616,11 @@ class UploadRunSummary {
     // as if they were the whole, so only the file count is shown.
     if (heldBatches.isEmpty &&
         byState.entries.any(
-          (e) => e.value > 0 && statesPastTheirBytes.contains(e.key),
+          (e) => e.value > 0 && UploadStateGroup.pastTheirBytes.contains(e.key),
         )) {
       return (
         line: tallyText(
-          total: (byState[ServerItemState.expanded] ?? 0) > 0
+          total: (byState[UploadItemState.expanded] ?? 0) > 0
               ? null
               : run.filesFound,
           tally: sum,
@@ -642,20 +640,20 @@ class UploadRunSummary {
     // this device ended as cancelled that the server's last tally does not
     // count as cancelled: a cancel the server answered after that read (one
     // it never had is left out by the bound below).
-    final cancelling = byState[UploadIntentState.cancelling] ?? 0;
+    final cancelling = byState[UploadItemState.cancelling] ?? 0;
     final serverCancelled = sum.cancelled - own.all;
     final heldCancelled =
-        (byState[ServerItemState.cancelled] ?? 0) + cancelling;
+        (byState[UploadItemState.cancelled] ?? 0) + cancelling;
     final cancelled = math.max(serverCancelled, heldCancelled);
     final waitingHeld = [
-      for (final state in unsentStates)
-        if (state != UploadIntentState.allocating) byState[state] ?? 0,
+      for (final state in UploadStateGroup.heldUnsent.states)
+        byState[state] ?? 0,
     ].fold(0, (a, b) => a + b);
     final endedHere =
         cancelling +
         math.max<int>(
           0,
-          (byState[ServerItemState.cancelled] ?? 0) -
+          (byState[UploadItemState.cancelled] ?? 0) -
               math.max<int>(0, serverCancelled),
         );
     final cancellingHeld = math.min(
@@ -673,10 +671,10 @@ class UploadRunSummary {
     // in the server's queued and uploading figures first. A held file whose
     // batch the list does not hold yet reads queued until the list's next read.
     final heldForPerson =
-        (byState[UploadIntentState.sourceChanged] ?? 0) +
+        (byState[UploadItemState.sourceChanged] ?? 0) +
         (run.state == UploadRunState.needsFolder
             ? 0
-            : byState[UploadIntentState.needsReselect] ?? 0);
+            : byState[UploadItemState.needsReselect] ?? 0);
     final queuedLeft = math.max(0, sum.queued - fromQueued);
     final uploadingLeft = math.max(
       0,
@@ -696,7 +694,7 @@ class UploadRunSummary {
       queued:
           queuedLeft -
           attentionFromQueued +
-          (byState[UploadIntentState.allocating] ?? 0),
+          (byState[UploadItemState.allocating] ?? 0),
       uploading: uploadingLeft - (needAttention - attentionFromQueued),
       importing: sum.importing,
       cancelled: cancelled < 0 ? 0 : cancelled,
@@ -706,7 +704,7 @@ class UploadRunSummary {
       line: tallyText(
         // A run holding an unpacked archive counts the archive, not its
         // tracks: its own file count is left out.
-        total: (byState[ServerItemState.expanded] ?? 0) > 0
+        total: (byState[UploadItemState.expanded] ?? 0) > 0
             ? null
             : run.filesFound,
         tally: tally,
@@ -756,11 +754,11 @@ class UploadsOverview {
 
     /// The store's top-level counts (its derived group keys): the header's
     /// counts.
-    Map<String, int> topLevelCounts = const {},
+    Map<UploadGroup, int> topLevelCounts = const {},
 
     /// Run id to last state to count (the store's grouped query), and the run
     /// rows: each run's own line.
-    Map<String, Map<String, int>>? runCounts,
+    Map<String, Map<UploadItemState, int>>? runCounts,
     List<UploadRun> runs = const [],
 
     /// The server's latest summary per batch and what the tally lines read
@@ -805,12 +803,12 @@ class UploadsOverview {
 
   static UploadRunSummary _runSummary(
     UploadRun run,
-    Map<String, Map<String, int>>? runCounts,
+    Map<String, Map<UploadItemState, int>>? runCounts,
     Map<String, UploadBatch> batches,
     UploadTallyReads? reads,
     bool waitingForServer,
   ) {
-    final byState = runCounts?[run.runId] ?? const <String, int>{};
+    final byState = runCounts?[run.runId] ?? const <UploadItemState, int>{};
     if (reads == null) {
       return UploadRunSummary(run, byState, waitingForServer: waitingForServer);
     }
@@ -822,7 +820,7 @@ class UploadsOverview {
     ];
     final heldIds = {for (final b in held) b.batchUuid};
     final skippedUnsent = reads.skippedUnsent[run.runId] ?? 0;
-    const skipped = ServerItemState.duplicate;
+    const skipped = UploadItemState.duplicate;
     final tally = UploadRunSummary.tallyOf(
       run,
       {...byState, skipped: (byState[skipped] ?? 0) - skippedUnsent},
@@ -899,9 +897,10 @@ class UploadsOverview {
     required Set<String> otherDeviceSending,
     required bool waitsForFolder,
   }) {
-    final state = i.lastState;
+    final state = i.state;
     // Its run waits for the folder pick, which covers this file.
-    final forFolder = waitsForFolder && needsBytesHereStates.contains(state);
+    final forFolder =
+        waitsForFolder && UploadStateGroup.needsBytesHere.contains(state);
     // An adopted row whose bytes another device is sending.
     final fromOtherDevice = sentFromOtherDevice(
       state,
@@ -913,7 +912,7 @@ class UploadsOverview {
     // which this device can't send without them.
     final needsBytesHere = i.lastErrorCode == 'upload_source_missing';
     final offersRetry =
-        state == ServerItemState.failed &&
+        state == UploadItemState.failed &&
         (serverRetryable ?? serverRetryableCodes.contains(i.lastErrorCode)) &&
         (!needsBytesHere || i.bytesOnThisDevice);
     final texts = uploadItemTexts(
@@ -928,17 +927,17 @@ class UploadsOverview {
     // Without network nothing is moving, whatever state was last stored.
     final sending =
         online &&
-        (state == UploadIntentState.transferring ||
-            state == ServerItemState.receiving);
+        (state == UploadItemState.transferring ||
+            state == UploadItemState.receiving);
     final sent = sending ? progressBytes : null;
     final total = i.expectedLength;
-    final offersCancel = cancellableStates.contains(state);
+    final offersCancel = UploadStateGroup.cancellable.contains(state);
     final offersReselect =
         !forFolder &&
-        (state == UploadIntentState.needsReselect ||
-            state == UploadIntentState.sourceChanged);
+        (state == UploadItemState.needsReselect ||
+            state == UploadItemState.sourceChanged);
     final offersReviewTags = offersReview(state, i.lastErrorCode);
-    final offersChildren = state == ServerItemState.expanded;
+    final offersChildren = state == UploadItemState.expanded;
     return UploadRow(
       itemUuid: i.itemUuid,
       batchUuid: i.batchUuid,

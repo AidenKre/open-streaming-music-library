@@ -7,6 +7,8 @@ import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -18,6 +20,7 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
+import '../../helpers/upload_groups.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart'
     show UploadsOverviewWithRows, overviewOfIntents;
@@ -577,17 +580,17 @@ void main() {
         'from the intents', () {
       final overview = UploadsOverview.of(
         availability: UploadsAvailability.available,
-        topLevelCounts: {
-          'imported': 3,
-          'review_ready': 1,
-          'failed': 1,
-          'allocated': 2,
-          'cancelled': 1,
-          'expired': 4,
-        },
+        topLevelCounts: groupsByState({
+          .imported: 3,
+          .reviewReady: 1,
+          .failed: 1,
+          .allocated: 2,
+          .cancelled: 1,
+          .expired: 4,
+        }),
         runCounts: {
-          'r1': {'imported': 3, 'review_ready': 1, 'failed': 1},
-          'r2': {'allocated': 2, 'cancelled': 1, 'expired': 4},
+          'r1': {.imported: 3, .reviewReady: 1, .failed: 1},
+          'r2': {.allocated: 2, .cancelled: 1, .expired: 4},
         },
         runs: [_run('r1'), _run('r2')],
       );
@@ -655,9 +658,9 @@ void main() {
     test('an item with no run (adopted from the server) is still counted', () {
       final overview = UploadsOverview.of(
         availability: UploadsAvailability.available,
-        topLevelCounts: {'imported': 1, 'failed': 1},
+        topLevelCounts: groupsByState({.imported: 1, .failed: 1}),
         runCounts: {
-          'r1': {'imported': 1},
+          'r1': {.imported: 1},
         },
         runs: [_run('r1')],
       );
@@ -669,8 +672,8 @@ void main() {
       final overview = UploadsOverview.of(
         availability: UploadsAvailability.available,
         runCounts: {
-          'r1': {'allocated': 2},
-          'r2': {'allocated': 1},
+          'r1': {.allocated: 2},
+          'r2': {.allocated: 1},
         },
         runs: [
           _run('r1'),
@@ -695,17 +698,17 @@ void main() {
     test('says how many files were not added, whatever ended it', () {
       final s = UploadRunSummary(
         _run('r1', filesFound: 500, state: 'cancelled'),
-        {'imported': 150, 'cancelled': 50},
+        {.imported: 150, .cancelled: 50},
       );
       expect(s.notAddedLine, '300 files were not added.');
       final one = UploadRunSummary(
         _run('r2', filesFound: 3, state: 'cancelled'),
-        {'imported': 2},
+        {.imported: 2},
       );
       expect(one.notAddedLine, '1 file was not added.');
       final many = UploadRunSummary(
         _run('r3', filesFound: 5000, state: 'cancelled'),
-        {'imported': 1},
+        {.imported: 1},
       );
       expect(many.notAddedLine, '4,999 files were not added.');
     });
@@ -720,7 +723,7 @@ void main() {
           alreadyOnServer: 30,
           state: 'cancelled',
         ),
-        {'imported': 450},
+        {.imported: 450},
       );
       expect(s.notAddedLine, isNull);
     });
@@ -728,7 +731,7 @@ void main() {
     test('counts only the files never prepared', () {
       final s = UploadRunSummary(
         _run('r1', filesFound: 500, filesPrepared: 340, state: 'cancelled'),
-        {'imported': 340},
+        {.imported: 340},
       );
       expect(s.notAddedLine, '160 files were not added.');
     });
@@ -736,7 +739,7 @@ void main() {
     test('holds the files it has a row, a left-out or a known count for', () {
       final s = UploadRunSummary(
         _run('r1', filesFound: 400, leftOut: 3, alreadyOnServer: 2),
-        {'imported': 20, 'allocated': 130},
+        {.imported: 20, .allocated: 130},
       );
       expect(s.heldFiles, 155);
     });
@@ -745,25 +748,25 @@ void main() {
         'the run is still preparing', () {
       expect(
         UploadRunSummary(_run('r1', state: 'cancelled'), {
-          'imported': 2,
+          .imported: 2,
         }).notAddedLine,
         isNull,
       );
       expect(
         UploadRunSummary(_run('r1', filesFound: 2, state: 'cancelled'), {
-          'imported': 2,
+          .imported: 2,
         }).notAddedLine,
         isNull,
       );
       expect(
         UploadRunSummary(_run('r1', filesFound: 9), {
-          'imported': 2,
+          .imported: 2,
         }).notAddedLine,
         '7 files were not added.',
       );
       expect(
         UploadRunSummary(_run('r1', filesFound: 9, state: 'preparing'), {
-          'imported': 2,
+          .imported: 2,
         }).notAddedLine,
         isNull,
       );
@@ -773,34 +776,34 @@ void main() {
         'while sending and once done', () {
       final sending = UploadRunSummary(
         _run('r1', filesFound: 5, filesPrepared: 2),
-        {'allocated': 2},
+        {.allocated: 2},
       );
       expect(sending.notAddedLine, '3 files were not added.');
       expect(sending.offersCancel, isTrue);
       expect(
         UploadRunSummary(
           _run('r1', filesFound: 5, filesPrepared: 2, state: 'done'),
-          {'imported': 2},
+          {.imported: 2},
         ).notAddedLine,
         '3 files were not added.',
       );
       expect(
         UploadRunSummary(_run('r1', filesFound: 1001, filesPrepared: 1), {
-          'allocated': 1,
+          .allocated: 1,
         }).notAddedLine,
         '1,000 files were not added.',
       );
       expect(
         UploadRunSummary(
           _run('r1', filesFound: 5, filesPrepared: 2, kind: 'folder'),
-          {'allocated': 2},
+          {.allocated: 2},
         ).notAddedLine,
         isNull,
       );
       expect(
         UploadRunSummary(
           _run('r1', filesFound: 5, filesPrepared: 2, state: 'preparing'),
-          {'allocated': 2},
+          {.allocated: 2},
         ).notAddedLine,
         isNull,
       );
@@ -820,7 +823,7 @@ void main() {
       progress: const {},
       availability: UploadsAvailability.available,
       runCounts: {
-        'r1': {for (final s in waiting) s: 1},
+        'r1': {for (final s in waiting) .of(s): 1},
       },
       runs: [_run('r1', filesFound: 4, state: runState)],
     );
@@ -872,12 +875,12 @@ void main() {
 
     test('waitingForBytes sums the four states that need bytes', () {
       final summary = UploadRunSummary(_run('r1', state: 'needs_folder'), {
-        'allocating': 1,
-        'needs_reselect': 2,
-        'allocated': 3,
-        'transferring': 4,
-        'imported': 50,
-        'receiving': 60,
+        .allocating: 1,
+        .needsReselect: 2,
+        .allocated: 3,
+        .transferring: 4,
+        .imported: 50,
+        .receiving: 60,
       });
       expect(summary.waitingForBytes, 10);
       expect(UploadRunSummary(_run('r2'), const {}).waitingForBytes, 0);
@@ -886,7 +889,7 @@ void main() {
 
   group('counts from the top-level aggregates', () {
     UploadsOverview overview(
-      Map<String, int> topLevel, {
+      Map<UploadGroup, int> topLevel, {
       Set<String> otherDeviceSending = const {},
       UploadsAvailability availability = UploadsAvailability.available,
     }) => UploadsOverview.of(
@@ -897,7 +900,7 @@ void main() {
 
     test('one ZIP of 1,000 files reads one file: the files are counted under '
         'their archive, not in the header', () {
-      final counts = overview({'expanded': 1}).counts;
+      final counts = overview(groupsByState({.expanded: 1})).counts;
       expect(counts.total, 1);
       expect(counts.done, 1);
       expect(counts.readyForReview, 0);
@@ -906,8 +909,8 @@ void main() {
 
     test('a refused review needs attention and is not ready for review', () {
       final counts = overview({
-        UploadIntentStore.refusedReviewGroup: 1,
-        'review_ready': 2,
+        const RefusedReviewUploads(): 1,
+        const SameStateUploads(UploadItemState.reviewReady): 2,
       }).counts;
       expect(counts.total, 3);
       expect(counts.readyForReview, 2);
@@ -920,8 +923,8 @@ void main() {
 
     test('an on_other_device row another device is sending does not need '
         'attention; one nobody is sending does', () {
-      const sendingGroup = '${UploadIntentStore.otherDeviceGroupPrefix}b-1';
-      const idleGroup = '${UploadIntentStore.otherDeviceGroupPrefix}b-2';
+      const sendingGroup = OtherDeviceUploads('b-1');
+      const idleGroup = OtherDeviceUploads('b-2');
       final counts = overview(
         {sendingGroup: 3, idleGroup: 2},
         otherDeviceSending: {'b-1'},
@@ -933,7 +936,7 @@ void main() {
     test('offline nothing is known to move, so an on_other_device row needs '
         'attention again', () {
       final counts = overview(
-        {'${UploadIntentStore.otherDeviceGroupPrefix}b-1': 3},
+        {const OtherDeviceUploads('b-1'): 3},
         otherDeviceSending: {'b-1'},
         availability: UploadsAvailability.offline,
       ).counts;
@@ -942,15 +945,17 @@ void main() {
 
     test('the groups read as the rows read: attention states, in progress, '
         'done, cancelled, expired', () {
-      final counts = overview({
-        'failed': 1,
-        'rejected': 1,
-        'on_other_device': 1,
-        'allocated': 2,
-        'imported': 3,
-        'cancelled': 1,
-        'expired': 4,
-      }).counts;
+      final counts = overview(
+        groupsByState({
+          .failed: 1,
+          .rejected: 1,
+          .onOtherDevice: 1,
+          .allocated: 2,
+          .imported: 3,
+          .cancelled: 1,
+          .expired: 4,
+        }),
+      ).counts;
       expect(counts.total, 13);
       expect(counts.needsAttention, 3);
       expect(counts.inProgress, 2);
@@ -961,7 +966,9 @@ void main() {
 
     test('a file the person cancelled whose server was not told yet counts '
         'as cancelled, not in progress', () {
-      final counts = overview({'allocating': 1, 'cancelling': 2}).counts;
+      final counts = overview(
+        groupsByState({.allocating: 1, .cancelling: 2}),
+      ).counts;
       expect(counts.inProgress, 1);
       expect(counts.cancelled, 2);
       expect(counts.summaryText, '3 files · 1 in progress · 2 cancelled');
@@ -1399,7 +1406,7 @@ void main() {
 
     UploadsOverview overview({
       List<UploadRun>? runs,
-      Map<String, Map<String, int>> runCounts = const {},
+      Map<String, Map<UploadItemState, int>> runCounts = const {},
       required List<UploadBatch> batches,
       Map<String, String?> batchRuns = const {},
       Map<String, String?> unsentBatchRuns = const {},
@@ -1453,7 +1460,7 @@ void main() {
           ),
         ],
         runCounts: {
-          'r1': {'allocating': 100, 'allocated': 196, 'transferring': 4},
+          'r1': {.allocating: 100, .allocated: 196, .transferring: 4},
         },
         batches: [batch('b1', tally: tally(imported: 4, queued: 196))],
         batchRuns: {'b1': 'r1'},
@@ -1471,7 +1478,7 @@ void main() {
           ),
         ],
         runCounts: {
-          'r1': {'allocating': 100, 'allocated': 196, 'imported': 4},
+          'r1': {.allocating: 100, .allocated: 196, .imported: 4},
         },
         batches: [batch('b1', tally: tally(imported: 4, queued: 196))],
         batchRuns: {'b1': 'r1'},
@@ -1494,7 +1501,7 @@ void main() {
         state: 'needs_folder',
       );
       final rows = {
-        'r1': {'allocated': 296, 'transferring': 4},
+        'r1': {UploadItemState.allocated: 296, UploadItemState.transferring: 4},
       };
       final none = overview(runs: [run], runCounts: rows, batches: const []);
       expect(none.runs.single.filesLeft, 100 + 300);
@@ -1518,7 +1525,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 5000, alreadyOnServer: 30, leftOut: 12)],
         runCounts: {
-          'r1': {'imported': 4958},
+          'r1': {.imported: 4958},
         },
         batches: const [],
       );
@@ -1526,7 +1533,7 @@ void main() {
       final unknownTotal = overview(
         runs: [_run('r1', alreadyOnServer: 30, leftOut: 12)],
         runCounts: {
-          'r1': {'imported': 4958},
+          'r1': {.imported: 4958},
         },
         batches: const [],
       );
@@ -1538,7 +1545,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 4)],
         runCounts: {
-          'r1': {'allocating': 3, 'rejected': 1},
+          'r1': {.allocating: 3, .rejected: 1},
         },
         batches: const [],
       );
@@ -1550,7 +1557,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 20, alreadyOnServer: 3, leftOut: 12)],
         runCounts: {
-          'r1': {'allocating': 4, 'allocated': 1},
+          'r1': {.allocating: 4, .allocated: 1},
         },
         batches: [batch('b1', tally: tally(queued: 1, skipped: 2))],
         batchRuns: {'b1': 'r1'},
@@ -1593,7 +1600,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 100, filesPrepared: 100)],
         runCounts: {
-          'r1': {'imported': 60, 'allocated': 40},
+          'r1': {.imported: 60, .allocated: 40},
         },
         batches: [batch('b1', tally: tally(imported: 60))],
         batchRuns: {'b1': 'r1'},
@@ -1605,7 +1612,7 @@ void main() {
       final listed = overview(
         runs: [_run('r1', filesFound: 100, filesPrepared: 100)],
         runCounts: {
-          'r1': {'imported': 60, 'allocated': 40},
+          'r1': {.imported: 60, .allocated: 40},
         },
         batches: [
           batch('b1', tally: tally(imported: 60)),
@@ -1620,7 +1627,7 @@ void main() {
       final other = overview(
         runs: [_run('r1', filesFound: 60, filesPrepared: 60)],
         runCounts: {
-          'r1': {'imported': 60},
+          'r1': {.imported: 60},
         },
         batches: [batch('b1', tally: tally(imported: 60))],
         batchRuns: {'b1': 'r1'},
@@ -1706,7 +1713,7 @@ void main() {
         int? found,
         int? prepared,
         UploadTally? held,
-        Map<String, int> byState = const {},
+        Map<UploadItemState, int> byState = const {},
       }) => overview(
         runs: [
           _run('r1', filesFound: found, filesPrepared: prepared, state: state),
@@ -1731,7 +1738,7 @@ void main() {
           found: 4,
           prepared: 4,
           held: tally(imported: 4),
-          byState: {'imported': 4},
+          byState: {.imported: 4},
         ).nothingLeftToCancel,
         isTrue,
       );
@@ -1768,7 +1775,7 @@ void main() {
           found: 4,
           prepared: 4,
           held: tally(imported: 2, queued: 2),
-          byState: {'imported': 2, 'allocated': 2},
+          byState: {.imported: 2, .allocated: 2},
         ).nothingLeftToCancel,
         isFalse,
       );
@@ -1792,7 +1799,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 1)],
         runCounts: {
-          'r1': {'expanded': 1},
+          'r1': {.expanded: 1},
         },
         batches: [batch('b1', tally: tally(imported: 15))],
         batchRuns: {'b1': 'r1'},
@@ -1883,7 +1890,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 8, filesPrepared: 8, state: 'sending')],
         runCounts: {
-          'r1': {'imported': 6, 'source_changed': 1, 'needs_reselect': 1},
+          'r1': {.imported: 6, .sourceChanged: 1, .needsReselect: 1},
         },
         batches: [
           batch('b1', tally: tally(imported: 5)),
@@ -1906,7 +1913,7 @@ void main() {
           _run('r1', filesFound: 8, filesPrepared: 8, state: 'needs_folder'),
         ],
         runCounts: {
-          'r1': {'imported': 6, 'source_changed': 1, 'needs_reselect': 1},
+          'r1': {.imported: 6, .sourceChanged: 1, .needsReselect: 1},
         },
         batches: [
           batch('b1', tally: tally(imported: 5)),
@@ -1927,7 +1934,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 3, filesPrepared: 3, state: 'sending')],
         runCounts: {
-          'r1': {'imported': 1, 'cancelled': 1, 'source_changed': 1},
+          'r1': {.imported: 1, .cancelled: 1, .sourceChanged: 1},
         },
         // The server was not told of the cancel yet.
         batches: [batch('b1', tally: tally(imported: 1, queued: 2))],
@@ -1945,7 +1952,7 @@ void main() {
       final both = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'source_changed': 2, 'imported': 1},
+          'r1': {.sourceChanged: 2, .imported: 1},
         },
         batches: [
           batch('b1', tally: tally(imported: 1, queued: 1, uploading: 1)),
@@ -1959,7 +1966,7 @@ void main() {
       final fewer = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'imported': 1, 'source_changed': 2},
+          'r1': {.imported: 1, .sourceChanged: 2},
         },
         batches: [batch('b1', tally: tally(imported: 2, queued: 1))],
         batchRuns: {'b1': 'r1'},
@@ -1975,7 +1982,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 3, filesPrepared: 3, state: 'sending')],
         runCounts: {
-          'r1': {'source_changed': 1, 'allocated': 2},
+          'r1': {.sourceChanged: 1, .allocated: 2},
         },
         // The changed file has expired on the server; the other two wait for
         // their bytes.
@@ -2009,7 +2016,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'allocating': 3},
+          'r1': {.allocating: 3},
         },
         batches: const [],
       );
@@ -2160,11 +2167,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 45)],
         runCounts: {
-          'r1': {
-            ServerItemState.imported: 40,
-            ServerItemState.reviewReady: 4,
-            ServerItemState.duplicateConflict: 1,
-          },
+          'r1': {.imported: 40, .reviewReady: 4, .duplicateConflict: 1},
         },
         batches: [batch('b1', tally: tally(imported: 40, needReview: 5))],
         batchRuns: {'b1': 'r1'},
@@ -2182,7 +2185,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 15)],
         runCounts: {
-          'r1': {ServerItemState.imported: 15},
+          'r1': {.imported: 15},
         },
         batches: [batch('b1', tally: tally(imported: 15))],
         batchRuns: {'b1': 'r1'},
@@ -2194,23 +2197,19 @@ void main() {
     test('a sending upload with one file still to send, or one still being '
         'checked on the server, keeps Cancel', () {
       for (final open in [
-        UploadIntentState.transferring,
-        ServerItemState.validating,
+        UploadItemState.transferring,
+        UploadItemState.validating,
       ]) {
         final o = overview(
           runs: [_run('r1', filesFound: 6)],
           runCounts: {
-            'r1': {
-              ServerItemState.imported: 4,
-              ServerItemState.reviewReady: 1,
-              open: 1,
-            },
+            'r1': {.imported: 4, .reviewReady: 1, open: 1},
           },
           batches: [batch('b1', tally: tally(imported: 4, needReview: 1))],
           batchRuns: {'b1': 'r1'},
         );
-        expect(o.runs.single.nothingLeftToDo, isFalse, reason: open);
-        expect(o.runs.single.offersCancel, isTrue, reason: open);
+        expect(o.runs.single.nothingLeftToDo, isFalse, reason: open.name);
+        expect(o.runs.single.offersCancel, isTrue, reason: open.name);
       }
     });
 
@@ -2223,7 +2222,7 @@ void main() {
         final o = overview(
           runs: [_run('r1', filesFound: 3, state: state)],
           runCounts: {
-            'r1': {ServerItemState.imported: 1},
+            'r1': {.imported: 1},
           },
           batches: const [],
         );
@@ -2237,7 +2236,7 @@ void main() {
       final o = overview(
         runs: [_run('r1', filesFound: 10)],
         runCounts: {
-          'r1': {'failed': 2},
+          'r1': {.failed: 2},
         },
         batches: [batch('b1', tally: tally(cancelled: 2, imported: 8))],
         batchRuns: {'b1': 'r1'},
@@ -2256,7 +2255,7 @@ void main() {
           _run('r1', filesFound: 400, filesPrepared: 150, state: 'cancelled'),
         ],
         runCounts: {
-          'r1': {'imported': 125, 'cancelled': 25},
+          'r1': {.imported: 125, .cancelled: 25},
         },
         batches: [batch('b1', tally: tally(imported: 125))],
         batchRuns: {'b1': 'r1'},
@@ -2272,7 +2271,7 @@ void main() {
           _run('r1', filesFound: 400, filesPrepared: 160, state: 'cancelled'),
         ],
         runCounts: {
-          'r1': {'imported': 125, 'cancelled': 35},
+          'r1': {.imported: 125, .cancelled: 35},
         },
         batches: [batch('b1', tally: tally(imported: 125, cancelled: 10))],
         batchRuns: {'b1': 'r1'},
@@ -2290,7 +2289,7 @@ void main() {
       final never = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'allocating': 2, 'cancelling': 1},
+          'r1': {.allocating: 2, .cancelling: 1},
         },
         batches: const [],
       );
@@ -2306,7 +2305,7 @@ void main() {
         final sent = overview(
           runs: [_run('r1', filesFound: 3)],
           runCounts: {
-            'r1': {'allocated': 1, 'transferring': 1, 'cancelling': 1},
+            'r1': {.allocated: 1, .transferring: 1, .cancelling: 1},
           },
           batches: [batch('b1', tally: held)],
           batchRuns: {'b1': 'r1'},
@@ -2318,7 +2317,7 @@ void main() {
       final told = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'allocated': 2, 'cancelling': 1},
+          'r1': {.allocated: 2, .cancelling: 1},
         },
         batches: [batch('b1', tally: tally(queued: 2, cancelled: 1))],
         batchRuns: {'b1': 'r1'},
@@ -2333,7 +2332,7 @@ void main() {
       final late = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'allocated': 2, 'cancelled': 1},
+          'r1': {.allocated: 2, .cancelled: 1},
         },
         batches: [batch('b1', tally: tally(queued: 3))],
         batchRuns: {'b1': 'r1'},
@@ -2344,7 +2343,7 @@ void main() {
       final counted = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'allocated': 2, 'cancelled': 1},
+          'r1': {.allocated: 2, .cancelled: 1},
         },
         batches: [batch('b1', tally: tally(queued: 2, cancelled: 1))],
         batchRuns: {'b1': 'r1'},
@@ -2355,7 +2354,7 @@ void main() {
       final unread = overview(
         runs: [_run('r1', filesFound: 3)],
         runCounts: {
-          'r1': {'allocating': 2, 'cancelled': 1},
+          'r1': {.allocating: 2, .cancelled: 1},
         },
         batches: const [],
       );
@@ -2399,13 +2398,13 @@ void main() {
         'as Cancel would cancel it', () async {
       await store.insertAll(token, [
         newIntent('i-1', batch: 'b-changed', runId: 'r1'),
-      ], state: UploadIntentState.sourceChanged);
+      ], state: .sourceChanged);
       await store.insertAll(token, [
         newIntent('i-2', batch: 'b-sent', runId: 'r1'),
-      ], state: UploadIntentState.allocated);
+      ], state: .allocated);
       await store.insertAll(token, [
         newIntent('i-3', batch: 'b-done', runId: 'r1'),
-      ], state: ServerItemState.imported);
+      ], state: .imported);
 
       expect(await store.unsentBatchRuns(token), {
         'b-changed': 'r1',

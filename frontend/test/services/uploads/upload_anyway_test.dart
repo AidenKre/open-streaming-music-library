@@ -51,7 +51,7 @@ Future<FileUploadSource> _seedRow(
         mtimeMs: source.mtimeMs,
       ),
     ),
-  ], state: state);
+  ], state: .of(state));
   return source;
 }
 
@@ -336,7 +336,7 @@ void _offerTests() {
   test('only a picked file the library had offers it, not one without a '
       'digest nor a file of a ZIP', () {
     bool offers(UploadIntentRecord r) =>
-        offersUploadAnyway(r.lastState, bytesHere: r.bytesOnThisDevice);
+        offersUploadAnyway(r.state, bytesHere: r.bytesOnThisDevice);
 
     expect(
       {
