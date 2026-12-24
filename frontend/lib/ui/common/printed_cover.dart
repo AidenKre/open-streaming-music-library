@@ -52,7 +52,17 @@ class PrintedCover extends ImageProvider<PrintedCover> {
   ImageStreamCompleter loadImage(
     PrintedCover key,
     ImageDecoderCallback decode,
-  ) => OneFrameImageStreamCompleter(_load(decode));
+  ) {
+    final loaded = _load(decode);
+    final stream = OneFrameImageStreamCompleter(loaded);
+    // Its end finds the stream there even when nothing listens any more and
+    // the pictures in memory were dropped; an error would be reported.
+    final handle = stream.keepAlive();
+    unawaited(
+      loaded.then((_) => handle.dispose(), onError: (_) => handle.dispose()),
+    );
+    return stream;
+  }
 
   Future<ImageInfo> _load(ImageDecoderCallback decode) async {
     try {

@@ -74,6 +74,8 @@ def batch_edit_tracks(
       different request;
     - 409 ``album_name_in_use`` (not retryable): in a merge both artists have an
       album of one name, and the name it would get is taken too;
+    - 409 ``name_in_use`` (not retryable): a file no track names is already where
+      the file of a track, or a folder for it, would go;
     - 422: a listed track is not under the target, or the edit would leave a
       track with no title, artist, album or album artist;
     - 413: the body is over ``BATCH_EDIT_BODY_LIMIT``; 422 for more than
