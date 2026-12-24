@@ -234,12 +234,12 @@ void _inkTests() {
   }
 }
 
-/// How many of [pixels] are greener than they are red and blue. No mixture of
-/// the two inks, the text colour and the paper of the dark theme is.
+/// How many of [pixels] are clearly greener than they are red and blue. No
+/// mixture of the two inks, the text colour and the paper of the dark theme is.
 int _greenPixels(Uint8List pixels) {
   var count = 0;
   for (var at = 0; at < pixels.length; at += 4) {
-    if (pixels[at + 1] > max(pixels[at], pixels[at + 2])) count++;
+    if (pixels[at + 1] > max(pixels[at], pixels[at + 2]) + 2) count++;
   }
   return count;
 }

@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' show Color;
 
 import 'character_masks.dart';
 import 'cover_print_job.dart';
@@ -42,28 +43,146 @@ InkCharacter _speckOf(String character) => (character, 400);
 /// Prints the picture of [job] as a photocopy in typed characters: the tone of
 /// a place picks the character, edges get strokes along them, and each
 /// character has the full colour of the picture there, over a faint wash of it.
-Uint8List printInFullColour(CoverPrintJob job) {
-  final cells = _Cells(job.picture, job.size.columns);
+Uint8List printInFullColour(CoverPrintJob job) => _print(job, _fullColour);
+
+/// Prints the picture of [job] as [printInFullColour] does, but in its inks on
+/// the bare paper, with more contrast: dark shades are left out. What is not
+/// typed in the text colour lies a little to the lower right.
+Uint8List printInTwoInks(CoverPrintJob job) => _print(job, _twoInks);
+
+Uint8List _print(CoverPrintJob job, _Process process) {
+  final cells = _Cells(job, process);
   final sheet = _Sheet(job, cells);
   _type(sheet, cells, _tonesOf(cells), job.seed);
   return sheet.inked();
 }
 
-/// Prints the picture of [job] as [printInFullColour] does, but in its inks on
-/// the bare paper, with more contrast: dark shades are left out.
-Uint8List printInTwoInks(CoverPrintJob job) => throw UnimplementedError();
+/// What the ways to print a cover differ in.
+class _Process {
+  const _Process({
+    required this.inkOf,
+    required this.strongestShare,
+    required this.black,
+    required this.plainShare,
+    required this.detailShare,
+    required this.toneCurve,
+    required this.edge,
+    required this.faintest,
+    required this.strengthCurve,
+    required this.wash,
+    required this.keepsShades,
+    required this.inkShift,
+  });
+
+  /// The colour that a cell is typed in.
+  final Color Function(_CellColour cell, CoverInks inks) inkOf;
+
+  /// How much the strongest of red, green and blue counts for the light of a
+  /// cell; the rest is its luminance.
+  final double strongestShare;
+
+  /// How much lighter than the dark end of the picture a cell without ink is.
+  final double black;
+
+  /// How much the light of a cell counts for its tone, and how much that it
+  /// stands out from its surroundings.
+  final double plainShare;
+  final double detailShare;
+
+  /// The exponent of the tones; above 1 it makes the middle ones lighter.
+  final double toneCurve;
+
+  /// From which difference between the tones beside it a cell gets a stroke.
+  final double edge;
+
+  /// The strength of the ink where there is almost no tone, and the exponent
+  /// with which it grows to 1 from there.
+  final double faintest;
+  final double strengthCurve;
+
+  /// The strength of the wash under the characters; 0 for none.
+  final double wash;
+
+  /// Whether a cell that is not black always gets a character.
+  final bool keepsShades;
+
+  /// How far a cell with colour is typed out of its place, in parts of a cell.
+  final (double, double) inkShift;
+}
+
+const _fullColour = _Process(
+  inkOf: _ownColour,
+  strongestShare: 0.3,
+  black: 0,
+  plainShare: 0.9,
+  detailShare: 0.6,
+  toneCurve: 1.05,
+  edge: 0.5,
+  faintest: 0.55,
+  strengthCurve: 0.7,
+  wash: 0.32,
+  keepsShades: true,
+  inkShift: (0, 0),
+);
+
+const _twoInks = _Process(
+  inkOf: _nearestInk,
+  strongestShare: 0.4,
+  black: 0.03,
+  plainShare: 0.8,
+  detailShare: 1.35,
+  toneCurve: 1.4,
+  edge: 0.42,
+  faintest: 0.34,
+  strengthCurve: 0.8,
+  wash: 0,
+  keepsShades: false,
+  inkShift: (0.25, 0.1),
+);
+
+/// The colour of the picture in a cell, its parts from 0 to 1. The [tint] is
+/// how much colour that is, from 0 to 1, and it [isCool] where it is green or
+/// blue rather than red or yellow.
+typedef _CellColour = ({
+  double r,
+  double g,
+  double b,
+  double tint,
+  bool isCool,
+});
+
+/// The colour itself, lifted, so that a thin character still shows it.
+Color _ownColour(_CellColour cell, CoverInks _) {
+  double lifted(double part) => 1 - pow(1 - part, 1.5).toDouble();
+  return Color.from(
+    alpha: 1,
+    red: lifted(cell.r),
+    green: lifted(cell.g),
+    blue: lifted(cell.b),
+  );
+}
+
+Color _nearestInk(_CellColour cell, CoverInks inks) => Color.lerp(
+  inks.text,
+  cell.isCool ? inks.first : inks.second,
+  min(1, cell.tint * 1.25),
+)!;
 
 /// The picture in one cell for each character, row by row.
 class _Cells {
-  _Cells(PicturePixels picture, this.columns)
-    : rows = max(1, (columns / 1.5).round()) {
-    final read = _PictureReader(picture);
+  _Cells(CoverPrintJob job, this.process)
+    : columns = job.size.columns,
+      rows = max(1, (job.size.columns / 1.5).round()) {
+    final read = _PictureReader(job.picture);
     for (var row = 0; row < rows; row++) {
       for (var column = 0; column < columns; column++) {
-        _fill(row * columns + column, read.cell(this, column, row));
+        final cell = row * columns + column;
+        _fill(cell, read.cell(this, column, row), job.inks);
       }
     }
   }
+
+  final _Process process;
 
   final int columns;
 
@@ -79,23 +198,33 @@ class _Cells {
   /// How much colour a cell has, from 0 to 1.
   late final tint = Float32List(columns * rows);
 
+  bool hasColour(int cell) => tint[cell] >= 0.3;
+
   /// Whether a cell is green or blue rather than red or yellow.
   late final isCool = List.filled(columns * rows, false);
 
-  void _fill(int cell, (double, double, double) colour) {
+  void _fill(int cell, (double, double, double) colour, CoverInks jobInks) {
     final (r, g, b) = colour;
     final strongest = max(r, max(g, b));
     final weakest = min(r, min(g, b));
+    final share = process.strongestShare;
     light[cell] =
-        0.7 * (0.2126 * r + 0.7152 * g + 0.0722 * b) + 0.3 * strongest;
+        (1 - share) * (0.2126 * r + 0.7152 * g + 0.0722 * b) +
+        share * strongest;
     final saturation = strongest <= 0.02
         ? 0.0
         : (strongest - weakest) / strongest;
     tint[cell] = ((saturation - 0.16) / 0.4).clamp(0, 1);
     isCool[cell] = b >= r || g - r > 0.04;
-    // Lifted, so that a thin character still shows its colour.
-    for (final (part, value) in [r, g, b].indexed) {
-      inks[cell * 3 + part] = 255 * (1 - pow(1 - value, 1.5).toDouble());
+    final ink = process.inkOf((
+      r: r,
+      g: g,
+      b: b,
+      tint: tint[cell],
+      isCool: isCool[cell],
+    ), jobInks);
+    for (final (part, value) in [ink.r, ink.g, ink.b].indexed) {
+      inks[cell * 3 + part] = 255 * value;
     }
   }
 }
@@ -154,9 +283,10 @@ class _PictureReader {
 /// the dark and the light end of the picture, with what stands out from its
 /// surroundings lifted.
 Float32List _tonesOf(_Cells cells) {
-  final _Cells(:columns, :rows, :light) = cells;
+  final _Cells(:columns, :rows, :light, :process) = cells;
   final sorted = Float32List.fromList(light)..sort();
-  final dark = min(sorted[(sorted.length * 0.05).floor()], 0.12);
+  final darkEnd = min(sorted[(sorted.length * 0.05).floor()], 0.12);
+  final dark = darkEnd + process.black;
   final bright = max(sorted[(sorted.length * 0.97).floor()], 0.42);
   final reach = (columns / 7).round().clamp(2, 12);
   final around = _Means(
@@ -171,8 +301,9 @@ Float32List _tonesOf(_Cells cells) {
       final cell = row * columns + column;
       final plain = (light[cell] - dark) / (bright - dark);
       final detail = (light[cell] - around.at(column, row)) / (bright - dark);
-      final tone = (plain.clamp(0, 1) * 0.9 + detail * 0.6).clamp(0, 1);
-      tones[cell] = pow(tone, 1.05).toDouble();
+      final tone =
+          plain.clamp(0, 1) * process.plainShare + detail * process.detailShare;
+      tones[cell] = pow(tone.clamp(0, 1), process.toneCurve).toDouble();
     }
   }
   return tones;
@@ -217,7 +348,8 @@ class _Means {
 
 /// Types a character in each cell, picked by its tone, its colour and [seed].
 void _type(_Sheet sheet, _Cells cells, Float32List tones, int seed) {
-  final _Cells(:columns, :rows, :light) = cells;
+  final _Cells(:columns, :rows, :light, :process) = cells;
+  final _Process(:faintest, :strengthCurve) = process;
   // The drum dropped the toner down this column and the next.
   final streak = 2 + (noiseAt(seed, 3, 9) * (columns - 4)).floor();
   for (var row = 0; row < rows; row++) {
@@ -227,7 +359,7 @@ void _type(_Sheet sheet, _Cells cells, Float32List tones, int seed) {
       if (column == streak || column == streak + 1) {
         tone -= 0.22 + 0.2 * noiseAt(row, seed, 4);
       }
-      if (light[cell] > 0.1) {
+      if (process.keepsShades && light[cell] > 0.1) {
         tone = max(tone, 0.1);
       } else if (tone < 0.07) {
         _soil(sheet, column, row, seed);
@@ -237,8 +369,15 @@ void _type(_Sheet sheet, _Cells cells, Float32List tones, int seed) {
       final character =
           _edgeAt(cells, tones, column, row, step) ??
           _screenOf(cells, column, row, seed).at(tone);
-      final strength = 0.55 + 0.45 * pow((step + 1) / 8, 0.7);
-      sheet.strike(character, column, row, (strength * 10).round() / 10);
+      final strength =
+          faintest + (1 - faintest) * pow((step + 1) / 8, strengthCurve);
+      sheet.strike(
+        character,
+        column,
+        row,
+        (strength * 10).round() / 10,
+        shift: cells.hasColour(cell) ? process.inkShift : (0, 0),
+      );
       if (step == 7 && noiseAt(column, row, 5) < 0.6) {
         sheet.strike(_extraInk, column, row, 0.55, shift: const (0.5, 0.1));
       }
@@ -256,7 +395,7 @@ void _soil(_Sheet sheet, int column, int row, int seed) {
 
 ToneCharacters _screenOf(_Cells cells, int column, int row, int seed) {
   final cell = row * cells.columns + column;
-  final screens = cells.tint[cell] < 0.3
+  final screens = !cells.hasColour(cell)
       ? _greyScreens
       : cells.isCool[cell]
       ? _coolScreens
@@ -278,7 +417,9 @@ InkCharacter? _edgeAt(
           column.clamp(0, cells.columns - 1)];
   final across = tone(column + 1, row) - tone(column - 1, row);
   final down = tone(column, row + 1) - tone(column, row - 1);
-  if (step == 7 || sqrt(across * across + down * down) <= 0.5) return null;
+  if (step == 7 || sqrt(across * across + down * down) <= cells.process.edge) {
+    return null;
+  }
   if (noiseAt(column, row, 77) >= 0.85) return null;
   if (across.abs() > 2.2 * down.abs()) return _strokeOf('|');
   if (down.abs() > 2.2 * across.abs()) return _strokeOf(down > 0 ? '_' : '-');
@@ -348,7 +489,8 @@ class _Sheet {
     final cell = row * _cells.columns + column;
     final wash = _cells.light[cell] < 0.03
         ? 0.0
-        : 0.32 * (0.6 + 0.4 * noiseAt(column ~/ 3, row ~/ 2, _job.seed + 9));
+        : _cells.process.wash *
+              (0.6 + 0.4 * noiseAt(column ~/ 3, row ~/ 2, _job.seed + 9));
     final ink = Float32List.sublistView(_cells.inks, cell * 3, cell * 3 + 3);
     final ground = Float32List(3);
     for (final (part, paper) in _paper.indexed) {

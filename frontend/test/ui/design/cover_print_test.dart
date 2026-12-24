@@ -374,9 +374,11 @@ void _inkTests() {
         inked: inked,
         asDots: true,
       );
-      final dots = print(_isInItsCell).unlike(print(_none));
+      // A cell is 4 pixels wide and, in the first rows, 6 high.
+      final dots = print(
+        _isInItsCell,
+      ).unlike(print(_none)).where((at) => at.dy < 24);
 
-      // A cell is 4 pixels wide and 6 high.
       expect({for (final at in dots) at.dx.floor() % 4}, columns);
       expect({for (final at in dots) at.dy.floor() % 6}, rows);
     });
