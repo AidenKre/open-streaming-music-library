@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/button_face.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/slab.dart';
@@ -51,6 +52,7 @@ void main() {
   _lookTests();
   _inkTests();
   _widthTests();
+  _toldWidthTests();
   _sizeTests();
   _busyMarkTests();
   _sizeLookTests();
@@ -355,6 +357,49 @@ void _widthTests() {
       final reason = '$label at $page';
       expect(tester.getSize(_shown).width, closeTo(width, 4), reason: reason);
       expect(tester.getSize(_shown).height, 48, reason: reason);
+    }
+  });
+}
+
+void _toldWidthTests() {
+  testWidgets('a button tells how wide it is where its label has room for one '
+      'line, before it is laid out', (tester) async {
+    Button drawn(String label, OsmlSign? sign, {bool menu = false}) =>
+        Button(label: label, sign: sign, opensMenu: menu, onTap: () {});
+    final buttons = [
+      for (final (:label, :kind, :size, :sign, :menu, page: _, width: _)
+          in _drawnWidths)
+        Button(
+          label: label,
+          kind: kind,
+          size: size,
+          sign: sign,
+          opensMenu: menu,
+          onTap: () {},
+        ),
+      for (final sign in OsmlSign.values) ...[
+        drawn('Queue', sign),
+        drawn('Queue', sign, menu: true),
+        Button.signOnly(sign: sign, label: 'Queue', onTap: () {}),
+      ],
+    ];
+    for (final button in buttons) {
+      for (final page in [390.0, 1280.0]) {
+        for (final textScale in [1.0, 1.3]) {
+          await _lay(tester, button, page: page, textScale: textScale);
+
+          expect(
+            button.widthAt(
+              tester.element(find.byType(ButtonFace)),
+              OsmlLayout.forWidth(page),
+            ),
+            moreOrLessEquals(tester.getSize(_shown).width, epsilon: 0.1),
+            reason:
+                '${button.label}, ${button.sign}, menu: ${button.opensMenu}, '
+                'at $page and $textScale',
+          );
+        }
+      }
     }
   });
 }

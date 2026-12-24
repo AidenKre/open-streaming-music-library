@@ -4,6 +4,7 @@ import 'osml_theme.dart';
 import 'shrinking_sides.dart';
 import 'sign.dart';
 import 'tokens.dart';
+import 'typed_width.dart';
 
 /// The room at each side of a sign that stands without a label.
 const _sideOfSign = 10.0;
@@ -160,6 +161,22 @@ class ButtonFace extends StatelessWidget {
     _ => false,
   };
 
+  /// How wide it is at [context] with its label in one line.
+  double widthAt(BuildContext context) {
+    final sign = this.sign;
+    if (!showsLabel) return 2 * _sideOfSign + _draw(sign!).widthAt(context);
+    final words = TextSpan(
+      style: _styleIn(context.osml),
+      children: [_wordsIn(context.osml)],
+    );
+    return 2 * lettering._side +
+        (sign == null || _isLetter
+            ? 0
+            : _draw(sign).widthAt(context) + _signGapAt(context)) +
+        typedWidth(context, words) +
+        (opensMenu ? context.osml.space(.sm) + _menuSign.widthAt(context) : 0);
+  }
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(
@@ -184,39 +201,49 @@ class ButtonFace extends StatelessWidget {
     spacing: context.osml.space(.sm),
     children: [
       Flexible(child: _withSign(context)),
-      Sign(.down, label: label, size: lettering._sign, ink: _standOutInk),
+      _menuSign,
     ],
   );
 
+  Sign get _menuSign =>
+      Sign(.down, label: label, size: lettering._sign, ink: _standOutInk);
+
+  double _signGapAt(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(lettering._signGap);
+
   Widget _withSign(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
-    spacing: MediaQuery.textScalerOf(context).scale(lettering._signGap),
+    spacing: _signGapAt(context),
     children: [
       if (sign case final sign? when !_isLetter) _signOrMark(sign),
       Flexible(child: _words(context.osml)),
     ],
   );
 
+  Widget _words(OsmlTokens osml) => Text.rich(
+    _wordsIn(osml),
+    textAlign: opensMenu ? TextAlign.start : TextAlign.center,
+    textWidthBasis: TextWidthBasis.longestLine,
+    style: _styleIn(osml),
+  );
+
+  TextStyle _styleIn(OsmlTokens osml) => lettering
+      .styleIn(osml, isHeavy: isHeavy)
+      .copyWith(color: osml.color(ink));
+
   /// The label, with [sign] in the same line where it is set like the letters.
-  Widget _words(OsmlTokens osml) {
+  TextSpan _wordsIn(OsmlTokens osml) {
     final letter = TextSpan(
       text: (isBusy ? OsmlSign.pending : sign)?.characters,
       style: TextStyle(color: osml.color(_signInk)),
     );
     const twoLetters = TextSpan(text: '  ');
-    return Text.rich(
-      TextSpan(
-        children: [
-          if (_isLetter && sign != .forward) ...[letter, twoLetters],
-          TextSpan(text: lettering._inCapitals ? label.toUpperCase() : label),
-          if (sign == .forward) ...[twoLetters, letter],
-        ],
-      ),
-      textAlign: opensMenu ? TextAlign.start : TextAlign.center,
-      textWidthBasis: TextWidthBasis.longestLine,
-      style: lettering
-          .styleIn(osml, isHeavy: isHeavy)
-          .copyWith(color: osml.color(ink)),
+    return TextSpan(
+      children: [
+        if (_isLetter && sign != .forward) ...[letter, twoLetters],
+        TextSpan(text: lettering._inCapitals ? label.toUpperCase() : label),
+        if (sign == .forward) ...[twoLetters, letter],
+      ],
     );
   }
 

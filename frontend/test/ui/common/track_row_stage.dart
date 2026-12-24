@@ -1,6 +1,9 @@
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/album_row.dart';
+import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -8,8 +11,11 @@ import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
+import '../../helpers/mouse.dart';
 import '../../helpers/osml_app.dart';
+import '../../helpers/osml_themes.dart';
 import '../../helpers/painted_pixels.dart';
+import '../../helpers/render_capture.dart';
 import '../design/print_piece.dart';
 
 /// A screen with a row on it: over the whole width of a compact one, in a
@@ -34,6 +40,10 @@ class RowReports {
 
   void download(String id) => all.add('download $id');
 
+  void play(String id) => all.add('play $id');
+
+  void shuffle(String id) => all.add('shuffle $id');
+
   void longPress(String id, Rect anchor) => _menu('long press $id', anchor);
 
   void rightClick(String id, Rect anchor) => _menu('right-click $id', anchor);
@@ -54,7 +64,10 @@ class RowReports {
       );
 }
 
-final _row = find.byType(TrackRow);
+/// The row of a track, an album or an artist.
+final shownRow = find.byWidgetPredicate(
+  (part) => part is TrackRow || part is AlbumRow || part is ArtistRow,
+);
 
 const _screenKey = ValueKey('the screen of a row');
 
@@ -62,7 +75,7 @@ const _screenKey = ValueKey('the screen of a row');
 /// puts it in the place of the one shown before. Null takes that one away.
 Future<void> showRow(
   WidgetTester tester,
-  TrackRow? row, {
+  Widget? row, {
   RowScreen screen = .wide,
   double top = 120,
   bool motion = false,
@@ -100,7 +113,106 @@ Future<void> showRow(
   await tester.pump();
 }
 
-Rect rowPlace(WidgetTester tester) => tester.getRect(_row);
+/// Shows [row] in a column [width] pixels wide on a screen of [screenWidth].
+Future<void> showRowIn(
+  WidgetTester tester,
+  Widget row, {
+  required double width,
+  required double screenWidth,
+}) async {
+  tester.view.physicalSize = Size(screenWidth, 400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    osmlApp(
+      OsmlTokens.dark,
+      OsmlLayoutBuilder(
+        builder: (_, _) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: width, child: row),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Draws [rows] under each other, [width] pixels wide on a page of the size
+/// [screen], at each of the [textScales], with the keyboard on the first and a
+/// mouse over the second. Checks that each is on the screen, that all it types
+/// is on it and that no text runs into another, and what [expectRow] does.
+Future<void> drawRowSheet(
+  WidgetTester tester,
+  String page,
+  List<Widget> rows, {
+  required Size screen,
+  required double width,
+  required String theme,
+  List<double> textScales = const [1, 1.3],
+  required void Function(int index, Finder row) expectRow,
+}) async {
+  final mouse = await mouseAt(tester, Offset.zero);
+  addTearDown(mouse.removePointer);
+  await captureRenders(
+    tester,
+    page: page,
+    state: theme,
+    widths: [screen.width],
+    height: screen.height,
+    textScales: textScales,
+    builder: (_) => osmlApp(
+      osmlThemes[theme]!,
+      OsmlLayoutBuilder(
+        builder: (_, _) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
+          ),
+        ),
+      ),
+    ),
+    beforeCapture: (tester) async {
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(shownRow.at(1)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      final whole = Offset.zero & screen;
+      for (var index = 0; index < rows.length; index++) {
+        final row = shownRow.at(index);
+        expect(
+          whole.expandToInclude(tester.getRect(row)),
+          whole,
+          reason: 'row $index',
+        );
+        expectLinesFit(tester, row, name: 'row $index');
+        expectRow(index, row);
+      }
+    },
+  );
+}
+
+/// Checks that of the rows of a sheet only the first two, which have the
+/// keyboard and the mouse, show their actions, and only on a page that
+/// [isWide].
+void expectActionsWhereActive(
+  WidgetTester tester,
+  int index,
+  Finder row, {
+  required bool isWide,
+}) => expect(
+  typedOnRow(tester, row: row).contains('PLAY NEXT'),
+  isWide && index < 2,
+  reason: 'row $index',
+);
+
+Rect rowPlace(WidgetTester tester) => tester.getRect(shownRow);
 
 /// The pixels of the whole screen, in its logical pixels.
 Future<PaintedPixels> paintedScreen(WidgetTester tester) =>
@@ -119,7 +231,7 @@ Future<double> groundOfRow(WidgetTester tester) async {
 /// All that [row], or else the only row on the screen, has typed: line by line,
 /// each from the left, with one space between two words.
 String typedOnRow(WidgetTester tester, {Finder? row}) {
-  final parts = linesOf(tester, row ?? _row)
+  final parts = linesOf(tester, row ?? shownRow)
     ..sort((a, b) => a.rect.center.dy.compareTo(b.rect.center.dy));
   final lines = <List<({String text, Rect rect})>>[];
   for (final part in parts) {
@@ -141,7 +253,7 @@ String typedOnRow(WidgetTester tester, {Finder? row}) {
 /// Where [words] are typed on the screen, on [row] or else on the only row. All
 /// letters are equally wide.
 Rect placeOf(WidgetTester tester, String words, {Finder? row}) {
-  final part = row ?? _row;
+  final part = row ?? shownRow;
   final lines = linesOf(tester, part);
   final line =
       lines.where((line) => line.text == words).firstOrNull ??
