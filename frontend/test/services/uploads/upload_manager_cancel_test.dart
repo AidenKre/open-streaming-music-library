@@ -19,6 +19,7 @@ import 'package:frontend/services/uploads/upload_manager.dart'
     show RetryOutcome;
 import 'package:frontend/services/uploads/upload_preparation.dart'
     show PreparationShortcut;
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart' show UploadRun;
 import 'package:frontend/services/uploads/upload_types.dart'
     show UploadIntentMissing;
