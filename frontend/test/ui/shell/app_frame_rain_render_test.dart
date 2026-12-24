@@ -30,6 +30,8 @@ const _Window _desktop = (size: Size(1280, 800), edge: 738);
 /// Where the docked queue begins in the approved picture.
 const _queueLeft = 866.0;
 
+const _queueKey = ValueKey('docked queue');
+
 void main() {
   setUpAll(loadAppFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -78,7 +80,7 @@ void _queueRenderTests() {
       isQueueOpen: true,
     );
     expect(
-      tester.getRect(find.byType(SampleDockedQueue)),
+      tester.getRect(find.byKey(_queueKey)),
       const Rect.fromLTRB(_queueLeft, WideTopBar.height, 1280, 738),
     );
   });
@@ -134,6 +136,22 @@ class _HomeFrame extends StatelessWidget {
   SamplePage get _widePage =>
       isQueueOpen ? homeOnWideWithQueue.splitAt(_queueLeft).left : homeOnWide;
 
+  /// The part of the approved page that the docked queue takes, on its paper.
+  Widget _buildQueue() => ColoredBox(
+    key: _queueKey,
+    color: tokens.color(.panelAlt),
+    child: homeOnWideWithQueue
+        .splitAt(_queueLeft)
+        .right
+        .build(
+          tokens,
+          cover,
+          left: _queueLeft,
+          top: WideTopBar.height,
+          hasGround: false,
+        ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context) == _desktop.size;
@@ -152,7 +170,7 @@ class _HomeFrame extends StatelessWidget {
       onPressNowPlaying: () {},
       onPressQueue: () {},
       isQueueOpen: isQueueOpen,
-      dockedQueue: const SampleDockedQueue(),
+      dockedQueue: _buildQueue(),
       onAskForQueue: () {},
       onQueuePlaceChanged: (_) {},
       onBottomHeightChanged: (_) {},

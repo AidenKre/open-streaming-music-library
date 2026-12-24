@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/design/motion.dart';
+import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
+import 'package:frontend/ui/widgets/mini_player.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/painted_parts.dart';
@@ -24,6 +28,7 @@ late SignedInStage _stage;
 void main() {
   _stage = SignedInStage();
   _settingTests();
+  _sheetTests();
   _groundTests();
   _oldPageTests();
 }
@@ -63,6 +68,79 @@ void _settingTests() {
 
     expect(tester.element(find.byType(HomePage)), same(home));
     expect(_stage.session.calls, ['start', 'activated']);
+    await teardownTree(tester);
+  });
+
+  testWidgets('things move in a panel and in a question of the app only while '
+      'reduce motion is off', (tester) async {
+    await _stage.show(tester);
+    await _expectAbovePage(tester, motion: true);
+    await _turn(tester, Setting.reduceMotion, on: true);
+    await _expectAbovePage(tester, motion: false);
+    await teardownTree(tester);
+  });
+}
+
+/// Opens a panel from Home and after it a question, and closes each again.
+Future<void> _expectAbovePage(
+  WidgetTester tester, {
+  required bool motion,
+}) async {
+  const inPanel = ValueKey('in the panel');
+  final panel = find.byKey(inPanel);
+  unawaited(
+    showPanel<void>(
+      tester.element(find.byType(HomePage)),
+      builder: (_) => const SizedBox(key: inPanel),
+    ),
+  );
+  await tester.pumpAndSettle();
+  expect(OsmlMotion.allowedOf(tester.element(panel)), motion, reason: 'panel');
+  Navigator.pop(tester.element(panel));
+  await tester.pumpAndSettle();
+
+  final prompt = ConfirmPrompt(
+    title: 'Clear',
+    body: 'Clear the whole queue?',
+    confirmLabel: 'Clear all',
+    onConfirm: () {},
+    onCancel: () {},
+  );
+  final prompts = scopeOf(tester).read(promptCommandsProvider)..publish(prompt);
+  await tester.pumpAndSettle();
+  final question = tester.element(find.text(prompt.body));
+  expect(OsmlMotion.allowedOf(question), motion, reason: 'question');
+  prompts.cancel(prompt);
+  await tester.pumpAndSettle();
+}
+
+void _sheetTests() {
+  testWidgets('neither the rain nor a drip is painted behind an item menu or '
+      'the full player; after each has closed both go on', (tester) async {
+    await _stage.show(tester);
+    Future<void> expectBothRest() async =>
+        expect(await paintsOfRain(tester), (rain: 0, drips: 0));
+
+    await tapFrameTab(tester, 'Search');
+    await typeSearch(tester, 'Streaming');
+    await tester.longPress(find.text('Streaming Artist').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Play Next'), findsOneWidget);
+    await expectBothRest();
+    await tester.tapAt(const Offset(10, 10)); // the barrier
+    await tester.pumpAndSettle();
+    expect(find.text('Play Next'), findsNothing);
+    await expectBothFall(tester);
+
+    await _stage.play(tester);
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayer), findsOneWidget);
+    await expectBothRest();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayer), findsNothing);
+    await expectBothFall(tester);
     await teardownTree(tester);
   });
 }

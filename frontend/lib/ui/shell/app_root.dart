@@ -29,7 +29,8 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// one, except over a part that sets its own, as an old `AppBar` does.
 ///
 /// An [OsmlMotion] says to [child] and to the toasts whether things may move,
-/// as [allowedMotionProvider] does. It too changes in place.
+/// as [allowedMotionProvider] does, and what they put on the root navigator has
+/// it too. It changes in place as well.
 ///
 /// While a [FrameRegistration] is below this, problems of the playback are told
 /// in toasts, as [playbackProblemToastsProvider] does while it is watched.

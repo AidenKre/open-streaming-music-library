@@ -8,7 +8,8 @@ import 'package:frontend/ui/design/rain_layer.dart';
 import 'package:frontend/ui/design/state_after_build.dart';
 
 /// The ground behind the whole frame, with the rain on it. While a panel of
-/// [area] is open both are one still picture.
+/// [area] is open both are one still picture. The rain also rests while
+/// anything lies over the route that this is on.
 class FrameGround extends StatelessWidget {
   const FrameGround({
     super.key,
@@ -27,27 +28,31 @@ class FrameGround extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = context.osml.color;
-    return CoveredPage(
-      area: area,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const PageGround(),
-          RainLayer(
-            isFalling: isRaining,
-            firstInk: color(.firstInk),
-            secondInk: color(.secondInk),
-            background: color(.background),
-            edge: edge,
-          ),
-        ],
+    return TickerMode(
+      enabled: ModalRoute.isCurrentOf(context) ?? true,
+      child: CoveredPage(
+        area: area,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const PageGround(),
+            RainLayer(
+              isFalling: isRaining,
+              firstInk: color(.firstInk),
+              secondInk: color(.secondInk),
+              background: color(.background),
+              edge: edge,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 /// What drips from the edge the rain lands on, over all that stands below it.
-/// It takes no press. While a panel of [area] is open it stands still.
+/// It takes no press. While a panel of [area] is open, or anything lies over
+/// the route that this is on, it stands still.
 class FrameDrips extends StatefulWidget {
   const FrameDrips({super.key, required this.area, required this.isRaining});
 
@@ -72,7 +77,7 @@ class _FrameDripsState extends State<FrameDrips> with StateAfterBuild {
   Widget build(BuildContext context) {
     final color = context.osml.color;
     return TickerMode(
-      enabled: !_isCovered,
+      enabled: !_isCovered && (ModalRoute.isCurrentOf(context) ?? true),
       child: RainDrips(
         isFalling: widget.isRaining,
         firstInk: color(.firstInk),

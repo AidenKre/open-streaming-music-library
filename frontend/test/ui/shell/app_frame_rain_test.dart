@@ -6,7 +6,6 @@ import 'package:frontend/ui/design/rain_layer.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/painted_parts.dart';
 import '../../helpers/painted_pixels.dart';
 import 'app_frame_stage.dart';
 import 'frame_rain.dart';
@@ -191,9 +190,6 @@ void _keyboardTests() {
 }
 
 void _panelTests() {
-  // After this time the rain and the drips begin again.
-  const round = Duration(seconds: 20);
-
   for (final window in [_phone, _desktop]) {
     testWidgets('at ${window.width} px no frame is asked for while a sheet is '
         'open, neither for the rain nor for a drip; after it has closed both '
@@ -201,31 +197,15 @@ void _panelTests() {
       setWindow(tester, window);
       final stage = FrameStage(tester, allowsRain: true);
       await stage.show();
-      Future<void> letItRain() async {
-        for (var past = Duration.zero; past < round; past += _rainStep) {
-          await tester.pump(_rainStep);
-        }
-      }
-
-      Future<void> expectBothFall() async {
-        for (final part in [frameRain, frameDrips]) {
-          final paints = await paintsDuring(tester, part, letItRain);
-          expect(paints, greaterThan(0), reason: '$part');
-        }
-      }
-
-      await expectBothFall();
+      await expectBothFall(tester);
 
       final sheet = await stage.openSheet();
-      await tester.binding.delayed(round);
+      await tester.binding.delayed(rainRound);
       expect(tester.binding.hasScheduledFrame, isFalse);
 
       sheet.leave();
       await tester.pumpAndSettle();
-      await expectBothFall();
+      await expectBothFall(tester);
     });
   }
 }
-
-/// How long the rain shows one picture.
-const _rainStep = Duration(milliseconds: 100);
