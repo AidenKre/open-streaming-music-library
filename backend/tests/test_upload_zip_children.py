@@ -15,7 +15,7 @@ from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
 from tests.upload_commit_fixtures import import_without_review
-from tests.upload_publish_fixtures import library_track
+from tests.upload_publish_fixtures import library_copy
 from tests.upload_stream import put
 from tests.upload_test_fixtures import UploadApi, Wakes
 from tests.upload_validation_fixtures import FakeProbe, item_row, new_uuid, source_rows, stage_item
@@ -103,13 +103,7 @@ def test_a_zip_s_files_are_imported_beside_their_copies_when_their_batch_asks_fo
     root.mkdir(parents=True)
     songs = [bytes(range(40)), bytes(range(50))]
     for song in songs:
-        track = library_track(db, tmp_path / "music", song)
-        sql(
-            db,
-            "UPDATE trackmetadata SET title = 'Airbag', artist = 'Radiohead',"
-            " album = 'OK Computer' WHERE uuid_id = ?",
-            (track,),
-        )
+        library_copy(db, tmp_path / "music", song)
     staged = stage_zip(db, root, tmp_path, [Entry("a.flac", songs[0]), Entry("b.flac", songs[1])])
     import_without_review(db, staged, import_duplicates=wanted)
     worker = zip_worker(db, root, tmp_path, probe=FakeProbe())

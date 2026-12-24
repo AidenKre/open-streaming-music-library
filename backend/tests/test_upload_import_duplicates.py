@@ -24,7 +24,7 @@ from tests.upload_commit_fixtures import (
     import_without_review,
     make_commit_worker,
 )
-from tests.upload_publish_fixtures import library_track, make_publisher, track_row
+from tests.upload_publish_fixtures import library_copy, make_publisher, track_row
 from tests.upload_test_fixtures import BatchFlags
 from tests.upload_validation_fixtures import item_row, make_worker, stage_item
 
@@ -172,19 +172,6 @@ def test_missing_tags_or_an_incomplete_check_hold_the_file_with_the_field_or_wit
 # ── from the check to the library ──────────────────────────────────────────
 
 
-def _library_copy(db: OwnedTestDatabase, music: Path, *, title: str = "Airbag") -> str:
-    """A 9-byte library track with ``SONG``'s audio; by default also with its tags."""
-    track = library_track(db, music, SONG)
-    sql(
-        db,
-        "UPDATE trackmetadata SET title = ?, artist = 'Radiohead', album = 'OK Computer'"
-        " WHERE uuid_id = ?",
-        (title, track),
-    )
-    sql(db, "UPDATE tracks SET file_size = 9 WHERE uuid_id = ?", (track,))
-    return track
-
-
 def _staged(db: OwnedTestDatabase, music: Path, *, import_duplicates: bool = True) -> dict:
     staged = stage_item(db, music / ".uploads", content=SONG)
     return import_without_review(db, staged, import_duplicates=import_duplicates)
@@ -220,7 +207,7 @@ def _imported_track(db: OwnedTestDatabase, staged: dict) -> str:
 def test_the_same_file_is_a_second_track_with_the_field_and_skipped_without_it(
     db: OwnedTestDatabase, music: Path
 ) -> None:
-    track = _library_copy(db, music)
+    track = library_copy(db, music, SONG)
     skipped = _staged(db, music, import_duplicates=False)
     assert _check(db, music) == "duplicate"
     assert item_row(db, skipped)["result_track_uuid"] == track
@@ -240,7 +227,8 @@ def test_the_same_file_is_a_second_track_with_the_field_and_skipped_without_it(
 
 
 def test_the_storage_limit_counts_the_second_file(db: OwnedTestDatabase, music: Path) -> None:
-    _library_copy(db, music)
+    track = library_copy(db, music, SONG)
+    sql(db, "UPDATE tracks SET file_size = 9 WHERE uuid_id = ?", (track,))
     _staged(db, music)
     assert _check(db, music) == "committing"
     assert _import(db, music) == "imported"
@@ -271,7 +259,7 @@ def test_a_copy_that_arrives_after_the_check_does_not_stop_the_import(
 
     def arrive(point: str) -> None:
         if point == "before_insert_commit" and not arrived:
-            arrived.append(_library_copy(db, music, title=title))
+            arrived.append(library_copy(db, music, SONG, title=title))
 
     if not moved:
         arrive("before_insert_commit")

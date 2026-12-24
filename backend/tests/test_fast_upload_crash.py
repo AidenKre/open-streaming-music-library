@@ -37,20 +37,16 @@ _boots = itertools.count(1)
 FAR = 10**10  # the janitor's expiry and retention: nothing here ages out
 
 
-def _fast_item(db: OwnedTestDatabase, music: Path, content: bytes = b"fast") -> dict:
+def _fast_item(
+    db: OwnedTestDatabase,
+    music: Path,
+    content: bytes = b"fast",
+    *,
+    import_duplicates: bool = False,
+) -> dict:
     """A staged item of an Import without review upload."""
     staged = stage_item(db, music / ".uploads", content=content)
-    sql(
-        db,
-        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]),
-    )
-    sql(
-        db,
-        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]),
-    )
-    return staged
+    return import_without_review(db, staged, import_duplicates=import_duplicates)
 
 
 def _library_copy(db: OwnedTestDatabase, content: bytes = b"fast") -> str:
@@ -341,8 +337,7 @@ def test_a_wanted_copy_is_imported_once_after_a_stop_between_its_check_and_its_i
     db: OwnedTestDatabase, music: Path, crash_at: str | None
 ) -> None:
     track = _library_copy(db)
-    staged = stage_item(db, music / ".uploads", content=b"fast")
-    import_without_review(db, staged, import_duplicates=True)
+    staged = _fast_item(db, music, import_duplicates=True)
     assert make_worker(db, music / ".uploads").process_one() == "committing"
     [journal] = _journals(db, staged)
     if crash_at is not None:
