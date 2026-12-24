@@ -13,6 +13,7 @@ from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.ffmpeg_runner import (
     NO_OPTIONS,
+    NOT_FOUND,
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
@@ -36,10 +37,6 @@ SHORT_PROBE_MAX_STDOUT_BYTES = 64 * 1024
 COVER_ART_MAX_BYTES = 16 * 1024 * 1024
 COVER_ART_MAX_PIXELS = 36_000_000
 
-# DB column -> ffmpeg metadata key, for the columns whose tag name differs —
-# derived from the single field-spec table.
-_FFMPEG_TAG_KEY = {spec.key: spec.ffmpeg_key for spec in EDIT_FIELD_SPECS if spec.ffmpeg_key}
-
 
 class TagWriteError(Exception):
     """Raised when writing tags to a master file fails (ffmpeg non-zero exit,
@@ -60,18 +57,11 @@ def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
     the conversion tag-baking (which reconciles every editable column,
     not just the ones a PATCH touched)."""
     tags: dict[str, str | None] = {}
-    for col in ("title", "artist", "album", "album_artist", "genre"):
-        if col in fields:
-            tags[col] = fields[col]
-    for col in ("track_number", "disc_number"):
-        if col in fields:
-            v = fields[col]
-            tags[_FFMPEG_TAG_KEY[col]] = str(v) if v is not None else None
-    if "date" in fields:
-        tags["date"] = fields["date"]
-    elif "year" in fields:
-        v = fields["year"]
-        tags["date"] = str(v) if v is not None else None
+    for spec in EDIT_FIELD_SPECS:
+        if spec.key not in fields or (spec.key == "year" and "date" in fields):
+            continue
+        value = fields[spec.key]
+        tags[spec.file_tag] = None if value is None else str(value)
     return tags
 
 
@@ -321,7 +311,7 @@ def ffprobe_for_metadata(
     except CaptureTimeout as e:
         return _probe_unavailable("ffprobe timed out", e)
     except FfmpegError as e:  # not found, or cannot start
-        if isinstance(e.__cause__, FileNotFoundError):
+        if e.category == NOT_FOUND:
             tell_operator("ffprobe not found")
         return _probe_unavailable(str(e), e)
     except OSError as e:  # setting up the pipes failed (e.g. EMFILE): cannot run now
@@ -389,21 +379,13 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
     if metadata.is_empty():
         return None
 
-    metadata.title = format_tags.get("title")
-    metadata.artist = format_tags.get("artist")
-    metadata.album = format_tags.get("album")
-    metadata.album_artist = format_tags.get("album_artist")
-    date_val = format_tags.get("date") if "date" in format_tags else None
-    metadata.date = date_val
-    metadata.year = year_from_date(date_val)
-
-    metadata.genre = format_tags.get("genre")
-    metadata.track_number = (
-        _parse_track_number(format_tags.get("track")) if "track" in format_tags else None
-    )
-    metadata.disc_number = (
-        _parse_track_number(format_tags.get("disc")) if "disc" in format_tags else None
-    )
+    for spec in EDIT_FIELD_SPECS:
+        value = format_tags.get(spec.file_tag)
+        if spec.value_type == "year":
+            value = year_from_date(value)
+        elif spec.value_type == "int":
+            value = _parse_track_number(value)
+        setattr(metadata, spec.key, value)
 
     return metadata
 

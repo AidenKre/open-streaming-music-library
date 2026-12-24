@@ -39,7 +39,7 @@ _CLAIMED = """
     db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid>>
     seam after_claim
     db.read_deletion_target(<uuid>, owner_id=1) -> <live>
-    lock(<uuid>).acquire(timeout=0) -> True
+    lock(<uuid>).acquire(timeout=0.0) -> True
     db.read_deletion_target(<uuid>, owner_id=1) -> <live>
     db.get_user(1) -> <user owner>
 """
@@ -201,7 +201,7 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
         db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid2>>
         seam after_claim
         db.read_deletion_target(<uuid2>, owner_id=1) -> <live>
-        lock(<uuid2>).acquire(timeout=0) -> True
+        lock(<uuid2>).acquire(timeout=0.0) -> True
         db.read_deletion_target(<uuid2>, owner_id=1) -> <live>
         db.get_user(1) -> <user owner>
         worker.check_master_path(<music>, <user owner>, owner/A/Album/b.flac) -> (ok, <stat>)
@@ -314,7 +314,7 @@ def test_a_track_locked_by_someone_else_is_busy(rig: DeletionRig) -> None:
         db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid>>
         seam after_claim
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
-        lock(<uuid>).acquire(timeout=0) -> False
+        lock(<uuid>).acquire(timeout=0.0) -> False
         db.finish_deletion_item(<key>, boot_id=boot-test, details=(), error_code=busy, \
 status=busy, tombstone_revision=None) -> True
         end <uuid>: item=busy/busy lease=boot-test details=[] journal=None
@@ -638,7 +638,7 @@ def test_an_error_right_after_the_journal_write_is_released(rig: DeletionRig) ->
         lock(<uuid>).release()
         log WARNING deletion_worker: deletion step failed: RuntimeError
         db.get_deletion_journal(<key>) -> <journal intent>
-        lock(<uuid>).acquire(timeout=0) -> True
+        lock(<uuid>).acquire(timeout=0.0) -> True
         db.get_user(1) -> <user owner>
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)
@@ -1161,7 +1161,7 @@ def test_a_release_that_fails_is_retried_first_by_the_next_step(rig: DeletionRig
         db.claim_next_deletion_item(boot_id=boot-test) -> <item <uuid>>
         seam after_claim
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
-        lock(<uuid>).acquire(timeout=0) -> True
+        lock(<uuid>).acquire(timeout=0.0) -> True
         db.read_deletion_target(<uuid>, owner_id=1) -> <live>
         db.get_user(1) -> <user owner>
         worker.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (ok, <stat>)

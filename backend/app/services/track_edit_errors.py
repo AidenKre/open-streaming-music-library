@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from fastapi import HTTPException
 
 from app.core.api_errors import ApiError
+from app.core.permission_refusal import PERMISSION_REFUSED_MESSAGE
 from app.services.storage_ledger import InsufficientStorage
 
 
@@ -67,6 +68,50 @@ def new_path_occupied() -> TrackEditError:
         "name_in_use",
         "A file is already where a track's file would go. Nothing was changed.",
         retryable=False,
+    )
+
+
+def _named(title: str | None) -> str:
+    return f'"{title}"' if title else "a track"
+
+
+def batch_name_in_use(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        409,
+        "name_in_use",
+        f"Another track already has the file name {_named(title)} would get. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        409,
+        "name_in_use",
+        f"A file is already where the file of {_named(title)} would go. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_file_unreadable(uuid_id: str) -> TrackEditError:
+    return TrackEditError(
+        500,
+        "track_file_unreadable",
+        PERMISSION_REFUSED_MESSAGE,
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_file_not_written(uuid_id: str, title: str | None, reason: Exception) -> TrackEditError:
+    return TrackEditError(
+        500,
+        "master_write_failed",
+        f"The file of {_named(title)} could not be written: {reason}. Nothing was changed.",
+        retryable=True,
+        uuid_id=uuid_id,
     )
 
 

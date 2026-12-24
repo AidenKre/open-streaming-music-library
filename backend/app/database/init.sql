@@ -223,6 +223,7 @@ CREATE TABLE IF NOT EXISTS edit_journal (
     "old_path"   TEXT,
     "new_path"   TEXT,
     "temp_path"  TEXT,
+    "conversion_job_id" INTEGER, -- the job that wrote the staged file; NULL for a tag edit's
     "created_at" INTEGER NOT NULL,
     "owner_id"   INTEGER NOT NULL REFERENCES users("id")
 );

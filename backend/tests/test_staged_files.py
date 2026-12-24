@@ -35,24 +35,6 @@ def test_the_name_on_disk(kind: StagedKind, name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "job_id"),
-    [
-        (f"{UUID}.7.convert.flac", 7),
-        (f"{UUID}.7.tagged.flac", 7),
-        (f"{UUID}.7.edit.flac", None),  # an edit's random token can be all digits
-        (f"{UUID}.0a1b.tagged.flac", None),
-        (f"{UUID}.7.8.tagged.flac", None),
-        (f"{UUID}.tagged.flac", None),
-    ],
-)
-def test_only_a_conversion_file_has_a_job_id(name: str, job_id: int | None) -> None:
-    staged = read_staged_name(name)
-
-    assert staged is not None
-    assert staged.job_id == job_id
-
-
-@pytest.mark.parametrize(
     ("name", "token"),
     [(f"{UUID}.tagged.m4a", ""), (f"{UUID}.7.tagged.m4a.partial", "7")],
 )

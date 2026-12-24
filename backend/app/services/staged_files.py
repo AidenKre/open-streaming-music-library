@@ -25,13 +25,6 @@ class StagedFile:
     token: str
     kind: StagedKind
 
-    @property
-    def job_id(self) -> int | None:
-        """The conversion job the file belongs to; None for a tag edit's."""
-        if self.kind is StagedKind.EDITED or not self.token.isdecimal():
-            return None
-        return int(self.token)
-
 
 def staged_name(track_uuid: str, token: str | int, kind: StagedKind, suffix: str) -> str:
     """The name of a staged file; ``suffix`` is the audio file's, with its dot."""

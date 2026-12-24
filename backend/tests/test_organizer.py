@@ -1484,7 +1484,7 @@ class TestNamesNeverReplaceAFile:
         def taken_once(track: Track) -> bool:
             if not refused:
                 refused.append(track)
-                raise TrackPathTaken()
+                raise TrackPathTaken(track.uuid_id)
             return True
 
         org, _ = self._organizer(tmp_path)
@@ -1765,7 +1765,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         def refusing(track: Track, *args: object, **kwargs: object) -> bool:
             if Path(track.file_path) == leftover:
                 refused.append(track)
-                raise TrackPathTaken()
+                raise TrackPathTaken(track.uuid_id)
             return real_add(track, *args, **kwargs)
 
         monkeypatch.setattr(rig.db, "add_track", refusing)

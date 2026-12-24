@@ -74,13 +74,14 @@ T = TypeVar("T")
 @dataclass(frozen=True)
 class Move:
     """One track's master on its way to a new path: the flushed ``staged`` copy
-    goes to ``dest``, in place of the master at ``source``."""
+    goes to ``dest``, in place of the master at ``source``. A conversion's has its job."""
 
     uuid_id: str
     intent: str
     source: Path
     dest: Path
     staged: Path
+    conversion_job_id: int | None = None
 
 
 class MoveRefused(Exception):
@@ -90,7 +91,8 @@ class MoveRefused(Exception):
     names the new path (at the question or at the commit), ``OCCUPIED`` when
     something no track names lies there or in place of a folder above it,
     ``NOT_PLACED`` when the move itself was refused (an operating-system error).
-    ``move`` is the one not placed. ``refusal`` keeps the system's
+    ``uuid_id`` is the track whose path or move was refused, ``move`` the one not
+    placed. ``refusal`` keeps the system's
     ``PermissionError`` when the move was refused by permission, else None."""
 
     PATH_RECORDED = "path_recorded"
@@ -98,10 +100,16 @@ class MoveRefused(Exception):
     NOT_PLACED = "not_placed"
 
     def __init__(
-        self, reason: str, *, move: Move | None = None, refusal: PermissionError | None = None
+        self,
+        reason: str,
+        *,
+        uuid_id: str | None = None,
+        move: Move | None = None,
+        refusal: PermissionError | None = None,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.uuid_id = uuid_id
         self.move = move
         self.refusal = refusal
 
@@ -136,12 +144,8 @@ def report_move_refusal(library: Library, root: Path, dest: Path, refusal: Permi
 
 def move_to_new_path[T](
     library: Library,
-    uuid_id: str,
+    move: Move,
     *,
-    intent: str,
-    source: Path,
-    dest: Path,
-    staged: Path,
     root: Path,
     commit: Callable[[], T],
     release_staged: Callable[[], None],
@@ -151,7 +155,7 @@ def move_to_new_path[T](
     """``move_all_to_new_paths`` for one track."""
     return move_all_to_new_paths(
         library,
-        [Move(uuid_id, intent, source, dest, staged)],
+        [move],
         root=root,
         commit=commit,
         release_staged=lambda _move: release_staged(),
@@ -173,7 +177,7 @@ def refuse_taken_paths(library: Library, paths: Iterable[tuple[str, Path]]) -> N
         if name in wanted or library.unbound_database.track_path_in_use(
             str(path), owner_id=ANY_OWNER, exclude_uuid=uuid_id
         ):
-            raise MoveRefused(MoveRefused.PATH_RECORDED)
+            raise MoveRefused(MoveRefused.PATH_RECORDED, uuid_id=uuid_id)
         wanted.add(name)
 
 
@@ -218,7 +222,7 @@ def move_all_to_new_paths[T](
             if not answer.moved:
                 occupied = answer.refusal is None and is_occupied(move.dest)
                 reason = MoveRefused.OCCUPIED if occupied else MoveRefused.NOT_PLACED
-                raise MoveRefused(reason, move=move, refusal=answer.refusal)
+                raise MoveRefused(reason, uuid_id=move.uuid_id, move=move, refusal=answer.refusal)
             placed[move] = True
         flush_moves([(move.dest, move.staged) for move in moves], root)
     except Exception:  # anything worse is left as it is, like a kill: recovery undoes it
@@ -231,7 +235,7 @@ def move_all_to_new_paths[T](
         if isinstance(error, TrackPathTaken):
             # The database's own refusal: another track's row came to name a
             # ``dest`` after the question above. The same answer as there.
-            raise MoveRefused(MoveRefused.PATH_RECORDED) from error
+            raise MoveRefused(MoveRefused.PATH_RECORDED, uuid_id=error.uuid_id) from error
         raise
     after_commit()
     settle_old_masters(library, entries, root, pending_old_masters, wait=flushed)
@@ -241,7 +245,10 @@ def move_all_to_new_paths[T](
 def _journal_moves(library: Library, moves: Sequence[Move]) -> dict[Move, int]:
     """Record the moves, all of them or none; the journal row's id of each."""
     rows = [
-        JournalRow(m.intent, m.uuid_id, str(m.source), str(m.dest), str(m.staged)) for m in moves
+        JournalRow(
+            m.intent, m.uuid_id, str(m.source), str(m.dest), str(m.staged), m.conversion_job_id
+        )
+        for m in moves
     ]
     if len(rows) > 1:
         return dict(zip(moves, library.insert_journal_entries(rows), strict=True))

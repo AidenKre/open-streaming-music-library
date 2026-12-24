@@ -149,20 +149,22 @@ def test_a_transparent_grey_picture_has_the_greys_of_its_profile(
     assert _is_near(transparent, THUMBNAIL_BACKGROUND), transparent
 
 
-def _deep_grey(fill: int) -> Image.Image:
-    return Image.new("I;16", (300, 300), fill)
+def _deep_grey(columns: tuple[int, ...]) -> Image.Image:
+    """A 16-bit grey picture of 300 by 300 pixels with these greys side by side."""
+    picture = Image.new("I;16", (300, 300))
+    width = 300 // len(columns)
+    for at, grey in enumerate(columns):
+        # Pasting a bare number would keep only its lowest 8 bits.
+        picture.paste(Image.new("I;16", (width, 300), grey), (at * width, 0))
+    return picture
 
 
 def test_a_grey_picture_of_16_bits_keeps_its_greys(tmp_path: Path) -> None:
-    raw = _deep_grey(2570)
-    raw.paste(20_000, (150, 0, 300, 150))
-    raw.paste(40_000, (0, 150, 150, 300))
-    raw.paste(60_000, (150, 150, 300, 300))
     source = tmp_path / "deep.png"
-    raw.save(source, "PNG")
+    _deep_grey((2570, 20_000, 40_000, 60_000)).save(source, "PNG")
 
     with _thumbnail(source, 128) as thumb:
-        greys = [_rgb(thumb, xy) for xy in ((20, 20), (108, 20), (20, 108), (108, 108))]
+        greys = [_rgb(thumb, (x, 64)) for x in (16, 48, 80, 112)]
 
     # 65535 is white, 255.
     for shown, grey in zip(greys, (10, 78, 156, 233), strict=True):
@@ -172,11 +174,9 @@ def test_a_grey_picture_of_16_bits_keeps_its_greys(tmp_path: Path) -> None:
 def test_the_transparent_colour_of_a_grey_picture_of_16_bits_shows_the_background(
     tmp_path: Path,
 ) -> None:
-    raw = _deep_grey(20_000)
-    # Both are 78 in 8 bits; only one of them is the transparent colour.
-    raw.paste(20_001, (0, 0, 150, 300))
     source = tmp_path / "deep.png"
-    raw.save(source, "PNG", transparency=20_000)
+    # Both are 78 in 8 bits; only one of them is the transparent colour.
+    _deep_grey((20_001, 20_000)).save(source, "PNG", transparency=20_000)
 
     with _thumbnail(source, 128) as thumb:
         opaque = _rgb(thumb, (20, 64))

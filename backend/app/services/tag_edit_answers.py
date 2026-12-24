@@ -1,8 +1,13 @@
-"""The HTTP answers to the errors of a tag edit, for the code that runs one: the
-routes, and the worker that runs a batch in the background."""
+"""The HTTP answers to the errors of a tag edit, of one track and of a batch.
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+A route answers with ``single_edit_errors`` or ``batch_edit_errors``; the worker that
+runs a batch in the background keeps what ``batch_edit_answer`` gives."""
+
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
+from typing import Any
+
+from fastapi import HTTPException
 
 from app.core.api_errors import operation_conflict, server_busy
 from app.core.permission_refusal import permission_refused_error
@@ -13,6 +18,7 @@ from app.database import (
     BatchTargetMismatch,
     BatchTargetNotFound,
     EmptyTrackEdit,
+    RevisionConflict,
     TrackNotFound,
     TrackPendingDeletion,
 )
@@ -29,6 +35,10 @@ from app.services.track_edit_errors import (
     album_name_in_use,
     batch_edit_disk_full,
     batch_edit_storage_refused,
+    batch_file_not_written,
+    batch_file_unreadable,
+    batch_name_in_use,
+    batch_path_occupied,
     batch_revision_conflict,
     batch_target_mismatch,
     batch_target_not_found,
@@ -36,6 +46,9 @@ from app.services.track_edit_errors import (
     master_write_failed,
     name_in_use,
     new_path_occupied,
+    revision_conflict,
+    tag_edit_disk_full,
+    tag_edit_storage_refused,
     track_not_found,
 )
 from app.services.track_editor import (
@@ -43,52 +56,85 @@ from app.services.track_editor import (
     MasterWriteError,
     NameInUse,
     NewPathOccupied,
+    TrackStopsBatch,
 )
 
+# Per type of error, what makes its answer.
+type _Answers = Mapping[type[Exception], Callable[[Any], HTTPException]]
+
+
+def _stopped_by_a_track(stop: TrackStopsBatch) -> HTTPException:
+    match stop.error:
+        case NameInUse():
+            answer = batch_name_in_use(stop.uuid_id, stop.title)
+        case NewPathOccupied():
+            answer = batch_path_occupied(stop.uuid_id, stop.title)
+        case MasterFileRefused():
+            answer = batch_file_unreadable(stop.uuid_id)
+        case _:
+            answer = batch_file_not_written(stop.uuid_id, stop.title, stop.error)
+    return answer.to_http()
+
+
+_EITHER_EDIT: _Answers = {
+    LocksBusy: lambda _: server_busy().to_http(),
+    TrackNotFound: lambda _: track_not_found(),
+    TrackPendingDeletion: lambda _: track_pending_deletion_error(409),
+    EmptyTrackEdit: lambda _: empty_edit(),
+    LibraryFolderUnusable: lambda _: permission_folder_error(),
+}
+
+_SINGLE_EDIT: _Answers = {
+    **_EITHER_EDIT,
+    RevisionConflict: lambda err: revision_conflict(err.current_revision),
+    NameInUse: lambda _: name_in_use().to_http(),
+    NewPathOccupied: lambda _: new_path_occupied().to_http(),
+    MasterFileRefused: lambda _: permission_refused_error(500, "track_file_unreadable"),
+    TagWriteError: master_write_failed,
+    MasterWriteError: master_write_failed,
+    InsufficientStorage: lambda err: tag_edit_storage_refused(err).to_http(),
+    TagEditDiskFull: lambda _: tag_edit_disk_full().to_http(),
+}
+
+_BATCH_EDIT: _Answers = {
+    **_EITHER_EDIT,
+    TrackStopsBatch: _stopped_by_a_track,
+    BatchPlanChanged: lambda _: server_busy().to_http(),
+    BatchTargetNotFound: lambda err: batch_target_not_found(err.entity),
+    BatchTargetMismatch: lambda _: batch_target_mismatch(),
+    BatchRevisionConflict: lambda err: batch_revision_conflict(err.conflicts),
+    OperationConflict: lambda _: operation_conflict(TrackEditError).to_http(),
+    AlbumNameInUse: lambda err: album_name_in_use(err.name).to_http(),
+    InsufficientStorage: lambda err: batch_edit_storage_refused(err).to_http(),
+    TagEditDiskFull: lambda _: batch_edit_disk_full().to_http(),
+}
+
+
+def _answer(answers: _Answers, err: Exception) -> HTTPException | None:
+    return next((make(err) for kind, make in answers.items() if isinstance(err, kind)), None)
+
+
+def batch_edit_answer(err: Exception) -> HTTPException | None:
+    """The answer to a refusal of a batch edit; None for any other error."""
+    return _answer(_BATCH_EDIT, err)
+
 
 @contextmanager
-def file_write_errors() -> Iterator[None]:
-    """Answer the refusals of a file write that one track's edit and a batch
-    share; a full disk is worded by each."""
+def _answered(answers: _Answers) -> Iterator[None]:
     try:
         yield
-    except NameInUse as err:
-        raise name_in_use().to_http() from err
-    except NewPathOccupied as err:
-        raise new_path_occupied().to_http() from err
-    except LibraryFolderUnusable as err:
-        raise permission_folder_error() from err
-    except MasterFileRefused as err:
-        raise permission_refused_error(500, "track_file_unreadable") from err
-    except (TagWriteError, MasterWriteError) as err:
-        raise master_write_failed(err) from err
+    except Exception as err:
+        answer = _answer(answers, err)
+        if answer is None:
+            raise
+        raise answer from err
 
 
-@contextmanager
-def batch_edit_errors() -> Iterator[None]:
-    """Answer every refusal of a batch edit, ``file_write_errors`` included."""
-    try:
-        with file_write_errors():
-            yield
-    except (LocksBusy, BatchPlanChanged) as err:
-        raise server_busy().to_http() from err
-    except TrackNotFound as err:
-        raise track_not_found() from err
-    except BatchTargetNotFound as err:
-        raise batch_target_not_found(err.entity) from err
-    except TrackPendingDeletion as err:
-        raise track_pending_deletion_error(409) from err
-    except BatchRevisionConflict as err:
-        raise batch_revision_conflict(err.conflicts) from err
-    except OperationConflict as err:
-        raise operation_conflict(TrackEditError).to_http() from err
-    except AlbumNameInUse as err:
-        raise album_name_in_use(err.name).to_http() from err
-    except BatchTargetMismatch as err:
-        raise batch_target_mismatch() from err
-    except EmptyTrackEdit as err:
-        raise empty_edit() from err
-    except InsufficientStorage as err:
-        raise batch_edit_storage_refused(err).to_http() from err
-    except TagEditDiskFull as err:
-        raise batch_edit_disk_full().to_http() from err
+def single_edit_errors() -> AbstractContextManager[None]:
+    """Answer every refusal of the edit of one track."""
+    return _answered(_SINGLE_EDIT)
+
+
+def batch_edit_errors() -> AbstractContextManager[None]:
+    """Answer every refusal of a batch edit."""
+    return _answered(_BATCH_EDIT)

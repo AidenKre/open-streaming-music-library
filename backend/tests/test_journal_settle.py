@@ -271,6 +271,7 @@ def world(
         str(path_o),
         new_path,
         str(temp) if temp_recorded else None,
+        conversion_job_id=7 if journal_intent == "convert" else None,
         **kwargs,
     )
     paths["R"] = (path_n or path_o).with_name(f"song (recovered {entry_id}){ext}")

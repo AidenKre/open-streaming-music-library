@@ -24,11 +24,15 @@ class EncodedCacheContext:
     max_size_bytes: int
 
 
+def _quality_ending(quality: str) -> str:
+    return f"__q{quality}{CACHE_FILE_SUFFIX}"
+
+
 def _encoded_path(cache_dir: Path, uuid_id: str, quality: str) -> Path:
     # uuid_id and quality are constrained values; use directly to keep cache
     # files debuggable.
     safe_uuid = uuid_id.replace("/", "_")
-    return cache_dir / f"{safe_uuid}__q{quality}{CACHE_FILE_SUFFIX}"
+    return cache_dir / f"{safe_uuid}{_quality_ending(quality)}"
 
 
 def remove_encoded_files(cache_dir: Path, uuid_id: str) -> None:
@@ -131,7 +135,14 @@ class EncodedCache:
         it gives None. It is asked again for each file, so a change during the scan
         never deletes a file of the newer quality. A file that cannot be deleted is
         skipped."""
-        raise NotImplementedError
+        for entry in self.ctx.cache_dir.iterdir():
+            if not entry.is_file() or not entry.name.endswith(CACHE_FILE_SUFFIX):
+                continue
+            quality = current()
+            if quality is not None and entry.name.endswith(_quality_ending(quality)):
+                continue
+            with contextlib.suppress(OSError):
+                entry.unlink()
 
     def total_size_bytes(self) -> int:
         total = 0

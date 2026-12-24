@@ -1903,7 +1903,7 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
             calls.append(track)
             if len(calls) == 1:
                 self._swap(folder, other)
-                raise TrackPathTaken()
+                raise TrackPathTaken(track.uuid_id)
             return True
 
         folder, other, _library, org = self._arrange(

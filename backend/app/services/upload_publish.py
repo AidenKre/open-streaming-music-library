@@ -104,7 +104,12 @@ def _library_refusal(exc: BaseException, root: Path) -> _Refusal | None:
 
 
 class _MoveFailed(Exception):
-    """The link or the moved journal did not happen; nothing of ours is placed."""
+    """The link or the moved journal did not happen; nothing of ours is placed.
+    ``error`` is what stopped it, when something did."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        super().__init__()
+        self.error = error
 
 
 class _FinalGone(Exception):
@@ -167,7 +172,7 @@ class UploadPublisher:
                 self._resume_moved(prepared, progress)
             status = self._publish(prepared, progress["final"], progress["work_removed"])
         except _MoveFailed as e:
-            return self._fail_safely(prepared, None, False, e.__cause__ or e)
+            return self._fail_safely(prepared, None, False, e.error or e)
         except organizer.LinkUnknown as e:  # the conflict proof or an unreadable placement record
             log.warning("upload commit final name not examined: %s", type(e).__name__)
             return "error"
@@ -373,9 +378,8 @@ class UploadPublisher:
         """Step 4: place work -> final (an existing final that is this work
         file's own link counts as placed), journal moved, drop the work link.
         Hard link first; a library that refuses links gets the work file moved
-        or copied, after its placement record is flushed. Fills ``progress``;
-        raises _MoveFailed (cause set) when nothing was placed or the journal
-        could not move."""
+        or copied, after its placement record is flushed. Fills ``progress``; raises
+        _MoveFailed when nothing was placed or the journal could not move."""
         owner = prepared["owner_id"]
         db = self._database
         final = Path(prepared["final_path"])
@@ -440,11 +444,12 @@ class UploadPublisher:
                 )
             )
             if refusal is None or made_folder is None:
-                raise _MoveFailed() from e
+                raise _MoveFailed(e) from e
             # The folder-making step of the placement: the line names the folder it was made in.
-            raise _MoveFailed() from upload_placement.DestinationRefused(
+            error = upload_placement.DestinationRefused(
                 made_folder.parent, MAKE_FOLDER_IN_IT, refusal.error
             )
+            raise _MoveFailed(error) from e
         if placed is None:
             raise _MoveFailed()
         progress["final"] = final  # ours from here on

@@ -539,12 +539,13 @@ def _file_named_like_its_folder(place: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "put_in_the_way",
-    [_file_in_its_folder, _folder_in_its_folder, _file_named_like_its_folder],
+    ("put_in_the_way", "stopped"),
+    # The file in place of the folder is in the way of every track, the first one too.
+    [(_file_in_its_folder, 1), (_folder_in_its_folder, 1), (_file_named_like_its_folder, 0)],
     ids=["file", "folder", "file_named_like_its_folder"],
 )
 def test_anything_that_lies_at_one_new_place_refuses_the_batch_before_any_copy(
-    rig: FileRig, put_in_the_way: Callable[[Path], None]
+    rig: FileRig, put_in_the_way: Callable[[Path], None], stopped: int
 ) -> None:
     album = _album(rig)
     put_in_the_way(_new_place(rig, album[1]))
@@ -553,7 +554,7 @@ def test_anything_that_lies_at_one_new_place_refuses_the_batch_before_any_copy(
     response = rig.write(album, album="OKNOTOK")
 
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == _file_in_the_way(album[1])
+    assert response.json()["detail"] == _file_in_the_way(album[stopped])
     assert rig.writer.sources == []
     assert rig.state() == before
 

@@ -8,15 +8,13 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import HTTPException
-
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database import DatabaseRefused
 from app.database.batch_edit_jobs import BatchEditJob, RefusedBatch
 from app.database.database import Database
 from app.library import Library, library_root
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
-from app.services.tag_edit_answers import batch_edit_errors
+from app.services.tag_edit_answers import batch_edit_answer
 from app.services.track_editor import TrackEditor
 from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkPool, WorkSource, acquire_for
@@ -178,17 +176,17 @@ class BatchEditWorker(PollingWorkerThread):
                 should_stop=self._stop.is_set,
             )
             on_prepared = self._progress(job, len(request.tracks))
-            with batch_edit_errors():
-                self._track_editor.apply_batch_edit(
-                    library, request, turns=turns, on_prepared=on_prepared
-                )
-        except HTTPException as refused:
-            headers = dict(refused.headers) if refused.headers else None
-            return RefusedBatch(refused.status_code, refused.detail, headers)
+            self._track_editor.apply_batch_edit(
+                library, request, turns=turns, on_prepared=on_prepared
+            )
         except _Stopped:
             raise
         # Reason: Whatever else ends the edit ends the batch, as it ends an inline request.
         except Exception as exc:
+            answer = batch_edit_answer(exc)
+            if answer is not None:
+                headers = dict(answer.headers) if answer.headers else None
+                return RefusedBatch(answer.status_code, answer.detail, headers)
             if is_sqlite_busy(exc):
                 raise
             logger.warning("batch edit failed: %s", type(exc).__name__)

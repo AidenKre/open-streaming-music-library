@@ -42,8 +42,8 @@ from app.database.database import Database
 from app.library import Library, library_root
 from app.services.file_ops import flush_move, prune_empty_dirs
 from app.services.identity_wakeup import Notifier
+from app.services.keyed_locks import LocksBusy
 from app.services.path_sanitize import assert_within
-from app.services.staged_files import StagedKind, read_staged_name
 from app.services.track_locks import TrackLocks
 
 # These functions log under track_editor.py's logger name.
@@ -403,17 +403,6 @@ def replay_staged_copy(temp: Path, target: Path) -> None:
     flush_move(target, temp)
 
 
-def conversion_job_id_of(entry: dict) -> int | None:
-    """The conversion job that wrote the row's staged file, else None: the file must
-    be a tagged copy of the row's own track."""
-    if not entry["temp_path"]:
-        return None
-    staged = read_staged_name(Path(entry["temp_path"]).name)
-    if staged is None or staged.kind is not StagedKind.TAGGED:
-        return None
-    return staged.job_id if staged.track_uuid == entry["uuid_id"] else None
-
-
 def _swap_job_failed(database: Database, entry: dict) -> bool:
     """Whether a same-file convert row belongs to a job its own failed swap left
     failed: only startup settles such a row."""
@@ -421,7 +410,7 @@ def _swap_job_failed(database: Database, entry: dict) -> bool:
         return False
     if entry["new_path"] and entry["new_path"] != entry["old_path"]:
         return False
-    job_id = conversion_job_id_of(entry)
+    job_id = entry["conversion_job_id"]
     if job_id is None:
         return False
     job = database.get_conversion_job(job_id, owner_id=entry["owner_id"])
@@ -467,30 +456,30 @@ def finish_kept_journal_rows(
     for entry in entries:
         if _temp_present(entry) and entry["intent"] != "inplace":
             continue
-        lock = track_locks.lock_for(entry["uuid_id"])
-        if not lock.acquire(blocking=False):
-            continue
         try:
-            current = next(
-                (
-                    e
-                    for e in database.list_journal_entries(owner_id=ANY_OWNER)
-                    if e["id"] == entry["id"]
-                ),
-                None,
-            )
-            if current is None or (_temp_present(current) and current["intent"] != "inplace"):
-                continue
-            if database.is_pending_deletion(current["uuid_id"], owner_id=current["owner_id"]):
-                continue
-            reconcile_one(
-                database,
-                current,
-                music_library_dir,
-                identity_signal,
-                pending_old_masters=pending_old_masters,
-            )
-            finished += 1
+            with track_locks.lock_all((entry["uuid_id"],), 0):
+                current = next(
+                    (
+                        e
+                        for e in database.list_journal_entries(owner_id=ANY_OWNER)
+                        if e["id"] == entry["id"]
+                    ),
+                    None,
+                )
+                if current is None or (_temp_present(current) and current["intent"] != "inplace"):
+                    continue
+                if database.is_pending_deletion(current["uuid_id"], owner_id=current["owner_id"]):
+                    continue
+                reconcile_one(
+                    database,
+                    current,
+                    music_library_dir,
+                    identity_signal,
+                    pending_old_masters=pending_old_masters,
+                )
+                finished += 1
+        except LocksBusy:
+            continue
         except _ConversionFileUnproven:
             # Kept for the next start, which reads the file; nothing changed here.
             if reported is None or _row_key(entry) not in reported:
@@ -508,8 +497,6 @@ def finish_kept_journal_rows(
                 )
                 if reported is not None:
                     reported.add(_row_key(entry))
-        finally:
-            lock.release()
     return finished
 
 
