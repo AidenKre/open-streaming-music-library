@@ -13,6 +13,7 @@ import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/pending_edit_display.dart';
+import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -258,7 +259,7 @@ class EditOutbox implements LossReporter {
   /// with the artist's name as Artist or Album artist, also those listed under
   /// another artist.
   Future<List<BatchEditTrack>> tracksToRename(ArtistScope artist) =>
-      throw UnimplementedError();
+      db.tracksNamingArtist(artist.artistId);
 
   /// Applies [edit] at once to every one of [tracks], which are those of
   /// [target], and queues it as one batch; an artist gets a new name with
@@ -272,6 +273,10 @@ class EditOutbox implements LossReporter {
     required EditWriteMode writeMode,
   }) async {
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return null;
+    if (edit.isTouched(newArtistNameField) &&
+        savedName(edit.values[newArtistNameField] as String?) == null) {
+      return null;
+    }
     final token = await _captureToken();
     final batch = BatchEdit(
       batchId: const Uuid().v4(),

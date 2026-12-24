@@ -163,13 +163,14 @@ extension on EditOutboxHarness {
       row.read<int>('id'),
   };
 
-  /// A library sync that brings [tracks] as the server has them.
-  Future<void> syncTracks(List<SeedTrack> tracks) async =>
+  /// A library sync that brings [tracks] as the server has them, in a change
+  /// stream that has got to [revision].
+  Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
       syncEntries(db, await seedTestBinding(db), [
         for (final track in tracks)
           {
             'type': 'upsert',
-            'revision': track.revision,
+            'revision': revision ?? track.revision,
             'uuid_id': track.uuid,
             'track': _withYear(seedTrackJson(track), track.albumYear),
           },
@@ -513,6 +514,9 @@ void _propertyTests() {
             final artist = ArtistScope(
               artistId: pick((await h.artists()).keys),
             );
+            // A rename before this one can wait with new tags on the tracks
+            // and the old rows, while it wants a name that is taken.
+            if ((await h.outbox.tracksToRename(artist)).isEmpty) continue;
             waiting.add(await h.rename(artist, pick(names)));
           case 3:
             final album = pick(
@@ -533,7 +537,7 @@ void _propertyTests() {
           case 4 || 5 when waiting.isNotEmpty:
             await h.takeBack(waiting.removeAt(random.nextInt(waiting.length)));
           case _:
-            await h.syncTracks([pick(server)]);
+            await h.syncTracks([pick(server)], revision: 100 + step);
         }
         await expectWhole('step $step');
       }

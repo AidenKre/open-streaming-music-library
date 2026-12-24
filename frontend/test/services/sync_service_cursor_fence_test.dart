@@ -187,8 +187,12 @@ void main() {
   });
 
   test('a page and its cursor advance commit atomically', () async {
-    // The third entry violates the unique (name, artist) regular-album
-    // index, so applying the page fails after earlier runs of it.
+    // The third entry is refused, so applying the page fails after earlier
+    // runs of it.
+    await db.customStatement(
+      "CREATE TRIGGER refused BEFORE INSERT ON tracks WHEN NEW.uuid_id = 'u2' "
+      "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
     pages[0] = _page([
       _upsert('u1', 1, albumId: 10, album: 'Same'),
       {'type': 'delete', 'revision': 2, 'uuid_id': 'u-missing'},
