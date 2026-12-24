@@ -166,6 +166,20 @@ void _albumNameTests() {
       },
     );
   }
+
+  test('an album stays with the artist the server gave it when a sync brings '
+      'an album that takes the guessed name', () async {
+    final device = await _MergingDevice.start();
+    await device.syncPage(['a']);
+    await syncEntries(device.h.db, await seedTestBinding(device.h.db), [
+      seedTrackEntry(
+        placedTrack('x', _quintet, (5, 'Morning (The Band)')),
+        revision: 40,
+      ),
+    ]);
+    expect(await device.h.shown('b', 'album'), 'Morning (The Band)');
+    expect((await device.albumRows())[3]?.artistId, 4);
+  });
 }
 
 void _partlySyncedBatchTests() {
