@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_credentials.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -53,7 +54,7 @@ void main() {
   Future<void> pumpLiveApp(WidgetTester tester) async {
     await tester.pumpWidget(
       harness.wrap(
-        const StartupGate(),
+        signInGate(),
         overrides: [
           noSessionApi,
           credentialStoreTestOverride(),

@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -308,7 +309,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('7-R1-01 the sheet confirms the item and version it was '
+  testWidgets('the sheet confirms the item and version it was '
       'opened for, even after the review moved on', (tester) async {
     fake.show(fakeReviewView('a', version: 3));
     await pump(tester);
@@ -659,7 +660,7 @@ void main() {
 
   // While this item's preview plays, Pause stays reachable even when the
   // item can no longer be previewed (after Confirm, offline).
-  testWidgets('r1 #9 Pause preview stays available while this item plays', (
+  testWidgets('Pause preview stays available while this item plays', (
     tester,
   ) async {
     fake.show(fakeReviewView('a', state: 'review_submitted'));

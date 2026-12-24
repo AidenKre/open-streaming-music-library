@@ -1,19 +1,13 @@
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/queue_player.dart';
 
-/// Every transport and queue input: the mini player, the full
-/// player and the OS media session (lock screen, notification, macOS Now
-/// Playing, headset/media keys) all enter here, so they share one path and
-/// one set of rules. The rules themselves (toggle decision, seek clamping,
-/// offline policy) live in the playback model; this only forwards intents.
+/// The transport and queue input of the mini player, the full player and the
+/// queue list. The rules themselves (toggle decision, seek clamping, offline
+/// policy) live in the playback model; this only forwards intents.
 /// The model behind it can change without touching views.
 abstract interface class PlayerControls {
   Future<void> togglePlayPause();
-  Future<void> play();
-  Future<void> pause();
-  Future<void> stop();
   Future<void> seek(Duration position);
   Future<void> skipNext();
   Future<void> skipPrevious();
@@ -22,10 +16,6 @@ abstract interface class PlayerControls {
   Future<void> cycleRepeat();
   Future<void> removeFromQueue(int itemId);
   Future<void> setVolume(double volume);
-
-  /// A generic media-button press: `media` toggles (from app state, never
-  /// the published OS state), `next`/`previous` skip.
-  Future<void> click(MediaButton button);
 }
 
 final playerControlsProvider = Provider<PlayerControls>(PlayerController.new);
@@ -39,15 +29,6 @@ class PlayerController implements PlayerControls {
 
   @override
   Future<void> togglePlayPause() => _player.togglePlayPause();
-
-  @override
-  Future<void> play() => _player.resume();
-
-  @override
-  Future<void> pause() => _player.pause();
-
-  @override
-  Future<void> stop() => _player.stop();
 
   @override
   Future<void> seek(Duration position) => _player.seek(position);
@@ -72,11 +53,4 @@ class PlayerController implements PlayerControls {
 
   @override
   Future<void> setVolume(double volume) => _player.setVolume(volume);
-
-  @override
-  Future<void> click(MediaButton button) => switch (button) {
-    MediaButton.media => togglePlayPause(),
-    MediaButton.next => skipNext(),
-    MediaButton.previous => skipPrevious(),
-  };
 }
