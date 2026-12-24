@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -11,7 +12,6 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/frame_parts.dart';
@@ -90,7 +90,6 @@ Future<void> _draw(
 
 Future<void> _bringTo(WidgetTester tester, _Shown shown) async {
   await tester.pumpAndSettle();
-  _stage.harness.audio.showPlaying(sampleLibrary.playing, following: 7);
   switch (shown) {
     case .home:
       break;
@@ -104,6 +103,10 @@ Future<void> _bringTo(WidgetTester tester, _Shown shown) async {
       ).open(const OpenAlbum(AlbumScope(artistId: 1, albumId: 10)));
   }
   await tester.pumpAndSettle();
+  // Last, because the bars beside the title of what plays never come to rest.
+  _stage.harness.audio.showPlaying(sampleLibrary.playing, following: 7);
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
 }
 
 /// The places are those of the approved pages.
@@ -113,7 +116,7 @@ void _expectPhoneBars(WidgetTester tester) {
     const Rect.fromLTRB(0, 788, 390, 844),
   );
   expect(frameTab('Queue 7'), findsOneWidget);
-  expect(tester.getRect(find.byType(MiniPlayer)).bottom, 788);
+  expect(tester.getRect(find.byType(MiniPlayerSection)).bottom, 788);
 }
 
 void _expectWideBars(WidgetTester tester) {

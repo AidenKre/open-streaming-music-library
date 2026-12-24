@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
@@ -12,7 +13,6 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/painted_parts.dart';
@@ -133,7 +133,7 @@ void _sheetTests() {
     await expectBothFall(tester);
 
     await _stage.play(tester);
-    await tester.tap(find.byType(MiniPlayer));
+    await tester.tap(find.byType(MiniPlayerSection));
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
     await expectBothRest();

@@ -52,10 +52,12 @@ void _filledTests() {
     for (final look in LineLook.values) {
       testWidgets('a ${look.name} $name has signs up to its value and dashes '
           'from there to the end', (tester) async {
+        // From the value to about where the last sign ends.
+        final toSignsEnd = look == .fine ? 0 : -5;
         final half = await _paint(tester, part(0.5, look));
         final signs = half.boundsOf(_blue)!;
         expect(signs.left, closeTo(-3, 3));
-        expect(signs.right, closeTo(95, 7));
+        expect(signs.right, closeTo(100 + toSignsEnd, 7));
         final dashes = half.boundsOf(_white)!;
         expect(dashes.left, closeTo(112, 11));
         expect(dashes.right, closeTo(196, 11));
@@ -67,11 +69,22 @@ void _filledTests() {
         expect(empty.boundsOf(_white)!.width, greaterThan(170));
 
         final full = await _paint(tester, part(1, look));
-        expect(full.boundsOf(_blue)!.right, closeTo(195, 7));
+        expect(full.boundsOf(_blue)!.right, closeTo(200 + toSignsEnd, 7));
         expect(full.boundsOf(_white), isNull);
       });
     }
   }
+
+  testWidgets('a fine line has signs up to the value itself, and dashes from '
+      'its start while it is empty', (tester) async {
+    final bar = _parts['progress bar']!;
+    final half = await _paint(tester, bar(0.5, .fine));
+    // The middle of the last sign is at the value.
+    expect(half.boundsOf(_blue)!.right, closeTo(102.5, 1.5));
+
+    final empty = await _paint(tester, bar(0, .fine));
+    expect(empty.boundsOf(_white)!.left, closeTo(-1.5, 1.5));
+  });
 
   testWidgets('a value past an end is drawn as that end', (tester) async {
     for (final part in _parts.values) {

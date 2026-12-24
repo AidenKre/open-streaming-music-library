@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/home/home_page.dart';
@@ -13,14 +14,15 @@ import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/reduced_motion.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
+import '../design/print_stage.dart' show useScreen;
 import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
 import 'app_frame_stage.dart' show setWindow;
@@ -57,11 +59,8 @@ void main() {
     Size? size,
     double textScale = 1,
   }) async {
-    if (size != null) {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-    }
+    reduceMotion(tester);
+    if (size != null) useScreen(tester, size: size, pixelRatio: 1);
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
@@ -128,7 +127,7 @@ void main() {
     await pumpShell(tester, size: const Size(390, 844));
     final window = tester.view.physicalSize.height;
     expect(tester.getRect(find.byType(FrameTabs)).bottom, window - 34);
-    expect(topOfFrameBottom(tester), window - 34 - 56);
+    expect(topOfFrameBottom(tester), window - 34 - 56 - 56);
     await teardownTree(tester);
   });
 
@@ -273,7 +272,7 @@ void main() {
       await tester.pumpAndSettle();
       expectToldWhatCoversIt();
       expect(tester.getRect(frameTopBar).top, 40);
-      final bars = size.width < 1000 ? 56 : 62;
+      final bars = size.width < 1000 ? 56 + 56 : 62;
       expect(
         topOfFrameBottom(tester) +
             tester.getSize(find.byType(FrameBannerColumn)).height,
@@ -295,7 +294,7 @@ void main() {
     await pumpShell(tester, size: const Size(390, 844));
     await showPlayer(tester);
     expect(
-      tester.getRect(find.byType(MiniPlayer)).left,
+      tester.getRect(find.byType(MiniPlayerSection)).left,
       greaterThanOrEqualTo(44),
     );
     await tapFrameTab(tester, 'Search');

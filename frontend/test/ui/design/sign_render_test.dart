@@ -242,7 +242,7 @@ const _letterWidth = 0.632;
 
 /// The approved pages set signs in more sizes than the app has, up to one pixel
 /// from the app's, which is 0.632 a letter. Two sizes of the app are always
-/// further apart than this.
+/// further apart than this, but for the two of the mini player.
 const _letterTolerance = 0.64;
 
 /// The same for the width of a whole sign, of up to five letters.

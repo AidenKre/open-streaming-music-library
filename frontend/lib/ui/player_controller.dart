@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/queue_player.dart';
 
-/// The transport and queue input of the mini player, the full player and the
-/// queue list. The rules themselves (toggle decision, seek clamping, offline
-/// policy) live in the playback model; this only forwards intents.
-/// The model behind it can change without touching views.
+/// The transport and queue input of the full player and the queue list. The
+/// rules themselves (toggle decision, seek clamping, offline policy) live in
+/// the playback model; this only forwards intents. The model behind it can
+/// change without touching views.
 abstract interface class PlayerControls {
   Future<void> togglePlayPause();
   Future<void> seek(Duration position);
