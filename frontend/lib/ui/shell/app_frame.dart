@@ -67,10 +67,10 @@ typedef PlayerPartBuilder =
 /// At every width, [child] keeps its state when the width changes. It finds in
 /// its [PageFrameScope] a place for a page bar and, without a top bar, the
 /// [bell]. A page bar stands in the place of the mini player, or of the whole
-/// bottom bar, for as long as its page gives it. Every part of the frame, a
-/// page bar too, finds the [PanelArea] of this frame in its [PageFrameScope].
-/// An [OsmlLayoutBuilder] in [child] has the layout of the frame's width. The
-/// whole frame is one [ShimmerGroup].
+/// bottom bar, for as long as its page gives it and is in view. Every part of
+/// the frame, a page bar too, finds the [PanelArea] of this frame in its
+/// [PageFrameScope]. An [OsmlLayoutBuilder] in [child] has the layout of the
+/// frame's width. The whole frame is one [ShimmerGroup].
 ///
 /// Below the wide class the page area ends where the banners begin. [child]
 /// finds in its [MediaQuery] only the insets that no bar of the frame has
