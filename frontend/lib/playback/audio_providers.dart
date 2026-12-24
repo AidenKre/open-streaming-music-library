@@ -1,5 +1,6 @@
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/playback/queue_player.dart';
@@ -53,7 +54,12 @@ final queueCurrentItemIdProvider = Provider<int?>(
 /// The sound the engine plays.
 class PlayingSoundNotifier extends Notifier<PlayingSound?> {
   @override
-  PlayingSound? build() => throw UnimplementedError();
+  PlayingSound? build() {
+    final engine = ref.watch(playbackEngineProvider);
+    final changes = engine.playingSounds.listen((sound) => state = sound);
+    ref.onDispose(changes.cancel);
+    return engine.playingSound;
+  }
 }
 
 final playingSoundProvider =

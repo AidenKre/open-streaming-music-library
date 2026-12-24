@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// How the levels of a sound are made. Every source computes them this way;
 /// `test/fixtures/sound_levels/tones.json` holds tones and the levels they give.
 ///
@@ -36,9 +38,13 @@ abstract final class SoundBands {
   static const quietestDecibels = -60;
 
   /// The power of two nearest to a tenth of a second at [sampleRate].
-  static int windowFrames(int sampleRate) => throw UnimplementedError();
+  static int windowFrames(int sampleRate) =>
+      1 << (log(sampleRate / 10) / ln2).round();
 
   /// From 0 at [quietestDecibels] and below to 1 at the power 1 and above,
   /// even in decibels.
-  static double levelOf(double power) => throw UnimplementedError();
+  static double levelOf(double power) {
+    final decibels = 10 * log(power) / ln10;
+    return (1 - decibels / quietestDecibels).clamp(0, 1).toDouble();
+  }
 }

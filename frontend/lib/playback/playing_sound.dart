@@ -22,4 +22,7 @@ final class PlayingSound extends ValueEqual {
 
   @override
   List<Object?> get fields => [id, itemId, trackUuid, address];
+
+  @override
+  String toString() => 'PlayingSound(#$id, item $itemId)';
 }

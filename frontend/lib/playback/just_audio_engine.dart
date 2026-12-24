@@ -6,6 +6,7 @@ import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playing_sound.dart';
+import 'package:frontend/playback/playing_sound_publisher.dart';
 import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -44,6 +45,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       StreamController<EngineSourceFailure>.broadcast();
   final StreamController<EngineCommandFailure> _commandFailuresController =
       StreamController<EngineCommandFailure>.broadcast();
+  final _sound = PlayingSoundPublisher();
   final List<StreamSubscription<Object?>> _pluginSubscriptions = [];
   final StreamController<EngineTransportState> _transportController =
       StreamController<EngineTransportState>.broadcast();
@@ -994,9 +996,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       _observationsController.stream;
 
   @override
-  PlayingSound? get playingSound => throw UnimplementedError();
+  PlayingSound? get playingSound => _sound.current;
   @override
-  Stream<PlayingSound?> get playingSounds => throw UnimplementedError();
+  Stream<PlayingSound?> get playingSounds => _sound.changes;
 
   @override
   void dispose() {
@@ -1009,6 +1011,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       unawaited(sub.cancel());
     }
     unawaited(_observationsController.close());
+    _sound.dispose();
     unawaited(_sourceFailuresController.close());
     unawaited(_commandFailuresController.close());
     unawaited(_transportController.close());
@@ -1372,6 +1375,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   }
 
   void _onDiscontinuity(ja.PositionDiscontinuity discontinuity) {
+    if (discontinuity.reason == ja.PositionDiscontinuityReason.autoAdvance &&
+        discontinuity.previousEvent.currentIndex ==
+            discontinuity.event.currentIndex) {
+      _sound.jumped();
+    }
     if (_isDisposed ||
         _pendingTransitions > 0 ||
         _diverged ||
@@ -1514,6 +1522,14 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         uncertain: uncertain,
       ),
     );
+    if (!uncertain) _publishSound(source);
+  }
+
+  void _publishSound(EngineSourceIdentity? settled) {
+    if (settled == null) return _sound.settledOnNothing();
+    final source = _applied.where((s) => s.identity == settled).firstOrNull;
+    // Stopped in the middle of an edit: its replacement is on the way.
+    if (source != null) _sound.settledOn(settled, source.audio.uri);
   }
 
   EngineSourceIdentity? _identityAt(int? index) {
@@ -1566,6 +1582,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (index != null && _live(generation)) _planSeek(index);
     try {
       await _player.seek(position, index: index);
+      _sound.jumped();
     } catch (error) {
       throw _NativeStepError(
         EngineCommand.seek,
