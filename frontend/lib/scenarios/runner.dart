@@ -7,8 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/ui/app_theme.dart';
-import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
@@ -45,7 +45,17 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 /// hands the destinations to the opener of [screen]. The page stands on the
 /// ground of the theme. The parts of the design layer do not move.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
-  overrides: screen.overrides,
+  overrides: [
+    ...screen.overrides,
+    allowedMotionProvider.overrideWithValue(
+      const AllowedMotion(
+        rain: false,
+        animations: false,
+        visualizer: false,
+        reduceMotion: .off,
+      ),
+    ),
+  ],
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: appTheme(),
@@ -55,10 +65,8 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
     onGenerateInitialRoutes: (_) => [
       MaterialPageRoute<void>(builder: (_) => _rootOf(screen)),
     ],
-    builder: (_, navigator) => OsmlTheme(
-      tokens: OsmlTokens.dark,
-      child: OsmlMotion(allowed: false, child: navigator!),
-    ),
+    builder: (_, navigator) =>
+        OsmlTheme(tokens: OsmlTokens.dark, child: navigator!),
   ),
 );
 

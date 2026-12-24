@@ -17,6 +17,7 @@ import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/frame_bottom_bar.dart';
 import 'package:frontend/ui/shell/frame_insets.dart';
 import 'package:frontend/ui/shell/frame_page_area.dart';
+import 'package:frontend/ui/shell/frame_rain.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/shell/queue_place.dart';
@@ -201,7 +202,9 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   final _bannersKey = GlobalKey();
   final _barKey = GlobalKey();
   final _tabsKey = GlobalKey();
-  final _bannersHeight = ValueNotifier<double>(0);
+
+  /// How high the banners and all bars below them were in the last frame.
+  final _heights = ValueNotifier((banners: 0.0, bar: 0.0));
   double? _toldHeight;
 
   /// Where the queue has a place in the frame that was built last.
@@ -218,7 +221,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   @override
   void dispose() {
     _area.dispose();
-    _bannersHeight.dispose();
+    _heights.dispose();
     super.dispose();
   }
 
@@ -239,9 +242,10 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final tabs = heightOf(_tabsKey);
     final bar = heightOf(_barKey) + tabs;
     _area.setHeights(bar: bar, tabs: tabs);
-    _bannersHeight.value = heightOf(_bannersKey);
+    final banners = heightOf(_bannersKey);
+    _heights.value = (banners: banners, bar: bar);
 
-    final height = _bannersHeight.value + bar;
+    final height = banners + bar;
     if (height == _toldHeight) return;
     _toldHeight = height;
     widget.onBottomHeightChanged(height);
@@ -269,23 +273,66 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     widget.onAskForQueue();
   }
 
+  /// How far below the top of the window the rain lands. Null while nothing
+  /// stands at the bottom, as before the first frame and above a keyboard.
+  double? _landingIn(double height) {
+    final (:banners, :bar) = _heights.value;
+    final stands = _isWide ? bar : banners + bar;
+    return stands == 0 ? null : height - stands;
+  }
+
   // A page gives its bar while it is built, so whatever builds in the layout
   // is around the page and the place of that bar.
   @override
-  Widget build(BuildContext context) => ShimmerGroup(
-    child: LayoutBuilder(
-      builder: (_, constraints) => OsmlLayoutBuilder(
-        builder: (context, layout) {
-          _place = QueuePlace.of(
-            constraints.maxWidth,
-            isWide: layout.atLeast(.wide),
-            leftInset: MediaQuery.paddingOf(context).left,
-          );
-          SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
-          return _buildParts(context, constraints.maxHeight);
-        },
+  Widget build(BuildContext context) {
+    final isRaining = ref.watch(
+      allowedMotionProvider.select((allowed) => allowed.rain),
+    );
+    return ShimmerGroup(
+      child: LayoutBuilder(
+        builder: (_, constraints) => OsmlLayoutBuilder(
+          builder: (context, layout) {
+            _place = QueuePlace.of(
+              constraints.maxWidth,
+              isWide: layout.atLeast(.wide),
+              leftInset: MediaQuery.paddingOf(context).left,
+            );
+            SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
+            final height = constraints.maxHeight;
+            return _buildInRain(
+              height,
+              isRaining: isRaining,
+              parts: _buildParts(context, height),
+            );
+          },
+        ),
       ),
-    ),
+    );
+  }
+
+  /// [parts] between the ground with the rain and what drips over them.
+  Widget _buildInRain(
+    double height, {
+    required bool isRaining,
+    required Widget parts,
+  }) => ValueListenableBuilder(
+    valueListenable: _heights,
+    builder: (_, _, parts) {
+      final edge = _landingIn(height);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          FrameGround(area: _area, isRaining: isRaining, edge: edge),
+          parts!,
+          if (edge != null)
+            Positioned.fill(
+              top: edge,
+              child: FrameDrips(area: _area, isRaining: isRaining),
+            ),
+        ],
+      );
+    },
+    child: parts,
   );
 
   Widget _buildParts(BuildContext context, double height) {
@@ -398,11 +445,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   }
 
   Widget _buildPage(MediaQueryData media) => ValueListenableBuilder(
-    valueListenable: _bannersHeight,
-    builder: (_, bannersHeight, page) => MediaQuery(
+    valueListenable: _heights,
+    builder: (_, heights, page) => MediaQuery(
       data: _isWide
           ? media.copyWith(
-              padding: media.padding.copyWith(bottom: bannersHeight),
+              padding: media.padding.copyWith(bottom: heights.banners),
             )
           : media,
       child: page!,

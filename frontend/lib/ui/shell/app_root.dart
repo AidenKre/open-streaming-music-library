@@ -216,9 +216,15 @@ class _AppRootState extends ConsumerState<AppRoot> {
       .dark => (OsmlTokens.dark, SystemUiOverlayStyle.light),
       .light => (OsmlTokens.light, SystemUiOverlayStyle.dark),
     };
+    final mayMove = ref.watch(
+      allowedMotionProvider.select((allowed) => allowed.animations),
+    );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: statusBar,
-      child: OsmlTheme(tokens: tokens, child: _buildHosts()),
+      child: OsmlTheme(
+        tokens: tokens,
+        child: OsmlMotion(allowed: mayMove, child: _buildHosts()),
+      ),
     );
   }
 
