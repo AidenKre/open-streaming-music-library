@@ -124,6 +124,11 @@ Future<void> showRow(
   await tester.pump();
 }
 
+/// A place below every row that [showRowIn] shows, for a mouse to wait at.
+const belowRow = Offset(0, _lowScreenHeight - 1);
+
+const _lowScreenHeight = 400.0;
+
 /// Shows [row] in a column [width] pixels wide on a screen of [screenWidth].
 Future<void> showRowIn(
   WidgetTester tester,
@@ -131,7 +136,7 @@ Future<void> showRowIn(
   required double width,
   required double screenWidth,
 }) async {
-  tester.view.physicalSize = Size(screenWidth, 400);
+  tester.view.physicalSize = Size(screenWidth, _lowScreenHeight);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(

@@ -119,39 +119,50 @@ class RowWords extends StatelessWidget {
   }
 }
 
-/// [facts] and after them [state] on one line. The [state] is only cut where it
-/// does not fit alone: the [facts] give way to it, and are left out where
+/// [facts] and after them [states] on one line. The [states] are only cut where
+/// they do not fit alone: the [facts] give way to them, and are left out where
 /// nothing of use would remain of them.
 class FactsAndState extends StatelessWidget {
   const FactsAndState({
     super.key,
     required this.facts,
-    required this.state,
+    required this.states,
     this.step = .body,
     this.ink = .textMuted,
+    this.explanation,
   });
 
   final List<RowWord> facts;
 
-  /// Null for none.
-  final RowWord? state;
+  /// Empty for none.
+  final List<RowWord> states;
   final OsmlType step;
   final OsmlColor ink;
+
+  /// See [RowWords.explanation].
+  final String? explanation;
 
   static const _leastFacts = 24.0;
 
   @override
   Widget build(BuildContext context) {
-    final state = this.state;
-    if (state == null) return RowWords(facts, step: step, ink: ink);
+    RowWords last(List<RowWord> words, {bool startsWithDot = false}) =>
+        RowWords(
+          words,
+          step: step,
+          ink: ink,
+          startsWithDot: startsWithDot,
+          explanation: explanation,
+        );
 
-    final alone = RowWords([state], step: step, ink: ink);
+    if (states.isEmpty) return last(facts);
+    final alone = last(states);
     if (facts.isEmpty) return alone;
     return LayoutBuilder(
       builder: (context, room) {
         final after = RowWords.spanOf(
           context.osml,
-          [state],
+          states,
           step: step,
           ink: ink,
           startsWithDot: true,
@@ -164,7 +175,7 @@ class FactsAndState extends StatelessWidget {
             Flexible(
               child: RowWords(facts, step: step, ink: ink),
             ),
-            RowWords([state], step: step, ink: ink, startsWithDot: true),
+            last(states, startsWithDot: true),
           ],
         );
       },
@@ -183,10 +194,10 @@ List<Widget> factLinesWithState(
   for (final (index, line) in lines.indexed)
     FactsAndState(
       facts: [RowWord(line)],
-      state: index == lines.length - 1 ? state : null,
+      states: [if (index == lines.length - 1) ?state],
       step: .detail,
       ink: ink,
     ),
   if (lines.isEmpty && state != null)
-    FactsAndState(facts: const [], state: state, step: .detail, ink: ink),
+    FactsAndState(facts: const [], states: [state], step: .detail, ink: ink),
 ];

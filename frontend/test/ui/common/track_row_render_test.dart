@@ -32,6 +32,7 @@ void main() {
 
   _approvedTests();
   _sheetTests();
+  _narrowSheetTests();
 }
 
 void _approvedTests() {
@@ -240,3 +241,25 @@ Future<void> _testSheet(
   expectRow: (index, row) =>
       expectActionsWhereActive(tester, index, row, isWide: screen == .wide),
 );
+
+void _narrowSheetTests() {
+  for (final MapEntry(key: name, value: (:width, :rows))
+      in narrowSheets.entries) {
+    for (final theme in osmlThemes.keys) {
+      testWidgets(
+        'track rows $name have room for their actions beside Download, at '
+        'both text sizes, $theme',
+        (tester) => drawRowSheet(
+          tester,
+          'track_row_$name',
+          rows(sampleCover()),
+          screen: RowScreen.wide.size,
+          width: width,
+          theme: theme,
+          expectRow: (index, row) =>
+              expectActionsWhereActive(tester, index, row, isWide: true),
+        ),
+      );
+    }
+  }
+}
