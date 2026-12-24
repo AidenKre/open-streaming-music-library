@@ -77,6 +77,7 @@ class JournalRow(NamedTuple):
     old_path: str | None = None
     new_path: str | None = None
     temp_path: str | None = None
+    conversion_job_id: int | None = None
 
 
 class ConversionJobActive(Exception):

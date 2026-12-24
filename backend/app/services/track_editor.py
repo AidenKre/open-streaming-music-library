@@ -87,6 +87,17 @@ class NewPathOccupied(Exception):
     it: the edit was not made."""
 
 
+class TrackStopsBatch(Exception):
+    """The file of one track stopped a batch edit: nothing was changed. ``error`` is
+    what the single edit of the track would raise, ``title`` the track's own."""
+
+    def __init__(self, uuid_id: str, title: str | None, error: Exception) -> None:
+        super().__init__(uuid_id)
+        self.uuid_id = uuid_id
+        self.title = title
+        self.error = error
+
+
 class MasterSwapPending(Exception):
     """An in-place ``db_and_master`` edit committed and kept its journal row,
     but swapping the new master in failed; the kept row finishes the swap
@@ -114,6 +125,7 @@ class _PlannedCopy:
     """The new file an edit makes of a track's master."""
 
     uuid_id: str
+    title: str | None  # before the edit
     source: Path
     dest: Path  # ``source`` itself when the edit keeps the path
     tag_fields: dict
@@ -170,6 +182,32 @@ class BatchTurns(Protocol):
     def saving(self) -> AbstractContextManager[object]:
         """Around the save: the lock of every listed track that is the library's."""
         ...
+
+
+@contextlib.contextmanager
+def _batch_step(uuid_id: str, title: str | None) -> Iterator[None]:
+    """What a batch does with the file of one track: a refusal names the track."""
+    try:
+        yield
+    except (
+        NameInUse,
+        NewPathOccupied,
+        MasterFileRefused,
+        MasterWriteError,
+        TagWriteError,
+    ) as error:
+        raise TrackStopsBatch(uuid_id, title, error) from error
+
+
+@contextlib.contextmanager
+def _saving_an_edit() -> Iterator[None]:
+    """The save of one track's edit: a transaction the full disk stops saves nothing."""
+    try:
+        yield
+    except DatabaseRefused as e:
+        if is_disk_full(e):
+            raise TagEditDiskFull() from e
+        raise
 
 
 @contextlib.contextmanager
@@ -267,8 +305,8 @@ class TrackEditor:
     ) -> BatchEditResponse:
         """One edit on every track of one album or artist, in one database save
         (``Database.apply_batch_metadata_edit``, whose errors it lets through).
-        ``db_and_master`` prepares the copy of every file first, with the refusals
-        of ``apply_edit`` for any one track; a failure up to the save changes
+        ``db_and_master`` prepares the copy of every file first. A file ``apply_edit``
+        would refuse is a ``TrackStopsBatch``, and a failure up to the save changes
         nothing. A listed track that changed between two of the ``turns`` refuses the
         batch as the save would: at its own next turn, or when all are looked at again,
         at most ``CHANGE_CHECKS`` times while the files are copied and before the save.
@@ -305,7 +343,10 @@ class TrackEditor:
                     for copy in copies:
                         if len(staged) % check_every == 0:
                             plan.refuse_if_changed()
-                        with turns.copying(copy.uuid_id) as slot:
+                        with (
+                            turns.copying(copy.uuid_id) as slot,
+                            _batch_step(copy.uuid_id, copy.title),
+                        ):
                             plan.unchanged_track(copy.uuid_id)
                             staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
                         self._give_back(reservation, copy.size)
@@ -327,17 +368,29 @@ class TrackEditor:
         copies: list[_PlannedCopy] = []
         for uuid_id, fields in plan.edits.items():
             with turns.planning(uuid_id):
-                copy = self._plan_copy(plan.library, plan.unchanged_track(uuid_id), fields)
+                track = plan.unchanged_track(uuid_id)
+                with _batch_step(uuid_id, track.metadata.title):
+                    copy = self._plan_copy(plan.library, track, fields)
             if copy is not None:
                 copies.append(copy)
         moving = [copy for copy in copies if copy.moves]
         try:
             refuse_taken_paths(plan.library, ((copy.uuid_id, copy.dest) for copy in moving))
         except MoveRefused as refused:
-            raise NameInUse() from refused
-        if any(is_occupied(copy.dest) for copy in moving):
-            raise NewPathOccupied()
+            raise self._stopped_by_a_move(plan.library, copies, refused) from refused
+        for copy in moving:
+            if is_occupied(copy.dest):
+                raise TrackStopsBatch(copy.uuid_id, copy.title, NewPathOccupied())
         return copies
+
+    def _stopped_by_a_move(
+        self, library: Library, copies: Sequence[_PlannedCopy], refused: MoveRefused
+    ) -> TrackStopsBatch:
+        root = not_none(library.root, "the library's root")
+        [copy] = [copy for copy in copies if copy.uuid_id == refused.uuid_id]
+        return TrackStopsBatch(
+            copy.uuid_id, copy.title, self._placement_error(library, root, refused)
+        )
 
     def _finish_rows_kept_since(self, library: Library, copies: Sequence[_PlannedCopy]) -> None:
         """``_finish_kept_rows`` for the tracks a file operation left a row of after
@@ -345,7 +398,8 @@ class TrackEditor:
         kept = {entry["uuid_id"] for entry in library.list_journal_entries()}
         for copy in copies:
             if copy.uuid_id in kept:
-                self._finish_kept_rows(library, copy.uuid_id)
+                with _batch_step(copy.uuid_id, copy.title):
+                    self._finish_kept_rows(library, copy.uuid_id)
 
     def _save_batch(
         self, plan: _BatchPlan, copies: Sequence[_PlannedCopy], staged: dict[str, Path]
@@ -398,17 +452,17 @@ class TrackEditor:
                 pending_old_masters=self._pending,
                 after_commit=swap_all,
             )
-        except BaseException as e:
-            if saved is not None:
-                raise
-            # Nothing was saved, so no journal row names these.
-            for _, temp in swaps:
-                temp.unlink(missing_ok=True)
-            if isinstance(e, MoveRefused):
-                raise self._placement_error(library, root, e) from None
-            if isinstance(e, DatabaseRefused) and is_disk_full(e):
+        except MoveRefused as refused:
+            raise self._stopped_by_a_move(library, copies, refused) from None
+        except DatabaseRefused as e:
+            if saved is None and is_disk_full(e):
                 raise TagEditDiskFull() from e
             raise
+        finally:
+            # Nothing was saved, so no journal row names these.
+            if saved is None:
+                for _, temp in swaps:
+                    temp.unlink(missing_ok=True)
 
     def _without_master(
         self,
@@ -490,7 +544,7 @@ class TrackEditor:
         if _another_spelling_of(dest, source):
             dest = source
         tag_fields = _reconcile_fields(merged, fields)
-        return _PlannedCopy(track.uuid_id, source, dest, tag_fields, size)
+        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, tag_fields, size)
 
     def _apply_with_master(
         self,
@@ -582,19 +636,18 @@ class TrackEditor:
         # `temp`: reconcile_journal finishes the swap, so a failing swap must
         # not delete it.
         try:
-            rev, entry = library.apply_track_metadata_edit(
-                copy.uuid_id,
-                fields,
-                base_revision,
-                file_size=snapshot_size(stat_snapshot(temp)),
-                journal=(str(copy.source), str(temp)),
-            )
-        except BaseException as e:
+            with _saving_an_edit():
+                rev, entry = library.apply_track_metadata_edit(
+                    copy.uuid_id,
+                    fields,
+                    base_revision,
+                    file_size=snapshot_size(stat_snapshot(temp)),
+                    journal=(str(copy.source), str(temp)),
+                )
+        except BaseException:
             # The edit and its row are one transaction: neither was saved, and
             # nothing references `temp`.
             temp.unlink(missing_ok=True)
-            if isinstance(e, DatabaseRefused) and is_disk_full(e):
-                raise TagEditDiskFull() from e
             raise
         try:
             finished = self._swap_in(library, copy.uuid_id, copy.source, temp, entry)
@@ -671,11 +724,12 @@ class TrackEditor:
         # The shared moving sequence journals the move before doing it and
         # undoes it when the commit raises. The staged temp is dropped here,
         # at once, whenever the sequence releases it (no row names it then).
-        commit_errors = []
         root = not_none(library.root, "the library's root")
 
         def commit() -> int:
-            try:
+            # The error comes back only once the copy was moved back and the row
+            # removed: then nothing was changed.
+            with _saving_an_edit():
                 return library.apply_track_metadata_edit(
                     copy.uuid_id,
                     fields,
@@ -684,18 +738,11 @@ class TrackEditor:
                     master_rewritten=True,
                     file_size=snapshot_size(stat_snapshot(copy.dest)),
                 ).revision
-            except BaseException as e:
-                commit_errors.append(e)
-                raise
 
         try:
             rev = move_to_new_path(
                 library,
-                copy.uuid_id,
-                intent="relocate",
-                source=copy.source,
-                dest=copy.dest,
-                staged=temp,
+                Move(copy.uuid_id, "relocate", copy.source, copy.dest, temp),
                 root=root,
                 pending_old_masters=self._pending,
                 commit=commit,
@@ -703,12 +750,6 @@ class TrackEditor:
             )
         except MoveRefused as refused:
             raise self._placement_error(library, root, refused) from None
-        except DatabaseRefused as e:
-            # The commit's own error comes back only once the copy was moved
-            # back and the row removed: then nothing was changed.
-            if is_disk_full(e) and any(e is c for c in commit_errors):
-                raise TagEditDiskFull() from e
-            raise
         self._notify_identity()
         return rev
 

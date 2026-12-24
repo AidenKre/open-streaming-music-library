@@ -209,11 +209,6 @@ def _busy(jobs: TurnRig, album: list[Track]) -> None:
     on_own_thread(lambda: jobs.locks.lock_for(album[0].uuid_id).acquire(blocking=False))
 
 
-UNFINISHED = (
-    "Master file write failed: an earlier file operation on this track could not be finished"
-)
-
-
 @pytest.mark.parametrize(
     ("change", "copies", "code", "error"),
     [
@@ -222,7 +217,7 @@ UNFINISHED = (
         (_converted, 1, 409, "revision_conflict"),
         (_moved_before_its_copy, 1, 409, "revision_conflict"),
         (_deleting_before_its_copy, 1, 409, "track_pending_deletion"),
-        (_file_operation_unfinished, 3, 500, UNFINISHED),
+        (_file_operation_unfinished, 3, 500, "master_write_failed"),
         (_busy, 3, 503, "server_busy"),
     ],
     ids=["edited", "same_path", "converted", "moved", "deleting", "unfinished", "busy"],

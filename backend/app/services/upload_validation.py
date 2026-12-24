@@ -25,6 +25,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import HoldReason
 from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS, tag_match_key
 from app.database.database import Database
+from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.services import audio_identity, upload_errors
 from app.services.audio_identity import (
     AudioIdentity,
@@ -268,17 +269,7 @@ def probe_upload(
         "sample_rate_hz": meta.sample_rate_hz,
         "channels": meta.channels,
         "has_album_art": bool(meta.has_album_art),
-        "tags": {
-            "title": meta.title,
-            "artist": meta.artist,
-            "album": meta.album,
-            "album_artist": meta.album_artist,
-            "date": meta.date,
-            "year": meta.year,
-            "genre": meta.genre,
-            "track_number": meta.track_number,
-            "disc_number": meta.disc_number,
-        },
+        "tags": {spec.key: getattr(meta, spec.key) for spec in EDIT_FIELD_SPECS},
     }
 
 

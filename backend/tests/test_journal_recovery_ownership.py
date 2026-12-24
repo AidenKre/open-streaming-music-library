@@ -35,6 +35,7 @@ from tests.conversion_fixtures import _FakeCoordinator
 from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_editor_fixtures import _add_track, _db
 
 INTENTS = ["relocate", "convert"]
@@ -190,7 +191,6 @@ def test_the_rows_own_copy_is_removed_when_its_temp_was_consumed(
 
 
 def _locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None:
-    import sqlite3
 
     real = db.delete_journal_entry
     calls = []
@@ -198,7 +198,7 @@ def _locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None
     def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(db, "delete_journal_entry", flaky)
@@ -279,13 +279,12 @@ def test_a_conversion_whose_commit_failed_never_costs_a_file_that_appears_later(
 ) -> None:
     """The commit fails, the in-process revert takes its copy back, the row's delete
     fails: a file that later lands at the destination is not the row's."""
-    import sqlite3
 
     db, _orch, coordinator, track, source, job_id = _conversion_world(tmp_path, media_tools)
     dest = source.with_suffix(".m4a")
 
     def commit_fails(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "complete_conversion_job", commit_fails)
     _locked_once(monkeypatch, db)
@@ -330,7 +329,7 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     dest = library / "owner" / "New" / audio.name
 
     def commit_fails(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "apply_track_metadata_edit", commit_fails)
     _locked_once(monkeypatch, db)

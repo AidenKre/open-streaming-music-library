@@ -12,6 +12,9 @@ from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.models.edit_fields import EditableFields
 from app.models.write_mode import WriteMode
 
+# Room for every track of a very large artist. The one save of a batch takes about 0.1 ms
+# a track and holds back every other write for that long: some 5 s for this many, after
+# which a waiting write is refused as busy. So no larger.
 BATCH_EDIT_MAX_TRACKS = 50_000
 
 

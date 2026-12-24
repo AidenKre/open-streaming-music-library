@@ -14,6 +14,7 @@ import app.database.core as database_core
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import import_without_review
 from tests.upload_publish_fixtures import library_copy
 from tests.upload_stream import put
@@ -153,7 +154,6 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One busy moment while publishing must not cost a second copy of the whole archive."""
-    import sqlite3
 
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
@@ -169,7 +169,7 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
     def busy_once(**kw: object) -> set[str] | Literal[False]:
         calls.append(kw)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return publish(**kw)
 
     monkeypatch.setattr(db, "finish_upload_expansion", busy_once)
@@ -184,9 +184,8 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
 
 
 def _locked() -> sqlite3.OperationalError:
-    import sqlite3
 
-    return sqlite3.OperationalError("database is locked")
+    return sqlite_error("database is locked")
 
 
 def _busy_at_first_publish(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
@@ -551,7 +550,7 @@ def test_a_busy_database_while_a_retry_gives_a_child_s_file_back_answers_503(
     from app.services import uploads as upload_service
 
     def busy(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(upload_service, "release_staged_source", busy)
     _fail_parent(env)

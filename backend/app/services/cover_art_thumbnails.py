@@ -34,7 +34,7 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
         opened.draft("RGB", (size, size))
         transparent = _has_transparency(opened)
         profile = opened.info.get("icc_profile")
-        upright = ImageOps.exif_transpose(opened)
+        upright = _in_eight_bits(ImageOps.exif_transpose(opened))
     picture = _in_srgb(upright, profile, "RGBA" if transparent else "RGB")
     picture.thumbnail((size, size), Image.Resampling.LANCZOS)
     if transparent:
@@ -43,6 +43,20 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
     out = BytesIO()
     picture.convert("RGB").save(out, "JPEG", quality=85)
     return out.getvalue()
+
+
+def _in_eight_bits(picture: Image.Image) -> Image.Image:
+    """The picture itself, or a 16-bit grey one with its greys scaled to 8 bits, where
+    Pillow's own conversion shows every grey above 255 as white."""
+    if not picture.mode.startswith("I;16"):
+        return picture
+    deep = picture.convert("I")
+    greys = deep.point([round(grey / 257) for grey in range(65536)], "L")
+    clear = picture.info.get("transparency")
+    if clear is None:
+        return greys
+    alpha = deep.point([0 if grey == clear else 255 for grey in range(65536)], "L")
+    return Image.merge("LA", (greys, alpha))
 
 
 def _in_srgb(picture: Image.Image, profile: bytes | None, mode: str) -> Image.Image:

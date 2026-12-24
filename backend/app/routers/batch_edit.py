@@ -75,7 +75,8 @@ def batch_edit_tracks(
     - 409 ``album_name_in_use`` (not retryable): in a merge both artists have an
       album of one name, and the name it would get is taken too;
     - 409 ``name_in_use`` (not retryable): a file no track names is already where
-      the file of a track, or a folder for it, would go;
+      the file of a track, or a folder for it, would go, or another track has that
+      file name;
     - 422: a listed track is not under the target, or the edit would leave a
       track with no title, artist, album or album artist;
     - 413: the body is over ``BATCH_EDIT_BODY_LIMIT``; 422 for more than
@@ -84,7 +85,10 @@ def batch_edit_tracks(
       free in time, or the merge's names changed while its files were copied;
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
-    - for any one file, what the single edit answers (``file_write_errors``)."""
+    - 500 ``track_file_unreadable`` (not retryable): the server may not read a file;
+    - 500 ``master_write_failed`` (retryable): a file could not be written.
+
+    When the file of one track stops the batch, the answer has its ``uuid_id``."""
     with batch_edit_errors():
         if len(request.tracks) > BATCH_EDIT_INLINE_LIMIT or library.has_unended_batch_edit(request):
             saved = library.accept_batch_edit(request)
