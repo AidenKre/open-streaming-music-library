@@ -119,6 +119,10 @@ void main() {
     expect(a.hasAnyDownloaded, isTrue);
   });
 
+  _decodableTests();
+}
+
+void _decodableTests() {
   test('offline a collection plays while one download of it can be '
       'decoded', () {
     PlaybackAvailability withUndecodable(int undecodable) =>

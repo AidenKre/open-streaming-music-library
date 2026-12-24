@@ -938,12 +938,12 @@ void main() {
     http.Response audio() =>
         http.Response.bytes([1, 2], 200, headers: {'x-audio-extension': 'm4a'});
 
+    Future<DownloadOutcome> runFirst() =>
+        run(buildDownloader(MockClient((_) async => audio())), trackJob(job1));
+
     Future<void> firstDownload() async {
       await _insertTrack(db, job1);
-      final outcome = await run(
-        buildDownloader(MockClient((_) async => audio())),
-        trackJob(job1),
-      );
+      final outcome = await runFirst();
       expect(outcome.kind, DownloadOutcomeKind.success);
     }
 
@@ -1055,10 +1055,7 @@ void main() {
     test('sweeps nothing when the track rows cannot be read', () async {
       final leftover = await put('$u1.m4a.partial');
       await db.customStatement('ALTER TABLE tracks RENAME TO tracks_moved');
-      await run(
-        buildDownloader(MockClient((_) async => audio())),
-        trackJob(job1),
-      );
+      await runFirst();
       expect(leftover.existsSync(), isTrue);
     });
 

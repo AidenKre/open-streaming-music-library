@@ -1051,72 +1051,70 @@ class UploadManager {
   /// restart dropped access to the folder, a `folder` run left `preparing`, or
   /// `sending` with files that need their bytes from here, waits for the
   /// folder to be picked.
-  Future<void> _endLostPreparations() => _lostPreparations ??= _withRunsLock(
-    () async {
-      try {
-        final token = (await _binding.current())?.localBindingId;
-        if (token == null) {
-          _lostPreparations = null;
-          return;
-        }
-        final canReadFolders = _capabilities.keepsFolderAccessAfterRestart;
-        var lookAgain = false;
-        Map<String, Map<UploadItemState, int>>? counts;
-        for (final run in await _runs.forBinding(token)) {
-          if (_ownRuns.contains(run.runId) ||
-              _preparations.containsKey(run.runId)) {
-            continue;
+  Future<void> _endLostPreparations() =>
+      _lostPreparations ??= _withRunsLock(() async {
+        try {
+          final token = (await _binding.current())?.localBindingId;
+          if (token == null) {
+            _lostPreparations = null;
+            return;
           }
-          if (!canReadFolders &&
-              run.kind == UploadRunKind.folder &&
-              run.state == UploadRunState.sending) {
-            counts ??= await _intents.runCounts(token);
-            final byState = counts[run.runId] ?? const <UploadItemState, int>{};
-            if (UploadStateGroup.needsBytesHere.states.any(
-              (s) => (byState[s] ?? 0) > 0,
-            )) {
+          final canReadFolders = _capabilities.keepsFolderAccessAfterRestart;
+          var lookAgain = false;
+          Map<String, Map<UploadItemState, int>>? counts;
+          for (final run in await _runs.forBinding(token)) {
+            if (_ownRuns.contains(run.runId) ||
+                _preparations.containsKey(run.runId)) {
+              continue;
+            }
+            if (!canReadFolders &&
+                run.kind == UploadRunKind.folder &&
+                run.state == UploadRunState.sending) {
+              counts ??= await _intents.runCounts(token);
+              final byState = counts[run.runId] ?? const {};
+              final needed = UploadStateGroup.needsBytesHere.states;
+              if (needed.any((s) => (byState[s] ?? 0) > 0)) {
+                await _runs.update(
+                  token,
+                  run.runId,
+                  state: UploadRunState.needsFolder,
+                );
+              }
+              continue;
+            }
+            if (run.state != UploadRunState.preparing) continue;
+            if (!canReadFolders && run.kind == UploadRunKind.folder) {
               await _runs.update(
                 token,
                 run.runId,
                 state: UploadRunState.needsFolder,
               );
+            } else if (run.kind == UploadRunKind.files) {
+              counts ??= await _intents.runCounts(token);
+              final byState = counts[run.runId] ?? const {};
+              final open = byState.entries.any(
+                (e) => e.value > 0 && _unfinished(e.key),
+              );
+              await _runs.update(
+                token,
+                run.runId,
+                state: open ? UploadRunState.sending : UploadRunState.done,
+              );
+            } else if (run.kind == UploadRunKind.folder && canReadFolders) {
+              final limits = (await _feature())?.block.limits;
+              if (limits == null) {
+                lookAgain = true;
+                continue;
+              }
+              _resumeFolderRun(token, limits, run);
             }
-            continue;
           }
-          if (run.state != UploadRunState.preparing) continue;
-          if (!canReadFolders && run.kind == UploadRunKind.folder) {
-            await _runs.update(
-              token,
-              run.runId,
-              state: UploadRunState.needsFolder,
-            );
-          } else if (run.kind == UploadRunKind.files) {
-            counts ??= await _intents.runCounts(token);
-            final byState = counts[run.runId] ?? const <UploadItemState, int>{};
-            final open = byState.entries.any(
-              (e) => e.value > 0 && _unfinished(e.key),
-            );
-            await _runs.update(
-              token,
-              run.runId,
-              state: open ? UploadRunState.sending : UploadRunState.done,
-            );
-          } else if (run.kind == UploadRunKind.folder && canReadFolders) {
-            final limits = (await _feature())?.block.limits;
-            if (limits == null) {
-              lookAgain = true;
-              continue;
-            }
-            _resumeFolderRun(token, limits, run);
-          }
+          if (lookAgain) _lostPreparations = null;
+        } catch (_) {
+          _lostPreparations = null;
+          rethrow;
         }
-        if (lookAgain) _lostPreparations = null;
-      } catch (_) {
-        _lostPreparations = null;
-        rethrow;
-      }
-    },
-  );
+      });
   Future<void>? _lostPreparations;
 
   /// The runs this manager made.
@@ -2665,9 +2663,8 @@ class UploadManager {
         }
         // A server that still holds the file as sendable did not act on the
         // cancel: the user's `cancelling` stays and is never undone.
-        if (UploadStateGroup.awaitingOrReceivingBytes.contains(item.state)) {
-          continue;
-        }
+        const sendable = UploadStateGroup.awaitingOrReceivingBytes;
+        if (sendable.contains(item.state)) continue;
         await _intents.update(
           token,
           [intent.itemUuid],

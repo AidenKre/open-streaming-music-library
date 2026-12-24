@@ -147,8 +147,8 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
 });
 
 /// True iff any queued/active job belongs to the scope picked by [scopeId]
-/// (e.g. `(j) => j.track.albumId`). One implementation shared by the album/artist
-/// variants so a fix can't land in one and miss the other.
+/// (e.g. `(j) => j.track.albumId`). One implementation shared by the album
+/// and artist variants so a fix can't land in one and miss the other.
 bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
   final manager = ref.watch(downloadManagerListenableProvider);
   return manager.state.jobs.any((j) => scopeId(j) == id && j.isPending);

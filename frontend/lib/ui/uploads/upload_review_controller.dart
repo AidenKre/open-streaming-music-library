@@ -540,7 +540,7 @@ class UploadReviewController extends ChangeNotifier
         continue;
       }
       changed.add(intent.itemUuid);
-      unawaited(_onChanged(intent.itemUuid, before, intent.state));
+      unawaited(_onChanged(intent, before));
     }
     for (final uuid in _pendingReads.toList()) {
       if (!changed.contains(uuid)) unawaited(_retryRead(uuid));
@@ -564,11 +564,8 @@ class UploadReviewController extends ChangeNotifier
     }
   }
 
-  Future<void> _onChanged(
-    String uuid,
-    UploadItemState before,
-    UploadItemState after,
-  ) async {
+  Future<void> _onChanged(UploadIntentRecord now, UploadItemState old) async {
+    final uuid = now.itemUuid;
     try {
       await _reread(uuid);
       _pendingReads.remove(uuid);
@@ -584,11 +581,11 @@ class UploadReviewController extends ChangeNotifier
     final held = _items[uuid];
     if (held != null &&
         uuid == _currentUuid &&
-        rules.reviewAdvances(before: before, after: after)) {
+        rules.reviewAdvances(before: old, after: now.state)) {
       _importedItemUuid = uuid;
       _importedName = held.filename;
       _importedTrackUuid = held.resultTrackUuid;
-      _importedAlreadyInLibrary = after == UploadItemState.duplicate;
+      _importedAlreadyInLibrary = now.state == UploadItemState.duplicate;
       if (canNext) {
         await _goTo(_position + 1);
         return;

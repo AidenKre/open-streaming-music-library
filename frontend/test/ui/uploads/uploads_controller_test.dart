@@ -1,7 +1,6 @@
-// The Uploads page controller forwards each input to the model (upload
-// manager, picker, ZIP children projection, visibility seam) and holds
-// only presentation state. Leaving the page (dispose) stops polling but
-// never cancels or quiesces a transfer.
+// The Uploads page controller forwards each input to the model and holds only
+// presentation state. Leaving the page (dispose) stops polling but never
+// cancels or quiesces a transfer.
 import 'dart:async';
 import 'dart:io';
 

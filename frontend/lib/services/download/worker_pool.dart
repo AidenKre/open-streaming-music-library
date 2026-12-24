@@ -387,13 +387,7 @@ class WorkerPool {
         case DownloadOutcomeKind.otherFailure:
           _queue.markJobByUuid(
             uuidId,
-            (j) => j.withStatus(
-              Failed(
-                message: outcome.errorMessage ?? 'unknown error',
-                serverSentence: outcome.serverSentence,
-                isFinal: outcome.isFinal,
-              ),
-            ),
+            (j) => j.withStatus(_failedBy(outcome)),
             where: (j) => j.isActive,
           );
         case DownloadOutcomeKind.cancelled:
@@ -421,3 +415,9 @@ class WorkerPool {
     }
   }
 }
+
+Failed _failedBy(DownloadOutcome outcome) => Failed(
+  message: outcome.errorMessage ?? 'unknown error',
+  serverSentence: outcome.serverSentence,
+  isFinal: outcome.isFinal,
+);

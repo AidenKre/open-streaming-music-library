@@ -94,8 +94,7 @@ class ApiException implements Exception {
   /// FastAPI field-validation errors, parsed through the shared envelope.
   List<dynamic>? get validationErrors => _detail is List ? _detail : null;
 
-  /// Whether the server gave its reason as one plain sentence, not as a list
-  /// of invalid fields or an object.
+  /// Whether the server gave its reason as one plain sentence.
   bool get hasStringDetail => _detail is String;
 
   String? get detailMessage {
@@ -117,7 +116,8 @@ class ApiException implements Exception {
 
 /// A 2xx answer whose body is not JSON at all, such as a web page.
 class MalformedBodyException extends ApiException {
-  MalformedBodyException(super.statusCode, super.message);
+  MalformedBodyException(int statusCode, String reason)
+    : super(statusCode, 'Malformed JSON response: $reason');
 }
 
 /// Thrown when the retry helper exhausts attempts on a transport-level error
@@ -880,12 +880,8 @@ class ApiClient {
       try {
         return jsonDecode(response.body) as Map<String, dynamic>;
       } on FormatException catch (e) {
-        // Server returned 2xx but the body wasn't valid JSON. Retrying won't
-        // help, so surface as an ApiException — caller decides what to do.
-        throw MalformedBodyException(
-          response.statusCode,
-          'Malformed JSON response: ${e.message}',
-        );
+        // Another try won't help: the caller decides what to do.
+        throw MalformedBodyException(response.statusCode, e.message);
       } on TypeError catch (e) {
         // jsonDecode produced something other than Map<String, dynamic>
         // (e.g. a top-level array or string). Same logic: not retryable.

@@ -84,6 +84,21 @@ class ConversionService {
   /// server's `job_active` guard makes a repeat harmless).
   static const _busyResends = 2;
 
+  /// Why nothing is converted after a fresh sync that ended with [end]; null
+  /// when the library is up to date.
+  static ConversionRefused? _refusalBySync(SyncLine? end) => switch (end) {
+    NoSyncLine() => null,
+    // The server's own words: another try cannot help.
+    SyncRefusedLine(message: final sentence?) => ConversionRefused(sentence),
+    null ||
+    SyncingLine() ||
+    SyncFailedLine() ||
+    SyncRefusedLine() ||
+    ServerRestoredLine() => const ConversionRefused(
+      "Couldn't sync with the server. Try again.",
+    ),
+  };
+
   /// Online + not loaded in the player + a fresh completed sync + no pending
   /// edit for the track + the track still exists + the server advertises
   /// convert with an allowed target. A valid preset skips the target pick.
@@ -114,21 +129,8 @@ class ConversionService {
     // ignores an unawaited `.future`: an early refusal leaves no stray error.
     final appInfoBeforeSync = _ref.read(appInfoProvider.future);
 
-    switch (await syncNotifier.syncFreshForUserAction()) {
-      case NoSyncLine():
-        break;
-      case SyncRefusedLine(message: final sentence?):
-        // The server's own words: another try cannot help.
-        return ConversionRefused(sentence);
-      case null ||
-          SyncingLine() ||
-          SyncFailedLine() ||
-          SyncRefusedLine() ||
-          ServerRestoredLine():
-        return const ConversionRefused(
-          "Couldn't sync with the server. Try again.",
-        );
-    }
+    final end = await syncNotifier.syncFreshForUserAction();
+    if (_refusalBySync(end) case final refusal?) return refusal;
 
     if (await db.pendingWriteMode(uuidId) != null) {
       return const ConversionRefused(

@@ -87,6 +87,8 @@ const _codes = <String?>[
 /// Text a user must never see: a snake_case code, a path, a UUID.
 final _leak = RegExp(r'[a-z]+_[a-z_]+|/[A-Za-z]|[0-9a-f]{8}-[0-9a-f]{4}-');
 
+const _unsentRows = <UploadItemState, int>{.allocating: 100, .allocated: 196};
+
 void main() {
   group('the reason a file is held', () {
     test('each reason has its own line for a review_ready item', () {
@@ -967,11 +969,7 @@ void main() {
         // Killed while 4 files were sent: the server imported them, their
         // rows here still read as transferring.
         final r = folderRun();
-        const rows = <UploadItemState, int>{
-          .allocating: 100,
-          .allocated: 196,
-          .transferring: 4,
-        };
+        const rows = {..._unsentRows, UploadItemState.transferring: 4};
         final tallies = [_tally(imported: 4, queued: 196)];
         expect(
           summaryOf(r, rows, tallies: tallies).tallyLine,
@@ -1072,11 +1070,7 @@ void main() {
       test('a tally not known yet: the rows here count the files that wait '
           'for bytes', () {
         final r = folderRun();
-        const rows = <UploadItemState, int>{
-          .allocating: 100,
-          .allocated: 196,
-          .imported: 4,
-        };
+        const rows = {..._unsentRows, UploadItemState.imported: 4};
         final tallies = [_tally(imported: 4, queued: 196), null];
         expect(summaryOf(r, rows, tallies: tallies).tallyLine, isNull);
         expect(

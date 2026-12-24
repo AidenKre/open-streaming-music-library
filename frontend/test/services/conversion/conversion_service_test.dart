@@ -233,9 +233,7 @@ void main() {
       final s = scope(
         sync: _Sync(
           end: null,
-          earlier: const SyncRefusedLine(
-            "Your library folder can't be used. Ask the server's admin.",
-          ),
+          earlier: const SyncRefusedLine("Your library folder can't be used."),
         ),
       );
       final prep = await service(s.c).prepare('u1');

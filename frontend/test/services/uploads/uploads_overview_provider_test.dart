@@ -60,6 +60,8 @@ class _FakeManager implements UploadManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+typedef _ByState = Map<UploadItemState, int>;
+
 const _live = AdvertisedFeature(
   UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 7)),
   fromCache: false,
@@ -67,7 +69,7 @@ const _live = AdvertisedFeature(
 
 void main() {
   late StreamController<Map<UploadGroup, int>> stateCounts;
-  late StreamController<Map<String, Map<UploadItemState, int>>> runCounts;
+  late StreamController<Map<String, _ByState>> runCounts;
   // Completed when the provider listens to the scripted stream: a broadcast
   // stream drops what is added before anyone listens.
   late Completer<void> stateCountsListened;
@@ -84,12 +86,11 @@ void main() {
         if (!stateListened.isCompleted) stateListened.complete();
       },
     );
-    runCounts =
-        StreamController<Map<String, Map<UploadItemState, int>>>.broadcast(
-          onListen: () {
-            if (!runListened.isCompleted) runListened.complete();
-          },
-        );
+    runCounts = StreamController<Map<String, _ByState>>.broadcast(
+      onListen: () {
+        if (!runListened.isCompleted) runListened.complete();
+      },
+    );
     final m = manager = _FakeManager();
     // Registered before any container, so it runs after every disposal.
     addTearDown(() {
@@ -111,7 +112,7 @@ void main() {
     overrides: [
       uploadStateCountsProvider.overrideWith((ref) => stateCounts.stream),
       uploadRunCountsProvider.overrideWith((ref) async* {
-        yield const <String, Map<UploadItemState, int>>{};
+        yield const <String, _ByState>{};
         yield* runCounts.stream;
       }),
       uploadRunsProvider.overrideWith(
@@ -179,15 +180,12 @@ void main() {
   /// overview's first value that [matches] holds for.
   Future<UploadsOverview?> sendStateCounts(
     ProviderContainer c,
-    Map<UploadItemState, int> counts,
+    _ByState counts,
     bool Function(UploadsOverview overview) matches,
   ) async {
     await stateCountsListened.future;
-    return overviewWhere(
-      c,
-      matches,
-      trigger: () => stateCounts.add(groupsByState(counts)),
-    );
+    final groups = groupsByState(counts);
+    return overviewWhere(c, matches, trigger: () => stateCounts.add(groups));
   }
 
   test('null until the counts load, then the totals of every intent', () async {
@@ -195,7 +193,7 @@ void main() {
     final read = watch(c);
     // Every other input is ready; only the state counts are withheld.
     await featureSettled(c);
-    await waitForEmission<AsyncValue<Map<String, Map<UploadItemState, int>>>>(
+    await waitForEmission<AsyncValue<Map<String, _ByState>>>(
       subscribe: valuesOf(c, uploadRunCountsProvider),
       matches: (v) => v.hasValue,
     );
@@ -240,7 +238,7 @@ void main() {
   test("the manager's progress is live", () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(c, {UploadItemState.transferring: 1}, (_) => true);
+    await sendStateCounts(c, {.transferring: 1}, (_) => true);
     // No property of the overview shows the progress without a row: the
     // provider it watches is observed.
     await waitForEmission<Map<String, int>>(
@@ -256,9 +254,7 @@ void main() {
       'which shows no per-file progress', () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(c, {
-      UploadItemState.transferring: 1,
-    }, (o) => o.counts.total == 1);
+    await sendStateCounts(c, {.transferring: 1}, (o) => o.counts.total == 1);
     final seen = <UploadsOverview?>[];
     final sub = c.listen(uploadsOverviewProvider, (_, next) => seen.add(next));
     addTearDown(sub.close);
@@ -282,7 +278,7 @@ void main() {
   test("the manager's other-device reading is live", () async {
     final c = container();
     final read = watch(c);
-    await sendStateCounts(c, {UploadItemState.onOtherDevice: 1}, (_) => true);
+    await sendStateCounts(c, {.onOtherDevice: 1}, (_) => true);
     expect(read()!.otherDeviceSending, isEmpty);
     await overviewWhere(
       c,
@@ -296,7 +292,7 @@ void main() {
     final c = container();
     final read = watch(c);
     await sendStateCounts(c, {
-      UploadItemState.reviewReady: 1,
+      .reviewReady: 1,
     }, (o) => o.counts.readyForReview == 1);
     expect(read()!.counts.readyForReview, 1);
     await overviewWhere(
@@ -453,7 +449,7 @@ void main() {
       ..counting = true;
     final read = watch(c);
     await overviewWhere(c, (o) => o.counts.total == 512);
-    await waitForEmission<AsyncValue<Map<String, Map<UploadItemState, int>>>>(
+    await waitForEmission<AsyncValue<Map<String, _ByState>>>(
       subscribe: valuesOf(c, uploadRunCountsProvider),
       matches: (v) => v.hasValue,
     );
@@ -468,15 +464,13 @@ void main() {
       'run-1': {UploadItemState.allocated: 205},
     });
 
-    final runsChanged =
-        waitForEmission<AsyncValue<Map<String, Map<UploadItemState, int>>>>(
-          subscribe: valuesOf(c, uploadRunCountsProvider),
-          matches: (v) => v.value?['run-1']?[UploadItemState.imported] == 1,
-        );
+    final runsChanged = waitForEmission<AsyncValue<Map<String, _ByState>>>(
+      subscribe: valuesOf(c, uploadRunCountsProvider),
+      matches: (v) => v.value?['run-1']?[UploadItemState.imported] == 1,
+    );
     final stateChanged = waitForEmission<AsyncValue<Map<UploadGroup, int>>>(
       subscribe: valuesOf(c, uploadStateCountsProvider),
-      matches: (v) =>
-          v.value?[const SameStateUploads(UploadItemState.imported)] == 257,
+      matches: (v) => v.value?[const SameStateUploads(.imported)] == 257,
     );
     await overviewWhere(
       c,

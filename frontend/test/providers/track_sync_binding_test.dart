@@ -24,6 +24,9 @@ import '../helpers/stamped_server.dart' show seedTrackRow;
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
+SyncLine _library(ProviderContainer c) =>
+    c.read(trackSyncProvider).value!.library;
+
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
@@ -116,7 +119,7 @@ void main() {
     await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await sync;
     expect(changeRequests, 1);
-    expect(c.read(trackSyncProvider).value!.library, const NoSyncLine());
+    expect(_library(c), const NoSyncLine());
   });
 
   // The "sync in flight" claim is taken before the sync waits for
@@ -268,10 +271,7 @@ void main() {
           .syncFreshForUserAction();
       expect(outcome, const SyncRefusedLine(sentence));
       expect(changeRequests, 1);
-      expect(
-        c.read(trackSyncProvider).value!.library,
-        const SyncRefusedLine(sentence),
-      );
+      expect(_library(c), const SyncRefusedLine(sentence));
     });
 
     test('a refusal left by an earlier run does not make a call that ran no '
@@ -280,10 +280,7 @@ void main() {
       await controlled.gate.awaitVerified();
       refusal = sentence;
       await c.read(trackSyncProvider.notifier).sync();
-      expect(
-        c.read(trackSyncProvider).value!.library,
-        const SyncRefusedLine(sentence),
-      );
+      expect(_library(c), const SyncRefusedLine(sentence));
       expect(changeRequests, 1);
 
       // A different server answers: the gate settles not verified.
