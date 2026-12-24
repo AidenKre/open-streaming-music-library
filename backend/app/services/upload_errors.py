@@ -349,17 +349,6 @@ def range_not_satisfiable(headers: Mapping[str, str] | None = None) -> UploadErr
 
 
 # The commit.
-def operation_conflict(
-    message: str = "This operation ID was already used for a different request.",
-) -> UploadError:
-    return UploadError(
-        409,
-        "operation_conflict",
-        message,
-        retryable=False,
-    )
-
-
 def upload_item_not_committable(state: str) -> UploadError:
     return UploadError(
         409,

@@ -148,7 +148,7 @@ void main() {
   });
 
   test('a refusal\'s reason does not outlive the app going offline, even '
-      'before any reload (review B1)', () async {
+      'before any reload', () async {
     refuseWith(BindingRefusal.noSession);
     await open();
     expect(m.receiptsUnreachableText, _signedOut);

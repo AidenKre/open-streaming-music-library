@@ -12,16 +12,9 @@ import 'package:frontend/repositories/recently_played_repository.dart';
 
 import '../helpers/server_binding.dart';
 import 'catalog_seed.dart';
+import 'recents_keys.dart';
 
-/// `type:id` of each hydrated entity, from the entity itself (not the ref).
-String _entityKey(ResolvedRecent r) => switch (r.entity) {
-  TrackUI(:final uuidId) => 'track:$uuidId',
-  AlbumUI(:final id) => 'album:$id',
-  ArtistUI(:final id) => 'artist:$id',
-  _ => 'unexpected:${r.entity.runtimeType}',
-};
-
-List<String> _entities(List<ResolvedRecent> rs) => rs.map(_entityKey).toList();
+List<String> _entities(List<ResolvedRecent> rs) => rs.map(keyOf).toList();
 
 /// Counts SELECT statements reaching SQLite.
 class _SelectCounter extends QueryInterceptor {

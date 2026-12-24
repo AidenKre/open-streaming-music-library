@@ -106,7 +106,7 @@ def add_receipt(db: OwnedTestDatabase, staged: dict, op: str) -> None:
     sql(
         db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-        " result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        " result) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
         (staged["owner_id"], op, "a" * 64, staged["item_uuid"]),
     )
 
