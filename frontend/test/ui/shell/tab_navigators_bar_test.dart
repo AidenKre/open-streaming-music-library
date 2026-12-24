@@ -13,6 +13,7 @@ import 'tab_navigators_harness.dart';
 /// Whose bar stands below the tabs: that of the page in view, or none.
 void main() {
   _popupTests();
+  _reopenedTests();
   _manyStepsTests();
 }
 
@@ -73,6 +74,52 @@ void _popupTests() {
     await harness.show();
     expect(find.text('a sheet'), findsOneWidget);
     expect(harness.bar, 'lower bar');
+  });
+}
+
+/// Has a bar from the first press on it.
+class _PressedPage extends StatefulWidget {
+  const _PressedPage();
+
+  @override
+  State<_PressedPage> createState() => _PressedPageState();
+}
+
+class _PressedPageState extends State<_PressedPage> {
+  bool _isPressed = false;
+
+  @override
+  Widget build(BuildContext context) => PageBottomSlot(
+    slot: _isPressed ? const Text('pressed bar') : null,
+    child: GestureDetector(
+      onTap: () => setState(() => _isPressed = true),
+      child: const Text('press'),
+    ),
+  );
+}
+
+void _reopenedTests() {
+  testWidgets('a page that is opened again while it slides out has no bar of '
+      'the closed one', (tester) async {
+    final harness = TabsHarness(
+      tester,
+      pages: {albumDestination(1): const _PressedPage()},
+    );
+    harness.commands.open(albumDestination(1));
+    await harness.show();
+    await tester.tap(find.text('press'));
+    await tester.pump();
+    expect(harness.bar, 'pressed bar');
+
+    harness.commands.close(harness.state.openPagesOf(ShellTab.home).last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    harness.commands.open(albumDestination(1));
+    await tester.pump();
+    expect(find.text('press', skipOffstage: false), findsNWidgets(2));
+    expect(harness.bar, isNull);
+    await harness.show();
+    expect(harness.bar, isNull);
   });
 }
 

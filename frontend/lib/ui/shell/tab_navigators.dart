@@ -285,7 +285,11 @@ class _PageScopeState extends State<_PageScope> {
 
   @override
   Widget build(BuildContext context) => PageFrameScope(
-    isInView: _InView.isInView(context, widget.tab, widget.page),
+    // A closed page that still slides out is equal to the one that is opened
+    // again in its place.
+    isInView:
+        _InView.isInView(context, widget.tab, widget.page) &&
+        ModalRoute.of(context)!.isActive,
     startOffset: _startOffset,
     onOffset: widget.onOffset,
     toTopCount: widget.toTopCount,
