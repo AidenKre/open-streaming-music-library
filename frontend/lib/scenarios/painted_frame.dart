@@ -9,12 +9,9 @@ const _longestPainting = Duration(seconds: 5);
 /// Completes once the engine has painted frame number [frame] or a later one,
 /// so that a picture of the screen shows it. `endOfFrame` completes earlier,
 /// when the frame is only laid out, and a slow device paints a rich page for
-/// longer than a second after that.
-///
-/// It completes at once below zero, the number while the engine draws nothing,
-/// as in a widget test, and after five seconds without a report.
+/// longer than a second after that. Without a report it completes after five
+/// seconds.
 Future<void> framePainted(int frame) async {
-  if (frame < 0) return;
   final binding = WidgetsBinding.instance;
   final painted = Completer<void>();
   void finish() {

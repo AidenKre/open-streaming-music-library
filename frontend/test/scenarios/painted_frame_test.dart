@@ -35,18 +35,14 @@ void main() {
     }
   });
 
-  testWidgets('a frame that is never reported is waited for five seconds, and '
-      'none where the engine draws nothing', (tester) async {
+  testWidgets('a frame that is never reported is waited for five seconds', (
+    tester,
+  ) async {
     var isOver = false;
     unawaited(framePainted(7).then((_) => isOver = true));
     await tester.pump(const Duration(milliseconds: 4999));
     expect(isOver, isFalse);
     await tester.pump(const Duration(milliseconds: 1));
-    expect(isOver, isTrue);
-
-    isOver = false;
-    unawaited(framePainted(-1).then((_) => isOver = true));
-    await tester.pump();
     expect(isOver, isTrue);
   });
 }
