@@ -20,6 +20,18 @@ enum CodecDiscovery {
   unknown,
 }
 
+/// The program that shows this computer's files.
+enum FileManager {
+  /// Of macOS.
+  finder,
+
+  /// Of Windows.
+  explorer,
+
+  /// Whichever one the Linux desktop has, asked over D-Bus.
+  freedesktop,
+}
+
 /// What this device and build offer. Everything in the app that depends on
 /// the platform asks here; nothing else reads it.
 @immutable
@@ -114,6 +126,10 @@ class Capabilities {
       !_isWeb &&
       (_platform == TargetPlatform.macOS ||
           _platform == TargetPlatform.windows);
+
+  /// Where a file can be shown in its folder; null where the app cannot open
+  /// one.
+  FileManager? get fileManager => throw UnimplementedError();
 
   /// The share sheet takes files. share_plus cannot share them on Linux.
   bool get canShareFiles =>
