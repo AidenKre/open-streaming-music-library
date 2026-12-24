@@ -120,4 +120,17 @@ void main() {
       expect(editTrackName(originalValuesJson: '{"title":7}'), 'Unknown track');
     });
   });
+
+  test('an edit of a whole album or artist is named by what it had before', () {
+    String album(String? before) =>
+        editCollectionName(isAlbum: true, originalValuesJson: before);
+    String artist(String? before) =>
+        editCollectionName(isAlbum: false, originalValuesJson: before);
+
+    expect(album('{"album":"Morning","artist":"Band"}'), 'Morning — Band');
+    expect(album('{"album":null,"artist":"Band"}'), 'Singles — Band');
+    expect(artist('{"artist":"Band"}'), 'Band');
+    expect(artist('{"artist":null}'), 'Unknown artist');
+    expect(artist(null), 'Unknown artist');
+  });
 }

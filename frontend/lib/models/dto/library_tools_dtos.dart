@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:frontend/models/dto/json_fields.dart';
 
 // ── Deletions ─────────────────────────────────────────────────────────────
@@ -463,6 +464,13 @@ class DuplicateSummaryDto {
   final FingerprintCoverageDto fingerprintCoverage;
   final MatchCoverageDto matchCoverage;
   final String? fingerprinter;
+
+  /// The open pairs of the three bands together; null when one of the counts
+  /// is not known.
+  int? get openPairs {
+    final counts = [exact.open, strong.open, possible.open];
+    return counts.contains(null) ? null : counts.nonNulls.sum;
+  }
 
   factory DuplicateSummaryDto.fromJson(Object? json) {
     final m = jsonObject(json, 'duplicate summary');

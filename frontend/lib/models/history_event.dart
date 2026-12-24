@@ -4,11 +4,10 @@ import 'package:flutter/foundation.dart';
 /// (`history_events.kind`, the wire `kind`). Strings, not an enum: a kind
 /// from a newer server stays a valid event.
 abstract final class HistoryKind {
-  /// A listen: the listening statistics and suggestions read it.
+  /// A listen of a track.
   static const play = 'play';
 
-  /// An accepted play request for a track, album or artist (the click
-  /// recorder writes it): Recently played reads it.
+  /// An accepted play request for a track, album or artist; not a listen.
   static const clicked = 'clicked';
 }
 

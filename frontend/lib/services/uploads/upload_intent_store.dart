@@ -3,7 +3,6 @@
 // local_binding_id. Every write asserts the binding inside its transaction
 // (a late write after a reset is a no-op), and every read is for one
 // binding, so rows left by an earlier sign-in are never sent.
-import 'dart:async';
 import 'dart:math' show min;
 
 import 'package:drift/drift.dart'
@@ -12,6 +11,7 @@ import 'package:drift/drift.dart'
         BooleanExpressionOperators,
         ComparableExpr,
         Constant,
+        CustomExpression,
         Expression,
         InsertMode,
         OrderingTerm,
@@ -19,16 +19,17 @@ import 'package:drift/drift.dart'
         ResultSetImplementation,
         Selectable,
         SimpleSelectStatement,
-        TableUpdateQuery,
         Value,
         Variable;
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
+import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/throttled_rows.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
@@ -790,18 +791,23 @@ class UploadIntentStore {
     );
   }
 
-  /// The top-level rows of this binding (a ZIP's files are listed under their
-  /// archive, never as rows), in the display order, [limit] rows from
-  /// [offset]: one statement through `idx_upload_intents_order`, whose
-  /// columns are the order, so no sort is needed.
+  /// The top-level rows of this binding under [filter] (a ZIP's files are
+  /// listed under their archive, never as rows), in the display order, [limit]
+  /// rows from [offset]: one statement through `idx_upload_intents_order`,
+  /// whose columns are the order, so no sort is needed. The index also holds
+  /// what the filter looks at, so SQLite reads only the rows it returns from
+  /// the table.
   SimpleSelectStatement<$UploadIntentsTable, UploadIntent> _pageQuery(
     String bindingToken,
     int offset,
     int limit,
+    UploadFilter filter,
   ) => _db.select(_db.uploadIntents)
-    ..where(
-      (t) => t.localBindingId.equals(bindingToken) & t.parentItemUuid.isNull(),
-    )
+    ..where((t) {
+      final listed =
+          t.localBindingId.equals(bindingToken) & t.parentItemUuid.isNull();
+      return filter == UploadFilter.all ? listed : listed & _isUnder(filter);
+    })
     ..orderBy([
       (t) => OrderingTerm.asc(t.createdAt),
       (t) => OrderingTerm.asc(t.batchUuid),
@@ -815,22 +821,31 @@ class UploadIntentStore {
     String bindingToken, {
     required int offset,
     required int limit,
+    UploadFilter filter = UploadFilter.all,
   }) async => [
-    for (final r in await _pageQuery(bindingToken, offset, limit).get())
+    for (final r in await _pageQuery(bindingToken, offset, limit, filter).get())
       UploadIntentRecord._fromRow(r),
   ];
 
   /// [page], live: emitted again only when a row of this page differs from
   /// the last emission. Drift's row class compares every column, so a write
   /// to a row on another page, or one that changes no column, is no emission.
+  /// Under a [filter] the statement walks the index past the rows it leaves
+  /// out, so it runs at most once per [countGap].
   Stream<List<UploadIntentRecord>> watchPage(
     String bindingToken, {
     required int offset,
     required int limit,
-  }) => _pageQuery(bindingToken, offset, limit)
-      .watch()
-      .distinct(listEquals)
-      .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
+    UploadFilter filter = UploadFilter.all,
+  }) {
+    final page = _pageQuery(bindingToken, offset, limit, filter);
+    final rows = filter == UploadFilter.all
+        ? page.watch()
+        : _throttled(page, {_db.uploadIntents, _db.uploadRuns});
+    return rows
+        .distinct(listEquals)
+        .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
+  }
 
   /// The grouped statement behind [watchRunCounts]: one pass over the run
   /// index, covering (binding, run, state), never a read of the rows.
@@ -845,7 +860,7 @@ class UploadIntentStore {
   /// intent with no run (adopted from the server, or a file of an unpacked ZIP)
   /// is in no run's counts.
   Stream<Map<String, Map<String, int>>> watchRunCounts(String bindingToken) =>
-      _throttledRows(_runCountsQuery(bindingToken), {
+      _throttled(_runCountsQuery(bindingToken), {
         _db.uploadIntents,
       }).map(_runCountsOf).distinct(_sameRunCounts);
 
@@ -917,7 +932,7 @@ class UploadIntentStore {
   /// `idx_upload_intents_state`. Emits again only when the map differs from
   /// the last one.
   Stream<Map<String, int>> watchStateCounts(String bindingToken) =>
-      _throttledRows(
+      _throttled(
             _db.customSelect(
               stateCountsSql,
               variables: [Variable<String>(bindingToken)],
@@ -947,17 +962,13 @@ class UploadIntentStore {
   /// device is sending that batch is known only to the page.
   static const otherDeviceGroupPrefix = 'on_other_device:';
 
-  /// The grouped statement behind [watchTopLevelCounts]: the top-level rows
-  /// of one sign-in (`parent_item_uuid IS NULL`) grouped by the derived key
-  /// written here once: the last state, except for a refused review, for a
-  /// file that needs its bytes while its run waits for its folder, and for
-  /// an adopted `on_other_device` row. It reads the index
-  /// `idx_upload_intents_top_counts` alone, which holds every column it
-  /// uses, so no row of the table is read. A file waiting for its folder is
-  /// found through its batch, which holds the files of one run, so the
-  /// counted rows themselves are still not read.
-  static final topLevelCountsSql =
-      'SELECT CASE '
+  /// The derived group key of a top-level row as SQL, where `?1` is the
+  /// sign-in: the last state, except for a refused review, for a file that
+  /// needs its bytes while its run waits for its folder, and for an adopted
+  /// `on_other_device` row, which gives [otherDevice]. A file waiting for its
+  /// folder is found through its batch, which holds the files of one run.
+  static String _groupSql({required String otherDevice}) =>
+      'CASE '
       "WHEN last_state = '${ServerItemState.reviewReady}' "
       'AND last_error_code IN '
       "(${serverRefusedReviewCodes.map((c) => "'$c'").join(', ')}) "
@@ -971,8 +982,16 @@ class UploadIntentStore {
       "THEN '$waitingForFolderGroup' "
       "WHEN last_state = '${UploadIntentState.onOtherDevice}' "
       "AND expected_sha256 IS NULL "
-      "THEN '$otherDeviceGroupPrefix' || batch_uuid "
-      'ELSE last_state END AS grp, COUNT(*) AS n FROM upload_intents '
+      'THEN $otherDevice ELSE last_state END';
+
+  /// The grouped statement behind [watchTopLevelCounts]: the top-level rows
+  /// of one sign-in (`parent_item_uuid IS NULL`) by [_groupSql]. It reads
+  /// no row of `upload_intents`: `idx_upload_intents_top_counts` and
+  /// `idx_upload_intents_run` hold every column it uses.
+  static final topLevelCountsSql =
+      'SELECT '
+      '${_groupSql(otherDevice: "'$otherDeviceGroupPrefix' || batch_uuid")} '
+      'AS grp, COUNT(*) AS n FROM upload_intents '
       'WHERE local_binding_id = ?1 AND parent_item_uuid IS NULL GROUP BY grp';
 
   /// Group key to the number of top-level intents (the list's rows: a ZIP's
@@ -981,7 +1000,7 @@ class UploadIntentStore {
   /// [refusedReviewGroup] and [otherDeviceGroupPrefix]. Emits again only when
   /// the map differs from the last one.
   Stream<Map<String, int>> watchTopLevelCounts(String bindingToken) =>
-      _throttledRows(
+      _throttled(
             _db.customSelect(
               topLevelCountsSql,
               variables: [Variable<String>(bindingToken)],
@@ -996,71 +1015,52 @@ class UploadIntentStore {
           )
           .distinct(_sameCounts);
 
-  /// The least time between two starts of a count statement: a folder run of
-  /// tens of thousands of files writes `upload_intents` several times per
-  /// file, and a grouped count over every intent, run after each write, would
-  /// keep the database busy for the whole run. The number a person reads is
-  /// at most this much late.
+  static const _filterOfGroupKey = {
+    ...uploadFilterOfState,
+    refusedReviewGroup: UploadFilter.failed,
+    waitingForFolderGroup: UploadFilter.waiting,
+    otherDeviceGroupPrefix: UploadFilter.waiting,
+  };
+
+  /// The chip of the rows of [group], a key of [watchTopLevelCounts];
+  /// [UploadFilter.all] = under All only, as is a state this app does not know.
+  static UploadFilter _filterOf(String group) =>
+      _filterOfGroupKey[group.startsWith(otherDeviceGroupPrefix)
+          ? otherDeviceGroupPrefix
+          : group] ??
+      UploadFilter.all;
+
+  /// Whether a row of [_pageQuery], whose first variable is the sign-in, is
+  /// under [filter] by [_filterOf].
+  static Expression<bool> _isUnder(UploadFilter filter) {
+    final groups = [
+      for (final e in _filterOfGroupKey.entries)
+        if (e.value == filter) "'${e.key}'",
+    ];
+    return CustomExpression(
+      '${_groupSql(otherDevice: "'$otherDeviceGroupPrefix'")} '
+      'IN (${groups.join(', ')})',
+    );
+  }
+
+  /// How many rows of [groups], an emission of [watchTopLevelCounts], are
+  /// under [filter].
+  static int countUnder(Map<String, int> groups, UploadFilter filter) => [
+    for (final e in groups.entries)
+      if (filter == UploadFilter.all || _filterOf(e.key) == filter) e.value,
+  ].fold(0, (sum, n) => sum + n);
+
+  /// The least time between two starts of a count or of a filtered page's
+  /// read: a folder run of tens of thousands of files writes `upload_intents`
+  /// several times per file, and a pass over every intent after each write
+  /// would keep the database busy for the whole run. What a person reads is at
+  /// most this much late.
   static const countGap = Duration(milliseconds: 500);
 
-  /// [select]'s rows, read once at subscription and again after a write to
-  /// any of [tables]: at once when the last read started at least [countGap]
-  /// ago, else once, at the end of that gap, however many writes came
-  /// between. One read is in flight at a time: a write during a read makes
-  /// one more read follow it. Cancelling the subscription cancels the timer
-  /// and the wait for writes.
-  Stream<List<QueryRow>> _throttledRows(
-    Selectable<QueryRow> select,
+  Stream<List<T>> _throttled<T>(
+    Selectable<T> select,
     Set<ResultSetImplementation<dynamic, dynamic>> tables,
-  ) => Stream.multi((controller) {
-    var closed = false;
-    var running = false;
-    var dirty = false;
-    Timer? gap;
-
-    void start() {
-      running = true;
-      dirty = false;
-      gap = Timer(countGap, () {
-        gap = null;
-        if (dirty && !running) start();
-      });
-      unawaited(
-        select.get().then(
-          (rows) {
-            if (closed) return;
-            running = false;
-            controller.add(rows);
-            if (dirty && gap == null) start();
-          },
-          onError: (Object error, StackTrace stack) {
-            if (closed) return;
-            running = false;
-            controller.addError(error, stack);
-            if (dirty && gap == null) start();
-          },
-        ),
-      );
-    }
-
-    final updates = _db
-        .tableUpdates(TableUpdateQuery.onAllTables(tables))
-        .listen((_) {
-          if (running || gap != null) {
-            dirty = true;
-          } else {
-            start();
-          }
-        });
-    start();
-
-    controller.onCancel = () {
-      closed = true;
-      gap?.cancel();
-      gap = null;
-      return updates.cancel();
-    };
-  });
+  ) => throttledRows(_db, select, tables: tables, gap: countGap);
 
   static bool _sameCounts(Map<String, int> a, Map<String, int> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
