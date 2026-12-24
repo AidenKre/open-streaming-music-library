@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/preview_player.dart';
@@ -147,7 +148,9 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final preview = ref.watch(previewPlayerProvider);
+    // Not its position, which changes every second and is not shown here.
+    ref.watch(previewPlayerProvider.select((it) => (it.source, it.status)));
+    final preview = ref.read(previewPlayerProvider);
     // The preview is closed when the person leaves, not when the page is
     // gone: while the page animates out, a preview that was still loading
     // would go on to sound, and one that sounds would keep sounding.
