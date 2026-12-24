@@ -2067,7 +2067,8 @@ class JustAudioPreviewEngine implements PreviewEngine {
   Future<void> pause() => _attempt('pause', _player.pause);
 
   @override
-  Future<void> seek(Duration position) => throw UnimplementedError();
+  Future<void> seek(Duration position) =>
+      _attempt('seek', () => _player.seek(position));
 
   @override
   Future<void> stop() => _attempt('stop', _player.stop);
@@ -2090,7 +2091,7 @@ class JustAudioPreviewEngine implements PreviewEngine {
       );
 
   @override
-  Stream<Duration> get positions => throw UnimplementedError();
+  Stream<Duration> get positions => _player.positionStream;
 
   @override
   void dispose() {

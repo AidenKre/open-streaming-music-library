@@ -9,7 +9,8 @@ abstract interface class PreviewCommands {
 
   void pause();
 
-  /// Goes on after a pause. A preview that ended or could not play starts over.
+  /// Goes on after a pause. A preview that ended, could not play or was stopped
+  /// by the music starts over.
   void resume();
 
   /// Goes to [position], at most to the end. A preview that ended plays on from

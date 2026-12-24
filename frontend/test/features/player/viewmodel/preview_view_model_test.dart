@@ -131,9 +131,13 @@ void _unwatchedTests() {
 
   test('a preview that starts while its page is not drawn is closed', () async {
     final page = _Page();
+    // Asking for the commands counts as showing the preview for a moment.
+    final commands = page.commands;
     page.view.pause();
+    await page.harness.container.pump();
+    await pumpEventQueue();
 
-    page.commands.playStaged('i1');
+    commands.playStaged('i1');
     expect(page.harness.playerState.status, PreviewStatus.loading);
     await page.harness.until(PreviewStatus.idle);
 

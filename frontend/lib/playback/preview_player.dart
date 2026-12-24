@@ -131,6 +131,7 @@ class PreviewPlayer extends Notifier<PreviewState>
   late PreviewEngine Function() _newEngine;
   PreviewEngine? _engine;
   StreamSubscription<EngineTransportState>? _engineSub;
+  StreamSubscription<Duration>? _positionSub;
   int _generation = 0;
   bool _disposed = false;
   bool _quiesced = false;
@@ -169,14 +170,29 @@ class PreviewPlayer extends Notifier<PreviewState>
 
   void _set(
     PreviewSource? source,
-    PreviewStatus status, [
+    PreviewStatus status, {
     Duration? duration,
-  ]) =>
-      state = PreviewState(source: source, status: status, duration: duration);
+    Duration? position,
+  }) => state = PreviewState(
+    source: source,
+    status: status,
+    duration: duration,
+    position: position == null ? null : Duration(seconds: position.inSeconds),
+  );
+
+  /// The same preview, in another [status] or at another [position].
+  void _update({PreviewStatus? status, Duration? position}) => _set(
+    state.source,
+    status ?? state.status,
+    duration: state.duration,
+    position: position ?? state.position,
+  );
 
   void _disposeEngine() {
     unawaited(_engineSub?.cancel());
     _engineSub = null;
+    unawaited(_positionSub?.cancel());
+    _positionSub = null;
     final engine = _engine;
     _engine = null;
     _loaded = false;
@@ -199,13 +215,23 @@ class PreviewPlayer extends Notifier<PreviewState>
       if (report.processingState == EngineProcessingState.completed &&
           state.status == PreviewStatus.playing) {
         _wantPlaying = false;
-        _set(state.source, PreviewStatus.completed, state.duration);
+        _update(status: PreviewStatus.completed);
       }
+    });
+    _positionSub = engine.positions.listen((position) {
+      // Until the next source is loaded, it is still where the last one was.
+      if (!_disposed && _loaded) _update(position: position);
     });
     return engine;
   }
 
-  Future<void> play(PreviewSource source) async {
+  Future<void> play(PreviewSource source) => _play(source);
+
+  /// Loads [source] and plays it, starting at [from].
+  Future<void> _play(
+    PreviewSource source, {
+    Duration from = Duration.zero,
+  }) async {
     if (_quiesced) return;
     _resumeAfterInterruption = false;
     final generation = ++_generation;
@@ -232,10 +258,19 @@ class PreviewPlayer extends Notifier<PreviewState>
       if (_wantPlaying) _set(source, PreviewStatus.failed);
       return;
     }
+    await _load(source, resolution.uri!, from: from, generation: generation);
+  }
+
+  Future<void> _load(
+    PreviewSource source,
+    Uri uri, {
+    required Duration from,
+    required int generation,
+  }) async {
     final engine = _ensureEngine();
     Duration? duration;
     try {
-      duration = await engine.load(resolution.uri!);
+      duration = await engine.load(uri);
     } catch (_) {
       if (_current(generation)) {
         _set(source, PreviewStatus.failed);
@@ -246,13 +281,14 @@ class PreviewPlayer extends Notifier<PreviewState>
     }
     if (!_current(generation)) return;
     _loaded = true;
+    if (from > Duration.zero) unawaited(engine.seek(from));
     if (!_wantPlaying || _focus.holder != AudioOutput.preview) {
-      _set(source, state.status, duration);
+      _set(source, state.status, duration: duration, position: from);
       return;
     }
     _handsBack = false;
     unawaited(engine.play());
-    _set(source, PreviewStatus.playing, duration);
+    _set(source, PreviewStatus.playing, duration: duration, position: from);
   }
 
   /// Pauses. A preview the person pauses before it sounded also gives the
@@ -267,7 +303,7 @@ class PreviewPlayer extends Notifier<PreviewState>
     unawaited(_engine?.pause());
     final status = state.status;
     if (status == PreviewStatus.playing || status == PreviewStatus.loading) {
-      _set(state.source, PreviewStatus.paused, state.duration);
+      _update(status: PreviewStatus.paused);
     }
     if (_handsBack) _focus.handBack(AudioOutput.preview);
   }
@@ -283,14 +319,39 @@ class PreviewPlayer extends Notifier<PreviewState>
         _focus.holder == AudioOutput.preview) {
       _wantPlaying = true;
       unawaited(engine.play());
-      _set(state.source, PreviewStatus.playing, state.duration);
+      _update(status: PreviewStatus.playing);
       return;
     }
     final source = state.source;
-    if (source != null) await play(source);
+    if (source == null) return;
+    // Paused after the output went back to the library: it goes on from where
+    // it was, though its source is loaded again.
+    final from = status == PreviewStatus.paused ? state.position : null;
+    await _play(source, from: from ?? Duration.zero);
   }
 
-  Future<void> seek(Duration requested) => throw UnimplementedError();
+  /// Goes to [requested], or to the nearer end of the file; an unknown duration
+  /// is no upper bound. Does nothing unless a source is loaded. A finished
+  /// preview plays on, as just_audio does by itself after a seek.
+  Future<void> seek(Duration requested) async {
+    final engine = _engine;
+    if (engine == null || !_loaded) return;
+    final duration = state.duration;
+    final isToEnd =
+        duration != null && duration > Duration.zero && requested >= duration;
+    final position = switch (requested) {
+      _ when isToEnd => duration,
+      _ when requested.isNegative => Duration.zero,
+      _ => requested,
+    };
+    unawaited(engine.seek(position));
+    final playsOn = state.status == PreviewStatus.completed && !isToEnd;
+    if (playsOn) {
+      _wantPlaying = true;
+      unawaited(engine.play());
+    }
+    _update(status: playsOn ? PreviewStatus.playing : null, position: position);
+  }
 
   /// Reset participant: closes admission synchronously, cancels
   /// pending loads, stops and disposes the engine and releases the output.
@@ -335,10 +396,14 @@ class PreviewPlayer extends Notifier<PreviewState>
     _wantPlaying = false;
     final status = state.status;
     if (!_disposed &&
-        (status == PreviewStatus.loading ||
-            status == PreviewStatus.playing ||
-            status == PreviewStatus.paused)) {
-      _set(state.source, PreviewStatus.idle, state.duration);
+        (previewIsActive(status) ||
+            status == PreviewStatus.paused ||
+            status == PreviewStatus.completed)) {
+      _set(
+        state.source,
+        status == PreviewStatus.completed ? status : PreviewStatus.idle,
+        duration: state.duration,
+      );
     }
     _loaded = false;
     final engine = _engine;

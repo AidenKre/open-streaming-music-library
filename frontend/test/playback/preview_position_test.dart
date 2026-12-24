@@ -29,6 +29,16 @@ Future<PreviewHarness> _playing() async {
   return harness;
 }
 
+/// The same preview once it reached its end.
+Future<PreviewHarness> _finished() async {
+  final harness = await _playing();
+  harness.engine
+    ..emitPosition(_end)
+    ..emit(const EngineTransportState(true, EngineProcessingState.completed));
+  await harness.until(PreviewStatus.completed);
+  return harness;
+}
+
 void _positionTests() {
   test('the position is unknown until the file is loaded', () async {
     final harness = PreviewHarness();
@@ -166,17 +176,8 @@ void _notLoadedTests() {
 }
 
 void _finishedTests() {
-  Future<PreviewHarness> finished() async {
-    final harness = await _playing();
-    harness.engine
-      ..emitPosition(_end)
-      ..emit(const EngineTransportState(true, EngineProcessingState.completed));
-    await harness.until(PreviewStatus.completed);
-    return harness;
-  }
-
   test('a seek back in a finished preview plays on from there', () async {
-    final harness = await finished();
+    final harness = await _finished();
     expect(harness.playerState.position, _end);
 
     await harness.player.seek(_tenSeconds);
@@ -188,12 +189,30 @@ void _finishedTests() {
   });
 
   test('a seek to the end of a finished preview leaves it finished', () async {
-    final harness = await finished();
+    final harness = await _finished();
 
     await harness.player.seek(const Duration(seconds: 31));
 
     expect(harness.playerState.status, PreviewStatus.completed);
     expect(harness.playerState.position, _end);
+    expect(harness.engine.plays, 1);
+  });
+
+  test('a finished preview whose output the library took cannot be sought '
+      'in', () async {
+    final harness = await _finished();
+    harness.focus.bind(AudioOutput.queue, RelinquishingOwner('queue'));
+
+    final taken = harness.focus.beforePlay(AudioOutput.queue);
+    harness.engine.emit(
+      const EngineTransportState(false, EngineProcessingState.idle),
+    );
+    expect(await taken, isTrue);
+    await harness.player.seek(_tenSeconds);
+
+    expect(harness.playerState.status, PreviewStatus.completed);
+    expect(harness.playerState.position, isNull);
+    expect(harness.engine.seeks, isEmpty);
     expect(harness.engine.plays, 1);
   });
 }
@@ -218,11 +237,7 @@ void _keptPositionTests() {
   });
 
   test('a finished preview resumes from its start', () async {
-    final harness = await _playing();
-    harness.engine
-      ..emitPosition(_end)
-      ..emit(const EngineTransportState(true, EngineProcessingState.completed));
-    await harness.until(PreviewStatus.completed);
+    final harness = await _finished();
 
     await harness.startPlaying(() => unawaited(harness.player.resume()));
 
