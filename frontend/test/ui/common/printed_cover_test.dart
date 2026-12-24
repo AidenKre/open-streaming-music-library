@@ -134,6 +134,7 @@ void _waitingTests() {
       await stage.untilPrinting(print);
       stage.prints.finish(_green);
     }
+    await stage.untilLook(find.byType(Cover), .picture);
 
     final jobs = stage.prints.jobs;
     expect(
