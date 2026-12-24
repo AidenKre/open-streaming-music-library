@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -34,9 +35,6 @@ const _times = {
   '_t39': Duration(milliseconds: 3900),
 };
 
-/// That of the narrowest phone.
-const _smallWindow = Size(320, 844);
-
 void _renderTests() {
   for (final scene in stateScenes) {
     final name = scene.name.replaceAll('_', ' ');
@@ -55,11 +53,7 @@ Future<void> _drawAll(
   StateScene scene,
   String theme,
 ) async {
-  for (final window in [
-    compactWindow,
-    if (!scene.allowsMotion) _smallWindow,
-    if (scene.hasWide) wideWindow,
-  ]) {
+  for (final window in [compactWindow, if (scene.hasWide) wideWindow]) {
     for (final textScale in [1.0, 1.3]) {
       await _draw(tester, scene, theme, window, textScale);
     }
@@ -88,7 +82,16 @@ Future<void> _draw(
         osmlThemes[theme]!,
         OsmlMotion(
           allowed: scene.allowsMotion,
-          child: SampleApp(cover: cover, spec: _spec(scene, window)),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: scene.isNarrow ? 320 : window.width,
+              child: SampleApp(
+                cover: cover,
+                spec: _spec(scene, isWide: isWide),
+              ),
+            ),
+          ),
         ),
       ),
       beforeCapture: (tester) async {
@@ -113,15 +116,15 @@ Future<void> _draw(
   }
 }
 
-/// The page of the approved drawings, whose first line is that of Home. A small
-/// window has no room for its settings.
-PageSpec _spec(StateScene scene, Size window) => PageSpec(
+/// The page of the approved drawings, whose first line is that of Home. A
+/// narrow one has no room for the settings.
+PageSpec _spec(StateScene scene, {required bool isWide}) => PageSpec(
   leading: const AppMark(lettering: 'aiden music', label: 'Aiden Music'),
   headerButtons: [
-    if (window == compactWindow)
+    if (!isWide && !scene.isNarrow)
       Button(label: 'Settings', kind: .quiet, sign: .settings, onTap: () {}),
   ],
-  body: scene.body(isWide: window == wideWindow),
+  body: scene.body(isWide: isWide),
 );
 
 /// All words and buttons of the page are whole between the sides of the

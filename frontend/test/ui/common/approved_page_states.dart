@@ -63,6 +63,7 @@ class StateScene {
     this.moves = false,
     this.hasFocus = false,
     this.allowsMotion = true,
+    this.isNarrow = false,
     this.onCompact = const DrawnState(),
     this.onWide = const DrawnState(),
   });
@@ -80,6 +81,9 @@ class StateScene {
   final bool hasFocus;
 
   final bool allowsMotion;
+
+  /// Whether the page is only as wide as the narrowest phone.
+  final bool isNarrow;
 
   final DrawnState onCompact;
   final DrawnState onWide;
@@ -360,6 +364,20 @@ final _errorScenes = [
     'error_long_without_motion',
     const ErrorStatus(message: longErrorTitle, canRetry: true),
     allowsMotion: false,
+  ),
+  StateScene(
+    'error_long_without_motion_narrow',
+    ({required isWide}) => [
+      PageState(
+        status: const ErrorStatus(message: longErrorTitle, canRetry: true),
+        onAction: (_) {},
+        onTryAgain: _ignore,
+        slivers: const [],
+      ),
+    ],
+    hasWide: false,
+    allowsMotion: false,
+    isNarrow: true,
   ),
 ];
 
