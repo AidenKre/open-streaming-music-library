@@ -1513,10 +1513,8 @@ void main() {
       },
     );
 
-    // The server alone decides which names are taken. Between two pages of a
-    // sync a name can be on the row that gives it up and on the one that gets it.
-    test('two artists can have one name, and so can two albums of an artist '
-        'and its singles of one year', () async {
+    // Between two pages of a sync the row that gives a name up can have it yet.
+    test('two artists or two albums of an artist can have one name', () async {
       for (final sql in [
         "INSERT INTO artists (id, name) VALUES (1, 'Abba'), (2, 'ABBA')",
         'INSERT INTO albums (id, name, artist_id, year, is_single_grouping) '
