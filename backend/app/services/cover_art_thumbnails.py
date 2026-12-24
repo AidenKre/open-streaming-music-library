@@ -6,10 +6,12 @@ from io import BytesIO
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 from app.core.disk_full import is_disk_full
+from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
+from app.services.keyed_locks import KeyedLocks
 
 # The thumbnail sizes a client may ask for: pixels along the longer side.
 THUMBNAIL_SIZES = (128, 512)
@@ -31,8 +33,9 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
     with Image.open(original) as opened:
         opened.draft("RGB", (size, size))
         transparent = _has_transparency(opened)
+        profile = opened.info.get("icc_profile")
         upright = ImageOps.exif_transpose(opened)
-    picture = upright.convert("RGBA" if transparent else "RGB")
+    picture = _in_srgb(upright, profile, "RGBA" if transparent else "RGB")
     picture.thumbnail((size, size), Image.Resampling.LANCZOS)
     if transparent:
         backdrop = Image.new("RGBA", picture.size, (*THUMBNAIL_BACKGROUND, 255))
@@ -40,6 +43,23 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
     out = BytesIO()
     picture.convert("RGB").save(out, "JPEG", quality=85)
     return out.getvalue()
+
+
+def _in_srgb(picture: Image.Image, profile: bytes | None, mode: str) -> Image.Image:
+    """The picture in ``mode`` (RGB or RGBA), its colours converted to sRGB from the
+    ``profile`` stored with it. Without one that fits its pixels they stay as they are."""
+    # A grey or CMYK profile describes only pixels of that kind, so these are not made RGB first.
+    if picture.mode != mode and not (mode == "RGB" and picture.mode in ("L", "CMYK")):
+        picture = picture.convert(mode)
+    if profile:
+        try:
+            converted = ImageCms.profileToProfile(
+                picture, BytesIO(profile), ImageCms.createProfile("sRGB"), outputMode=mode
+            )
+            return not_none(converted, "the converted picture")
+        except ImageCms.PyCMSError:
+            pass
+    return picture.convert(mode)
 
 
 def _has_transparency(image: Image.Image) -> bool:
@@ -52,7 +72,7 @@ class ThumbnailMaker:
     def __init__(self, files_lock: Lock) -> None:
         # Also held by the removal of a cover, so none is written for one just removed.
         self._files_lock = files_lock
-        self._target_locks: dict[Path, Lock] = {}
+        self._target_locks = KeyedLocks[Path]()
 
     def get(
         self, original: Path, size: int, *, write: Callable[[Path, bytes], object]
@@ -65,9 +85,7 @@ class ThumbnailMaker:
         target = thumbnail_path(original, size)
         if target.is_file():
             return target
-        with self._files_lock:
-            target_lock = self._target_locks.setdefault(target, Lock())
-        with target_lock:
+        with self._target_locks.lock(target):
             if target.is_file():
                 return target
             try:
