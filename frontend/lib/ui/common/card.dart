@@ -2,8 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 
+import 'card_face.dart';
+import 'collection_words.dart';
 import 'cover.dart' show CoverShape;
 import 'row_action.dart';
+import 'row_press.dart';
 
 /// What a [Card] stands for.
 enum CardKind {
@@ -123,5 +126,26 @@ class Card extends StatelessWidget {
   final RowMenuCallback? onMore;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    assert(factLines.length <= 2, 'A card has at most two fact lines.');
+    return RowPress(
+      id: id,
+      spokenText: spokenCollection(
+        kind: kind.spoken,
+        name: title,
+        facts: factLines,
+        isPlaying: isPlaying,
+        download: download,
+        canPlay: canPlay,
+      ),
+      tickBox: tickBox,
+      takesTap: tickBox?.canBePicked ?? true,
+      actions: actions,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onRightClick: onRightClick,
+      onMore: onMore,
+      builder: (input) => CardFace(this, input),
+    );
+  }
 }

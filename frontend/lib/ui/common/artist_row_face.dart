@@ -95,7 +95,7 @@ class ArtistRowFace extends StatelessWidget {
       maxLines: 2,
     );
     final buttons = _playButtons;
-    final facts = _factLines(context);
+    final facts = _factLines;
     final places = ArtistRowPlaces(
       nameHeight: name.height,
       factsHeight: _factsHeight(context, facts.length),
@@ -233,23 +233,11 @@ class ArtistRowFace extends StatelessWidget {
     );
   }
 
-  /// The lines under the name, the last one with the state of the download.
-  List<Widget> _factLines(BuildContext context) {
-    final state = row.download.stateOn(isWide: input.isWide);
-    final lines = [
-      for (final line in row.factLines) [RowWord(line)],
-      if (row.factLines.isEmpty && state != null) const <RowWord>[],
-    ];
-    return [
-      for (final (index, line) in lines.indexed)
-        FactsAndState(
-          facts: line,
-          state: index == lines.length - 1 ? state : null,
-          step: .detail,
-          ink: row.isPlaying && !input.isWide ? .firstInk : .textMuted,
-        ),
-    ];
-  }
+  List<Widget> get _factLines => factLinesWithState(
+    row.factLines,
+    row.download.stateOn(isWide: input.isWide),
+    ink: row.isPlaying && !input.isWide ? .firstInk : .textMuted,
+  );
 
   /// [lines] with the moving bars at their right end while the artist plays.
   /// The bars may be higher than the lines, which stay at the top.

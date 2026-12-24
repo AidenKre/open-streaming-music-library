@@ -1,7 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 
+import 'artist_card_face.dart';
+import 'collection_words.dart';
 import 'row_action.dart';
+import 'row_press.dart';
 
 /// One artist of a wide grid, in a frame: the picture, beside it the name and
 /// what else is known, under them Play and Shuffle with their words, and at the
@@ -104,5 +107,26 @@ class ArtistCard extends StatelessWidget {
   final RowMenuCallback? onMore;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) {
+    assert(factLines.length <= 2, 'An artist has at most two fact lines.');
+    return RowPress(
+      id: id,
+      spokenText: spokenCollection(
+        kind: 'Artist',
+        name: name,
+        facts: factLines,
+        isPlaying: isPlaying,
+        download: download,
+        canPlay: canPlay,
+      ),
+      tickBox: null,
+      takesTap: true,
+      actions: actions,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onRightClick: onRightClick,
+      onMore: onMore,
+      builder: (input) => ArtistCardFace(this, input),
+    );
+  }
 }
