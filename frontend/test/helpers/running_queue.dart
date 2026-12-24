@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
@@ -118,9 +118,12 @@ class RunningQueue {
   late final fixture = LibraryFixture(db);
   late final ProviderContainer container;
 
-  static Future<RunningQueue> create(List<String> library) async {
+  static Future<RunningQueue> create(
+    List<String> library, {
+    QueryInterceptor? interceptor,
+  }) async {
     SharedPreferences.setMockInitialValues({});
-    final db = testDatabase();
+    final db = testDatabase(interceptor: interceptor);
     await seedTestBinding(db);
     final queue = RunningQueue._(db);
     await queue.fixture.insertSingles(library);

@@ -31,8 +31,9 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
   /// kind, with the plays the snapshot holds.
   Stream<List<ResolvedRecent>> watchLoaded(
     HistorySnapshotToken token,
-    List<RecentRef> refs,
-  ) {
+    List<RecentRef> refs, {
+    bool withPlays = false,
+  }) {
     final key = _keyOf(token);
     return _recents.watchResolved(
       refs,
@@ -74,8 +75,9 @@ class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
   Future<SnapshotPageResult<ResolvedRecent, RecentRef>> page(
     HistorySnapshotToken token,
     RecentRef? after,
-    int limit,
-  ) {
+    int limit, {
+    bool withPlays = false,
+  }) {
     final key = _keyOf(token);
     // The boundary applies before dedupe inside the repository; the counters
     // are validated and the rows read in one transaction by readPage.

@@ -293,6 +293,7 @@ const _indexes = {
   'idx_channels',
   'idx_has_album_art',
   'idx_tm_library_queue_order',
+  'idx_tm_title_order',
   'idx_tm_artist_queue_order',
   'idx_tm_album_queue_order',
   'idx_queue_session_items_session_position',
@@ -314,6 +315,7 @@ const _indexes = {
   'idx_upload_intents_top_counts',
   'idx_tracks_file_path',
   'idx_tracks_damaged_file_path',
+  'idx_tracks_added_order',
 };
 
 /// (trigger, table).

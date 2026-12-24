@@ -120,6 +120,7 @@ class RecentlyPlayedRepository {
     required int limit,
     bool downloadedOnly = false,
     MediaKind? kind,
+    bool withPlays = false,
   }) => _read(
     boundaryLocalId: boundaryLocalId,
     after: after,
@@ -296,6 +297,7 @@ class RecentlyPlayedRepository {
     bool downloadedOnly = false,
     MediaKind? kind,
     int? boundaryLocalId,
+    bool withPlays = false,
   }) {
     var live = refs.toList();
     return watchTables(_db, _readsFrom, () async {
@@ -374,6 +376,7 @@ class RecentlyPlayedRepository {
     int limit = 20,
     bool downloadedOnly = false,
     MediaKind? kind,
+    bool withPlays = false,
   }) {
     return watchTables(
       _db,

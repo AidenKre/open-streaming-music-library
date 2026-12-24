@@ -1,5 +1,5 @@
-// The library order's index serves that order to the statements the app runs,
-// so neither a window of the Tracks list nor a tap sorts the whole library,
+// An index of an order serves it to the statements the app runs, so neither a
+// window of the Tracks list nor a tap sorts the whole library,
 // and no album or artist reads the tracks of all the others.
 
 import 'package:drift/drift.dart' show QueryExecutor, Variable;
@@ -44,11 +44,14 @@ void main() {
   }
 
   /// Expects that the one recorded statement with [text] reads the tracks in
-  /// the index's order; only rows equal up to the uuid may still be sorted.
-  Future<void> expectServedByIndex(String text) async {
+  /// the order of [index]; only rows equal up to the uuid may still be sorted.
+  Future<void> expectServedByIndex(
+    String text, {
+    String index = 'idx_tm_library_queue_order',
+  }) async {
     final details = await planOf(text);
     expect(
-      details.where((d) => d.contains('idx_tm_library_queue_order')),
+      details.where((d) => d.contains(index)),
       hasLength(1),
       reason: 'read through the index of the order:\n$details',
     );
@@ -75,6 +78,18 @@ void main() {
       );
       await BrowseRepository(db).watchTrackRows(query, limit: 100).first;
       await expectServedByIndex('FROM trackmetadata');
+    });
+  }
+
+  for (final (sort, index) in [
+    (LibrarySort.title, 'idx_tm_title_order'),
+    (LibrarySort.dateAdded, 'idx_tracks_added_order'),
+  ]) {
+    test('the first page of the Tracks list by ${sort.name} is read in the '
+        'order of $index', () async {
+      final query = ListQuery(kind: MediaKind.tracks, sort: sort);
+      await BrowseRepository(db).watchTrackRows(query, limit: 100).first;
+      await expectServedByIndex('FROM trackmetadata', index: index);
     });
   }
 
