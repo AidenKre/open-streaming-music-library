@@ -128,6 +128,7 @@ class DeleteJobsManager {
   /// runner the 401 parked runs the next request.
   void resumeAfterBoundServerBack() => _runner.resumeParked();
   final _jobs = ValueNotifier<Map<String, DeleteJob>>(const {});
+  final _acknowledged = ValueNotifier<Set<String>>(const {});
   final _followed = <String>{};
 
   /// The server's sentence for a send it refused for good with a server
@@ -163,7 +164,7 @@ class DeleteJobsManager {
 
   /// The operations of [jobs] whose end is no news to the person: dismissed,
   /// or over before they were first read from the history.
-  ValueListenable<Set<String>> get acknowledged => throw UnimplementedError();
+  ValueListenable<Set<String>> get acknowledged => _acknowledged;
 
   /// Asks the server what deleting [candidates] would do. Throws
   /// [DeleteJobsUnavailable] (nothing sent) without a live `library_tools`
@@ -267,7 +268,16 @@ class DeleteJobsManager {
   /// Acknowledges the end of a job that failed, ended in part or has no known
   /// end; does nothing for any other. The job stays in [jobs]: one with no
   /// known end still holds a duplicate's other copy.
-  void dismiss(String operationUuid) => throw UnimplementedError();
+  void dismiss(String operationUuid) {
+    final phase = _jobs.value[operationUuid]?.phase;
+    if (phase == null) return;
+    if (phase.isTerminal || phase == DeleteJobPhase.unknown) {
+      _acknowledge(operationUuid);
+    }
+  }
+
+  void _acknowledge(String operationUuid) => _acknowledged.value =
+      Set.unmodifiable({..._acknowledged.value, operationUuid});
 
   /// Statuses of a job the server has finished (`GET /tracks/deletions`).
   static const _finishedStatuses = {'succeeded', 'partial', 'failed'};
@@ -652,14 +662,15 @@ class DeleteJobsManager {
     List<DeletionTargetDto> targets,
   ) => _apply(token, () {
     final job = DeleteJob.fromDto(dto, targets);
+    final held = _jobs.value[job.operationUuid];
     final before = {
-      for (final i
-          in _jobs.value[dto.operationUuid]?.items ?? const <DeleteJobItem>[])
-        i.uuid: i.isGone,
+      for (final i in held?.items ?? const <DeleteJobItem>[]) i.uuid: i.isGone,
     };
     if (job.items.any((i) => i.isGone && before[i.uuid] != true)) {
       _syncNeeded = true;
     }
+    final opened = held == null && _followed.contains(job.operationUuid);
+    if (opened && job.phase.isTerminal) _acknowledge(job.operationUuid);
     _putJob(job);
   });
 

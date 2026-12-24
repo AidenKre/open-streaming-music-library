@@ -2,11 +2,13 @@ import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// An item for each upload run that offers Cancel, then those of the counts.
+/// An item for each upload run that offers Cancel or was stopped at the storage
+/// limit, then those of the counts.
 final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final overview = ref.watch(uploadsOverviewProvider);
   if (overview == null) return const [];
@@ -15,10 +17,40 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
       overview.transfersPaused;
   return [
     for (final run in overview.runs)
-      if (run.offersCancel) _itemFor(run, paused: paused),
+      if (run.offersCancel || notUploadedText(run) != null)
+        _itemFor(run, paused: paused),
     ..._countItems(overview.counts),
   ];
 });
+
+/// The item of a run stopped at the storage limit leaves with its run: "ended"
+/// alone would hide that files were not uploaded.
+final uploadWithdrawnIdsProvider = Provider<Set<String>>((ref) {
+  final reported = {
+    for (final item in ref.watch(uploadActivityProvider)) item.id,
+  };
+  return ref.watch(_stoppedIdsProvider).difference(reported);
+});
+
+/// The ids of the items whose run is stopped at the storage limit, or was when
+/// it was last there.
+class _StoppedIds extends Notifier<Set<String>> {
+  @override
+  Set<String> build() {
+    final runs = ref.watch(uploadsOverviewProvider)?.runs ?? const [];
+    return {
+      ...?stateOrNull?.difference({for (final run in runs) _idOf(run)}),
+      for (final run in runs)
+        if (notUploadedText(run) != null) _idOf(run),
+    };
+  }
+}
+
+final _stoppedIdsProvider = NotifierProvider<_StoppedIds, Set<String>>(
+  _StoppedIds.new,
+);
+
+String _idOf(UploadRunSummary run) => 'upload:${run.runId}';
 
 /// The counts also cover runs that no longer offer Cancel. The ids are fixed,
 /// so a closed banner also hides uploads that join its count later, until the
@@ -60,28 +92,39 @@ List<ActivityItem> _countItems(UploadCounts counts) {
 
 ActivityItem _itemFor(UploadRunSummary run, {required bool paused}) {
   final needsFolder = run.state == UploadRunState.needsFolder;
+  final notUploaded = notUploadedText(run);
+  final endedTitle = 'Upload of ${run.label} ended';
   final title = needsFolder
       ? 'Choose the folder again for ${run.label}'
+      : run.nothingLeftToDo
+      ? endedTitle
       : paused
       ? 'Upload paused: ${run.label}'
       : 'Uploading ${run.label}';
   return ActivityItem(
-    id: 'upload:${run.runId}',
+    id: _idOf(run),
     kind: ActivityKind.upload,
-    severity: needsFolder ? ActivitySeverity.warning : ActivitySeverity.info,
+    severity: needsFolder || notUploaded != null
+        ? ActivitySeverity.warning
+        : ActivitySeverity.info,
     title: title,
+    detail: notUploaded,
     destination: const OpenUploads(),
-    endedTitle: 'Upload of ${run.label} ended',
+    endedTitle: endedTitle,
     isWork: true,
     progress: _progress(run),
   );
 }
 
+/// The share sent of the files that will be: those over the storage limit are
+/// left out.
 double? _progress(UploadRunSummary run) {
   final found = run.filesFound;
-  final left = run.filesLeft;
-  if (found == null || found == 0 || left == null) return null;
-  return (found - left) / found;
+  final overLimit = run.notSentLimit ?? 0;
+  final left = overLimit > 0 ? run.waitingForBytes : run.filesLeft;
+  if (found == null || left == null || run.nothingLeftToDo) return null;
+  final toSend = found - overLimit;
+  return toSend <= 0 ? null : (toSend - left) / toSend;
 }
 
 /// The uploads that wait for the user to say whether they are duplicates.
