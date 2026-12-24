@@ -179,6 +179,24 @@ void _givenUpTests() {
       expect(commands.calls, ['cancel seek']);
     });
   }
+
+  testWidgets('a drag after one that the system took away starts anew and is '
+      'released', (tester) async {
+    final commands = await showPlayer(tester, playerWith(), width: 1280);
+    final taken = await _dragToThreeQuarters(tester);
+    commands.calls.clear();
+    await taken.cancel();
+    await tester.pump();
+
+    final next = await _dragToThreeQuarters(tester);
+    await next.up();
+    await tester.pump();
+    expect(commands.calls.take(2), ['cancel seek', 'start seek']);
+    expect(commands.calls.skip(commands.calls.length - 2), [
+      'drag 189000',
+      'release seek',
+    ]);
+  });
 }
 
 void _oneStepTests() {

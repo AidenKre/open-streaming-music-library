@@ -1,7 +1,7 @@
 import 'dart:ui' show Rect;
 
-/// Dragging the place in the current track. Each does nothing while the track
-/// cannot be sought in.
+/// Dragging the place in the current track. While the track cannot be sought
+/// in, no drag starts or moves and nothing is sent.
 abstract interface class SeekCommands {
   /// Holds the shown position where it is until [releaseSeek] or [cancelSeek].
   void startSeek();
