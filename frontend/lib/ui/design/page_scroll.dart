@@ -46,9 +46,12 @@ class PageHeadExtents {
 
 /// The scroll offset of a page. It opens at a place, and goes to another one
 /// within the layout of a frame, when the height of all on the page is known.
+/// A page that awaits its list stands at its top until it has that, and gives
+/// the place up when it is scrolled before.
 class PageScrollController extends ScrollController {
-  PageScrollController({required PageStart start})
+  PageScrollController({required PageStart start, required bool awaitsList})
     : _landing = start,
+      _awaitsList = awaitsList,
       super(
         // Near enough for the first try at the layout.
         initialScrollOffset: PageHeadExtents()._offsetOf(start),
@@ -58,11 +61,27 @@ class PageScrollController extends ScrollController {
 
   final head = PageHeadExtents();
 
-  /// Where the next layout puts the page; null while it stays where it is.
+  /// Where the next layout with the list puts the page; null while it stays
+  /// where it is.
   PageStart? _landing;
 
-  /// Goes to [place] in this frame, and ends a scroll that is going on. It may
-  /// be called while the tree is built.
+  /// As [PageSpec.awaitsList] says.
+  bool _awaitsList;
+  set awaitsList(bool value) {
+    if (value == _awaitsList) return;
+    _awaitsList = value;
+    // A list that is awaited again comes back where it is now.
+    if (value ? place : _landing case final place?) land(place);
+  }
+
+  /// Where the page is, or is to be once its list is there.
+  PageStart get place => _landing ?? StartAtOffset(offset);
+
+  /// The offset of [place], as the page was laid out last.
+  double get wantedOffset => head._offsetOf(place);
+
+  /// Goes to [place], in this frame unless the page awaits its list, and ends a
+  /// scroll that is going on. It may be called while the tree is built.
   void land(PageStart place) {
     _landing = place;
     for (final position in positions) {
@@ -112,19 +131,28 @@ class _PagePosition extends ScrollPositionWithSingleContext {
   }
 
   @override
+  void didUpdateScrollPositionBy(double delta) {
+    // The layout corrects the offset without this, so the page was scrolled.
+    _controller._landing = null;
+    super.didUpdateScrollPositionBy(delta);
+  }
+
+  @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
     if (_controller._landing case final place?) {
-      final offset = clampDouble(
-        _controller.head._offsetOf(place),
-        minScrollExtent,
-        maxScrollExtent,
-      );
+      final offset = _controller._awaitsList
+          ? minScrollExtent
+          : clampDouble(
+              _controller.head._offsetOf(place),
+              minScrollExtent,
+              maxScrollExtent,
+            );
       if (offset != pixels && _corrections < _mostCorrections) {
         _corrections++;
         correctPixels(offset);
         return false;
       }
-      _controller._landing = null;
+      if (!_controller._awaitsList) _controller._landing = null;
       _corrections = 0;
     }
     return super.applyContentDimensions(minScrollExtent, maxScrollExtent);

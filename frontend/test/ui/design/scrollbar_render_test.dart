@@ -34,11 +34,22 @@ const _heading = SamplePage(
   ],
 );
 
+/// The covers of the queued tracks, in their order.
+const _pictures = <SamplePicture>[
+  .glassHarbour,
+  .lowTideHymns,
+  .paperOrchard,
+  .lowTideHymns,
+  .cinderRoad,
+  .saltAndSignal,
+  .saltAndSignal,
+];
+
 /// The queue of the approved player, from its own top left corner.
 final _tracks = SamplePage(
   covers: [
-    for (var row = 0; row < 7; row++)
-      Rect.fromLTWH(20, _topOfRow(row) - 2, 40, 40),
+    for (final (row, picture) in _pictures.indexed)
+      (Rect.fromLTWH(20, _topOfRow(row) - 2, 40, 40), picture),
   ],
   words: [
     ('ADDED BY YOU (5)', const Offset(0, 10), .label, .firstInk),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -18,7 +19,6 @@ import 'package:frontend/ui/widgets/convert_target_sheet.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
@@ -259,7 +259,7 @@ void main() {
       PendingEditsBanner,
       StaleDownloadsBanner,
       OfflineBanner,
-      MiniPlayer,
+      MiniPlayerSection,
     ]) {
       expect(
         tester.getSize(find.byType(type)).height,
@@ -269,8 +269,8 @@ void main() {
     }
     expect(top(PendingEditsBanner), lessThan(top(StaleDownloadsBanner)));
     expect(top(StaleDownloadsBanner), lessThan(top(OfflineBanner)));
-    expect(top(OfflineBanner), lessThan(top(MiniPlayer)));
-    expect(top(MiniPlayer), lessThan(top(FrameTabs)));
+    expect(top(OfflineBanner), lessThan(top(MiniPlayerSection)));
+    expect(top(MiniPlayerSection), lessThan(top(FrameTabs)));
     await teardownTree(tester);
   });
 
@@ -278,7 +278,7 @@ void main() {
     await pumpShell(tester);
     h.audio.showTrack(await track(tester));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(MiniPlayer));
+    await tester.tap(find.byType(MiniPlayerSection));
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
     expect(frameTab('Home').hitTestable(), findsNothing);

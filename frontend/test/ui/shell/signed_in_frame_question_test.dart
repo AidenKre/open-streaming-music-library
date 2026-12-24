@@ -10,8 +10,8 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 
+import '../../features/player/view/player_stage.dart';
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
 import 'signed_in_stage.dart';
@@ -48,7 +48,7 @@ Future<List<String>> _ask(WidgetTester tester) async {
 }
 
 Finder _inPlayer(Finder part) =>
-    find.descendant(of: find.byType(MiniPlayer), matching: part);
+    find.descendant(of: playerSection, matching: part);
 
 void _playerTests() {
   for (final size in [phoneWindow, desktopWindow]) {
@@ -59,10 +59,10 @@ void _playerTests() {
       await _stage.play(tester);
       final answers = await _ask(tester);
 
-      await tester.tap(_inPlayer(find.byIcon(Icons.play_arrow)));
-      await tester.tap(_inPlayer(find.byIcon(Icons.skip_next)));
+      await tester.tap(playerButton('Play'));
+      await tester.tap(playerButton('Next track'));
       await tester.pumpAndSettle();
-      expect(_stage.player.calls, ['toggle', 'next']);
+      expect(_stage.harness.audio.transport, ['toggle', 'next']);
       expect(_question, findsOneWidget);
       expect(answers, isEmpty);
 
@@ -83,7 +83,7 @@ void _coveredFrameTests() {
       'are free again', (tester) async {
     await _stage.show(tester);
     await _stage.play(tester);
-    final onPlayer = tester.getCenter(_inPlayer(find.byIcon(Icons.skip_next)));
+    final onPlayer = tester.getCenter(playerButton('Next track'));
     var presses = 0;
     SessionHost.push(
       tester.element(find.byType(HomePage)),
@@ -112,7 +112,7 @@ void _coveredFrameTests() {
     await tester.tapAt(onPlayer);
     await tester.pumpAndSettle();
     expect(_question, findsOneWidget);
-    expect(_stage.player.calls, ['next']);
+    expect(_stage.harness.audio.transport, ['next']);
     await teardownTree(tester);
   });
 }

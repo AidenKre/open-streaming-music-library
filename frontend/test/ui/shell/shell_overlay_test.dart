@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/services/session_service.dart'
     show ServerBlockedReason;
@@ -8,7 +9,6 @@ import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
@@ -39,20 +39,23 @@ void _pagePlaceTests() {
     await _stage.show(tester);
     expect(tester.getRect(_home).top, tester.getRect(frameTopBar).bottom);
     expect(tester.getRect(_home).bottom, topOfFrameBottom(tester));
-    expect(topOfFrameBottom(tester), phoneWindow.height - 56);
+    expect(topOfFrameBottom(tester), phoneWindow.height - 56 - 56);
     expect(ShellChromeInsets.maybeOf(tester.element(_home)), isNotNull);
     expect(_homeInsets(tester), EdgeInsets.zero);
     await teardownTree(tester);
   });
 
-  testWidgets('the mini player appearing takes its laid-out height from the '
-      'page', (tester) async {
+  testWidgets('the mini player takes its height from the page, as much with a '
+      'track as with nothing playing', (tester) async {
     await _stage.show(tester);
-    final before = tester.getRect(_home).bottom;
+    final player = find.byType(MiniPlayerSection);
+    final idle = tester.getRect(player);
+    expect(idle.height, 56);
+    expect(tester.getRect(_home).bottom, idle.top);
+
     await _stage.play(tester);
-    final player = tester.getSize(find.byType(MiniPlayer)).height;
-    expect(player, greaterThanOrEqualTo(64));
-    expect(tester.getRect(_home).bottom, closeTo(before - player, 0.1));
+    expect(tester.getRect(player), idle);
+    expect(tester.getRect(_home).bottom, idle.top);
     expect(_homeInsets(tester), EdgeInsets.zero);
     await teardownTree(tester);
   });

@@ -3,8 +3,6 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/media_token_binding.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
@@ -37,7 +35,6 @@ class DownloadsHarness extends LibraryHarness {
 
   final downloads = SteeredDownloads();
   late final reads = HeldReads(db);
-  final _isUnserved = testValue(false);
   final _quality = testValue('192');
   ProviderSubscription<DownloadsState>? _page;
 
@@ -46,9 +43,6 @@ class DownloadsHarness extends LibraryHarness {
     downloadManagerProvider.overrideWithValue(downloads),
     browseRepositoryProvider.overrideWithValue(reads),
     downloadQualityProvider.overrideWith((ref) => ref.watch(_quality)),
-    streamsUnavailableNowProvider.overrideWith(
-      (ref) => ref.watch(offlineModeProvider) || ref.watch(_isUnserved),
-    ),
   ];
 
   @override
@@ -145,10 +139,6 @@ class DownloadsHarness extends LibraryHarness {
   /// The first state that [matches]. Fails with the last one when none does.
   Future<DownloadsState> shows(bool Function(DownloadsState state) matches) =>
       firstState(downloadsStateProvider, matches, describe: _describe);
-
-  /// The server gives this device nothing, or something again, while the app
-  /// is online.
-  set isUnserved(bool value) => container.read(_isUnserved.notifier).set(value);
 
   set downloadQuality(String quality) =>
       container.read(_quality.notifier).set(quality);

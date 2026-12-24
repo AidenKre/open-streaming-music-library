@@ -8,12 +8,14 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/recording_queue_player.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
@@ -38,6 +40,7 @@ class PlayerHarness {
         queuePlayerProvider.overrideWith(() => player),
         allowedMotionProvider.overrideWithValue(motion),
         codecSupportProvider.overrideWithValue(codecs),
+        trackSyncProvider.overrideWith(() => librarySync),
         libraryCatalogSyncedProvider.overrideWith(
           (ref) => switch (ref.watch(_synced)) {
             final known? => known,
@@ -59,6 +62,7 @@ class PlayerHarness {
   final RecordingQueuePlayer player;
   final db = testDatabase();
   final conditions = ConditionFakes();
+  final librarySync = RecordingTrackSync();
   final _synced = testValue<bool?>(null);
   late final ProviderContainer container;
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
@@ -12,7 +13,6 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/shell_banner_region.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
 import '../../helpers/frame_parts.dart';
@@ -94,7 +94,7 @@ void main() {
     expect(tester.getSize(region).height, lessThanOrEqualTo(330 * 0.3 + 0.5));
     expect(find.text('Notifications (3)'), findsOneWidget);
     expect(frameTab('Home').hitTestable(), findsOneWidget);
-    expect(find.byType(MiniPlayer).hitTestable(), findsOneWidget);
+    expect(find.byType(MiniPlayerSection).hitTestable(), findsOneWidget);
     // The stale banner's Review is inside the region: scroll to it.
     final review = find.descendant(
       of: find.byType(StaleDownloadsBanner),
@@ -178,7 +178,7 @@ void main() {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     expect(tester.takeException(), isNull);
     expect(topOfFrameBottom(tester), greaterThanOrEqualTo(0));
-    for (final part in [frameTab('Home'), find.byType(MiniPlayer)]) {
+    for (final part in [frameTab('Home'), find.byType(MiniPlayerSection)]) {
       expect(part.hitTestable(), findsOneWidget);
       expect(tester.getRect(part).bottom, lessThanOrEqualTo(260.5));
     }

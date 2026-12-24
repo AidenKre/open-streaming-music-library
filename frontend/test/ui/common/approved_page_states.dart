@@ -62,6 +62,8 @@ class StateScene {
     this.hasWide = true,
     this.moves = false,
     this.hasFocus = false,
+    this.allowsMotion = true,
+    this.isNarrow = false,
     this.onCompact = const DrawnState(),
     this.onWide = const DrawnState(),
   });
@@ -78,6 +80,11 @@ class StateScene {
   /// Whether the card has the focus, for so long that its title scrolls.
   final bool hasFocus;
 
+  final bool allowsMotion;
+
+  /// Whether the page is only as wide as the narrowest phone.
+  final bool isNarrow;
+
   final DrawnState onCompact;
   final DrawnState onWide;
 }
@@ -91,6 +98,7 @@ StateScene _page(
   LoadingLook loading = const LoadingLook(),
   bool moves = false,
   bool hasFocus = false,
+  bool allowsMotion = true,
   DrawnState onCompact = const DrawnState(),
   DrawnState onWide = const DrawnState(),
 }) => StateScene(
@@ -106,6 +114,7 @@ StateScene _page(
   ],
   moves: moves,
   hasFocus: hasFocus,
+  allowsMotion: allowsMotion,
   onCompact: onCompact,
   onWide: onWide,
 );
@@ -351,6 +360,25 @@ final _errorScenes = [
       const ErrorStatus(message: longErrorTitle, canRetry: true),
       hasFocus: hasFocus,
     ),
+  _page(
+    'error_long_without_motion',
+    const ErrorStatus(message: longErrorTitle, canRetry: true),
+    allowsMotion: false,
+  ),
+  StateScene(
+    'error_long_without_motion_narrow',
+    ({required isWide}) => [
+      PageState(
+        status: const ErrorStatus(message: longErrorTitle, canRetry: true),
+        onAction: (_) {},
+        onTryAgain: _ignore,
+        slivers: const [],
+      ),
+    ],
+    hasWide: false,
+    allowsMotion: false,
+    isNarrow: true,
+  ),
 ];
 
 Widget _syncLine(SyncLine line) => SliverPadding(

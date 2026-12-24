@@ -5,6 +5,7 @@ import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import 'covered_page_sample.dart';
+import 'sample_pictures.dart';
 
 /// The approved Home on compact, above its bar.
 const homeOnCompact = SamplePage(
@@ -29,15 +30,25 @@ const homeOnCompact = SamplePage(
     (Rect.fromLTWH(30.6, 147.2, 152, 152), .firstInkPlate),
   ],
   covers: [
-    Rect.fromLTWH(19, 139, 150, 150),
-    Rect.fromLTWH(15, 487, 180, 180),
-    Rect.fromLTWH(195, 487, 180, 180),
+    (Rect.fromLTWH(19, 139, 150, 150), .saltAndSignal),
+    (Rect.fromLTWH(22, 494, 166, 166), .nightGlass),
+    (Rect.fromLTWH(202, 494, 166, 166), .lowTideHymns),
   ],
   tapes: [
     Rect.fromLTWH(61, 138, 55, 14),
     Rect.fromLTWH(58, 486, 64, 14),
     Rect.fromLTWH(260, 486, 64, 14),
   ],
+  onCovers: SamplePage(
+    fills: [
+      (Rect.fromLTWH(140, 612, 44, 44), .textMuted),
+      (Rect.fromLTWH(320, 612, 44, 44), .textMuted),
+    ],
+    words: [
+      ('|>', Offset(153, 624), .title, .textInverse),
+      ('|>', Offset(333, 624), .title, .textInverse),
+    ],
+  ),
   words: [
     ('O', Offset(18.5, 10.5), .displaySmall, .textInverse),
     ('S', Offset(45.5, 12.5), .displaySmall, .textInverse),
@@ -95,13 +106,28 @@ const _widePlates = <(Rect, OsmlColor)>[
   (Rect.fromLTWH(35.2, 116, 252, 252), .secondInkPlate),
   (Rect.fromLTWH(80, 109.6, 252, 252), .firstInkPlate),
 ];
-const _wideCovers = [
-  Rect.fromLTWH(57, 93, 250, 250),
-  Rect.fromLTWH(59, 439, 132, 132),
-  Rect.fromLTWH(223, 439, 132, 132),
-  Rect.fromLTWH(387, 439, 132, 132),
+const _wideCovers = <(Rect, SamplePicture)>[
+  (Rect.fromLTWH(57, 93, 250, 250), .saltAndSignal),
+  (Rect.fromLTWH(59, 439, 132, 132), .saltAndSignal),
+  (Rect.fromLTWH(223, 439, 132, 132), .nightGlass),
+  (Rect.fromLTWH(387, 439, 132, 132), .lowTideHymns),
 ];
 const _wideTapes = [Rect.fromLTWH(141, 92, 64, 14)];
+
+/// The play buttons of the three albums, and the label on the first, which
+/// plays.
+const _wideFillsOnCovers = <(Rect, OsmlColor)>[
+  (Rect.fromLTWH(61, 454, 74, 18), .text),
+  (Rect.fromLTWH(140, 520, 44, 44), .textMuted),
+  (Rect.fromLTWH(304, 520, 44, 44), .textMuted),
+  (Rect.fromLTWH(468, 520, 44, 44), .textMuted),
+];
+const _wideWordsOnCovers = <SampleWords>[
+  ('PLAYING', Offset(65, 455), .detail, .textInverse),
+  ('||', Offset(153, 532), .title, .textInverse),
+  ('|>', Offset(317, 532), .title, .textInverse),
+  ('|>', Offset(481, 532), .title, .textInverse),
+];
 const _wideWords = <SampleWords>[
   ('O', Offset(42.5, 14.5), .displaySmall, .textInverse),
   ('S', Offset(69.5, 16.5), .displaySmall, .textInverse),
@@ -158,14 +184,26 @@ const homeOnWide = SamplePage(
   plates: _widePlates,
   covers: [
     ..._wideCovers,
-    Rect.fromLTWH(880, 192, 40, 40),
-    Rect.fromLTWH(880, 246, 40, 40),
-    Rect.fromLTWH(880, 300, 40, 40),
-    Rect.fromLTWH(880, 354, 40, 40),
-    Rect.fromLTWH(551, 439, 132, 132),
-    Rect.fromLTWH(715, 439, 132, 132),
+    (Rect.fromLTWH(880, 192, 40, 40), .whiteRoom),
+    (Rect.fromLTWH(880, 246, 40, 40), .signalFires),
+    (Rect.fromLTWH(880, 300, 40, 40), .longDivision),
+    (Rect.fromLTWH(880, 354, 40, 40), .twoLamps),
+    (Rect.fromLTWH(551, 439, 132, 132), .cinderRoad),
+    (Rect.fromLTWH(715, 439, 132, 132), .harbourLights),
   ],
   tapes: _wideTapes,
+  onCovers: SamplePage(
+    fills: [
+      ..._wideFillsOnCovers,
+      (Rect.fromLTWH(632, 520, 44, 44), .textMuted),
+      (Rect.fromLTWH(796, 520, 44, 44), .textMuted),
+    ],
+    words: [
+      ..._wideWordsOnCovers,
+      ('|>', Offset(645, 532), .title, .textInverse),
+      ('|>', Offset(809, 532), .title, .textInverse),
+    ],
+  ),
   words: [
     ..._wideWords,
     (r'o\ Search artists, albums, tracks', Offset(899, 107), .body, .textMuted),
@@ -211,16 +249,20 @@ final homeOnWideWithQueue = SamplePage(
   plates: _widePlates,
   covers: [
     ..._wideCovers,
-    Rect.fromLTWH(898, 196, 44, 44),
-    Rect.fromLTWH(920, 304, 40, 40),
-    Rect.fromLTWH(920, 348, 40, 40),
-    Rect.fromLTWH(920, 392, 40, 40),
-    Rect.fromLTWH(920, 436, 40, 40),
-    Rect.fromLTWH(920, 480, 40, 40),
-    Rect.fromLTWH(920, 568, 40, 40),
-    Rect.fromLTWH(920, 612, 40, 40),
+    (Rect.fromLTWH(898, 196, 44, 44), .saltAndSignal),
+    (Rect.fromLTWH(920, 304, 40, 40), .glassHarbour),
+    (Rect.fromLTWH(920, 348, 40, 40), .lowTideHymns),
+    (Rect.fromLTWH(920, 392, 40, 40), .paperOrchard),
+    (Rect.fromLTWH(920, 436, 40, 40), .lowTideHymns),
+    (Rect.fromLTWH(920, 480, 40, 40), .cinderRoad),
+    (Rect.fromLTWH(920, 568, 40, 40), .saltAndSignal),
+    (Rect.fromLTWH(920, 612, 40, 40), .saltAndSignal),
   ],
   tapes: _wideTapes,
+  onCovers: const SamplePage(
+    fills: _wideFillsOnCovers,
+    words: _wideWordsOnCovers,
+  ),
   words: [
     ..._wideWords,
     ('See all  >', Offset(422, 408), .body, .textMuted),
