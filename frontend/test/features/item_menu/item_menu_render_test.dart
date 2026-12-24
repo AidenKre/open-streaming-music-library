@@ -2,9 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
+import 'package:frontend/services/settings_service.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
+import '../../helpers/reduced_motion.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/test_container.dart';
 import '../../ui/design/approved_places.dart';
@@ -77,6 +79,7 @@ void _menuRenders(String theme) {
         '${isAnchored ? 'at its row' : 'as a sheet'}, in the $theme theme', (
       tester,
     ) async {
+      reduceMotion(tester);
       for (final name in menuSamples.keys) {
         await _renderSample(tester, name, isAnchored: isAnchored, theme: theme);
       }
@@ -90,10 +93,15 @@ const _album = LibraryItemSubject(AlbumScope(artistId: 1, albumId: 2));
 void _questionRender(String theme) {
   testWidgets('the question before downloads are deleted, in the $theme '
       'theme', (tester) async {
+    reduceMotion(tester);
     for (final window in [compactWindow, wideWindow]) {
       final app = ItemMenuApp(
         tester,
-        testContainer(offline: false, overrides: ScenarioItems().overrides),
+        testContainer(
+          offline: false,
+          settings: const AppSettings(),
+          overrides: ScenarioItems().overrides,
+        ),
       );
       await captureRenders(
         tester,

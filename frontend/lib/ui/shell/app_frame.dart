@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/ui/design/bottom_bar_ground.dart';
 import 'package:frontend/ui/design/covered_page.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -15,6 +16,7 @@ import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/frame_bottom_bar.dart';
 import 'package:frontend/ui/shell/frame_insets.dart';
 import 'package:frontend/ui/shell/frame_page_area.dart';
+import 'package:frontend/ui/shell/frame_rain.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/shell/queue_place.dart';
@@ -25,7 +27,17 @@ import 'package:frontend/ui/shell/shell_chrome.dart';
 typedef PlayerPartBuilder =
     Widget Function(BuildContext context, VoidCallback openPlayer);
 
-/// What stands around the pages of someone who is signed in.
+/// What stands around the pages of someone who is signed in, and behind them.
+///
+/// Behind all of it lies one printed ground and on that the rain, both as large
+/// as the window, whatever bars, banners or keyboard are on the screen. A part
+/// without a ground of its own shows them. It rains while
+/// [allowedMotionProvider] allows it. The rain lands on the upper edge of what
+/// stands at the bottom: the highest banner, or without banners the bar; on a
+/// wide frame always the bar. From the two ends of that edge it drips down to
+/// the bottom of the window, over all that stands there. While a panel is open,
+/// or anything lies over the route that the frame is on, neither the rain nor a
+/// drip moves or asks for a frame.
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs.
@@ -190,7 +202,9 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   final _bannersKey = GlobalKey();
   final _barKey = GlobalKey();
   final _tabsKey = GlobalKey();
-  final _bannersHeight = ValueNotifier<double>(0);
+
+  /// How high the banners and all bars below them were in the last frame.
+  final _heights = ValueNotifier((banners: 0.0, bar: 0.0));
   double? _toldHeight;
 
   /// Where the queue has a place in the frame that was built last.
@@ -207,7 +221,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   @override
   void dispose() {
     _area.dispose();
-    _bannersHeight.dispose();
+    _heights.dispose();
     super.dispose();
   }
 
@@ -228,9 +242,10 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final tabs = heightOf(_tabsKey);
     final bar = heightOf(_barKey) + tabs;
     _area.setHeights(bar: bar, tabs: tabs);
-    _bannersHeight.value = heightOf(_bannersKey);
+    final banners = heightOf(_bannersKey);
+    _heights.value = (banners: banners, bar: bar);
 
-    final height = _bannersHeight.value + bar;
+    final height = banners + bar;
     if (height == _toldHeight) return;
     _toldHeight = height;
     widget.onBottomHeightChanged(height);
@@ -258,23 +273,66 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     widget.onAskForQueue();
   }
 
+  /// How far below the top of the window the rain lands. Null while nothing
+  /// stands at the bottom, as before the first frame and above a keyboard.
+  double? _landingIn(double height) {
+    final (:banners, :bar) = _heights.value;
+    final standingHeight = _isWide ? bar : banners + bar;
+    return standingHeight == 0 ? null : height - standingHeight;
+  }
+
   // A page gives its bar while it is built, so whatever builds in the layout
   // is around the page and the place of that bar.
   @override
-  Widget build(BuildContext context) => ShimmerGroup(
-    child: LayoutBuilder(
-      builder: (_, constraints) => OsmlLayoutBuilder(
-        builder: (context, layout) {
-          _place = QueuePlace.of(
-            constraints.maxWidth,
-            isWide: layout.atLeast(.wide),
-            leftInset: MediaQuery.paddingOf(context).left,
-          );
-          SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
-          return _buildParts(context, constraints.maxHeight);
-        },
+  Widget build(BuildContext context) {
+    final isRaining = ref.watch(
+      allowedMotionProvider.select((allowed) => allowed.rain),
+    );
+    return ShimmerGroup(
+      child: LayoutBuilder(
+        builder: (_, constraints) => OsmlLayoutBuilder(
+          builder: (context, layout) {
+            _place = QueuePlace.of(
+              constraints.maxWidth,
+              isWide: layout.atLeast(.wide),
+              leftInset: MediaQuery.paddingOf(context).left,
+            );
+            SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
+            final height = constraints.maxHeight;
+            return _buildInRain(
+              height,
+              isRaining: isRaining,
+              parts: _buildParts(context, height),
+            );
+          },
+        ),
       ),
-    ),
+    );
+  }
+
+  /// [parts] between the ground with the rain and what drips over them.
+  Widget _buildInRain(
+    double height, {
+    required bool isRaining,
+    required Widget parts,
+  }) => ValueListenableBuilder(
+    valueListenable: _heights,
+    builder: (_, _, parts) {
+      final edge = _landingIn(height);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          FrameGround(area: _area, isRaining: isRaining, edge: edge),
+          parts!,
+          if (edge != null)
+            Positioned.fill(
+              top: edge,
+              child: FrameDrips(area: _area, isRaining: isRaining),
+            ),
+        ],
+      );
+    },
+    child: parts,
   );
 
   Widget _buildParts(BuildContext context, double height) {
@@ -387,11 +445,11 @@ class _AppFrameState extends ConsumerState<AppFrame> {
   }
 
   Widget _buildPage(MediaQueryData media) => ValueListenableBuilder(
-    valueListenable: _bannersHeight,
-    builder: (_, bannersHeight, page) => MediaQuery(
+    valueListenable: _heights,
+    builder: (_, heights, page) => MediaQuery(
       data: _isWide
           ? media.copyWith(
-              padding: media.padding.copyWith(bottom: bannersHeight),
+              padding: media.padding.copyWith(bottom: heights.banners),
             )
           : media,
       child: page!,
@@ -414,13 +472,33 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     connection: widget.connection,
   );
 
-  Widget _buildBar() => BottomSlotView(
-    place: _pageBarPlace,
-    empty: Builder(
-      builder: (context) => _isWide
-          ? BottomBarGround(child: _buildWideBar(context))
-          : widget.miniPlayer(context, _openPlayer),
-    ),
+  /// Above the tabs the foot of the bar is a strip of the page's colour, so
+  /// that their torn edge is seen against it. Where no bar stands the strip is
+  /// cut off, and the rain shows there.
+  Widget _buildBar() => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      BottomSlotView(
+        place: _pageBarPlace,
+        empty: Builder(
+          builder: (context) => _isWide
+              ? BottomBarGround(child: _buildWideBar(context))
+              : widget.miniPlayer(context, _openPlayer),
+        ),
+      ),
+      if (!_isWide)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: ColoredBox(
+              color: context.osml.color(.background),
+              child: BottomBarGround.edgeRoom,
+            ),
+          ),
+        ),
+    ],
   );
 
   Widget _buildWideBar(BuildContext context) {

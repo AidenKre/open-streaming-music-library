@@ -11,6 +11,7 @@ import 'package:frontend/ui/design/app_mark.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/top_bar/fake_top_bar.dart';
 import '../../helpers/app_fonts.dart';
@@ -79,6 +80,7 @@ const _scenes = [
 
 void main() {
   setUpAll(loadAppFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   _renderTests();
   _narrowRenderTests();

@@ -135,9 +135,9 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
       currentTrackProvider.select((track) => track != null),
     );
     return HomeVisibility(
-      // The ground of the frame, on which the old buttons draw their ink.
+      // For the old parts in the bars of the frame, which has its own ground.
       child: Material(
-        color: context.osml.color(.background),
+        type: .transparency,
         child: AppFrame(
           tab: tab,
           onSelectTab: (tab) => _tabs.currentState!.pressTab(tab),
