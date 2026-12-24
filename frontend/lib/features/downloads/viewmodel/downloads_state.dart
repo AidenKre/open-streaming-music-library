@@ -1,5 +1,6 @@
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/downloads_usage.dart';
 
 /// Shown in place of the three lists of downloads while all are empty.
 const noDownloadsMessage = 'No downloads yet.';
@@ -82,19 +83,6 @@ final class DownloadsState extends ValueEqual {
     damaged,
     usage,
   ];
-}
-
-/// The downloads on this device that play.
-final class DownloadsUsage extends ValueEqual {
-  const DownloadsUsage({required this.trackCount, required this.bytes});
-
-  final int trackCount;
-
-  /// The room they take. Null while it is not known, and when there are none.
-  final int? bytes;
-
-  @override
-  List<Object?> get fields => [trackCount, bytes];
 }
 
 /// The row of one track. What is not known of it is null.

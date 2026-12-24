@@ -90,7 +90,7 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
 
   /// Null while it is not known.
   bool? get _hasDownloads =>
-      switch (ref.watch(downloadedStatsProvider).value?.count) {
+      switch (ref.watch(downloadedStatsProvider).value?.trackCount) {
         null => null,
         final count => count > 0,
       };

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -123,12 +124,10 @@ final downloadReconciliationServiceProvider =
       );
     });
 
-/// Live count and total size of downloaded tracks for the Downloads tab header.
-final downloadedStatsProvider = StreamProvider<({int count, int totalBytes})>((
-  ref,
-) {
-  return ref.watch(databaseProvider).watchDownloadedStats();
-});
+/// The downloads that play, counted again whenever one is added or deleted.
+final downloadedStatsProvider = StreamProvider<DownloadsUsage>(
+  (ref) => ref.watch(databaseProvider).watchDownloadedStats(),
+);
 
 /// Bumps every time a track is downloaded or deleted, so derived providers
 /// (album/artist downloaded badges) can revalidate.
