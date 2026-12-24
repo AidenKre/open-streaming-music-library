@@ -10,7 +10,7 @@ import 'package:frontend/api/api_client.dart'
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
-import 'package:frontend/models/count_text.dart' show formatCount;
+import 'package:frontend/models/count_text.dart' show countText, formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
 import 'package:frontend/models/library_permission_text.dart'
     show libraryPermissionDeniedCode, libraryPermissionText;
@@ -387,6 +387,20 @@ String folderUnreadableText(String folderName) =>
 String moreLeftOutText(int n) =>
     n == 1 ? 'and 1 more file' : 'and ${formatCount(n)} more files';
 
+/// How many files of [run] the storage limit kept from being uploaded; null
+/// when there are none, while the number is unknown, and while the run is still
+/// preparing or waits for its folder.
+String? notUploadedText(UploadRunSummary run) {
+  final files = run.notSentLimit ?? 0;
+  if (files <= 0 ||
+      run.state == UploadRunState.preparing ||
+      run.state == UploadRunState.needsFolder) {
+    return null;
+  }
+  return 'Not uploaded, over your storage limit: '
+      '${countText(files, '1 file', 'files')}';
+}
+
 /// The line of a run, or null for none. "Paused" is read from the
 /// connection, never stored. A run waiting for its folder counts the files
 /// that still need it (the summary's `filesLeft`), whatever the connection.
@@ -406,13 +420,8 @@ String? runLine(
         ? '$ask (1 file left)'
         : '$ask (${formatCount(left)} files left)';
   }
-  final notSent = run.notSentLimit;
-  if (state == UploadRunState.stoppedAtLimit ||
-      (notSent != null && notSent > 0 && state != UploadRunState.preparing)) {
-    if (notSent == null) return null;
-    return 'Not uploaded, over your storage limit: ${formatCount(notSent)} '
-        '${notSent == 1 ? 'file' : 'files'}';
-  }
+  final notUploaded = notUploadedText(run);
+  if (notUploaded != null) return notUploaded;
   final active =
       state == UploadRunState.preparing || state == UploadRunState.sending;
   if (!active) return null;
