@@ -1,6 +1,9 @@
 import 'dart:ui' show ClipOp;
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/shimmer.dart';
@@ -8,6 +11,15 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/typed_frame.dart';
 
 import 'cover_picture.dart';
+import 'printed_cover.dart';
+
+/// How covers are drawn, null until this device's settings are read.
+final coverStyleProvider = Provider<CoverStyle?>((ref) {
+  final settings = ref.watch(settingsProvider);
+  return settings.hasValue || settings.hasError
+      ? settings.get(Setting.coverStyle)
+      : null;
+});
 
 /// What a [Cover] is cut to: [square] for a track and an album, [round] for an
 /// artist.
@@ -16,13 +28,14 @@ enum CoverShape { square, round }
 /// The cover of a track or an album, or the picture of an artist. It fills the
 /// box it is given; what of the picture does not fit in there is cut off.
 ///
-/// While the picture loads, a shimmer in the same shape stands in its place, in
-/// one wave with the others of its [ShimmerGroup]. Without a picture, and after
-/// a load that failed, a [CoverPlaceholder] does, whatever the [shape]. A load
-/// that failed is tried again when the connection returns.
+/// It is drawn in the style that [coverStyleProvider] names, and looks the same
+/// in every theme. While it loads, a shimmer in the same shape stands in its
+/// place, in one wave with the others of its [ShimmerGroup]. Without a picture,
+/// and after a load that failed, a [CoverPlaceholder] does, whatever the
+/// [shape]. A load that failed is tried again when the connection returns.
 ///
 /// A screen reader skips it.
-class Cover extends StatelessWidget {
+class Cover extends ConsumerWidget {
   const Cover(
     this.coverArtId, {
     super.key,
@@ -40,26 +53,41 @@ class Cover extends StatelessWidget {
   final int seed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final shimmer = CoverShimmer(seed: seed);
-    final placeholder = CoverPlaceholder(seed: seed);
+    final loading = switch (shape) {
+      .square => shimmer,
+      .round => ClipOval(child: shimmer),
+    };
+    final missing = CoverPlaceholder(seed: seed);
+
+    Widget picture([CoverPrint? print]) => CoverPicture(
+      coverArtId,
+      print: print,
+      loading: loading,
+      frame: switch (shape) {
+        .square => null,
+        .round => (picture) => ClipOval(child: picture),
+      },
+      missing: missing,
+    );
+
     return ExcludeSemantics(
-      child: switch (shape) {
-        .square => CoverPicture(
-          coverArtId,
-          loading: shimmer,
-          missing: placeholder,
-        ),
-        .round => CoverPicture(
-          coverArtId,
-          loading: ClipOval(child: shimmer),
-          frame: (picture) => ClipOval(child: picture),
-          missing: placeholder,
-        ),
+      child: switch (ref.watch(coverStyleProvider)) {
+        null => coverArtId == null ? missing : loading,
+        .asciiFullColor ||
+        .asciiMutedColor ||
+        .asciiThemeInks => picture(_inFullColour),
+        .plain => picture(),
       },
     );
   }
 }
+
+const CoverPrint _inFullColour = (
+  style: .asciiFullColor,
+  drawing: printInFullColour,
+);
 
 /// The place of a picture there is none of: a typed frame along the edges of
 /// the box it is given, crossed from corner to corner. From a width of 100

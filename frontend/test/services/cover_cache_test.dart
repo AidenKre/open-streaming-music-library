@@ -200,6 +200,31 @@ void _configTests() {
 }
 
 void _keyTests() {
+  test('a drawn picture has a key for each of its sizes, which a plain one '
+      'has not', () {
+    final keys = {
+      for (final style in CoverStyle.values)
+        for (final size in [
+          (width: 512, columns: 62),
+          (width: 640, columns: 62),
+          (width: 512, columns: 47),
+        ])
+          coverCacheKey(_a, style: style, size: size),
+    };
+
+    expect(keys, hasLength(3 * (CoverStyle.values.length - 1) + 1));
+    expect(keys, contains(_a));
+    // Prints of an earlier run are found under it.
+    expect(
+      coverCacheKey(
+        _a,
+        style: CoverStyle.asciiFullColor,
+        size: (width: 512, columns: 62),
+      ),
+      '$_a#asciiFullColor@512/62',
+    );
+  });
+
   test('pictures have one key per URL and style; a plain one is its URL', () {
     final keys = [
       for (final url in [_a, '$_a?size=128', '$_a?size=512', _b])
