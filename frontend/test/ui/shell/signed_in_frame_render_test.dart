@@ -90,7 +90,6 @@ Future<void> _draw(
 
 Future<void> _bringTo(WidgetTester tester, _Shown shown) async {
   await tester.pumpAndSettle();
-  _stage.harness.audio.showPlaying(sampleLibrary.playing, following: 7);
   switch (shown) {
     case .home:
       break;
@@ -104,6 +103,10 @@ Future<void> _bringTo(WidgetTester tester, _Shown shown) async {
       ).open(const OpenAlbum(AlbumScope(artistId: 1, albumId: 10)));
   }
   await tester.pumpAndSettle();
+  // Last, because the bars beside the title of what plays never come to rest.
+  _stage.harness.audio.showPlaying(sampleLibrary.playing, following: 7);
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
 }
 
 /// The places are those of the approved pages.

@@ -18,6 +18,7 @@ import 'package:frontend/ui/widgets/track_tile.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/reduced_motion.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -57,6 +58,7 @@ void main() {
     Size? size,
     double textScale = 1,
   }) async {
+    reduceMotion(tester);
     if (size != null) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
