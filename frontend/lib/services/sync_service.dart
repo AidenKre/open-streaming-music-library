@@ -6,6 +6,7 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
@@ -319,8 +320,7 @@ class SyncService {
         for (final dto in tracks) {
           final meta = dto.metadata;
           if (meta.albumId != null && meta.artistId != null) {
-            // As the server: a blank album is none.
-            final hasAlbumName = meta.album?.trim().isNotEmpty ?? false;
+            final hasAlbumName = namesAlbum(meta.album);
             final albumRow = AlbumsCompanion(
               id: Value(meta.albumId!),
               name: hasAlbumName ? Value(meta.album) : const Value(null),

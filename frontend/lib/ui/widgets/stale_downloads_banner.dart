@@ -78,9 +78,9 @@ class StaleDownloadsBanner extends ConsumerWidget {
 /// and file size (each when known) against the current master's codec and
 /// bitrate. An unknown (null) bitrate is omitted; a real 0 is shown.
 ///
-/// When the downloaded audio is what the server would send now
-/// ([isKeptAudioCurrent]), the change must have been to tags or artwork, so say
-/// that instead of an identical "flac, 900 kbps -> flac, 900 kbps".
+/// When the downloaded audio is, as far as this device can tell, what the
+/// server would send now ([isKeptAudioCurrent]), say that tags or artwork
+/// changed instead of an identical "flac, 900 kbps -> flac, 900 kbps".
 String staleDownloadDiffLabel(TrackUI track) {
   final oldCodec = track.downloadedCodec;
   final newCodec = track.codec;

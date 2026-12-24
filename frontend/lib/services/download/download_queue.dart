@@ -56,8 +56,8 @@ class DownloadJob {
   final int? albumId;
   final int? artistId;
 
-  /// Null without an album; the singles of an artist and year have an
-  /// [albumId] and no title.
+  /// The track's album tag: null, or blank, for a single, though the singles of
+  /// an artist and year have an [albumId].
   final String? albumTitle;
   final int? coverArtId;
 
