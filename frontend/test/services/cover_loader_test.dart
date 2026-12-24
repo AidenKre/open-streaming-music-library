@@ -224,6 +224,22 @@ void _drawnCoverTests() {
     expect(disk.server.urls, [_url]);
   });
 
+  test('a cover whose drawing began before Clear is not kept, one that is '
+      'drawn after it is', () async {
+    final disk = _disk();
+    final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
+    final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
+    expect(await manager.drawnCover(key), isNull);
+
+    await manager.clear();
+    await manager.storeDrawnCover(key, Uint8List(3));
+
+    expect(await disk.cache.sizeInBytes(), 0);
+    expect(await manager.drawnCover(key), isNull);
+    await manager.storeDrawnCover(key, Uint8List(5));
+    expect(await manager.drawnCover(key), hasLength(5));
+  });
+
   test('without a disk cache a drawn cover is not kept', () async {
     final manager = CoverArtCacheManager.noop(api: _api());
     final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);

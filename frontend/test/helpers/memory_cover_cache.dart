@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file/file.dart' as fs;
 import 'package:file/memory.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -26,6 +28,13 @@ class MemoryCoverFiles implements FileSystem {
 /// entry is ever old.
 class MemoryCoverIndex implements CacheInfoRepository {
   final _entries = <String, CacheObject>{};
+
+  /// How often the whole index was read.
+  int fullReads = 0;
+
+  /// How many entries each delete was asked to remove, in order.
+  final deletes = <int>[];
+
   int _ids = 0;
   int _uses = 0;
 
@@ -60,6 +69,8 @@ class MemoryCoverIndex implements CacheInfoRepository {
     CacheObject cacheObject, {
     bool setTouchedToNow = true,
   }) async {
+    // As in the database, an entry that was deleted does not come back.
+    if (!_entries.values.any((entry) => entry.id == cacheObject.id)) return 0;
     _store(cacheObject, cacheObject.id!, setTouchedToNow);
     return 1;
   }
@@ -77,13 +88,17 @@ class MemoryCoverIndex implements CacheInfoRepository {
   @override
   Future<int> deleteAll(Iterable<int> ids) async {
     final gone = ids.toSet();
+    deletes.add(gone.length);
     final before = _entries.length;
     _entries.removeWhere((_, object) => gone.contains(object.id));
     return before - _entries.length;
   }
 
   @override
-  Future<List<CacheObject>> getAllObjects() async => _entries.values.toList();
+  Future<List<CacheObject>> getAllObjects() async {
+    fullReads++;
+    return _entries.values.toList();
+  }
 
   @override
   Future<List<CacheObject>> getObjectsOverCapacity(int capacity) async => [];
@@ -104,7 +119,9 @@ class MemoryCoverIndex implements CacheInfoRepository {
   Future<void> deleteDataFile() async => _entries.clear();
 }
 
-/// The server: answers each URL with [lengthOf] bytes and records requests.
+/// The server: answers each URL with as many bytes as [lengthOf] says when it
+/// is asked, and records requests. While it [holds], an answer waits for
+/// [answerNext].
 class FakeCoverServer extends FileService {
   FakeCoverServer({int Function(String url)? lengthOf})
     : lengthOf = lengthOf ?? ((_) => 40);
@@ -112,7 +129,21 @@ class FakeCoverServer extends FileService {
   final int Function(String url) lengthOf;
   final requests = <({String url, Map<String, String>? headers})>[];
 
+  /// Whether the answer to a request that comes now waits.
+  bool holds = false;
+  final _held = <Completer<void>>[];
+
   List<String> get urls => [for (final r in requests) r.url];
+
+  /// How many answers wait.
+  int get held => _held.length;
+
+  /// Sends the answer that has waited longest.
+  void answerNext() => _held.removeAt(0).complete();
+
+  /// Breaks off the request that has waited longest.
+  void failNext() =>
+      _held.removeAt(0).completeError(StateError('the server is not reached'));
 
   @override
   Future<FileServiceResponse> get(
@@ -120,7 +151,13 @@ class FakeCoverServer extends FileService {
     Map<String, String>? headers,
   }) async {
     requests.add((url: url, headers: headers));
-    return _CoverResponse(lengthOf(url));
+    final response = _CoverResponse(lengthOf(url));
+    if (holds) {
+      final turn = Completer<void>();
+      _held.add(turn);
+      await turn.future;
+    }
+    return response;
   }
 }
 
