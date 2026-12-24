@@ -114,7 +114,7 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
     return GridView.builder(
       controller: controller,
       scrollCacheExtent: coverScrollCacheExtent,
-      // Ends above the shell's floating bottom chrome.
+      // Ends above what the frame lays over it.
       padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 200,

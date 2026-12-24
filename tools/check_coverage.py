@@ -39,7 +39,6 @@ DECLARATION_ONLY = (
     "frontend/lib/services/local_resettable.dart",
     "frontend/lib/ui/design/line_look.dart",
     "frontend/lib/ui/design/tick_box.dart",
-    "frontend/lib/ui/shell/shell_tab.dart",
 )
 
 

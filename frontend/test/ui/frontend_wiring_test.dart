@@ -10,20 +10,14 @@ import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/capabilities.dart';
-import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/devices.dart';
+import '../helpers/no_recovery.dart';
 import '../helpers/recording_queue_player.dart';
 import '../helpers/test_database.dart';
-
-class _NoRecovery extends RecoveryService {
-  _NoRecovery(super.ref);
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async {}
-}
 
 Future<void> _pumpFrontend(
   WidgetTester tester, {
@@ -46,7 +40,7 @@ Future<void> _pumpFrontend(
         queuePlayerProvider.overrideWith(
           () => player ?? RecordingQueuePlayer(),
         ),
-        recoveryServiceProvider.overrideWith(_NoRecovery.new),
+        recoveryServiceProvider.overrideWith(NoRecovery.new),
         capabilitiesProvider.overrideWithValue(iPhoneDevice),
       ],
       child: const Frontend(),

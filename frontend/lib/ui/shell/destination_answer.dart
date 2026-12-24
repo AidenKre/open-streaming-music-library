@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 
 /// What opening a destination comes to.
 sealed class DestinationAnswer {
@@ -13,12 +14,27 @@ sealed class DestinationAnswer {
 
 /// A page above the root of a tab.
 final class OpensPage extends DestinationAnswer {
-  const OpensPage(this.page, {this.tab});
+  const OpensPage(this.page, {this.tab, this.topBar = FrameTopBar.wideOnly});
 
   final Widget page;
 
   /// The tab the page belongs to; null: the shown one, whichever that is.
   final ShellTab? tab;
+
+  /// Where the frame shows its top bar while the page is on top:
+  /// [FrameTopBar.never] for an old page, which has an `AppBar` of its own.
+  final FrameTopBar topBar;
+
+  @override
+  bool get takesPlaceOfScreen => true;
+}
+
+/// An old page that covers the whole frame, with an `AppBar` of its own. It
+/// goes on the session host, on top of what is there, and is on no tab.
+final class OpensAboveFrame extends DestinationAnswer {
+  const OpensAboveFrame(this.page);
+
+  final Widget page;
 
   @override
   bool get takesPlaceOfScreen => true;

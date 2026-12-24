@@ -55,7 +55,7 @@ void main() {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(harness.wrap(const HomePage()));
+    await tester.pumpWidget(harness.wrapSignedIn(const HomePage()));
     // The live recents read runs on the real database.
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
