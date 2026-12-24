@@ -13,8 +13,9 @@ import 'package:frontend/ui/shell/tab_navigators.dart';
 
 import '../fake_session_controls.dart';
 
-/// The tabs of the shell below a session host. The root of each tab and every
-/// page is a [RowsPage], unless [roots] or [pages] has another for it.
+/// The tabs of the shell below a session host, above the place for the bar of a
+/// page. The root of each tab and every page is a [RowsPage], unless [roots] or
+/// [pages] has another for it.
 class TabsHarness {
   TabsHarness(
     this.tester, {
@@ -37,6 +38,7 @@ class TabsHarness {
   int queueRuns = 0;
 
   final _tabs = GlobalKey<TabNavigatorsState>();
+  final _barPlace = BottomSlotPlace();
 
   late final container = ProviderContainer.test(
     overrides: [
@@ -68,10 +70,20 @@ class TabsHarness {
         home: SessionHost(
           pageOf: pageToPush,
           root: Scaffold(
-            body: TabNavigators(
-              key: _tabs,
-              rootOf: (tab) => roots[tab] ?? _rows(tab),
-              mountedTabs: mountedTabs,
+            body: Column(
+              children: [
+                Expanded(
+                  child: PageFrameScope(
+                    place: _barPlace,
+                    child: TabNavigators(
+                      key: _tabs,
+                      rootOf: (tab) => roots[tab] ?? _rows(tab),
+                      mountedTabs: mountedTabs,
+                    ),
+                  ),
+                ),
+                BottomSlotView(place: _barPlace),
+              ],
             ),
           ),
         ),
@@ -106,6 +118,17 @@ class TabsHarness {
 
   /// The first row of the visible page.
   int get firstRow => (_position.pixels / RowsPage.rowHeight).round();
+
+  /// The words in the bar below the tabs, null while no page has one there.
+  String? get bar => tester
+      .widgetList<Text>(
+        find.descendant(
+          of: find.byType(BottomSlotView),
+          matching: find.byType(Text),
+        ),
+      )
+      .singleOrNull
+      ?.data;
 
   /// How often the visible page was told to go to its top.
   int get toTopCount =>
