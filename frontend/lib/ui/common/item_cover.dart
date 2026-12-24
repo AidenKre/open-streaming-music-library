@@ -83,11 +83,7 @@ class ItemCover extends StatelessWidget {
     final taped = Transform.rotate(
       angle: (noiseAt(seed, 1, 73) - 0.5) * _widestTurn * math.pi / 180,
       child: Tape.onCover(
-        ink: isPlaying
-            ? .firstInk
-            : tapeInk == .borderStrong
-            ? .borderStrong
-            : throw UnimplementedError(),
+        ink: isPlaying ? .firstInk : tapeInk,
         seed: seed,
         child: isPasted
             ? CropMarks(outside: 3, child: _Pasted(child: picture))

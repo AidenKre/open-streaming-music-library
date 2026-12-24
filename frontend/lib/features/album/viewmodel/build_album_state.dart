@@ -7,6 +7,7 @@ import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:riverpod/riverpod.dart';
@@ -84,7 +85,7 @@ AlbumHeader _header(AlbumSummary summary) => AlbumHeader(
   coverArtId: summary.album.coverArtId,
   trackCount: summary.trackCount,
   length: durationOfSeconds(summary.duration),
-  codec: summary.codec,
+  codec: AudioCodecFamily.labelOf(summary.codec),
   sampleRateHz: summary.sampleRateHz,
   downloadedCount: summary.downloadedCount,
   downloadedBytes: summary.downloadedBytes,
