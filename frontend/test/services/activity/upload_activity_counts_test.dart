@@ -18,18 +18,11 @@ List<ActivityItem> _itemsFor({
   container
       .read(fakes.overview.notifier)
       .set(
-        UploadsOverview(
+        uploadsOverview(
+          runs,
+          needsAttention: needsAttention,
+          readyForReview: readyForReview,
           availability: availability,
-          counts: UploadCounts(
-            total: needsAttention + readyForReview,
-            inProgress: 0,
-            readyForReview: readyForReview,
-            needsAttention: needsAttention,
-            done: 0,
-            cancelled: 0,
-            expired: 0,
-          ),
-          runs: runs,
         ),
       );
   return container.read(uploadActivityProvider);

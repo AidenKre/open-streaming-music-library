@@ -11,40 +11,32 @@ import '../../helpers/activity_fakes.dart';
 /// conditions for the test to steer. Nothing is reported at the start.
 class NotificationsHarness {
   NotificationsHarness() {
-    container.listen(notificationsStateProvider, (_, _) {});
+    _container.listen(notificationsStateProvider, (_, _) {});
   }
 
   final _fakes = ActivityFakes();
-  late final ProviderContainer container = _fakes.container();
+  late final ProviderContainer _container = _fakes.container();
 
-  NotificationsState get state => container.read(notificationsStateProvider);
+  NotificationsState get state => _container.read(notificationsStateProvider);
 
   NotificationsCommands get commands =>
-      container.read(notificationsCommandsProvider);
+      _container.read(notificationsCommandsProvider);
 
   /// The titles in the pop-up, from the top.
   List<String> get titles => [for (final row in state.rows) row.title];
 
   List<Effect> get effects => [
-    for (final queued in container.read(effectsQueueProvider)) queued.effect,
+    for (final queued in _container.read(effectsQueueProvider)) queued.effect,
   ];
 
   Future<void> offline(bool value) {
     _fakes.conditions.offline = value;
-    return container.pump();
+    return _container.pump();
   }
 
-  Future<void> edits({
-    int pending = 0,
-    int rejected = 0,
-    List<String> waitingFor = const [],
-  }) {
-    _fakes.conditions.edits(
-      pending: pending,
-      rejected: rejected,
-      waitingFor: waitingFor,
-    );
-    return container.pump();
+  Future<void> edits({int pending = 0, int rejected = 0}) {
+    _fakes.conditions.edits(pending: pending, rejected: rejected);
+    return _container.pump();
   }
 
   Future<void> downloads({int waiting = 0, int failed = 0}) => _putDownloads([
@@ -59,36 +51,22 @@ class NotificationsHarness {
 
   Future<void> _putDownloads(List<DownloadJob> jobs) {
     _fakes.downloads.put(jobs);
-    return container.pump();
+    return _container.pump();
   }
 
   /// The one deletion [phase] is about.
   Future<void> deletion(DeleteJobPhase phase) {
     _fakes.deletions.put([deleteJob('op', phase, targets: 3)]);
-    return container.pump();
+    return _container.pump();
   }
 
   Future<void> uploads({
     List<UploadRunSummary> runs = const [],
     int readyForReview = 0,
   }) {
-    container
+    _container
         .read(_fakes.overview.notifier)
-        .set(
-          UploadsOverview(
-            availability: UploadsAvailability.available,
-            runs: runs,
-            counts: UploadCounts(
-              total: readyForReview,
-              inProgress: 0,
-              readyForReview: readyForReview,
-              needsAttention: 0,
-              done: 0,
-              cancelled: 0,
-              expired: 0,
-            ),
-          ),
-        );
-    return container.pump();
+        .set(uploadsOverview(runs, readyForReview: readyForReview));
+    return _container.pump();
   }
 }

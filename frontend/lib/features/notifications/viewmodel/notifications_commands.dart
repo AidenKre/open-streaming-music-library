@@ -1,8 +1,8 @@
 /// What the user can do with the bell, the banners and the pop-up that lists
 /// every notification.
 abstract interface class NotificationsCommands {
-  /// Opens the pop-up: from the bell, the banner or the row of the banners
-  /// behind it.
+  /// Opens the pop-up, which shows every notification, also those whose banner
+  /// is closed.
   void openPopup();
 
   /// Closes the pop-up. What it showed as over leaves the list. Does nothing

@@ -23,8 +23,9 @@ enum ActivitySeverity { info, warning, error }
 
 /// One entry of the activity feed.
 ///
-/// An adapter reports the items whose condition holds now, leaving [cleared]
-/// and [dismissedFromBanner] false; only the feed sets them.
+/// An adapter reports the work that is not over, the conditions that hold and
+/// the counts above 0. It leaves [cleared] and [dismissedFromBanner] false;
+/// only the feed sets them.
 final class ActivityItem extends ValueEqual {
   const ActivityItem({
     required this.id,
@@ -40,8 +41,8 @@ final class ActivityItem extends ValueEqual {
     this.dismissedFromBanner = false,
   });
 
-  /// Stable for as long as the condition is the same one, and unique across
-  /// adapters.
+  /// Stable for as long as it is the same work, condition or count, and unique
+  /// across adapters.
   final String id;
 
   final ActivityKind kind;
