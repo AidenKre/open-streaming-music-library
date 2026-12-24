@@ -2,13 +2,25 @@ import 'package:flutter/widgets.dart';
 
 import 'tokens.dart';
 
-final _laidOut = <(String, double, FontWeight, Color), TextPainter>{};
+final _laidOut = _keptUntilFontsChange();
+
+Map<(String, double, FontWeight, Color), TextPainter> _keptUntilFontsChange() {
+  final kept = <(String, double, FontWeight, Color), TextPainter>{};
+  PaintingBinding.instance.systemFonts.addListener(() {
+    for (final painter in kept.values) {
+      painter.dispose();
+    }
+    kept.clear();
+  });
+  return kept;
+}
 
 /// Types [character] in the text typeface with the middle of its cell at
 /// [middle], for prints made of many characters.
 ///
-/// Every combination is laid out once and kept, so a [color] or a [size] that
-/// changes from frame to frame may only take a few values.
+/// Every combination is laid out once and kept until the fonts change, so a
+/// [color] or a [size] that changes from frame to frame may only take a few
+/// values.
 void typeCharacter(
   Canvas canvas,
   String character,
