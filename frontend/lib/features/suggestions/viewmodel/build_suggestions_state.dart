@@ -31,6 +31,7 @@ SuggestionsState buildSuggestionsState(
               : const ReadyStatus(),
         ),
   ],
+  alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
   isBusy: isBusy,
 );
 

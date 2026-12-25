@@ -1,5 +1,6 @@
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/collection_download.dart';
+import 'package:frontend/models/ui/row_download.dart';
 
 import 'cover.dart' show CoverShape;
 import 'row_words.dart';
@@ -17,6 +18,12 @@ extension ItemKindLook on ItemKind {
     ItemKind.track || ItemKind.album => CoverShape.square,
     ItemKind.artist => CoverShape.round,
   };
+}
+
+extension TrackDownloadOnCard on RowDownload {
+  /// The download of a single track as a card shows it: no more than that it is
+  /// under way.
+  CollectionDownload get onCard => throw UnimplementedError();
 }
 
 /// How the download of an album or an artist, or of a single track on a card,

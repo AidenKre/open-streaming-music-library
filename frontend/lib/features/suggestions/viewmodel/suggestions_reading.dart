@@ -29,6 +29,7 @@ typedef SuggestionRailReading = ({
 typedef SuggestionsReading = ({
   /// What the commands act on. It can be ahead of the rest.
   SuggestionPicks picks,
+  bool alwaysShowsRowMenu,
   List<SuggestionRailReading> rails,
 });
 
@@ -54,6 +55,7 @@ final suggestionsReadingProvider = Provider.autoDispose<SuggestionsReading>((
   );
   return (
     picks: picks,
+    alwaysShowsRowMenu: false,
     rails: [
       for (final rail in SuggestionRail.values)
         if (picks[rail] case final shown?)

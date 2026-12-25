@@ -15,6 +15,7 @@ const noDownloadedSuggestionsMessage = 'No downloaded suggestions';
 final class SuggestionsState extends ValueEqual {
   SuggestionsState({
     required List<ShownSuggestionRail> rails,
+    required this.alwaysShowsRowMenu,
     required this.isBusy,
   }) : rails = List.unmodifiable(rails);
 
@@ -22,11 +23,14 @@ final class SuggestionsState extends ValueEqual {
   /// off or not known yet, and when there is nothing to suggest.
   final List<ShownSuggestionRail> rails;
 
+  /// Whether the '...' of a row does not wait for a pointer over the row.
+  final bool alwaysShowsRowMenu;
+
   /// Whether a command that plays or queues is under way.
   final bool isBusy;
 
   @override
-  List<Object?> get fields => [rails, isBusy];
+  List<Object?> get fields => [rails, alwaysShowsRowMenu, isBusy];
 }
 
 final class ShownSuggestionRail extends ValueEqual {
