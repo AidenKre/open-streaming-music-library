@@ -53,6 +53,18 @@ void _causeTests() {
       ),
       '2 listens from this device are not uploaded yet.',
     ),
+    (
+      'a listen that could not be saved, and claims no failed sync',
+      1,
+      const HistoryDiagnostics(pending: 1, frozenListens: 1),
+      '1 listen could not be saved on this device yet.',
+    ),
+    (
+      'a listen that was saved only later, no more',
+      0,
+      const HistoryDiagnostics(listenError: 'locked'),
+      null,
+    ),
     ('neither', 0, const HistoryDiagnostics(), null),
   ]) {
     test('the note tells of $name', () async {

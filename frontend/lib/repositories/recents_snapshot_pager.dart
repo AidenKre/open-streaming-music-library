@@ -4,10 +4,12 @@ import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The See all snapshot's filter key (value-equal record).
+/// What a snapshot of the recently played lists: only what is on the device or
+/// everything, and one kind or all of them.
 typedef RecentsFilterKey = ({bool downloadedOnly, MediaKind? kind});
 
-/// The first concrete snapshot pager: See all's deduped recents.
+/// Pages a snapshot of what was played, each item once, where it was played
+/// last.
 class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
   RecentsSnapshotPager(this._snapshots, this._recents, this._freshness);
 

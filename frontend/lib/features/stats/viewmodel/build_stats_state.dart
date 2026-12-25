@@ -51,8 +51,10 @@ StatsState buildStatsState(
         canRetry: true,
       ),
       null => const LoadingStatus(),
-      _ when !snapshot.hasHistory => const EmptyStatus(
-        message: noListensMessage,
+      _ when !snapshot.hasHistory => EmptyStatus(
+        message: reading.canHistoryBeMissing
+            ? historyNotSyncedYetMessage
+            : noListensMessage,
       ),
       _ => const ReadyStatus(),
     },
@@ -96,8 +98,15 @@ String? _noteOf(HistoryDiagnostics? diagnostics, int? pendingListens) {
     // Of a number that is not known nothing is said, as of none.
     pendingListens: pendingListens ?? 0,
   );
-  if (note.syncProblem) {
+  if (note.syncFailed) {
     return [historyNotSyncedMessage, ?note.refusal].join(' ');
+  }
+  if (diagnostics?.frozenListens case final unsaved? when unsaved > 0) {
+    return countText(
+      unsaved,
+      '1 listen could not be saved on this device yet.',
+      'listens could not be saved on this device yet.',
+    );
   }
   // Those of the snapshot can have been uploaded since.
   final waiting = diagnostics == null

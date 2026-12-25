@@ -64,7 +64,7 @@ final class LibraryArtistRow extends LibraryCollectionRow {
   final String name;
 
   /// With the Downloaded filter on, of what is on this device. Null until they
-  /// have been read.
+  /// have been read, and in a list that reads none.
   final ArtistFacts? facts;
 
   @override

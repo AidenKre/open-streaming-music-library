@@ -1,6 +1,6 @@
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/listen_for_returns.dart';
+import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -14,7 +14,7 @@ import 'package:riverpod/riverpod.dart';
 final syncAndStorageRowsProvider = Provider.autoDispose<List<SettingsRow>>((
   ref,
 ) {
-  listenForReturns(
+  listenForArrivals(
     ref,
     const OpenSettings(),
     () => ref.read(coverCacheStatusProvider.notifier).readAgain(),

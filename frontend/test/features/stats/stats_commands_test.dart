@@ -23,6 +23,7 @@ void main() {
   _refreshTests();
   _failedRefreshTests();
   _returnTests();
+  _lateAnswerTests();
   _retakeTests();
   _rowTests();
   _goneRowTests();
@@ -139,6 +140,28 @@ void _returnTests() {
     expect(h.sync.userSyncs, isEmpty);
     expect(h.sync.syncs + h.sync.freshSyncs, 0);
     expect(h.historyPasses, isEmpty);
+  });
+}
+
+void _lateAnswerTests() {
+  test('numbers that arrive while another page is shown do not keep the '
+      'return from taking them again', () async {
+    final h = await StatsHarness.create([_december(1)]);
+    h.stats.holdsUp = true;
+    h.press();
+    await turnsUntil(() => h.stats.gates.length == 1, reason: 'a snapshot');
+    h.container
+        .read(navigationCommandsProvider)
+        .open(const OpenRanking(ItemKind.track, LocalAllTimeRange()));
+    h.stopDrawing();
+    h.stats.gates.single.complete();
+    await h.answered(0);
+    await h.hear(_december(2, minutes: 5));
+    h.stats.holdsUp = false;
+    closeTopPage(h.container);
+    h.draw();
+    await h.shows((state) => state.listeningTime == '0 h 15 m');
+    expect(h.stats.asked, hasLength(2));
   });
 }
 

@@ -11,8 +11,8 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
-import 'package:frontend/models/app/listen_for_returns.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/first_weekday.dart';
@@ -46,6 +46,9 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
   StatsSnapshot? _snapshot;
   bool _hasFailed = false;
 
+  /// The `historySyncedAt` of the reading when it was asked for.
+  DateTime? _snapshotSyncedAt;
+
   /// How many snapshots were asked for: only the last one may be shown.
   int _asked = 0;
   bool _isRefreshing = false;
@@ -53,7 +56,7 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
   @override
   StatsState build() {
     keepWhileOpen(ref, const OpenStats());
-    listenForReturns(ref, const OpenStats(), () => unawaited(_takeSnapshot()));
+    listenForArrivals(ref, const OpenStats(), () => unawaited(_takeSnapshot()));
     _reading = ref.watch(
       statsReadingProvider((
         snapshot: _snapshot,
@@ -63,6 +66,10 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
     if (!_isOpened) {
       _isOpened = true;
       _period = _periodOf(_frame, _reading.today);
+      unawaited(_takeSnapshot());
+    } else if (!(_snapshot?.hasHistory ?? true) &&
+        _reading.historySyncedAt != _snapshotSyncedAt) {
+      // The first listens may have come with that sync.
       unawaited(_takeSnapshot());
     }
     return _currentState();
@@ -88,6 +95,7 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
 
   Future<void> _takeSnapshot() async {
     final number = ++_asked;
+    _snapshotSyncedAt = _reading.historySyncedAt;
     _hasFailed = false;
     StatsSnapshot? taken;
     try {

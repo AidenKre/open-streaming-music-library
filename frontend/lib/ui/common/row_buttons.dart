@@ -111,6 +111,41 @@ class RowMoreButton extends StatelessWidget {
   }
 }
 
+/// The x at the end of a row, which takes its item out of the list, with the
+/// gap before it. A screen reader finds a button named 'Remove' and the
+/// [title].
+class RowRemoveButton extends StatelessWidget {
+  const RowRemoveButton({super.key, required this.title, required this.onTap});
+
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 6),
+    child: SizedBox.square(
+      dimension: 44,
+      child: Pressable(
+        onTap: onTap,
+        builder: (_, states) => Semantics(
+          button: true,
+          child: Center(
+            child: PressedGround(
+              isPressed: states.contains(WidgetState.pressed),
+              child: Sign(
+                .close,
+                label: 'Remove $title',
+                size: .small,
+                ink: .textMuted,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// '...' at the end of a row, [gap] pixels after what is before it. While it is
 /// not shown its room stays, so that nothing moves when it comes.
 class RowMoreSlot extends StatelessWidget {

@@ -33,6 +33,10 @@ enum TrackColumn {
 /// '...' is the only button, and with a [tickBox] there is none. A press on a
 /// button is not a tap on the row.
 ///
+/// With [onRemove] it is a row of a queue: an x is its only button and always
+/// stands at the end, and the track is one that can be gone to even while it
+/// cannot play.
+///
 /// A screen reader finds the row as one item that says its title and all it
 /// shows, with the action 'More actions' where there is an [onLongPress], and
 /// each button as an item of its own.
@@ -63,12 +67,17 @@ class TrackRow extends StatelessWidget {
     this.onRightClick,
     this.onMore,
     this.onDownload,
-  });
+    this.onRemove,
+  }) : assert(
+         onRemove == null || (cover != null && onMore == null),
+         'A row of a queue has a cover, and its x stands where "..." would.',
+       );
 
   /// What the callbacks are given. Never shown.
   final String id;
 
-  /// Its place on the album or in the queue.
+  /// Its place on the album or in the queue. In a row with [onRemove] its room
+  /// stays without one.
   final int? number;
 
   /// The picture, in a square that the row sizes. It is not spoken.
@@ -101,7 +110,8 @@ class TrackRow extends StatelessWidget {
   final bool isPlaying;
 
   /// Whether it plays after the current track: marked 'NEXT', unless it
-  /// [isPlaying] itself.
+  /// [isPlaying] itself. In a queue, with a [number] and a [cover], the ink of
+  /// the number and the weight of the title mark it instead.
   final bool isNext;
 
   /// Shown as 'Waiting', 'Downloading 45%', 'Saved · 192 kbps' or 'Damaged'.
@@ -122,7 +132,7 @@ class TrackRow extends StatelessWidget {
 
   /// Whether the track can play now. One that cannot is dimmed and reports no
   /// tap, but its menu still opens. With a [tickBox] it does report a tap, for
-  /// it can be picked.
+  /// it can be picked, and so it does with [onRemove].
   final bool canPlay;
 
   /// The box at its start while the user picks tracks; null at other times. A
@@ -157,6 +167,9 @@ class TrackRow extends StatelessWidget {
   /// 'Download again' is shown.
   final ValueChanged<String>? onDownload;
 
+  /// Called for the x, which takes the track out of its list.
+  final ValueChanged<String>? onRemove;
+
   @override
   Widget build(BuildContext context) {
     assert(
@@ -171,7 +184,7 @@ class TrackRow extends StatelessWidget {
       id: id,
       spokenText: spokenText,
       tickBox: tickBox,
-      takesTap: tickBox?.canBePicked ?? canPlay,
+      takesTap: tickBox?.canBePicked ?? (canPlay || onRemove != null),
       actions: actions,
       onTap: onTap,
       onLongPress: onLongPress,

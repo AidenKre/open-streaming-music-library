@@ -8,6 +8,7 @@ import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
@@ -260,13 +261,6 @@ extension LibraryRows on LibraryState {
           LibraryTrackRow() => true,
         },
       );
-}
-
-extension on LibraryRow {
-  String get name => switch (this) {
-    LibraryArtistRow(:final name) => name,
-    LibraryAlbumRow(:final title) || LibraryTrackRow(:final title) => title,
-  };
 }
 
 String _describe(LibraryState? state) => state == null

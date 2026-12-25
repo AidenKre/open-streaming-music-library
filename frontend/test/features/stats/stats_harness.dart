@@ -16,9 +16,11 @@ import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/listening_stats_service.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_audio_focus.dart' show FakeTimers;
@@ -69,6 +71,7 @@ class StatsHarness extends LibraryHarness {
     String locale = mondayFirst,
     bool offline = false,
   }) async {
+    SharedPreferences.setMockInitialValues({});
     final harness = StatsHarness._(
       listens,
       locale,
@@ -170,6 +173,12 @@ class StatsHarness extends LibraryHarness {
   /// What is known of the history sync.
   set diagnostics(HistoryDiagnostics value) =>
       container.read(_diagnostics.notifier).set(value);
+
+  /// The first history sync of this device, or another one, ends well.
+  Future<void> historySynced() => container
+      .read(lastSyncsProvider.notifier)
+      .start(SyncJob.history)
+      .endedWell();
 
   StatsState get state => container.read(statsStateProvider);
 

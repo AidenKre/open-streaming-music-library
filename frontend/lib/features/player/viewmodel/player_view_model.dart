@@ -21,6 +21,7 @@ import 'package:frontend/providers/whole_library_provider.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/queue_facts.dart';
 import 'package:riverpod/riverpod.dart';
 
 class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
@@ -30,8 +31,16 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
     final processing = ref.watch(
       queuePlayerProvider.select((player) => player.playback.processing),
     );
+    final addedByHand = track == null
+        ? null
+        : ref.watch(currentAddedByHandProvider);
+    // Followed for an added track too, so that it is known at the next skip.
+    final origin = track == null ? null : ref.watch(queueOriginProvider);
     return PlayerState(
       track: track == null ? null : _trackState(track),
+      source: addedByHand == false ? origin : null,
+      addedByHand: addedByHand ?? false,
+      next: track == null ? null : _nextTrack(),
       nothingPlayingHint: track == null ? _nothingPlayingHint() : null,
       playing: ref.watch(audioPlayWhenReadyProvider),
       loading: switch (processing) {
@@ -50,7 +59,13 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
     );
   }
 
+  NextTrack? _nextTrack() => switch (ref.watch(nextTrackProvider)) {
+    null => null,
+    final next => (title: trackTitleOrUnknown(next.title), artist: next.artist),
+  };
+
   PlayerTrack _trackState(TrackUI track) {
+    final scope = TrackScope(track);
     final unsupported = ref
         .watch(codecSupportProvider)
         .unsupportedCodecOf(track);
@@ -63,6 +78,8 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
       unsupportedCodec: unsupported == null
           ? null
           : unsupportedCodecSentence(unsupported),
+      canGoToAlbum: scope.album != null,
+      canGoToArtist: scope.artist != null,
     );
   }
 
@@ -148,11 +165,28 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   void pressNowPlaying() => _effects.open(const OpenPlayer());
 
   @override
-  void pressMore(Rect anchor) {
-    final track = ref.read(currentTrackProvider);
-    if (track == null) return;
-    _effects.open(OpenItemMenu(LibraryItemSubject(TrackScope(track)), anchor));
+  void pressGoToAlbum() {
+    if (_trackScope?.album case final album?) _effects.open(OpenAlbum(album));
   }
+
+  @override
+  void pressGoToArtist() {
+    if (_trackScope?.artist case final artist?) {
+      _effects.open(OpenArtist(artist));
+    }
+  }
+
+  @override
+  void pressMore(Rect anchor) {
+    final scope = _trackScope;
+    if (scope == null) return;
+    _effects.open(OpenItemMenu(LibraryItemSubject(scope), anchor));
+  }
+
+  TrackScope? get _trackScope => switch (ref.read(currentTrackProvider)) {
+    null => null,
+    final track => TrackScope(track),
+  };
 }
 
 final _deviceHasNoTracksProvider = StreamProvider<bool>(

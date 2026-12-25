@@ -9,6 +9,10 @@ const statsLoadFailedMessage = "Couldn't load your listening stats.";
 /// Shown while nothing was ever listened to.
 const noListensMessage = 'Play music to start building your listening history.';
 
+/// Shown instead of [noListensMessage] while the server may know of listens:
+/// before the first history sync of this device has ended.
+const historyNotSyncedYetMessage = 'Your listening history has not synced yet.';
+
 const historyNotSyncedMessage = "Couldn't sync your listening history.";
 
 /// Shown at a row whose item has left the library.

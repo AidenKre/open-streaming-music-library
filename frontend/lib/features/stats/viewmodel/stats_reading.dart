@@ -9,6 +9,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/listening_stats_service.dart';
 import 'package:frontend/services/today.dart';
@@ -34,6 +35,10 @@ typedef StatsReading = ({
 
   /// Null while unknown.
   HistoryDiagnostics? diagnostics,
+
+  /// When the history last synced well; null when it never did, and while that
+  /// is not known.
+  DateTime? historySyncedAt,
   DateTime today,
   StatsSnapshot? snapshot,
 
@@ -45,6 +50,13 @@ typedef StatsReading = ({
   Set<DateTime> listenDates,
 });
 
+extension HistoryOfReading on StatsReading {
+  /// Whether the server may have listens that no sync has brought here yet.
+  bool get canHistoryBeMissing =>
+      historySyncedAt == null &&
+      !(diagnostics?.waitingForServerSupport ?? false);
+}
+
 /// The one provider the view model watches, so that no change reaches it while
 /// its page is not drawn (see `keepWhileOpen`).
 final statsReadingProvider = Provider.autoDispose
@@ -54,6 +66,10 @@ final statsReadingProvider = Provider.autoDispose
         syncLine: ref.watch(syncLineProvider),
         isOffline: ref.watch(offlineModeProvider),
         diagnostics: ref.watch(historyDiagnosticsProvider).value,
+        historySyncedAt: ref
+            .watch(lastSyncsProvider)
+            .value
+            ?.endedAt[SyncJob.history],
         today: ref.watch(todayProvider),
         snapshot: snapshot,
         items: snapshot == null ? const {} : _watchItems(ref, snapshot),

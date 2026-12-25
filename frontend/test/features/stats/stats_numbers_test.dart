@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/stats_period.dart';
+import 'package:frontend/services/history/history_diagnostics.dart';
 
 import 'stats_harness.dart';
 
@@ -240,8 +241,9 @@ void _emptyTests() {
   test('a period without a listen has zeros and no scale, and the page says '
       'so only when nothing was ever listened to', () async {
     final h = await StatsHarness.create([]);
+    await h.historySynced();
     final none = await h.open();
-    expect(none.status, const EmptyStatus(message: noListensMessage));
+    expect(none.status, _nothingHeard);
 
     await h.hear(listen(winter(2026, 11, 30)));
     h.commands.setFrame(StatsFrame.day);
@@ -256,4 +258,31 @@ void _emptyTests() {
     h.commands.setFrame(StatsFrame.allTime);
     expect((await h.showsNumbers()).numbers!.since, 'Since 30 Nov 2026');
   });
+
+  test('before the first history sync the page does not say that nothing was '
+      'listened to, and shows the listens that came with it', () async {
+    final h = await StatsHarness.create([]);
+    expect(
+      (await h.open()).status,
+      const EmptyStatus(message: historyNotSyncedYetMessage),
+    );
+    await h.hear(listen(winter(2026, 12, 2)));
+    await h.historySynced();
+    await h.shows((state) => state.listeningTime == '0 h 10 m');
+    expect(h.state.status, const ReadyStatus());
+
+    final asked = h.stats.asked.length;
+    await h.historySynced();
+    await h.container.pump();
+    expect(h.stats.asked, hasLength(asked), reason: 'numbers stay as taken');
+  });
+
+  test('a server that syncs no history has none to wait for', () async {
+    final h = await StatsHarness.create([]);
+    await h.open();
+    h.diagnostics = const HistoryDiagnostics(waitingForServerSupport: true);
+    await h.shows((state) => state.status == _nothingHeard);
+  });
 }
+
+const _nothingHeard = EmptyStatus(message: noListensMessage);

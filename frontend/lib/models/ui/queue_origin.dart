@@ -2,6 +2,11 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 
+/// The order that a queue plays its source in, as a person reads it after the
+/// name of a [QueueOrigin].
+String queueOrderName({required bool isShuffled}) =>
+    isShuffled ? 'shuffled' : 'in order';
+
 /// Where the tracks of a queue come from, as the library names it now.
 sealed class QueueOrigin extends ValueEqual {
   const QueueOrigin();

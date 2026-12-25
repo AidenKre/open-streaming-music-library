@@ -8,6 +8,7 @@ import 'track_row.dart';
 import 'track_row_on_one_line.dart';
 import 'track_row_on_two_lines.dart';
 import 'track_row_parts.dart';
+import 'track_row_words.dart';
 
 /// How a [TrackRow] is drawn.
 class TrackRowFace extends StatelessWidget {
@@ -42,11 +43,13 @@ class TrackRowFace extends StatelessWidget {
   }
 
   double get _left {
-    final isInLine = _isWide || _isPicking || (_hasCover && row.number == null);
+    final isInLine = _isWide || _isPicking || (_hasCover && !row.isInQueue);
     return isInLine ? CoverRowMeasures.left(isWide: _isWide) : 18;
   }
 
   double get _right {
+    // The target of the x reaches past the end of what else the page has.
+    if (row.onRemove != null) return _isWide ? 0 : 2;
     if (_isWide && _hasMore && !_hasCover) return 10;
     final right = CoverRowMeasures.right(isWide: _isWide, hasMore: _hasMore);
     // A compact row with a number ends 4 pixels nearer to the edge.
@@ -75,6 +78,8 @@ class TrackRowFace extends StatelessWidget {
           _lead,
           Expanded(child: _body()),
           if (_hasMore) _more(),
+          if (row.onRemove case final onRemove?)
+            RowRemoveButton(title: row.title, onTap: () => onRemove(row.id)),
         ],
       ),
     ),
