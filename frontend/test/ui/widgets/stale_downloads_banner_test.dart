@@ -218,7 +218,7 @@ void main() {
     );
     await container
         .read(settingsProvider.notifier)
-        .setNotifyStaleDownloads(false);
+        .set(Setting.notifyStaleDownloads, false);
     await tester.pump();
 
     expect(bannerText, findsNothing);
@@ -484,7 +484,7 @@ void main() {
 
       await tapRedownloadAndWait(tester, find.byTooltip('Re-download'));
 
-      final job = manager.snapshot().single;
+      final job = manager.state.jobs.single;
       expect(job.uuidId, 'abc');
       expect(job.quality, '192', reason: 'the stored downloadedQuality');
       expect(job.isQueued, isTrue);
@@ -525,7 +525,7 @@ void main() {
 
       await tapRedownloadAndWait(tester, find.byTooltip('Re-download'));
 
-      expect(manager.snapshot().single.quality, '320');
+      expect(manager.state.jobs.single.quality, '320');
       expect(find.text('Re-download queued'), findsOneWidget);
 
       await teardownTree(tester);
@@ -591,7 +591,7 @@ void main() {
     await tapRedownloadAndWait(tester, find.text('Re-download all'));
 
     final jobs = {
-      for (final j in manager.snapshot())
+      for (final j in manager.state.jobs)
         j.uuidId: (j.quality, j.replacesFilePath),
     };
     expect(jobs, {'a': ('192', pathA), 'b': ('original', pathB)});
@@ -638,7 +638,7 @@ void main() {
 
     await tapRedownloadAndWait(tester, find.byTooltip('Re-download'));
 
-    expect(manager.snapshot(), isEmpty);
+    expect(manager.state.jobs, isEmpty);
     // No "Try again.".
     expect(find.text("Couldn't queue re-download."), findsOneWidget);
     expect(find.text('Re-download queued'), findsNothing);
@@ -679,7 +679,7 @@ void main() {
 
       await tapRedownloadAndWait(tester, find.text('Re-download all'));
 
-      expect(manager.snapshot().map((j) => j.uuidId), ['b']);
+      expect(manager.state.jobs.map((j) => j.uuidId), ['b']);
       expect(
         find.text("Couldn't queue re-download for 1 of 2 tracks."),
         findsOneWidget,
@@ -713,9 +713,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('sheet actions go through DownloadsControls (SC-26)', (
-    tester,
-  ) async {
+  testWidgets('sheet actions go through DownloadsControls', (tester) async {
     await _insertTrack(
       db,
       uuid: 'a',
@@ -785,10 +783,8 @@ class _FixedSettings extends SettingsNotifier {
 
   @override
   Future<AppSettings> build() async {
-    return AppSettings(
-      persistedStreamQuality: 'original',
-      downloadQuality: _downloadQuality,
-      notifyStaleDownloads: _notify,
-    );
+    return const AppSettings()
+        .withValue(Setting.downloadQuality, _downloadQuality)
+        .withValue(Setting.notifyStaleDownloads, _notify);
   }
 }

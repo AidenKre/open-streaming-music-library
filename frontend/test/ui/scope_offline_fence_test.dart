@@ -16,21 +16,15 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/ui/player_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/no_recovery.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart' show teardownTree;
 import 'fake_player_controls.dart';
-
-class _NoRecovery extends RecoveryService {
-  _NoRecovery(super.ref);
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async {}
-}
 
 /// The process-lifetime transport: every request waits on [gate], then the
 /// connection drops. Records whether anyone closed it.
@@ -69,7 +63,7 @@ void main() {
       databaseProvider.overrideWithValue(db),
       audioServiceProvider.overrideWithValue(AudioServiceBridge()),
       playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      recoveryServiceProvider.overrideWith(_NoRecovery.new),
+      recoveryServiceProvider.overrideWith(NoRecovery.new),
     ],
     child: const Frontend(),
   );
