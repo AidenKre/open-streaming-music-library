@@ -86,8 +86,8 @@ class UploadImportSync {
 
   /// Requests a library sync when the number of items in the states an
   /// import arrives in (imported / duplicate) is higher than at the last
-  /// event; [stateCounts] is the number of intents in each last state over
-  /// every intent of the sign-in. The first event only sets the baseline.
+  /// event; [stateCounts] is what `UploadIntentStore.watchStateCounts` gives,
+  /// without files never sent. The first event only sets the baseline.
   /// Imports that arrive while a sync runs give one more sync after it; one
   /// during a pending retry is covered by that retry. A sync error is never
   /// thrown to the caller. (An arrival in the same event as the pruning of an

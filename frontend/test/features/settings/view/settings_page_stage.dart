@@ -18,10 +18,12 @@ SettingsRowState settingsRow(
   RowControl control, {
   String? title,
   String? subtitle,
+  String? compactSubtitle,
 }) => SettingsRowState(
   id: id,
   title: title ?? id,
   subtitle: subtitle,
+  compactSubtitle: compactSubtitle,
   control: control,
 );
 

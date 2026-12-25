@@ -196,6 +196,25 @@ final rowKinds = <String, Map<SettingsSection, List<SettingsRowState>>>{
       ),
     ],
   },
+  'marked_switches': {
+    SettingsSection.appearance: [
+      settingsRow(
+        'marked',
+        const SwitchControl(isOn: true, standsOut: true),
+        title: 'Marked',
+        compactSubtitle: 'Short words',
+        subtitle: 'Longer words for a wide page',
+      ),
+      settingsRow('beside marked', _on, title: 'Turned on'),
+      settingsRow(
+        'marked and locked',
+        const SwitchControl(isOn: true, standsOut: true, lockedReason: _locked),
+        title: 'Marked, locked',
+        subtitle: 'With what it does below',
+      ),
+      settingsRow('after marked', _link, title: 'Link'),
+    ],
+  },
   'choices': {
     SettingsSection.playback: [
       settingsRow('chosen', _choice(1), title: 'Chosen'),

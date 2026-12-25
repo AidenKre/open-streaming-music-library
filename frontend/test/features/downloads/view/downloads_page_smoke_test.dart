@@ -37,6 +37,7 @@ void main() {
 final _states = {
   'empty': downloadsState(),
   'empty and offline': downloadsState(isOffline: true),
+  'empty and waiting for the server': downloadsState(isWaitingForServer: true),
   'every list': approvedDownloads,
   'every list, offline': offlineDownloads,
   'every part': fullDownloads(),

@@ -29,7 +29,8 @@ import 'app_frame_wide_samples.dart' show SampleDockedQueue;
 /// Draws [child] in the frame of the app, as the approved pages have it, in
 /// each of [windows], as `<page>_<name>_<width>w_<textScale>x.png`. Once the
 /// covers are there and [prepare] is done, [time] goes by and [expectDrawn]
-/// looks at it. [toast] is shown over the frame where the app shows one.
+/// looks at it. Where it [rains], nothing waits for the page to stand still.
+/// [toast] is shown over the frame where the app shows one.
 Future<void> drawInSampleFrame(
   WidgetTester tester,
   Widget child, {
@@ -47,6 +48,7 @@ Future<void> drawInSampleFrame(
   bool isOffline = false,
   Set<int> covers = const {0},
   bool motion = false,
+  bool rains = false,
   Duration time = Duration.zero,
   Future<void> Function(Size window)? prepare,
   required void Function(Size window) expectDrawn,
@@ -71,6 +73,7 @@ Future<void> drawInSampleFrame(
           offline: TestOffline(isOffline),
           style: .asciiFullColor,
           motion: motion,
+          rains: rains,
           child: osmlApp(
             osmlThemes[theme]!,
             _UnderToast(

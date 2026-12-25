@@ -75,15 +75,13 @@ class SettingsViewModel extends ViewModel<SettingsState>
     id: row.id,
     title: row.title,
     subtitle: row.subtitle,
+    compactSubtitle: row.compactSubtitle,
     control: _controlOf(row, settings),
   );
 
   RowControl _controlOf(SettingsRow row, AsyncValue<AppSettings> settings) =>
       switch (row) {
-        SwitchRow() => SwitchControl(
-          isOn: _valueOf(row, settings),
-          lockedReason: _lockedReasonOf(row, settings),
-        ),
+        SwitchRow() => _switchOf(row, settings),
         ChoiceRow() => ChoiceControl(
           labels: row.labels,
           chosenIndex: _chosenIndexOf(row, settings),
@@ -104,7 +102,17 @@ class SettingsViewModel extends ViewModel<SettingsState>
         ),
       };
 
-  /// Null until the settings are read.
+  SwitchControl _switchOf(SwitchRow row, AsyncValue<AppSettings> settings) {
+    final isOn = row.forcedValue ?? _valueOf(row, settings);
+    return SwitchControl(
+      isOn: isOn,
+      lockedReason: _lockedReasonOf(row, settings),
+      standsOut: row.standsOutWhenOn && (isOn ?? false),
+    );
+  }
+
+  /// The stored value, or the one being stored. Null until the settings are
+  /// read.
   T? _valueOf<T extends Object>(
     DeviceSettingRow<T> row,
     AsyncValue<AppSettings> settings,
