@@ -6,6 +6,7 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/models/upload_review_text.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart';
@@ -20,9 +21,9 @@ typedef ReviewProgress = ({
   bool writesTags,
   bool isSending,
 
-  /// The library's track of the file on screen.
-  String? trackUuid,
-  ReviewOutcome? outcome,
+  /// The library's track of a file on screen or of the outcome.
+  TrackUI? Function(String? itemUuid) trackOf,
+  ({String itemUuid, String text})? outcome,
   String? notice,
 });
 
@@ -47,7 +48,7 @@ UploadReviewState buildUploadReviewState(
       ? null
       : _fileOf(
           view,
-          trackUuid: progress.trackUuid,
+          trackUuid: progress.trackOf(view.itemUuid)?.uuidId,
           isSending: progress.isSending,
         ),
   picture: progress.picture,
@@ -69,7 +70,13 @@ UploadReviewState buildUploadReviewState(
   canGoBack: files.neighbour(-1) != null,
   canGoOn: files.neighbour(1) != null,
   hasNewFiles: files.hasNewFiles(reading.overview),
-  outcome: progress.outcome,
+  outcome: switch (progress.outcome) {
+    null => null,
+    (:final itemUuid, :final text) => ReviewOutcome(
+      text: text,
+      trackUuid: progress.trackOf(itemUuid)?.uuidId,
+    ),
+  },
   duplicateSummary: files.isRead ? files.duplicateSummary : null,
   notice: progress.notice,
   syncLine: reading.syncLine,

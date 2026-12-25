@@ -8,11 +8,13 @@ import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/duplicate_check_fixtures.dart';
 import 'upload_review_harness.dart';
 
 void main() {
   _pictureTests();
   _previewTests();
+  _otherPagesPreviewTests();
   _pauseTests();
   _suggestionTests();
 }
@@ -113,6 +115,34 @@ void _previewTests() {
     await h.shows((state) => !state.preview.isOn);
     h.commands.pressPreview();
     expect(h.player.asked, isEmpty);
+  });
+}
+
+void _otherPagesPreviewTests() {
+  test('a file that ends while another page is drawn leaves the preview of '
+      'that page alone', () async {
+    final h = UploadReviewHarness(files: [file('u2'), file('u1')]);
+    await h.opens();
+    h
+      ..cover()
+      ..player.show(const LibraryTrackPreview('t-9'), PreviewStatus.playing)
+      ..change(file('u2', state: 'imported'));
+    await h.showsFile('u1');
+    expect(h.player.shown, const LibraryTrackPreview('t-9'));
+  });
+
+  test('a possible duplicate that plays stops when the user moves', () async {
+    final h = UploadReviewHarness(
+      files: [
+        file('u2', matches: [libraryMatchJson('t-1')]),
+        file('u1'),
+      ],
+    );
+    await h.opens();
+    h.choices.pressPlayTrack('t-1');
+    expect(h.player.shown, const LibraryTrackPreview('t-1'));
+    h.commands.pressNext();
+    expect(h.player.shown, isNull);
   });
 }
 

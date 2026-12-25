@@ -51,14 +51,34 @@ class ReviewReader {
   /// The number of the last read of all files that began.
   int _lastReadAll = 0;
 
-  /// The tracks that files became, as the library has them.
-  final _tracks = <String, TrackUI?>{};
+  /// The library's tracks that are watched, by their uuids.
+  final _tracks = <String, ProviderSubscription<AsyncValue<TrackUI?>>>{};
 
   UploadReview get _review => _ref.read(uploadReviewProvider);
 
-  /// The library's track of the file [itemUuid]; null until it has one.
+  /// The library's track of the file [itemUuid], one of those of
+  /// [watchTracksOf]; null until it has one.
   TrackUI? trackOf(String? itemUuid) =>
-      _tracks[files[itemUuid ?? '']?.resultTrackUuid];
+      _tracks[files[itemUuid ?? '']?.resultTrackUuid]?.read().value;
+
+  /// Watches the tracks that the files [itemUuids] became, and no others: each
+  /// is read again whenever the library changes.
+  void watchTracksOf(List<String?> itemUuids) {
+    final wanted = {
+      for (final uuid in itemUuids) ?files[uuid ?? '']?.resultTrackUuid,
+    };
+    _tracks.removeWhere((uuid, track) {
+      final isOver = !wanted.contains(uuid);
+      if (isOver) track.close();
+      return isOver;
+    });
+    for (final uuid in wanted) {
+      _tracks[uuid] ??= _ref.listen(
+        libraryTrackProvider(uuid),
+        (_, _) => _onRead(),
+      );
+    }
+  }
 
   /// Reads all files again. Once they were read, it answers why it failed, and
   /// they stay as they were.
@@ -104,7 +124,6 @@ class ReviewReader {
     if (!files.takeAll(list, batches, read)) return;
     failure = null;
     if (isFirst || hasNewBatches) _listenForChanges();
-    list.forEach(_watchTrack);
     if (files.current?.itemUuid != before) _onOtherFile(isFirst: isFirst);
     _onRead();
   }
@@ -153,22 +172,10 @@ class ReviewReader {
       final file = await _review.item(uuid);
       if (!_ref.mounted) return;
       files.take(file, read);
-      _watchTrack(file);
       _onRead();
     } catch (error) {
       final isFinal = error is ApiException && error.isDefinitiveRefusal;
       if (!isFinal) files.unread.add(uuid);
     }
-  }
-
-  void _watchTrack(UploadItem file) {
-    final uuid = file.resultTrackUuid;
-    if (uuid == null || _tracks.containsKey(uuid)) return;
-    final held = _ref.listen(libraryTrackProvider(uuid), (_, track) {
-      _tracks[uuid] = track.value;
-      _onRead();
-    });
-    // Another page can hold the track already, and then no change follows.
-    _tracks[uuid] = held.read().value;
   }
 }

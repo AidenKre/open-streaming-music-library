@@ -58,6 +58,9 @@ class FakeUploadReview implements UploadReview {
   Object? itemError;
   Completer<void>? itemGate;
   Exception? draftError;
+
+  /// When set, backToReview() waits for it.
+  Completer<void>? retryGate;
   Exception? saveError;
 
   /// When set, every item() read waits for its own completer here.
@@ -163,6 +166,7 @@ class FakeUploadReview implements UploadReview {
   @override
   Future<RetryOutcome> backToReview(String itemUuid) async {
     calls.add('backToReview $itemUuid');
+    await retryGate?.future;
     if (retryError != null) throw retryError!;
     return retryOutcome;
   }

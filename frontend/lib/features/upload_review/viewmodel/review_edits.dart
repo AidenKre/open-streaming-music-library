@@ -15,23 +15,33 @@ class ReviewEdits {
   /// Of every file that was shown, also when it has none.
   final _edits = <String, MetadataEdit>{};
 
-  bool isLoaded(String uuid) => _edits.containsKey(uuid);
+  final _unread = <String>{};
+
+  /// Whether the edits of [uuid] were asked for, also when that failed.
+  bool isLoaded(String uuid) => _edits.containsKey(uuid) || isUnread(uuid);
+
+  /// Whether the edits of [uuid] could not be read, so that it can have some.
+  bool isUnread(String? uuid) => _unread.contains(uuid);
 
   MetadataEdit of(String? uuid) => _edits[uuid] ?? const MetadataEdit.empty();
 
+  /// Reads the edits of [uuid] unless that was done; after a failure it tries
+  /// again.
   Future<void> load(String uuid) async {
-    if (isLoaded(uuid)) return;
-    var edit = const MetadataEdit.empty();
+    if (_edits.containsKey(uuid)) return;
     try {
-      edit = await _ref.read(uploadReviewProvider).draftOf(uuid);
+      final edit = await _ref.read(uploadReviewProvider).draftOf(uuid);
+      _edits.putIfAbsent(uuid, () => edit);
+      _unread.remove(uuid);
     } catch (error, stack) {
+      if (!_edits.containsKey(uuid)) _unread.add(uuid);
       _log('The edits of a file could not be read', error, stack);
     }
-    _edits.putIfAbsent(uuid, () => edit);
   }
 
   void set(String uuid, MetadataEdit edit) {
     _edits[uuid] = edit;
+    _unread.remove(uuid);
     unawaited(_keep(uuid, edit));
   }
 

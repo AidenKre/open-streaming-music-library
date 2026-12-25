@@ -103,12 +103,13 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   UploadReviewState _currentState() {
     final file = _files.current;
     final edit = _edits.of(file?.itemUuid);
+    _reader.watchTracksOf([file?.itemUuid, _outcome?.itemUuid]);
     _view = reviewItemViewOf(
       _files,
       _reading.overview,
       chosenFor: _review.chosenDuplicates,
       nowUtcMs: ref.read(clockProvider).nowUtcMs(),
-      hasEdit: edit.isNotEmpty,
+      hasEdit: edit.isNotEmpty || _edits.isUnread(file?.itemUuid),
     );
     return buildUploadReviewState(_reading, _files, _view, (
       failure: _reader.failure?.statusFor(_reading.blocked),
@@ -116,14 +117,8 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
       picture: _picture.shown,
       writesTags: _writesTags,
       isSending: _isSending,
-      trackUuid: _reader.trackOf(file?.itemUuid)?.uuidId,
-      outcome: switch (_outcome) {
-        null => null,
-        (:final itemUuid, :final text) => ReviewOutcome(
-          text: text,
-          trackUuid: _reader.trackOf(itemUuid)?.uuidId,
-        ),
-      },
+      trackOf: _reader.trackOf,
+      outcome: _outcome,
       notice: _notice,
     ));
   }
@@ -137,6 +132,12 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   void _say(String? notice) {
     _notice = notice;
     _show();
+  }
+
+  /// As [_say] about [file], which is named unless it is on screen.
+  void _sayOf(UploadItem file, String? text) {
+    if (file.itemUuid == _files.current?.itemUuid) return _say(text);
+    if (text != null) _say('${file.filename}: $text');
   }
 
   /// Once the files were read, a failure is told only when the user asked for
@@ -173,7 +174,7 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   Future<void> _goTo(String uuid) async {
     final move = ++_moves;
     // A preview that still loads must not begin to sound meanwhile.
-    _preview.close();
+    _preview.closeOwn(state.previews);
     unawaited(_reader.readFile(uuid));
     await _edits.load(uuid);
     if (!ref.mounted || move != _moves || !_files.goTo(uuid)) return;
@@ -183,10 +184,13 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
 
   void _onOtherFile({bool isFirst = false}) {
     final startAt = opened.startAt;
-    if (isFirst && startAt != null && _files.current?.itemUuid != startAt) {
+    final uuid = _files.current?.itemUuid;
+    if (_edits.isUnread(uuid)) {
+      _notice = editsNotLoadedText;
+    } else if (isFirst && startAt != null && uuid != startAt) {
       _notice = startFileGoneText;
     }
-    _preview.close();
+    _preview.closeOwn(state.previews);
     _suggester.stop();
     _writesTags = false;
     _picture.drop();
@@ -211,15 +215,15 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   ) async {
     _say(null);
     try {
-      _say(await action(_review));
+      _sayOf(file, await action(_review));
     } on SubmissionConflict {
-      _say(alreadyImportingText);
+      _sayOf(file, alreadyImportingText);
     } on UploadIntentMissing {
       if (!ref.mounted) return;
       await _readAll();
-      _say(reviewItemNotHereText);
+      _sayOf(file, reviewItemNotHereText);
     } catch (error) {
-      _say(reviewActionFailedText(error));
+      _sayOf(file, reviewActionFailedText(error));
       if (ref.mounted) unawaited(_reader.readFile(file.itemUuid));
     }
   }

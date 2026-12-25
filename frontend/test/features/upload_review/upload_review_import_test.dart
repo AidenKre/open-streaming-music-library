@@ -195,4 +195,21 @@ void _tryAgainTests() {
     expect(state.notice, "This file can't be retried.");
     expect(_sent(h), ['backToReview u1']);
   });
+
+  test('what became of a file that is not on screen any more is told with its '
+      'name', () async {
+    final h = UploadReviewHarness(files: [file('u2'), file('u1')]);
+    await h.opens();
+    h.change(file('u2', state: 'failed'), errorCode: 'upload_source_missing');
+    await h.shows((state) => state.file!.offersTryAgain);
+    h.review.retryOutcome = RetryOutcome.notRetryable;
+    final answer = h.review.retryGate = Completer();
+    h.commands
+      ..pressTryAgainFile(h.shown)
+      ..pressNext();
+    await h.showsFile('u1');
+    answer.complete();
+    final state = await h.shows((state) => state.notice != null);
+    expect(state.notice, "u2.flac: This file can't be retried.");
+  });
 }

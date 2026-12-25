@@ -194,6 +194,27 @@ void _importedTests() {
     expect(h.state.outcome!.trackUuid, 't-1');
   });
 
+  test('only the tracks of the last import and of the file on screen are '
+      'watched', () async {
+    final h = UploadReviewHarness(
+      files: [for (var n = 4; n > 0; n--) file('u$n')],
+    );
+    h.libraryTracks = [for (var n = 4; n > 0; n--) track('t-$n')];
+    await h.opens();
+    for (var n = 4; n > 1; n--) {
+      h.change(file('u$n', state: 'imported', track: 't-$n'));
+      await h.shows((state) => state.outcome?.trackUuid == 't-$n');
+      await h.container.pump();
+      expect(h.watchedTracks, {'t-$n'});
+    }
+    h.commands.pressPrevious();
+    await h.showsFile('u2');
+    h.commands.pressPrevious();
+    await h.shows((state) => state.file!.trackUuid == 't-3');
+    await h.container.pump();
+    expect(h.watchedTracks, {'t-3', 't-2'});
+  });
+
   test('an import of a file that is not on screen moves nothing', () async {
     final h = UploadReviewHarness(files: [file('u3'), file('u2'), file('u1')]);
     await h.opens();

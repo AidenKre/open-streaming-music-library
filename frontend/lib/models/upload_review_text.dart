@@ -10,6 +10,10 @@ String reviewPositionText(int position, int total) =>
 
 const nothingToReviewText = 'Nothing to review right now.';
 
+/// The edits that this device keeps of the file on screen could not be read.
+const editsNotLoadedText =
+    "Couldn't load your edits of this file. It is shown with its own tags.";
+
 /// The review was opened at a file that is not in it.
 const startFileGoneText = 'That file is no longer waiting for review.';
 

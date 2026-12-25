@@ -11,6 +11,7 @@ import 'upload_review_harness.dart';
 
 void main() {
   _keptTests();
+  _unreadTests();
   _droppedTests();
   _changeTests();
   _tagWritingTests();
@@ -119,6 +120,51 @@ void _keptTests() {
     await slow.future;
     await h.container.pump();
     expect(h.fileOnScreen, 'u3');
+  });
+}
+
+void _unreadTests() {
+  test('edits that cannot be read are said so, stay on this device, and are '
+      'read again when the file is shown again', () async {
+    final h = UploadReviewHarness(files: [file('u2'), file('u1')]);
+    h.review
+      ..drafts['u2'] = const MetadataEdit.empty().set('title', 'Kept')
+      ..draftError = Exception('locked');
+    final state = await h.opens();
+    expect(
+      state.notice,
+      "Couldn't load your edits of this file. It is shown with its own tags.",
+    );
+    expect(_editIn(h), isEmpty);
+    expect(h.review.saved, isEmpty);
+
+    h.review.draftError = null;
+    h.commands.pressNext();
+    expect((await h.showsFile('u1')).notice, isNull);
+    h.commands.pressPrevious();
+    expect((await h.showsFile('u2')).notice, isNull);
+    expect(_editIn(h), {'title': 'Kept'});
+  });
+
+  test('a failed file whose edits cannot be read is not sent again without '
+      'them', () async {
+    final h = UploadReviewHarness(
+      files: [file('u1', holdReason: 'import_failed')],
+    );
+    h.review.draftError = Exception('locked');
+    expect((await h.opens()).file!.offersTryAgain, isFalse);
+  });
+
+  test('the summary of the duplicates is not made again for a letter that is '
+      'typed', () async {
+    final h = UploadReviewHarness(files: [file('u2'), file('u1')]);
+    final before = (await h.opens()).duplicateSummary;
+    h.commands.changeTag('title', 'New');
+    expect(h.state.duplicateSummary, same(before));
+    h.review.snap = [file('u2'), file('u1'), file('u0')];
+    h.commands.pressShowNewFiles();
+    final after = await h.shows((s) => s.positionText == 'File 1 of 3');
+    expect(after.duplicateSummary, isNot(same(before)));
   });
 }
 

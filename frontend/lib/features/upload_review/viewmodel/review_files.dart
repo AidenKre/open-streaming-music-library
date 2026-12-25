@@ -67,9 +67,12 @@ class ReviewFiles {
             intents: _heard.values,
           ));
 
-  DuplicateSummary get duplicateSummary => DuplicateSummary.of([
-    for (final uuid in _order) _files[uuid]!,
-  ], sameUpload: _batches);
+  /// Made once for the files as they are: it looks at all of them.
+  DuplicateSummary get duplicateSummary =>
+      _duplicateSummary ??= DuplicateSummary.of([
+        for (final uuid in _order) _files[uuid]!,
+      ], sameUpload: _batches);
+  DuplicateSummary? _duplicateSummary;
 
   /// Call when a read starts; what it brings is taken with the number.
   int beginRead() => _reads.begin();
@@ -107,13 +110,16 @@ class ReviewFiles {
       _lastStates.putIfAbsent(file.itemUuid, () => file.state);
     }
     _batches = batches;
+    _duplicateSummary = null;
     isRead = true;
     return true;
   }
 
   void take(UploadItem file, int read) {
     if (!_files.containsKey(file.itemUuid)) return;
-    if (_reads.accept(file.itemUuid, read)) _files[file.itemUuid] = file;
+    if (!_reads.accept(file.itemUuid, read)) return;
+    _files[file.itemUuid] = file;
+    _duplicateSummary = null;
   }
 
   /// Takes what this device knows of every file now, and tells what changed.

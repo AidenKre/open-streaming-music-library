@@ -98,6 +98,9 @@ class UploadReviewHarness {
 
   /// What each watch of the uploads' states was asked for, oldest first.
   final watchedBatches = <List<String>>[];
+
+  /// The tracks of the library that are watched now.
+  final watchedTracks = <String>{};
   final _states = <String, UploadIntentRecord>{};
   StreamController<List<UploadIntentRecord>>? _stateChanges;
   final _overview = testValue<UploadsOverview?>(uploadsOverview(const []));
@@ -124,9 +127,11 @@ class UploadReviewHarness {
       failureLogProvider.overrideWithValue(
         (message, {name = '', error, stackTrace}) {},
       ),
-      libraryTrackProvider.overrideWith(
-        (ref, uuid) => Stream.value(ref.watch(_tracks)[uuid]),
-      ),
+      libraryTrackProvider.overrideWith((ref, uuid) {
+        watchedTracks.add(uuid);
+        ref.onDispose(() => watchedTracks.remove(uuid));
+        return Stream.value(ref.watch(_tracks)[uuid]);
+      }),
     ],
   );
 

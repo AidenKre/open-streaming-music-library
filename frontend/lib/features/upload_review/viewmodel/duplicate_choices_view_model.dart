@@ -133,19 +133,13 @@ class DuplicateChoicesViewModel extends ViewModel<DuplicateChoices>
   @override
   void pressPlayTrack(String trackUuid) {
     final isPlaying = state.playingTrackUuid == trackUuid;
-    if (!isPlaying && !(state.canPlayTracks && _hasTrack(trackUuid))) return;
+    if (!isPlaying && !(state.canPlayTracks && _file!.names(trackUuid))) return;
     togglePreview(
       ref.read(previewCommandsProvider),
       _preview,
       LibraryTrackPreview(trackUuid),
     );
   }
-
-  bool _hasTrack(String trackUuid) => [
-    for (final banner in _file?.duplicates.banners ?? const <DuplicateBanner>[])
-      ...banner.rows,
-    ...?_file?.conflict?.rows,
-  ].any((row) => row.trackUuid == trackUuid);
 }
 
 final duplicateChoicesProvider = NotifierProvider.autoDispose

@@ -1,10 +1,10 @@
 import 'dart:typed_data';
-
 import 'package:frontend/features/upload_review/viewmodel/upload_review_commands.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
@@ -78,6 +78,12 @@ class UploadReviewState extends ValueEqual {
 
   final SyncLine syncLine;
   final bool canRefresh;
+
+  /// Whether [source] is [file], or a possible duplicate of it.
+  bool previews(PreviewSource source) => switch (source) {
+    StagedUploadPreview(:final itemUuid) => itemUuid == file?.shown.itemUuid,
+    LibraryTrackPreview(:final trackUuid) => file?.names(trackUuid) ?? false,
+  };
 
   @override
   List<Object?> get fields => [
@@ -163,6 +169,12 @@ class ReviewedFile extends ValueEqual {
 
   /// Whether the library's tracks in [duplicates] and [conflict] can play.
   final bool canPlayTracks;
+
+  /// Whether [duplicates] or [conflict] has the library's track [trackUuid].
+  bool names(String trackUuid) => [
+    for (final banner in duplicates.banners) ...banner.rows,
+    ...?conflict?.rows,
+  ].any((row) => row.trackUuid == trackUuid);
 
   @override
   List<Object?> get fields => [
