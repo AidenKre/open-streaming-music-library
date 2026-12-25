@@ -381,7 +381,7 @@ class UploadRunSummary {
        rows = byState.values.fold(0, (a, b) => a + b),
        keptCount = tallyKept,
        waitingForBytes = UploadStateGroup.needsBytesHere.countIn(byState),
-       _unsent = UploadStateGroup.unsent.countIn(byState),
+       unsent = UploadStateGroup.unsent.countIn(byState),
        hasFilesToReview = UploadStateGroup.reviewable.countIn(byState) > 0,
        nothingLeftToDo =
            run.state != UploadRunState.preparing &&
@@ -460,14 +460,8 @@ class UploadRunSummary {
   /// The files the run holds a row, a left-out or a known-on-server count for.
   late final int heldFiles = rows + (leftOut ?? 0) + (alreadyOnServer ?? 0);
 
-  final int _unsent;
-
-  /// The files that need nothing more to arrive: sent, or ended in another way.
-  /// Null while the files found are unknown, and never more than those.
-  late final int? filesDone = switch (filesFound) {
-    final found? => (heldFiles - _unsent).clamp(0, found),
-    null => null,
-  };
+  /// The files whose bytes the server does not have yet.
+  final int unsent;
 
   /// A run that holds fewer files than it found: how many were not added. It
   /// shows on a cancelled run, whatever ended it, and on an Add files run

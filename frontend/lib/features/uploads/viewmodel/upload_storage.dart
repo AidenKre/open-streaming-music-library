@@ -11,10 +11,7 @@ UploadStorageState? uploadStorageOf(UploadUsage? usage) {
   if (usage == null) return null;
   final library = usage.usedText;
   final batch = _batchText(usage);
-  final roomLeft = switch (usage.roomLeftBytes) {
-    final bytes? => formatBytes(bytes),
-    null => null,
-  };
+  final roomLeft = usage.roomLeftText;
   if ((library ?? batch ?? roomLeft) == null) return null;
   return UploadStorageState(
     libraryText: library,

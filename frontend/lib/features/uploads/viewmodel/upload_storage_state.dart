@@ -21,7 +21,8 @@ class UploadStorageState extends ValueEqual {
   /// nothing, without a limit, and while unknown.
   final String? batchText;
 
-  /// Null without a limit and while unknown.
+  /// "10.00 GB", or "At most 10.00 GB" while some track sizes are unknown. Null
+  /// without a limit and while unknown.
   final String? roomLeftText;
 
   @override

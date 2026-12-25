@@ -53,15 +53,19 @@ void _knownTests() {
         libraryText: 'At least 30.00 GB of 50.00 GB',
         usedFraction: 0.6,
         batchText: null,
-        roomLeftText: '20.00 GB',
+        roomLeftText: 'At most 20.00 GB',
       ),
     ]);
   });
 
   test('a library past its limit has no room left, not less', () async {
-    final [card] = await _cards([_usage(library: 45 * _gb)]);
+    final [card, partlyKnown] = await _cards([
+      _usage(library: 45 * _gb),
+      _usage(library: 45 * _gb, sizesUnknown: 2),
+    ]);
     expect(card!.libraryText, '55.00 GB of 50.00 GB');
     expect((card.usedFraction, card.roomLeftText), (1.0, '0 bytes'));
+    expect(partlyKnown!.roomLeftText, '0 bytes');
   });
 
   test('without a limit the card shows the library only', () async {
@@ -97,7 +101,7 @@ void _unknownTests() {
         (null, '3.00 GB', null),
         (null, '3.00 GB', null),
         (null, '3.00 GB', null),
-        (null, '3.00 GB', '10.00 GB'),
+        (null, '3.00 GB', null),
         ('40.00 GB of 50.00 GB', null, '10.00 GB'),
       ],
     );

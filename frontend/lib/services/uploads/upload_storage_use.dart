@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/feature_blocks.dart';
@@ -26,9 +24,15 @@ extension UploadStorageUse on UploadUsage {
     };
   }
 
-  /// Null also without a limit.
-  int? get roomLeftBytes => switch ((usedBytes, limit)) {
-    (final used?, SizeLimitBytes(:final bytes)) => math.max(0, bytes - used),
-    _ => null,
-  };
+  /// "At most 10.00 GB": the limit less [usedBytes]. Null also without a limit.
+  String? get roomLeftText {
+    final (used, unknownSizes) = (usedBytes, librarySizesUnknown);
+    if (used == null || unknownSizes == null) return null;
+    return switch (limit) {
+      SizeLimitBytes(:final bytes) when used >= bytes => formatBytes(0),
+      SizeLimitBytes(:final bytes) =>
+        '${unknownSizes > 0 ? 'At most ' : ''}${formatBytes(bytes - used)}',
+      _ => null,
+    };
+  }
 }

@@ -128,6 +128,32 @@ void _progressTests() {
     expect(progress, const UploadRunProgress(done: 1, total: 9));
   });
 
+  test('files whose rows were deleted long after they ended stay done, and '
+      'those over the storage limit do not become done', () async {
+    final h = await _open([
+      uploadRun('all sent', filesFound: 50, filesPrepared: 50, imported: 1),
+      uploadRun('one left', filesFound: 50, filesPrepared: 50, queued: 1),
+      uploadRun(
+        'over the limit',
+        filesFound: 50,
+        filesPrepared: 50,
+        notSentLimit: 20,
+      ),
+      uploadRun(
+        'stopped',
+        state: UploadRunState.stoppedAtLimit,
+        filesFound: 50,
+        filesPrepared: 40,
+        notSentLimit: 30,
+        queued: 5,
+      ),
+    ]);
+    expect(
+      [for (final run in h.runsState.runs) run.progress!.text],
+      ['50 of 50 done', '49 of 50 done', '30 of 50 done', '15 of 50 done'],
+    );
+  });
+
   test('never more is done than was found', () async {
     final progress = await _progressOf(
       uploadRun('run', filesFound: 3, imported: 4),
