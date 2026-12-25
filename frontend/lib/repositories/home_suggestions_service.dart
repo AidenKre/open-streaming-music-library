@@ -13,9 +13,6 @@ import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The two Home suggestion rails.
-enum SuggestionRail { rediscover, moreFromArtists }
-
 /// One rail's hydrated picks.
 class RailPicks {
   const RailPicks({required this.tracks, required this.emptiedByFilter});

@@ -66,6 +66,36 @@ class SteeredReads extends BrowseRepository {
   /// none.
   final factReads = <Set<int>>[];
 
+  /// What every read of tracks by their uuids waits for.
+  Future<void>? tracksByUuidGate;
+
+  /// Whether reads of tracks by their uuids fail.
+  bool areTracksByUuidFailing = false;
+
+  /// The uuids of every such read, oldest first.
+  final tracksByUuidReads = <List<String>>[];
+
+  /// How many lists of tracks are watched by their uuids now.
+  int openUuidWatches = 0;
+
+  @override
+  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
+    tracksByUuidReads.add(uuids);
+    await tracksByUuidGate;
+    if (areTracksByUuidFailing) throw _diskError();
+    return super.getTracksByUuids(uuids);
+  }
+
+  @override
+  Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) async* {
+    openUuidWatches++;
+    try {
+      yield* super.watchTracksByUuids(uuids);
+    } finally {
+      openUuidWatches--;
+    }
+  }
+
   @override
   Stream<List<TrackUI>> watchTracks({
     AlbumScope? album,

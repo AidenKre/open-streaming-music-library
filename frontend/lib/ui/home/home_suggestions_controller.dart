@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -14,9 +15,6 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_sections.dart';
-
-/// The queue source of a track tapped in a Home suggestion rail.
-const suggestionsQueueSource = 'suggestions';
 
 /// What one Home suggestion rail shows.
 sealed class SuggestionRailState {

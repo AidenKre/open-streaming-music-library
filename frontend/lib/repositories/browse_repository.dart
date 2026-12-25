@@ -529,6 +529,10 @@ class BrowseRepository {
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
+  /// Live form of [getTracksByUuids], in one statement however many there are.
+  Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) =>
+      throw UnimplementedError();
+
   // ── Search ──────────────────────────────────────────────────────────────
 
   /// The one search used by every search surface: the global Search page

@@ -22,6 +22,9 @@ const int artistCap = 10;
 /// Maximum tracks taken per artist.
 const int perArtistCap = 2;
 
+/// The two Home suggestion rails, from the top.
+enum SuggestionRail { rediscover, moreFromArtists }
+
 /// A resolvable catalog track as the snapshot saw it.
 class SuggestionCandidate extends ValueEqual {
   const SuggestionCandidate({

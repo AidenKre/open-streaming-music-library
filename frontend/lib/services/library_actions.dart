@@ -374,6 +374,15 @@ extension StatsTrackPlay on LibraryActionControls {
       playFromList([track], 0, source: listeningStatsQueueSource);
 }
 
+/// The queue source of a track tapped in a suggestion rail.
+const suggestionsQueueSource = 'suggestions';
+
+extension SuggestedTrackPlay on LibraryActionControls {
+  /// A suggestion tap: a new single-track queue and one track click.
+  Future<PlaybackOutcome> playSuggestedTrack(TrackUI track) =>
+      playFromList([track], 0, source: suggestionsQueueSource);
+}
+
 /// Shown when nothing of an item or a collection plays on this device offline.
 const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
 
