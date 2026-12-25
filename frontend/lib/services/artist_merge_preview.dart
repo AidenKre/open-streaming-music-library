@@ -15,34 +15,50 @@ class ArtistMergePreviews {
   /// What the name [newName] does to [artist] when another artist has it; null
   /// when none has, so the edit is a plain rename.
   Future<ArtistMergePreview?> read(ArtistScope artist, String newName) =>
-      _db.transaction(() async {
-        final merge = await _db.artistMergeOf(artist.artistId, newName);
-        if (merge == null) return null;
-        final into = merge.into.id;
-        final counts = await _db.countArtistMerge(artist.artistId, into);
-        final changed = await _db.tracksNamingArtist(artist.artistId);
-        return ArtistMergePreview(
-          into: ArtistScope(artistId: into),
-          intoName: savedName(merge.into.name)!,
-          changedTracks: changed.length,
-          movedAlbums: counts.albums,
-          movedSingles: counts.singles,
-          tracksAfterwards: counts.tracksOfBoth,
-          renamedAlbums: merge.renamedAlbums,
-        );
-      });
+      _read(artist, newName);
 
-  /// What the rename that asks [question] does now, on the library without it:
-  /// its rows show the merge already. Null when no other artist has the name
-  /// any more.
+  Future<ArtistMergePreview?> _read(
+    ArtistScope artist,
+    String newName, {
+    int? changedTracks,
+  }) => _db.transaction(() async {
+    final merge = await _db.artistMergeOf(artist.artistId, newName);
+    if (merge == null) return null;
+    final into = merge.into.id;
+    final counts = await _db.countArtistMerge(artist.artistId, into);
+    final changed =
+        changedTracks ?? (await _db.tracksNamingArtist(artist.artistId)).length;
+    return ArtistMergePreview(
+      into: ArtistScope(artistId: into),
+      intoName: savedName(merge.into.name)!,
+      changedTracks: changed,
+      movedAlbums: counts.albums,
+      movedSingles: counts.singles,
+      tracksAfterwards: counts.tracksOfBoth,
+      renamedAlbums: merge.renamedAlbums,
+    );
+  });
+
+  /// What the rename that asks [question] does now. The rows of the library
+  /// show the merge already, so it is read with the queued edits lifted off
+  /// them; the tags stay renamed. Null when no other artist has the name any
+  /// more.
   Future<ArtistMergePreview?> readQueued(MergeQuestion question) =>
-      throw UnimplementedError();
+      _db.withRowEditsLifted(
+        () => _read(
+          question.renamed,
+          question.newName,
+          changedTracks: question.trackCount,
+        ),
+      );
 }
 
 final artistMergePreviewsProvider = Provider<ArtistMergePreviews>(
   (ref) => ArtistMergePreviews(ref.watch(databaseProvider)),
 );
 
+/// Reading it writes to the tables of the unsent edits, so what watches those
+/// must not start it again.
 final queuedMergeProvider = FutureProvider.autoDispose
     .family<ArtistMergePreview?, MergeQuestion>(
       (ref, question) =>

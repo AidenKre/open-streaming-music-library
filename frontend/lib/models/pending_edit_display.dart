@@ -31,36 +31,58 @@ List<String> editSentences(Iterable<String?> reasons) => [
 String artistMergeQuestion(String name) =>
     'Another artist is now called $name. Renaming would merge the two.';
 
-/// The name a person reads for the track of an unsent edit: the track on this
-/// device (`Title — Artist`, or just `Title`), else the edit's original values
-/// by the same rule, else [unknownTrackName]. Never the track's internal ID.
-String editTrackName({TrackUI? track, String? originalValuesJson}) {
+/// What a person reads of what an unsent edit is about: its name, and whose it
+/// is where that is known and not the name itself.
+typedef EditSubject = ({String name, String? artist});
+
+/// The track of an unsent edit: the track on this device, else the edit's
+/// original values, else [unknownTrackName]. Never the track's internal ID.
+EditSubject editedTrack({TrackUI? track, String? originalValuesJson}) {
   final title = track?.title;
-  if (title != null && title.isNotEmpty) return _name(title, track?.artist);
-  final original = _decodeObject(originalValuesJson);
-  final originalTitle = original?['title'];
-  if (originalTitle is String && originalTitle.isNotEmpty) {
-    final artist = original?['artist'];
-    return _name(originalTitle, artist is String ? artist : null);
+  if (title != null && title.isNotEmpty) {
+    return (name: title, artist: _nameOrNull(track?.artist));
   }
-  return unknownTrackName;
+  final original = _decodeObject(originalValuesJson);
+  return switch (_nameOrNull(original?['title'])) {
+    final title? => (name: title, artist: _nameOrNull(original?['artist'])),
+    null => (name: unknownTrackName, artist: null),
+  };
 }
 
-/// The name a person reads for an edit of a whole album (`Album — Artist`) or
-/// artist that is not saved yet: the one it had before the edit. An album
-/// without a name gathers an artist's singles.
-String editCollectionName({
+/// The whole album or artist of an edit that is not saved yet, by the names
+/// from before the edit. An album without a name gathers an artist's singles.
+EditSubject editedCollection({
   required bool isAlbum,
   required String? originalValuesJson,
 }) {
   final original = _decodeObject(originalValuesJson);
   final artist = original?['artist'] as String?;
-  if (!isAlbum) return artist ?? unknownArtistName;
-  return _name(original?['album'] as String? ?? 'Singles', artist);
+  if (!isAlbum) return (name: artist ?? unknownArtistName, artist: null);
+  return (
+    name: original?['album'] as String? ?? 'Singles',
+    artist: _nameOrNull(artist),
+  );
 }
 
-String _name(String title, String? artist) =>
-    artist == null || artist.isEmpty ? title : '$title — $artist';
+/// [editedTrack] in one line: `Title — Artist`, or just `Title`.
+String editTrackName({TrackUI? track, String? originalValuesJson}) =>
+    _inLine(editedTrack(track: track, originalValuesJson: originalValuesJson));
+
+/// [editedCollection] in one line: `Album — Artist`, or the artist.
+String editCollectionName({
+  required bool isAlbum,
+  required String? originalValuesJson,
+}) => _inLine(
+  editedCollection(isAlbum: isAlbum, originalValuesJson: originalValuesJson),
+);
+
+String _inLine(EditSubject subject) => switch (subject) {
+  (:final name, artist: null) => name,
+  (:final name, :final artist?) => '$name — $artist',
+};
+
+String? _nameOrNull(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
 
 Map<String, dynamic>? _decodeObject(String? json) {
   if (json == null) return null;

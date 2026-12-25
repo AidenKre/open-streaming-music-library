@@ -2,7 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/scenarios/fakes/edit_fakes.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
@@ -18,11 +22,19 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 ///   question before that, and the save.
 /// - `get_info_offline`: a save that waits for the server.
 /// - `get_info_gone`: a sync removes the track.
+///
+/// The edits that need the person, over that page and with their real view
+/// model:
+///
+/// - `edit_conflict`: one conflict, which is kept, and the empty sheet.
+/// - `edit_issues`: one of each kind, answered one after the other.
 List<Scenario> getInfoScenarios() => const [
   Scenario(name: 'get_info_edit', open: _edit),
   Scenario(name: 'get_info_save', open: _save),
   Scenario(name: 'get_info_offline', open: _offline),
   Scenario(name: 'get_info_gone', open: _gone),
+  Scenario(name: 'edit_conflict', open: _conflict),
+  Scenario(name: 'edit_issues', open: _issues),
 ];
 
 final _nightDrive = TrackScope(sampleLibrary.playing);
@@ -31,14 +43,15 @@ final _nightDrive = TrackScope(sampleLibrary.playing);
 /// commands.
 ScenarioScreen _screen(
   ScenarioItems items,
-  List<ScenarioStep> Function(_Page page) stepsOf,
-) {
+  List<ScenarioStep> Function(_Page page) stepsOf, {
+  List<EditIssue> issues = const [],
+}) {
   final page = _Page();
   return ScenarioScreen(
     home: GetInfoPage(track: _nightDrive),
     overrides: [
       ...items.overrides,
-      ...ScenarioEdits(isOffline: items.isOffline).overrides,
+      ...ScenarioEdits(isOffline: items.isOffline, issues: issues).overrides,
     ],
     opener: (context, ref) {
       page.ref = ref;
@@ -63,6 +76,25 @@ class _Page {
     label: label,
     action: action,
     run: () async => press(ref.read(getInfoCommandsProvider(_nightDrive))),
+  );
+
+  /// Opens the sheet of the edits that need the person.
+  ScenarioStep opensIssues() => ScenarioStep(
+    label: 'Edits to review',
+    action: 'open the sheet',
+    run: () async =>
+        ref.read(effectsCommandsProvider).open(const OpenEditConflict()),
+  );
+
+  /// Presses what [press] does on that sheet.
+  ScenarioStep answers(
+    String label, {
+    required String action,
+    required void Function(EditIssuesCommands commands) press,
+  }) => ScenarioStep(
+    label: label,
+    action: action,
+    run: () async => press(ref.read(editIssuesCommandsProvider)),
   );
 
   /// Says yes to the question on the screen.
@@ -145,3 +177,88 @@ ScenarioScreen _gone() {
     ],
   );
 }
+
+final _trackConflict = EditConflict(
+  entryId: 1,
+  name: sampleLibrary.playing.title!,
+  artist: sampleLibrary.playing.artist,
+  trackCount: null,
+  changedTracks: const [],
+);
+
+ScenarioScreen _conflict() => _screen(
+  ScenarioItems(),
+  issues: [_trackConflict],
+  (page) => [
+    page.opensIssues(),
+    page.answers(
+      'Kept',
+      action: 'press Keep mine',
+      press: (commands) => commands.pressKeepMine(1),
+    ),
+    page.answers(
+      'Closed',
+      action: 'press Close',
+      press: (commands) => commands.close(),
+    ),
+  ],
+);
+
+final _oneOfEach = <EditIssue>[
+  _trackConflict,
+  MergeQuestion(
+    entryId: 2,
+    name: 'Mira Veld',
+    trackCount: 8,
+    renamed: const ArtistScope(artistId: 900),
+    newName: sampleLibrary.playing.artist!,
+    question: artistMergeQuestion(sampleLibrary.playing.artist!),
+  ),
+  const RejectedEdit(
+    entryId: 3,
+    name: 'Tidewater',
+    artist: 'Jonas Ekholm',
+    trackCount: 9,
+    reason: 'The album or one of its tracks is no longer on the server.',
+  ),
+  const UnsavedEdit(
+    entryId: 4,
+    name: 'Glass Harbour',
+    artist: 'Jonas Ekholm',
+    trackCount: null,
+    sentence: 'The server has not enough space. Nothing was changed.',
+  ),
+];
+
+ScenarioScreen _issues() => _screen(
+  ScenarioItems(),
+  issues: _oneOfEach,
+  (page) => [
+    page.opensIssues(),
+    page.answers(
+      'What the merge does',
+      action: 'press Review',
+      press: (commands) => commands.pressReview(2),
+    ),
+    page.answers(
+      'Merged',
+      action: 'press Merge artists',
+      press: (commands) => commands.pressMerge(),
+    ),
+    page.answers(
+      'Dismissed',
+      action: 'press Dismiss',
+      press: (commands) => commands.pressDismiss(3),
+    ),
+    page.answers(
+      'Saved',
+      action: 'press Try again',
+      press: (commands) => commands.pressTryAgain(4),
+    ),
+    page.answers(
+      'Closed',
+      action: 'press Decide later',
+      press: (commands) => commands.pressDecideLater(),
+    ),
+  ],
+);

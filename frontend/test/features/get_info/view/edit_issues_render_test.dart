@@ -50,28 +50,39 @@ Future<void> _draw(
   );
 }
 
+/// The approved sheets stand lower on a phone and higher on a wide window than
+/// the panels of the app do, and the app's wide one is 10 pixels wider.
 void _approvedTests() {
-  testWidgets('the question of one conflict stands where the approved sheet '
-      'has it', (tester) async {
+  testWidgets('the parts of the question of one conflict stand on the sheet '
+      'where the approved one has them', (tester) async {
     await _draw(
       tester,
       issueSamples['conflict']!,
       name: 'conflict',
       expectDrawn: (window) {
-        if (window == compactWindow) {
-          expectButtonsAt(tester, const {
-            'Keep mine': Rect.fromLTWH(28, 420, 334, 48),
-            'Take server': Rect.fromLTWH(28, 476, 334, 48),
-            'Decide later': Rect.fromLTWH(28, 532, 334, 48),
-          });
-          return;
-        }
-        // The app's sheet is 10 pixels wider than the approved one.
-        expectButtonsAt(tester, const {
-          'Keep mine': Rect.fromLTWH(750.4, 452, 128.6, 48),
-          'Take server': Rect.fromLTWH(589, 452, 147.4, 48),
-          'Decide later': Rect.fromLTWH(418.2, 452, 156.8, 48),
-        });
+        final isCompact = window == compactWindow;
+        final sheet = tester.getRect(find.byType(Sheet));
+        final approved = isCompact
+            ? const Size(370, 430)
+            : const Size(550, 360);
+        expect(sheet.size.width, closeTo(approved.width, 0.1));
+        expect(sheet.size.height, closeTo(approved.height, 3));
+
+        final onSheet = isCompact
+            ? const {
+                'Keep mine': Rect.fromLTWH(18, 250, 334, 48),
+                'Take server': Rect.fromLTWH(18, 306, 334, 48),
+                'Decide later': Rect.fromLTWH(18, 362, 334, 48),
+              }
+            : const {
+                'Keep mine': Rect.fromLTWH(385.4, 272, 128.6, 48),
+                'Take server': Rect.fromLTWH(224, 272, 147.4, 48),
+                'Decide later': Rect.fromLTWH(53.2, 272, 156.8, 48),
+              };
+        expectButtonsAt(
+          tester,
+          onSheet.map((name, at) => MapEntry(name, at.shift(sheet.topLeft))),
+        );
       },
     );
   });

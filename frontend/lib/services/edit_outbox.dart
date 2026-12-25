@@ -671,7 +671,7 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// Dismiss a rejected edit from the banner/sheet.
+  /// Dismiss a rejected edit that the person has seen.
   Future<void> dismissRejected(int entryId) async {
     final token = await _captureToken();
     // Only while the row is still `rejected`: a sheet can stay open while its
@@ -684,16 +684,6 @@ class EditOutbox implements LossReporter {
       await db.deleteEdit(entryId);
     });
   }
-
-  Stream<List<PendingEdit>> watchConflicts() =>
-      _watchThoseIn(PendingEditStatus.conflicted);
-
-  Stream<List<PendingEdit>> watchRejected() =>
-      _watchThoseIn(PendingEditStatus.rejected);
-
-  Stream<List<PendingEdit>> _watchThoseIn(String status) => (db.select(
-    db.pendingEdits,
-  )..where((t) => t.status.equals(status))).watch();
 
   int? _serverRevisionFrom(ApiException e) {
     final rev = e.details?['current_revision'];
@@ -735,17 +725,6 @@ final editQuestionsProvider = StreamProvider<List<String>>(
       .watch(databaseProvider)
       .watchEditSentences(PendingEditStatus.conflicted),
 );
-
-/// Live list of conflicted edits for the resolution sheet.
-final conflictedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
-  return ref.watch(editOutboxProvider).watchConflicts();
-});
-
-/// Live list of permanently rejected edits for the banner sheet (visible with
-/// their reason until dismissed).
-final rejectedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {
-  return ref.watch(editOutboxProvider).watchRejected();
-});
 
 /// Live list of the batches the server saves in the background.
 final sentBatchEditsProvider = StreamProvider<List<PendingEdit>>(

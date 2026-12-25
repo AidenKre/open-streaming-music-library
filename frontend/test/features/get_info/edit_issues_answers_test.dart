@@ -153,8 +153,10 @@ void _mergeTests() {
   test('in a list the merge is only offered once its question is shown, with '
       'what it does, and Decide later goes back to the list', () async {
     final (h, id) = await asking();
-    await h.app.editTrack('a', {'title': 'Midday'});
-    h.server.change('a', {'genre': 'Theirs'});
+    // Of the other artist, so that it does not wait behind the rename.
+    final revision = h.server.tracks['x']!.revision;
+    await h.app.editTrack('x', {'title': 'Ten'}, baseRevision: revision);
+    h.server.change('x', {'genre': 'Theirs'});
     await h.app.outbox.flush();
     await h.open(count: 2);
     expect(h.state.asked, isNull);
@@ -211,7 +213,8 @@ void _unsavedTests() {
     await h.app.outbox.flush();
     final issue = (await h.open(count: 1)).issues.single as UnsavedEdit;
     expect(issue.sentence, 'Not enough space. Nothing was changed.');
-    expect((h.state.asked, h.state.sending), (null, isEmpty));
+    expect(h.state.asked, isNull);
+    expect(h.state.sending, isEmpty);
 
     final held = h.server.holdOnce();
     h.commands

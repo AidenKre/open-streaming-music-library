@@ -32,6 +32,7 @@ void _runTests() {
     (
       'edit_conflict',
       [
+        'the page',
         'Edit conflict: Decide later, Take server, Keep mine',
         'Edits to review: Close',
         'the page',
@@ -40,6 +41,7 @@ void _runTests() {
     (
       'edit_issues',
       [
+        'the page',
         'Edits to review: Keep mine, Take server, Review, Dismiss, Try again, '
             'Decide later',
         'Merge two artists?: Decide later, Discard rename, Merge artists',

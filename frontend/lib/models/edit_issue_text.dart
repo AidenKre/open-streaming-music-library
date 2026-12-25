@@ -1,5 +1,7 @@
 import 'package:frontend/models/artist_merge_preview.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/edit_issue.dart';
+import 'package:frontend/models/media_kind.dart';
 
 /// The name of the list of all edits that need the person.
 const editIssuesName = 'Edits to review';
@@ -9,24 +11,58 @@ const nothingToReviewMessage = 'Nothing to review';
 const editIssuesFailedMessage = "Couldn't load your edits.";
 
 /// The name of the sheet that asks [question].
-String editQuestionName(EditQuestion question) => throw UnimplementedError();
+String editQuestionName(EditQuestion question) => switch (question) {
+  EditConflict() => 'Edit conflict',
+  MergeQuestion() => 'Merge two artists?',
+};
 
 /// What the person is asked about [question].
-String editQuestionText(EditQuestion question) => throw UnimplementedError();
+String editQuestionText(EditQuestion question) => switch (question) {
+  EditConflict(:final name) =>
+    '“$name” changed on the server since you edited it. Keep your changes '
+        '(re-apply them on top of the server version), or discard them and '
+        'take the server version?',
+  MergeQuestion(:final question) => question,
+};
 
 /// What a list of edits says of [issue]. Its changed tracks follow.
-String editIssueMessage(EditIssue issue) => throw UnimplementedError();
+String editIssueMessage(EditIssue issue) => switch (issue) {
+  EditConflict() =>
+    changedTracksText(issue) ?? 'Changed on the server since you edited it.',
+  MergeQuestion(:final question) => question,
+  RejectedEdit(:final reason) => reason,
+  UnsavedEdit(:final sentence) => sentence,
+};
 
 /// '2 of 11 tracks changed on the server since you edited them:'; null where no
 /// changed track is known by name.
-String? changedTracksText(EditConflict conflict) => throw UnimplementedError();
+String? changedTracksText(EditConflict conflict) {
+  final EditConflict(:changedTracks, :trackCount) = conflict;
+  if (changedTracks.isEmpty || trackCount == null) return null;
+  return '${formatCount(changedTracks.length)} of '
+      '${MediaKind.tracks.countLine(trackCount)} changed on the server since '
+      'you edited ${trackCount == 1 ? 'it' : 'them'}:';
+}
 
 /// What the merge does that gives the artist [oldName] the name of another one.
-String artistMergeText(String oldName, ArtistMergePreview merge) =>
-    throw UnimplementedError();
+String artistMergeText(String oldName, ArtistMergePreview merge) {
+  final ArtistMergePreview(:intoName, :movedAlbums, :movedSingles) = merge;
+  final tracks = MediaKind.tracks.countLine(merge.changedTracks);
+  final afterwards = MediaKind.tracks.countLine(merge.tracksAfterwards);
+  final moved = [
+    if (movedAlbums > 0) MediaKind.albums.countLine(movedAlbums),
+    if (movedSingles > 0) MediaKind.singles.countLine(movedSingles),
+  ].join(' and ');
+  final move = movedAlbums + movedSingles == 1 ? 'moves' : 'move';
+  final after = moved.isEmpty
+      ? '“$intoName” then has $afterwards.'
+      : '$moved $move to “$intoName”, which then has $afterwards.';
+  return '“$oldName” becomes “$intoName” on $tracks. $after';
+}
 
 /// '“Live” becomes “Live (Quintet)”.'
-String renamedAlbumText(RenamedAlbum album) => throw UnimplementedError();
+String renamedAlbumText(RenamedAlbum album) =>
+    '“${album.oldName}” becomes “${album.newName}”.';
 
 const renamedAlbumsText =
     'Albums that both have are kept, not combined. These get another name:';

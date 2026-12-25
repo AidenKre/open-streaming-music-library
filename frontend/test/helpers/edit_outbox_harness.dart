@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
+import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -11,6 +12,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
+import 'package:frontend/services/edit_issues.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 
@@ -229,6 +231,14 @@ class EditOutboxHarness {
   /// What the edits wait for, as the person reads it.
   Future<List<String>> waitingSentences() =>
       db.watchEditSentences(PendingEditStatus.pending).first;
+
+  /// The edits that need the person, as they are now.
+  Future<List<EditIssue>> editIssues() {
+    container
+      ..listen(editIssuesProvider, (_, _) {})
+      ..invalidate(editIssuesProvider);
+    return container.read(editIssuesProvider.future);
+  }
 
   /// What a batch asks of each of its tracks: (base, server's revision).
   Future<Map<String, (int?, int?)>> revisionsOf(String batchId) async {

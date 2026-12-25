@@ -7,7 +7,6 @@ import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
-import 'package:frontend/services/edit_issues.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -41,9 +40,6 @@ Future<EditOutboxHarness> _app(
   );
 }
 
-Future<List<EditIssue>> _issues(EditOutboxHarness h) =>
-    readTestProvider(h.container, editIssuesProvider);
-
 void _groupTests() {
   test('an edit is listed while it is in conflict, rejected or kept with a '
       'sentence of the server, and not while it only waits, is taken from the '
@@ -67,7 +63,7 @@ void _groupTests() {
     await set(second, 'rejected', 'Locked.');
     await set(third, 'conflicted');
 
-    expect(await _issues(h), [
+    expect(await h.editIssues(), [
       UnsavedEdit(
         entryId: first,
         name: 'Alone',
@@ -93,14 +89,14 @@ void _groupTests() {
 
     await set(second, 'rejected');
     expect(
-      ((await _issues(h))[1] as RejectedEdit).reason,
+      ((await h.editIssues())[1] as RejectedEdit).reason,
       'Rejected by the server',
     );
 
     await set(first, 'take_server', 'The disk is full.');
     await set(second, 'sent', 'Locked.');
     expect(
-      [for (final issue in await _issues(h)) issue.entryId],
+      [for (final issue in await h.editIssues()) issue.entryId],
       [third],
       reason: '$fourth has nothing to say',
     );
@@ -131,7 +127,7 @@ void _batchTests() {
       );
     await h.outbox.flush();
 
-    expect(await _issues(h), [
+    expect(await h.editIssues(), [
       EditConflict(
         entryId: (await h.batchEntry(id)).id,
         name: 'Morning',
@@ -157,7 +153,7 @@ void _batchTests() {
     server.answerOnce(diskFull);
     await h.outbox.flush();
 
-    expect(await _issues(h), [
+    expect(await h.editIssues(), [
       RejectedEdit(
         entryId: (await h.batchEntry(artist)).id,
         name: 'The Band',
@@ -180,7 +176,7 @@ void _batchTests() {
     h.offline = true;
     await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
     await h.db.rejectUnsentEditsOfDeletedTracks(['a', 'b']);
-    final issue = (await _issues(h)).single;
+    final issue = (await h.editIssues()).single;
     expect(issue, isA<RejectedEdit>());
     expect((issue.name, issue.trackCount), ('Morning', null));
   });
@@ -200,7 +196,7 @@ void _nameTests() {
         .write(const PendingEditsCompanion(originalValuesJson: Value(null)));
 
     expect(
-      [for (final issue in await _issues(h)) (issue.name, issue.artist)],
+      [for (final issue in await h.editIssues()) (issue.name, issue.artist)],
       [('Noon', 'The Band'), ('Unknown track', null)],
     );
   });
@@ -215,7 +211,7 @@ void _mergeTests() {
     final id = await h.renameThatAsks(server);
     expect(await h.artists(), {3: 'Nonet'}, reason: 'the merge shows');
 
-    final question = (await _issues(h)).single as MergeQuestion;
+    final question = (await h.editIssues()).single as MergeQuestion;
     expect(
       question,
       MergeQuestion(

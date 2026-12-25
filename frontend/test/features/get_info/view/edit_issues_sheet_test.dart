@@ -91,13 +91,13 @@ void _listTests() {
     await stage.open(window: const Size(1280, 1600));
     final names = [
       for (final text in [
-        'In conflict',
+        'IN CONFLICT',
         'Night Drive',
         'Salt and Signal',
         'Mira Veld',
-        'Rejected',
+        'REJECTED',
         'Tidewater',
-        'Not saved yet',
+        'NOT SAVED YET',
         'Glass Harbour',
       ])
         tester.getTopLeft(find.text(text)).dy,

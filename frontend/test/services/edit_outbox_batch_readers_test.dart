@@ -5,10 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/services/edit_issues.dart';
 
 import '../helpers/edit_outbox_harness.dart';
-import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
 void main() {
@@ -92,8 +90,7 @@ void _countTests(EditOutboxHarness Function() harness, _SetState set) {
       ),
     );
 
-    final issues = await readTestProvider(h.container, editIssuesProvider);
-    final [conflict, rejected] = issues;
+    final [conflict, rejected] = await h.editIssues();
     expect((conflict.name, conflict.artist), ('Morning', 'The Band'));
     expect(
       (rejected.name, (rejected as RejectedEdit).reason),
