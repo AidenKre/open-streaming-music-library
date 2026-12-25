@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/albums_page.dart';
@@ -29,24 +30,24 @@ void main() {
     requests = [];
   });
 
-  String describe(Set<SearchType> types, int limit) =>
+  String describe(Set<ItemKind> types, int limit) =>
       '${(types.map((t) => t.name).toList()..sort()).join('+')}@$limit';
 
   for (final (name, page, expected) in [
     (
       'Artists root',
       const Scaffold(body: ArtistsPage(browseAll: true)),
-      'artists@100',
+      'artist@100',
     ),
-    ('Tracks root', const Scaffold(body: TracksPage()), 'tracks@100'),
+    ('Tracks root', const Scaffold(body: TracksPage()), 'track@100'),
     // The all-Albums browse searches albums only.
     (
       'Albums browse',
       const Scaffold(body: AlbumsPage(browseAll: true)),
-      'albums@100',
+      'album@100',
     ),
     // Global Search caps at 100 per type.
-    ('global Search', const SearchPage(), 'albums+artists+tracks@100'),
+    ('global Search', const SearchPage(), 'album+artist+track@100'),
   ]) {
     testWidgets('$name asks the factory for its controller', (tester) async {
       await tester.pumpWidget(
@@ -84,7 +85,7 @@ void main() {
     );
     addTearDown(container.dispose);
     final search = container.read(librarySearchControllerFactoryProvider)(
-      types: {SearchType.tracks},
+      types: {ItemKind.track},
       limitPerType: 100,
       downloadedOnly: () => false,
     );

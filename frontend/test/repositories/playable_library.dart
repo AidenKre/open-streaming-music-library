@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
@@ -117,7 +117,7 @@ Future<RecentlyPlayedList> captureRecents(
 /// The ranking of [kind] over all time, captured now.
 Future<RankingList> captureRanking(
   ProviderContainer container,
-  RankingKind kind,
+  ItemKind kind,
 ) async => RankingList(
   kind,
   await container

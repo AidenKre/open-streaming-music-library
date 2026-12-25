@@ -126,7 +126,7 @@ void main() {
     for (final title in ['Alpha', 'Gamma', 'Beta', 'Epsilon']) {
       expect(inKey('recap.top_tracks', title), findsOneWidget);
     }
-    expect(inKey('recap.top_tracks', 'Unknown title'), findsOneWidget);
+    expect(inKey('recap.top_tracks', 'Unknown track'), findsOneWidget);
     expect(inKey('recap.top_artists', 'Aria'), findsOneWidget);
     expect(inKey('recap.top_albums', 'First Light'), findsOneWidget);
     await teardownTree(tester);

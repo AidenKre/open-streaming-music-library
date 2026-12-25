@@ -1,15 +1,16 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 
-/// Equal to another object of the same type whose [fields] are equal. Lists
-/// and maps in [fields] are compared by what they hold.
+/// Equal to another object of the same type whose [fields] are equal. Lists,
+/// sets and maps in [fields] are compared by what they hold.
 @immutable
 abstract class ValueEqual {
   const ValueEqual();
 
   static const _content = DeepCollectionEquality();
 
-  /// Every field of the class.
+  /// Every field of the class. Of a field that counts only in part, those
+  /// parts, such as `track.uuidId`.
   @protected
   List<Object?> get fields;
 

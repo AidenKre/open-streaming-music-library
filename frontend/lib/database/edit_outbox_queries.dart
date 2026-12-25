@@ -104,7 +104,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     if (!values.keys.any(editableMetadataColumns.contains)) return;
 
     await transaction(() async {
-      final before = await readSearchBeforePage(
+      final before = await readSearchBeforeWrite(
         trackIds: uuids,
         artistIds: const {},
         albumIds: const {},
@@ -112,7 +112,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
       if (before.tracks.isEmpty) return;
 
       await _writeEditableColumns(uuids, values);
-      await applySearchDeltaOfPage(before, parentsPruned: false);
+      await applySearchDelta(before, parentsPruned: false);
     });
   }
 
@@ -125,7 +125,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     final cols = values.keys.where(editableMetadataColumns.contains).toList();
     if (cols.isEmpty) return;
     final setSql = cols.map((c) => '"$c" = ?').join(', ');
-    for (final chunk in _chunked(uuids)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       // customUpdate (not customStatement) so drift notifies `trackmetadata`
       // stream watchers — the reactive browse lists must re-render on the
       // edit.
@@ -406,7 +406,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     final cols = editableMetadataColumns.toList();
     final select = cols.map((c) => '"$c"').join(', ');
     final read = <String, Map<String, Object?>>{};
-    for (final chunk in _chunked(uuids)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       final rows = await customSelect(
         'SELECT uuid_id, $select FROM trackmetadata '
         'WHERE uuid_id IN (${_placeholders(chunk.length)})',

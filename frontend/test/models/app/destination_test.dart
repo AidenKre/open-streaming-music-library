@@ -3,6 +3,7 @@ import 'dart:ui' show Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -130,6 +131,7 @@ final List<_Case> _cases = [
   _plain(OpenSettings.new),
   _plain(OpenSyncDiagnostics.new),
   _plain(OpenIntegrations.new),
+  _plain(OpenLicences.new),
   _plain(OpenUploads.new),
   (
     make: () => OpenUploadChildren(batchUuid: 'b', itemUuid: 'i'),
@@ -167,10 +169,10 @@ final List<_Case> _cases = [
   ),
   _plain(OpenStats.new),
   (
-    make: () => OpenRanking(RankingKind.artists, LocalMonthRange(2026, 11)),
+    make: () => OpenRanking(ItemKind.artist, LocalMonthRange(2026, 11)),
     others: [
-      OpenRanking(RankingKind.albums, LocalMonthRange(2026, 11)),
-      OpenRanking(RankingKind.artists, LocalMonthRange(2026, 10)),
+      OpenRanking(ItemKind.album, LocalMonthRange(2026, 11)),
+      OpenRanking(ItemKind.artist, LocalMonthRange(2026, 10)),
     ],
   ),
   _plain(OpenChangeServer.new),
@@ -200,8 +202,7 @@ void _expectSameValue(Object a, Object b) {
 
 void _rankingTests() {
   test('a ranking differs by its period, and by the kind of its period', () {
-    OpenRanking ranking(StatsRange range) =>
-        OpenRanking(RankingKind.tracks, range);
+    OpenRanking ranking(StatsRange range) => OpenRanking(ItemKind.track, range);
 
     _expectSameValue(
       ranking(LocalDayRange(DateTime.utc(2026, 6))),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/playback/playback_engine.dart'
     show EngineCommandFailure;
 import 'package:riverpod/riverpod.dart';
@@ -8,7 +9,7 @@ import 'package:riverpod/riverpod.dart';
 /// Something the playback model found while deciding or playing.
 /// Resolvers return issues; only appliers (the playback core and
 /// PlaybackRequests) publish them.
-sealed class PlaybackIssue {
+sealed class PlaybackIssue extends ValueEqual {
   const PlaybackIssue();
 }
 
@@ -20,13 +21,7 @@ final class LocalFileMissing extends PlaybackIssue {
   final String path;
 
   @override
-  bool operator ==(Object other) =>
-      other is LocalFileMissing &&
-      other.trackUuid == trackUuid &&
-      other.path == path;
-
-  @override
-  int get hashCode => Object.hash(trackUuid, path);
+  List<Object?> get fields => [trackUuid, path];
 
   @override
   String toString() => 'LocalFileMissing($trackUuid, $path)';
@@ -65,6 +60,9 @@ final class PlaybackSourceFailed extends PlaybackIssue {
   final String? errorMessage;
 
   @override
+  List<Object?> get fields => [trackUuid, kind, errorCode, errorMessage];
+
+  @override
   String toString() => 'PlaybackSourceFailed($trackUuid, $kind, $errorCode)';
 }
 
@@ -73,6 +71,9 @@ final class PlaybackTaskFailed extends PlaybackIssue {
   const PlaybackTaskFailed(this.task, this.error);
   final String task;
   final Object error;
+
+  @override
+  List<Object?> get fields => [task, error];
 
   @override
   String toString() => 'PlaybackTaskFailed($task, $error)';
@@ -84,6 +85,9 @@ final class PlaybackTaskFailed extends PlaybackIssue {
 final class PlaybackEngineCommandFailed extends PlaybackIssue {
   const PlaybackEngineCommandFailed(this.failure);
   final EngineCommandFailure failure;
+
+  @override
+  List<Object?> get fields => [failure];
 
   @override
   String toString() => 'PlaybackEngineCommandFailed($failure)';

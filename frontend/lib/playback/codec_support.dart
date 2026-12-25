@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/capabilities.dart';
@@ -56,8 +57,7 @@ enum AudioCodecFamily {
 ///
 /// Unknown is not unsupported: a codec outside the five, an unknown codec
 /// (null), or a platform that could not be asked all count as decodable.
-@immutable
-class CodecSupport {
+class CodecSupport extends ValueEqual {
   /// Could not be determined: everything counts as decodable.
   const CodecSupport.unknown() : _decodable = null, hasEngine = true;
 
@@ -155,16 +155,7 @@ class CodecSupport {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is CodecSupport &&
-      other.hasEngine == hasEngine &&
-      setEquals(other._decodable, _decodable);
-
-  @override
-  int get hashCode => Object.hash(
-    hasEngine,
-    _decodable == null ? null : Object.hashAllUnordered(_decodable),
-  );
+  List<Object?> get fields => [_decodable, hasEngine];
 
   @override
   String toString() => _decodable == null

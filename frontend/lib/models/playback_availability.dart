@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// How much of a scope is downloaded locally.
 enum LocalCoverage {
@@ -19,8 +19,7 @@ enum LocalCoverage {
 /// [coverage] is null while the download counts are still loading. Unknown
 /// is not zero: offline, an unknown scope is not yet enabled, but it never
 /// claims "nothing downloaded".
-@immutable
-final class PlaybackAvailability {
+final class PlaybackAvailability extends ValueEqual {
   /// The counts are not known yet.
   const PlaybackAvailability.unknown({required this.offline})
     : coverage = null,
@@ -84,14 +83,7 @@ final class PlaybackAvailability {
   bool get canDownload => !offline && !isFullyDownloaded;
 
   @override
-  bool operator ==(Object other) =>
-      other is PlaybackAvailability &&
-      other.offline == offline &&
-      other.coverage == coverage &&
-      other._hasPlayableDownload == _hasPlayableDownload;
-
-  @override
-  int get hashCode => Object.hash(offline, coverage, _hasPlayableDownload);
+  List<Object?> get fields => [offline, coverage, _hasPlayableDownload];
 
   @override
   String toString() =>

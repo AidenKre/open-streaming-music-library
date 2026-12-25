@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -95,11 +96,11 @@ class _UnavailableCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final (title, icon) = switch (entity) {
       TrackEntity(:final TrackUI track) => (
-        track.title ?? 'Unknown Title',
+        trackTitleOrUnknown(track.title),
         Icons.music_note,
       ),
       AlbumEntity(:final AlbumUI album) => (
-        album.name ?? 'Unknown Album',
+        album.name ?? unknownAlbumName,
         Icons.album,
       ),
       ArtistEntity(:final ArtistUI artist) => (artist.name, Icons.person),

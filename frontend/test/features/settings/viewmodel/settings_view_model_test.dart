@@ -235,15 +235,10 @@ void _changeTests() {
     );
   });
 
-  test('a row that is locked or not available stores nothing', () async {
+  test('a row that is locked, or not on the page, stores nothing', () async {
     final page = _pageWith([
       const SwitchRow(Setting.rain, title: 'Rain', lockedReason: 'Off'),
       _themeRow(lockedReason: 'Fixed'),
-      const SwitchRow(
-        Setting.batterySaver,
-        title: 'Battery saver',
-        isAvailable: false,
-      ),
     ]);
     await page.load();
 
@@ -297,18 +292,12 @@ void _pressTests() {
         title: 'More',
         destination: OpenSyncDiagnostics(),
       ),
-      const LinkRow(
-        id: 'gone',
-        title: 'Gone',
-        isAvailable: false,
-        destination: OpenUploads(),
-      ),
       const ValueRow(id: 'server', title: 'Server', value: 'music.example'),
       _rain,
     ]);
     await page.load();
 
-    for (final row in ['more', 'gone', 'server', 'settings.rain', 'unknown']) {
+    for (final row in ['more', 'server', 'settings.rain', 'unknown']) {
       page.commands.press(row);
     }
 

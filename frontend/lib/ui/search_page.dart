@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
-import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
@@ -58,7 +58,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
     _filterControls = ref.read(browseFilterControllerFactoryProvider)()
       ..addListener(_onFiltersChanged);
     _search = ref.read(librarySearchControllerFactoryProvider)(
-      types: SearchType.values.toSet(),
+      types: ItemKind.values.toSet(),
       limitPerType: SearchPage.cap,
       // Read at fetch time, so a chip change is picked up by rerun().
       downloadedOnly: () => _filters.downloaded,
@@ -229,7 +229,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
     final results = search.results;
     final tracks = results.tracks;
     final rails = _railReset;
-    Widget? capHint(SearchType type, String noun) => search.cappedFor(type)
+    Widget? capHint(ItemKind type, String noun) => search.cappedFor(type)
         ? SearchCappedHint(cap: SearchPage.cap, noun: noun)
         : null;
 
@@ -244,7 +244,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
         onTap: (entity, _) =>
             openArtistDetail(context, (entity as ArtistEntity).artist),
         resetToken: rails,
-        footer: capHint(SearchType.artists, 'artists'),
+        footer: capHint(ItemKind.artist, 'artists'),
       ),
       EntityRailSection(
         id: 'search.albums',
@@ -253,7 +253,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
         onTap: (entity, _) =>
             openAlbumDetail(context, (entity as AlbumEntity).album),
         resetToken: rails,
-        footer: capHint(SearchType.albums, 'albums'),
+        footer: capHint(ItemKind.album, 'albums'),
       ),
       EntityRailSection(
         id: 'search.songs',
@@ -267,7 +267,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
               .playFromList(tracks, index, source: 'search'),
         ),
         resetToken: rails,
-        footer: capHint(SearchType.tracks, 'songs'),
+        footer: capHint(ItemKind.track, 'songs'),
       ),
     ];
   }

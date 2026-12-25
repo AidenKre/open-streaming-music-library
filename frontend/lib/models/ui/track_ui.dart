@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/known_total.dart';
+import 'package:frontend/models/track_names.dart';
 
 class TrackUI {
   final String uuidId;
@@ -104,7 +105,7 @@ class TrackUI {
   };
 
   String get subtitle =>
-      [artist ?? 'Unknown Artist', album].whereType<String>().join(' \u2014 ');
+      [artist ?? unknownArtistName, album].whereType<String>().join(' \u2014 ');
 
   const TrackUI({
     required this.uuidId,

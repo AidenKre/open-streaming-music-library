@@ -1,6 +1,7 @@
 import 'package:intl/locale.dart';
 
-/// Regions whose weeks start on Sunday (CLDR `weekData` firstDay "sun").
+/// Regions whose weeks start on Sunday (`firstDay` "sun" of the `weekData` of
+/// CLDR 48, as the two other days here).
 const _sundayRegions = {
   'AG', 'AS', 'BD', 'BR', 'BS', 'BT', 'BW', 'BZ', 'CA', 'CO', 'DM', 'DO', //
   'ET', 'GT', 'GU', 'HK', 'HN', 'ID', 'IL', 'IN', 'IS', 'JM', 'JP', 'KE', //
@@ -9,7 +10,7 @@ const _sundayRegions = {
   'UM', 'US', 'VE', 'VI', 'WS', 'YE', 'ZA', 'ZW', //
 };
 
-/// Regions whose weeks start on Saturday (CLDR `weekData` firstDay "sat").
+/// Regions whose weeks start on Saturday.
 const _saturdayRegions = {
   'AF', 'BH', 'DJ', 'DZ', 'EG', 'IQ', 'IR', 'JO', 'KW', 'LY', 'OM', 'QA', //
   'SD', 'SY', //

@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show protected;
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/downloads_usage.dart';

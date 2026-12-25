@@ -20,6 +20,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
@@ -165,7 +166,7 @@ void _recentsPlanTests() {
       SnapshotFreshness(db),
     );
     final lateRef = RecentRef(
-      type: RecentEntityType.track,
+      type: ItemKind.track,
       ref: 't-late',
       occurredAt: perfNowMs - 1000,
       eventUuid: 'e-late',

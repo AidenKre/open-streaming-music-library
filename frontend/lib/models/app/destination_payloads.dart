@@ -7,9 +7,6 @@ import 'package:frontend/models/track_selection.dart';
 /// What Library's pick mode is picking for.
 enum PickPurpose { download, convert }
 
-/// Which statistics ranking a "See all" page shows.
-enum RankingKind { tracks, artists, albums }
-
 /// The full list behind one section's "See all".
 sealed class SeeAllKind extends ValueEqual {
   const SeeAllKind(this.media);

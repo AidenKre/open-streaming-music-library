@@ -220,11 +220,11 @@ class ListeningStatsRepository {
   ) async {
     final rows = await _db
         .customSelect(
-          'SELECT (occurred_at / 900000) * 900000 AS instant, '
+          'SELECT (occurred_at / $_quarterHourMs) * $_quarterHourMs AS instant, '
           'SUM(seconds_played) AS secs '
           'FROM history_events '
           'WHERE $_baseFilter AND $_inRange '
-          'GROUP BY occurred_at / 900000 ORDER BY instant',
+          'GROUP BY occurred_at / $_quarterHourMs ORDER BY instant',
           variables: vars.sublist(0, 4),
           readsFrom: {_db.historyEvents},
         )
@@ -277,7 +277,7 @@ class ListeningStatsRepository {
         'COUNT(DISTINCT CASE WHEN $_inRange AND $_qualified '
         'THEN entity_ref END) AS uniq, '
         'COUNT(DISTINCT CASE WHEN $_inRange '
-        'THEN occurred_at / 86400000 END) AS days, '
+        'THEN occurred_at / ${Duration.millisecondsPerDay} END) AS days, '
         'COALESCE(SUM(CASE WHEN $_inRange AND NOT $_resolvable '
         'THEN seconds_played END), 0.0) AS u_secs, '
         'COUNT(CASE WHEN $_inRange AND $_qualified AND NOT $_resolvable '
@@ -299,7 +299,7 @@ class ListeningStatsRepository {
     if (plan.spans.isEmpty) return const [];
     final isDay = window.unit == StatsBucketUnit.day;
     final keyExpr = isDay
-        ? 'occurred_at / 86400000'
+        ? 'occurred_at / ${Duration.millisecondsPerDay}'
         : "strftime('%Y-%m', occurred_at / 1000, 'unixepoch')";
     final rows = await _db
         .customSelect(
@@ -321,7 +321,7 @@ class ListeningStatsRepository {
           endUtcMs: span.endUtcMs,
           listeningSeconds:
               byKey[isDay
-                  ? (span.startUtcMs ~/ 86400000).toString()
+                  ? (span.startUtcMs ~/ Duration.millisecondsPerDay).toString()
                   : _monthKey(span.startUtcMs)] ??
               0.0,
         ),
@@ -615,6 +615,8 @@ const _listeningMicros =
 
 /// The event started inside the range's counted window.
 const _inRange = '(occurred_at >= ?4 AND occurred_at < ?3)';
+
+const _quarterHourMs = 15 * Duration.millisecondsPerMinute;
 
 /// DateTime's minimum: stands in for "no start" so ?4 stays a plain bound
 /// the `(kind, occurred_at)` index can use.

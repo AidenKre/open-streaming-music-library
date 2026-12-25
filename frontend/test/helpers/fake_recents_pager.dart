@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart'
     show addTearDown, pumpEventQueue;
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
@@ -28,7 +29,7 @@ ResolvedRecent recent(String uuid, {String? title}) {
   final t = track(uuid, title: title);
   return ResolvedRecent(
     ref: RecentRef(
-      type: RecentEntityType.track,
+      type: ItemKind.track,
       ref: uuid,
       occurredAt: 1,
       eventUuid: 'ev-$uuid',

@@ -4,6 +4,7 @@ import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/playback/codec_support.dart';
 
 /// The exact-match groups of a report that need an explicit decision.
@@ -208,7 +209,7 @@ String? _duration(double? seconds) =>
     seconds == null ? null : formatTrackDuration(seconds);
 
 String _trackName(LibraryTrackSubject t) {
-  final title = t.title ?? 'Unknown title';
+  final title = trackTitleOrUnknown(t.title);
   return t.artist == null ? title : '$title — ${t.artist}';
 }
 

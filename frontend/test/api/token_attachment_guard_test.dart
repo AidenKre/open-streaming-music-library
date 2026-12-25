@@ -106,7 +106,7 @@ const _allowed = <String, Map<String, int>>{
   'lib/services/session/sign_in_flow.dart': {'credentials .token read': 1},
   // Stores and parses the sign-in.
   'lib/services/credential_store.dart': {
-    'mediaToken read': 2,
+    'mediaToken read': 1,
     'mediaToken: argument': 1,
   },
   // Cover art: the header goes per request only after whenMaySendTokenTo
