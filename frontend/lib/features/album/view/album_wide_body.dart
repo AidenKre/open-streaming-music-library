@@ -6,6 +6,7 @@ import 'package:frontend/features/album/view/album_head_parts.dart';
 import 'package:frontend/features/album/view/album_wide_buttons.dart';
 import 'package:frontend/features/album/view/album_wide_measures.dart';
 import 'package:frontend/features/album/view/beside_staying_column.dart';
+import 'package:frontend/features/album/view/head_above_list.dart';
 import 'package:frontend/features/album/view/pulled_up.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/cover_plates.dart';
@@ -59,7 +60,7 @@ class AlbumWideBody extends StatelessWidget {
       padding: EdgeInsets.only(right: measures.right - _rowReach),
       sliver: SliverMainAxisGroup(
         slivers: [
-          SliverToBoxAdapter(
+          HeadAboveList(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: _rowReach),
               child: Column(

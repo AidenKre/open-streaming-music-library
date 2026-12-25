@@ -22,6 +22,7 @@ void main() {
   _headerTests();
   _rowTests();
   _tickTests();
+  _stillListTests();
 }
 
 final _bar = find.byType(SelectBar);
@@ -219,4 +220,32 @@ void _tickTests() {
       expect(_bar, findsNothing);
     }
   });
+}
+
+void _stillListTests() {
+  for (final (window, id) in [
+    (compactWindow, 'track 19'),
+    (wideWindow, 'track 24'),
+  ]) {
+    testWidgets('the rows stay where they are when the mode ends and begins '
+        'while the header is scrolled away, ${window.width} wide', (
+      tester,
+    ) async {
+      AlbumState withSongs({required bool isSelecting}) =>
+          albumState(rows: songs(60), isSelecting: isSelecting);
+      await showAlbum(tester, withSongs(isSelecting: true), window: window);
+      await scrollAlbumTo(tester, 900);
+      final place = tester.getRect(albumRowOf(id));
+      expect((Offset.zero & window).contains(place.center), isTrue);
+
+      for (final isSelecting in [false, true]) {
+        await changeAlbum(tester, withSongs(isSelecting: isSelecting));
+        expect(
+          tester.getRect(albumRowOf(id)),
+          place,
+          reason: 'isSelecting: $isSelecting',
+        );
+      }
+    });
+  }
 }
