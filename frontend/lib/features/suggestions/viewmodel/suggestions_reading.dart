@@ -17,7 +17,7 @@ typedef SuggestedTrack = ({
   String? playOffReason,
 });
 
-/// What has been read of one rail; see [RailInPlay].
+/// What has been read of one rail; see `RailRows`.
 typedef SuggestionRailReading = ({
   SuggestionRail rail,
   List<SuggestedTrack>? tracks,

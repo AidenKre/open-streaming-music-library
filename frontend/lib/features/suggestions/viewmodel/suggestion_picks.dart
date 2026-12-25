@@ -1,47 +1,17 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart';
+import 'package:frontend/features/suggestions/viewmodel/rail_rows.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/failure_log.dart';
-import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
-
-/// The picks of one rail.
-class RailInPlay {
-  /// Those shown, live; null until the first ones are read, and again after a
-  /// change of the filter.
-  List<TrackUI>? get tracks => _tracks;
-  List<TrackUI>? _tracks;
-
-  /// Whether there are no [tracks] for no other reason than the filter.
-  bool get isEmptiedByFilter => _isEmptiedByFilter;
-  bool _isEmptiedByFilter = false;
-
-  /// Whether the last read of picks failed.
-  bool get hasFailed => _hasFailed;
-  bool _hasFailed = false;
-
-  /// What the picks are from, without the tracks that were replaced.
-  SuggestionSnapshot? _snapshot;
-
-  /// The filter that [_tracks] are for.
-  bool _isDownloadedOnly = false;
-
-  /// The uuids of the rows that wait for a replacement.
-  final _leaving = <String>{};
-  bool _isReplacing = false;
-
-  /// The track that the user started in this rail, until another one plays.
-  String? _tapped;
-  bool _isStarting = false;
-}
 
 /// The picks of the rails that are shown, and when they change: all together
 /// with a new snapshot, or one row at a time when its track starts elsewhere or
@@ -70,11 +40,14 @@ class SuggestionPicks {
   final FailureLog _log;
   final void Function() _onChange;
 
-  final _rails = <SuggestionRail, RailInPlay>{};
+  final _rails = <SuggestionRail, RailRows>{};
 
   /// The rails whose picks are to be read next.
   final _wanted = <SuggestionRail>{};
   bool _isReading = false;
+
+  /// The rails for which other tracks are being read.
+  final _replacing = <RailRows>{};
 
   bool _isDownloadedOnly = false;
   bool _isHomeVisible = true;
@@ -87,7 +60,7 @@ class SuggestionPicks {
   bool get isDownloadedOnly => _isDownloadedOnly;
 
   /// Null while [rail] is not to be shown.
-  RailInPlay? operator [](SuggestionRail rail) => _rails[rail];
+  RailRows? operator [](SuggestionRail rail) => _rails[rail];
 
   void setShown(Set<SuggestionRail> shown) {
     final before = _rails.keys.toSet();
@@ -100,7 +73,7 @@ class SuggestionPicks {
 
   void _addRails(Set<SuggestionRail> added) {
     for (final rail in added) {
-      _rails[rail] = RailInPlay();
+      _rails[rail] = RailRows(rail, isDownloadedOnly: _isDownloadedOnly);
     }
     _read(added);
   }
@@ -113,9 +86,7 @@ class SuggestionPicks {
       return;
     }
     _wanted.clear();
-    for (final rail in _rails.values) {
-      rail._leaving.clear();
-    }
+    _keepAll();
     _followLibrary();
   }
 
@@ -130,11 +101,7 @@ class SuggestionPicks {
   void takeNewPicks() {
     if (!_isHomeVisible) return;
     for (final rail in _rails.values) {
-      if (rail._isDownloadedOnly == _isDownloadedOnly) continue;
-      rail
-        .._isDownloadedOnly = _isDownloadedOnly
-        .._tracks = null
-        .._leaving.clear();
+      rail.useFilter(isDownloadedOnly: _isDownloadedOnly);
     }
     _read(_rails.keys);
     _changed();
@@ -143,40 +110,18 @@ class SuggestionPicks {
   /// Takes new picks for the rails whose last read failed.
   void retry() {
     _read([
-      for (final MapEntry(key: rail, value: picks) in _rails.entries)
-        if (picks.hasFailed) rail,
+      for (final rows in _rails.values)
+        if (rows.hasFailed) rows.rail,
     ]);
     _changed();
-  }
-
-  /// Runs [start], by which the user starts the track [uuid] of [rail]: its row
-  /// stays when it becomes the current one.
-  Future<PlaybackOutcome> startFrom(
-    SuggestionRail rail,
-    String uuid,
-    Future<PlaybackOutcome> Function() start,
-  ) async {
-    final picks = _rails[rail]
-      ?.._tapped = uuid
-      .._isStarting = true;
-    var isAccepted = false;
-    try {
-      final outcome = await start();
-      isAccepted = outcome is Accepted;
-      return outcome;
-    } finally {
-      picks?._isStarting = false;
-      if (!isAccepted) picks?._tapped = null;
-    }
   }
 
   /// The track [uuid] has become the current one.
   void onStarted(String uuid) {
     for (final rail in _rails.values) {
-      if (rail._tapped == uuid) continue;
-      if (!rail._isStarting) rail._tapped = null;
-      _replace(rail, {uuid});
+      rail.onStarted(uuid);
     }
+    _replaceLeaving();
   }
 
   void pause() {
@@ -206,7 +151,7 @@ class SuggestionPicks {
     if (!_isHomeVisible) return;
     for (final rail in rails) {
       _wanted.add(rail);
-      _rails[rail]!._hasFailed = false;
+      _rails[rail]!.hasFailed = false;
     }
     if (!_isReading) unawaited(_readWanted());
   }
@@ -225,14 +170,15 @@ class SuggestionPicks {
           !_wanted.contains(rail);
       try {
         final snapshot = await _service.capture();
-        final view = await _resolve(snapshot);
-        for (final rail in asked.keys.where(isStillAsked)) {
-          _show(_rails[rail]!, snapshot, view.of(rail));
-        }
+        await _resolve(snapshot, (view) {
+          for (final rail in asked.keys.where(isStillAsked)) {
+            _rails[rail]!.show(snapshot, view);
+          }
+        });
       } catch (error, stack) {
         _logFailure(error, stack);
         for (final rail in asked.keys.where(isStillAsked)) {
-          _rails[rail]!._hasFailed = true;
+          _rails[rail]!.hasFailed = true;
         }
       }
       _changed();
@@ -240,9 +186,12 @@ class SuggestionPicks {
     _isReading = false;
   }
 
-  /// The picks from [snapshot] without the track that is the current one at
-  /// their end. Nothing may be awaited between this and showing them.
-  Future<SuggestionView> _resolve(SuggestionSnapshot snapshot) async {
+  /// Hands [use] the picks from [snapshot] without the track that is the
+  /// current one at that moment.
+  Future<void> _resolve(
+    SuggestionSnapshot snapshot,
+    void Function(SuggestionView view) use,
+  ) async {
     while (true) {
       final current = _currentUuid();
       final view = await _service.resolve(
@@ -253,77 +202,43 @@ class SuggestionPicks {
           policy: OfflineFilterPolicy.manual,
         ),
       );
-      if (_isDisposed || current == _currentUuid()) return view;
+      if (_isDisposed || current == _currentUuid()) return use(view);
     }
   }
 
-  void _show(RailInPlay rail, SuggestionSnapshot snapshot, RailPicks picks) {
-    rail
-      .._snapshot = snapshot
-      .._tracks = picks.tracks
-      .._isEmptiedByFilter = picks.emptiedByFilter
-      .._leaving.clear();
+  void _replaceLeaving() {
+    if (!_isHomeVisible) return _keepAll();
+    for (final rail in _rails.values) {
+      if (rail.waitsForOthers && _replacing.add(rail)) {
+        unawaited(_replaceIn(rail));
+      }
+    }
   }
 
-  /// Puts other picks in the rows of [uuids], or takes the rows out when there
-  /// are no more.
-  void _replace(RailInPlay rail, Set<String> uuids) {
-    final shown = {
-      for (final track in rail._tracks ?? <TrackUI>[]) track.uuidId,
-    }..removeAll(rail._leaving);
-    final leaving = shown.intersection(uuids);
-    if (!_isHomeVisible || leaving.isEmpty) return;
-    rail
-      .._leaving.addAll(leaving)
-      .._snapshot = rail._snapshot!.without(leaving);
-    if (!rail._isReplacing) unawaited(_replaceLeaving(rail));
+  void _keepAll() {
+    for (final rail in _rails.values) {
+      rail.keepAll();
+    }
   }
 
-  Future<void> _replaceLeaving(RailInPlay rail) async {
-    rail._isReplacing = true;
-    while (rail._leaving.isNotEmpty && !_isDisposed) {
-      final snapshot = rail._snapshot!;
-      SuggestionView? view;
+  Future<void> _replaceIn(RailRows rail) async {
+    while (rail.waitsForOthers && !_isDisposed) {
+      final snapshot = rail.snapshot!;
+      void fillPlaces(SuggestionView? view) {
+        // Other rows leave too by now, or there are new picks.
+        if (!identical(snapshot, rail.snapshot) || !rail.waitsForOthers) return;
+        rail.fillPlaces(view);
+        _changed();
+      }
+
       try {
-        view = await _resolve(snapshot);
+        await _resolve(snapshot, fillPlaces);
       } catch (error, stack) {
         _logFailure(error, stack);
+        fillPlaces(null);
       }
-      // Other rows leave too by now, or there are new picks.
-      if (!identical(snapshot, rail._snapshot)) continue;
-      if (rail._leaving.isEmpty) break;
-      _fillPlaces(rail, view);
-      _changed();
     }
-    rail._isReplacing = false;
-  }
-
-  void _fillPlaces(RailInPlay rail, SuggestionView? view) {
-    final name = _rails.entries
-        .where((entry) => identical(entry.value, rail))
-        .firstOrNull
-        ?.key;
-    if (name == null) {
-      rail._leaving.clear();
-      return;
-    }
-    final before = rail._tracks!;
-    final shown = {for (final track in before) track.uuidId};
-    final picks = view?.of(name);
-    final others = (picks?.tracks ?? const <TrackUI>[])
-        .where((track) => !shown.contains(track.uuidId))
-        .iterator;
-    rail
-      .._tracks = [
-        for (final track in before)
-          if (!rail._leaving.contains(track.uuidId))
-            track
-          else if (others.moveNext())
-            others.current,
-      ]
-      .._isEmptiedByFilter = picks?.emptiedByFilter ?? false
-      .._hasFailed = rail._hasFailed || picks == null
-      .._leaving.clear();
+    _replacing.remove(rail);
   }
 
   /// Watches the shown tracks, but only while they can be seen.
@@ -332,7 +247,7 @@ class SuggestionPicks {
     final shown = {
       if (isSeen)
         for (final rail in _rails.values)
-          for (final track in rail._tracks ?? <TrackUI>[]) track.uuidId,
+          for (final track in rail.tracks ?? <TrackUI>[]) track.uuidId,
     };
     if (const SetEquality<String>().equals(shown, _watched)) return;
     unawaited(_watch?.cancel());
@@ -352,11 +267,11 @@ class SuggestionPicks {
     final now = {for (final track in tracks) track.uuidId: track};
     final gone = asked.difference(now.keys.toSet());
     for (final rail in _rails.values) {
-      rail._tracks = rail._tracks
-          ?.map((track) => now[track.uuidId] ?? track)
-          .toList(growable: false);
-      _replace(rail, gone);
+      rail
+        ..follow(now)
+        ..leave(gone);
     }
+    _replaceLeaving();
     _changed();
   }
 
