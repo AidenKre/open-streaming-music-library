@@ -26,14 +26,28 @@ typedef ItemMenuReading = ({
 });
 
 /// Reads the item of [subject], and has the caller of [ref] built again when
-/// any of it changes.
-ItemMenuReading watchItemMenuReading(Ref ref, ItemMenuSubject subject) =>
-    switch (subject.scope) {
-      final TrackScope scope => _watchTrack(ref, subject, scope),
-      final AlbumScope scope => _watchAlbum(ref, subject, scope),
-      final ArtistScope scope => _watchArtist(ref, subject, scope),
-      TracksScope() => subject.refusePickedList(),
-    };
+/// any of it changes. The number of tracks of an album or an artist is in the
+/// head only where the menu [isAnchored]: a sheet has no room for it.
+ItemMenuReading watchItemMenuReading(
+  Ref ref,
+  ItemMenuSubject subject, {
+  required bool isAnchored,
+}) => switch (subject.scope) {
+  final TrackScope scope => _watchTrack(ref, subject, scope),
+  final AlbumScope scope => _watchAlbum(
+    ref,
+    subject,
+    scope,
+    isAnchored: isAnchored,
+  ),
+  final ArtistScope scope => _watchArtist(
+    ref,
+    subject,
+    scope,
+    isAnchored: isAnchored,
+  ),
+  TracksScope() => subject.refusePickedList(),
+};
 
 bool _watchIsCurrentEntry(Ref ref, ItemMenuSubject subject) =>
     switch (subject) {
@@ -86,8 +100,9 @@ ItemMenuReading _watchTrack(
 ItemMenuReading _watchAlbum(
   Ref ref,
   ItemMenuSubject subject,
-  AlbumScope scope,
-) {
+  AlbumScope scope, {
+  required bool isAnchored,
+}) {
   final read = ref.watch(albumSummaryProvider(scope));
   final counts = ref.watch(albumDownloadCountsProvider(scope.albumId)).value;
   return (
@@ -98,7 +113,7 @@ ItemMenuReading _watchAlbum(
         subtitle: joinKnownFacts([
           album.artist,
           album.year?.toString(),
-          countText(trackCount, '1 track', 'tracks'),
+          if (isAnchored) countText(trackCount, '1 track', 'tracks'),
         ]),
         coverArtId: album.coverArtId,
       ),
@@ -112,8 +127,9 @@ ItemMenuReading _watchAlbum(
 ItemMenuReading _watchArtist(
   Ref ref,
   ItemMenuSubject subject,
-  ArtistScope scope,
-) {
+  ArtistScope scope, {
+  required bool isAnchored,
+}) {
   final read = ref.watch(artistSummaryProvider(scope.artistId));
   final counts = ref.watch(artistDownloadCountsProvider(scope.artistId)).value;
   return (
@@ -125,7 +141,8 @@ ItemMenuReading _watchArtist(
           'Artist',
           if (albums > 0) countText(albums, '1 album', 'albums'),
           if (singles > 0) countText(singles, '1 single', 'singles'),
-          if (counts != null) countText(counts.total, '1 track', 'tracks'),
+          if (isAnchored && counts != null)
+            countText(counts.total, '1 track', 'tracks'),
         ]),
         coverArtId: artist.coverArtId,
       ),

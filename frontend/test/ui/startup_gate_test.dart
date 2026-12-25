@@ -18,7 +18,7 @@ import '../helpers/test_database.dart';
 
 /// Pumps the real `StartupGate` at the server-address screen; the tests call
 /// `ServerAddressPage.onConnect` (the session controller's `connect`)
-/// without pumping the post-connect frame, so `AppShell` (whose provider
+/// without pumping the post-connect frame, so the signed-in app (whose provider
 /// graph is irrelevant to these tests) is never built.
 Future<ServerAddressPage> _pumpServerAddressPage(
   WidgetTester tester,
@@ -114,7 +114,7 @@ void main() {
       }),
     );
     // Drive the health check directly so we don't have to stub the full
-    // AppShell provider graph just to count attempts.
+    // provider graph of the signed-in app just to count attempts.
     final sw = Stopwatch()..start();
     final result = await client.healthCheck(retry: false);
     sw.stop();

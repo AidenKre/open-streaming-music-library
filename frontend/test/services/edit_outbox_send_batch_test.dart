@@ -228,6 +228,7 @@ void _resendTests(_App app, _Server server) {
 void _refusalTests(_App app, _Server server) {
   Future<(String, String?)> refuseWith(ServerAnswer answer) async {
     final h = app();
+    server().tracks['a']!.fields['year'] = 1970; // as the album's row says
     await h.editTrack('a', {'title': 'Mine'});
     final id = await h.editAll(
       firstAlbum,

@@ -69,6 +69,7 @@ void main() {
   _scenarioTests();
   _scenarioCodeTests();
   _soleImporterTests();
+  _shellTests();
   _oldPageTests();
   _libTests();
 }
@@ -83,7 +84,7 @@ void _viewTests() {
     'playback/queue_player.dart',
     'ui/widgets/track_tile.dart',
     'ui/session_controller.dart',
-    'ui/shell/app_shell.dart',
+    'ui/shell/shell_chrome.dart',
     'main.dart',
   ];
 
@@ -531,7 +532,7 @@ void _designLayerTests() {
       'models/ui/track_ui.dart',
       'providers/a.dart',
       'ui/common/row.dart',
-      'ui/shell/app_shell.dart',
+      'ui/shell/shell_chrome.dart',
       'ui/widgets/track_tile.dart',
       'features/album/album.dart',
     ];
@@ -802,7 +803,7 @@ void _sharedWidgetTests() {
     const forbidden = [
       _routes,
       _publicViewModel,
-      'ui/shell/app_shell.dart',
+      'ui/shell/shell_chrome.dart',
       'ui/widgets/track_tile.dart',
       'ui/session_controller.dart',
       'main.dart',
@@ -1182,6 +1183,34 @@ void _soleImporterTests() {
         appSources.files[importer]?.imports,
         contains(startsWith(target)),
         reason: importer,
+      );
+    }
+  });
+}
+
+void _shellTests() {
+  test('only main.dart, the scenario code and the shell import the shell, but '
+      'for the insets of the old pages', () {
+    const frame = 'ui/shell/app_frame.dart';
+    const insets = 'ui/shell/shell_chrome.dart';
+
+    for (final file in ['ui/startup_gate.dart', 'ui/session/a_host.dart']) {
+      expect(
+        _offences({
+          file: _importing([frame, insets]),
+        }),
+        ['$file imports $frame'],
+      );
+      expect(_offences({file: "export 'package:frontend/$frame';"}), [
+        '$file exports $frame',
+      ]);
+    }
+    for (final file in ['main.dart', 'scenarios/runner.dart', frame]) {
+      expect(
+        _offences({
+          file: _importing(['ui/shell/app_root.dart']),
+        }),
+        isEmpty,
       );
     }
   });

@@ -127,7 +127,7 @@ class _SceneFrame extends StatelessWidget {
         tab: scene.tab,
         onSelectTab: (_) {},
         queueCount: scene.queueCount,
-        showsTopBar: scene.showsTopBar,
+        topBar: scene.showsTopBar ? .always : .wideOnly,
         markLettering: 'aiden music',
         markLabel: 'Aiden Music',
         topBarActions: sampleActions,

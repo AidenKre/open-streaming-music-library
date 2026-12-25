@@ -156,6 +156,36 @@ def test_which_names_merge(rig: Rig, there: str, new_name: str, after: list[str]
     assert _tags(rig, renamed)[0] == after[-1]
 
 
+@pytest.mark.parametrize("tag", ["artist", "album_artist"])
+def test_a_merge_takes_the_name_the_tracks_have_now_and_not_the_first_one(
+    rig: Rig, tag: str
+) -> None:
+    def add(title: str, name: str, album: str) -> Track:
+        if tag == "artist":
+            return rig.add(title, artist=name, album=album)
+        return rig.add(title, artist="Guest", album_artist=name, album=album)
+
+    def corrected(track: Track, name: str) -> Track:
+        edit = {"base_revision": track.revision, tag: name}
+        assert rig.client.patch(f"/tracks/{track.uuid_id}", json=edit).status_code == 200
+        return rig.track(track.uuid_id)
+
+    first = add("Airbag", "radiohead", "Hits")
+    add("Lucky", "RadioHead", "Hits")
+    corrected(first, "Radiohead")  # changed last, though it was added first
+    deleting = add("Creep", "RADIOHEAD", "Pablo Honey")
+    mark_pending_deletion(rig.db.context.database_path, deleting.uuid_id)
+    merged = corrected(add("Bones", "on a friday", "hits"), "On a Friday")
+
+    answer = _saved(rig.post(rig.rename([merged], "rADIOHEAD")))
+
+    now = rig.track(merged.uuid_id).metadata
+    assert getattr(now, tag) == "Radiohead"
+    assert now.artist_id == first.metadata.artist_id
+    # The album both have gets the renamed artist's name as its track has it.
+    assert [album["new_name"] for album in answer["renamed_albums"]] == ["hits (On a Friday)"]
+
+
 def test_a_merge_moves_the_albums_in_place_and_removes_the_old_artist(rig: Rig) -> None:
     moved = rig.add("Creep", artist="Old", album="Pablo Honey", year=1993)
     # On the same album, spelled otherwise.

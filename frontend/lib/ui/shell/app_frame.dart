@@ -27,14 +27,14 @@ typedef PlayerPartBuilder =
 
 /// What stands around the pages of someone who is signed in.
 ///
-/// Below the wide class, from the top: a top bar if [showsTopBar], the page
+/// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs.
 ///
 /// From the wide class on, from the top:
 ///
-/// - the top bar, which is always there. In one line it has the mark, the links
-///   Home, Library, Search and Settings, the [topBarActions], the [bell], the
-///   [shuffleButton] and the [connection]. Where the line is too narrow for
+/// - the top bar, unless [topBar] says never. In one line it has the mark, the
+///   links Home, Library, Search and Settings, the [topBarActions], the [bell],
+///   the [shuffleButton] and the [connection]. Where the line is too narrow for
 ///   all of them the [connection] is left out, and then the [shuffleButton]
 ///   too; neither is ever cut;
 /// - the page area with [child], and at its right the [dockedQueue] while
@@ -82,7 +82,7 @@ class AppFrame extends ConsumerStatefulWidget {
     required this.tab,
     required this.onSelectTab,
     this.queueCount,
-    this.showsTopBar = false,
+    this.topBar = FrameTopBar.wideOnly,
     required this.markLettering,
     required this.markLabel,
     this.topBarActions = const [],
@@ -114,10 +114,8 @@ class AppFrame extends ConsumerStatefulWidget {
   /// is left out when this is 0 or, as unknown, null.
   final int? queueCount;
 
-  /// Whether a frame below the wide class has a top bar, for a page without a
-  /// first line of its own. It holds the [topBarActions] and, at its right end,
-  /// the [bell].
-  final bool showsTopBar;
+  /// At which widths the frame has a top bar over the page that [child] shows.
+  final FrameTopBar topBar;
 
   /// The app's name as the mark draws it, and as a screen reader says it.
   final String markLettering;
@@ -184,8 +182,6 @@ class AppFrame extends ConsumerStatefulWidget {
 }
 
 class _AppFrameState extends ConsumerState<AppFrame> {
-  static const _topBarHeight = 56.0;
-
   /// The room that a page needs for a line of input.
   static const _lineOfInput = 48.0;
 
@@ -206,7 +202,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
 
   bool get _isDocked => _place == .docked && widget.isQueueOpen;
 
-  bool get _hasTopBar => _isWide || widget.showsTopBar;
+  bool get _hasTopBar => widget.topBar.isShown(isWide: _isWide);
 
   @override
   void dispose() {
@@ -339,7 +335,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     final media = MediaQuery.of(context);
     final insets = media.padding;
     final keyboard = media.viewInsets.bottom;
-    final topBarHeight = _isWide ? WideTopBar.height : _topBarHeight;
+    final topBarHeight = FrameTopBar.heightOf(isWide: _isWide);
     final roomBelowTopBar = height - keyboard - insets.top - topBarHeight;
     final showsTopBar =
         _hasTopBar && (keyboard == 0 || roomBelowTopBar >= _lineOfInput);
@@ -350,7 +346,12 @@ class _AppFrameState extends ConsumerState<AppFrame> {
       topBar: showsTopBar
           ? FrameInsets(
               insets: insets.copyWith(bottom: 0),
-              child: _isWide ? _buildWideTopBar() : _buildTopBar(),
+              child: _isWide
+                  ? _buildWideTopBar()
+                  : CompactTopBar(
+                      actions: widget.topBarActions,
+                      bell: widget.bell,
+                    ),
             )
           : null,
       minPageHeight: _lineOfInput + (showsTopBar ? 0 : insets.top),
@@ -399,18 +400,6 @@ class _AppFrameState extends ConsumerState<AppFrame> {
       place: _pageBarPlace,
       bell: _hasTopBar ? null : widget.bell,
       child: widget.child,
-    ),
-  );
-
-  Widget _buildTopBar() => SizedBox(
-    height: _topBarHeight,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        spacing: context.osml.space(.sm),
-        children: [...widget.topBarActions, ?widget.bell],
-      ),
     ),
   );
 

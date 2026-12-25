@@ -46,6 +46,24 @@ class SeedTrack {
   final int revision;
 }
 
+/// A track of [artist] on [album], each an id and a name. An album without a
+/// name is the artist's singles of [year].
+SeedTrack placedTrack(
+  String uuid,
+  (int, String) artist,
+  (int, String?) album, [
+  int? year,
+]) => SeedTrack(
+  uuid: uuid,
+  title: 'Title $uuid',
+  artistId: artist.$1,
+  artist: artist.$2,
+  albumId: album.$1,
+  album: album.$2,
+  albumYear: year,
+  albumIsSingles: album.$2 == null,
+);
+
 /// [t] as the server sends it.
 Map<String, Object?> seedTrackJson(SeedTrack t) {
   final tags = t.artistTags ?? (artist: t.artist, albumArtist: t.artist);
@@ -69,6 +87,22 @@ Map<String, Object?> seedTrackJson(SeedTrack t) {
       'sample_rate_hz': 44100,
       'channels': 2,
       'has_album_art': false,
+    },
+  };
+}
+
+/// The entry of the change stream that brings [t], with the year of its album,
+/// at [revision] of the stream.
+Map<String, Object?> seedTrackEntry(SeedTrack t, {int? revision}) {
+  final track = seedTrackJson(t);
+  final metadata = track['metadata']! as Map<String, Object?>;
+  return {
+    'type': 'upsert',
+    'revision': revision ?? t.revision,
+    'uuid_id': t.uuid,
+    'track': {
+      ...track,
+      'metadata': {...metadata, 'year': t.albumYear},
     },
   };
 }
