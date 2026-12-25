@@ -2,7 +2,7 @@ part of 'database.dart';
 
 /// The rows of artists and albums that the queued edits show on: an album's
 /// edit its new name and year, an artist's rename as [_ArtistRenameQueries]
-/// says.
+/// says. Under those edits a named album has the highest year of its tracks.
 mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
   /// Runs [body] with every such row as it is without the queued edits, then
   /// shows them again in the order they were made, except [leavingOut]. So

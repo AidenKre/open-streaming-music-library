@@ -112,7 +112,7 @@ class OrderParameter {
   final int? nullsAs;
 
   /// Compares a text by [_orderText], as a name always is.
-  final bool caseInsensitive;
+  final bool byOrderText;
   final bool nullsLast;
 
   /// The metadata column a row must have a value in to be ordered by [column];
@@ -123,7 +123,7 @@ class OrderParameter {
     required this.column,
     this.isAscending = true,
     this.nullsAs,
-    this.caseInsensitive = false,
+    this.byOrderText = false,
     this.nullsLast = false,
     this.whereKnown,
   }) {
@@ -230,7 +230,7 @@ String _orderText(String ref, {bool isName = false}) =>
 
 /// The one ORDER BY body for track queries, so every list orders a given
 /// [OrderParameter] list the same way. An artist or album is compared by its
-/// [_orderText], and so is any text with [OrderParameter.caseInsensitive].
+/// [_orderText], and so is any text with [OrderParameter.byOrderText].
 /// [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
 /// [OrderParameter.nullsLast] puts NULL after every value in either direction;
 /// [OrderParameter.whereKnown] makes the rows without that value equal.
@@ -239,7 +239,7 @@ String _trackOrderClause(List<OrderParameter> orderBy) {
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
         final isName = _trackNameColumns.contains(o.column);
-        final ordered = isName || o.caseInsensitive
+        final ordered = isName || o.byOrderText
             ? _orderText(column, isName: isName)
             : column;
         final value = switch (o.whereKnown) {

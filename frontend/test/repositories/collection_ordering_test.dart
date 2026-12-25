@@ -21,8 +21,8 @@ void main() {
     await seedTestBinding(db); // queue writes are fenced
   });
 
-  group('track ORDER BY: nullsAs and caseInsensitive', () {
-    // Album 1. Keys under (disc ?? 0, track ?? 0, title nocase, uuid):
+  group('track ORDER BY: nullsAs and byOrderText', () {
+    // Album 1. Keys under (disc ?? 0, track ?? 0, title in any case, uuid):
     //   t3 (0,0,'zed')  t2 (0,1,'alpha')  t1 (0,1,'beta')
     //   u-a (1,1,'same')  u-b (1,1,'Same')  -> tie on title, uuid decides
     const seed = [
@@ -82,7 +82,7 @@ void main() {
     List<OrderParameter> order() => [
       OrderParameter(column: 'disc_number', nullsAs: 0),
       OrderParameter(column: 'track_number', nullsAs: 0),
-      OrderParameter(column: 'title', caseInsensitive: true),
+      OrderParameter(column: 'title', byOrderText: true),
       OrderParameter(column: 'uuid_id'),
     ];
 

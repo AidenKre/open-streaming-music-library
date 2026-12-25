@@ -127,6 +127,16 @@ void _waitingTrackEditTests() {
 }
 
 void _givenUpEditTests() {
+  test('a synced year of a track counts although an edit with the same year '
+      'was refused before', () async {
+    final h = await _synced([_old, _new]);
+    await h.editTrack('new', {'year': 2005});
+    await h.db.rejectEdit((await h.entries()).single.id, 'Refused.');
+    await h.syncTracks([_track('new', 2005)], revision: 2);
+    await h.syncTracks([_old], revision: 3);
+    expect(await _years(h), {3: 2005});
+  });
+
   test('a synced year of a track counts although the edit the person gave up '
       'for it is not finished', () async {
     final h = await _synced([_old, _new]);
