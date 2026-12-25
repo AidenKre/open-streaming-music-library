@@ -375,7 +375,10 @@ class StateTypesRule extends Rule {
     _LookedInto lookedInto, {
     required String feature,
   }) sync* {
-    final bases = _basesOf(tree, holder);
+    final extendedOnly = _basesOf(
+      tree,
+      holder,
+    ).difference(_inFieldsOf(tree, holder));
     for (final type in madeOf) {
       final isPlain = mayHold.any((layer) => layer.holds(type.file));
       if (!isPlain && tree.files[type.file]!.feature != feature) {
@@ -398,7 +401,7 @@ class StateTypesRule extends Rule {
         yield* _offencesOf(tree, type, held, lookedInto, feature: feature);
       }
       // Of a plain model that is only extended, no other class is in the state.
-      if (isPlain && bases.contains(type)) continue;
+      if (isPlain && extendedOnly.contains(type)) continue;
       if (lookedInto.families.add(type)) {
         final family = _familyOf(tree, type);
         yield* _offencesOf(tree, type, family, lookedInto, feature: feature);
@@ -415,6 +418,12 @@ class StateTypesRule extends Rule {
   Set<_Declared> _heldBy(SourceTree tree, _Declared type) => _declaredAs(tree, [
     for (final declared in _declarationsOf(tree, type)) ...declared.holds,
   ], seenFrom: type.file);
+
+  Set<_Declared> _inFieldsOf(SourceTree tree, _Declared type) => _declaredAs(
+    tree,
+    [for (final declared in _declarationsOf(tree, type)) ...declared.inFields],
+    seenFrom: type.file,
+  );
 
   /// What in the feature of [type] may stand in its place.
   Set<_Declared> _familyOf(SourceTree tree, _Declared type) {

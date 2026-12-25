@@ -93,9 +93,10 @@ typedef SourceValue = ({String name, Set<String> types});
 /// the types its own instance fields are declared with, in those it takes code
 /// from (`extends`, `with`, a mixin's `on`), in an extension type's
 /// representation or in what a typedef stands for. Every name counts, however
-/// deep: in the type arguments of any type, in records and in functions. With
-/// [hasUntypedField], an instance field of its own has no written type, so
-/// [holds] does not tell what that one is.
+/// deep: in the type arguments of any type, in records and in functions.
+/// [inFields] are those of its own instance fields alone. With
+/// [hasUntypedField], one of these has no written type, so neither tells what
+/// that one is.
 ///
 /// [fields] are the names of its own instance fields, and [listed] the names
 /// and words of Dart in its getter `fields`, but for those after a dot
@@ -105,6 +106,7 @@ typedef SourceValue = ({String name, Set<String> types});
 typedef SourceType = ({
   String name,
   Set<SourceName> holds,
+  Set<SourceName> inFields,
   bool hasUntypedField,
   Set<String> fields,
   Set<String>? listed,
@@ -507,6 +509,7 @@ SourceType _type(Token name, List<AstNode> nodes, {AstNode? body}) {
   return (
     name: name.lexeme,
     holds: _typeNamesIn([...nodes, for (final field in fields) ?field.type]),
+    inFields: _typeNamesIn([for (final field in fields) ?field.type]),
     hasUntypedField: fields.any((field) => field.type == null),
     fields: {
       for (final field in fields)

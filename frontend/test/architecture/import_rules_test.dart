@@ -422,6 +422,11 @@ void _plainModelTests() {
         'sealed class Size {} class Wide extends Size { final Cup cup; }',
         'Wide',
       ),
+      (
+        'class Size extends Value { final Value next; } class Value {}'
+            'class Wide extends Value { final Cup cup; }',
+        'Wide',
+      ),
     ]) {
       expect(_stateOffences(state, plain: plain), [
         '$plainFile keeps Cup of stock/cups.dart in $holder (why)',
