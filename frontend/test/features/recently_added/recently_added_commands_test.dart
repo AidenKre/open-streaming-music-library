@@ -21,6 +21,7 @@ void main() {
   _offTests();
   _openTests();
   _rowActionTests();
+  _unplayableRowTests();
   _downloadTests();
 }
 
@@ -245,6 +246,24 @@ void _rowActionTests() {
       'addToQueue track(z1)',
       'addToQueue album(7,4) downloaded',
     ]);
+  });
+}
+
+void _unplayableRowTests() {
+  test('offline a row that has nothing on the device is neither played next '
+      'nor queued', () async {
+    final h = await RecentlyAddedHarness.create(offline: true);
+    h.listen();
+    h.commands().pressDownloaded();
+    await h.shows((state) => !state.isDownloadedOnly && state.isRead);
+    // Only the last one, Dune, has a track on the device.
+    await h.run(
+      (commands) => commands
+        ..pressRowAction(MediaKind.albums, '5', ItemActionKind.playNext)
+        ..pressRowAction(MediaKind.tracks, 'z1', ItemActionKind.addToQueue)
+        ..pressRowAction(MediaKind.albums, '3', ItemActionKind.playNext),
+    );
+    expect(h.actions.calls, ['playNext album(4,3)']);
   });
 }
 

@@ -9,6 +9,7 @@ import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/steered_library_harness.dart';
@@ -306,13 +307,6 @@ extension ShownRows on RecentlyAddedState {
               LibraryTrackRow() => true,
             },
           );
-}
-
-extension on LibraryRow {
-  String get name => switch (this) {
-    LibraryArtistRow(:final name) => name,
-    LibraryAlbumRow(:final title) || LibraryTrackRow(:final title) => title,
-  };
 }
 
 String _describe(RecentlyAddedState? state) => state == null

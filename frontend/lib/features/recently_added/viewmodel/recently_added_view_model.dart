@@ -11,6 +11,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/library_item.dart';
@@ -153,10 +154,10 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
 
   @override
   void loadMore() {
+    // The first rows have been asked for already.
+    if (state.status != const ReadyStatus()) return;
     if (!_isPage || _tab == null) return;
     final list = _reading.lists.values.single;
-    // The first rows have been asked for already.
-    if (list.rows.items.isEmpty) return;
     ref.read(recentlyAddedRowsProvider(list.key)).loadMore();
   }
 

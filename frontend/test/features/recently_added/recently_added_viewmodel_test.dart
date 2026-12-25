@@ -58,6 +58,7 @@ void main() {
   _sortTests();
   _countTests();
   _pagingTests();
+  _tooEarlyTests();
   _liveTests();
   _filterTests();
   _emptyTests();
@@ -73,6 +74,7 @@ void _overviewTests() {
     final all = await h.open();
     expect(all.tab, isNull);
     expect(all.namesByKind, _overview);
+    expect(all.namesByKind.keys, MediaKind.values);
     expect(all.moreStatus, const ReadyStatus());
 
     for (final kind in MediaKind.values) {
@@ -343,6 +345,28 @@ void _pagingTests() {
       expect(h.session.syncs, 0);
     }),
   );
+}
+
+void _tooEarlyTests() {
+  test('All never asks for more rows, nor does a tab before its first rows '
+      'are there', () async {
+    final h = await RecentlyAddedHarness.create();
+    final all = await h.open();
+    final reads = h.reads.listReads;
+    h.commands().loadMore();
+    await h.container.pump();
+    expect(h.state(), all);
+    expect(h.reads.listReads, reads);
+
+    h.commands()
+      ..pressTab(MediaKind.tracks)
+      ..loadMore();
+    final tracks = await h.shows(
+      (state) => state.tab == MediaKind.tracks && state.isRead,
+    );
+    expect(tracks.names, _newest[MediaKind.tracks]);
+    expect(h.reads.listReads, reads + 1);
+  });
 }
 
 void _liveTests() {
