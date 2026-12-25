@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
@@ -60,6 +62,7 @@ class RoundButton extends StatelessWidget {
     this.isOn,
     this.enabled = true,
     this.isBusy = false,
+    this.largestRingScale = double.infinity,
     required this.onTap,
   }) : assert(label != '', 'A round button needs a spoken label.');
 
@@ -80,6 +83,10 @@ class RoundButton extends StatelessWidget {
   /// Whether what it started still goes on. Until then it takes no press and no
   /// focus.
   final bool isBusy;
+
+  /// How many times its plain size the ring has at most, for a place where it
+  /// has no room to grow as far as the sign.
+  final double largestRingScale;
 
   final VoidCallback onTap;
 
@@ -103,7 +110,7 @@ class RoundButton extends StatelessWidget {
   Widget _signInRing(BuildContext context) {
     final osml = context.osml;
     final isMain = sign == .play || sign == .pause;
-    final scale = textScaleOf(context);
+    final scale = math.min(textScaleOf(context), largestRingScale);
     final radius = (size._ringRadius + (isMain ? 1 : 0)) * scale;
 
     final (OsmlColor signInk, Color ringInk) = switch (isOn ?? false) {

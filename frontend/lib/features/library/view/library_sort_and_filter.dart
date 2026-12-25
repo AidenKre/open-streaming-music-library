@@ -1,5 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/ui/common/downloaded_chip.dart';
+import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/menu.dart';
+import 'package:frontend/ui/design/spaced_capitals.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// The order of the shown list and the Downloaded chip, side by side. On a wide
 /// page each has its name before it, 'Sort' and 'Filter'.
@@ -21,5 +27,89 @@ class LibrarySortAndFilter extends StatelessWidget {
   final bool isWide;
 
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlTextScaleCap(
+    child: Builder(
+      builder: (context) {
+        final scale = textScaleOf(context);
+        final order = SizedBox(
+          width: (isWide ? 196 : 168) * scale,
+          child: _OrderButton(state, onChosen: commands.chooseSort),
+        );
+        final chip = DownloadedChip(
+          isOn: state.isDownloadedOnly,
+          onTap: commands.pressDownloaded,
+        );
+        return Wrap(
+          spacing: isWide ? 26 : 12,
+          runSpacing: 4,
+          crossAxisAlignment: .center,
+          children: [
+            if (isWide) ...[
+              _Named('Sort', nameWidth: 52 * scale, child: order),
+              _Named('Filter', nameWidth: 64 * scale, child: chip),
+            ] else ...[
+              order,
+              chip,
+            ],
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// The order of the list as a button that opens the menu of all its orders.
+class _OrderButton extends StatelessWidget {
+  const _OrderButton(this.state, {required this.onChosen});
+
+  final LibraryState state;
+  final ValueChanged<LibrarySort> onChosen;
+
+  static const _menuName = 'Sort by';
+
+  @override
+  Widget build(BuildContext context) => Button(
+    label: state.sorts.firstWhere((option) => option.sort == state.sort).label,
+    opensMenu: true,
+    onTap: () => showMenu(
+      context,
+      anchor: menuAnchorOf(context),
+      builder: (_) => Menu(
+        name: _menuName,
+        width: .narrow,
+        items: [
+          const MenuCaption(_menuName),
+          for (final (:sort, :label) in state.sorts)
+            MenuChoice(
+              label: label,
+              isChosen: sort == state.sort,
+              onTap: () => onChosen(sort),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// [child] with its [name] before it, which has [nameWidth] pixels of room.
+class _Named extends StatelessWidget {
+  const _Named(this.name, {required this.nameWidth, required this.child});
+
+  final String name;
+  final double nameWidth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: .min,
+    children: [
+      Container(
+        width: nameWidth,
+        // As on the approved pages it stands a little below the middle.
+        padding: const EdgeInsets.only(left: 2, top: 5),
+        child: SpacedCapitals(name, ink: .textMuted),
+      ),
+      Flexible(child: child),
+    ],
+  );
 }

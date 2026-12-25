@@ -1,4 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/common/card_face.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/told_when_built.dart';
 
 /// What stands in a [LibraryGrid].
 enum LibraryTile {
@@ -46,6 +51,172 @@ class LibraryGrid extends StatelessWidget {
   /// that is given while such a line is there is called then.
   final VoidCallback? onNearEnd;
 
+  /// So many lines before the last one more tiles are asked for.
+  static const _linesAhead = 3;
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (_, layout) => SliverLayoutBuilder(
+      builder: (_, page) =>
+          _linesOf(context, _Columns.of(tile, page.crossAxisExtent, layout)),
+    ),
+  );
+
+  Widget _linesOf(BuildContext grid, _Columns columns) {
+    final count = columns.count;
+    final lines = (itemCount / count).ceil();
+    final asking = math.max(0, lines - 1 - _linesAhead);
+    return SliverPadding(
+      padding: EdgeInsets.only(left: columns.left),
+      sliver: SliverList.builder(
+        itemCount: lines,
+        itemBuilder: (_, line) {
+          final first = line * count;
+          return ToldWhenBuilt(
+            onBuilt: line == asking ? onNearEnd : null,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: columns.belowLine),
+              child: Row(
+                crossAxisAlignment: .start,
+                spacing: columns.gap,
+                children: [
+                  for (
+                    var index = first;
+                    index < math.min(first + count, itemCount);
+                    index++
+                  )
+                    SizedBox(
+                      width: columns.width,
+                      child: _tileAt(index, grid: grid),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Tab goes through all of a tile before it goes to the next one.
+  Widget _tileAt(int index, {required BuildContext grid}) {
+    final key = keyOf(index);
+    return FocusTraversalGroup(
+      key: _TileKey(grid, key),
+      child: KeyedSubtree(key: key, child: itemBuilder(index)),
+    );
+  }
+}
+
+/// Lets the tile [tile] of a [grid] take its state along to another line.
+class _TileKey extends GlobalKey {
+  const _TileKey(this.grid, this.tile) : super.constructor();
+
+  final BuildContext grid;
+  final Key tile;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TileKey && identical(other.grid, grid) && other.tile == tile;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(grid), tile);
+}
+
+/// The lines of a [LibraryGrid]: how many tiles stand in one, how wide each is
+/// and the room around them.
+class _Columns {
+  const _Columns({
+    required this.count,
+    required this.width,
+    required this.gap,
+    required this.left,
+    required this.belowLine,
+  });
+
+  factory _Columns.of(LibraryTile tile, double page, OsmlLayout layout) =>
+      switch (tile) {
+        .artistCard => _Columns._ofArtistCards(page),
+        .cover when layout.atLeast(.wide) => _Columns._ofCoversOnWide(page),
+        .cover => _Columns._ofCovers(
+          page,
+          inset: CardFace.besideSquareCover(isWide: layout.atLeast(.medium)),
+        ),
+      };
+
+  factory _Columns._ofArtistCards(double page) {
+    final (left, widest, narrowest, gap) = (48.0, 376.0, 360.0, 32.0);
+    final room = page - left - _right;
+    final count = _countIn(room, least: narrowest, gap: gap);
+    return _Columns(
+      count: count,
+      width: math.min(widest, _widthIn(room, count: count, gap: gap)),
+      gap: gap,
+      left: left,
+      belowLine: 18,
+    );
+  }
+
+  factory _Columns._ofCoversOnWide(double page) {
+    final (left, cover, widestGap, leastGap) = (46.0, 140.0, 23.0, 16.0);
+    final inset = CardFace.besideSquareCover(isWide: true);
+    final room = page - left - _right;
+    final count = _countIn(room, least: cover, gap: leastGap);
+    final gap = count == 1
+        ? widestGap
+        : math.min(widestGap, (room - count * cover) / (count - 1));
+    return _Columns(
+      count: count,
+      width: cover + 2 * inset,
+      gap: gap - 2 * inset,
+      left: left - inset,
+      belowLine: 2,
+    );
+  }
+
+  factory _Columns._ofCovers(double page, {required double inset}) {
+    final (side, least, narrowGap) = (22.0, 150.0, 14.0);
+    // Two cards side by side do not overlap.
+    final gap = math.max(narrowGap, 2 * inset);
+    final room = page - 2 * side;
+    final count = math.max(2, _countIn(room, least: least, gap: gap));
+    return _Columns(
+      count: count,
+      width: _widthIn(room, count: count, gap: gap) + 2 * inset,
+      gap: gap - 2 * inset,
+      left: side - inset,
+      belowLine: 7,
+    );
+  }
+
+  /// The right margin of a wide page.
+  static const _right = 40.0;
+
+  /// How many tiles that are at least [least] wide have the [room], one at
+  /// least.
+  static int _countIn(
+    double room, {
+    required double least,
+    required double gap,
+  }) => math.max(1, (room + gap) ~/ (least + gap));
+
+  /// That of each of [count] tiles that fill the [room]. A window may have no
+  /// width yet.
+  static double _widthIn(
+    double room, {
+    required int count,
+    required double gap,
+  }) => math.max(0, (room - (count - 1) * gap) / count);
+
+  final int count;
+
+  /// That of a tile.
+  final double width;
+
+  /// Between two tiles of a line.
+  final double gap;
+
+  /// Before the first tile of a line.
+  final double left;
+  final double belowLine;
 }
