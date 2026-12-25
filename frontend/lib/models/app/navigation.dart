@@ -96,6 +96,9 @@ final class NavigationState {
 
   double rootOffsetOf(ShellTab tab) => rootOffsets[tab] ?? 0;
 
+  /// What the list of [page] showed at its offset; null when it named nothing.
+  Object? listValueOf(OpenPage page) => throw UnimplementedError();
+
   /// How often [destination] came to the front since it was opened, on any tab
   /// and at any place. It is 0 again once it is open on none, so a listener
   /// acts only when this rises.
@@ -121,9 +124,14 @@ abstract interface class NavigationCommands {
   /// stays, and so does the shown tab.
   void popToRoot(ShellTab tab);
 
+  /// Puts the pages of [from] on top of those of [to], each where it is
+  /// scrolled to, and shows [to]. None of them comes to the front by that.
+  void movePages({required ShellTab from, required ShellTab to});
+
   /// Ignored unless [page] is open, so one that reports while it closes leaves
   /// nothing behind.
-  void setScrollOffset(OpenPage page, double offset);
+  /// [listValue] is what the page's list shows at [offset].
+  void setScrollOffset(OpenPage page, double offset, {Object? listValue});
 
   void setRootScrollOffset(ShellTab tab, double offset);
 }
@@ -158,7 +166,11 @@ class Navigation extends Notifier<NavigationState>
   }
 
   @override
-  void setScrollOffset(OpenPage page, double offset) {
+  void movePages({required ShellTab from, required ShellTab to}) =>
+      throw UnimplementedError();
+
+  @override
+  void setScrollOffset(OpenPage page, double offset, {Object? listValue}) {
     if (!state.openPagesOf(page.tab).contains(page)) return;
     _replace(
       offsets: Map<OpenPage, double>.unmodifiable({

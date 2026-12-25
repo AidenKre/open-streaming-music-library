@@ -33,7 +33,7 @@ abstract interface class ArtistCommands {
   void pressMore(Rect anchor);
 
   /// Syncs the library.
-  void pressRefresh();
+  Future<void> pressRefresh();
 
   /// Opens the settings.
   void pressSettings();

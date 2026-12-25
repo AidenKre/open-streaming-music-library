@@ -185,7 +185,7 @@ void _readyTests() {
       await show(const SyncingLine());
       final whileRunning = stage.firstRowSeen;
       expect(whileRunning.row, 0);
-      expect(whileRunning.top, greaterThan(rowsTop.top));
+      expect(whileRunning.top, rowsTop.top);
 
       refresh.complete();
       await show(const SyncFailedLine());
@@ -202,6 +202,41 @@ void _readyTests() {
       expect(stage.offset, lessThanOrEqualTo(offset));
     });
   }
+
+  testWidgets('the first row keeps its place while a sync runs, whatever the '
+      'last one said, and a failed sync is told once it has ended', (
+    tester,
+  ) async {
+    final stage = PageStage(tester);
+    // Each says something else about the end before it.
+    const ends = [
+      NoSyncLine(),
+      SyncFailedLine(),
+      SyncRefusedLine('Ask the owner.'),
+      SyncRefusedLine('The folder of the library cannot be read.'),
+      NoSyncLine(),
+    ];
+    for (final end in ends) {
+      Future<({int row, double top, bool isTold})> rowsWith(
+        SyncLine line,
+      ) async {
+        await stage.show(
+          _readyPage(300, line: line, refreshed: Future.value()),
+        );
+        final (:row, :top) = stage.firstRowSeen;
+        final message = end.message;
+        final isTold =
+            message != null && find.text(message).evaluate().isNotEmpty;
+        return (row: row, top: top, isTold: isTold);
+      }
+
+      final before = await rowsWith(end);
+      expect((before.row, before.isTold), (0, end.isFailure));
+      expect(await rowsWith(const SyncingLine()), before);
+      expect(find.text(SyncingLine.sentence), findsNothing);
+      expect(await rowsWith(end), before);
+    }
+  });
 
   testWidgets('a page that scrolled keeps its place when its refresh starts '
       'and fails', (tester) async {

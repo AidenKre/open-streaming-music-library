@@ -48,7 +48,7 @@ abstract interface class LibraryCommands {
   void pressShuffleArtist(String id);
 
   /// Syncs the library.
-  void pressRefresh();
+  Future<void> pressRefresh();
 
   /// Opens the settings.
   void pressSettings();
