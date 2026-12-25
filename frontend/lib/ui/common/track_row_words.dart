@@ -16,9 +16,7 @@ extension TrackRowWords on TrackRow {
 
   String? get lengthText => switch (length) {
     null => null,
-    final length => formatTrackDuration(
-      length.inMilliseconds / Duration.millisecondsPerSecond,
-    ),
+    final length => formatDuration(length),
   };
 
   /// How the track stands, as it is typed. A saved one is called [savedWord],

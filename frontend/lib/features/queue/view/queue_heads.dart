@@ -4,26 +4,30 @@ import 'package:frontend/features/queue/view/queue_measures.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
+import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
+import 'package:frontend/ui/design/spoken_heading.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 /// '7 tracks · 28 min': what is still to come. Null while nothing is, or while
 /// that is not known.
-String? toComeLine(QueueState state) {
+String? toComeLine(QueueState state) => joinKnownFacts(_toComeFacts(state));
+
+List<String> _toComeFacts(QueueState state) {
   final QueueState(:queuedCount, :queuedLength) = state;
-  if (queuedCount == null || queuedCount == 0) return null;
-  return joinKnownFacts([
+  if (queuedCount == null || queuedCount == 0) return const [];
+  return [
     countText(queuedCount, '1 track', 'tracks'),
     if (queuedLength != null)
       formatInMinutes(
         queuedLength.inMilliseconds / Duration.millisecondsPerSecond,
       ),
-  ]);
+  ];
 }
 
 /// QUEUE with the [toComeLine]: over it in the docked panel, before it in the
@@ -49,7 +53,7 @@ class QueueHead extends StatelessWidget {
         );
 
   Widget _toCome(BuildContext context) => Text(
-    (toComeLine(state) ?? '').replaceAll(' · ', '  ·  '),
+    _toComeFacts(state).join(RowWords.betweenFacts),
     semanticsLabel: toComeLine(state) ?? '',
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
@@ -100,17 +104,6 @@ class QueueHead extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Has a screen reader find [child] among the headings of a page.
-class SpokenHeading extends StatelessWidget {
-  const SpokenHeading({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) =>
-      Semantics(container: true, header: true, child: child);
 }
 
 /// [text] above a group of rows, with Clear at the right end where [onClear] is

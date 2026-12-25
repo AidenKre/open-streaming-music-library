@@ -219,19 +219,24 @@ void _emptyQueueTests() {
       'says so, and Back gives the shown tab back', (tester) async {
     await _stage.show(tester, size: desktopWindow);
     await openTab(tester, 'Library');
-    await tester.tap(buttonNamed('Queue'));
-    await tester.pumpAndSettle();
-    expect(find.text('Nothing playing').hitTestable(), findsOneWidget);
-    expect(tester.getSize(find.byType(FullPlayer)).height, greaterThan(0));
-    expect(find.byType(QueuePage), findsNothing);
+    // The second one has no room for a queue beside the page.
+    for (final window in const [desktopWindow, Size(1000, 800)]) {
+      setWindow(tester, window);
+      await tester.pumpAndSettle();
+      await tester.tap(buttonNamed('Queue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing playing').hitTestable(), findsOneWidget);
+      expect(tester.getSize(find.byType(FullPlayer)).height, greaterThan(0));
+      expect(find.byType(QueuePage), findsNothing);
 
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.byType(FullPlayer), findsNothing);
-    expect(navigationStateOf(tester).tab, ShellTab.library);
-    expect(navigationStateOf(tester).pages, isEmpty);
-    for (final name in ['Home', 'Library', 'Search']) {
-      expect(_tabNamed(name).hitTestable(), findsOneWidget, reason: name);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayer), findsNothing);
+      expect(navigationStateOf(tester).tab, ShellTab.library);
+      expect(navigationStateOf(tester).pages, isEmpty);
+      for (final name in ['Home', 'Library', 'Search']) {
+        expect(_tabNamed(name).hitTestable(), findsOneWidget, reason: name);
+      }
     }
     await teardownTree(tester);
   });

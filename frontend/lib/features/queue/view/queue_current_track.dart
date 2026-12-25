@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
-import 'package:frontend/features/queue/view/queue_heads.dart';
 import 'package:frontend/features/queue/view/queue_measures.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/ui/common/cover.dart';
@@ -13,6 +12,7 @@ import 'package:frontend/ui/design/marquee.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
+import 'package:frontend/ui/design/spoken_heading.dart';
 
 /// The current track among the rows of the queue, under 'Now playing' and
 /// between two rules: its cover, title and artist, moving bars, and how far it
@@ -121,15 +121,12 @@ class _Position extends ConsumerWidget {
 
   final Duration? length;
 
-  static String _typed(Duration time) =>
-      formatTrackDuration(time.inMilliseconds / Duration.millisecondsPerSecond);
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final osml = context.osml;
     final position = ref.watch(playerPositionProvider);
     return Text(
-      [position, ?length].map(_typed).join(' / '),
+      [position, ?length].map(formatDuration).join(' / '),
       style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
     );
   }

@@ -49,8 +49,8 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 /// messages float above the bottom of the frame.
 ///
 /// A tap on what plays and 'Now playing' are for the commands of the player.
-/// The queue is a tab of a frame that is not wide. A wide one has no place for
-/// it yet: there 'Queue' opens the old player, over the tab that is shown.
+/// The queue is a tab of a frame that is not wide. In a wide one 'Queue' opens
+/// the old player, over the tab that is shown.
 ///
 /// A press on the shown tab closes its pages, and at its root goes to the top.
 /// Search has the keyboard focus in its field when its tab is chosen and it is
@@ -184,14 +184,13 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
               child: OldPageSurroundings(
                 child: TabNavigators(
                   key: _tabs,
-                  rootOf: (rootTab) => switch (_rootOf(rootTab)) {
-                    final QueuePage page => page,
-                    final oldRoot => TabRootPlace(
-                      isHeld: rootTab != tab || !isAtRoot,
-                      topBar: topBar,
-                      child: oldRoot,
-                    ),
-                  },
+                  rootOf: (rootTab) => _hasOwnHead(rootTab)
+                      ? _rootOf(rootTab)
+                      : TabRootPlace(
+                          isHeld: rootTab != tab || !isAtRoot,
+                          topBar: topBar,
+                          child: _rootOf(rootTab),
+                        ),
                   onPageGone: _endLeaving,
                   mountedTabs: {.home, .search, if (_wasLibraryShown) .library},
                 ),
@@ -205,7 +204,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
 
   /// Null stands for the root of [tab].
   FrameTopBar _topBarOver(Destination? page, ShellTab tab) {
-    if (page == null) return tab == .queue ? .wideOnly : .always;
+    if (page == null) return _hasOwnHead(tab) ? .wideOnly : .always;
     return switch (ref.watch(destinationSwitchProvider)(page)) {
       OpensPage(:final topBar) => topBar,
       OpensAboveFrame() || ShowsTabRoot() || RunsAction() => .always,
@@ -225,6 +224,13 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
         ),
     ];
   }
+
+  /// Whether the root of [tab] draws its own head on a layout that is not wide,
+  /// where an old root has the top bar of the frame.
+  static bool _hasOwnHead(ShellTab tab) => switch (tab) {
+    .queue => true,
+    .home || .library || .search => false,
+  };
 
   Widget _rootOf(ShellTab tab) => switch (tab) {
     .home => HomePage(onSearchActivated: () => open(const OpenSearch())),

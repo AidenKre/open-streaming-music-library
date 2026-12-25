@@ -63,6 +63,19 @@ void _openingTests() {
     expect(stage.topOf('Song 90'), closeTo(844 - 50, 0.1));
   });
 
+  testWidgets('a place stands below the status bar, and the end above the home '
+      'indicator', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    for (final (index, title, top) in const [
+      (33, 'Song 33', 47.0 - 12),
+      (88, 'Song 90', 844.0 - 34 - 50),
+    ]) {
+      final stage = QueueStage(tester, _long(index, 12));
+      await stage.show();
+      expect(stage.topOf(title), closeTo(top, 0.1), reason: title);
+    }
+  });
+
   testWidgets('a queue that begins with the current track opens with its '
       'title, and at the row where the page was scrolled before', (
     tester,

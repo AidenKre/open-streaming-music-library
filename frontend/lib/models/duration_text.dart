@@ -22,6 +22,10 @@ String formatTrackDuration(double seconds) {
   return '$minutes:$ss';
 }
 
+/// [time] as [formatTrackDuration] types it.
+String formatDuration(Duration time) =>
+    formatTrackDuration(time.inMilliseconds / Duration.millisecondsPerSecond);
+
 const _belowOneMinute = 'Under 1 min';
 
 /// [seconds] as hours and minutes, rounded down: '41 min', '1 h 5 min'.

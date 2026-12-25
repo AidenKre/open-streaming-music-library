@@ -134,6 +134,7 @@ Future<void> _drawDocked(
   WidgetTester tester,
   QueueState state, {
   required String name,
+  int queueCount = 7,
   Future<void> Function()? prepare,
   required VoidCallback expectDrawn,
 }) => drawInSampleFrame(
@@ -147,6 +148,7 @@ Future<void> _drawDocked(
   ],
   windows: const [wideWindow],
   isQueueOpen: true,
+  queueCount: queueCount,
   dockedQueue: const _Panel(),
   covers: {..._coversOf(state), for (var album = 0; album < 23; album++) album},
   prepare: prepare == null ? null : (_) => prepare(),
@@ -240,8 +242,7 @@ void _expectRows(
   }
 }
 
-/// The section as the full player will place it, below what the player has
-/// above it.
+/// The section where the approved player has it, below the room of the rest.
 void _playerTests() {
   for (final (window, left, right, above, tops) in const [
     (compactWindow, 0.0, 0.0, 275.0, [340.0, 390.0, 440.0]),
@@ -436,6 +437,7 @@ void _statusTests() {
       tester,
       noRows(const EmptyStatus()),
       name: 'docked_empty',
+      queueCount: 0,
       expectDrawn: () =>
           expect(find.textContaining('Nothing queued.'), findsOneWidget),
     );

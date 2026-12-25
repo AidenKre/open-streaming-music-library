@@ -5,6 +5,13 @@ import 'package:frontend/models/duration_text.dart';
 const _hour = 3600.0;
 const _day = 24 * _hour;
 
+void _trackTests() {
+  test('a time is typed in whole seconds, truncated', () {
+    expect(formatDuration(const Duration(milliseconds: 108999)), '1:48');
+    expect(formatDuration(const Duration(hours: 1, seconds: 5)), '1:00:05');
+  });
+}
+
 void _totalTests() {
   group('a total listening time', () {
     test('is hours and minutes under 100 hours, rounded down', () {
@@ -53,6 +60,7 @@ void _hoursAndMinutesTests() {
 }
 
 void main() {
+  _trackTests();
   _hoursAndMinutesTests();
   _totalTests();
 }

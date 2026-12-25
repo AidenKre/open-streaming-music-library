@@ -33,13 +33,11 @@ class PlayerSeekLine extends ConsumerStatefulWidget {
 
 const _step = Duration(seconds: 5);
 
-String _words(Duration time) => formatTrackDuration(time.inSeconds.toDouble());
-
 /// How wide [time] is typed as a position, in whole pixels as a [Text] is.
 double _widthOf(BuildContext context, Duration time) => typedWidth(
   context,
   TextSpan(
-    text: _words(time),
+    text: formatDuration(time),
     style: context.osml.type(.body).copyWith(fontWeight: .w500),
   ),
 ).ceilToDouble();
@@ -128,7 +126,7 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
     TextAlign align = .start,
   }) => ExcludeSemantics(
     child: Text(
-      _words(time),
+      formatDuration(time),
       maxLines: 1,
       softWrap: false,
       textAlign: align,
@@ -143,7 +141,8 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
       value: partOfTrack(position, length),
       valueInWords: (value) => length == null
           ? ''
-          : '${_words(_placeAt(value, length))} of ${_words(length)}',
+          : '${formatDuration(_placeAt(value, length))} of '
+                '${formatDuration(length)}',
       step: partOfTrack(_step, length) ?? 0,
       onChanging: _dragTo,
       onChanged: _release,
