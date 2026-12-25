@@ -110,8 +110,7 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 ///
 /// [context] is below the session host and below the frame's `PageFrameScope`,
 /// whose panel area the item menu, the deletion review and the edits to review
-/// open in. [ref]
-/// outlives the actions started here.
+/// open in. [ref] outlives the actions started here.
 void openDestination(
   BuildContext context,
   WidgetRef ref,
