@@ -26,28 +26,31 @@ Future<RunningQueue> _playing(List<String> uuids, {required String at}) async {
 }
 
 void _otherTrackTests() {
-  for (final (deleted, left, position) in const [
-    ('c', ['a', 'b'], 1),
-    ('a', ['b', 'c'], 0),
+  for (final (deleted, playing, left, position) in const [
+    ('c', 'a', ['a', 'b'], 0),
+    ('a', 'c', ['b', 'c'], 1),
   ]) {
-    test('a sync that deletes $deleted leaves b playing and loads nothing '
-        'again', () async {
-      final queue = await _playing(['a', 'b', 'c'], at: 'b');
-      final entries = await queue.entries();
-      final gone = entries.singleWhere((e) => e.uuidId == deleted).itemId;
-      final sound = queue.sound();
+    test(
+      'a sync that deletes $deleted leaves $playing playing and loads nothing '
+      'again',
+      () async {
+        final queue = await _playing(['a', 'b', 'c'], at: playing);
+        final entries = await queue.entries();
+        final gone = entries.singleWhere((e) => e.uuidId == deleted).itemId;
+        final sound = queue.sound();
 
-      await queue.syncedDeletionOf([deleted]);
-      expect(queue.sound(), sound);
-      expect(queue.engine.removedItems, [gone]);
-      expect(queue.engine.replacedFutureBatches, isEmpty);
-      expect(queue.shown, ('b', _place, true));
-      expect(queue.state.queue.totalCount, 2);
-      expect(queue.state.queue.currentPlayPosition, position);
-      expect(await queue.uuids(), left);
-      expect(await queue.storedPlace(), ('b', 30000));
-      await queue.expectLoadedAsStored();
-    });
+        await queue.syncedDeletionOf([deleted]);
+        expect(queue.sound(), sound);
+        expect(queue.engine.removedItems, [gone]);
+        expect(queue.engine.replacedFutureBatches, isEmpty);
+        expect(queue.shown, (playing, _place, true));
+        expect(queue.state.queue.totalCount, 2);
+        expect(queue.state.queue.currentPlayPosition, position);
+        expect(await queue.uuids(), left);
+        expect(await queue.storedPlace(), (playing, 30000));
+        await queue.expectLoadedAsStored();
+      },
+    );
   }
 
   test('a sync that deletes tracks leaves a stopped queue unloaded and at its '
