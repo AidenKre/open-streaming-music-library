@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/shimmer.dart';
-import 'package:frontend/ui/design/typed_character.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/changed_fonts.dart';
@@ -40,14 +39,9 @@ void _keptCharacterTests() {
 
   void typeAll(Canvas canvas) {
     for (final (character, size, weight, color) in combinations) {
-      typeCharacter(
-        canvas,
-        character,
-        const Offset(20, 20),
-        size: size,
-        weight: weight,
-        color: color,
-      );
+      InkMarks.asLetters(canvas, weight: weight)
+        ..strike(character, const Offset(20, 20), size, color)
+        ..dispose();
     }
   }
 

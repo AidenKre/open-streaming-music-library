@@ -25,7 +25,7 @@ typedef DrawnButton = ({
   double? middle,
 });
 
-typedef DrawnSmudge = ({SmudgeStrokes strokes, Offset middle, double size});
+typedef DrawnSmudge = ({SmudgeShape shape, Offset middle, double size});
 
 /// What an approved page has at one size of the window.
 class DrawnState {
@@ -137,15 +137,15 @@ const _lineOnCompact = (left: 18.0, right: 372.0, middle: 130.0);
 const _lineOnWide = (left: 40.0, right: 1240.0, middle: 138.0);
 
 const _emptySmudgesOnCompact = <DrawnSmudge>[
-  (strokes: .level, middle: Offset(300, 640), size: 180),
+  (shape: .emptyPage, middle: Offset(300, 640), size: 180),
 ];
 const _emptySmudgesOnWide = <DrawnSmudge>[
-  (strokes: .level, middle: Offset(300, 600), size: 240),
-  (strokes: .slanted, middle: Offset(1000, 250), size: 220),
+  (shape: .emptyPageWide, middle: Offset(300, 600), size: 240),
+  (shape: .besideEmptyPage, middle: Offset(1000, 250), size: 220),
 ];
 const _errorSmudgesOnWide = <DrawnSmudge>[
-  (strokes: .slanted, middle: Offset(200, 240), size: 200),
-  (strokes: .level, middle: Offset(1040, 560), size: 240),
+  (shape: .errorPageTop, middle: Offset(200, 240), size: 200),
+  (shape: .errorPageFoot, middle: Offset(1040, 560), size: 240),
 ];
 
 const _nothingYet = 'NO MUSIC YET';

@@ -95,6 +95,10 @@ class InkMarks {
     : _weight = weight,
       _characters = _kept;
 
+  InkMarks.asLetters(this._canvas, {required FontWeight weight})
+    : _weight = weight,
+      _characters = throw UnimplementedError();
+
   static final _kept = InkCharacters();
 
   final Canvas _canvas;

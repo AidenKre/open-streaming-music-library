@@ -10,6 +10,15 @@ import 'printed_box.dart';
 /// The characters a [Smudge] is typed in, by the way their strokes lie.
 enum SmudgeStrokes { level, slanted }
 
+/// The smudges of the app, each with blobs of its own.
+enum SmudgeShape {
+  emptyPage,
+  emptyPageWide,
+  besideEmptyPage,
+  errorPageTop,
+  errorPageFoot,
+}
+
 /// A faint patch of worn print in the colour of the text, for a page that has
 /// little on it.
 ///
@@ -24,11 +33,14 @@ enum SmudgeStrokes { level, slanted }
 class Smudge extends StatelessWidget {
   const Smudge({
     super.key,
+    this.shape = .emptyPage,
     this.strokes = .level,
     this.place,
     this.seed = 0,
     this.phase,
   });
+
+  final SmudgeShape shape;
 
   final SmudgeStrokes strokes;
 
