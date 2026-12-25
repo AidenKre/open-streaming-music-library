@@ -91,6 +91,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     _currentLocalIndex = _loadedEntries.indexWhere(
       (entry) => entry.itemId == currentItemId,
     );
+    _build(_loadedEntries);
     _committedCurrentItemId = currentItemId;
     _position = initialPosition;
     _processing = EngineProcessingState.ready;
@@ -147,6 +148,7 @@ class FakePlaybackEngine implements PlaybackEngine {
 
     playlistRevision++;
     addedBatches.add(additions);
+    _build(additions);
     _beginHeldEdit();
     for (final entry in _sorted(additions)) {
       final insertionIndex = _insertionIndexFor(entry.playPosition);
@@ -192,9 +194,13 @@ class FakePlaybackEngine implements PlaybackEngine {
       nextEntries.add(newEntry);
       final oldHadFile = sourceAvailability(oldEntry);
       final newHasFile = sourceAvailability(newEntry);
-      if (oldHadFile == newHasFile && oldEntry.filePath == newEntry.filePath) {
+      if (oldHadFile == newHasFile &&
+          oldEntry.filePath == newEntry.filePath &&
+          (newEntry.itemId == _committedCurrentItemId ||
+              !streamsOldFileOf(newEntry))) {
         continue;
       }
+      _build([newEntry]);
       refreshedSources.add(
         RefreshedSource(
           itemId: newEntry.itemId,
@@ -242,6 +248,7 @@ class FakePlaybackEngine implements PlaybackEngine {
 
     playlistRevision++;
     replacedFutureBatches.add(List<QueuePlaybackEntry>.from(entries));
+    _build(entries);
     _beginHeldEdit();
     _loadedEntries = List<QueuePlaybackEntry>.from(
       _loadedEntries.take(currentIndex + 1),
@@ -268,6 +275,7 @@ class FakePlaybackEngine implements PlaybackEngine {
 
     playlistRevision++;
     rebuildCalls.add(List<QueuePlaybackEntry>.from(sorted));
+    _build(sorted.where((entry) => entry.itemId != currentItemId));
     _loadedEntries = sorted;
     _currentLocalIndex = nextIndex;
     _committedCurrentItemId = currentItemId;
@@ -402,10 +410,11 @@ class FakePlaybackEngine implements PlaybackEngine {
       _sourceFailuresController.stream;
 
   /// A raw failure of [itemId] (default: the current item) as the real
-  /// engine reports it.
+  /// engine reports it. [fileVersion] is given for a source loaded before.
   void emitSourceFailure({
     int? itemId,
     int? sourceId,
+    int? fileVersion,
     bool uncertain = false,
     int code = 0,
   }) {
@@ -429,6 +438,7 @@ class FakePlaybackEngine implements PlaybackEngine {
                         _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
                     ? null
                     : entry.filePath,
+                fileVersion: fileVersion ?? builtVersions[entry.itemId],
               ),
         uncertain: uncertain,
         errorCode: code,
@@ -473,6 +483,22 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   bool hasItem(int itemId) =>
       _loadedEntries.any((entry) => entry.itemId == itemId);
+
+  /// The version of the server's file in the address each loaded item was
+  /// built with, whatever its entry says by now. It keeps those of past seeds.
+  final Map<int, int?> builtVersions = {};
+
+  void _build(Iterable<QueuePlaybackEntry> entries) => builtVersions.addAll({
+    for (final entry in entries) entry.itemId: entry.fileVersion,
+  });
+
+  @override
+  bool streamsOldFileOf(QueuePlaybackEntry stored) {
+    final built = builtVersions[stored.itemId];
+    return sourceKindOf(stored.itemId) == PlaybackSourceKind.remote &&
+        built != null &&
+        built < (stored.fileVersion ?? 0);
+  }
 
   /// Kinds a seed applied over the recorded download (by item).
   final Map<int, PlaybackSourceKind> _appliedKinds = {};

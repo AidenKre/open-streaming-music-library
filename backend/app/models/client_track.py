@@ -19,6 +19,9 @@ class ClientTrack(BaseModel):
     master_size: int | None
     # The master file's bit depth; None = a lossy file, or not analysed yet.
     bits_per_sample: int | None
+    # Counts the master files the track has had. A stream address that names it is
+    # refused once the track has another file.
+    file_version: int
 
     @classmethod
     def from_track(cls, track: Track) -> ClientTrack:
@@ -30,4 +33,5 @@ class ClientTrack(BaseModel):
             revision=track.revision,
             master_size=track.master_size,
             bits_per_sample=track.bits_per_sample,
+            file_version=track.file_version,
         )

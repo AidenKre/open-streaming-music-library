@@ -10,7 +10,6 @@ import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/download_faults.dart';
 import 'package:frontend/playback/loaded_queue.dart';
-import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
@@ -71,13 +70,13 @@ import 'package:riverpod/riverpod.dart';
 ///    position; behind `_admissionClosed` it restarts `_sinceCursorSave` and
 ///    queues the cursor save on the lane.
 ///  * `_onObservation`, behind [_reportsIgnored] and `uncertain`:
-///    `_lastSettledItemId`, clears `_damageEvidence` once confirmed, may end
-///    the failure run, and publishes the measured duration of the current
-///    item only.
+///    `_lastSettledItemId`, takes a confirmed suspicion off [DownloadFaults],
+///    may end the failure run, and publishes the measured duration of the
+///    current item only.
 ///  * `_onSourceFailure` (off-lane task): before its awaits, behind the
 ///    session and `_recoveryExhausted` check, `_attemptedSources` and a drop
-///    of `_damageEvidence`; after them, behind the session and `_failureRun`
-///    re-check, `_damageEvidence` and `_transientStreamFailure`.
+///    of the suspicion in [DownloadFaults]; after them, behind the session and
+///    `_failureRun` re-check, that suspicion and `_transientStreamFailure`.
 ///  * `_rescueStreamFailureOffline` (offline listener): clears
 ///    `_transientStreamFailure`, no guard.
 ///  * The command-failure listener: `_engineDiverged`, only for the current
@@ -92,9 +91,9 @@ import 'package:riverpod/riverpod.dart';
 ///  * The stream-quality listener hands the new preset to the engine
 ///    (`setStreamQuality`) outside the lane, no guard.
 ///  * Off-lane durable writes: the missing-download reconcile and the
-///    damage mark ([DownloadFaults]), the suspect set of
-///    `LocalSourcePolicy`, the startup prune of inactive sessions, and the
-///    deletion of a replaced session.
+///    damage mark ([DownloadFaults]), the file version of a refusal, the
+///    suspect set of `LocalSourcePolicy`, the startup prune of inactive
+///    sessions, and the deletion of a replaced session.
 ///  * [admitReplacement], [stop] and [quiesce] advance `_requestRevision`
 ///    synchronously by design; [quiesce] also closes admission synchronously.
 class QueuePlayer extends Notifier<AudioState>
@@ -125,8 +124,8 @@ class QueuePlayer extends Notifier<AudioState>
   late ShownTrackWatch _shownTrack;
   late AudioFocus _focus;
 
-  /// Bumped when stream quality or download states change, so a hydration
-  /// proposal built under the old configuration is not applied.
+  /// Bumped when the quality, a download or the server's files change, so a
+  /// hydration proposal built under the old configuration is not applied.
   int _sourceConfigVersion = 0;
 
   /// Set when an OS interruption paused playing audio; any later transport
@@ -186,7 +185,6 @@ class QueuePlayer extends Notifier<AudioState>
   late Clock _clock;
   late PlaybackIssueBus _issues;
   late SourceFailureClassifier _classifier;
-  late LocalSourcePolicy _localSources;
 
   /// Monotonic time since the last throttled cursor save.
   MonotonicStopwatch? _sinceCursorSave;
@@ -206,7 +204,6 @@ class QueuePlayer extends Notifier<AudioState>
     _clock = ref.read(clockProvider);
     _issues = ref.read(playbackIssueBusProvider);
     _classifier = ref.read(sourceFailureClassifierProvider);
-    _localSources = ref.read(localSourcePolicyProvider);
     _focus.bind(AudioOutput.queue, this);
 
     // A stream that failed transiently while online
@@ -268,21 +265,10 @@ class QueuePlayer extends Notifier<AudioState>
       }),
     );
 
-    ref.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (previous, next) {
-      final previousValue = previous?.value;
-      final nextValue = next.value;
-      if (nextValue == null) return;
-      final previousVersion = previousValue?.queueMutationVersion ?? 0;
-      if (nextValue.queueMutationVersion <= previousVersion) return;
-      if (nextValue.affectedQueueSessionIds.isEmpty) return;
-      _runTask(
-        'sync reconcile',
-        () => _reconcileInLane(
-          nextValue.affectedQueueSessionIds,
-          endedSessionIds: nextValue.endedQueueSessionIds,
-        ),
-      );
-    });
+    ref.listen<AsyncValue<TrackSyncState>>(
+      trackSyncProvider,
+      (previous, next) => _onSyncState(previous?.value, next.value),
+    );
 
     _subscriptions.add(
       _player.transportStateStream.listen(_onPlayerStateChanged),
@@ -300,7 +286,7 @@ class QueuePlayer extends Notifier<AudioState>
           () => _onSourceFailure(
             itemId: failure.source?.itemId,
             trackUuid: failure.source?.trackUuid,
-            sourcePath: failure.source?.localPath,
+            source: failure.source,
             sourceKey: failure.source?.sourceId,
             uncertain: failure.uncertain,
             errorCode: failure.errorCode,
@@ -355,6 +341,62 @@ class QueuePlayer extends Notifier<AudioState>
       ),
     );
     return const AudioState();
+  }
+
+  void _onSyncState(TrackSyncState? previous, TrackSyncState? now) {
+    if (now == null) return;
+    if (now.queueMutationVersion > (previous?.queueMutationVersion ?? 0) &&
+        now.affectedQueueSessionIds.isNotEmpty) {
+      _runTask(
+        'sync reconcile',
+        () => _reconcileInLane(
+          now.affectedQueueSessionIds,
+          endedSessionIds: now.endedQueueSessionIds,
+        ),
+      );
+    }
+    if ((previous?.isSyncing ?? false) && !now.isSyncing) {
+      _runTask('new files', _loadNewFiles);
+    }
+  }
+
+  /// The server has refused a stream of [trackUuid]: its file is the one with
+  /// [version] by now.
+  Future<void> _loadNewFile(String trackUuid, int version) async {
+    _issues.publish(
+      PlaybackSourceFailed(trackUuid, SourceFailureKind.replacedOnServer),
+    );
+    await ref
+        .read(trackSyncProvider.notifier)
+        .storeFileVersion(trackUuid, version);
+    _runTask('new files', _loadNewFiles);
+  }
+
+  /// Loads every stream of a file that the store knows a newer one of: the
+  /// current one where it stands unless it has ended, the others in place.
+  /// Nothing when all are the newest: each version is loaded once.
+  Future<void> _loadNewFiles() async {
+    // What was read before, to be added behind the window, can name old files.
+    _sourceConfigVersion++;
+    final sessionId = state.queue.sessionId;
+    // A stopped queue takes the new ones with its next load.
+    if (_stopped != null || _stoppedForServerBlock != null) return;
+    if (sessionId == null) return;
+    final entry = await _engineCurrentEntry(sessionId);
+    if (entry == null ||
+        state.playback.processing == EngineProcessingState.completed ||
+        !_player.streamsOldFileOf(entry)) {
+      return _loaded.refreshSources(sessionId);
+    }
+    await _reseedCurrent(
+      sessionId,
+      entry,
+      entry.itemId == state.queue.currentItemId
+          ? state.playback.position
+          : Duration.zero,
+      PlaybackTransitionCause.reconcileContinuation,
+      wantPlay: state.playback.playWhenReady,
+    );
   }
 
   /// Lifecycle none -> active with the session-ready signal, independent of
@@ -2126,24 +2168,9 @@ class QueuePlayer extends Notifier<AudioState>
   /// published state may not have caught up yet after a rebase).
   ({int revision, int itemId, String trackUuid})? _seed;
 
-  /// A download that failed to play online and now streams, waiting for
-  /// evidence before it is marked damaged: the stream of
-  /// the same item playing shows the device can play audio, so the file is
-  /// at fault. Anything else (the stream fails too, the user moves on, a new
-  /// session) drops the suspicion without a mark, so a platform failure can
-  /// never mark downloads. Offline nothing is suspected or marked.
-  ({int sessionId, int itemId, String trackUuid, String path})? _damageEvidence;
-
-  void _dropDamageEvidence() {
-    final evidence = _damageEvidence;
-    if (evidence == null) return;
-    _damageEvidence = null;
-    _localSources.clearSuspect(evidence.trackUuid, evidence.path);
-  }
-
   void _resetFailureRun({bool staleChecks = true}) {
     if (staleChecks) _failureRun++;
-    _dropDamageEvidence();
+    _downloadFaults.dropSuspicion();
     _attemptedSources.clear();
     _failedItems.clear();
     _recoveryExhausted = false;
@@ -2177,13 +2204,12 @@ class QueuePlayer extends Notifier<AudioState>
     final source = event.source;
     final itemId = source?.itemId ?? seed.itemId;
     final trackUuid = source?.trackUuid ?? seed.trackUuid;
-    final sourcePath = source?.localPath;
     _offLaneTask(
       'load failure',
       () => _onSourceFailure(
         itemId: itemId,
         trackUuid: trackUuid,
-        sourcePath: sourcePath,
+        source: source,
         sourceKey: -event.playlistRevision,
         uncertain: false,
         errorCode: event.errorCode,
@@ -2195,19 +2221,20 @@ class QueuePlayer extends Notifier<AudioState>
   /// Classifies a failed source off the lane (the check may wait on the
   /// network; pause, stop and focus loss must not), then applies the
   /// recovery in the lane only if the same item is still current. It is
-  /// classified by what the failing source loaded ([sourcePath]: its local
+  /// classified by what the failing source loaded ([source]: its local
   /// file, null for a stream), not the catalog's current path, which may
   /// have changed since (a download committed meanwhile). A confirmed
   /// missing or damaged file (the damaged one is kept) falls
   /// back to the stream online (never the same missing URI) or is skipped
   /// offline; a confirmed gone track is skipped; a transient stream failure
   /// is skipped offline (now, or once the app goes offline); other transient
-  /// and unknown failures never skip. A failure run that would return to an
+  /// and unknown failures never skip. A file replaced on the server is loaded
+  /// anew, whatever is current by then. A failure run that would return to an
   /// item it already skipped stops instead of looping.
   Future<void> _onSourceFailure({
     required int? itemId,
     required String? trackUuid,
-    required String? sourcePath,
+    required EngineSourceIdentity? source,
     required int? sourceKey,
     required bool uncertain,
     int? errorCode,
@@ -2228,26 +2255,22 @@ class QueuePlayer extends Notifier<AudioState>
     }
     // A source reported again is not classified (or probed) again.
     if (sourceKey != null && !_attemptedSources.add(sourceKey)) return;
-    // The stream standing in for a suspected download failed too: there is
-    // no evidence against the file.
-    final evidence = _damageEvidence;
-    if (evidence != null &&
-        sourcePath == null &&
-        evidence.sessionId == sessionId &&
-        evidence.itemId == itemId) {
-      _dropDamageEvidence();
-    }
+    final sourcePath = source?.localPath;
+    if (sourcePath == null) _downloadFaults.streamFailed(sessionId, itemId);
     final run = _failureRun;
     // The entry joins the catalog: a tombstoned track has none, but the
     // failing source's identity still names it.
     final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
     final uuid = entry?.uuidId ?? trackUuid;
     if (uuid == null) return;
-    final kind = await _classifier.classify(
+    final (:kind, :newVersion) = await _classifier.classify(
       trackUuid: uuid,
       filePath: sourcePath,
+      streamedVersion: source?.fileVersion,
       uncertain: false,
     );
+    // Stopped or moved on meanwhile: the old source would still play later.
+    if (newVersion != null) return _loadNewFile(uuid, newVersion);
     // The listener moved on (every user move and new seed starts a new run)
     // or the run ended while this was checked: stale, nothing is written. A
     // natural advance is not a move.
@@ -2263,14 +2286,7 @@ class QueuePlayer extends Notifier<AudioState>
       // (the recovery below) and is marked damaged once that stream plays.
       // Offline it is skipped and never marked: a platform failure there
       // would else mark every download in the run.
-      _dropDamageEvidence();
-      _localSources.suspect(uuid, sourcePath!);
-      _damageEvidence = (
-        sessionId: sessionId,
-        itemId: itemId,
-        trackUuid: uuid,
-        path: sourcePath,
-      );
+      _downloadFaults.suspect(sessionId, itemId, uuid, sourcePath!);
     }
     _issues.publish(
       PlaybackSourceFailed(
@@ -2314,6 +2330,7 @@ class QueuePlayer extends Notifier<AudioState>
     SourceFailureKind kind,
   ) async {
     switch (kind) {
+      case SourceFailureKind.replacedOnServer:
       case SourceFailureKind.transient:
       case SourceFailureKind.unknown:
         return;
@@ -2368,33 +2385,14 @@ class QueuePlayer extends Notifier<AudioState>
     if (state.playback.playWhenReady) await _player.play();
   }
 
-  /// The stream standing in for a suspected download plays: the device
-  /// plays audio, so the file is damaged. Marked off the lane;
-  /// the suspicion stays until the mark is written, so no rebuild meanwhile
-  /// returns to the file.
-  void _checkDamageEvidence(PlaybackObservation observation) {
-    final evidence = _damageEvidence;
-    final source = observation.source;
-    if (evidence == null ||
-        source == null ||
-        !observation.playing ||
-        observation.processingState != EngineProcessingState.ready ||
-        state.queue.sessionId != evidence.sessionId ||
-        source.itemId != evidence.itemId ||
-        source.localPath != null) {
-      return;
-    }
-    _damageEvidence = null; // confirmed: a reset no longer drops it
-    _offLaneTask('damage mark', () async {
-      await _downloadFaults.damaged(evidence.trackUuid, evidence.path);
-      _localSources.clearSuspect(evidence.trackUuid, evidence.path);
-    });
-  }
-
   void _onObservation(PlaybackObservation observation) {
     if (_reportsIgnored || observation.uncertain) return;
     _lastSettledItemId = observation.source?.itemId;
-    _checkDamageEvidence(observation);
+    _downloadFaults.observe(
+      observation,
+      state.queue.sessionId,
+      (mark) => _offLaneTask('damage mark', mark),
+    );
     final playingItem = observation.source?.itemId;
     if (observation.playing &&
         observation.processingState == EngineProcessingState.ready &&

@@ -21,6 +21,7 @@ Map<String, Object?> _upsert(
   int revision = 1,
   required int? size,
   required int? bitDepth,
+  int? fileVersion,
 }) => {
   'type': 'upsert',
   'revision': entry,
@@ -30,6 +31,7 @@ Map<String, Object?> _upsert(
     revision: revision,
     masterSize: size,
     bitDepth: bitDepth,
+    fileVersion: fileVersion,
   ),
 };
 
@@ -38,6 +40,33 @@ Future<Track> _row(AppDatabase db, String uuid) =>
 
 Future<TrackUI> _shown(AppDatabase db, String uuid) async =>
     TrackUI.fromQueryRow((await db.getTrackByUuid(uuid)).single);
+
+void _fileVersions() {
+  test('a sync brings the version of each file, and only a higher one told '
+      'outside a sync is news', () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db);
+    Future<List<int?>> versions() async => [
+      for (final uuid in ['b', 'a']) (await _row(db, uuid)).fileVersion,
+    ];
+    await syncEntries(db, token, [
+      _upsert('b', entry: 1, size: 1, bitDepth: 16, fileVersion: 4),
+      _upsert('a', entry: 2, size: 1, bitDepth: 16, fileVersion: 4),
+    ]);
+    expect(await versions(), [4, 4]);
+
+    expect(await db.raiseFileVersion('a', 3), isFalse);
+    expect(await db.raiseFileVersion('a', 4), isFalse);
+    expect(await versions(), [4, 4]);
+    expect(await db.raiseFileVersion('a', 5), isTrue);
+    expect(await versions(), [4, 5]);
+
+    await syncEntries(db, token, [
+      _upsert('b', entry: 3, size: 1, bitDepth: 16, fileVersion: 6),
+    ]);
+    expect(await versions(), [6, 5]);
+  });
+}
 
 void _firstArrival() => group('a sync', () {
   test('gives each track its size and bit depth, and keeps null', () async {
@@ -130,6 +159,7 @@ void _waitingEdits() => group('a new size', () {
 });
 
 void main() {
+  _fileVersions();
   _firstArrival();
   _laterArrival();
   _waitingEdits();

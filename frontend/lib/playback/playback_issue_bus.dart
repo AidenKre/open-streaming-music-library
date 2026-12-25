@@ -28,9 +28,10 @@ final class LocalFileMissing extends PlaybackIssue {
 }
 
 /// How a source failure was classified. [missingLocalFile],
-/// [damagedLocalFile] and [gone] are confirmed and recovered (a stream
-/// fallback online, a skip offline; gone always skips). A transient stream
-/// failure is skipped only offline; unknown never skips.
+/// [damagedLocalFile], [gone] and [replacedOnServer] are confirmed and
+/// recovered (a stream fallback online, a skip offline; gone always skips; a
+/// replaced file is loaded anew). A transient stream failure is skipped only
+/// offline; unknown never skips.
 enum SourceFailureKind {
   missingLocalFile,
 
@@ -39,6 +40,10 @@ enum SourceFailureKind {
   /// plays; offline it is skipped, unmarked.
   damagedLocalFile,
   gone,
+
+  /// The server has another file for the track by now, and refuses the address
+  /// of the one before. The new one is loaded in its place.
+  replacedOnServer,
   transient,
   unknown,
 }

@@ -2,14 +2,15 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
-import 'package:just_audio/just_audio.dart' as ja;
+
+import '../helpers/resting_audio_plugin.dart';
 
 void main() {
   _waitingSeekTests();
 }
 
 /// The plugin's player, whose seeks each take until the test ends them.
-class _SlowPlugin extends Fake implements ja.AudioPlayer {
+class _SlowPlugin extends RestingAudioPlugin {
   /// The places it was sent to, in seconds, oldest first.
   final places = <int>[];
   final _running = <Completer<void>>[];
@@ -25,34 +26,6 @@ class _SlowPlugin extends Fake implements ja.AudioPlayer {
     _running.add(Completer<void>());
     return _running.last.future;
   }
-
-  @override
-  int? get currentIndex => 0;
-  @override
-  Duration get position => Duration.zero;
-  @override
-  Duration? get duration => null;
-  @override
-  double get speed => 1;
-  @override
-  bool get playing => false;
-  @override
-  ja.ProcessingState get processingState => ja.ProcessingState.ready;
-  @override
-  Stream<int?> get currentIndexStream => const Stream.empty();
-  @override
-  Stream<Duration> get positionStream => const Stream.empty();
-  @override
-  Stream<Duration?> get durationStream => const Stream.empty();
-  @override
-  Stream<ja.PositionDiscontinuity> get positionDiscontinuityStream =>
-      const Stream.empty();
-  @override
-  Stream<ja.PlayerException> get errorStream => const Stream.empty();
-  @override
-  Stream<ja.PlayerState> get playerStateStream => const Stream.empty();
-  @override
-  Future<void> dispose() async {}
 }
 
 void _waitingSeekTests() {

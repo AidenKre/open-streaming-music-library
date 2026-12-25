@@ -19,8 +19,9 @@ class LoadedQueue {
   Future<void> refreshMetadata(int sessionId) async =>
       _engine.replaceLoadedEntriesMetadata(await _stored(sessionId));
 
-  /// A download was added or removed: what plays from the other source by now
-  /// is built again.
+  /// A download was added or removed, or the server has another file: what
+  /// plays from the other source by now is built again. A stream of the
+  /// current item keeps the file it was made for.
   Future<void> refreshSources(int? sessionId) async {
     if (sessionId == null || _engine.loadedItemIds.isEmpty) return;
     await _engine.refreshLoadedSourcesForAvailabilityChanges(

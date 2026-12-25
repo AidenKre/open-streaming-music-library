@@ -111,7 +111,8 @@ void _failureTests() {
       for (final kind in SourceFailureKind.values) {
         toasts.publish(PlaybackSourceFailed('a', kind));
         expect(await toasts.after(2000), switch (kind) {
-          SourceFailureKind.missingLocalFile => isEmpty,
+          SourceFailureKind.missingLocalFile ||
+          SourceFailureKind.replacedOnServer => isEmpty,
           SourceFailureKind.damagedLocalFile => [
             'Playback of the downloaded file of Blue Train failed',
           ],

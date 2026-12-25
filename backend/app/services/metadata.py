@@ -8,7 +8,7 @@ from dataclasses import fields, replace
 from pathlib import Path
 
 from app.database.tracks import year_from_date
-from app.models.edit_fields import EDIT_FIELD_SPECS
+from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.ffmpeg_runner import (
@@ -390,6 +390,8 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
             value = year_from_date(value)
         elif spec.value_type == "int":
             value = _parse_track_number(value)
+        elif isinstance(value, str):
+            value = value[:TAG_TEXT_MAX_CHARS]
         setattr(metadata, spec.key, value)
 
     return metadata
@@ -473,17 +475,10 @@ def _bitrate_kbps(bit_rate: object) -> float | None:
 def _parse_track_number(track_val: object) -> int | None:
     """
     Best-effort parsing from ffprobe track tags.
-    Common values: "1", "1/12", sometimes numeric.
+    Common values: "1", "1/12", sometimes numeric. A number no track can have is unknown.
     """
-    if track_val is None:
-        return None
-    if isinstance(track_val, int):
-        return track_val
-    if not isinstance(track_val, str):
-        return None
-    if not track_val.strip():
-        return None
-    try:
-        return int(track_val.split("/")[0])
-    except (ValueError, TypeError):
-        return None
+    if isinstance(track_val, str):
+        number = _parse_int(track_val.split("/")[0])
+    else:
+        number = track_val if isinstance(track_val, int) else None
+    return number if number is not None and 0 <= number <= TAG_NUMBER_MAX else None

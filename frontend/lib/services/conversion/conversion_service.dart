@@ -5,7 +5,6 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/track_names.dart';
-import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
@@ -100,9 +99,9 @@ class ConversionService {
     ),
   };
 
-  /// Online + not loaded in the player + a fresh completed sync + no pending
-  /// edit for the track + the track still exists + the server advertises
-  /// convert with an allowed target. A valid preset skips the target pick.
+  /// Online + a fresh completed sync + no pending edit for the track + the
+  /// track still exists + the server advertises convert with an allowed target.
+  /// A valid preset skips the target pick.
   ///
   /// Never trusts a possibly-stale in-memory track: the revision the job is
   /// based on is only read after the fresh sync.
@@ -120,9 +119,6 @@ class ConversionService {
       return const ConversionRefused(
         "You're offline. Converting needs the server.",
       );
-    }
-    if (_isLoadedInPlayer(uuidId)) {
-      return const ConversionRefused(convertWhilePlayingMessage);
     }
     // Also read before the first wait, for when the ref is
     // disposed by the time the capabilities are checked; while it is alive
@@ -177,13 +173,11 @@ class ConversionService {
   }
 
   /// Enqueue the confirmed conversion. Null when enqueued, else the message
-  /// to show (the player-loaded rule is re-checked here).
+  /// to show.
   Future<String?> submit(
     ConversionDraft draft,
     ConvertTargetChoice choice,
   ) async {
-    // Re-checked: playback may have started while the sheets were open.
-    if (_isLoadedInPlayer(draft.uuidId)) return convertWhilePlayingMessage;
     final jobsNotifier = _ref.read(conversionJobsProvider.notifier);
     for (var resends = 0; ; resends++) {
       try {
@@ -206,10 +200,6 @@ class ConversionService {
           final wait = e.retryAfter ?? const Duration(seconds: 1);
           if (wait <= RetryPolicy.standard.maxRetryAfter) {
             await _delay(wait);
-            // Playback may have started during the wait.
-            if (_isLoadedInPlayer(draft.uuidId)) {
-              return convertWhilePlayingMessage;
-            }
             continue;
           }
         }
@@ -241,21 +231,6 @@ class ConversionService {
   /// Retry after a read that failed).
   Future<void> refreshAll() =>
       _ref.read(conversionJobsProvider.notifier).refreshAll();
-
-  /// TEMPORARY GUARD -- NOT A PERMANENT FIX. Converting the track this
-  /// device is playing swaps its master file mid-stream: the player keeps
-  /// issuing byte-range requests for offsets in the OLD file, which the
-  /// server then answers from the NEW one (416s, or bytes from the middle of
-  /// a different encoding -> noise/skips). Refusing to convert the current
-  /// track (playing or paused -- a paused track resumes with more range
-  /// requests) covers the common case only. It does NOT cover: another
-  /// device streaming the track, a job queued before playback started, the
-  /// player's preloaded next track, or master-file tag edits (same
-  /// swap problem). The real fix is versioned stream URLs (`?v=<revision>`,
-  /// server rejects stale versions) plus the player reloading the current
-  /// source when its revision changes. Remove this guard once that lands.
-  bool _isLoadedInPlayer(String uuidId) =>
-      _ref.read(currentTrackProvider)?.uuidId == uuidId;
 }
 
 /// Whether the per-track "Convert…" entry should be offered at all: online,
@@ -275,10 +250,6 @@ bool canConvertTrack({
 
 bool _advertisesConvert(AppInfo appInfo) =>
     appInfo.entity('track')?.actions.contains('convert') ?? false;
-
-@visibleForTesting
-const convertWhilePlayingMessage =
-    'This track is loaded in the player. Stop or skip it before converting.';
 
 /// [presetCodec]/[presetBitrateKbps] as a choice, if still valid for this
 /// track and server; null means "ask the user".
