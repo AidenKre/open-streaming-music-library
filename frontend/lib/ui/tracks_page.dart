@@ -2,21 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/providers/whole_library_provider.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/convert_flow.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
@@ -121,34 +123,19 @@ class _TracksPageState extends ConsumerState<TracksPage>
       conversionJobs: ref.watch(conversionJobsProvider),
       appInfo: ref.watch(appInfoProvider).value,
     );
-    // No library sync running or failed; not loaded yet counts as settled.
-    final syncSettled = ref.watch(
-      trackSyncProvider.select((a) {
-        final s = a.value;
-        return s == null || (!s.librarySyncing && s.libraryError == null);
-      }),
-    );
-    // Only a device that finished a complete library sync while bound to
-    // this server and user (kept across a log-out, cleared by a reset or a
-    // restored server) knows that an empty device library is an empty
-    // library. Null while the marker is first read: unknown.
-    final catalogSynced = ref.watch(libraryCatalogSyncedProvider).value;
-    final libraryKnownEmpty = syncSettled && (catalogSynced ?? false);
+    final hasWholeLibrary = ref.watch(hasWholeLibraryProvider) ?? false;
     // No complete library sync yet and none running or failed to show
     // (offline, blocked, or before the first sync starts).
     final notSyncedYet =
-        catalogSynced == false &&
-        ref.watch(librarySyncStatusProvider) == LibrarySyncStatus.idle;
+        ref.watch(libraryCatalogSyncedProvider).value == false &&
+        ref.watch(syncLineProvider) is NoSyncLine;
     // Offline after a library sync failed: the status line shows nothing
     // offline (no sync can run), so the area says the sync failed. No
     // button: a sync starts by itself once the server is reachable.
     final syncFailedOffline =
         rows.isOffline &&
         ref.watch(
-          trackSyncProvider.select((a) {
-            final s = a.value;
-            return s != null && !s.librarySyncing && s.libraryError != null;
-          }),
+          trackSyncProvider.select((a) => a.value?.library.isFailure ?? false),
         );
 
     final body = Column(
@@ -166,16 +153,14 @@ class _TracksPageState extends ConsumerState<TracksPage>
               : showDownloadedEmpty
               ? const ListStatusMessage('No downloaded tracks yet.')
               : widget.selection != null && _libraryEmpty
-              ? libraryKnownEmpty
+              ? hasWholeLibrary
                     ? const ListStatusMessage('Your library is empty.')
                     : notSyncedYet
                     ? const ListStatusMessage(
                         'Your library has not synced to this device yet.',
                       )
                     : syncFailedOffline
-                    ? const ListStatusMessage(
-                        LibrarySyncStatusView.failedMessage,
-                      )
+                    ? const ListStatusMessage(SyncFailedLine.sentence)
                     // A running or failed sync: the device list may not be
                     // the server's library.
                     : const Align(
@@ -197,7 +182,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
   Widget _buildBrowseList(_RowContext rows) {
     return ListView.builder(
       controller: scrollController,
-      // Ends above the shell's floating bottom chrome.
+      // Ends above what the frame lays over it.
       padding: ShellChromeInsets.padEnd(context),
       itemCount: paginatedItems.length + (paginationHasTrailing ? 1 : 0),
       // The builder's context is deliberately unnamed: long-lived flows

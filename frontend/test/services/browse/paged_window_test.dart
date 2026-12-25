@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 
-/// The paging window as a model on its own (A.16): its state, when it tells
+/// The paging window as a model on its own: its state, when it tells
 /// its listeners, and that dispose releases everything it owns. The
 /// behaviour seen through a page is pinned by
 /// test/ui/mixins/paging_window_characterization_test.dart.

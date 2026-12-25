@@ -12,8 +12,8 @@ import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' hide UploadRun;
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
@@ -24,6 +24,7 @@ import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/run_async_until.dart';
@@ -82,6 +83,7 @@ void main() {
   UploadManager build({
     UploadIntentStore? intents,
     String Function()? newBatchUuid,
+    Future<AdvertisedFeature<UploadsFeature>?> Function()? readFeature,
   }) {
     var n = 0;
     return UploadManager(
@@ -92,7 +94,7 @@ void main() {
       binding: binding,
       gate: gate.gate,
       clock: clock,
-      feature: () async => feature,
+      feature: readFeature ?? () async => feature,
       isOffline: () => false,
       newUuid: () => 'u-${++n}',
       newBatchUuid: newBatchUuid,
@@ -102,6 +104,7 @@ void main() {
       shortcut: shortcut,
       known: serverUnknown,
       reattach: noReattach,
+      capabilities: linuxDevice,
     );
   }
 
@@ -444,21 +447,7 @@ void main() {
       'no intent written', () async {
     final held = Completer<AdvertisedFeature<UploadsFeature>?>();
     await manager.quiesce();
-    var n = 0;
-    manager = UploadManager(
-      api: api,
-      submissions: DurableSubmission(db: db, binding: binding, clock: clock),
-      intents: UploadIntentStore(db: db, binding: binding, clock: clock),
-      binding: binding,
-      gate: gate.gate,
-      clock: clock,
-      feature: () => held.future,
-      isOffline: () => false,
-      newUuid: () => 'u-${++n}',
-      runs: runs,
-      importWithoutReview: () => importWithoutReview,
-      unfinishedDeletionJobs: () async => null,
-    );
+    manager = build(readFeature: () => held.future);
     final a = _CountingSource(await file('a.flac', 'abc'.codeUnits));
 
     final adding = manager.addFiles([a]);
@@ -554,30 +543,8 @@ void main() {
           return const {};
         },
       );
-      var n = 0;
-      h.manager = UploadManager(
-        api: h.api,
-        submissions: DurableSubmission(
-          db: h.db,
-          binding: h.binding,
-          clock: h.clock,
-        ),
-        intents: h.store,
-        binding: h.binding,
-        gate: h.gate.gate,
-        clock: h.clock,
-        feature: () async => h.feature,
-        isOffline: () => h.offline,
-        runs: h.runs,
-        importWithoutReview: () => false,
-        unfinishedDeletionJobs: () async => null,
-        known: known,
-        newUuid: () => 'u-${++n}',
-        timer: h.timers.call,
-        passBackoff: BackoffSchedule(jitter: 0),
-        transferBackoff: BackoffSchedule(jitter: 0),
-        openSource: h.openSource,
-      );
+      h.known = known;
+      h.manager = h.build();
       await h.verify();
     });
     tearDown(() => h.dispose());
@@ -648,7 +615,7 @@ class _FailingSecondInsert extends UploadIntentStore {
   Future<void> insertAll(
     String bindingToken,
     List<NewUploadIntent> intents, {
-    required String state,
+    required UploadItemState state,
   }) {
     if (++_inserts == 2) throw StateError('the write failed');
     return super.insertAll(bindingToken, intents, state: state);

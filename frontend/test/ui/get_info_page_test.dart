@@ -353,7 +353,7 @@ void main() {
     expect(row.baseRevision, 5);
   });
 
-  testWidgets('Save goes through EditControls (SC-26)', (tester) async {
+  testWidgets('Save goes through EditControls', (tester) async {
     final fake = _FakeEdits();
     await pumpApp(
       tester,
@@ -378,7 +378,7 @@ void main() {
 
   // Save cannot run twice, a failure is told, and Cancel keeps a queued
   // file write visible.
-  group('D2: saving', () {
+  group('saving', () {
     /// Get Info over a page of its own, so a second close would show.
     Future<void> pumpOverAPage(WidgetTester tester, EditControls edits) async {
       await pumpApp(
@@ -594,12 +594,11 @@ class _FakeEdits implements EditControls {
   }
 
   @override
-  Future<void> resolveKeepMine(String uuidId) async =>
-      calls.add('keep $uuidId');
+  Future<void> resolveKeepMine(int entryId) async => calls.add('keep $entryId');
   @override
-  Future<void> resolveTakeServer(String uuidId) async =>
-      calls.add('take $uuidId');
+  Future<void> resolveTakeServer(int entryId) async =>
+      calls.add('take $entryId');
   @override
-  Future<void> dismissRejected(String uuidId) async =>
-      calls.add('dismiss $uuidId');
+  Future<void> dismissRejected(int entryId) async =>
+      calls.add('dismiss $entryId');
 }

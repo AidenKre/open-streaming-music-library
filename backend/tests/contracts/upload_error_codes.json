@@ -27,6 +27,7 @@
     "upload_batch_not_found",
     "upload_cleanup_failed",
     "upload_commit_failed",
+    "upload_cover_unread",
     "upload_digest_mismatch",
     "upload_duplicate_match_unavailable",
     "upload_idle_timeout",

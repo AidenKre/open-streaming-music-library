@@ -36,6 +36,7 @@ USER_ROWS = {
     "track_tombstones": "owner_id = :uid",
     "history_events": "owner_id = :uid",
     "conversion_jobs": "owner_id = :uid",
+    "batch_edit_jobs": "owner_id = :uid",
     "edit_journal": "owner_id = :uid",
     "trackmetadata": "track_id IN (SELECT id FROM tracks WHERE owner_id = :uid)",
     "albums": "artist_id IN (SELECT id FROM artists WHERE owner_id = :uid)",
@@ -136,6 +137,7 @@ def _per_user_rows(world: World, uid: int, track_uuid: str, name: str) -> None:
         (event,),
     )
     lib.insert_conversion_job(track_uuid, "aac", "m4a", 256)
+    _batch_edit_row(world, uid)
     lib.insert_journal_entry("relocate", track_uuid, old_path=f"/nowhere/{name}-old")
     # add_track already wrote the identity row; OR IGNORE keeps it.
     sql(
@@ -170,6 +172,17 @@ SHARED_ZIP = "00000000-0000-4000-8000-0000000000a1"
 SHARED_ITEM = "00000000-0000-4000-8000-0000000000a2"
 SHARED_OPERATION = "00000000-0000-4000-8000-0000000000c1"
 SHARED_DELETION = "00000000-0000-4000-8000-0000000000d1"
+SHARED_BATCH = "00000000-0000-4000-8000-0000000000b1"
+
+
+def _batch_edit_row(world: World, uid: int) -> None:
+    """A batch edit that waits, under the same batch id for both users."""
+    sql(
+        world.db,
+        "INSERT INTO batch_edit_jobs (owner_id, batch_id, request_hash, request, track_count) "
+        "VALUES (?, ?, ?, '{}', 300)",
+        (uid, SHARED_BATCH, "b" * 64),
+    )
 
 
 def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:
@@ -178,7 +191,7 @@ def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:
     sql(
         world.db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
-        "created_at, result_ref) VALUES (?, ?, 'track_deletion', ?, 0, ?)",
+        "created_at, result) VALUES (?, ?, 'track_deletion', ?, 0, ?)",
         (uid, SHARED_DELETION, "d" * 64, SHARED_DELETION),
     )
     sql(
@@ -267,7 +280,7 @@ def _upload_rows(world: World, uid: int, track_uuid: str) -> None:
     sql(
         world.db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
-        "created_at, result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        "created_at, result) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
         (uid, SHARED_OPERATION, "f" * 64, SHARED_ITEM),
     )
     sql(
@@ -379,10 +392,10 @@ def build_world(settings: Settings) -> World:
     f["sam_bare_temp"] = staging / lucky.uuid_id
     f["sam_gone_cache"] = data / "encoded_cache" / f"{gone.uuid_id}__q128.m4a"
     f["sam_cache"] = data / "encoded_cache" / f"{lucky.uuid_id}__q128.m4a"
-    f["sam_default_cache"] = data / "default_cache" / f"{zebra.uuid_id}__qhigh.m4a"
+    f["sam_default_cache"] = data / "default_cache" / f"{zebra.uuid_id}__q256.m4a"
     f["alex_cache"] = data / "encoded_cache" / f"{a_lucky.uuid_id}__q128.m4a"
-    f["alex_default_cache"] = data / "default_cache" / f"{a_kid.uuid_id}__qhigh.m4a"
-    f["orphan_art"] = data / "cover_art" / ("e" * 64 + ".jpg")
+    f["alex_default_cache"] = data / "default_cache" / f"{a_kid.uuid_id}__q256.m4a"
+    f["cover_without_a_row"] = data / "cover_art" / ("e" * 64 + ".jpg")
     f["not_art_photo"] = data / "cover_art" / "holiday.png"
     f["not_art_notes"] = data / "cover_art" / "README.txt"
     for path in f.values():

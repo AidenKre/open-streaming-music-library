@@ -1,15 +1,13 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/playback/playback_engine.dart'
     show EngineCommandFailure;
+import 'package:riverpod/riverpod.dart';
 
 /// Something the playback model found while deciding or playing.
 /// Resolvers return issues; only appliers (the playback core and
-/// PlaybackRequests) publish them. Nothing is shown to the user yet: the
-/// typed issues are the seam for later UI (error banner, re-download).
+/// PlaybackRequests) publish them.
 sealed class PlaybackIssue {
   const PlaybackIssue();
 }
@@ -58,6 +56,9 @@ final class PlaybackSourceFailed extends PlaybackIssue {
     this.errorCode,
     this.errorMessage,
   });
+
+  /// Null while the player only suspects the failure and cannot name its track.
+  /// One that stopped playback is then published again with its track.
   final String? trackUuid;
   final SourceFailureKind kind;
   final int? errorCode;
