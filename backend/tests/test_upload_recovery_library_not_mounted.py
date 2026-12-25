@@ -2,18 +2,22 @@
 together with the folder that holds it is unknown, never gone. The journal stays
 as it is, and the next start with the library back finishes it."""
 
+import errno
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
+from app.services import organizer
 from app.services.upload_janitor import UploadJanitor
 from tests.identity_worker_fixtures import sql
 from tests.test_upload_recovery import assert_imported_once
 from tests.test_upload_recovery_validate import assert_safe_failure
 from tests.upload_commit_fixtures import NOW, journal, library_root, reservations
+from tests.upload_publish_fixtures import library_track
 from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
@@ -62,6 +66,13 @@ def _link_library(world: World, commit: dict) -> Path:
     root.rename(real)
     root.symlink_to(real, target_is_directory=True)
     return real
+
+
+def _refuse_links(monkeypatch: pytest.MonkeyPatch, err: int) -> None:
+    def link(*_args: object, **_kwargs: object) -> NoReturn:
+        raise OSError(err, os.strerror(err))
+
+    monkeypatch.setattr(organizer.os, "link", link)
 
 
 def _state(world: World, commit: dict) -> tuple[dict, dict, list[dict]]:
@@ -163,4 +174,66 @@ def test_the_upload_of_a_finished_import_counts_until_it_is_removed(world: World
 
     assert not commit["source"].exists()
     assert reservations(world.db, commit["owner_id"]) == []
+    assert _journals(world) == []
+
+
+def test_a_file_moved_just_before_the_crash_waits_for_its_library_folder(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _refuse_links(monkeypatch, errno.ENOTSUP)
+    commit = world.crash_at("after_link")
+    before = _state(world, commit)
+    final = before[0]["final_path"]
+    assert before[0]["state"] == "prepared"
+    assert os.path.isfile(final) and not commit["work"].exists()
+
+    with _away(library_root(world.db, world.music, commit["owner_id"])):
+        _start(world)
+        assert _state(world, commit) == before
+
+    _start(world)
+
+    assert_imported_once(world, commit, final)
+
+
+def test_the_work_copy_of_a_refused_duplicate_counts_until_it_is_removed(world: World) -> None:
+    commit = world.commit()
+    library_track(world.db, world.music, commit["content"])
+    world.crash_at("after_conflict_journal", commit)
+    before = _state(world, commit)
+    assert "upload_work" in [row["purpose"] for row in before[2]]
+
+    with _music_away(world.music):
+        _start(world)
+        assert _state(world, commit) == before
+
+    assert commit["work"].exists()
+    _start(world)
+
+    assert not commit["work"].exists()
+    assert [row["purpose"] for row in reservations(world.db, commit["owner_id"])] == [
+        "upload_source"
+    ]
+    assert _journals(world) == []
+
+
+def test_a_half_copied_file_is_removed_once_the_library_folder_is_back(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit = world.commit()
+    _refuse_links(monkeypatch, errno.EXDEV)
+    world.crash_at("mid_copy", commit)
+    temp = organizer.temp_name_for(Path(journal(world.db, commit)["final_path"]))
+    library_track(world.db, world.music, commit["content"])  # refused as its duplicate
+    world.recover()
+    before = _state(world, commit)
+    assert before[0]["state"] == "duplicate_conflict" and temp.exists()
+
+    with _away(library_root(world.db, world.music, commit["owner_id"])):
+        _start(world)
+        assert _state(world, commit) == before
+
+    _start(world)
+
+    assert not temp.exists()
     assert _journals(world) == []

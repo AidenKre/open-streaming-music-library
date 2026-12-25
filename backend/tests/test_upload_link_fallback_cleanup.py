@@ -237,6 +237,7 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(
     db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     commit, _work, root, final = _prepared_in_library(db, music)
+    root.mkdir()
     upload_placement.write_record(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
     )

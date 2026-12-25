@@ -268,7 +268,7 @@ class UploadPublisher:
                 remove=remove_verified,
                 between=lambda: self._at("after_source_removed"),
             )
-            if released is None:  # the file is still there
+            if released is None:  # the file is not known to be gone
                 log.warning("imported source not removed")
         # Reason: The import is done; a source left behind is only logged.
         except Exception as e:  # noqa: BLE001

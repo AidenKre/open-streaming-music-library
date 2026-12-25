@@ -265,7 +265,7 @@ def _release_source(
         owner_id=owner,
         remove=remove_verified,
     )
-    return released is not None  # None: the file is still there
+    return released is not None  # None: the file is not known to be gone
 
 
 def _remove_placed_final(database: Database, row: dict, root: Path, files: ReceiptFiles) -> bool:
@@ -283,16 +283,17 @@ def _remove_placed_final(database: Database, row: dict, root: Path, files: Recei
     return True
 
 
-def _folder_is_there(
+def _folders_are_there(
     database: Database, row: dict, uploads_root: Path, music_library_dir: Path
 ) -> bool:
-    """Is the folder that holds the file the publisher would publish there? A
-    library folder may be a link."""
+    """Is every folder there that can hold the file the publisher would publish?
+    A prepared row's file may already lie in the library: a crash can come between
+    its move and the journal's. A library folder may be a link."""
     owner = row["owner_id"]
-    if row["state"] == "prepared":
-        return os.path.isdir(owner_dir(uploads_root, owner))
     user = not_none(database.get_user(owner), "the user")
-    return os.path.isdir(music_library_dir / user["library_folder"])
+    if not os.path.isdir(music_library_dir / user["library_folder"]):
+        return False
+    return row["state"] == "moved" or os.path.isdir(owner_dir(uploads_root, owner))
 
 
 def _valid(
@@ -309,7 +310,7 @@ def _valid(
     journal's own stored data is deterministically unusable (a parse error on values
     already read: ``is_stored_data_failure``). None:
     the check did not finish (an exception, or the tool or the run failed), or
-    the file is missing together with its folder (a disk that may not be mounted):
+    the file is missing and so is a folder that can hold it (a disk that may not be mounted):
     unknown, not different; the caller leaves everything untouched. ``reason``
     says why for None (a fixed reason or the system's error text), never a path."""
     try:
@@ -333,9 +334,9 @@ def _valid(
             return _digest_verdict(compute_exact, path, codec, expected, demuxer)
         return True, None
     except (FileNotFoundError, NotADirectoryError):
-        if _folder_is_there(database, row, uploads_root, music_library_dir):
+        if _folders_are_there(database, row, uploads_root, music_library_dir):
             return False, None
-        return None, "the folder of its file is not there"
+        return None, "a folder that can hold its file is not there"
     # Reason: A check that did not finish proves nothing: unknown, never invalid.
     except Exception as e:  # noqa: BLE001
         # A check that did not finish proves nothing: unknown, never invalid.

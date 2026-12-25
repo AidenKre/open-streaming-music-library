@@ -222,7 +222,7 @@ def release_staged_source(
     released. Otherwise ``remove_then_release`` inside ``within``, the release
     being ``release_removed_upload_source`` guarded on ``from_states`` and the
     path. ``owner_id`` is left out when None: ``database`` is then an owner's
-    ``Library``, which binds it. Returns None while the file is still there,
+    ``Library``, which binds it. Returns None while the file is not known to be gone,
     else the release's answer; raises what the check, the seam or the release
     raise."""
     if path is None:
