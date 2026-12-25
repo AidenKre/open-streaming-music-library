@@ -1,5 +1,5 @@
 """Tests whose fault is a permission chmod takes away are skipped, never run,
-where chmod does not deny (``tests/conftest.py``)."""
+where chmod does not deny (``tests/chmod_denial.py``)."""
 
 import ast
 import stat
@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from tests import conftest
+from tests import chmod_denial, conftest
+from tests.chmod_denial import CHMOD_SKIP_REASON, probe_chmod_denial, without_access
 
 
 class _Marker:
@@ -38,7 +39,7 @@ def _skip_reason(item: _Item) -> str | None:
 def test_the_probe_gives_the_cached_answer_every_time_it_runs() -> None:
     """The cached answer is the machine's: probing again in this process, in
     fresh folders, gives it again."""
-    assert conftest.probe_chmod_denial() == conftest.probe_chmod_denial() == conftest.chmod_denies()
+    assert probe_chmod_denial() == probe_chmod_denial() == chmod_denial.chmod_denies()
 
 
 def test_a_marked_test_is_skipped_where_chmod_does_not_deny(
@@ -49,7 +50,7 @@ def test_a_marked_test_is_skipped_where_chmod_does_not_deny(
 
     conftest.pytest_collection_modifyitems(None, [marked, plain])
 
-    assert _skip_reason(marked) == conftest.CHMOD_SKIP_REASON
+    assert _skip_reason(marked) == CHMOD_SKIP_REASON
     assert _skip_reason(plain) is None
 
 
@@ -77,12 +78,12 @@ def test_where_a_marked_test_runs_chmod_really_denies(tmp_path: Path) -> None:
 def test_the_shared_helper_skips_and_changes_no_mode_where_chmod_does_not_deny(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(conftest, "chmod_denies", lambda: False)
+    monkeypatch.setattr(chmod_denial, "chmod_denies", lambda: False)
     tmp_path.chmod(0o711)
 
     with (
         pytest.raises(pytest.skip.Exception, match="chmod does not deny access here"),
-        conftest.without_access(tmp_path),
+        without_access(tmp_path),
     ):
         pytest.fail("the test went on without the permission taken away")
 
@@ -92,10 +93,10 @@ def test_the_shared_helper_skips_and_changes_no_mode_where_chmod_does_not_deny(
 def test_the_shared_helper_gives_back_the_mode_also_after_a_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(conftest, "chmod_denies", lambda: True)
+    monkeypatch.setattr(chmod_denial, "chmod_denies", lambda: True)
     tmp_path.chmod(0o711)
 
-    with pytest.raises(LookupError), conftest.without_access(tmp_path):
+    with pytest.raises(LookupError), without_access(tmp_path):
         assert _mode(tmp_path) == 0
         raise LookupError
 

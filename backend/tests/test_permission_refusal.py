@@ -28,7 +28,7 @@ from app.models.track import Track
 from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.track_locks import TrackLocks
-from tests.conftest import without_access
+from tests.chmod_denial import without_access
 from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")

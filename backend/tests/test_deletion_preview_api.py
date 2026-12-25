@@ -23,7 +23,8 @@ import pytest
 from app.core import permission_refusal
 from app.library import Library
 from app.models import Track, TrackMetaData
-from tests.conftest import AppClient, OpenAppClient, without_access
+from tests.chmod_denial import without_access
+from tests.conftest import AppClient, OpenAppClient
 from tests.deletion_world import dump
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion

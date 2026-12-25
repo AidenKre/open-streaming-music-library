@@ -50,7 +50,6 @@ import logging
 import os
 import shutil
 import sqlite3
-import stat
 import sys
 import tempfile
 import threading
@@ -65,6 +64,8 @@ from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict, Unpack
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+
+from tests.chmod_denial import CHMOD_SKIP_REASON, chmod_denies
 
 if TYPE_CHECKING:
     from _typeshed import FileDescriptorLike
@@ -1266,72 +1267,12 @@ def recording_scan_watcher() -> Iterator[MakeScanWatcher]:
         executor.shutdown(wait=True)
 
 
-# A test whose fault is a permission that ``chmod`` takes away carries
-# ``requires_chmod_denial`` or uses ``without_access``. Where chmod does not deny
-# (the tests run as root, or the file system ignores mode bits) such a test is
-# skipped, never run to a false pass or a false failure. The check is a probe of
-# what chmod does here, not a user-id test.
-CHMOD_SKIP_REASON = "chmod does not deny access here (root, or mode bits not enforced)"
-
-
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
         "requires_chmod_denial: the test's fault is a permission chmod takes away; "
-        "skipped where chmod does not deny (tests/conftest.py)",
+        "skipped where chmod does not deny (tests/chmod_denial.py)",
     )
-
-
-def probe_chmod_denial() -> bool:
-    """Whether chmod takes access away here: a folder made read-only refuses a
-    new file and a file made unreadable refuses a read. Runs the probe again on
-    every call, in a fresh temporary folder."""
-    with tempfile.TemporaryDirectory(prefix="osml-chmod-probe-") as tmp:
-        folder = os.path.join(tmp, "folder")
-        os.mkdir(folder)
-        probe = os.path.join(folder, "probe")
-        with open(probe, "wb") as f:
-            f.write(b"x")
-        os.chmod(probe, 0)
-        os.chmod(folder, 0o555)
-        try:
-            try:
-                with open(os.path.join(folder, "new"), "wb"):
-                    pass
-                write_refused = False
-            except PermissionError:
-                write_refused = True
-            try:
-                with open(probe, "rb"):
-                    pass
-                read_refused = False
-            except PermissionError:
-                read_refused = True
-            return write_refused and read_refused
-        finally:
-            os.chmod(folder, 0o755)
-            os.chmod(probe, 0o644)
-
-
-@functools.cache
-def chmod_denies() -> bool:
-    """``probe_chmod_denial`` once per test process (the answer is the machine's,
-    the same for every test)."""
-    return probe_chmod_denial()
-
-
-@contextlib.contextmanager
-def without_access(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, and its old mode again afterwards. Skips the test
-    where chmod does not deny."""
-    if not chmod_denies():
-        pytest.skip(CHMOD_SKIP_REASON)
-    mode = stat.S_IMODE(path.stat().st_mode)
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(mode)
 
 
 # Registered markers for process-backed tests. A test

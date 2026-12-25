@@ -26,7 +26,7 @@ from app.services import audio_identity, file_ops
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
-from tests.conftest import without_access
+from tests.chmod_denial import without_access
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user

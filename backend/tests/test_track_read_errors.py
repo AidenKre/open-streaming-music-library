@@ -32,7 +32,8 @@ from app.services import track_source as track_source_module
 from app.services.conversion import TRACK_CHANGED_ERROR
 from app.services.encoder_coordinator import EncodeResult
 from tests.auth_helpers import flac_track
-from tests.conftest import AppClient, without_access
+from tests.chmod_denial import without_access
+from tests.conftest import AppClient
 from tests.conversion_fixtures import (
     _add_track,
     _lib,

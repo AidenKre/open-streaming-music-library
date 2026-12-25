@@ -34,7 +34,8 @@ from app.services.path_sanitize import PathEscapesRoot
 from app.services.recovery_audio import PROBE_OK, AudioReading
 from app.services.transcoder import TranscodeResult, transcode
 from app.services.waiting_work import RoomNeeded, WaitingWork
-from tests.conftest import AppClient, OpenAppClient, bearer, without_access
+from tests.chmod_denial import without_access
+from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error, table_count

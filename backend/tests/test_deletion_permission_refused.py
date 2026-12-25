@@ -14,7 +14,7 @@ import pytest
 
 from app.core import permission_refusal
 from app.services.file_ops import MoveResult
-from tests.conftest import without_access
+from tests.chmod_denial import without_access
 from tests.deletion_world import (
     World,
     accept_job,

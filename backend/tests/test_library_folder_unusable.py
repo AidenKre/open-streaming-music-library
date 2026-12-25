@@ -21,7 +21,8 @@ import pytest
 from app.core import permission_refusal
 from app.library import Library
 from app.models import Track, TrackMetaData
-from tests.conftest import AppClient, bearer, log_in, without_access
+from tests.chmod_denial import without_access
+from tests.conftest import AppClient, bearer, log_in
 
 PASSWORD = "correct horse battery"
 UNUSABLE = (

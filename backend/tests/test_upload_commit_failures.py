@@ -34,7 +34,7 @@ from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
-from tests.conftest import without_access
+from tests.chmod_denial import without_access
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import no_room_question
