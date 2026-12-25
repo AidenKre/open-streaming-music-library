@@ -1,11 +1,14 @@
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/seekable_length.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 
 /// The player as every view of it draws it, but for the position.
 final class PlayerState extends ValueEqual {
   const PlayerState({
     required this.track,
+    required this.source,
+    required this.next,
     required this.nothingPlayingHint,
     required this.playing,
     required this.loading,
@@ -17,6 +20,14 @@ final class PlayerState extends ValueEqual {
 
   /// Null while nothing plays.
   final PlayerTrack? track;
+
+  /// Where the music comes from; null while it is not known and while nothing
+  /// plays.
+  final QueueOrigin? source;
+
+  /// What Next plays; null when nothing follows, while it is not known and
+  /// while nothing plays.
+  final NextTrack? next;
 
   /// What to say under [nothingPlayingTitle]; null while a track plays or when
   /// there is nothing to say.
@@ -40,6 +51,8 @@ final class PlayerState extends ValueEqual {
   @override
   List<Object?> get fields => [
     track,
+    source,
+    next,
     nothingPlayingHint,
     playing,
     loading,
@@ -50,6 +63,9 @@ final class PlayerState extends ValueEqual {
   ];
 }
 
+/// The track after the current one, named as [PlayerTrack] is.
+typedef NextTrack = ({String title, String? artist});
+
 /// The current track. What is not known of it is null.
 final class PlayerTrack extends ValueEqual {
   const PlayerTrack({
@@ -59,6 +75,8 @@ final class PlayerTrack extends ValueEqual {
     required this.coverArtId,
     required this.length,
     required this.unsupportedCodec,
+    required this.canGoToAlbum,
+    required this.canGoToArtist,
   });
 
   /// As a person reads it: a track without a title has its stand-in here.
@@ -74,6 +92,10 @@ final class PlayerTrack extends ValueEqual {
   /// can.
   final String? unsupportedCodec;
 
+  /// Whether the library knows its album, and its artist, to open them.
+  final bool canGoToAlbum;
+  final bool canGoToArtist;
+
   /// False while the length is unknown or zero.
   bool get canSeek => isSeekableLength(length);
 
@@ -85,6 +107,8 @@ final class PlayerTrack extends ValueEqual {
     coverArtId,
     length,
     unsupportedCodec,
+    canGoToAlbum,
+    canGoToArtist,
   ];
 }
 

@@ -32,6 +32,8 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
     );
     return PlayerState(
       track: track == null ? null : _trackState(track),
+      source: null,
+      next: null,
       nothingPlayingHint: track == null ? _nothingPlayingHint() : null,
       playing: ref.watch(audioPlayWhenReadyProvider),
       loading: switch (processing) {
@@ -63,6 +65,8 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
       unsupportedCodec: unsupported == null
           ? null
           : unsupportedCodecSentence(unsupported),
+      canGoToAlbum: false,
+      canGoToArtist: false,
     );
   }
 
@@ -146,6 +150,12 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
 
   @override
   void pressNowPlaying() => _effects.open(const OpenPlayer());
+
+  @override
+  void pressGoToAlbum() => throw UnimplementedError();
+
+  @override
+  void pressGoToArtist() => throw UnimplementedError();
 
   @override
   void pressMore(Rect anchor) {
