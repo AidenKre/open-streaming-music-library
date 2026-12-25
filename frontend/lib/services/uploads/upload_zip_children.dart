@@ -455,5 +455,12 @@ class UploadZipChildren {
 }
 
 final uploadZipChildrenProvider = Provider<UploadZipChildren>(
-  (ref) => UploadZipChildren(ref.read(uploadsApiProvider)),
+  (ref) => ref.read(newUploadZipChildrenProvider)(),
+);
+
+/// Makes a reader of its own for each page of an archive's files, as the pages
+/// of several archives can be open at once.
+final newUploadZipChildrenProvider = Provider<UploadZipChildren Function()>(
+  (ref) =>
+      () => UploadZipChildren(ref.read(uploadsApiProvider)),
 );

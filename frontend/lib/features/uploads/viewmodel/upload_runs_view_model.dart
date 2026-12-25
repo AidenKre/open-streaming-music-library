@@ -73,6 +73,9 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
         ) ??
         run.notAddedLine,
     tallyText: run.tallyLine,
+    progress: null,
+    ignoredText: null,
+    limitText: null,
     failedImports: run.importFailed,
     isRetryingImports: isRunning(_retryOfRun(run.runId)),
     offersReview: run.reviewBatchUuids.isNotEmpty,

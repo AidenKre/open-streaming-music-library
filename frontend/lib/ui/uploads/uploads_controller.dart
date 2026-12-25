@@ -748,7 +748,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       path,
       walk,
       autoImport: _importWithoutReview,
-      onRunStored: runStored,
+      onRunStored: (_) => runStored(),
     );
     if (!_disposed) {
       _notice = leftOutNotice(leftOut: result.leftOut) ?? _notice;

@@ -363,12 +363,12 @@ class UploadManager {
   /// Creates the `folder` run for a walked folder and prepares it as
   /// [addFiles] prepares a `files` run. A walked file that cannot be opened is
   /// left out as unreadable. Throws [UploadsUnavailable] as [addFiles] does;
-  /// [onRunStored] as [addFiles]'s.
+  /// [onRunStored] as [addFiles]'s, with the id of the run.
   Future<AddFilesResult> addFolder(
     String rootPath,
     FolderWalkResult walk, {
     required bool autoImport,
-    void Function()? onRunStored,
+    void Function(String runId)? onRunStored,
   }) async {
     if (isClosed) throw const UploadsUnavailable();
     final limits = (await _feature())?.block.limits;
@@ -397,7 +397,7 @@ class UploadManager {
       _ownRuns.add(created.runId);
       return created;
     });
-    onRunStored?.call();
+    onRunStored?.call(run.runId);
     return _prepareRun(token, limits, run, sources, unreadable);
   }
 

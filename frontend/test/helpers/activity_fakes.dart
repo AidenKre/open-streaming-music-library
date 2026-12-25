@@ -308,7 +308,7 @@ UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
 /// A run whose files still to send are those it has not prepared plus the
 /// [queued] ones, which wait for the server to get their bytes, or
 /// [serverNeeds] of them, when the server's last list says that. [serverKeeps]
-/// are those a cancel keeps.
+/// are those a cancel keeps. The server is [receiving] some more.
 UploadRunSummary uploadRun(
   String runId, {
   String label = 'Album',
@@ -317,7 +317,10 @@ UploadRunSummary uploadRun(
   int? filesPrepared,
   int? notSentLimit,
   int queued = 0,
+  int receiving = 0,
   int imported = 0,
+  int? leftOut,
+  int? alreadyOnServer,
   int? serverNeeds,
   int? serverKeeps,
   int? importFailed,
@@ -334,14 +337,15 @@ UploadRunSummary uploadRun(
     filesFound: filesFound,
     bytesFound: null,
     filesPrepared: filesPrepared,
-    alreadyOnServer: null,
-    leftOut: null,
+    alreadyOnServer: alreadyOnServer,
+    leftOut: leftOut,
     notSentLimit: notSentLimit,
     createdAt: 0,
     updatedAt: 0,
   ),
   {
     if (queued > 0) UploadItemState.allocated: queued,
+    if (receiving > 0) UploadItemState.receiving: receiving,
     if (imported > 0) UploadItemState.imported: imported,
   },
   tallyNeedBytes: serverNeeds,

@@ -232,7 +232,7 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
       path,
       walk,
       autoImport: _importsWithoutReview,
-      onRunStored: () => _release(add),
+      onRunStored: (_) => _release(add),
     );
     return leftOutNotice(leftOut: result.leftOut);
   }
