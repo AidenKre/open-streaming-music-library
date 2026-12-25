@@ -87,6 +87,7 @@ OWNED = {
     "refresh_track_audio_properties",
     "list_journal_entries",
     "has_journal_entry_for_uuid",
+    "staged_master_copy",
     "delete_journal_entry",
     "get_tracks_missing_cover_art",
     "update_track_cover_art_id",

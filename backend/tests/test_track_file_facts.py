@@ -16,7 +16,7 @@ import pytest
 from app.database.browse import TrackChange
 from app.database.revisions import FileFacts, Revisions
 from app.database.size_pass_queries import FoundSize
-from app.database.track_writes import AudioColumns, ConversionResult
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.services.audio_identity import (
@@ -368,6 +368,69 @@ def test_a_change_of_the_track_moves_both_numbers_to_one_value_and_is_sent_once(
     assert _numbers(db, track) == (entry.revision, entry.revision)
     assert sent.revision == entry.revision
     assert (sent.master_size, sent.bits_per_sample) == (77, bits)
+
+
+def _fill_the_size(db: OwnedTestDatabase, track: Track) -> None:
+    _fill(db, (track, 77))
+
+
+def _edit_the_library_alone(db: OwnedTestDatabase, track: Track) -> None:
+    db.apply_track_metadata_edit(
+        track.uuid_id, {"title": "New"}, track.revision, file_size=SIZE_UNCHANGED
+    )
+
+
+def _bump(db: OwnedTestDatabase, track: Track) -> None:
+    db.bump_track_revision(track.uuid_id, owner_id=db.owner_id)
+
+
+def _convert_in_place_and_take_it_back(db: OwnedTestDatabase, track: Track) -> None:
+    job_id = running_conversion_job(db, track.uuid_id)
+    path = str(track.file_path)
+    was = AudioColumns("flac", 700.0, 44100, 2)
+    _, journal_id = db.complete_conversion_job(
+        job_id,
+        track.uuid_id,
+        result=ConversionResult(
+            AudioColumns("alac", 800.0, 44100, 2), inplace_journal=(path, path + ".staged")
+        ),
+        owner_id=db.owner_id,
+        file_size=77,
+    )
+    undo = ConversionUndo(must(journal_id), "refused", was, retryable=True)
+    assert db.undo_inplace_conversion(
+        job_id, track.uuid_id, undo=undo, owner_id=db.owner_id, file_size=50
+    )
+
+
+@pytest.mark.parametrize(
+    ("write", "version"),
+    [
+        (_edit, 2),
+        (_move, 2),
+        (_refresh, 2),
+        (_convert_to_lossy, 2),
+        (_convert_in_place, 2),
+        # Version 2 was given out: the old file coming back is a version of its own.
+        (_convert_in_place_and_take_it_back, 3),
+        (_fill_the_size, 1),
+        (_edit_the_library_alone, 1),
+        (_bump, 1),
+    ],
+)
+def test_the_files_version_counts_new_files_and_nothing_else(
+    db: OwnedTestDatabase,
+    tmp_path: Path,
+    write: Callable[[OwnedTestDatabase, Track], None],
+    version: int,
+) -> None:
+    other = _add(db, tmp_path / "other.flac")
+    track = _add(db, tmp_path / "a.flac")
+
+    write(db, track)
+
+    assert must(db.get_track_by_uuid(track.uuid_id)).file_version == version
+    assert must(db.get_track_by_uuid(other.uuid_id)).file_version == 1
 
 
 def test_an_import_starts_with_both_numbers_equal_and_its_facts_on_the_track(

@@ -77,6 +77,16 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   Future<bool> syncFreshBetweenBatches() async =>
       await _syncFresh(sendsBatches: false) is NoSyncLine;
 
+  /// The server has said, outside a sync, that its file of [uuidId] is the one
+  /// with the number [version]. When that is news a sync is started, for what
+  /// else has changed with the file; it is not waited for.
+  Future<void> storeFileVersion(String uuidId, int version) async {
+    final db = ref.read(databaseProvider);
+    if (await db.raiseFileVersion(uuidId, version) && ref.mounted) {
+      unawaited(syncFresh());
+    }
+  }
+
   /// How the fresh sync ended; null when none did.
   Future<SyncLine?> _syncFresh({required bool sendsBatches}) async {
     // No verified connection: fail now rather than wait on the gate (or on a

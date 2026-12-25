@@ -2738,10 +2738,10 @@ def _refuse_undo(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None
 
 
 def _catalog_row(db: OwnedTestDatabase, uuid_id: str) -> tuple[dict, dict]:
-    """Every stored column of the track but its revision and change time."""
+    """Every stored column of the track but its numbers and its change time."""
     [track] = sql_dicts(db, "SELECT * FROM tracks WHERE uuid_id = ?", (uuid_id,))
     [meta] = sql_dicts(db, "SELECT * FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
-    for name in ("revision", "change_revision", "last_updated"):
+    for name in ("revision", "change_revision", "file_version", "last_updated"):
         track.pop(name)
     return track, meta
 

@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
-from app.models.edit_fields import EDIT_FIELD_SPECS, EditableFields
+from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_TEXT_MAX_CHARS, EditableFields
 from app.models.write_mode import WriteMode
 
 # Room for every track of a very large artist. The one save of a batch takes about 0.1 ms
@@ -65,6 +65,8 @@ class TrackBatchEditRequest(EditableFields):
         name = unicodedata.normalize("NFC", v).strip()
         if not name:
             raise ValueError("an artist's name cannot be blank")
+        if len(name) > TAG_TEXT_MAX_CHARS:
+            raise ValueError(f"an artist's name has at most {TAG_TEXT_MAX_CHARS} characters")
         return name
 
     @model_validator(mode="after")

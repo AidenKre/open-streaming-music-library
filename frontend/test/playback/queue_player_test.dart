@@ -208,9 +208,9 @@ void main() {
             },
             trackKnownLocally: (uuid) async =>
                 (await db.getTrackByUuid(uuid)).isNotEmpty,
-            fetchTrackStatus: (uuid) async {
+            askTrack: (uuid) async {
               await probeGate?.future;
-              return trackStatuses[uuid];
+              return (status: trackStatuses[uuid], fileVersion: null);
             },
             isOffline: () => ref.read(offlineModeProvider),
           ),

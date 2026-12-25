@@ -486,6 +486,14 @@ def test_journal_reads_are_per_owner(users: Users) -> None:
     assert users.alex.has_journal_entry_for_uuid(users.tracks["alex"][0]) is True
 
 
+def test_a_staged_file_is_told_to_its_owner_only(users: Users) -> None:
+    track = users.tracks["alex"][0]
+    users.alex.insert_journal_entries([JournalRow("inplace", track, temp_path="/staged/a.flac")])
+
+    assert users.alex.staged_master_copy(track) == "/staged/a.flac"
+    assert users.sam.staged_master_copy(track) is None
+
+
 def test_deleting_another_owners_journal_entry_changes_nothing(users: Users) -> None:
     sam_entry, alex_entry = _journal(users)
 

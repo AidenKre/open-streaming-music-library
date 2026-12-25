@@ -597,18 +597,32 @@ class LibraryWrites(IdentityWrites, Revisions):
         return revision
 
     @staticmethod
-    def _set_track_path_in(
-        conn: Connection, uuid_id: str, path: str, *, file_size: int | None
+    def _record_new_file_in(
+        conn: Connection,
+        uuid_id: str,
+        path: str | None,
+        *,
+        file_size: "int | _SizeUnchanged | None",
     ) -> None:
-        """The one statement that changes a track's path, its folded forms and its
-        file's size (None: unknown) with it. Raises ``TrackPathTaken`` when another
+        """The track has a new file, which counts its version up: at ``path`` (None:
+        where the old one was), ``file_size`` bytes long (None: unknown). Nothing is
+        written when neither says that there is one. The only statements that change
+        a track's path and its folded forms. Raises ``TrackPathTaken`` when another
         track's row names the path (any spelling of it); a new spelling of the
         track's own path is fine."""
+        if path is None:
+            if file_size is not SIZE_UNCHANGED:
+                conn.execute(
+                    "UPDATE tracks SET file_size = ?, file_version = file_version + 1 "
+                    "WHERE uuid_id = ?",
+                    (file_size, uuid_id),
+                )
+            return
         try:
             conn.execute(
                 "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ?, "
-                "file_size = ? WHERE uuid_id = ?",
-                (*track_path_values(path), file_size, uuid_id),
+                "file_size = ?, file_version = file_version + 1 WHERE uuid_id = ?",
+                (*track_path_values(path), _with_path(file_size), uuid_id),
             )
         except sqlite3.IntegrityError as e:
             if _is_taken_path(e):
@@ -650,10 +664,7 @@ class LibraryWrites(IdentityWrites, Revisions):
                 "UPDATE trackmetadata SET duration = ? WHERE uuid_id = ?",
                 (audio.duration, uuid_id),
             )
-        if file_path is not None:
-            self._set_track_path_in(conn, uuid_id, file_path, file_size=_with_path(file_size))
-        elif file_size is not SIZE_UNCHANGED:
-            conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
+        self._record_new_file_in(conn, uuid_id, file_path, file_size=file_size)
         conn.execute(
             "UPDATE tracks SET bits_per_sample = ? WHERE uuid_id = ?", (bits_per_sample, uuid_id)
         )

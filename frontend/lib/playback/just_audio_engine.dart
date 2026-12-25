@@ -229,10 +229,10 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
     final position = _player.position;
-    final changes = <({_Source old, _Source replacement})>[];
+    final changes = <_Replacement>[];
     for (final old in _issued) {
       if (!old.tokenWithheld) continue;
-      final built = _streamAudio(old.entry);
+      final built = _streamAudio(old.entry, old.identity.fileVersion);
       if (built.withheld) continue;
       changes.add((old: old, replacement: old.withBuilt(built)));
     }
@@ -250,30 +250,14 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         }),
       );
     }
-    _issued = [
-      for (final source in _issued)
-        changes
-                .where((c) => identical(c.old.audio, source.audio))
-                .firstOrNull
-                ?.replacement ??
-            source,
-    ];
+    _issue(changes);
     _structural(PlaybackTransitionCause.sourceRefresh, (generation) async {
-      for (final change in changes) {
-        final index = _indexOfSource(_applied, change.old);
-        if (index == null) continue;
-        if (!await _nativeRemove(generation, index)) return;
-        if (!await _nativeInsert(
-          generation,
-          index,
-          _latest(change.replacement),
-        )) {
-          return;
-        }
-        if (change.old.entry.itemId == currentItemId && _live(generation)) {
-          await _nativeSeek(position, _targetOf(_applied[index]), index: index);
-        }
-      }
+      await _replaceNatively(
+        generation,
+        changes,
+        seekItem: currentItemId,
+        seekTo: position,
+      );
     });
   }
 
@@ -300,41 +284,61 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final position = _player.position;
     final token = _streamMediaToken;
     if (token == null || token.isEmpty) return;
-    final changes = <({_Source old, _Source replacement})>[];
+    final changes = <_Replacement>[];
     for (final old in _issued) {
       if (old.identity.localPath != null || old.tokenWithheld) continue;
       if (!includeCurrent && old.entry.itemId == currentItemId) continue;
-      final built = _streamAudio(old.entry, allowToken: false);
+      final built = _streamAudio(
+        old.entry,
+        old.identity.fileVersion,
+        allowToken: false,
+      );
       changes.add((old: old, replacement: old.withBuilt(built)));
     }
     if (changes.isEmpty) return;
-    _issued = [
-      for (final source in _issued)
-        changes
-                .where((c) => identical(c.old.audio, source.audio))
-                .firstOrNull
-                ?.replacement ??
-            source,
-    ];
+    _issue(changes);
     _structural(PlaybackTransitionCause.sourceRefresh, (generation) async {
-      for (final change in changes) {
-        final index = _indexOfSource(_applied, change.old);
-        if (index == null) continue;
-        if (!await _nativeRemove(generation, index)) return;
-        if (!await _nativeInsert(
-          generation,
-          index,
-          _latest(change.replacement),
-        )) {
-          return;
-        }
-        if (currentIsStream &&
-            change.old.entry.itemId == currentItemId &&
-            _live(generation)) {
-          await _nativeSeek(position, _targetOf(_applied[index]), index: index);
-        }
-      }
+      await _replaceNatively(
+        generation,
+        changes,
+        seekItem: currentIsStream ? currentItemId : null,
+        seekTo: position,
+      );
     });
+  }
+
+  /// The issued model has each replacement in the place of its old source.
+  void _issue(List<_Replacement> changes) => _issued = [
+    for (final source in _issued)
+      changes
+              .where((c) => identical(c.old.audio, source.audio))
+              .firstOrNull
+              ?.replacement ??
+          source,
+  ];
+
+  /// Does the same in the native player, and seeks [seekItem] to [seekTo] once
+  /// it is replaced. False when a step failed or a newer seed took over.
+  Future<bool> _replaceNatively(
+    int generation,
+    List<_Replacement> changes, {
+    int? seekItem,
+    Duration seekTo = Duration.zero,
+  }) async {
+    for (final (:old, :replacement) in changes) {
+      final index = _indexOfSource(_applied, old);
+      if (index == null) continue;
+      if (!await _nativeRemove(generation, index)) return false;
+      if (!await _nativeInsert(generation, index, _latest(replacement))) {
+        return false;
+      }
+      if (seekItem != null &&
+          old.entry.itemId == seekItem &&
+          _live(generation)) {
+        await _nativeSeek(seekTo, _targetOf(_applied[index]), index: index);
+      }
+    }
+    return true;
   }
 
   @override
@@ -642,6 +646,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// track is deleted its file:// source has to flip back to a stream (or be
   /// reported as unavailable if we're offline and it was the current item).
   ///
+  /// A stream of a file the server has replaced since flips to the new one in
+  /// the same way, except the current one, which is the caller's to seed again.
+  ///
   /// Future-queue sources are replaced silently. The current source is only
   /// rebuilt when both kinds are playable from the player's perspective; if
   /// the current source was a local file that just disappeared and there's no
@@ -658,37 +665,27 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final byItemId = {for (final entry in updatedEntries) entry.itemId: entry};
     final currentItemId = _committedCurrentItemId;
 
-    final changes = <_SourceAvailabilityChange>[];
+    final changes = <_Replacement>[];
     // Sources whose verdict changed but whose applied source already matches:
     // no rebuild, but the new verdict is recorded (so a later change back is
     // seen as one).
     final renewed = <ja.AudioSource, String?>{};
     for (final old in _issued) {
       final newEntry = byItemId[old.entry.itemId] ?? old.entry;
-      // An unchanged rule verdict is metadata only: the source keeps its
-      // applied kind.
-      if (_localSources.localPathFor(newEntry) == old.plannedPath) {
-        continue;
+      final path = _localSources.localPathFor(newEntry);
+      if (old.entry.itemId == currentItemId ||
+          !old.identity.streamsFileBefore(newEntry.fileVersion)) {
+        // An unchanged rule verdict is metadata only: the source keeps its
+        // applied kind.
+        if (path == old.plannedPath) continue;
+        // What the source was built from, not what its entry says now: the
+        // policy may have changed its mind about the same entry (a suspect).
+        if (path == old.identity.localPath) {
+          renewed[old.audio] = path;
+          continue;
+        }
       }
-      // What the source was built from, not what its entry says now: the
-      // policy may have changed its mind about the same entry (a suspect).
-      final oldPath = old.identity.localPath;
-      final oldKind = oldPath != null ? _SourceKind.file : _SourceKind.stream;
-      final newKind = _sourceKindFor(newEntry);
-      if (oldKind == newKind &&
-          oldPath == _localSources.localPathFor(newEntry)) {
-        renewed[old.audio] = _localSources.localPathFor(newEntry);
-        continue;
-      }
-      final replacement = _newSource(newEntry);
-      changes.add(
-        _SourceAvailabilityChange(
-          old: old,
-          replacement: replacement,
-          oldKind: oldKind,
-          newKind: newKind,
-        ),
-      );
+      changes.add((old: old, replacement: _rebuilt(old, newEntry)));
     }
 
     void renewPlans() {
@@ -720,8 +717,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
               .firstOrNull;
     final rescueTarget =
         (currentChange != null &&
-            currentChange.oldKind == _SourceKind.file &&
-            currentChange.newKind == _SourceKind.stream &&
+            currentChange.old.identity.localPath != null &&
+            currentChange.replacement.identity.localPath == null &&
             _isOfflineFn())
         ? currentChange
         : null;
@@ -737,29 +734,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           entry.itemId: entry,
     });
     renewPlans();
-    _issued = [
-      for (final source in _issued)
-        rebuilt
-                .where((c) => identical(c.old.audio, source.audio))
-                .firstOrNull
-                ?.replacement ??
-            source,
-    ];
+    _issue(rebuilt);
 
     _structural(PlaybackTransitionCause.sourceRefresh, (generation) async {
       final currentPosition = _player.position;
-      for (final change in rebuilt) {
-        final index = _indexOfSource(_applied, change.old);
-        if (index == null) continue;
-        if (!await _nativeRemove(generation, index)) return;
-        if (!await _nativeInsert(
-          generation,
-          index,
-          _latest(change.replacement),
-        )) {
-          return;
-        }
-      }
+      if (!await _replaceNatively(generation, rebuilt)) return;
       if (rescueTarget == null &&
           currentChange != null &&
           currentItemId != null) {
@@ -791,14 +770,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   bool _hasLocalFile(QueuePlaybackEntry entry) =>
       _localSources.localPathFor(entry) != null;
 
-  _SourceKind _sourceKindFor(QueuePlaybackEntry entry) {
-    return _hasLocalFile(entry) ? _SourceKind.file : _SourceKind.stream;
-  }
-
   @override
   PlaybackSourceKind? sourceKindOf(int itemId) {
     final at = _indexOf(_issued, itemId);
     return at == null ? null : _issued[at].identity.sourceKind;
+  }
+
+  @override
+  bool streamsOldFileOf(QueuePlaybackEntry stored) {
+    final at = _indexOf(_issued, stored.itemId);
+    return at != null &&
+        _issued[at].identity.streamsFileBefore(stored.fileVersion);
   }
 
   @override
@@ -1703,6 +1685,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         itemId: entry.itemId,
         trackUuid: entry.uuidId,
         localPath: localPath,
+        fileVersion: localPath == null ? entry.fileVersion : null,
       ),
       _localSources.localPathFor(entry),
     );
@@ -1732,7 +1715,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         out.add(latest);
         continue;
       }
-      final built = _streamAudio(latest.entry);
+      final built = _streamAudio(latest.entry, latest.identity.fileVersion);
       if (built.withheld) {
         out.add(latest);
         continue;
@@ -1779,15 +1762,22 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         withheld: false,
       );
     }
-    return _streamAudio(entry);
+    return _streamAudio(entry, entry.fileVersion);
   }
 
-  _BuiltAudio _streamAudio(QueuePlaybackEntry entry, {bool allowToken = true}) {
+  /// [fileVersion] is the file that the source is of: [entry] can know a newer
+  /// one by now.
+  _BuiltAudio _streamAudio(
+    QueuePlaybackEntry entry,
+    int? fileVersion, {
+    bool allowToken = true,
+  }) {
     // A codec this device can't decode streams transcoded.
     final quality = _localSources.streamQualityFor(entry, _streamQuality);
     final bare = buildTrackStreamUri(
       _streamBaseUrl,
       entry.uuidId,
+      fileVersion: fileVersion,
       quality: quality,
     );
     final token = allowToken ? _permittedMediaToken(bare) : null;
@@ -1796,6 +1786,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         : buildTrackStreamUri(
             _streamBaseUrl,
             entry.uuidId,
+            fileVersion: fileVersion,
             quality: quality,
             mediaToken: token,
           );
@@ -1988,21 +1979,8 @@ class _NativeStepError implements Exception {
   final Duration? position;
 }
 
-enum _SourceKind { file, stream }
-
-class _SourceAvailabilityChange {
-  final _Source old;
-  final _Source replacement;
-  final _SourceKind oldKind;
-  final _SourceKind newKind;
-
-  const _SourceAvailabilityChange({
-    required this.old,
-    required this.replacement,
-    required this.oldKind,
-    required this.newKind,
-  });
-}
+/// A source and the one that takes its place.
+typedef _Replacement = ({_Source old, _Source replacement});
 
 EngineProcessingState _processingFrom(ja.ProcessingState state) =>
     switch (state) {
