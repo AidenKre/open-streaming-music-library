@@ -1,16 +1,12 @@
-import 'dart:math';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/app_mark.dart';
+import 'package:frontend/ui/design/name_link.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/pressable.dart';
-import 'package:frontend/ui/design/pressed_ground.dart';
 import 'package:frontend/ui/design/rule.dart';
-import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/shell/frame_bar_line.dart';
 
 /// Where the frame has a top bar.
@@ -138,14 +134,16 @@ class WideTopBar extends ConsumerWidget {
     final links = [
       for (final linked in ShellTab.values)
         if (linked != .queue)
-          _Link(
+          NameLink(
             name: linked.label,
             isMarked: linked == tab && !isInSettings,
+            isQuiet: true,
             onPress: () => onPressTab(linked),
           ),
-      _Link(
+      NameLink(
         name: 'Settings',
         isMarked: isInSettings,
+        isQuiet: true,
         onPress: () => _openSettings(ref),
       ),
     ];
@@ -161,79 +159,5 @@ class WideTopBar extends ConsumerWidget {
     final pages = ref.read(navigationProvider).stackOf(tab);
     if (pages.lastOrNull == _settings) return;
     ref.read(effectsCommandsProvider).open(_settings);
-  }
-}
-
-/// The name of a page. The marked one stands on a slab, and is turned a little
-/// with it.
-class _Link extends StatelessWidget {
-  const _Link({
-    required this.name,
-    required this.isMarked,
-    required this.onPress,
-  });
-
-  final String name;
-  final bool isMarked;
-  final VoidCallback onPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    return Pressable(
-      onTap: onPress,
-      builder: (context, states) => Semantics(
-        button: true,
-        selected: isMarked,
-        label: name,
-        excludeSemantics: true,
-        child: SizedBox(
-          height: 44,
-          child: Center(
-            widthFactor: 1,
-            // The word is in the middle, and the slab reaches further down.
-            child: Padding(
-              padding: EdgeInsets.only(top: 5 * scale),
-              child: _onSlab(
-                PressedGround(
-                  isPressed: states.contains(WidgetState.pressed),
-                  child: Container(
-                    height: 27 * scale,
-                    padding: const EdgeInsets.fromLTRB(9, 2, 9, 0) * scale,
-                    child: _word(context),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _onSlab(Widget word) => !isMarked
-      ? word
-      : Transform.rotate(
-          angle: -1.5 * pi / 180,
-          child: Slab(
-            ink: .second,
-            nearSecondPrint: true,
-            seed: 9,
-            child: word,
-          ),
-        );
-
-  Widget _word(BuildContext context) {
-    final osml = context.osml;
-    final style = osml.type(.title).copyWith(fontSize: 15.03);
-    return isMarked
-        ? SlabLabel(name, style: style)
-        : Text(
-            name,
-            style: style.copyWith(
-              fontWeight: const FontWeight(320),
-              color: osml.color(.textMuted),
-            ),
-          );
   }
 }

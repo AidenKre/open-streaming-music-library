@@ -109,15 +109,14 @@ Finder spokenPart(String label) =>
     find.bySemanticsLabel(label).hitTestable().first;
 
 /// The name of a section in the row or the list of names, not its heading.
-Finder sectionName(SettingsSection section) => find
-    .byElementPredicate(
-      (element) =>
-          element.widget is Semantics &&
-          (element.widget as Semantics).properties.label == section.title &&
-          (element.widget as Semantics).properties.selected != null,
-      skipOffstage: false,
-    )
-    .first;
+Finder sectionName(SettingsSection section) => find.byElementPredicate(
+  (element) => switch (element.widget) {
+    Semantics(:final properties) =>
+      properties.label == section.title && properties.selected != null,
+    _ => false,
+  },
+  skipOffstage: false,
+);
 
 /// Presses the name of [section] once it is in view, and waits until the page
 /// stands.
@@ -131,8 +130,13 @@ Future<void> pressSection(WidgetTester tester, SettingsSection section) async {
 /// The names of the sections that are marked.
 List<String> markedSections(WidgetTester tester) => [
   for (final semantics in tester.widgetList<Semantics>(
-    find.byWidgetPredicate(
-      (widget) => widget is Semantics && (widget.properties.selected ?? false),
+    find.descendant(
+      of: find.byType(PageTemplate),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics && (widget.properties.selected ?? false),
+        skipOffstage: false,
+      ),
       skipOffstage: false,
     ),
   ))

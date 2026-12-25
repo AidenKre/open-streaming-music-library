@@ -164,7 +164,7 @@ void _expectTwoColumns(WidgetTester tester) {
   expectButtonsAt(tester, const {
     'Change Stream quality': Rect.fromLTWH(626, 120, 118, 44),
     'Change Cover style': Rect.fromLTWH(1122, 120, 118, 44),
-    'Open Notifications': Rect.fromLTWH(1168, 322, 72, 44),
+    'Open Notifications': Rect.fromLTWH(1177, 322, 63, 44),
   });
   expectTextsAt(tester, const {
     'PLAYBACK': Offset(306, 86),
@@ -183,8 +183,30 @@ void _expectTwoColumns(WidgetTester tester) {
   });
 }
 
-SettingsState _searchedIn(_Place place, String text) =>
-    approvedSettings(isWide: place != .phone, searched: text);
+/// Draws a search for [text] that began on the approved list.
+Future<void> _drawSearch(
+  WidgetTester tester,
+  _Place place,
+  String text, {
+  required String name,
+  required void Function() expectDrawn,
+}) {
+  final isWide = place != .phone;
+  return _draw(
+    tester,
+    place,
+    approvedSettings(isWide: isWide),
+    name: name,
+    prepare: () => changeSettings(
+      tester,
+      approvedSettings(isWide: isWide, searched: text),
+    ),
+    expectDrawn: () {
+      expect(sectionName(.about), isWide ? findsOneWidget : findsNothing);
+      expectDrawn();
+    },
+  );
+}
 
 void _searchTests() {
   for (final (place, left, top, right) in const [
@@ -193,10 +215,10 @@ void _searchTests() {
     (_Place.docked, 304.0, 86.0, 816.0),
   ]) {
     testWidgets('what a search finds, ${place.name}', (tester) async {
-      await _draw(
+      await _drawSearch(
         tester,
         place,
-        _searchedIn(place, 'download'),
+        'download',
         name: 'search',
         expectDrawn: () {
           expectTextsAt(tester, {
@@ -223,10 +245,10 @@ void _nothingFoundTests() {
     (_Place.docked, 560.0, 86.0),
   ]) {
     testWidgets('a search that finds nothing, ${place.name}', (tester) async {
-      await _draw(
+      await _drawSearch(
         tester,
         place,
-        _searchedIn(place, 'echo'),
+        'echo',
         name: 'search_none',
         expectDrawn: () {
           final said = linesReading(tester, 'No setting matches “echo”.');
@@ -279,7 +301,8 @@ void _otherListTests() {
       expectDrawn: () {
         expectButtonsAt(tester, const {'Back': Rect.fromLTWH(10, 4, 95.8, 44)});
         expectTextsAt(tester, const {
-          'Search settings': Offset(62, 71),
+          // A little lower than below the whole title, as on every page.
+          'Search settings': Offset(62, 81),
           'APPEARANCE': Offset(18, 170),
         });
         expect(markedSections(tester), ['Appearance']);

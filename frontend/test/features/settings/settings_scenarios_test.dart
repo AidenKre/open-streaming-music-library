@@ -12,18 +12,20 @@ void main() {
   _runTests();
 }
 
-/// Those of a few texts that the screen shows, each once.
-String _shown() => [
-  for (final text in const [
-    'Notify about changes',
-    'On',
-    'Off',
-    'Rediscover',
-    'No setting matches “echo”.',
-    'Original (FLAC)',
-  ])
-    if (find.textContaining(text).hitTestable().evaluate().isNotEmpty) text,
-].join(', ');
+/// Those of a few texts that the screen shows, and how many switches are off.
+String _shown() {
+  Finder seen(String text) => find.textContaining(text).hitTestable();
+  return [
+    for (final text in const [
+      'Notify about changes',
+      'Rediscover',
+      'No setting matches “echo”.',
+      'Original (FLAC)',
+    ])
+      if (seen(text).evaluate().isNotEmpty) text,
+    '${seen('Off').evaluate().length} off',
+  ].join(', ');
+}
 
 void _runTests() {
   testWidgets(
@@ -45,12 +47,12 @@ void _runTests() {
 
       expect(probe.lines.last, scenarioDoneLine);
       expect(shown, [
-        'Notify about changes, On, Rediscover',
-        'Notify about changes, On, Off, Rediscover',
-        'Notify about changes, On, Off',
-        'No setting matches “echo”.',
-        'Notify about changes, On, Off, Rediscover',
-        'Original (FLAC)',
+        'Notify about changes, Rediscover, 1 off',
+        'Notify about changes, Rediscover, 2 off',
+        'Notify about changes, 1 off',
+        'No setting matches “echo”., 0 off',
+        'Notify about changes, Rediscover, 2 off',
+        'Original (FLAC), 0 off',
       ]);
     },
   );
