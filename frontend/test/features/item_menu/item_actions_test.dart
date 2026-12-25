@@ -33,25 +33,28 @@ const _job = ConversionJob(
 );
 
 /// Of [total] tracks [downloaded] are on this device; null is unknown. As in
-/// the app, Convert is offered online only.
+/// the app, Convert is offered online only. With [isServerSilent] the app is
+/// online and the server could not be checked.
 ItemMenuFacts _facts(
   int? downloaded, {
   int total = 1,
   bool offline = false,
+  bool isServerSilent = false,
   bool? offersConvert,
   ConversionJob? conversion,
   bool isDamaged = false,
   bool isCurrentEntry = false,
 }) => ItemMenuFacts(
   availability: downloaded == null
-      ? PlaybackAvailability.unknown(offline: offline)
+      ? PlaybackAvailability.unknown(offline: offline || isServerSilent)
       : PlaybackAvailability.of(
-          offline: offline,
+          offline: offline || isServerSilent,
           downloaded: downloaded,
           total: total,
         ),
   downloadedCount: downloaded,
   offersConvert: offersConvert ?? !offline,
+  isOffline: offline,
   conversion: conversion,
   isDamaged: isDamaged,
   isCurrentEntry: isCurrentEntry,
@@ -306,6 +309,39 @@ final _collectionCases = <_Case>[
   ),
 ];
 
+const _silent = 'off (Unavailable until the server answers)';
+
+final _silentServerCases = <_Case>[
+  (
+    'a damaged download while the server does not answer',
+    _song,
+    _facts(0, isServerSilent: true, isDamaged: true, conversion: _job),
+    [
+      'play: Play, $_silent',
+      'playNext: Play next, hover, $_silent',
+      'addToQueue: + Queue, hover, $_silent',
+      _goToAlbum,
+      _goToArtist,
+      'downloadAgain: Download again, $_silent',
+      _deleteDamaged,
+      _getInfo,
+      'cancelConversion: Cancel conversion, $_silent',
+    ],
+  ),
+  (
+    'an album with 0 of 12 on the device while the server does not answer',
+    _album,
+    _facts(0, total: 12, isServerSilent: true),
+    [
+      'play: Play, $_silent',
+      'shuffle: Shuffle, $_silent',
+      'playNext: Play next, hover, $_silent',
+      'addToQueue: + Queue, hover, $_silent',
+      _goToArtist,
+    ],
+  ),
+];
+
 final _unknownCases = <_Case>[
   (
     'an album of unknown counts online',
@@ -341,6 +377,7 @@ void _listTests() {
       ..._damagedCases,
       ..._conversionCases,
       ..._collectionCases,
+      ..._silentServerCases,
       ..._unknownCases,
     ]) {
       test(name, () {

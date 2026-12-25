@@ -32,6 +32,7 @@ bool Function(ItemMenuState) _offers(List<String> kinds) =>
 
 void main() {
   _countTests();
+  _reasonTests();
   _trackFactTests();
   _conversionTests();
   _currentEntryTests();
@@ -86,6 +87,29 @@ void _countTests() {
 
     final read = await h.shows(_air, _offers(['deleteDownload', 'goToArtist']));
     expect(read.actions.any((a) => a.isOff), isFalse);
+  });
+}
+
+void _reasonTests() {
+  test('an action that is off says whether the device is offline or the server '
+      'does not answer', () async {
+    final h = await ItemMenuHarness.create();
+    const zed = LibraryItemSubject(AlbumScope(artistId: 9, albumId: 4));
+    for (final subject in [zed, await h.song('a4')]) {
+      Future<String?> reasonOfPlay() async {
+        final state = await h.shows(
+          subject,
+          (state) => state.actions.first.offReason != null,
+        );
+        return state.actions.first.offReason;
+      }
+
+      h.isServerBlocked = true;
+      expect(await reasonOfPlay(), 'Unavailable until the server answers');
+      h.goOffline();
+      expect(await reasonOfPlay(), 'Nothing here plays offline.');
+      h.goOnline();
+    }
   });
 }
 

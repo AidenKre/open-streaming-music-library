@@ -89,6 +89,7 @@ final class ItemMenuFacts extends ValueEqual {
     required this.availability,
     required this.downloadedCount,
     required this.offersConvert,
+    required this.isOffline,
     this.conversion,
     this.isDamaged = false,
     this.isCurrentEntry = false,
@@ -100,6 +101,10 @@ final class ItemMenuFacts extends ValueEqual {
   final int? downloadedCount;
 
   final bool offersConvert;
+
+  /// Whether the device has no connection. The `offline` of [availability] is
+  /// true too while the server could not be checked.
+  final bool isOffline;
 
   /// The job that is converting the track, queued or running.
   final ConversionJob? conversion;
@@ -115,6 +120,7 @@ final class ItemMenuFacts extends ValueEqual {
     availability,
     downloadedCount,
     offersConvert,
+    isOffline,
     conversion,
     isDamaged,
     isCurrentEntry,
@@ -132,7 +138,7 @@ List<ItemAction> buildRowActions(ItemMenuSubject subject, ItemMenuFacts facts) {
     TracksScope() => subject.refusePickedList(),
   };
   return [
-    ..._playActions(facts.availability, offersShuffle: isCollection),
+    ..._playActions(facts, offersShuffle: isCollection),
     if (scope.album != null) _goToAlbum,
     if (!isCollection && scope.artist != null) _goToArtist,
     ..._downloadActions(facts, isCollection: isCollection),
@@ -158,11 +164,14 @@ const _goToArtist = ItemAction(
 );
 
 List<ItemAction> _playActions(
-  PlaybackAvailability availability, {
+  ItemMenuFacts facts, {
   required bool offersShuffle,
 }) {
-  final isOff = !availability.canPlay;
-  final offReason = playOffReasonOf(availability);
+  final isOff = !facts.availability.canPlay;
+  final offReason = playOffReasonOf(
+    facts.availability,
+    isOffline: facts.isOffline,
+  );
   ItemAction action(ItemActionKind kind, String label) =>
       ItemAction(kind, label: label, isOff: isOff, offReason: offReason);
   return [
@@ -181,7 +190,7 @@ List<ItemAction> _downloadActions(
       _serverAction(
         ItemActionKind.downloadAgain,
         'Download again',
-        offline: facts.availability.offline,
+        facts: facts,
       ),
       const ItemAction(
         ItemActionKind.deleteDamagedFile,
@@ -205,7 +214,7 @@ List<ItemAction> _conversionActions(ItemMenuFacts facts) => [
     _serverAction(
       ItemActionKind.cancelConversion,
       'Cancel conversion',
-      offline: facts.availability.offline,
+      facts: facts,
     )
   else if (facts.offersConvert)
     const ItemAction(ItemActionKind.convert, label: 'Convert'),
@@ -214,10 +223,17 @@ List<ItemAction> _conversionActions(ItemMenuFacts facts) => [
 ItemAction _serverAction(
   ItemActionKind kind,
   String label, {
-  required bool offline,
-}) => ItemAction(
-  kind,
-  label: label,
-  isOff: offline,
-  offReason: offline ? unavailableOfflineMessage : null,
-);
+  required ItemMenuFacts facts,
+}) {
+  final isOff = facts.availability.offline;
+  return ItemAction(
+    kind,
+    label: label,
+    isOff: isOff,
+    offReason: switch (isOff) {
+      false => null,
+      true when facts.isOffline => unavailableOfflineMessage,
+      true => unavailableUntilServerAnswersMessage,
+    },
+  );
+}
