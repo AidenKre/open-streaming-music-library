@@ -5,8 +5,8 @@ An ``edit_journal`` row records a change of a track's master file that a writer
 recoveries settle such rows, with different rules:
 
 - **Runtime recovery, here** (``reconcile_one``): before the same track's next
-  edit or conversion, under its lock (``finish_track_journal_rows``), and in the
-  idle identity worker (``finish_kept_journal_rows``). It never deletes a
+  edit or conversion, under its lock (``finish_track_journal_rows``), and at the
+  journal finisher's regular pass (``finish_kept_journal_rows``). It never deletes a
   library file (except an old master this process remembered,
   ``PendingOldMasters``, after a durable point) and never places converted
   bytes; a row that needs that waits for start-up (``JournalRecoveryDeferred``).

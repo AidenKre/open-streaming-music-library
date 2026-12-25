@@ -32,6 +32,7 @@ from app.services.encoder_coordinator import (
     EncodeResult,
     GenerationToken,
     SourceAudio,
+    SourceChanged,
     SourceRefused,
     SourceUnavailable,
 )
@@ -198,10 +199,10 @@ def _open_result(
 
     The master itself is waited for while a new one is about to replace it: the
     writer holds the track's lock from its save until the encodes of the old file
-    are dropped. A converted file that is still not there is ``StreamFileChanging``,
-    also for an encode that is asked for by version, and so is an encode that may
-    still be of the old file after the wait. Any other old file or old sound
-    goes out as older than the row's revision; an encode outlives new tags.
+    are dropped. So is an encode that may be of the file before a conversion, unless
+    a request without a version can be told that it is; an encode outlives new tags.
+    A conversion that is not over after the wait is ``StreamFileChanging``. Any other
+    old file or old sound goes out as older than the row's revision.
 
     A converted file that waits while no writer has the lock stays there until the
     server's next start: it is sent from there, and an encode that is asked for by
@@ -209,12 +210,17 @@ def _open_result(
     uuid_id = track.uuid_id
     staged = library.staged_master_copy(uuid_id)
     waiting = _still_waiting(staged)
+    if result.transcoded:
+        # Once the new file is in place, only the caller's look at the cache generation
+        # tells which file the encode is of.
+        converting = staged is not None and staged.converted
+        must_wait = converting and (waiting is None or version is not None)
+    else:
+        must_wait = waiting is not None
     busy = False
-    # An encode is waited for only once the new file is in place: it may be of the old
-    # one, and the caller's look at the cache generation then tells.
-    if staged is not None and (waiting is None) == result.transcoded:
+    if must_wait:
         busy = _is_busy(track_locks, uuid_id, FILE_SWAP_WAIT_S)
-        if busy and result.transcoded and staged.converted:
+        if busy and result.transcoded:
             raise StreamFileChanging()
         waiting = _still_waiting(library.staged_master_copy(uuid_id))
     if waiting is not None and waiting.converted:
@@ -223,15 +229,15 @@ def _open_result(
                 raise StreamFileChanging()
             return _open_source(Path(waiting.path)), track
         if version is not None:
-            # Free because the file has just come into place: the cache generation has
-            # moved, and the caller tries again.
-            if _is_busy(track_locks, uuid_id, 0):
-                raise StreamFileChanging()
             raise StreamFileWaitsForRestart()
     if waiting is not None and (waiting.converted or not result.transcoded):
         # Revisions only go up, so the one below is from before the saved change.
         track = track.model_copy(update={"revision": track.revision - 1})
     return _open_source(result.path), track
+
+
+def _changed_while_opening() -> TrackSourceError:
+    return TrackSourceError(503, "The track's file changed while it was being opened. Try again.")
 
 
 def _read_live_row(library: Library, uuid_id: str, version: int | None) -> Track:
@@ -370,6 +376,8 @@ def _attempt(
         # is gone, not a passing failure (clients keep the track).
         gone = f"Source file for track {uuid_id} is no longer available"
         return failed(TrackSourceError(404, gone))
+    except SourceChanged:
+        return failed(_changed_while_opening()) if final else None
     if result is None:
         unable = f"Unable to encode track {uuid_id} at quality {quality}"
         return failed(TrackSourceError(500, unable))
@@ -392,9 +400,7 @@ def _attempt(
         f.close()
         if final:
             # The row still exists (the re-read raised otherwise): a passing state.
-            raise TrackSourceError(
-                503, "The track's file changed while it was being opened. Try again."
-            )
+            raise _changed_while_opening()
         return None
     return OpenedTrackSource(file=f, encode=result, track=described)
 

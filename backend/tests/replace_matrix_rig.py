@@ -1145,7 +1145,7 @@ class World:
         return "accepted"
 
     def idle_pass(self) -> int:
-        """The identity worker's idle pass over kept journal rows."""
+        """The journal finisher's pass over kept journal rows."""
         return finish_kept_journal_rows(
             self.db,
             self.music,

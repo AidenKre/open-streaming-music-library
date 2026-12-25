@@ -4,8 +4,8 @@ A relocate or convert row is reverted when the database never moved to its
 ``new_path``. A row can be kept (its delete failed) after its move was refused
 because another file already sat at the destination, or after the in-process
 revert already removed its copy; the file found there later is then someone
-else's, possibly another track's master. Recovery (at startup, and the idle
-identity worker's finisher) deletes ``new_path`` only when the row shows the
+else's, possibly another track's master. Recovery (at startup, and the
+journal finisher) deletes ``new_path`` only when the row shows the
 file is its own output: the staged temp it recorded was consumed by the move,
 and no track's master is that path. A temp still present means the move never
 happened (or was undone): the destination is left alone. When ownership cannot
