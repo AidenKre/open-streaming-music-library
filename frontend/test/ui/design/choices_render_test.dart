@@ -88,6 +88,7 @@ void _expectSlab(WidgetTester tester, Rect? approved) {
 const _tabs = ['Artists', 'Albums', 'Singles', 'Tracks'];
 const _labelsOf = {
   TabStripLook.plain: _tabs,
+  TabStripLook.small: ['Playback', 'Downloads', 'Home', 'Appearance'],
   TabStripLook.framed: ['Day', 'Week', 'Month', 'Year', 'All time'],
 };
 

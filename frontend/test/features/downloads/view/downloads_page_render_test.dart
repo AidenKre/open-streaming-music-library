@@ -8,17 +8,9 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/slab.dart';
 
 import '../../../helpers/app_fonts.dart';
-import '../../../helpers/osml_app.dart';
-import '../../../helpers/render_capture.dart';
-import '../../../helpers/test_offline.dart';
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/common/approved_job_rows.dart';
-import '../../../ui/common/cover_stage.dart'
-    show CoverScope, approvedCovers, untilEveryPicture;
-import '../../../ui/design/approved_page_places.dart';
-import '../../../ui/shell/sample_frame.dart';
-import '../../player/view/player_stage.dart' show playerOverrides, playerWith;
-import '../../top_bar/fake_top_bar.dart';
+import '../../../ui/shell/sample_app_frame.dart';
 import 'downloads_page_stage.dart';
 
 /// The page in the frame of the app, with the sample content of the approved
@@ -39,46 +31,20 @@ Future<void> _draw(
   DownloadsState state, {
   required String name,
   required void Function(Size window) expectDrawn,
-}) async {
-  final covers = await approvedCovers(tester, {0, 1, 4});
-  for (final window in [compactWindow, wideWindow]) {
-    await captureRenders(
-      tester,
-      page: 'downloads',
-      state: name,
-      widths: [window.width],
-      height: window.height,
-      builder: (_) => ProviderScope(
-        overrides: [
-          ...downloadsFakes(state),
-          ...playerOverrides(
-            playerWith(coverArtId: 0, shuffleOn: true, repeatMode: .all),
-          ),
-          ...topBarFakes(
-            topBarSamples[state.isOffline ? 'offline' : 'online']!,
-          ),
-        ],
-        child: CoverScope(
-          covers: covers,
-          offline: TestOffline(state.isOffline),
-          style: .asciiFullColor,
-          child: osmlApp(
-            .dark,
-            const AppFrameWithSamples(child: DownloadsPage()),
-          ),
-        ),
-      ),
-      beforeCapture: (tester) async {
-        await untilEveryPicture(tester);
-        _openFromSettings(tester);
-        await tester.pump();
-
-        expect(tester.takeException(), isNull);
-        expectDrawn(window);
-      },
-    );
-  }
-}
+}) => drawInSampleFrame(
+  tester,
+  const DownloadsPage(),
+  page: 'downloads',
+  name: name,
+  overrides: downloadsFakes(state),
+  isOffline: state.isOffline,
+  covers: const {0, 1, 4},
+  prepare: (_) async {
+    _openFromSettings(tester);
+    await tester.pump();
+  },
+  expectDrawn: expectDrawn,
+);
 
 /// Has the navigation say that the page is open above Settings, on the tab that
 /// the frame shows. A wide frame marks Settings then. The tabs of a compact one

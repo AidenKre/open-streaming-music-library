@@ -14,7 +14,6 @@ import 'package:frontend/ui/design/toner_patch.dart';
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/osml_themes.dart';
 import '../../../helpers/typed_parts.dart';
-import '../../../ui/design/approved_page_places.dart';
 import '../../../ui/design/approved_places.dart' show approvedFrameTimes;
 import '../../player/view/player_stage.dart'
     show longArtist, longTitle, playerWith;

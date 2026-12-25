@@ -88,6 +88,10 @@ final class NavigationState {
   bool isOpen(Destination destination) =>
       stacks.values.any((stack) => stack.contains(destination));
 
+  /// Whether the Settings page is open on [tab], also below another page.
+  bool isInSettings(ShellTab tab) =>
+      stackOf(tab).contains(const OpenSettings());
+
   double offsetOf(OpenPage page) => offsets[page] ?? 0;
 
   double rootOffsetOf(ShellTab tab) => rootOffsets[tab] ?? 0;
