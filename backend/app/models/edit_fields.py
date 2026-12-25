@@ -21,8 +21,16 @@ models can all import it without cycles.
 """
 
 from dataclasses import dataclass
+from typing import Annotated
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
+
+# What a track's tags may hold, read from a file or edited: a longer text of a file is
+# cut and an edit's refused; a file's number above the limit is unknown and an edit's refused.
+TAG_TEXT_MAX_CHARS = 1_000
+TAG_NUMBER_MAX = 2_147_483_647
+
+type _TagText = Annotated[str, Field(max_length=TAG_TEXT_MAX_CHARS)]
 
 
 @dataclass(frozen=True)
@@ -70,13 +78,13 @@ class EditableFields(BaseModel):
     batch edit and the edits of a staged upload. Present fields are changed; an
     explicit ``null`` clears; a missing field is untouched."""
 
-    title: str | None = None
-    artist: str | None = None
-    album: str | None = None
-    album_artist: str | None = None
+    title: _TagText | None = None
+    artist: _TagText | None = None
+    album: _TagText | None = None
+    album_artist: _TagText | None = None
     year: int | None = None
-    date: str | None = None
-    genre: str | None = None
+    date: _TagText | None = None
+    genre: _TagText | None = None
     track_number: int | None = None
     disc_number: int | None = None
 
@@ -89,9 +97,9 @@ class EditableFields(BaseModel):
 
     @field_validator("track_number", "disc_number")
     @classmethod
-    def _non_negative(cls, v: int | None) -> int | None:
-        if v is not None and v < 0:
-            raise ValueError("must be non-negative")
+    def _tag_number_in_range(cls, v: int | None) -> int | None:
+        if v is not None and not (0 <= v <= TAG_NUMBER_MAX):
+            raise ValueError(f"must be between 0 and {TAG_NUMBER_MAX}")
         return v
 
     def edit_fields(self) -> dict:

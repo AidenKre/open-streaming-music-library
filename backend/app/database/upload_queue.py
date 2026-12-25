@@ -200,7 +200,15 @@ def _claim_upload_validation_in(
             ).fetchone()
             is not None
         )
-        return {**{c: row[c] for c in _CLAIM_COLUMNS}, "has_identity": has_identity}
+        batch_auto_import = conn.execute(
+            "SELECT auto_import FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
+            (row["owner_id"], row["batch_uuid"]),
+        ).fetchone()[0]
+        return {
+            **{c: row[c] for c in _CLAIM_COLUMNS},
+            "has_identity": has_identity,
+            "batch_auto_import": batch_auto_import,
+        }
 
     return job_runtime.claim_next(
         conn,

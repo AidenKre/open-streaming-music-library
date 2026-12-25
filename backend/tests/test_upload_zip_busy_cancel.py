@@ -3,6 +3,7 @@ database: its run is not tried again, so nothing of it is kept."""
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -70,3 +71,32 @@ def test_a_zip_cancelled_at_a_busy_publish_leaves_no_file_and_the_others_keep_th
     assert {
         Path(child["source_path"]) for staged in waiting for child in children_of(db, staged)
     } == files_under(uploads_root)
+
+
+def test_a_cancel_that_comes_while_the_files_are_being_kept_leaves_none(
+    db: OwnedTestDatabase, uploads_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tokens = CancelTokens()
+    staged = stage_zip(db, uploads_root, tmp_path, SONGS)
+
+    kept = upload_zip.KeptMembers()
+    keep: Callable[..., None] = kept.keep
+
+    def cancelled_first(*args: object, **kwargs: object) -> None:
+        assert len(files_under(uploads_root)) == 1 + 3
+        library = Library(db, db.owner_id)
+        cancel(library, staged["item_uuid"], now=5000, tokens=tokens, uploads_root=uploads_root)
+        keep(*args, **kwargs)
+
+    def busy(**kwargs: object) -> NoReturn:
+        raise sqlite_error("database is locked")
+
+    monkeypatch.setattr(kept, "keep", cancelled_first)
+    monkeypatch.setattr(upload_zip, "kept_members", kept)
+    monkeypatch.setattr(db, "finish_upload_expansion", busy)
+
+    assert zip_worker(db, uploads_root, tmp_path, tokens=tokens).process_one() == "busy"
+
+    assert item_row(db, staged)["state"] == "cancelled"
+    assert files_under(uploads_root) == set()
+    assert kept._archives == {}
