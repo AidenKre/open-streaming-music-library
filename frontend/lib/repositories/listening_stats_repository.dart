@@ -9,6 +9,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Listening statistics: every aggregate of one range
@@ -638,6 +639,7 @@ final listeningStatsRepositoryProvider = Provider<ListeningStatsRepository>(
     ref.read(databaseProvider),
     ref.read(browseRepositoryProvider),
     downloadedArtOnly: () => ref.read(offlineModeProvider),
+    offsetAt: ref.read(zoneOffsetProvider),
   ),
 );
 

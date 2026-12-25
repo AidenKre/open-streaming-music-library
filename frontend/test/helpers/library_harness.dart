@@ -55,11 +55,16 @@ abstract class LibraryHarness {
         (ref) => Stream.value(ref.watch(_downloadVersion)),
       ),
       conversionJobsProvider.overrideWith(() => conversions),
-      libraryActionsProvider.overrideWithValue(actions),
+      actionsOverride,
       queuePlayerProvider.overrideWith(() => player),
       ...overrides,
     ],
   );
+
+  /// The actions that the view models call: [actions], unless a subclass runs
+  /// the product's own.
+  Override get actionsOverride =>
+      libraryActionsProvider.overrideWithValue(actions);
 
   /// What a subclass fakes beside the above.
   List<Override> get overrides;

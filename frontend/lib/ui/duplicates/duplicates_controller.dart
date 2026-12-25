@@ -11,6 +11,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/models/deletion_review_text.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/preview_player.dart';
@@ -787,9 +788,6 @@ class DuplicatesController extends ChangeNotifier
     _endActive();
   }
 
-  static const _changed =
-      'This pair changed while you were reviewing it. Nothing was deleted.';
-
   /// The review's Refresh adopted the server's revision for the tapped copy:
   /// what the row showed is no longer what would be confirmed.
   void _selectionChanged(_ActiveDelete d) {
@@ -845,7 +843,7 @@ class DuplicatesController extends ChangeNotifier
       return;
     }
     d.selection.clear();
-    if (changed) _message = _changed;
+    if (changed) _message = pairChangedText;
   }
 
   final _ops = <SubmittedCopyDeletion>[];

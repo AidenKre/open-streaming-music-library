@@ -4,6 +4,7 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/picked_items.dart';
 import 'package:frontend/models/ui/library_row.dart';
 
 final class LibraryState extends ValueEqual {
@@ -24,10 +25,15 @@ final class LibraryState extends ValueEqual {
     required this.shuffleLibrary,
     required this.syncLine,
     required this.canRefresh,
+    required this.isSelecting,
+    required Set<String> selectedIds,
+    required this.picked,
+    required this.deleteDownloadsLabel,
   }) : assert(!canPlay || playOffReason == null, 'only what is off has one'),
        sorts = List.unmodifiable(sorts),
        counts = Map.unmodifiable(counts),
-       rows = List.unmodifiable(rows);
+       rows = List.unmodifiable(rows),
+       selectedIds = Set.unmodifiable(selectedIds);
 
   /// The tab that is shown. All of [sorts], [sort], [status], [rows],
   /// [moreStatus] and [canPlay] are about its list.
@@ -76,7 +82,7 @@ final class LibraryState extends ValueEqual {
   /// known yet whether anything can play.
   final String? playOffReason;
 
-  /// Whether a command that plays, queues or downloads is under way.
+  /// Whether a command that plays, queues, downloads or deletes is under way.
   final bool isBusy;
 
   /// The button for the whole library, whatever the page shows. Null while the
@@ -85,6 +91,21 @@ final class LibraryState extends ValueEqual {
 
   final SyncLine syncLine;
   final bool canRefresh;
+
+  /// Whether a tap picks a row.
+  final bool isSelecting;
+
+  /// The ids of the picked rows of the [tab], also of those not in [rows].
+  final Set<String> selectedIds;
+
+  /// What is picked on all tabs together, also what the search text or the
+  /// filter hides.
+  final PickedItems picked;
+
+  /// The button that deletes the finished downloads of what is picked. Null
+  /// without the Downloaded filter, without such a download, and while their
+  /// number is not known.
+  final String? deleteDownloadsLabel;
 
   @override
   List<Object?> get fields => [
@@ -104,5 +125,9 @@ final class LibraryState extends ValueEqual {
     shuffleLibrary,
     syncLine,
     canRefresh,
+    isSelecting,
+    selectedIds,
+    picked,
+    deleteDownloadsLabel,
   ];
 }

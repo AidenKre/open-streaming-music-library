@@ -82,7 +82,7 @@ void main() {
   }
 
   testWidgets('a detail list (no chips) creates no controller', (tester) async {
-    await tester.pumpWidget(wrap(const AlbumsPage(artistId: 1)));
+    await tester.pumpWidget(wrap(const AlbumsPage()));
     await tester.pump();
 
     expect(created, isEmpty);

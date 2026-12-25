@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
-import 'package:frontend/models/ui/artist_ui.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/session_service.dart'
     show ServerBlockedReason;
+import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
@@ -64,13 +63,10 @@ void _pagePlaceTests() {
       'and the root has its place again when it leaves', (tester) async {
     await _stage.show(tester);
     final place = tester.getRect(_home);
-    openArtistDetail(
-      tester.element(_home),
-      const ArtistUI(id: 1, name: 'Downloaded Artist'),
-    );
+    navigationOf(tester).open(const OpenRecentlyAdded());
     await tester.pumpAndSettle();
     expect(frameTopBar, findsNothing);
-    expect(tester.getRect(find.byType(ArtistDetailPage)).top, 0);
+    expect(tester.getRect(find.byType(TracksBrowsePage)).top, 0);
     expect(_homeInsets(tester), EdgeInsets.zero);
 
     await tester.pageBack();

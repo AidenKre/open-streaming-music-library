@@ -62,5 +62,5 @@ class ShownToast extends StatelessWidget {
 
 OsmlSign? _signOf(ToastActionKind kind) => switch (kind) {
   .undo => .undo,
-  .tryAgain => null,
+  .tryAgain || .openDeletionHistory => null,
 };

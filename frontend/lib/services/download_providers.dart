@@ -180,15 +180,15 @@ final class _DownloadingCollections extends ValueEqual {
 }
 
 /// Counts the downloads that wait or run of the tracks that deleting the
-/// downloads of a collection acts on. Those are read from the library: a job
-/// has its track as it was when the job was made.
+/// downloads of a scope acts on. Those of an album or artist are read from the
+/// library: a job has its track as it was when the job was made.
 final countUnfinishedDownloadsProvider =
-    Provider<Future<int> Function(CollectionScope collection)>(
-      (ref) => (collection) async {
+    Provider<Future<int> Function(LibraryScope scope)>(
+      (ref) => (scope) async {
         final downloads = ref.read(downloadManagerProvider);
         final tracks = await ref
             .read(browseRepositoryProvider)
-            .getTracksForScope(collection, offline: false);
+            .getTracksForScope(scope, offline: false);
         final uuids = {for (final track in tracks) track.uuidId};
         return downloads.state.jobs
             .where((job) => job.isPending && uuids.contains(job.uuidId))

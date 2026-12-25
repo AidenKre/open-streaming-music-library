@@ -7,16 +7,15 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/design/dialog.dart' as osml;
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
@@ -141,14 +140,14 @@ void _statusBarTests() {
       await _choose(tester, theme);
       expectIcons(icons);
 
-      effectsOf(tester).open(const OpenArtist(ArtistScope(artistId: 1)));
+      effectsOf(tester).open(const OpenRecentlyAdded());
       await tester.pumpAndSettle();
-      expect(find.byType(ArtistDetailPage), findsOneWidget);
+      expect(find.byType(TracksBrowsePage), findsOneWidget);
       expectIcons(Brightness.dark);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byType(ArtistDetailPage), findsNothing);
+      expect(find.byType(TracksBrowsePage), findsNothing);
       expectIcons(icons);
 
       _stage.session.set(SessionPhase.serverAddress);

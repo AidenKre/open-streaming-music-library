@@ -288,7 +288,6 @@ void _lineTests() {
     (RowScreen.compact, false, 2),
     (RowScreen.compact, true, 2),
     (RowScreen.wide, false, 1),
-    (RowScreen.wide, true, 2),
   ]) {
     testWidgets('a ${screen.name} row ${hasCover ? 'with' : 'without'} a cover '
         'has $lines line${lines == 1 ? '' : 's'}', (tester) async {
@@ -318,6 +317,36 @@ void _lineTests() {
       expect(detail.center.dy, closeTo(length.center.dy, 3));
     });
   }
+
+  testWidgets('a wide row with a cover is on one line in a list with a column '
+      'of names, else on two', (tester) async {
+    for (final (columns, lines) in [
+      (const {TrackColumn.artist, TrackColumn.state}, 1),
+      (const {TrackColumn.state}, 2),
+    ]) {
+      await showRow(
+        tester,
+        TrackRow(
+          id: 't7',
+          cover: const SizedBox.expand(),
+          title: 'Salt Line',
+          artist: 'Mira Velde',
+          columns: columns,
+          onTap: (_) {},
+        ),
+        screen: RowScreen.wide,
+      );
+      final title = placeOf(tester, 'Salt Line');
+      final artist = placeOf(tester, 'Mira Velde');
+      if (lines == 1) {
+        expect(artist.center.dy, closeTo(title.center.dy, 3));
+        expect(artist.left, greaterThan(title.right));
+      } else {
+        expect(artist.center.dy, greaterThan(title.center.dy + 12));
+        expect(artist.left, closeTo(title.left, 1));
+      }
+    }
+  });
 
   testWidgets('a rule runs below a ruled row on a wide layout only', (
     tester,
