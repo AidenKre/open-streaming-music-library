@@ -5,6 +5,7 @@ import 'package:frontend/ui/design/tokens.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
+import 'marked_letters.dart';
 import 'settings_page_stage.dart';
 
 void main() {
@@ -15,6 +16,7 @@ void main() {
   _searchTests();
   _resultTests();
   _serverTests();
+  _serverDuringSearchTests();
 }
 
 /// A window of the wide class that is too narrow for two columns of rows.
@@ -196,8 +198,11 @@ void _searchTests() {
 }
 
 extension on SettingsState {
-  SettingsState withText(String text) =>
-      SettingsState(searchText: text, sections: sections);
+  SettingsState withText(String text) => SettingsState(
+    searchText: text,
+    sections: sections,
+    serverRows: serverRows,
+  );
 }
 
 void _resultTests() {
@@ -267,7 +272,7 @@ void _resultTests() {
         }, searchText: searched),
         window: compactWindow,
       );
-      expect(_markedLetters(tester), marked, reason: searched);
+      expect(markedLetters(tester), marked, reason: searched);
     }
   });
 
@@ -294,20 +299,6 @@ List<String> _shownInOrder(WidgetTester tester, List<String> texts) {
         (text: text, top: tester.getTopLeft(find.byWidget(element.widget)).dy),
   ]..sort((a, b) => a.top.compareTo(b.top));
   return [for (final line in lines) line.text];
-}
-
-/// The letters on a ground of their own.
-List<String> _markedLetters(WidgetTester tester) {
-  final letters = <String>[];
-  for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
-    text.text.visitChildren((span) {
-      if (span is TextSpan && span.style?.backgroundColor != null) {
-        letters.add(span.text!);
-      }
-      return true;
-    });
-  }
-  return letters;
 }
 
 void _serverTests() {
@@ -345,5 +336,29 @@ void _serverTests() {
         headingTop(tester, .about),
       ),
     );
+  });
+}
+
+void _serverDuringSearchTests() {
+  testWidgets('on a wide page the rows of Server & account stay during a '
+      'search, also of one that finds nothing, and on a compact page not', (
+    tester,
+  ) async {
+    final state = settingsState(
+      const {},
+      searchText: 'echo',
+      serverRows: [settingsRow('signOut', const LinkControl())],
+    );
+    final commands = await showSettings(tester, state, window: wideWindow);
+    expect(find.text('No setting matches “echo”.'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('signOut')).dy,
+      greaterThan(tester.getBottomLeft(sectionName(.about)).dy),
+    );
+    await tester.tap(spokenPart('Open signOut'));
+    expect(commands.calls, ['press signOut']);
+
+    await showSettings(tester, state, window: compactWindow);
+    expect(find.text('signOut'), findsNothing);
   });
 }

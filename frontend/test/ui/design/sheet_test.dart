@@ -17,6 +17,7 @@ void main() {
   _widthTests();
   _bottomPlaceTests();
   _heightTests();
+  _aboveButtonsTests();
   _sliverTests();
   _buttonTests();
   _nameTests();
@@ -166,6 +167,34 @@ void _heightTests() {
     await tester.pumpAndSettle();
     expect(tester.getRect(find.byType(Display)).top, lessThan(before - 150));
   });
+}
+
+void _aboveButtonsTests() {
+  for (final place in PanelPlace.values) {
+    testWidgets('the room above the buttons of a ${place.name} sheet stays '
+        'free while its content scrolls', (tester) async {
+      final stage = PanelStage(tester);
+      await stage.show();
+      for (final height in const [40.0, 3000.0]) {
+        await stage.open(
+          (_) => Sheet(
+            name: 'Reset',
+            aboveButtons: 40,
+            buttons: [stage.part('Main')],
+            child: SizedBox(key: const ValueKey('content'), height: height),
+          ),
+          place: place,
+        );
+        final scrolled = tester.getRect(find.byType(Scrollable).last);
+        expect(
+          targetOf(tester, 'Main').top - scrolled.bottom,
+          closeTo(40, 0.1),
+          reason: '$height high',
+        );
+        await goBack(tester);
+      }
+    });
+  }
 }
 
 void _sliverTests() {

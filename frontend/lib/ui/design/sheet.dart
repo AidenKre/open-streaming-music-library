@@ -49,6 +49,7 @@ class Sheet extends StatelessWidget {
     this.width = SheetWidth.narrow,
     required this.child,
     this.buttons = const [],
+    this.aboveButtons = 0,
   }) : _isSliver = false;
 
   /// With a [sliver] as its content, for a list that can be long: only the rows
@@ -60,6 +61,7 @@ class Sheet extends StatelessWidget {
     this.width = SheetWidth.narrow,
     required Widget sliver,
     this.buttons = const [],
+    this.aboveButtons = 0,
   }) : child = sliver,
        _isSliver = true;
 
@@ -75,8 +77,7 @@ class Sheet extends StatelessWidget {
 
   /// The content, as high as it likes. In a centred sheet it stands inside the
   /// margins of the paper; from the bottom it has the whole width of it and
-  /// begins below the grip, 30 pixels from the top edge. The [buttons] follow
-  /// without a gap.
+  /// begins below the grip, 30 pixels from the top edge.
   final Widget child;
   final bool _isSliver;
 
@@ -85,6 +86,10 @@ class Sheet extends StatelessWidget {
   /// stand at the right. If they do not fit, each has a line of its own, the
   /// main one on top.
   final List<Widget> buttons;
+
+  /// Between what scrolls and the [buttons]. It stays free when the sheet has
+  /// no room for all of its content.
+  final double aboveButtons;
 
   @override
   Widget build(BuildContext context) {

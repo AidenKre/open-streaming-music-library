@@ -214,7 +214,7 @@ void _storageTests() {
     await page.removeDownload('t0');
     await expectRoom(
       const DownloadsUsage(trackCount: 1, bytes: 7000000, quality: '192'),
-      '7 MB of 32 GB',
+      '7.0 MB of 32 GB',
     );
     await page.removeDownload('t1');
     await expectRoom(

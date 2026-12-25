@@ -1,21 +1,26 @@
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show FocusManager;
+import 'package:flutter/widgets.dart' show FocusManager, RichText;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/text_field.dart';
 
+import '../../../helpers/app_fonts.dart';
 import '../../../helpers/text_fields.dart';
+import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/buttons.dart';
-import '../../../ui/design/panel_stage.dart' show wideWindow;
+import '../../../ui/design/panel_stage.dart' show compactWindow, wideWindow;
 import 'deletion_review_samples.dart';
 import 'deletion_review_stage.dart';
 
 void main() {
+  setUpAll(loadAppFonts);
+
   _numberTests();
   _trackTests();
   _sightTests();
   _buttonTests();
+  _placeTests();
 }
 
 final _field = find.byType(TextField);
@@ -193,4 +198,60 @@ void _buttonTests() {
     expect(buttonNamed('Delete permanently'), findsNothing);
     expect(buttonNamed('Cancel'), findsOne);
   });
+}
+
+void _placeTests() {
+  testWidgets('between the number field of three tracks and the first button '
+      'there is clear room', (tester) async {
+    for (final (window, least) in const [
+      (compactWindow, 40.0),
+      (wideWindow, 28.0),
+    ]) {
+      final stage = DeletionReviewStage(tester, reviewSamples['several']!);
+      await stage.open(window: window);
+      final field = tester.getRect(_field);
+      final button = tester.getRect(buttonNamed('Delete permanently'));
+      expect(
+        button.top - field.bottom,
+        greaterThanOrEqualTo(least),
+        reason: '$window',
+      );
+    }
+  });
+
+  for (final textScale in const [1.0, 1.3]) {
+    testWidgets('Remove stands on the line of the title, also of a track with '
+        'more lines, with text at $textScale', (tester) async {
+      setTextScale(tester, textScale);
+      final tracks = [
+        approvedTracks.first,
+        reviewedTrack(
+          'b',
+          'Velvet Notes',
+          details: const ['MP3, 320 kbps', 'Quiet Rooms'],
+          bytes: 8000000,
+        ),
+      ];
+      for (final window in const [compactWindow, wideWindow]) {
+        final stage = DeletionReviewStage(tester, reviewState(tracks: tracks));
+        await stage.open(window: window);
+        for (final (index, track) in tracks.indexed) {
+          final title = tester.getRect(
+            find.textContaining(track.title, findRichText: true),
+          );
+          final word = tester.getRect(
+            find.descendant(
+              of: buttonNamed('Remove').at(index),
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(
+            word.center.dy,
+            closeTo(title.center.dy, 1),
+            reason: '${track.title} in $window',
+          );
+        }
+      }
+    });
+  }
 }

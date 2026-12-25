@@ -49,6 +49,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
               for (final row in shown) _stateOf(row, settings),
             ]),
       ],
+      serverRows: const [],
     );
   }
 
