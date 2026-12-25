@@ -7,7 +7,6 @@ import 'package:frontend/features/downloads/view/downloads_lists.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
 import 'package:frontend/features/downloads/view/downloads_usage_section.dart';
 import 'package:frontend/models/count_text.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/common/status_line.dart';
@@ -24,9 +23,8 @@ import 'package:frontend/ui/design/page_template.dart';
 /// Under the title stand how many tracks run and wait, also when that is none,
 /// and the quality set for new downloads: '3 active · 8 queued · 192 kbps', and
 /// the room that the downloads take, while there is one. Between that and the
-/// lists stand [downloadsOfflineMessage] while offline, or
-/// [unavailableUntilServerAnswersMessage] while the server could not be
-/// checked, how many downloads changed on the server, and the damaged ones.
+/// lists stand why downloads wait, how many downloads changed on the server,
+/// and the damaged ones.
 ///
 /// A row leaves out what is not known. Where the original does not play here,
 /// it says so beside the quality.
@@ -60,15 +58,11 @@ class DownloadsPage extends ConsumerWidget {
                         onDownload: commands.pressDownloadMusic,
                       ),
               ),
-              if (state.isOffline || state.isWaitingForServer)
+              if (state.waitMessage case final message?)
                 _inMargins(
                   measures,
                   isNotice: true,
-                  StatusLine.running(
-                    state.isOffline
-                        ? downloadsOfflineMessage
-                        : unavailableUntilServerAnswersMessage,
-                  ),
+                  StatusLine.running(message),
                 ),
               if (state.changed.isNotEmpty)
                 _inMargins(
