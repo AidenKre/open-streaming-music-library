@@ -109,7 +109,6 @@ class OwnedTestDatabase(Database):
     has_journal_entry_for_uuid: Callable[..., bool] = _with_default_owner(
         Database.has_journal_entry_for_uuid
     )
-    staged_master_copy: Callable[..., str | None] = _with_default_owner(Database.staged_master_copy)
     delete_journal_entry: Callable[..., None] = _with_default_owner(Database.delete_journal_entry)
     get_tracks_missing_cover_art: Callable[..., list[Track]] = _with_default_owner(
         Database.get_tracks_missing_cover_art
