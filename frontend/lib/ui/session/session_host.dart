@@ -170,7 +170,8 @@ class _SessionHostState extends ConsumerState<SessionHost> {
         ),
       ),
     );
-    // Not built anew with it when something comes to lie over the route.
+    // When something comes to lie over the route, only the scope is built anew
+    // and [host] stays as it is.
     return Builder(
       builder: (context) => _SessionNavigatorScope(
         navigatorKey: _navigatorKey,
