@@ -91,7 +91,9 @@ class TrackRowFace extends StatelessWidget {
     ),
   );
 
-  Widget _body() => _isOnOneLine
+  Widget _body() => row.factsBeside
+      ? throw UnimplementedError()
+      : _isOnOneLine
       ? TrackRowOnOneLine(row, isActive: input.isActive)
       : TrackRowOnTwoLines(row, isWide: _isWide, isActive: input.isActive);
 

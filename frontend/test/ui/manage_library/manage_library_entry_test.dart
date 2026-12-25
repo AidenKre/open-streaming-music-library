@@ -2,8 +2,8 @@
 // reached.
 //  * Settings -> Library tools -> Manage library: a row contributed to the
 //    Library tools section through the registry (no SettingsPage edit) that
-//    opens SessionDestination.manageLibrary. Available when the
-//    `library_tools` block is present.
+//    opens OpenManageLibrary. Available when the `library_tools` block is
+//    present.
 //  * Server deletion is offered on Manage library and Possible duplicates,
 //    never in a player menu: two greps over lib/ show that only the files
 //    allowed below name the deletion jobs, their API or the review sheet, or
@@ -12,21 +12,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/manage_library/manage_library.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/services/feature_providers.dart';
-import 'package:frontend/ui/manage_library/manage_library_controller.dart';
-import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
-import '../../helpers/frame_parts.dart';
 import '../../helpers/lib_sources.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../shell/destination_switch_harness.dart' show pageOf;
-import 'fake_manage_library_controls.dart';
 
 SettingsRow _manageRow(ProviderContainer c) => c
     .read(settingsSectionsProvider)
@@ -61,8 +59,9 @@ void main() {
       await db.close();
     });
 
-    testWidgets('opens SessionDestination.manageLibrary', (tester) async {
-      final fake = FakeManageLibraryControls();
+    testWidgets('opens the Manage library page of the shown tab', (
+      tester,
+    ) async {
       final c = ProviderContainer();
       final row = _manageRow(c);
       c.dispose();
@@ -73,23 +72,24 @@ void main() {
           ),
           overrides: [
             sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-            manageLibraryControllerFactoryProvider.overrideWithValue(
-              () => fake,
-            ),
           ],
         ),
       );
       await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(
+        tester.element(find.text('Manage library')),
+        listen: false,
+      );
       await tester.tap(find.text('Manage library'));
       await tester.pumpAndSettle();
-      expect(find.byType(ManageLibraryPage), findsOneWidget);
-      expect(isAboveFrame(tester, find.byType(ManageLibraryPage)), isTrue);
+      expect(scope.read(navigationProvider).pages, const [OpenManageLibrary()]);
       await teardownTree(tester);
     });
   });
 
-  test('the destination builds the Manage library page', () {
+  test('each destination builds its page', () {
     expect(pageOf(const OpenManageLibrary()), isA<ManageLibraryPage>());
+    expect(pageOf(const OpenDeletionJobs()), isA<DeletionsPage>());
   });
 
   group('no server delete anywhere else (grep)', () {

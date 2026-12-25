@@ -7,6 +7,7 @@ import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/manage_library/manage_library.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -29,7 +30,6 @@ import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
-import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
@@ -155,9 +155,9 @@ final destinationRows = <DestinationRow>[
     UploadsPage,
   ),
   _above(OpenUploadReview(batchUuid: 'b1'), UploadReviewPage),
-  _above(const OpenManageLibrary(), ManageLibraryPage),
+  _page(const OpenManageLibrary(), ManageLibraryPage),
   _action(OpenDeletionReview(deletion), takesPlace: false),
-  _above(const OpenDeletionJobs(), ManageLibraryPage),
+  _page(const OpenDeletionJobs(), DeletionsPage),
   _above(const OpenDuplicates(), DuplicatesPage),
   _page(const OpenDownloads(), DownloadsPage),
   _above(const OpenConversions(), ConversionsPage),

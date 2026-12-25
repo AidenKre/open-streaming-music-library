@@ -4,11 +4,11 @@ import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/features/library/view/library_albums.dart';
 import 'package:frontend/features/library/view/library_artists.dart';
 import 'package:frontend/features/library/view/library_head_buttons.dart';
-import 'package:frontend/features/library/view/library_search.dart';
 import 'package:frontend/features/library/view/library_sort_and_filter.dart';
 import 'package:frontend/features/library/view/library_words.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/ui/common/list_search.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/common/sync_line.dart';
@@ -113,11 +113,13 @@ class LibraryPage extends ConsumerWidget {
     required bool isWide,
   }) => PageTools(
     tabs: _LibraryTabs(state.tab, isWide: isWide, onChosen: commands.pressTab),
-    search: LibrarySearch(
-      tab: state.tab,
+    search: ListSearch(
+      hint: state.tab.searchHint,
       searchText: state.searchText,
       isWide: isWide,
-      commands: commands,
+      onChanged: commands.changeSearchText,
+      onSubmit: commands.submitSearchText,
+      onClear: commands.clearSearchText,
     ),
     sort: LibrarySortAndFilter(state, commands, isWide: isWide),
   );

@@ -52,6 +52,7 @@ class TrackRow extends StatelessWidget {
     this.columns = const {TrackColumn.state},
     this.length,
     this.detail,
+    this.factsBeside = false,
     this.isPlaying = false,
     this.isNext = false,
     this.download = const NotDownloaded(),
@@ -103,6 +104,12 @@ class TrackRow extends StatelessWidget {
   /// What the page has to say of the track: 'last week', 'Added 3 Dec'. It
   /// stands before [length].
   final String? detail;
+
+  /// Whether [detail] and [length] stand at the right end on every layout, also
+  /// while it [isPlaying], which their ink shows then. The [artist] and the
+  /// [album] stand together under the title. For a row with a [cover] on two
+  /// lines, in a list that is about these facts.
+  final bool factsBeside;
 
   /// Whether it is the current track. It then has moving bars, which stand
   /// still where `OsmlMotion` does not allow motion. A row without a [cover] on

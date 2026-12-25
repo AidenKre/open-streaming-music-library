@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_service.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/settings_section.dart';
 
@@ -53,7 +55,7 @@ class _ManageLibraryRow extends StatelessWidget {
       title: const Text('Manage library'),
       subtitle: const Text('Select tracks and delete them from the server'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => openSession(context, SessionDestination.manageLibrary),
+      onTap: () => askForDestination(context, const OpenManageLibrary()),
     );
   }
 }

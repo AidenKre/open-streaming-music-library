@@ -8,6 +8,7 @@ import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/features/manage_library/manage_library.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -25,7 +26,6 @@ import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
-import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings_page.dart';
@@ -74,12 +74,12 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
   OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
-  OpenManageLibrary() ||
-  OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
+  OpenManageLibrary() => const OpensPage(ManageLibraryPage()),
   OpenDeletionReview(:final request) => RunsAction(
     openDeletionReview(request),
     takesPlaceOfScreen: false,
   ),
+  OpenDeletionJobs() => const OpensPage(DeletionsPage()),
   OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
   OpenDownloads() => const OpensPage(DownloadsPage()),
   OpenConversions() => const OpensAboveFrame(ConversionsPage()),

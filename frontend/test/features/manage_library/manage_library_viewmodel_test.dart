@@ -253,9 +253,7 @@ final _table = <String, (_Server, _Says)>{
   'ready': (
     _server(serverInfo()),
     (
-      text:
-          'Server deletion is enabled on this server. Deleting removes music '
-          'from the server permanently.',
+      text: 'Select tracks to delete them from the server',
       canReview: true,
       canCheckAgain: false,
     ),

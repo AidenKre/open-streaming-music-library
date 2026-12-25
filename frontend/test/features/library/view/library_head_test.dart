@@ -2,11 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/features/library/view/library_head_buttons.dart';
-import 'package:frontend/features/library/view/library_search.dart';
 import 'package:frontend/features/library/view/library_sort_and_filter.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/ui/common/list_search.dart';
 import 'package:frontend/ui/design/chip.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/text_field.dart';
@@ -41,11 +41,13 @@ Future<void> _showSearch(
   String searchText = '',
 }) => showLibraryPart(
   tester,
-  LibrarySearch(
-    tab: tab,
+  ListSearch(
+    hint: tab.searchHint,
     searchText: searchText,
     isWide: false,
-    commands: commands,
+    onChanged: commands.changeSearchText,
+    onSubmit: commands.submitSearchText,
+    onClear: commands.clearSearchText,
   ),
   window: compactWindow,
 );

@@ -312,6 +312,15 @@ class _ScenarioLibrary implements BrowseRepository {
   }) async => _items.tracksOf(scope);
 
   @override
+  Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) =>
+      _items._watch(() => [for (final uuid in uuids) ?_items._trackNow(uuid)]);
+
+  @override
+  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async => [
+    for (final uuid in uuids) ?_items._trackNow(uuid),
+  ];
+
+  @override
   Future<TrackUI?> getTrack(String uuidId) async => _items._trackNow(uuidId);
 
   @override
