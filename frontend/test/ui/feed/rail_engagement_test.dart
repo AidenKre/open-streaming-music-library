@@ -224,7 +224,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('re-check N1: a scroll that starts and ends while scrolled in '
+    testWidgets('a scroll that starts and ends while scrolled in '
         'is reported, even though the value is the same', (tester) async {
       await pumpRail(tester);
       rail(tester).jumpTo(300);

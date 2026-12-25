@@ -212,8 +212,7 @@ void main() {
       );
     });
 
-    test('a duplicate conflict can still be cancelled; nothing else here '
-        '(7B.2d adds its choices)', () {
+    test('a duplicate conflict can still be cancelled; nothing else here', () {
       final v = _view(
         _item(state: 'duplicate_conflict'),
         intent: _intent('duplicate_conflict'),

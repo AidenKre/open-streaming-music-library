@@ -72,7 +72,11 @@ void main() {
   testWidgets('the mini player shows a position past an hour as h:mm:ss', (
     tester,
   ) async {
-    await _pump(tester, const MiniPlayer(), _state(longPosition, longDuration));
+    await _pump(
+      tester,
+      MiniPlayer(onOpenPlayer: () {}),
+      _state(longPosition, longDuration),
+    );
     expect(find.text('1:01:05'), findsOneWidget);
     expect(find.text('61:05'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -95,7 +99,11 @@ void main() {
   testWidgets('under an hour both players keep m:ss', (tester) async {
     const position = Duration(minutes: 5, seconds: 7, milliseconds: 900);
     const duration = Duration(minutes: 59, seconds: 59);
-    await _pump(tester, const MiniPlayer(), _state(position, duration));
+    await _pump(
+      tester,
+      MiniPlayer(onOpenPlayer: () {}),
+      _state(position, duration),
+    );
     expect(find.text('5:07'), findsOneWidget);
     await _pump(tester, const FullPlayer(), _state(position, duration));
     expect(

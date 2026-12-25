@@ -19,8 +19,8 @@ import pytest
 import app.services.track_editor as track_editor_mod
 from app.database.tracks import SIZE_UNCHANGED, RevisionConflict
 from app.models.track import Track
+from app.models.write_mode import WriteMode
 from app.services.metadata import write_metadata_tags
-from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
 from tests.identity_editor_fixtures import DIGEST, SpyWakeup, _editor, _identity, _settle, _world
 from tests.owned_database import OwnedTestDatabase, add_test_user

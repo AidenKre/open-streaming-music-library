@@ -4,18 +4,20 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/ui/design/goes_to_top.dart';
+import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
-import 'package:frontend/ui/utils/cover_art_prefetcher.dart';
+import 'package:frontend/ui/utils/slide_to_start.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/downloaded_only_badge.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 
 class ArtistsPage extends ConsumerStatefulWidget {
   /// Browse-all capability (the Downloaded chip and in-page search), not
-  /// "navigator root". The page owns no chrome (`ArtistsBrowsePage` does).
+  /// "navigator root". The page owns no Scaffold (`ArtistsBrowsePage` does).
   final bool browseAll;
   const ArtistsPage({super.key, this.browseAll = false});
 
@@ -26,12 +28,16 @@ class ArtistsPage extends ConsumerStatefulWidget {
 class _ArtistPageState extends ConsumerState<ArtistsPage>
     with
         CursorPaginationMixin<ArtistUI>,
-        RootBrowseMixin<ArtistsPage, ArtistUI> {
+        RootBrowseMixin<ArtistsPage, ArtistUI>,
+        GoesToTop {
   @override
   final scrollController = ScrollController();
 
   @override
   int get pageSize => 30;
+
+  @override
+  void scrollToTop() => scrollController.slideToStart();
 
   @override
   void initState() {
@@ -113,7 +119,8 @@ class _ArtistPageState extends ConsumerState<ArtistsPage>
   }) {
     return GridView.builder(
       controller: controller,
-      // Ends above the shell's floating bottom chrome.
+      scrollCacheExtent: coverScrollCacheExtent,
+      // Ends above what the frame lays over it.
       padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 200,
@@ -127,15 +134,6 @@ class _ArtistPageState extends ConsumerState<ArtistsPage>
           return buildPaginationTrailing();
         }
         final artist = artists[index];
-        if (index % 6 == 0) {
-          final end = (index + 12).clamp(0, artists.length);
-          final ids = artists
-              .sublist(index, end)
-              .map((a) => a.coverArtId)
-              .whereType<int>()
-              .toList();
-          prefetchCoverArt(ref, ids);
-        }
         return ArtistCard(
           artist: artist,
           onTap: () => openArtistDetail(context, artist),
