@@ -7,18 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 
-/// An empty in-memory database for an [AppDatabase], with the SQL function the
-/// app registers.
+/// An empty in-memory database for an [AppDatabase], with the SQL functions
+/// the app registers.
 QueryExecutor memoryExecutor() =>
-    NativeDatabase.memory(setup: registerSearchFunction);
+    NativeDatabase.memory(setup: registerSqlFunctions);
 
 /// [memoryExecutor] on [file].
 QueryExecutor fileExecutor(File file) =>
-    NativeDatabase(file, setup: registerSearchFunction);
+    NativeDatabase(file, setup: registerSqlFunctions);
 
 /// [fileExecutor] in a background isolate, as the app opens its file.
 QueryExecutor backgroundExecutor(File file) =>
-    NativeDatabase.createInBackground(file, setup: registerSearchFunction);
+    NativeDatabase.createInBackground(file, setup: registerSqlFunctions);
 
 /// A fresh in-memory [AppDatabase], opened through the normal `onCreate`.
 /// With [interceptor] every statement goes through it, once. With

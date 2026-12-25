@@ -220,44 +220,43 @@ String aliasMap(String column) {
   return isMetadata ? 'tm' : _OrderJoin.of(column)?.name ?? 't';
 }
 
-/// The SQL value an artist's or album's name in [ref] is ordered by: the name
-/// without a leading "The ", in any case. A name with nothing after it stays
-/// whole, and NULL stays NULL.
-String _nameSortKey(String ref) =>
-    "CASE WHEN $ref LIKE 'the _%' THEN substr($ref, 5) ELSE $ref END";
+/// The SQL value the text in [ref] is ordered by, by the function of
+/// [registerSqlFunctions]. A leading "The " does not count with [isName], for
+/// the name of an artist or album. NULL stays NULL.
+String _orderText(String ref, {bool isName = false}) =>
+    'order_text($ref, ${isName ? 1 : 0})';
 
 /// The one ORDER BY body for track queries, so every list orders a given
 /// [OrderParameter] list the same way. An artist or album is compared by its
-/// [_nameSortKey].
+/// [_orderText], and so is any text with [OrderParameter.caseInsensitive].
 /// [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
-/// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
 /// [OrderParameter.nullsLast] puts NULL after every value in either direction;
 /// [OrderParameter.whereKnown] makes the rows without that value equal.
 String _trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
-        final named = _trackNameColumns.contains(o.column)
-            ? _nameSortKey(column)
+        final isName = _trackNameColumns.contains(o.column);
+        final ordered = isName || o.caseInsensitive
+            ? _orderText(column, isName: isName)
             : column;
         final value = switch (o.whereKnown) {
           final known? =>
             'CASE WHEN ${aliasMap(known)}."$known" IS NOT NULL '
-                'THEN $named END',
-          null => named,
+                'THEN $ordered END',
+          null => ordered,
         };
         final key = o.nullsAs == null
             ? value
             : 'COALESCE($value, ${o.nullsAs})';
-        final collate = o.caseInsensitive ? ' COLLATE NOCASE' : '';
         final nulls = o.nullsLast ? '$column IS NULL, ' : '';
-        return '$nulls$key$collate ${o.isAscending ? 'ASC' : 'DESC'}';
+        return '$nulls$key ${o.isAscending ? 'ASC' : 'DESC'}';
       })
       .join(', ');
 }
 
 /// One ORDER BY term of an album or artist list, over the SQL reference [ref];
-/// [isName] compares by [_nameSortKey], ignoring case.
+/// [isName] compares by [_orderText].
 String _orderTerm(
   String ref, {
   required bool isAscending,
@@ -265,7 +264,7 @@ String _orderTerm(
   bool nullsLast = false,
 }) {
   final nulls = nullsLast ? '$ref IS NULL, ' : '';
-  final key = isName ? '${_nameSortKey(ref)} COLLATE NOCASE' : ref;
+  final key = isName ? _orderText(ref, isName: true) : ref;
   return '$nulls$key ${isAscending ? 'ASC' : 'DESC'}';
 }
 

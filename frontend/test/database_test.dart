@@ -2074,7 +2074,7 @@ void main() {
 
     test('artistSuggestions is a case-insensitive prefix match', () async {
       await seed();
-      expect(await db.artistSuggestions('rad'), ['Radiohead', 'radio star']);
+      expect(await db.artistSuggestions('rad'), ['radio star', 'Radiohead']);
       expect(await db.artistSuggestions('BEAT'), ['Beatles']);
       expect(await db.artistSuggestions('zzz'), isEmpty);
     });

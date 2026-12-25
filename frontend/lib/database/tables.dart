@@ -148,18 +148,16 @@ class Tracks extends Table {
 @TableIndex.sql(
   'CREATE INDEX idx_tm_library_queue_order ON trackmetadata ('
   'artist IS NULL, '
-  "CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END "
-  'COLLATE NOCASE, '
+  'order_text(artist, 1), '
   'artist_id, '
   'album IS NULL, '
-  "CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END "
-  'COLLATE NOCASE, '
+  'order_text(album, 1), '
   'CASE WHEN album IS NOT NULL THEN album_id END, '
   'disc_number, track_number, uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_title_order ON trackmetadata ('
-  'title IS NULL, title COLLATE NOCASE, uuid_id)',
+  'title IS NULL, order_text(title, 0), uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_artist_queue_order '

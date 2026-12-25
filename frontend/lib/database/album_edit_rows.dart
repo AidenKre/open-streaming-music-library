@@ -114,6 +114,84 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     return true;
   }
 
+  /// The albums that list one of [uuids].
+  Future<Set<int>> albumsListing(Iterable<String> uuids) async {
+    final rows = await customSelect(
+      'SELECT DISTINCT album_id FROM trackmetadata WHERE album_id IS NOT NULL '
+      'AND uuid_id IN (SELECT value FROM json_each(?))',
+      variables: [
+        Variable.withString(jsonEncode([...uuids])),
+      ],
+      readsFrom: {trackmetadata},
+    ).get();
+    return {for (final row in rows) row.read<int>('album_id')};
+  }
+
+  /// Gives each named album of [albumIds] the highest year that the server has
+  /// among its tracks, as the server does; null when none is known. The rows of
+  /// the tracks [justSynced] hold the server's years; any other can show the
+  /// year of a queued edit. With the row edits lifted.
+  Future<void> writeHighestYears(
+    Set<int> albumIds, {
+    required Set<String> justSynced,
+  }) async {
+    if (albumIds.isEmpty) return;
+    final ids = jsonEncode([...albumIds]);
+    final underEdits = await _yearsUnderEdits(ids, leavingOut: justSynced);
+    await customUpdate(
+      'UPDATE albums SET "year" = (SELECT MAX("year") FROM ('
+      'SELECT tm."year" FROM trackmetadata tm WHERE tm.album_id = albums.id '
+      'AND tm.uuid_id NOT IN '
+      "(SELECT json_extract(value, '\$.uuid') FROM json_each(?1)) "
+      "UNION ALL SELECT json_extract(value, '\$.year') FROM json_each(?1) "
+      "WHERE json_extract(value, '\$.album') = albums.id)) "
+      'WHERE is_single_grouping = 0 '
+      'AND id IN (SELECT value FROM json_each(?2))',
+      variables: [
+        Variable.withString(jsonEncode(underEdits)),
+        Variable.withString(ids),
+      ],
+      updates: {albums},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  /// The tracks of [albumIds], a JSON list, that show the year of a queued
+  /// edit, each with its album and the year it had before.
+  Future<List<Map<String, Object?>>> _yearsUnderEdits(
+    String albumIds, {
+    required Set<String> leavingOut,
+  }) async {
+    final rows = await customSelect(
+      'SELECT edit.*, tm.album_id, tm."year" AS shown '
+      'FROM ($_editedTracks) edit '
+      'JOIN trackmetadata tm ON tm.uuid_id = edit.uuid_id '
+      "WHERE edit.status <> '${PendingEditStatus.rejected}' "
+      'AND edit.original_values_json IS NOT NULL '
+      'AND tm.album_id IN (SELECT value FROM json_each(?)) '
+      'ORDER BY edit.id DESC',
+      variables: [Variable.withString(albumIds)],
+      readsFrom: {pendingEdits, pendingBatchTracks, trackmetadata},
+    ).get();
+    final before = <String, Map<String, Object?>>{};
+    for (final row in rows) {
+      final edit = _trackEditOf(row);
+      final uuid = edit.uuidId;
+      if (leavingOut.contains(uuid) || !edit.values.containsKey('year')) {
+        continue;
+      }
+      final known = before[uuid];
+      final year = known == null ? row.data['shown'] : known['year'];
+      if (edit.values['year'] != year) continue;
+      before[uuid] = {
+        'uuid': uuid,
+        'album': row.read<int>('album_id'),
+        'year': edit.before['year'],
+      };
+    }
+    return [...before.values];
+  }
+
   Future<void> _writeAlbumRow(int id, String? name, int? year) => customUpdate(
     'UPDATE albums SET name = ?, "year" = ? WHERE id = ?',
     variables: [Variable(name), Variable(year), Variable.withInt(id)],
