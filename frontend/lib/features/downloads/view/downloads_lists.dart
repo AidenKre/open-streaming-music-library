@@ -61,7 +61,12 @@ class DownloadsLists extends StatelessWidget {
         head: const Section('Active'),
         raisedBy: measures.raisedHead,
         rows: state.active,
-        rowOf: (row) => activeDownloadRow(row, commands, isCompact: _isCompact),
+        rowOf: (row) => activeDownloadRow(
+          row,
+          commands,
+          usualQuality: state.quality,
+          isCompact: _isCompact,
+        ),
       ),
     if (state.queued.isNotEmpty)
       ..._list(
@@ -71,7 +76,12 @@ class DownloadsLists extends StatelessWidget {
             ? measures.raisedHead
             : measures.raisedAfterProgress,
         rows: state.queued,
-        rowOf: (row) => queuedDownloadRow(row, commands, isCompact: _isCompact),
+        rowOf: (row) => queuedDownloadRow(
+          row,
+          commands,
+          usualQuality: state.quality,
+          isCompact: _isCompact,
+        ),
       ),
   ];
 

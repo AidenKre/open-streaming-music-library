@@ -105,16 +105,20 @@ QueuedAlbumRow _queuedAlbumRow(
   int albumId,
   List<DownloadJob> jobs,
   int? trackCount,
-) => QueuedAlbumRow(
-  albumId: albumId,
-  title: jobs.first.track.album!,
-  coverArtId: jobs.map((job) => job.track.coverArtId).nonNulls.firstOrNull,
-  queuedCount: jobs.length,
-  trackCount: trackCount,
-  quality: null,
-  unplayableCodec: null,
-  expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
-);
+) {
+  final qualities = {for (final job in jobs) job.quality};
+  final codecs = {for (final job in jobs) ?job.unsupportedCodec};
+  return QueuedAlbumRow(
+    albumId: albumId,
+    title: jobs.first.track.album!,
+    coverArtId: jobs.map((job) => job.track.coverArtId).nonNulls.firstOrNull,
+    queuedCount: jobs.length,
+    trackCount: trackCount,
+    quality: qualities.length == 1 ? qualityLabel(qualities.single) : null,
+    unplayableCodec: codecs.isEmpty ? null : codecs.join(' or '),
+    expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
+  );
+}
 
 /// Null for a job that has not ended.
 FinishedDownloadRow? _finishedRow(DownloadJob job, {required bool isOffline}) =>
@@ -156,15 +160,33 @@ ChangedDownloadRow _changedRow(
   offersRedownload: !isOffline && !isRedownloading,
 );
 
-TrackChange _changeOf(TrackUI track) => isKeptAudioCurrent(track)
-    ? const TagsOrArtworkChange()
-    : AudioChange(
-        downloadedCodec: AudioCodecFamily.labelOf(track.downloadedCodec),
-        downloadedKbps: track.downloadedBitrateKbps,
-        downloadedBytes: track.fileSizeBytes,
-        serverCodec: AudioCodecFamily.labelOf(track.codec),
-        serverKbps: track.bitrateKbps?.round(),
-      );
+TrackChange _changeOf(TrackUI track) {
+  final isAudioKnown = [
+    track.downloadedCodec,
+    track.downloadedBitrateKbps,
+    track.codec,
+    track.bitrateKbps,
+  ].every((value) => value != null);
+  if (!isAudioKnown || _mayBeConverted(track)) return const UnknownChange();
+  return isKeptAudioCurrent(track)
+      ? const TagsOrArtworkChange()
+      : AudioChange(
+          downloadedCodec: AudioCodecFamily.labelOf(track.downloadedCodec),
+          downloadedKbps: track.downloadedBitrateKbps,
+          downloadedBytes: track.fileSizeBytes,
+          serverCodec: AudioCodecFamily.labelOf(track.codec),
+          serverKbps: track.bitrateKbps?.round(),
+        );
+}
+
+/// Whether the downloaded file of [track] has the codec and bitrate of one that
+/// the server converted, which tells nothing of the audio of the original.
+bool _mayBeConverted(TrackUI track) {
+  final preset = '${track.downloadedBitrateKbps}';
+  return track.downloadedCodec == transcodedCodec &&
+      qualityPresets.contains(preset) &&
+      (track.downloadedQuality ?? preset) == preset;
+}
 
 DamagedDownloadRow _damagedRow(
   TrackUI track, {

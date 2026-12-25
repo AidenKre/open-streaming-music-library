@@ -116,10 +116,11 @@ class PageHeader {
     if (_spec.actions.isNotEmpty) {
       yield (line: _line(_row(_spec.actions), left: 18), hasTools: false);
     }
-    for (final (part, left) in [
-      (_tabs, 12.0),
-      (_search, 16.0),
-      (_sort, 16.0),
+    final reachesEdges = _spec.tools?.sortReachesEdges ?? false;
+    for (final (part, left, right) in [
+      (_tabs, 12.0, _right),
+      (_search, 16.0, _right),
+      if (reachesEdges) (_sort, 0.0, 0.0) else (_sort, 16.0, _right),
     ]) {
       if (part == null) continue;
       final line = Align(
@@ -127,7 +128,7 @@ class PageHeader {
         heightFactor: 1,
         child: InHeadLine(child: part),
       );
-      yield (line: _line(line, left: left), hasTools: true);
+      yield (line: _line(line, left: left, right: right), hasTools: true);
     }
     if (_spec.select != null || _hasListLine) {
       final line = Row(
@@ -191,10 +192,15 @@ class PageHeader {
 
   double get _right => isWide ? 40 : 16;
 
-  Widget _line(Widget child, {double? left, double after = 4}) => Padding(
-    padding: EdgeInsets.only(left: left ?? 40, right: _right, bottom: after),
-    child: ConstrainedBox(constraints: headLineRoom, child: child),
-  );
+  Widget _line(Widget child, {double? left, double? right, double after = 4}) =>
+      Padding(
+        padding: EdgeInsets.only(
+          left: left ?? 40,
+          right: right ?? _right,
+          bottom: after,
+        ),
+        child: ConstrainedBox(constraints: headLineRoom, child: child),
+      );
 
   Widget _row(List<Widget> parts) => Wrap(
     spacing: isWide ? 14 : 12,

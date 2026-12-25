@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
 import 'package:frontend/features/downloads/view/redownload_row.dart';
+import 'package:frontend/features/downloads/view/rows_with_kept_focus.dart';
 import 'package:frontend/features/downloads/view/text_beside_button.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -37,10 +38,7 @@ class DamagedDownloadsSection extends StatelessWidget {
           ),
         ),
         SliverToBoxAdapter(child: _aboutAll(context)),
-        SliverList.builder(
-          itemCount: state.damaged.length,
-          itemBuilder: (_, index) => _rowOf(state.damaged[index]),
-        ),
+        rowsWithKeptFocus(state.damaged, _rowOf),
       ],
     ),
   );

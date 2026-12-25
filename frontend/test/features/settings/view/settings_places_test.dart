@@ -19,6 +19,16 @@ void main() {
 /// High enough that every section but the last ones can come up to the top.
 final _longList = linksIn(sectionsWithoutServer, count: 14);
 
+/// The same with one row of Server & account, which keeps the column of the
+/// names low enough to stay while the page scrolls.
+final _longListWithServer = SettingsState(
+  searchText: '',
+  sections: [
+    ..._longList.sections,
+    ...linksIn(const [.serverAndAccount], count: 1).sections,
+  ],
+);
+
 void _searchTests() {
   testWidgets('with motion a press on a name during a search ends the search '
       'and goes there, for a section of either column', (tester) async {
@@ -52,7 +62,7 @@ Future<void> _pressBriefly(
   SettingsSection section,
   PointerDeviceKind kind,
 ) async {
-  await tester.tap(sectionName(section), kind: kind);
+  await tester.tap(sectionName(section), kind: kind, warnIfMissed: false);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 50));
 }
@@ -68,7 +78,7 @@ void _glideTests() {
         'the mark follows the scrolling again', (tester) async {
       await showSettings(
         tester,
-        linksIn(SettingsSection.values, count: 14),
+        _longListWithServer,
         window: wideWindow,
         motion: true,
       );
@@ -79,7 +89,11 @@ void _glideTests() {
       expect(markedSections(tester), ['About']);
 
       // Its rows stand in the column of the names, so the page stays.
-      await tester.tap(sectionName(.serverAndAccount), kind: kind);
+      await tester.tap(
+        sectionName(.serverAndAccount),
+        kind: kind,
+        warnIfMissed: false,
+      );
       await tester.pumpAndSettle();
       expect(scroll.pixels, onTheWay);
       expect(markedSections(tester), ['Server & account']);
@@ -88,7 +102,7 @@ void _glideTests() {
       expect(markedSections(tester), ['Playback']);
 
       await _pressBriefly(tester, .about, kind);
-      await tester.tap(sectionName(.home), kind: kind);
+      await tester.tap(sectionName(.home), kind: kind, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(markedSections(tester), ['Home']);
       await _scrollToTop(tester);
@@ -110,12 +124,10 @@ void _layoutTests() {
       SettingsSection.appearance,
       SettingsSection.serverAndAccount,
     ]) {
-      await showSettings(
-        tester,
-        linksIn(SettingsSection.values),
-        window: wideWindow,
-      );
-      await pressSection(tester, section);
+      await showSettings(tester, _longListWithServer, window: wideWindow);
+      // Its name is in view, so nothing scrolls before the press.
+      await tester.tap(sectionName(section), warnIfMissed: false);
+      await tester.pumpAndSettle();
       expect(markedSections(tester), [section.title]);
 
       await _resize(tester, const Size(1100, 800));

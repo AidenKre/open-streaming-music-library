@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/redownload_row.dart';
+import 'package:frontend/features/downloads/view/rows_with_kept_focus.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
@@ -66,22 +67,16 @@ class ChangedDownloadsSheet extends ConsumerWidget {
         top: layout.responsive(compact: 10, medium: 0),
         bottom: layout.responsive(compact: 48, medium: 31),
       ),
-      sliver: SliverList.builder(
-        itemCount: rows.length,
-        // A row keeps the keyboard focus when one above it comes or goes.
-        findChildIndexCallback: (key) {
-          final index = rows.indexWhere((row) => ValueKey(row.id) == key);
-          return index < 0 ? null : index;
-        },
+      sliver: rowsWithKeptFocus(
+        rows,
         // On a phone the covers begin at the edge of the heading, and a row has
         // 2 pixels beside its cover.
-        itemBuilder: (_, index) => Transform.translate(
-          key: ValueKey(rows[index].id),
+        (row) => Transform.translate(
           offset: layout.responsive(
             compact: const Offset(-2, 0),
             medium: Offset.zero,
           ),
-          child: _rowOf(rows[index], commands, isWide: layout.atLeast(.wide)),
+          child: _rowOf(row, commands, isWide: layout.atLeast(.wide)),
         ),
       ),
     ),
