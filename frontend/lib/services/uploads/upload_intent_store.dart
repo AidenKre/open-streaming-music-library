@@ -935,25 +935,26 @@ class UploadIntentStore {
   ) {
     final counts = <K, int>{};
     for (final r in rows) {
-      counts.update(
-        keyOf(r),
-        (n) => n + r.read<int>('n'),
-        ifAbsent: () => r.read<int>('n'),
-      );
+      final key = keyOf(r);
+      counts[key] = (counts[key] ?? 0) + r.read<int>('n');
     }
     return counts;
   }
 
-  /// The grouped statement behind [watchStateCounts]: one pass over the
-  /// state index, covering (binding, state), never a read of the rows.
-  static const stateCountsSql =
-      'SELECT last_state, COUNT(*) AS n FROM upload_intents '
-      'WHERE local_binding_id = ? GROUP BY last_state';
+  /// A row of [skippedUnsentCounts], but for its state.
+  static const _unsent =
+      'transfer_operation_uuid IS NULL AND run_id IS NOT NULL';
 
-  /// Last state to the number of intents, over every intent of this binding
-  /// with or without a run, from one grouped query through
-  /// `idx_upload_intents_state`. Emits again only when the map differs from
-  /// the last one.
+  /// The grouped statement behind [watchStateCounts]: one pass over the
+  /// state index, which reads the rows of the `duplicate` intents only.
+  static final stateCountsSql =
+      'SELECT last_state, COUNT(*) AS n FROM upload_intents '
+      'WHERE local_binding_id = ? '
+      "AND NOT (last_state = '${UploadItemState.duplicate.wireName}' "
+      'AND $_unsent) GROUP BY last_state';
+
+  /// Last state to the number of this binding's intents but those of
+  /// [skippedUnsentCounts]. Emits again only when the map differs.
   Stream<Map<UploadItemState, int>> watchStateCounts(String bindingToken) =>
       _throttled(
         _db.customSelect(
@@ -1285,8 +1286,7 @@ class UploadIntentStore {
               'SELECT run_id, COUNT(*) AS n FROM upload_intents '
               'INDEXED BY idx_upload_intents_state '
               'WHERE local_binding_id = ? AND last_state = ? '
-              'AND transfer_operation_uuid IS NULL AND run_id IS NOT NULL '
-              'GROUP BY run_id',
+              'AND $_unsent GROUP BY run_id',
               variables: [
                 Variable<String>(bindingToken),
                 Variable<String>(UploadItemState.duplicate.wireName),

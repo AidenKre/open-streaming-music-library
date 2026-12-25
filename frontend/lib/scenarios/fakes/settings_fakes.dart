@@ -22,12 +22,19 @@ import 'package:frontend/services/settings_service.dart';
 /// Settings page for them.
 ///
 /// Storing a setting never ends here, and until it does the page shows the new
-/// value. [rows] stands for the made-up rows where it is given. The page's own
-/// rows are made from [sync], which is at rest unless given.
-List<Override> settingsOverrides({Override? rows, ScenarioSync? sync}) => [
+/// value. [rows] stands for the made-up rows where it is given. The settings of
+/// the device are those of [stored], where it is given. The page's own rows of
+/// Sync & storage are made from [sync], which is at rest unless given.
+List<Override> settingsOverrides({
+  Override? rows,
+  ValueNotifier<AppSettings>? stored,
+  ScenarioSync? sync,
+}) => [
   ...(sync ?? ScenarioSync()).overrides,
   settingsProvider.overrideWithBuild(
-    (_, _) => const AppSettings().withValue(Setting.downloadQuality, '192'),
+    (ref, _) => stored == null
+        ? const AppSettings().withValue(Setting.downloadQuality, '192')
+        : liveValue(ref, stored),
   ),
   sharedPreferencesProvider.overrideWith((_) => Completer<Never>().future),
   libraryToolsProvider.overrideWithValue(LibraryTool.values),
@@ -126,13 +133,6 @@ final Map<SettingsSection, List<SettingsRow>> _rows = {
       Setting.showRediscover,
       title: 'Rediscover',
       subtitle: 'Albums not played for a while',
-    ),
-  ],
-  SettingsSection.appearance: const [
-    SwitchRow(
-      Setting.batterySaver,
-      title: 'Battery saver',
-      lockedReason: 'The battery saver of this phone is on.',
     ),
   ],
   SettingsSection.syncAndStorage: const [

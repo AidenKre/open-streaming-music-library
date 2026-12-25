@@ -1,10 +1,8 @@
-import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/remembered_ids.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The failed conversion jobs the person dismissed from the Conversions
-/// page, kept on this device so a dismissed failure is not shown again after
-/// a restart. The local reset removes every SharedPreferences key, so a new
-/// binding starts with none.
+/// page, kept on this device ([RememberedIds]).
 abstract interface class DismissedConversionFailures {
   Future<Set<int>> read();
   Future<void> add(int jobId);
@@ -13,31 +11,18 @@ abstract interface class DismissedConversionFailures {
 const dismissedConversionFailuresKey = 'dismissedConversionFailures';
 
 class PrefsDismissedConversionFailures implements DismissedConversionFailures {
-  PrefsDismissedConversionFailures(this._ref);
+  PrefsDismissedConversionFailures(Ref ref)
+    : _ids = RememberedIds(ref, dismissedConversionFailuresKey);
 
-  final Ref _ref;
-
-  @override
-  Future<Set<int>> read() async {
-    final prefs = await _ref.read(sharedPreferencesProvider.future);
-    return {
-      for (final entry
-          in prefs.getStringList(dismissedConversionFailuresKey) ??
-              const <String>[])
-        if (int.tryParse(entry) case final id?) id,
-    };
-  }
+  final RememberedIds _ids;
 
   @override
-  Future<void> add(int jobId) async {
-    final prefs = await _ref.read(sharedPreferencesProvider.future);
-    final ids = await read()
-      ..add(jobId);
-    final saved = await prefs.setStringList(dismissedConversionFailuresKey, [
-      for (final id in ids) '$id',
-    ]);
-    if (!saved) throw StateError('not saved');
-  }
+  Future<Set<int>> read() async => {
+    for (final id in await _ids.read()) ?int.tryParse(id),
+  };
+
+  @override
+  Future<void> add(int jobId) => _ids.add('$jobId');
 }
 
 final dismissedConversionFailuresProvider =

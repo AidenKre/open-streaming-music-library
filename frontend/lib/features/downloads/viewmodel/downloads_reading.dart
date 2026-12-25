@@ -4,6 +4,7 @@ import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
@@ -15,6 +16,9 @@ import 'package:riverpod/riverpod.dart';
 /// What the app knows now of the downloads.
 typedef DownloadsReading = ({
   bool isOffline,
+
+  /// Online, but the server could not be checked.
+  bool isWaitingForServer,
 
   /// The preset for new downloads.
   String quality,
@@ -43,8 +47,10 @@ DownloadsReading watchDownloadsReading(Ref ref) {
     for (final job in jobs)
       if (job.isQueued) ?rowAlbumOf(job),
   };
+  final isOffline = ref.watch(offlineModeProvider);
   return (
-    isOffline: ref.watch(streamsUnavailableNowProvider),
+    isOffline: isOffline,
+    isWaitingForServer: ref.watch(streamsUnavailableNowProvider) && !isOffline,
     quality: ref.watch(downloadQualityProvider),
     jobs: jobs,
     albumTrackCounts: {

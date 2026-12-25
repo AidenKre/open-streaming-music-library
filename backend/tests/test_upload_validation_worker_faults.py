@@ -25,6 +25,7 @@ from app.services.upload_validation import (
     probe_upload,
 )
 from tests.identity_worker_fixtures import sql
+from tests.pool_rig import no_room_question
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import tool_call
@@ -392,10 +393,6 @@ UNRECORDED_CHECK_LINE = (
 )
 
 
-def _no_room_question(path: object) -> NoReturn:
-    raise AssertionError("a refused bookkeeping write asks no room question")
-
-
 def _full_database_at_the_outcome(
     env: Env, monkeypatch: pytest.MonkeyPatch, full: list[bool]
 ) -> list[object]:
@@ -419,7 +416,7 @@ def _full_database_at_the_outcome(
 def _waiting_worker(
     env: Env, probe: FakeProbe, now: list[float]
 ) -> tuple[WaitingWork, UploadValidationWorker, list[float]]:
-    waiting = WaitingWork(clock=lambda: now[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: now[0], reader=no_room_question)
     worker = env.worker(probe=probe, waiting_work=waiting)
     woken = []
     worker.wake = lambda: woken.append(now[0])

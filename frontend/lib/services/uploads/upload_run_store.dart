@@ -13,6 +13,8 @@ import 'package:frontend/database/database.dart' as generated show UploadRun;
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart'
+    show storageLimitExceededCode;
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:uuid/uuid.dart';
 
@@ -206,6 +208,18 @@ class UploadRunStore {
           notSentLimit: Value((run.notSentLimit ?? 0) + files),
         );
       });
+
+  /// Counts [files] that the server refused for [code] as not sent in the run
+  /// they are of, if any: only a refusal at the storage limit is counted.
+  Future<void> countRefused(
+    String bindingToken,
+    String? runId,
+    String code,
+    int files,
+  ) async {
+    if (runId == null || files == 0 || code != storageLimitExceededCode) return;
+    await addNotSentLimit(bindingToken, runId, files);
+  }
 
   /// The states of an intent that is no longer unfinished: ended, done,
   /// `failed` or `rejected`. The one definition of "unfinished".

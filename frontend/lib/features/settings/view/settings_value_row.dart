@@ -14,12 +14,14 @@ class SettingsValueRow extends StatelessWidget {
     this.row,
     this.control, {
     super.key,
+    required this.subtitle,
     required this.searched,
     this.link,
   });
 
   final SettingsRowState row;
   final ValueControl control;
+  final String? subtitle;
   final String searched;
   final Button? link;
 
@@ -34,7 +36,7 @@ class SettingsValueRow extends StatelessWidget {
     if (link == null) {
       return ConstrainedBox(
         constraints: const BoxConstraints(minHeight: _leastHeight),
-        child: _value(switch (row.subtitle) {
+        child: _value(switch (subtitle) {
           null => null,
           final subtitle => _note(subtitle),
         }),
@@ -44,7 +46,7 @@ class SettingsValueRow extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(bottom: reachOfLink),
-          child: _value(_beside(link, _note(row.subtitle ?? ''))),
+          child: _value(_beside(link, _note(subtitle ?? ''))),
         ),
         Positioned(right: 0, bottom: 0, child: link),
       ],

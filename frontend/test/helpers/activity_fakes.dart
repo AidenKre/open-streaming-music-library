@@ -32,6 +32,7 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
 import 'download_job.dart';
 import 'fake_recents_pager.dart' show track;
+import 'run_async_until.dart' show waitForEmission;
 import 'test_offline.dart';
 import 'upload_groups.dart';
 
@@ -239,6 +240,20 @@ class FakedActivityFeed {
     return _container.read(activityFeedProvider);
   }
 
+  /// The items once they are such that [matches].
+  Future<List<ActivityItem>> itemsWhere(
+    bool Function(List<ActivityItem> items) matches,
+  ) => waitForEmission(
+    subscribe: (onValue) => _container
+        .listen(
+          activityFeedProvider,
+          (_, next) => onValue(next),
+          fireImmediately: true,
+        )
+        .close,
+    matches: matches,
+  );
+
   Future<List<String>> titles() async => [
     for (final item in await items()) item.title,
   ];
@@ -276,7 +291,8 @@ UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
     );
 
 /// A run whose files still to send are those it has not prepared plus the
-/// [queued] ones, which wait for the server to get their bytes.
+/// [queued] ones, which wait for the server to get their bytes, or
+/// [serverNeeds] of them, when the server's last list says that.
 UploadRunSummary uploadRun(
   String runId, {
   String label = 'Album',
@@ -286,6 +302,7 @@ UploadRunSummary uploadRun(
   int? notSentLimit,
   int queued = 0,
   int imported = 0,
+  int? serverNeeds,
 }) => UploadRunSummary(
   UploadRun(
     runId: runId,
@@ -308,6 +325,7 @@ UploadRunSummary uploadRun(
     if (queued > 0) UploadItemState.allocated: queued,
     if (imported > 0) UploadItemState.imported: imported,
   },
+  tallyNeedBytes: serverNeeds,
 );
 
 /// A job of [targets] tracks, with one item per entry of [items].

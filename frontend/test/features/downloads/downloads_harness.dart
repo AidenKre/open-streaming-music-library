@@ -294,6 +294,7 @@ const failed = Failed(message: "FileSystemException: '/local/x.partial'");
 String _describe(DownloadsState? state) => state == null
     ? 'nothing'
     : '${state.status}, offline: ${state.isOffline}, '
+          'waiting for the server: ${state.isWaitingForServer}, '
           'active ${[for (final row in state.active) row.id]}, '
           'queued ${[for (final row in state.queued) describeQueued(row)]}, '
           'finished ${[for (final row in state.finished) row.id]}, '

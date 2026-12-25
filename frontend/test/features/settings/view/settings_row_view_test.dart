@@ -20,6 +20,7 @@ void main() {
   _actionTests();
   _valueTests();
   _linkOfAValueTests();
+  _compactSubtitleTests();
 }
 
 const _reason = 'The owner of the server has turned this off.';
@@ -286,4 +287,42 @@ void _linkOfAValueTests() {
       }
     });
   }
+}
+
+void _compactSubtitleTests() {
+  testWidgets('each kind of row says its shorter subtitle on a compact layout '
+      'only', (tester) async {
+    const long = 'Longer words for a wide page';
+    const short = 'Short words';
+    for (final control in [
+      const SwitchControl(isOn: true),
+      ChoiceControl(labels: const ['Original'], chosenIndex: null),
+      const LinkControl(),
+      const ActionControl(),
+      const ValueControl(value: '1.0.0'),
+    ]) {
+      for (final (window, shown, hidden) in const [
+        (compactWindow, short, long),
+        (wideWindow, long, short),
+      ]) {
+        await showSettings(
+          tester,
+          settingsState({
+            SettingsSection.playback: [
+              settingsRow(
+                'id',
+                control,
+                subtitle: long,
+                compactSubtitle: short,
+              ),
+            ],
+          }),
+          window: window,
+        );
+        final reason = '${control.runtimeType}, ${window.width}';
+        expect(find.text(shown), findsOneWidget, reason: reason);
+        expect(find.text(hidden), findsNothing, reason: reason);
+      }
+    }
+  });
 }

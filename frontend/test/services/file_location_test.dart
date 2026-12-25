@@ -37,6 +37,7 @@ class _Computer {
     this.exitCodes = const {},
     this.missingPrograms = const {},
     this.finder = const {},
+    this.ends = const {},
   }) {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -63,6 +64,9 @@ class _Computer {
   /// Finder's answer by method; without one it fails.
   final Map<String, bool> finder;
 
+  /// When a program ends, by program; at once unless given.
+  final Map<String, Future<void>> ends;
+
   final asked = <List<String>>[];
 
   Future<ShowFileAnswer> show(String path) => NativeFileLocation(
@@ -73,6 +77,7 @@ class _Computer {
       if (missingPrograms.contains(executable)) {
         throw ProcessException(executable, arguments, 'not found', 2);
       }
+      await ends[executable];
       return ProcessResult(1, exitCodes[executable] ?? 0, '', '');
     },
   ).show(path);
@@ -81,6 +86,7 @@ class _Computer {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   _linuxTests();
+  _openFileManagerTests();
   _windowsTests();
   _macTests();
   _privacyTests();
@@ -148,6 +154,41 @@ void _linuxTests() {
       expect(await withoutFolder.show(_linuxFile), ShowFileAnswer.notOpened);
       expect(withoutFolder.asked, isEmpty);
     });
+  });
+}
+
+void _openFileManagerTests() {
+  testWidgets('on Linux a file manager that stays open is answered for after '
+      'a few seconds, and one that fails before that is said', (tester) async {
+    ShowFileAnswer? answer;
+    void show({required Future<void> ends, int exitCode = 0}) {
+      answer = null;
+      final computer = _Computer(
+        TargetPlatform.linux,
+        paths: {_linuxFolder},
+        exitCodes: {'xdg-open': exitCode},
+        ends: {'xdg-open': ends},
+      );
+      unawaited(computer.show(_linuxFile).then((it) => answer = it));
+    }
+
+    show(ends: Completer<void>().future);
+    await tester.pump(const Duration(seconds: 1));
+    expect(answer, isNull);
+    await tester.pump(const Duration(seconds: 9));
+    expect(answer, ShowFileAnswer.folderOpened);
+
+    // The person closes it later, and it ends with an error.
+    final closed = Completer<void>();
+    show(ends: closed.future, exitCode: 1);
+    await tester.pump(const Duration(seconds: 10));
+    closed.complete();
+    await tester.pump();
+    expect(answer, ShowFileAnswer.folderOpened);
+
+    show(ends: Future.delayed(const Duration(seconds: 1)), exitCode: 4);
+    await tester.pump(const Duration(seconds: 1));
+    expect(answer, ShowFileAnswer.notOpened);
   });
 }
 

@@ -20,9 +20,16 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// does not answer; a sync that ends well follows for 'Synced'. For 'Cleared'
 /// the cover cache is emptied. 'Restored' and 'Offline' are what turns Sync now
 /// off.
+///
+/// `settings_appearance`: the page with the rows of Appearance at its top. 'As
+/// set' is how it opens. The light theme is chosen for 'Light'; then rain is
+/// turned off for 'Rain off', battery saver on for 'Saving', and reduce motion
+/// on for 'Reduced', each of which holds rain. For 'Themes' the themes are
+/// opened.
 List<Scenario> settingsScenarios() => const [
   Scenario(name: 'settings', open: _settings),
   Scenario(name: 'settings_sync', open: _settingsSync),
+  Scenario(name: 'settings_appearance', open: _settingsAppearance),
 ];
 
 ScenarioScreen _settings() {
@@ -107,6 +114,54 @@ ScenarioScreen _settingsSync() {
         () => sync.line = const ServerRestoredLine(),
       ),
       step('Offline', 'go offline', sync.goOffline),
+    ],
+  );
+}
+
+ScenarioScreen _settingsAppearance() {
+  late WidgetRef ref;
+  final stored = ValueNotifier(const AppSettings());
+  ScenarioStep turnOver(String label, Setting<bool> setting) => ScenarioStep(
+    label: label,
+    action: 'turn over ${setting.name}',
+    run: () async {
+      ref.read(settingsCommandsProvider).toggle(setting.key);
+      final settings = stored.value;
+      stored.value = settings.withValue(setting, !settings.get(setting));
+    },
+  );
+
+  return ScenarioScreen(
+    home: openSettings(),
+    overrides: settingsOverrides(
+      rows: contributedSettingsRowsProvider.overrideWithValue(const {}),
+      stored: stored,
+    ),
+    opener: (context, openerRef) {
+      ref = openerRef;
+      return SwitchOpener(context, ref);
+    },
+    steps: [
+      const ScenarioStep(label: 'As set', action: 'open'),
+      ScenarioStep(
+        label: 'Light',
+        action: 'choose the light theme',
+        run: () async {
+          const light = AppThemeChoice.light;
+          ref
+              .read(settingsCommandsProvider)
+              .choose(Setting.theme.key, light.index);
+          stored.value = stored.value.withValue(Setting.theme, light);
+        },
+      ),
+      turnOver('Rain off', Setting.rain),
+      turnOver('Saving', Setting.batterySaver),
+      turnOver('Reduced', Setting.reduceMotion),
+      ScenarioStep(
+        label: 'Themes',
+        action: 'open the themes',
+        run: () async => pressButton(settingsRowKey(Setting.theme.key)),
+      ),
     ],
   );
 }

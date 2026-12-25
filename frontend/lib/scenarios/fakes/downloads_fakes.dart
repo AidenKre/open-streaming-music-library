@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/device_storage.dart';
@@ -60,6 +61,7 @@ class ScenarioDownloads implements DownloadManager {
 
   List<Override> get overrides => [
     downloadManagerProvider.overrideWithValue(this),
+    if (isOffline) offlineModeProvider.overrideWithBuild((_, _) => true),
     streamsUnavailableNowProvider.overrideWithValue(isOffline),
     downloadQualityProvider.overrideWithValue(_quality),
     dismissStaleDownloadsProvider.overrideWithValue(

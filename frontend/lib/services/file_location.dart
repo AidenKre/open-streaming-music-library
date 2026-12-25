@@ -48,6 +48,10 @@ class NativeFileLocation implements FileLocation {
   @visibleForTesting
   static const channel = MethodChannel('osml/file_location');
 
+  /// `xdg-open` reports a failure sooner than this. On a desktop it does not
+  /// know, it ends only with the file manager.
+  static const _openLimit = Duration(seconds: 3);
+
   final Capabilities _capabilities;
   final Future<ProcessResult> Function(String, List<String>) _runProcess;
   final Future<bool> Function(String) _exists;
@@ -105,7 +109,10 @@ class NativeFileLocation implements FileLocation {
         FileManager.finder => await _askFinder('openFolder', folder),
         FileManager.explorer => await _startExplorer(folder, mark: false),
         FileManager.freedesktop =>
-          await _exists(folder) && await _run('xdg-open', [folder]),
+          await _exists(folder) &&
+              await _run('xdg-open', [
+                folder,
+              ]).timeout(_openLimit, onTimeout: () => true),
       };
 
   /// The sandbox may hide [path] from the app, so only Finder can tell whether
