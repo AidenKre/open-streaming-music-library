@@ -138,7 +138,8 @@ void _lateAnswerTests() {
     h.states.clear();
     h.container.dispose();
     stats.gates.single.complete();
-    await late;
+    // The history is closed by now, so the answer is a failure.
+    await expectLater(late, throwsA(anything));
     expect(h.states, isEmpty);
   });
 }

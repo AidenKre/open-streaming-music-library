@@ -214,12 +214,16 @@ void _topListTests() {
     expect(
       [
         for (final list in state.numbers!.topLists)
-          (list.kind, list.title, [for (final row in list.rows) row.name]),
+          (
+            list.kind,
+            list.title,
+            [for (final row in list.rows) row.name].join(' '),
+          ),
       ],
       [
-        (ItemKind.artist, 'Top artists', ['Di', 'Ann', 'Cy']),
-        (ItemKind.album, 'Top albums', ['Kelp', 'Moth', 'Air']),
-        (ItemKind.track, 'Top tracks', ['Haze', 'Ember', 'Fog']),
+        (ItemKind.artist, 'Top artists', 'Di Ann Cy'),
+        (ItemKind.album, 'Top albums', 'Kelp Moth Air'),
+        (ItemKind.track, 'Top tracks', 'Haze Ember Fog'),
       ],
     );
     expect(
