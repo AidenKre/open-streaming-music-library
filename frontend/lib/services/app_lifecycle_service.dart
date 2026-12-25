@@ -47,6 +47,10 @@ class AppLifecycleService {
   };
 }
 
+/// What the system had said of the app when this scope was built, null when
+/// nothing yet.
+final appLifecycleAtStartProvider = Provider<AppLifecycleState?>((_) => null);
+
 /// Whether the app is in the foreground, as [AppLifecycleService] tells it.
 class AppIsInFront extends Notifier<bool> {
   /// A scope starts in the foreground.
