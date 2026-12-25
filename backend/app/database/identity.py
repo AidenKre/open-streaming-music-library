@@ -148,7 +148,7 @@ class IdentityPart(DatabaseCore):
         "AND NOT EXISTS (SELECT 1 FROM tracks t JOIN users u ON u.id = t.owner_id "
         "WHERE t.uuid_id = i.uuid_id AND u.deleting_at IS NOT NULL) "
     )
-    # The skips, then idx_tai_work's order.
+    # The skips, then the order of idx_tai_work and idx_tai_exact_work.
     _IDENTITY_QUEUE_SKIPS = _IDENTITY_SKIP_CONDITIONS + "ORDER BY priority, next_attempt_at, rowid"
 
     # Work is: (a) a due pending exact layer; (b) only for the fingerprint variant, a due pending
@@ -180,7 +180,7 @@ class IdentityPart(DatabaseCore):
 
     # Tried first among rows of the same priority (?2): rows whose exact layer is
     # pending and due (a hash is cheap and unlocks the other layers), in
-    # idx_tai_work order.
+    # idx_tai_exact_work order.
     _IDENTITY_QUEUE_EXACT_SQL = (
         # Reason: Built at import from module constants only.
         "SELECT uuid_id, generation FROM track_audio_identity i "  # noqa: S608

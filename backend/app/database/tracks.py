@@ -523,8 +523,7 @@ class TracksPart(DatabaseCore):
     )
 
     def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
-        """All outstanding journal rows, oldest first. Read once at startup by
-        the reconcile pass."""
+        """All outstanding journal rows, oldest first."""
         clause, params = _owner_predicate("owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(

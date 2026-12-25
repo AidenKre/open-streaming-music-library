@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -97,3 +98,24 @@ def trace_connections(connect: Callable, statements: list[str]) -> Callable:
         return conn
 
     return traced_connect
+
+
+def count_steps[T](call: Callable[[], T]) -> tuple[int, T]:
+    """The SQLite steps ``call`` takes (in units of ten instructions), across every
+    connection the database opens for it, and its answer."""
+    steps = [0]
+    connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+
+    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
+        conn = connect(*args, **kwargs)
+
+        def tick() -> int:
+            steps[0] += 1
+            return 0
+
+        conn.set_progress_handler(tick, 10)
+        return conn
+
+    with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
+        answer = call()
+    return steps[0], answer
