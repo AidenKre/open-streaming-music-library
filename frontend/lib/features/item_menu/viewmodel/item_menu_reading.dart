@@ -9,6 +9,7 @@ import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -83,6 +84,7 @@ ItemMenuReading _watchTrack(
       availability: ref.watch(playbackAvailabilityProvider(scope)),
       downloadedCount: track.isDownloaded ? 1 : 0,
       offersConvert: ref.watch(conversionAvailableProvider(track.codec)),
+      isOffline: ref.watch(offlineModeProvider),
       conversion: ref.watch(
         conversionJobsProvider.select(
           (jobs) => jobs
@@ -105,8 +107,14 @@ ItemMenuReading _watchAlbum(
 }) {
   final read = ref.watch(albumSummaryProvider(scope));
   final counts = ref.watch(albumDownloadCountsProvider(scope.albumId)).value;
+  // The counts are of a guest's tracks too, which a delete leaves. Waiting for
+  // both has Play and Delete downloads come on together.
+  final downloaded = counts == null ? null : read.value?.downloadedCount;
   return (
-    subject: subject,
+    subject: switch (read.value) {
+      final summary? => LibraryItemSubject(summary.scope),
+      null => subject,
+    },
     head: switch (read.value) {
       AlbumSummary(:final album, :final trackCount) => ItemMenuHead(
         title: albumDetailTitle(album),
@@ -119,7 +127,7 @@ ItemMenuReading _watchAlbum(
       ),
       null => null,
     },
-    facts: _collectionFacts(ref, scope, counts?.downloaded),
+    facts: _collectionFacts(ref, scope, downloaded),
     isGone: read.isGone,
   );
 }
@@ -158,4 +166,5 @@ ItemMenuFacts _collectionFacts(Ref ref, LibraryScope scope, int? downloaded) =>
       availability: ref.watch(playbackAvailabilityProvider(scope)),
       downloadedCount: downloaded,
       offersConvert: false,
+      isOffline: ref.watch(offlineModeProvider),
     );

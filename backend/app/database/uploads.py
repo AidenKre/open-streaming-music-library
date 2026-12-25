@@ -205,7 +205,7 @@ class UploadsPart(DatabaseCore):
         tags and handed to ``decide`` with the report; its decision is written
         in the same transaction and returned (None, nothing written, when the
         lease no longer holds): ``skip`` ends the item ``duplicate`` of that track,
-        ``hold`` leaves it ``review_ready`` with the reason, ``commit`` accepts a
+        ``hold`` leaves it ``review_ready`` with the reason, if any, ``commit`` accepts a
         server-made commit whose journal fields ``commit_fields(row,
         operation_uuid, new_track_uuid)`` gives. An error raised by either rolls
         everything back."""
@@ -240,7 +240,7 @@ class UploadsPart(DatabaseCore):
                     report_json,
                     (
                         HoldReason(decision.hold_reason).value
-                        if decision is not None and decision.outcome == "hold"
+                        if decision is not None and decision.hold_reason is not None
                         else None
                     ),
                     now,
@@ -1297,7 +1297,7 @@ class UploadsPart(DatabaseCore):
     def _write_retry_in(
         self, conn: Connection, owner: int, key: str, state: str, target: str, now: int
     ) -> None:
-        """The retry's writes: ``state`` -> ``target``, inside the caller's transaction."""
+        """``state`` -> ``target`` in a transaction; after a conflict the person decides."""
         common = (
             "state = ?, review_version = review_version + 1, error_code = NULL,"
             " error_message = NULL, error_retryable = NULL, lease_boot_id = NULL,"
@@ -1307,7 +1307,7 @@ class UploadsPart(DatabaseCore):
         if state == "duplicate_conflict":
             conn.execute(
                 # Reason: The shared assignments are a literal built here; values are bound.
-                f"UPDATE upload_items SET {common}, duplicate_report = NULL"  # noqa: S608
+                f"UPDATE upload_items SET {common}, duplicate_report = NULL, auto_import = 0"  # noqa: S608
                 " WHERE owner_id = ? AND item_uuid = ?",
                 (target, now, now, owner, key),
             )

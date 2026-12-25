@@ -23,8 +23,8 @@ import 'package:frontend/ui/design/page_template.dart';
 /// Under the title stand how many tracks run and wait, also when that is none,
 /// and the quality set for new downloads: '3 active · 8 queued · 192 kbps', and
 /// the room that the downloads take, while there is one. Between that and the
-/// lists stand [downloadsOfflineMessage] while offline, how many downloads
-/// changed on the server, and the damaged ones.
+/// lists stand why downloads wait, how many downloads changed on the server,
+/// and the damaged ones.
 ///
 /// A row leaves out what is not known. Where the original does not play here,
 /// it says so beside the quality.
@@ -58,11 +58,11 @@ class DownloadsPage extends ConsumerWidget {
                         onDownload: commands.pressDownloadMusic,
                       ),
               ),
-              if (state.isOffline)
+              if (state.waitMessage case final message?)
                 _inMargins(
                   measures,
                   isNotice: true,
-                  const StatusLine.running(downloadsOfflineMessage),
+                  StatusLine.running(message),
                 ),
               if (state.changed.isNotEmpty)
                 _inMargins(

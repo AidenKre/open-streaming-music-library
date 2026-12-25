@@ -129,6 +129,7 @@ final approvedFinished = <FinishedDownloadRow>[
 /// The page with these lists, or with the message of an empty one.
 DownloadsState downloadsState({
   bool isOffline = false,
+  bool isWaitingForServer = false,
   List<ActiveDownloadRow> active = const [],
   List<QueuedDownloadRow> queued = const [],
   List<FinishedDownloadRow> finished = const [],
@@ -141,6 +142,7 @@ DownloadsState downloadsState({
       ? const EmptyStatus(message: noDownloadsMessage)
       : const ReadyStatus(),
   isOffline: isOffline,
+  isWaitingForServer: isWaitingForServer,
   quality: '192 kbps',
   active: active,
   queued: queued,

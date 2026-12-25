@@ -420,7 +420,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._after_prepared = after_prepared
         self._resume_at: dict[_ImportKey, _KeptImport] = {}
         self._seam = seam
-        self._waiting_work = waiting_work
+        self.waiting_work = waiting_work
         self._failures: dict[_ListKey, _UnrecordedFailure] = {}
         self._releases: dict[_ListKey, _UnreleasedLease] = {}
         self._failures_due: set[_ListKey] = set()
@@ -708,12 +708,12 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         Without a list of waiting work it is tried again one ``idle_poll_s`` of
         the clock later; with one it waits on the list, which names it to the
         operator once and hands it back."""
-        if self._waiting_work is None:
+        if self.waiting_work is None:
             self._resume_at[key] = _KeptImport(level, self._clock() + self._idle_poll_s)
             return
         owner, operation = key
         self._resume_at[key] = _KeptImport(level, None)
-        self._waiting_work.wait(
+        self.waiting_work.wait(
             ("upload commit hand-over", owner, operation),
             None,
             _UNFINISHED_IMPORT_LINE.format(owner),
@@ -738,9 +738,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._resume_at.pop(key, None)
         with self._failures_lock:
             self._unfinished_due_keys.discard(key)
-        if self._waiting_work is not None:
+        if self.waiting_work is not None:
             owner, operation = key
-            self._waiting_work.forget(("upload commit hand-over", owner, operation))
+            self.waiting_work.forget(("upload commit hand-over", owner, operation))
 
     def _fail(self, claimed: dict, exc: BaseException, state: _ClaimState) -> str:
         """The one failure handler of steps 1-2: remove this operation's own work
@@ -794,13 +794,13 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         # Reason: Any failed write is sorted below: waited on, or logged and given back.
         except Exception as e:  # noqa: BLE001
-            if self._waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
+            if self.waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
                 with self._failures_lock:
                     self._failures[key] = _UnrecordedFailure(
                         claimed, exc, error, item_state, removed, state
                     )
                     self._failures_due.discard(key)
-                self._waiting_work.wait(
+                self.waiting_work.wait(
                     key, None, _UNRECORDED_FAILURE_LINE, functools.partial(self._failure_due, key)
                 )
                 return "error"
@@ -887,7 +887,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
             self._failures_due.discard(key)
         if known:
-            not_none(self._waiting_work, "the list of waiting work").forget(key)
+            not_none(self.waiting_work, "the list of waiting work").forget(key)
 
     def _give_back(self, claimed: dict, state: _ClaimState) -> None:
         """No result was written: release the work reservation and the leases.
@@ -915,11 +915,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 owed = key in self._releases
             if not owed:  # once per wait, not at each look
                 log.warning("commit lease not released: %s", type(e).__name__)
-            if self._waiting_work is not None and is_disk_full(e):
+            if self.waiting_work is not None and is_disk_full(e):
                 with self._failures_lock:
                     self._releases[key] = _UnreleasedLease(claimed, state)
                     self._failures_due.discard(key)
-                self._waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
+                self.waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
                 return
         self._forget_failure(key)
 

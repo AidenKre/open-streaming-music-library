@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -68,7 +69,7 @@ ScenarioScreen _actions() {
     ScenarioStep(
       label: 'Deleted',
       action: 'delete',
-      run: () async => menus.commands.confirmDeleteDownload(),
+      run: () async => menus.confirmQuestion(),
     ),
     menus.opens(album, label: 'Without downloads'),
     ScenarioStep(
@@ -127,6 +128,11 @@ class _Menus {
   /// The commands of the menu that was opened last.
   ItemMenuCommands get commands =>
       _ref.read(itemMenuCommandsProvider(_subject));
+
+  /// Answers the question that is open with its button.
+  void confirmQuestion() => _ref
+      .read(promptCommandsProvider)
+      .confirm(_ref.read(activePromptProvider)!);
 
   /// Dismisses the menu before it, if that is still open, and opens that of
   /// [subject].

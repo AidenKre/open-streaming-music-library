@@ -150,7 +150,7 @@ void _startTests() {
     ('that went through', const Accepted(1), const <String>[]),
     (
       'that was refused',
-      const RejectedUnplayableOffline(),
+      const RejectedUnplayableOffline(isOffline: true),
       ['Nothing here plays offline.'],
     ),
     ('that failed', Failed(StateError('disk')), ["Couldn't start playback."]),

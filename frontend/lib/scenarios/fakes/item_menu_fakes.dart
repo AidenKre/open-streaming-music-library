@@ -15,6 +15,7 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
@@ -109,6 +110,7 @@ class ScenarioItems {
     browseRepositoryProvider.overrideWithValue(_ScenarioLibrary(this)),
     // A download is there at once, so none ever waits or runs.
     downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
+    offlineModeProvider.overrideWithBuild((_, _) => isOffline),
     syncLineProvider.overrideWithValue(const NoSyncLine()),
     currentTrackProvider.overrideWith((ref) {
       _follow(ref);

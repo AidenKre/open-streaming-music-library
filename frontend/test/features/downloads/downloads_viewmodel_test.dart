@@ -7,6 +7,7 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/services/download/download_queue.dart';
 
+import '../../helpers/download_job.dart';
 import 'downloads_harness.dart';
 
 void main() {
@@ -70,19 +71,56 @@ void _statusTests() {
 }
 
 void _connectionTests() {
-  test('the page is offline without a connection, and also while the server '
-      'gives this device nothing', () async {
+  test('the page tells being offline from a server that gives this device '
+      'nothing, and offers no download in either', () async {
     final h = await DownloadsHarness.create();
-    expect((await h.open()).isOffline, isFalse);
+    await h.keep('t2', damaged: true);
+    await h.keep('t4', changed: true);
+    await h.open();
+    await h.shows((it) => it.damaged.isNotEmpty && it.changed.isNotEmpty);
+    h.downloads.put([trackJob('t6', status: const Failed(message: 'no'))]);
+
+    Future<List<Object>> now() async {
+      await h.container.pump();
+      final state = h.state;
+      final offers = {
+        state.damaged.single.offersRedownload,
+        state.changed.single.offersRedownload,
+        (state.finished.single as FailedDownloadRow).offersTryAgain,
+      };
+      return [state.isOffline, state.isWaitingForServer, offers];
+    }
+
+    expect(await now(), [
+      false,
+      false,
+      {true},
+    ]);
     h.isServerBlocked = true;
-    await h.container.pump();
-    expect(h.state.isOffline, isTrue);
-    h.isServerBlocked = false;
-    await h.container.pump();
-    expect(h.state.isOffline, isFalse);
+    expect(await now(), [
+      false,
+      true,
+      {false},
+    ]);
+    // Offline says why on its own.
     h.goOffline();
-    await h.container.pump();
-    expect(h.state.isOffline, isTrue);
+    expect(await now(), [
+      true,
+      false,
+      {false},
+    ]);
+    h.isServerBlocked = false;
+    expect(await now(), [
+      true,
+      false,
+      {false},
+    ]);
+    h.goOnline();
+    expect(await now(), [
+      false,
+      false,
+      {true},
+    ]);
   });
 
   test('the quality set for new downloads is shown as a person reads it, and '

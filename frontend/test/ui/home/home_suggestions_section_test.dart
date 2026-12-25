@@ -282,7 +282,7 @@ void main() {
     testWidgets('a card tap that does not start playback says so', (
       tester,
     ) async {
-      fake.playOutcome = const RejectedUnplayableOffline();
+      fake.playOutcome = const RejectedUnplayableOffline(isOffline: true);
       fake.set(_rd, _ready(['a', 'b']));
       fake.set(_more, _ready(['c']));
       await pumpHome(tester, inScaffold: true);

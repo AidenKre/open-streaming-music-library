@@ -173,7 +173,7 @@ void main() {
       ),
       (
         'RejectedUnplayableOffline',
-        const RejectedUnplayableOffline(),
+        const RejectedUnplayableOffline(isOffline: true),
         'Nothing here plays offline.',
         false,
       ),
@@ -231,7 +231,7 @@ void main() {
 
     // A retry cannot change these two answers.
     for (final outcome in const <PlaybackOutcome>[
-      RejectedUnplayableOffline(),
+      RejectedUnplayableOffline(isOffline: true),
       RejectedEmpty(),
     ]) {
       test(

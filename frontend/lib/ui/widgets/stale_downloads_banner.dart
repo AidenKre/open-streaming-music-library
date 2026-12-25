@@ -78,15 +78,18 @@ class StaleDownloadsBanner extends ConsumerWidget {
 /// and file size (each when known) against the current master's codec and
 /// bitrate. An unknown (null) bitrate is omitted; a real 0 is shown.
 ///
-/// When the downloaded audio is, as far as this device can tell, what the
-/// server would send now ([isKeptAudioCurrent]), say that tags or artwork
-/// changed instead of an identical "flac, 900 kbps -> flac, 900 kbps".
+/// When the downloaded audio is what the server would send now
+/// ([isKeptAudioCurrent]), say that tags or artwork changed instead of an
+/// identical "flac, 900 kbps -> flac, 900 kbps". A file that the server may
+/// have converted ([mayBeConverted]) does not tell that: say only that the
+/// track changed, and what the file is.
 String staleDownloadDiffLabel(TrackUI track) {
   final oldCodec = track.downloadedCodec;
   final newCodec = track.codec;
   final oldBitrate = track.downloadedBitrateKbps?.toDouble();
   final newBitrate = track.bitrateKbps;
-  if (isKeptAudioCurrent(track)) {
+  final isCurrent = isKeptAudioCurrent(track);
+  if (isCurrent && !mayBeConverted(track)) {
     return 'Audio unchanged — tags or artwork updated';
   }
   final size = track.fileSizeBytes;
@@ -95,6 +98,9 @@ String staleDownloadDiffLabel(TrackUI track) {
     if (oldBitrate != null) '${oldBitrate.round()} kbps',
     if (size != null) formatBytes(size),
   ].join(', ');
+  if (isCurrent) {
+    return 'The track changed on the server. Your download: $oldPart';
+  }
   final newPart = [
     newCodec ?? '?',
     if (newBitrate != null) '${newBitrate.round()} kbps',

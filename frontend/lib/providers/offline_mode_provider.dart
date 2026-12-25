@@ -8,6 +8,11 @@ import 'package:riverpod/riverpod.dart';
 /// Why an action that needs the server is off in offline mode.
 const unavailableOfflineMessage = 'Unavailable while offline';
 
+/// Why an action that needs the server is off while the app is online but the
+/// server could not be checked.
+const unavailableUntilServerAnswersMessage =
+    'Unavailable until the server answers';
+
 /// Global "local-only mode" flag.
 ///
 /// `true` means: *the backend cannot currently be used for normal app work*,
