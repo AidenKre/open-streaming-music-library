@@ -278,23 +278,25 @@ void _pressTests() {
     expect(harness.toTopCount, first + 2, reason: 'another tab was pressed');
   });
 
-  testWidgets('on Queue does what opening the queue does, and leaves the '
-      'shown tab as it is', (tester) async {
+  testWidgets('on Queue shows its tab, and goes to the root and to the top of '
+      'it as on any other', (tester) async {
     final harness = TabsHarness(tester);
     harness.commands.open(albumDestination(1));
     await harness.show();
 
     await harness.pressTab(ShellTab.queue);
-    expect(harness.queueRuns, 1);
-    expect(harness.state.tab, ShellTab.home);
-    expect(harness.isShown(albumDestination(1)), isTrue);
+    expect(harness.state.tab, ShellTab.queue);
+    expect(harness.isShown(ShellTab.queue), isTrue);
+    expect(harness.state.stackOf(.home), [albumDestination(1)]);
 
     harness.commands.open(albumDestination(2), tab: ShellTab.queue);
     await harness.show();
     await harness.pressTab(ShellTab.queue);
-    expect(harness.queueRuns, 2);
-    expect(harness.state.tab, ShellTab.queue);
-    expect(harness.isShown(albumDestination(2)), isTrue);
+    expect(harness.isShown(ShellTab.queue), isTrue);
+    expect(harness.state.pages, isEmpty);
+    final first = harness.toTopCount;
+    await harness.pressTab(ShellTab.queue);
+    expect(harness.toTopCount, first + 1);
   });
 }
 
@@ -320,7 +322,7 @@ void _pageTests() {
     tester,
   ) async {
     final harness = TabsHarness(tester);
-    harness.commands.open(const OpenQueue());
+    harness.commands.open(const OpenPlayer());
     await harness.mount();
     expect(tester.takeException(), isStateError);
   });

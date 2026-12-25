@@ -41,6 +41,7 @@ DECLARATION_ONLY = (
     "frontend/lib/features/player/player_viewmodel.dart",
     "frontend/lib/features/player/viewmodel/player_commands.dart",
     "frontend/lib/features/player/viewmodel/preview_commands.dart",
+    "frontend/lib/features/queue/queue.dart",
     "frontend/lib/features/queue/queue_viewmodel.dart",
     "frontend/lib/features/queue/viewmodel/queue_commands.dart",
     "frontend/lib/features/settings/settings.dart",
