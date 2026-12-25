@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_engine.dart';
@@ -53,6 +54,14 @@ class _QueueStore extends QueueRepository {
   /// Each is called once, as the rows of an edit have been written and its
   /// transaction is still open.
   final asEditsAreWritten = <void Function()>[];
+
+  HeldDeletions? held;
+
+  @override
+  Future<bool> discardSession(int sessionId) async {
+    await held?._wait();
+    return super.discardSession(sessionId);
+  }
 
   void _editWritten() {
     if (asEditsAreWritten.isNotEmpty) asEditsAreWritten.removeAt(0)();
@@ -146,6 +155,48 @@ class _QueueStore extends QueueRepository {
   }
 }
 
+/// Deletions of whole queues that wait for [release].
+class HeldDeletions {
+  final _asked = Completer<void>();
+  final _released = Completer<void>();
+
+  /// Completes when the first deletion is asked for.
+  Future<void> get asked => _asked.future;
+  bool get wasAsked => _asked.isCompleted;
+
+  void release() => _released.complete();
+
+  Future<void> _wait() {
+    if (!_asked.isCompleted) _asked.complete();
+    return _released.future;
+  }
+}
+
+/// The queue [uuids] as an earlier run of the app left it: at the track [at],
+/// [position] into it.
+class SavedPlace {
+  const SavedPlace(this.uuids, {required this.at, required this.position});
+
+  final List<String> uuids;
+  final String at;
+  final Duration position;
+
+  Future<void> _store(AppDatabase db) async {
+    final repo = QueueRepository(db);
+    final sessionId = await repo.createSessionFromExplicitList(
+      sourceType: 'search',
+      trackUuids: uuids,
+      currentIndex: uuids.indexOf(at),
+    );
+    final current = (await repo.getSessionSnapshot(sessionId))!.currentItem!;
+    await repo.updatePlaybackCursor(
+      sessionId: sessionId,
+      currentItemId: current.itemId,
+      positionMs: position.inMilliseconds,
+    );
+  }
+}
+
 /// Tracks `f0` to `f59`: more than the engine is ever given ahead of the
 /// playing one.
 final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
@@ -153,12 +204,16 @@ final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
 /// The real queue player and its requests over an in-memory library, with a
 /// fake engine. The track with the uuid `x` has the title `Track x`.
 class RunningQueue {
-  RunningQueue._(this.db);
+  RunningQueue._(this.db, {required bool offline})
+    : _offline = TestOffline(offline);
 
   final AppDatabase db;
   final engine = FakePlaybackEngine();
   final clock = FakeClock();
-  final _offline = TestOffline(false);
+
+  /// What the media session of the operating system is told.
+  final mediaSession = AudioServiceBridge();
+  final TestOffline _offline;
 
   /// The lowest draws give a shuffle an order that can be worked out by hand:
   /// c d e becomes d e c.
@@ -168,21 +223,32 @@ class RunningQueue {
   /// The error of every play or queue action that failed.
   final loggedErrors = <Object?>[];
   final _tasks = <Future<void>>[];
+  final _startedUp = Completer<void>();
   late final _store = _QueueStore(db, random: _lowestDraws);
   QueueRepository get repo => _store;
   late final fixture = LibraryFixture(db);
   late final ProviderContainer container;
 
+  /// The app is started with [saved] as the queue of the last run and with the
+  /// tracks [downloaded] on the device.
   static Future<RunningQueue> create(
     List<String> library, {
     QueryInterceptor? interceptor,
+    SavedPlace? saved,
+    List<String> downloaded = const [],
+    bool offline = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase(interceptor: interceptor);
     await seedTestBinding(db);
-    final queue = RunningQueue._(db);
+    final queue = RunningQueue._(db, offline: offline);
     await queue.fixture.insertSingles(library);
+    for (final uuid in downloaded) {
+      await queue.download(uuid);
+    }
+    if (saved != null) await saved._store(db);
     queue._open();
+    await queue._startedUp.future;
     await queue.settled();
     return queue;
   }
@@ -206,6 +272,7 @@ class RunningQueue {
           (_, {name = '', error, stackTrace}) => loggedErrors.add(error),
         ),
         audioSessionPortProvider.overrideWithValue(session),
+        audioServiceProvider.overrideWithValue(mediaSession),
         queueRandomProvider.overrideWithValue(_lowestDraws),
         queueRepositoryProvider.overrideWithValue(repo),
         playbackTargetResolverProvider.overrideWithValue(
@@ -215,11 +282,16 @@ class RunningQueue {
           ),
         ),
         queuePlayerProvider.overrideWith(
-          () => QueuePlayer(onTask: (_, settled) => _tasks.add(settled)),
+          () => QueuePlayer(onTask: _taskStarted),
         ),
       ],
     );
     container.listen(queuePlayerProvider, (_, _) {});
+  }
+
+  void _taskStarted(String task, Future<void> settled) {
+    _tasks.add(settled);
+    if (task == 'startup restore') _startedUp.complete(settled);
   }
 
   QueuePlayer get player => container.read(queuePlayerProvider.notifier);
@@ -259,13 +331,23 @@ class RunningQueue {
     _offline.set(true);
   }
 
-  Future<Accepted> submit(PlaybackRequest request) async {
+  /// Streams can be played again; waits for what the player makes of it.
+  Future<void> goOnline() async {
+    _offline.set(false);
+    await container.pump();
+    await settled();
+  }
+
+  Future<PlaybackOutcome> request(PlaybackRequest request) async {
     final outcome = await container
         .read(playbackRequestsProvider)
         .submit(request);
     await settled();
-    return outcome as Accepted;
+    return outcome;
   }
+
+  Future<Accepted> submit(PlaybackRequest accepted) async =>
+      await request(accepted) as Accepted;
 
   /// Starts a new queue of [uuids] that plays [at].
   Future<void> start(List<String> uuids, {required String at}) =>
@@ -301,6 +383,19 @@ class RunningQueue {
   }
 
   Future<void> skipNext() => moved(player.skipNext);
+
+  HeldDeletions holdDeletions() => _store.held = HeldDeletions();
+
+  /// The current track plays on to [position], and its place is saved.
+  Future<void> playTo(Duration position) async {
+    engine.emitPlayerState(
+      const EngineTransportState(true, EngineProcessingState.ready),
+    );
+    await shownAfter(
+      () => engine.emitPosition(position),
+      (state) => state.playback.position == position,
+    );
+  }
 
   /// The current track plays to its end with nothing after it.
   Future<void> playToTheEnd() async {
@@ -362,6 +457,29 @@ class RunningQueue {
           '${e.queueType} ${e.canonicalPosition}',
     (await repo.getActiveSession())?.currentItemId,
   ];
+
+  /// The place the next start goes back to: the track and the milliseconds.
+  Future<(String?, int?)> storedPlace() async {
+    final saved = await repo.getActiveSessionSnapshot();
+    return (saved?.currentItem?.uuidId, saved?.session.currentPositionMs);
+  }
+
+  /// The tracks of every stored queue in play order, each as one text, the
+  /// oldest queue first.
+  Future<List<String>> storedQueues() async => [
+    for (final session in await db.select(db.queueSessions).get())
+      [
+        for (final entry in await repo.getPlaybackEntries(session.id))
+          entry.uuidId,
+      ].join(),
+  ];
+
+  /// The track shown, its position and whether it is to play.
+  (String?, Duration, bool) get shown => (
+    state.playback.currentTrack?.uuidId,
+    state.playback.position,
+    state.playback.playWhenReady,
+  );
 
   /// What playback stands on, and every engine call that a listener hears.
   List<Object?> sound() => [

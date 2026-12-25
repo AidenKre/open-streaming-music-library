@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -29,6 +31,7 @@ void main() {
 
   _removalTests();
   _failureTests();
+  _rewriteTests();
 }
 
 void _removalTests() {
@@ -80,5 +83,84 @@ void _failureTests() {
       throwsA(predicate((error) => '$error'.contains('refused'))),
     );
     expect(await _stored(sessionId), before);
+  });
+}
+
+void _rewriteTests() {
+  test('a removal rewrites only the entries behind it, in a queue of '
+      '5,000', () async {
+    final sessionId = await _session([
+      for (var i = 0; i < 5000; i++) const ['a', 'b', 'c'][i % 3],
+    ]);
+    final before = await _repo.getPlayOrderItemIds(sessionId);
+    final writes = await watchPlaceWrites(_db);
+
+    await _repo.removeItem(sessionId, before.last);
+    expect(await writes.takeEntries(), isEmpty);
+
+    await _repo.removeItem(sessionId, before[4990]);
+    expect(await writes.takeEntries(), before.sublist(4991, 4999).toSet());
+
+    final left = await _repo.getPlaybackEntries(sessionId);
+    final places = [for (var i = 0; i < 4998; i++) i];
+    expect([for (final e in left) e.playPosition], places);
+    expect([for (final e in left) e.canonicalPosition], places);
+    expect(
+      [for (final e in left) e.itemId],
+      [...before.take(4990), ...before.sublist(4991, 4999)],
+    );
+  });
+
+  test('over many removals from a shuffled queue with added tracks, the places '
+      'have no gaps and nothing before the first removed entry is '
+      'rewritten', () async {
+    final sessionId = await _session([
+      for (var i = 0; i < 40; i++) const ['a', 'b', 'c'][i % 3],
+    ]);
+    await _repo.appendManualItems(sessionId, ['x', 'y', 'z', 'x', 'y', 'z']);
+    final random = Random(11);
+    final order = await _repo.getPlayOrderItemIds(sessionId);
+    await _repo.replacePlayOrder(sessionId, [...order]..shuffle(random));
+    final writes = await watchPlaceWrites(_db);
+
+    for (var step = 0; step < 15; step++) {
+      final before = await _repo.getPlaybackEntries(sessionId);
+      final gone = {
+        for (var i = 0; i <= step % 3; i++)
+          before[random.nextInt(before.length)].itemId,
+      };
+      await _repo.removeItems(sessionId, [...gone]);
+      final reason = 'step $step';
+
+      final after = await _repo.getPlaybackEntries(sessionId);
+      expect(
+        [for (final e in after) e.itemId],
+        [
+          for (final e in before)
+            if (!gone.contains(e.itemId)) e.itemId,
+        ],
+        reason: reason,
+      );
+      expect(
+        [for (final e in after) e.playPosition],
+        [for (var i = 0; i < after.length; i++) i],
+        reason: reason,
+      );
+      for (final type in const ['main', 'manual']) {
+        final kind = after.where((e) => e.queueType == type).toList();
+        expect(
+          {for (final e in kind) e.canonicalPosition},
+          {for (var i = 0; i < kind.length; i++) i},
+          reason: '$reason, $type',
+        );
+      }
+      final was = {for (final e in before) e.itemId: e};
+      expect(await writes.takeEntries(), {
+        for (final e in after)
+          if (e.playPosition != was[e.itemId]!.playPosition ||
+              e.canonicalPosition != was[e.itemId]!.canonicalPosition)
+            e.itemId,
+      }, reason: reason);
+    }
   });
 }
