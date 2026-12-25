@@ -16,16 +16,25 @@
 // unavailable: never hidden, never counted as absent, never offered to play
 // or to resolve to.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 
-import '../../helpers/duplicate_check_fixtures.dart';
+import '../helpers/duplicate_check_fixtures.dart';
 
 DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
     b.banners.singleWhere((x) => x.kind == kind);
 
 void main() {
+  _equalityTests();
   _codecNameTests();
+  _exactLibraryTests();
+  _exactLibraryRowTests();
+  _soundLibraryTests();
+  _soundLibraryTrackTests();
+  _soundAndExactTests();
+  _noMatchTests();
+}
 
+void _exactLibraryTests() {
   group('exact library match', () {
     test('headline, the existing track in words, and a decision required '
         'until Import as separate track is chosen', () {
@@ -104,7 +113,11 @@ void main() {
       expect(exact.shown, hasLength(5));
       expect(exact.moreCount, 0);
     });
+  });
+}
 
+void _exactLibraryRowTests() {
+  group('exact library match', () {
     test('a gone (or unknown) track is shown as unavailable, is never the '
         'Use existing target and still requires the decision', () {
       final item = reviewItem(
@@ -187,7 +200,9 @@ void main() {
       expect(DuplicateBanners.of(unknown).thisFile, isNull);
     });
   });
+}
 
+void _soundLibraryTests() {
   group('fingerprint library match', () {
     test('possible band: "Possibly the same song as …", advisory', () {
       final item = reviewItem(
@@ -247,7 +262,11 @@ void main() {
         'Very likely the same recording as Title — Artist (MP3, 1:02:05)',
       );
     });
+  });
+}
 
+void _soundLibraryTrackTests() {
+  group('fingerprint library match', () {
     test("Don't import resolves to the best available match: the strongest "
         'band, then the highest score, whatever the list order', () {
       final item = reviewItem(
@@ -334,7 +353,11 @@ void main() {
         isFalse,
       );
     });
+  });
+}
 
+void _soundAndExactTests() {
+  group('fingerprint library match', () {
     test('an exact and a fingerprint match: both banners; only the exact '
         'one needs a decision', () {
       final item = reviewItem(
@@ -357,7 +380,9 @@ void main() {
       expect(b.needsChoice, isFalse);
     });
   });
+}
 
+void _noMatchTests() {
   test('no matches: no banners', () {
     final b = DuplicateBanners.of(
       reviewItem('i-1', check: duplicateCheckJson()),
@@ -429,5 +454,36 @@ void _codecNameTests() {
     final blank = bannersOf('');
     expect(blank.thisFile, '1:01');
     expect(blank.banners.single.headline, endsWith('Artist (4:12)'));
+  });
+}
+
+void _equalityTests() {
+  test('banners are equal by what they say, and differ once a choice is made '
+      'or a match changes', () {
+    DuplicateBanners of(
+      String title, {
+      Set<DuplicateGroup> chosen = const {},
+    }) => DuplicateBanners.of(
+      reviewItem(
+        'i-1',
+        check: duplicateCheckJson(
+          matches: [libraryMatchJson('t-1', title: title)],
+        ),
+      ),
+      chosen: chosen,
+    );
+    expect(of('Airbag'), of('Airbag'));
+    expect(of('Airbag'), isNot(of('Creep')));
+    expect(of('Airbag'), isNot(of('Airbag', chosen: {DuplicateGroup.library})));
+
+    DuplicateConflictView conflict(String title) => DuplicateConflictView.of(
+      reviewItem(
+        'i-1',
+        state: 'duplicate_conflict',
+        conflicts: [libraryMatchJson('t-1', title: title)],
+      ),
+    );
+    expect(conflict('Airbag'), conflict('Airbag'));
+    expect(conflict('Airbag'), isNot(conflict('Creep')));
   });
 }

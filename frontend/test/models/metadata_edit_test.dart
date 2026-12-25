@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
 void main() {
+  _changesFromTests();
   _yearAndDateTests();
   group('MetadataEdit', () {
     test('empty has no touched fields', () {
@@ -62,6 +63,27 @@ void main() {
       expect(EditWriteMode.dbOnly.wire, 'db_only');
       expect(EditWriteMode.dbAndMaster.wire, 'db_and_master');
     });
+  });
+}
+
+void _changesFromTests() {
+  test('a value that is stored already is no change; clearing one that is '
+      'stored is', () {
+    final edit = const MetadataEdit.empty()
+        .set('title', 'Old')
+        .set('artist', null)
+        .set('album', '')
+        .set('genre', null)
+        .set('year', 2001);
+    expect(
+      edit.changesFrom({
+        'title': 'Old',
+        'artist': null,
+        'genre': 'Jazz',
+        'year': 1999,
+      }).toPayload(),
+      {'genre': null, 'year': 2001},
+    );
   });
 }
 

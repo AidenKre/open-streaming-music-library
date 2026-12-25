@@ -12,15 +12,20 @@ import 'package:riverpod/riverpod.dart';
 /// time, after which the page reads again what a sync does not bring by itself.
 class LibraryRefresh {
   /// [ref] gives the view model's current ref: each `build` has a new one.
-  /// [onEnd] is called after every sync, however it ended, until the view model
-  /// ends.
-  LibraryRefresh(Ref Function() ref, {required void Function() onEnd})
-    : _ref = ref,
-      _onEnd = onEnd;
+  /// [onEnd] is called after every sync, until the view model ends, with how it
+  /// ended: null when none did.
+  LibraryRefresh(
+    Ref Function() ref, {
+    required void Function(SyncLine? end) onEnd,
+  }) : _ref = ref,
+       _onEnd = onEnd;
 
   final Ref Function() _ref;
-  final void Function() _onEnd;
+  final void Function(SyncLine? end) _onEnd;
   bool _isOut = false;
+
+  /// Whether the sync of a press is under way.
+  bool get isOut => _isOut;
 
   /// Does nothing while the sync of an earlier press is under way.
   void press() {
@@ -30,9 +35,10 @@ class LibraryRefresh {
   Future<void> _sync() async {
     _isOut = true;
     final effects = _ref().read(effectsCommandsProvider);
+    SyncLine? end;
     try {
       // A sync that runs already can have missed what the user waits for.
-      final end = await _ref()
+      end = await _ref()
           .read(trackSyncProvider.notifier)
           .syncFreshForUserAction();
       final isOnline = _ref().mounted && !_ref().read(offlineModeProvider);
@@ -48,6 +54,6 @@ class LibraryRefresh {
       );
     }
     _isOut = false;
-    if (_ref().mounted) _onEnd();
+    if (_ref().mounted) _onEnd(end);
   }
 }

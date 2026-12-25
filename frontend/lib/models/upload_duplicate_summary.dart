@@ -1,9 +1,9 @@
-// The batch duplicate summary over the review snapshot. Model code: pure,
-// nothing from ui/.
+// The batch duplicate summary over the review snapshot.
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 
-class DuplicateSummary {
+class DuplicateSummary extends ValueEqual {
   const DuplicateSummary._({required this.line, required this.footnotes});
 
   /// [sameUpload]: the batches shown as this same upload (a review across an
@@ -36,52 +36,74 @@ class DuplicateSummary {
       if (staged.any((s) => !same(s))) other++;
     }
 
-    final parts = <String>[
-      if (library > 0)
-        '${formatCount(library)} of ${formatCount(items.length)} files may '
-            'already be in your library',
-      if (within > 0)
-        countText(
-          within,
-          '1 is a duplicate within this upload',
-          'are duplicates within this upload',
-        ),
-      if (other > 0)
-        countText(
-          other,
-          '1 matches a file in another upload',
-          'match files in other uploads',
-        ),
-      if (notChecked > 0)
-        countText(
-          notChecked,
-          '1 file not checked for duplicates yet',
-          'files not checked for duplicates yet',
-        ),
-      if (failed > 0)
-        "the duplicate check couldn't run for "
-            '${countText(failed, '1 file', 'files')}',
+    final parts = [
+      ..._matchParts(
+        library: library,
+        within: within,
+        other: other,
+        files: items.length,
+      ),
+      ..._uncheckedParts(notChecked: notChecked, failed: failed),
     ];
-    final String line;
-    if (parts.isNotEmpty) {
-      final joined = parts.join(' · ');
-      final firstIsFailed = library + within + other + notChecked == 0;
-      line = firstIsFailed
-          ? '${joined[0].toUpperCase()}${joined.substring(1)}'
-          : joined;
-    } else if (items.every(
-      (i) =>
-          i.duplicateCheck?.noDuplicatesFound(
-            layers: {DuplicateLayer.exact, DuplicateLayer.fingerprint},
-          ) ??
-          false,
-    )) {
-      line = 'No duplicates found';
-    } else {
-      line = 'No matches among what could be compared';
-    }
-    return DuplicateSummary._(line: line, footnotes: _footnotes(items));
+    return DuplicateSummary._(
+      line: parts.isEmpty ? _noMatchesLine(items) : _sentence(parts),
+      footnotes: _footnotes(items),
+    );
   }
+
+  static List<String> _matchParts({
+    required int library,
+    required int within,
+    required int other,
+    required int files,
+  }) => [
+    if (library > 0)
+      '${formatCount(library)} of ${formatCount(files)} files may '
+          'already be in your library',
+    if (within > 0)
+      countText(
+        within,
+        '1 is a duplicate within this upload',
+        'are duplicates within this upload',
+      ),
+    if (other > 0)
+      countText(
+        other,
+        '1 matches a file in another upload',
+        'match files in other uploads',
+      ),
+  ];
+
+  static List<String> _uncheckedParts({
+    required int notChecked,
+    required int failed,
+  }) => [
+    if (notChecked > 0)
+      countText(
+        notChecked,
+        '1 file not checked for duplicates yet',
+        'files not checked for duplicates yet',
+      ),
+    if (failed > 0)
+      "the duplicate check couldn't run for "
+          '${countText(failed, '1 file', 'files')}',
+  ];
+
+  static String _sentence(List<String> parts) {
+    final joined = parts.join(' · ');
+    return '${joined[0].toUpperCase()}${joined.substring(1)}';
+  }
+
+  static String _noMatchesLine(List<UploadItem> items) =>
+      items.every(
+        (i) =>
+            i.duplicateCheck?.noDuplicatesFound(
+              layers: {DuplicateLayer.exact, DuplicateLayer.fingerprint},
+            ) ??
+            false,
+      )
+      ? 'No duplicates found'
+      : 'No matches among what could be compared';
 
   static List<String> _footnotes(List<UploadItem> items) {
     var noTool = false;
@@ -143,4 +165,7 @@ class DuplicateSummary {
 
   /// What could not be compared, each once.
   final List<String> footnotes;
+
+  @override
+  List<Object?> get fields => [line, footnotes];
 }

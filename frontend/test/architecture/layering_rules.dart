@@ -616,6 +616,5 @@ const uploadsPlainValues = {
   'services/uploads/upload_zip_children.dart',
   'services/uploads/upload_folder_walk.dart',
   'services/uploads/upload_cancel_text.dart',
-  'services/uploads/upload_duplicate_banners.dart',
   'services/uploads/upload_review_rules.dart',
 };

@@ -12,14 +12,19 @@
 // upload".
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
+import 'package:frontend/models/upload_duplicate_summary.dart';
 
-import '../../helpers/duplicate_check_fixtures.dart';
+import '../helpers/duplicate_check_fixtures.dart';
 
 void main() {
-  UploadItem clean(String uuid) =>
-      reviewItem(uuid, check: duplicateCheckJson());
+  _equalityTests();
+  _lineTests();
+  _footnoteTests();
+}
 
+UploadItem _clean(String uuid) => reviewItem(uuid, check: duplicateCheckJson());
+
+void _lineTests() {
   test('library and within-upload counts', () {
     final items = [
       reviewItem(
@@ -54,7 +59,7 @@ void main() {
           ],
         ),
       ),
-      for (var i = 0; i < 16; i++) clean('x-$i'),
+      for (var i = 0; i < 16; i++) _clean('x-$i'),
     ];
 
     final s = DuplicateSummary.of(items);
@@ -80,7 +85,7 @@ void main() {
           matches: [stagedMatchJson('a', batchUuid: 'b-1')],
         ),
       ),
-      clean('c'),
+      _clean('c'),
     ];
     expect(
       DuplicateSummary.of(items).line,
@@ -119,12 +124,12 @@ void main() {
 
   test('"No duplicates found" only when every report has full coverage', () {
     expect(
-      DuplicateSummary.of([clean('a'), clean('b')]).line,
+      DuplicateSummary.of([_clean('a'), _clean('b')]).line,
       'No duplicates found',
     );
 
     final partial = DuplicateSummary.of([
-      clean('a'),
+      _clean('a'),
       reviewItem(
         'b',
         check: duplicateCheckJson(exact: coverageJson(pending: 12)),
@@ -134,11 +139,13 @@ void main() {
     expect(partial.line, isNot(contains('No duplicates')));
     expect(partial.footnotes, ['12 library tracks not yet scanned']);
   });
+}
 
+void _footnoteTests() {
   test('a report not checked yet (null) is counted as such, never as '
       'empty', () {
     final s = DuplicateSummary.of([
-      clean('a'),
+      _clean('a'),
       reviewItem('b'),
       reviewItem('c'),
     ]);
@@ -228,5 +235,20 @@ void main() {
     final s = DuplicateSummary.of(const []);
     expect(s.line, isNull);
     expect(s.footnotes, isEmpty);
+  });
+}
+
+void _equalityTests() {
+  test('summaries are equal by their line and footnotes', () {
+    DuplicateSummary of(int notComparable) => DuplicateSummary.of([
+      reviewItem(
+        'a',
+        check: duplicateCheckJson(
+          fingerprint: coverageJson(notComparable: notComparable),
+        ),
+      ),
+    ]);
+    expect(of(4), of(4));
+    expect(of(4), isNot(of(5)));
   });
 }

@@ -4,7 +4,8 @@
 // Only the "+N more" expansion is local.
 import 'package:flutter/material.dart';
 import 'package:frontend/models/audio_preview.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_answer.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart'
     show ReviewItemView, previewPlaying;
 import 'package:frontend/ui/preview_controller.dart';
@@ -45,17 +46,17 @@ class _UploadDuplicateBannerState extends State<UploadDuplicateBanner> {
             onPressed: view.useExistingTrackUuid != null && idle
                 ? controls.useExisting
                 : null,
-            child: const Text('Use existing track'),
+            child: Text(DuplicateAnswer.useExistingTrack.label),
           ),
           if (banner.needsChoice)
             TextButton(
               onPressed: view.canDecideDuplicates && idle
                   ? () => controls.chooseDuplicates(DuplicateGroup.library)
                   : null,
-              child: const Text('Import as separate track'),
+              child: Text(DuplicateAnswer.importAsSeparateTrack.label),
             )
           else
-            const Text('It will be imported as a separate track.'),
+            Text(duplicateChosenText(DuplicateGroup.library)),
         ];
       case DuplicateBannerKind.fingerprintLibrary:
         return [
@@ -63,7 +64,7 @@ class _UploadDuplicateBannerState extends State<UploadDuplicateBanner> {
             onPressed: view.dontImportTrackUuid != null && idle
                 ? controls.dontImport
                 : null,
-            child: const Text("Don't import"),
+            child: Text(DuplicateAnswer.dontImport.label),
           ),
         ];
       case DuplicateBannerKind.exactStaged:
@@ -73,10 +74,10 @@ class _UploadDuplicateBannerState extends State<UploadDuplicateBanner> {
               onPressed: view.canDecideDuplicates && idle
                   ? () => controls.chooseDuplicates(DuplicateGroup.staged)
                   : null,
-              child: const Text('Import both'),
+              child: Text(DuplicateAnswer.importBoth.label),
             )
           else
-            const Text('Both files will be imported.'),
+            Text(duplicateChosenText(DuplicateGroup.staged)),
         ];
       case DuplicateBannerKind.fingerprintStaged:
         return const [];
