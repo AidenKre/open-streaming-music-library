@@ -1,28 +1,26 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// The settings of this device in memory, and the rows that features would add
-/// to the Settings page for them.
-class ScenarioSettings extends SettingsNotifier {
-  @override
-  Future<AppSettings> build() async =>
-      const AppSettings().withValue(Setting.downloadQuality, '192');
-
-  @override
-  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
-      state = AsyncData(state.requireValue.withValue(setting, value));
-
-  static List<Override> get overrides => [
-    settingsProvider.overrideWith(ScenarioSettings.new),
-    libraryToolsProvider.overrideWithValue(LibraryTool.values),
-    contributedSettingsRowsProvider.overrideWithValue(_rows),
-  ];
-}
+/// Made-up settings of this device, and the rows that features would add to the
+/// Settings page for them.
+///
+/// Storing a setting never ends here, and until it does the page shows the new
+/// value.
+List<Override> settingsOverrides() => [
+  settingsProvider.overrideWithBuild(
+    (_, _) => const AppSettings().withValue(Setting.downloadQuality, '192'),
+  ),
+  sharedPreferencesProvider.overrideWith((_) => Completer<Never>().future),
+  libraryToolsProvider.overrideWithValue(LibraryTool.values),
+  contributedSettingsRowsProvider.overrideWithValue(_rows),
+];
 
 void _ignore() {}
 

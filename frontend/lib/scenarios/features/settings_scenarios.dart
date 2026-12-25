@@ -30,7 +30,7 @@ ScenarioScreen _settings() {
 
   return ScenarioScreen(
     home: openSettings(),
-    overrides: ScenarioSettings.overrides,
+    overrides: settingsOverrides(),
     opener: (context, openerRef) {
       ref = openerRef;
       return SwitchOpener(context, ref);

@@ -262,12 +262,9 @@ class _Title extends StatelessWidget {
   Widget build(BuildContext context) => MatchedText(
     title,
     searched: searched,
-    style: context.osml
-        .type(isSmall ? .body : .title)
-        .copyWith(
-          color: context.osml.color(.text),
-          fontWeight: FontWeight.w600,
-        ),
+    step: isSmall ? .body : .title,
+    ink: .text,
+    isBold: true,
   );
 }
 
@@ -278,13 +275,8 @@ class _Note extends StatelessWidget {
   final String searched;
 
   @override
-  Widget build(BuildContext context) => MatchedText(
-    note,
-    searched: searched,
-    style: context.osml
-        .type(.detail)
-        .copyWith(color: context.osml.color(.textMuted)),
-  );
+  Widget build(BuildContext context) =>
+      MatchedText(note, searched: searched, step: .detail, ink: .textMuted);
 }
 
 class _Value extends StatelessWidget {
