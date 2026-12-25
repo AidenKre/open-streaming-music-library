@@ -9,14 +9,14 @@ class ListStatusMessage extends StatelessWidget {
 
   final String message;
 
-  /// Keep clear of the shell's floating bottom chrome. False where the
-  /// caller already pads for it (inside Search's feed).
+  /// Keep clear of what the frame lays over the end of the page. False where
+  /// the caller already pads for it (inside Search's feed).
   final bool padForChrome;
 
   @override
   Widget build(BuildContext context) {
-    // Centred in the space the shell's floating bottom chrome leaves;
-    // the top is the page's own (an AppBar, or a root's padded header).
+    // Centred in the space that the frame leaves uncovered; the top is the
+    // page's own (an AppBar, or a root's padded header).
     final bottom = padForChrome ? ShellChromeInsets.of(context).bottom : 0.0;
     return Padding(
       padding: EdgeInsets.only(bottom: bottom),
@@ -62,7 +62,7 @@ class LoadFailureNotice extends StatelessWidget {
   /// The key of the Retry button.
   final Key? retryKey;
 
-  /// Keep the full-size notice clear of the shell's floating bottom chrome.
+  /// Keep the full-size notice clear of what the frame lays over the page.
   /// False inside a scrolling page that already ends above it.
   final bool padForChrome;
 

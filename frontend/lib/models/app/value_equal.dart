@@ -1,0 +1,24 @@
+import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
+
+/// Equal to another object of the same type whose [fields] are equal. Lists
+/// and maps in [fields] are compared by what they hold.
+@immutable
+abstract class ValueEqual {
+  const ValueEqual();
+
+  static const _content = DeepCollectionEquality();
+
+  /// Every field of the class.
+  @protected
+  List<Object?> get fields;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ValueEqual &&
+      other.runtimeType == runtimeType &&
+      _content.equals(other.fields, fields);
+
+  @override
+  int get hashCode => Object.hash(runtimeType, _content.hash(fields));
+}

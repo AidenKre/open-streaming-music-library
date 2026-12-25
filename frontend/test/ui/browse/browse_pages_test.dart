@@ -40,7 +40,7 @@ void main() {
   Future<BuildContext> pumpHost(WidgetTester tester) async {
     late BuildContext host;
     await tester.pumpWidget(
-      h.wrap(
+      h.wrapSignedIn(
         Builder(
           builder: (context) {
             host = context;
@@ -53,7 +53,6 @@ void main() {
   }
 
   for (final (destination, title, hint) in [
-    (BrowseDestination.artists, 'Artists', 'Search artists'),
     (BrowseDestination.albums, 'Albums', 'Search albums'),
     (BrowseDestination.tracks, 'Tracks', 'Search tracks'),
   ]) {
@@ -76,6 +75,18 @@ void main() {
       await teardownTree(tester);
     });
   }
+
+  // The frame has the bar above the root of the Library tab.
+  testWidgets('the Artists page has no bar, but the chip and the in-page '
+      'search', (tester) async {
+    await tester.pumpWidget(h.wrap(const ArtistsBrowsePage()));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byType(FilterBar), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Search artists'), findsOneWidget);
+    expect(find.text('Ann'), findsOneWidget);
+    await teardownTree(tester);
+  });
 
   testWidgets('Downloaded entry opens the Downloaded page with a back bar', (
     tester,

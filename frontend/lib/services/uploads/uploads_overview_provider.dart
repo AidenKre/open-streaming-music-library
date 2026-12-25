@@ -5,10 +5,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadUsage;
+import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart'
@@ -24,6 +24,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart'
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// [listenable]'s value, re-read whenever it changes.
 T _live<T>(Ref ref, ValueListenable<T> listenable) {
@@ -72,9 +73,9 @@ final uploadRunCountsProvider = StreamProvider<Map<String, Map<String, int>>>((
   }();
 });
 
-/// The current binding's top-level intent counts by the store's derived group
-/// keys (a ZIP's files are counted under their archive): one grouped query;
-/// empty without a binding.
+/// The current binding's counts of the list's rows by the store's derived
+/// group keys (a ZIP's files are counted under their archive, a dismissed
+/// upload not at all): one grouped query; empty without a binding.
 final uploadStateCountsProvider = StreamProvider<Map<String, int>>((ref) {
   final store = ref.read(uploadIntentStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
@@ -96,10 +97,10 @@ class UploadsListReads {
   final UploadIntentStore _store;
   final ServerBindingRepository _binding;
 
-  /// The number of top-level rows, live: the sum of the grouped counts (every
-  /// top-level row is in exactly one group), emitted again only when the
-  /// number differs.
-  Stream<int> watchRowCount() async* {
+  /// The number of listed rows under [filter], live: the sum of their
+  /// grouped counts (every listed row is in exactly one group), emitted
+  /// again only when the number differs.
+  Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) async* {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) {
       yield 0;
@@ -107,21 +108,28 @@ class UploadsListReads {
     }
     yield* _store
         .watchTopLevelCounts(token)
-        .map((groups) => groups.values.fold<int>(0, (a, b) => a + b))
+        .map((groups) => UploadIntentStore.countUnder(groups, filter))
         .distinct();
   }
 
-  /// [limit] rows from [offset], in the list's order, live.
+  /// [limit] rows of those under [filter] from [offset], in the list's order,
+  /// live.
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    UploadFilter filter = UploadFilter.all,
   }) async* {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) {
       yield const <UploadIntentRecord>[];
       return;
     }
-    yield* _store.watchPage(token, offset: offset, limit: limit);
+    yield* _store.watchPage(
+      token,
+      offset: offset,
+      limit: limit,
+      filter: filter,
+    );
   }
 }
 
@@ -154,9 +162,10 @@ final uploadBatchesProvider = Provider<Map<String, UploadBatch>>(
 );
 
 /// What the tally lines read besides the batches: the run each batch belongs
-/// to and, per run with a `failed` row, the rows the app cancelled itself. Read
-/// again whenever the run counts or the batches change. With no batch and no
-/// run holding a `failed` row nothing is read at all.
+/// to; per run with a `failed` row, the rows the app cancelled itself; and,
+/// when a run has a `duplicate` row, those never sent. Read again whenever the
+/// run counts or the batches change. With no batch and no such row nothing is
+/// read at all.
 final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
   final runCounts = ref.watch(uploadRunCountsProvider).value ?? const {};
   final batches = ref.watch(uploadBatchesProvider);
@@ -164,12 +173,15 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
     for (final e in runCounts.entries)
       if ((e.value[ServerItemState.failed] ?? 0) > 0) e.key,
   ];
+  final skipped = runCounts.values.any(
+    (byState) => (byState[ServerItemState.duplicate] ?? 0) > 0,
+  );
   const none = UploadTallyReads(
     batchRuns: {},
     selfCancelled: {},
     batchesRead: {},
   );
-  if (batches.isEmpty && failedRuns.isEmpty) return none;
+  if (batches.isEmpty && failedRuns.isEmpty && !skipped) return none;
   final token = (await ref.read(serverBindingRepositoryProvider).current())
       ?.localBindingId;
   if (token == null) return none;
@@ -183,11 +195,12 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
       for (final run in failedRuns)
         run: await store.selfCancelledCounts(token, run),
     },
+    skippedUnsent: skipped ? await store.skippedUnsentCounts(token) : const {},
   );
 });
 
 /// What the Uploads page shows; null until the counts have loaded. It reads
-/// no intent row: the totals are the grouped counts of the top-level rows.
+/// no intent row: the totals are the grouped counts of the list's rows.
 final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // Listened (not watched) so the block starts loading with the intents
   // without rebuilding this provider while they are still on their way.
