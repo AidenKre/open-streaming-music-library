@@ -78,11 +78,16 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       await _syncFresh(sendsBatches: false) is NoSyncLine;
 
   /// The server has said, outside a sync, that its file of [uuidId] is the one
-  /// with the number [version]. When that is news a sync is started, for what
-  /// else has changed with the file; it is not waited for.
-  Future<void> storeFileVersion(String uuidId, int version) async {
+  /// with the number [version], in [codec]. When that is news a sync is
+  /// started, for what else has changed with the file; it is not waited for.
+  Future<void> storeFileVersion(
+    String uuidId,
+    int version, {
+    required String? codec,
+  }) async {
     final db = ref.read(databaseProvider);
-    if (await db.raiseFileVersion(uuidId, version) && ref.mounted) {
+    if (await db.raiseFileVersion(uuidId, version, codec: codec) &&
+        ref.mounted) {
       unawaited(syncFresh());
     }
   }

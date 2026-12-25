@@ -1,11 +1,16 @@
 // Presses of Next, Previous and a row that come faster than they are carried
 // out, or while a sync runs.
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/running_queue.dart';
 
 void main() {
   _duringSyncTests();
+  _deletedPlayingTests();
+  _deletedStretchTests();
+  _manyDeletionsTests();
   _countTests();
   _lateReportTests();
 }
@@ -54,6 +59,116 @@ void _duringSyncTests() {
     await _expectPlays(queue, 't1');
     await queue.player.skipPrevious();
     await _expectPlays(queue, 't5');
+  });
+}
+
+void _deletedPlayingTests() {
+  for (final (deleted, press, landing) in const [
+    (['t2', 't3', 't10'], 'Next', 't11'),
+    (['t2', 't3', 't10'], 'Previous', 't9'),
+    (['t10'], 'Next', 't11'),
+    (['t9', 't10', 't11'], 'Next', 't12'),
+    (['t9', 't10', 't11'], 'Previous', 't8'),
+  ]) {
+    test('$press goes to $landing after a sync has removed $deleted, the '
+        'playing t10 with them', () async {
+      final queue = await _playing(14, at: 't10');
+      final changed = await queue.syncDeletes(deleted);
+      await _press(queue, next: press == 'Next');
+      await _expectPlays(queue, landing);
+
+      final loads = queue.engine.seedCalls.length;
+      await queue.player.reconcileAfterSyncQueueMutation(changed);
+      await _expectPlays(queue, landing);
+      expect(queue.engine.seedCalls, hasLength(loads));
+    });
+  }
+
+  test('Next does nothing when the removed track was the last one, and '
+      'Previous goes to the one before it', () async {
+    final queue = await _playing(6, at: 't5');
+    await queue.syncDeletes(['t1', 't5']);
+    final sound = queue.sound();
+    await queue.player.skipNext();
+    expect(queue.sound(), sound);
+    await queue.player.skipPrevious();
+    await _expectPlays(queue, 't4');
+  });
+
+  test('Next goes to the second track when the removed one was the '
+      'first', () async {
+    final queue = await _playing(6, at: 't0');
+    await queue.syncDeletes(['t0']);
+    await queue.player.skipNext();
+    await _expectPlays(queue, 't1');
+  });
+
+  test('Previous counts from the track that sounds when the player has gone on '
+      'into a removed one', () async {
+    final queue = await _playing(6, at: 't2');
+    final next = (await queue.itemIds())[3];
+    await queue.syncDeletes(['t3']);
+    queue.engine.playOnTo(next);
+    await pumpEventQueue();
+    await queue.player.skipPrevious();
+    await _expectPlays(queue, 't2');
+  });
+}
+
+Future<void> _press(RunningQueue queue, {required bool next}) =>
+    next ? queue.player.skipNext() : queue.player.skipPrevious();
+
+/// Everything that is loaded around the playing track is removed with it.
+void _deletedStretchTests() {
+  for (final (next, landing) in const [(true, 't75'), (false, 't4')]) {
+    test('${next ? 'Next' : 'Previous'} goes past a long removed stretch to '
+        '$landing', () async {
+      final queue = await _playing(80, at: 't20');
+      await queue.syncDeletes(_tracks(75).sublist(5));
+      await _press(queue, next: next);
+      await _expectPlays(queue, landing);
+    });
+  }
+
+  test('at the end of the queue Next does nothing after a long stretch was '
+      'removed, and Previous goes to the track before it', () async {
+    final queue = await _playing(20, at: 't19');
+    await queue.syncDeletes(_tracks(20).sublist(5));
+    final sound = queue.sound();
+    await queue.player.skipNext();
+    expect(queue.sound(), sound);
+    await queue.player.skipPrevious();
+    await _expectPlays(queue, 't4');
+  });
+}
+
+void _manyDeletionsTests() {
+  test('over many syncs that remove the playing track, each press goes to the '
+      'nearest track left on its side', () async {
+    final queue = await _playing(150, at: 't70');
+    final random = Random(5);
+    for (var step = 0; step < 25; step++) {
+      final before = await queue.uuids();
+      final at = before.indexOf(queue.shown.$1!);
+      final gone = {
+        at,
+        for (var i = 0; i < 4; i++) max(0, at - 4) + random.nextInt(9),
+      };
+      final next = random.nextBool();
+      var landing = at;
+      while (gone.contains(landing)) {
+        landing += next ? 1 : -1;
+      }
+
+      final changed = await queue.syncDeletes([
+        for (final i in gone) before[i],
+      ]);
+      await _press(queue, next: next);
+      await _expectPlays(queue, before[landing]);
+      await queue.player.reconcileAfterSyncQueueMutation(changed);
+      await _expectPlays(queue, before[landing]);
+      await queue.expectLoadedAsStored();
+    }
   });
 }
 

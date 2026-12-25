@@ -29,6 +29,14 @@ class LoadedQueue {
     );
   }
 
+  /// Where a move in [direction] from the entry [shown] counts from, and
+  /// whether the entry at that place is itself the one to go to.
+  Future<({int place, bool isIncluded})> startOfMove(
+    int sessionId,
+    int? shown,
+    PlayOrderDirection direction,
+  ) => throw UnimplementedError();
+
   /// Loads what the store has behind [playing] in place of what was loaded
   /// there.
   Future<void> replaceFuture(int sessionId, QueuePlaybackEntry playing) async {

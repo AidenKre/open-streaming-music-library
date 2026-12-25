@@ -55,16 +55,40 @@ void _fileVersions() {
     ]);
     expect(await versions(), [4, 4]);
 
-    expect(await db.raiseFileVersion('a', 3), isFalse);
-    expect(await db.raiseFileVersion('a', 4), isFalse);
+    expect(await db.raiseFileVersion('a', 3, codec: null), isFalse);
+    expect(await db.raiseFileVersion('a', 4, codec: null), isFalse);
     expect(await versions(), [4, 4]);
-    expect(await db.raiseFileVersion('a', 5), isTrue);
+    expect(await db.raiseFileVersion('a', 5, codec: null), isTrue);
     expect(await versions(), [4, 5]);
 
     await syncEntries(db, token, [
       _upsert('b', entry: 3, size: 1, bitDepth: 16, fileVersion: 6),
     ]);
     expect(await versions(), [6, 5]);
+  });
+}
+
+void _fileCodecs() {
+  test('a newer file told outside a sync brings its codec with its version, an '
+      'older one neither', () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db);
+    await syncEntries(db, token, [
+      _upsert('b', entry: 1, size: 1, bitDepth: 16, fileVersion: 4),
+      _upsert('a', entry: 2, size: 1, bitDepth: 16, fileVersion: 4),
+    ]);
+    expect(await db.serverFileOf('a'), (version: 4, codec: null));
+
+    await db.raiseFileVersion('a', 5, codec: 'alac');
+    expect(await db.serverFileOf('a'), (version: 5, codec: 'alac'));
+    expect(await db.serverFileOf('b'), (version: 4, codec: null));
+
+    await db.raiseFileVersion('a', 5, codec: 'flac');
+    await db.raiseFileVersion('a', 4, codec: 'flac');
+    expect(await db.serverFileOf('a'), (version: 5, codec: 'alac'));
+    await db.raiseFileVersion('a', 6, codec: null);
+    expect(await db.serverFileOf('a'), (version: 6, codec: null));
+    expect(await db.serverFileOf('gone'), isNull);
   });
 }
 
@@ -160,6 +184,7 @@ void _waitingEdits() => group('a new size', () {
 
 void main() {
   _fileVersions();
+  _fileCodecs();
   _firstArrival();
   _laterArrival();
   _waitingEdits();

@@ -362,13 +362,17 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// The server has refused a stream of [trackUuid]: its file is the one with
   /// [version] by now.
-  Future<void> _loadNewFile(String trackUuid, int version) async {
+  Future<void> _loadNewFile(
+    String trackUuid,
+    int version,
+    String? codec,
+  ) async {
     _issues.publish(
       PlaybackSourceFailed(trackUuid, SourceFailureKind.replacedOnServer),
     );
     await ref
         .read(trackSyncProvider.notifier)
-        .storeFileVersion(trackUuid, version);
+        .storeFileVersion(trackUuid, version, codec: codec);
     _runTask('new files', _loadNewFiles);
   }
 
@@ -2263,14 +2267,14 @@ class QueuePlayer extends Notifier<AudioState>
     final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
     final uuid = entry?.uuidId ?? trackUuid;
     if (uuid == null) return;
-    final (:kind, :newVersion) = await _classifier.classify(
+    final (:kind, :newVersion, :newCodec) = await _classifier.classify(
       trackUuid: uuid,
       filePath: sourcePath,
       streamedVersion: source?.fileVersion,
       uncertain: false,
     );
     // Stopped or moved on meanwhile: the old source would still play later.
-    if (newVersion != null) return _loadNewFile(uuid, newVersion);
+    if (newVersion != null) return _loadNewFile(uuid, newVersion, newCodec);
     // The listener moved on (every user move and new seed starts a new run)
     // or the run ended while this was checked: stale, nothing is written. A
     // natural advance is not a move.

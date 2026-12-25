@@ -290,10 +290,19 @@ class AppDatabase extends _$AppDatabase
     }),
   );
 
+  /// The version and the codec of the server's file of [uuidId], as far as they
+  /// are known here. Null for a track that is not in the library.
+  Future<({int? version, String? codec})?> serverFileOf(String uuidId) =>
+      throw UnimplementedError();
+
   /// The server has said, outside a sync, that its file of [uuidId] is the one
-  /// with the number [version]. Whether that is news here: a sync may have
-  /// brought it already, or a newer one.
-  Future<bool> raiseFileVersion(String uuidId, int version) async {
+  /// with the number [version], in [codec]. Whether that is news here: a sync
+  /// may have brought it already, or a newer one.
+  Future<bool> raiseFileVersion(
+    String uuidId,
+    int version, {
+    required String? codec,
+  }) async {
     final raised =
         await (update(tracks)..where(
               (t) =>

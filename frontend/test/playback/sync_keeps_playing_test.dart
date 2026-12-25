@@ -12,6 +12,7 @@ const _place = Duration(seconds: 30);
 void main() {
   _otherTrackTests();
   _playingTrackTests();
+  _playedOnTests();
   _engineTests();
   _readAheadTests();
   _manyStepsTests();
@@ -97,6 +98,55 @@ void _playingTrackTests() {
     expect(queue.shown, ('b', Duration.zero, true));
     expect(await queue.storedPlace(), ('b', 0));
     await queue.expectLoadedAsStored();
+  });
+}
+
+/// a plays and a sync deletes [deleted]; the player goes on into b, which it
+/// still holds, and is [_place] into it when the sync ends.
+Future<RunningQueue> _playedOnInto(
+  List<String> uuids, {
+  required List<String> deleted,
+  bool paused = false,
+}) async {
+  final queue = await RunningQueue.create(uuids);
+  await queue.start(uuids, at: 'a');
+  final b = (await queue.itemIds())[uuids.indexOf('b')];
+  final changed = await queue.syncDeletes(deleted);
+  queue.engine.playOnTo(b);
+  await pumpEventQueue();
+  await queue.playTo(_place);
+  if (paused) await queue.player.pause();
+  await queue.player.reconcileAfterSyncQueueMutation(changed);
+  await queue.settled();
+  return queue;
+}
+
+void _playedOnTests() {
+  for (final paused in [false, true]) {
+    test('a player that has gone on into a deleted track and is '
+        '${paused ? 'paused' : 'playing'} there goes to the start of the one '
+        'after it', () async {
+      final queue = await _playedOnInto(
+        ['z', 'a', 'b', 'c', 'd'],
+        deleted: ['z', 'b'],
+        paused: paused,
+      );
+      expect(queue.engine.currentUuid, 'c');
+      expect(queue.engine.seedCalls.last.initialPosition, Duration.zero);
+      expect(queue.engine.wantsPlaying, !paused);
+      expect(queue.shown, ('c', Duration.zero, !paused));
+      expect(await queue.storedPlace(), ('c', 0));
+      await queue.expectLoadedAsStored();
+    });
+  }
+
+  test('a player that has gone on into the deleted last track rests at the '
+      'start of the one before it', () async {
+    final queue = await _playedOnInto(['a', 'b'], deleted: ['b']);
+    expect(queue.engine.currentUuid, 'a');
+    expect(queue.engine.wantsPlaying, isFalse);
+    expect(queue.shown, ('a', Duration.zero, false));
+    expect(await queue.storedPlace(), ('a', 0));
   });
 }
 

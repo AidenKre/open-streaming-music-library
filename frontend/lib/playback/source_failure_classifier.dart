@@ -11,12 +11,16 @@ import 'package:frontend/providers/providers.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// What the server says of a track: the HTTP status, null when there was no
-/// answer, and the version of the track's file, null when it was not told.
-typedef TrackAnswer = ({int? status, int? fileVersion});
+/// answer, and the version and codec of the track's file, null when not told.
+typedef TrackAnswer = ({int? status, int? fileVersion, String? codec});
 
-/// What a source failure means. [newVersion] is the version of the file that
-/// the server has now, only with [SourceFailureKind.replacedOnServer].
-typedef SourceFailureVerdict = ({SourceFailureKind kind, int? newVersion});
+/// What a source failure means. [newVersion] and [newCodec] are of the file
+/// that the server has now, only with [SourceFailureKind.replacedOnServer].
+typedef SourceFailureVerdict = ({
+  SourceFailureKind kind,
+  int? newVersion,
+  String? newCodec,
+});
 
 /// Decides what a source failure means (decide-only, like the
 /// target resolver). The plugin's error carries no HTTP status, so:
@@ -75,6 +79,7 @@ class SourceFailureClassifier {
       return (
         kind: SourceFailureKind.replacedOnServer,
         newVersion: answer.fileVersion,
+        newCodec: null,
       );
     }
     return _verdict(switch (answer.status) {
@@ -85,7 +90,7 @@ class SourceFailureClassifier {
   }
 
   static SourceFailureVerdict _verdict(SourceFailureKind kind) =>
-      (kind: kind, newVersion: null);
+      (kind: kind, newVersion: null, newCodec: null);
 }
 
 /// The bounded authoritative check (5 s), through the existing
@@ -98,12 +103,12 @@ Future<TrackAnswer> askTrackVia(
 }) async {
   try {
     final track = await api.getTrack(trackUuid).timeout(timeout);
-    return (status: 200, fileVersion: track.fileVersion);
+    return (status: 200, fileVersion: track.fileVersion, codec: null);
   } on ApiException catch (error) {
-    return (status: error.statusCode, fileVersion: null);
+    return (status: error.statusCode, fileVersion: null, codec: null);
   } catch (_) {
     // Timeout, network failure: no answer.
-    return (status: null, fileVersion: null);
+    return (status: null, fileVersion: null, codec: null);
   }
 }
 

@@ -12,7 +12,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/stream_uris.dart';
-import 'package:frontend/providers/track_codec_lookup_provider.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:riverpod/riverpod.dart';
@@ -37,16 +37,18 @@ class PreviewSourceUris {
     required Future<bool> Function() mayAttachToken,
     required bool Function() isOffline,
     LocalSourcePolicy? localSources,
-    Future<String?> Function(String trackUuid)? sourceCodecOf,
+    Future<({int? version, String? codec})?> Function(String trackUuid)?
+    serverFileOf,
   }) : _baseUrl = baseUrl,
        _mediaToken = mediaToken,
        _mayAttachToken = mayAttachToken,
        _isOffline = isOffline,
        _localSources = localSources ?? LocalSourcePolicy(),
-       _sourceCodecOf = sourceCodecOf ?? ((_) async => null);
+       _serverFileOf = serverFileOf ?? ((_) async => null);
 
   final LocalSourcePolicy _localSources;
-  final Future<String?> Function(String trackUuid) _sourceCodecOf;
+  final Future<({int? version, String? codec})?> Function(String trackUuid)
+  _serverFileOf;
   final String _baseUrl;
   final String? _mediaToken;
   final Future<bool> Function() _mayAttachToken;
@@ -85,7 +87,7 @@ class PreviewSourceUris {
   /// original plays), never a failed preview.
   Future<String?> _codecOf(String trackUuid) async {
     try {
-      return await _sourceCodecOf(trackUuid);
+      return (await _serverFileOf(trackUuid))?.codec;
     } catch (error) {
       developer.log('Codec lookup failed: $error', name: 'PreviewSourceUris');
       return null;
@@ -103,7 +105,7 @@ final previewSourceUrisProvider = Provider<PreviewSourceUris>((ref) {
     // Offline, or the server check failed (as playback).
     isOffline: () => ref.read(streamsUnavailableProvider)(),
     localSources: ref.read(localSourcePolicyProvider),
-    sourceCodecOf: ref.read(trackSourceCodecLookupProvider),
+    serverFileOf: (uuid) => ref.read(databaseProvider).serverFileOf(uuid),
   );
 });
 
