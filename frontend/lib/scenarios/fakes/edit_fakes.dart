@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/order_text.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/edit_outbox.dart';
@@ -26,13 +27,14 @@ class ScenarioEdits implements EditOutbox {
   Stream<bool> watchPendingMasterWrite(String uuidId) => Stream.value(false);
 
   @override
-  Future<List<String>> fieldSuggestions(String fieldKey, String prefix) async =>
-      [
-        if (fieldKey == 'artist')
-          for (final artist in sampleLibrary.artists)
-            if (artist.name.toLowerCase().startsWith(prefix.toLowerCase()))
-              artist.name,
-      ];
+  Future<List<String>> fieldSuggestions(
+    String fieldKey,
+    String prefix,
+  ) async => [
+    if (fieldKey == 'artist')
+      for (final artist in sampleLibrary.artists)
+        if (orderText(artist.name).startsWith(orderText(prefix))) artist.name,
+  ];
 
   @override
   Future<EditSavePlan> planSave(

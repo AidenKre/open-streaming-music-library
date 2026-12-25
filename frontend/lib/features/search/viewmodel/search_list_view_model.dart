@@ -34,7 +34,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
     () => ref,
     onBusy: (_) => state = currentState(),
   );
-  late final _refresh = LibraryRefresh(() => ref, onEnd: _readAgain);
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) => _readAgain());
 
   /// As the last [filterFor] or press left them.
   @protected

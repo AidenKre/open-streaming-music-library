@@ -14,6 +14,7 @@
 //    claim and is never shown as 0.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/duplicates_header.dart';
 import 'package:frontend/services/duplicates/duplicates_header.dart';
 
 const _tool =

@@ -252,8 +252,7 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
   }
 
   /// Possible duplicates. The defaults throw: the delete-jobs model
-  /// never calls them. The Possible duplicates tests (test/ui/duplicates/)
-  /// set the ones they need.
+  /// never calls them. A test of possible duplicates sets the ones it needs.
   Future<DuplicatePairPageDto> Function(
     String? status,
     String? after,

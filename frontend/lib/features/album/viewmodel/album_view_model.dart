@@ -30,7 +30,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   late final _runner = LibraryActionRunner(() => ref, onBusy: (_) => _show());
 
   /// The page follows the library, and has nothing to read again.
-  late final _refresh = LibraryRefresh(() => ref, onEnd: () {});
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) {});
   late AlbumReading _reading;
   List<AlbumTrackRow> _shownRows = const [];
   bool _isSelecting = false;
