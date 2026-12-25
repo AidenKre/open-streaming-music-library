@@ -8,8 +8,8 @@ import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 /// The stretch of the stored queue that the engine holds, brought up to date
-/// after the store has changed, and where a move from it goes. Its steps run
-/// in the playback lane.
+/// after the store has changed, where a move from it goes, and the seek that is
+/// on its way in it. Its steps run in the playback lane.
 class LoadedQueue {
   LoadedQueue(this._queue, this._engine, this._window, this._targets);
 

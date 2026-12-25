@@ -63,6 +63,27 @@ void _playableTests() {
     h.goOnline();
     await h.shows((state) => state.selection == _playable(1));
   });
+
+  test('while the server could not be checked only what is on the device can '
+      'be started, and the reason names the server', () async {
+    final h = await AlbumHarness.create();
+    await h.open();
+    h.commands()
+      ..pressSelect()
+      ..tapRow('f');
+    expect(h.state().selection, _playable(1));
+
+    h.isServerBlocked = true;
+    const unchecked = AlbumSelection(
+      count: 1,
+      canPlay: false,
+      playOffReason: 'Unavailable until the server answers',
+    );
+    await h.shows((state) => state.selection == unchecked);
+
+    h.commands().tapRow('g');
+    expect(h.state().selection, _playable(2));
+  });
 }
 
 void _unreadTests() {
