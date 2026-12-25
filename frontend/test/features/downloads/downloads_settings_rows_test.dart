@@ -5,6 +5,9 @@ import 'package:frontend/models/app/destination.dart';
 import 'downloads_harness.dart';
 
 void main() {
+  // The Settings page asks the platform what may move.
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   _rowTests();
   _linkTests();
 }

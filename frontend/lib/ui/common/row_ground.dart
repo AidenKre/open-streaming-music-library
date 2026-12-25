@@ -9,7 +9,8 @@ enum RowEmphasis {
   /// For the row under the pointer.
   faint(0.6),
 
-  /// For a row that is picked or playing.
+  /// For a row that is picked or playing, or whose switch is on and changes the
+  /// whole app.
   full(1);
 
   const RowEmphasis(this._opacity);

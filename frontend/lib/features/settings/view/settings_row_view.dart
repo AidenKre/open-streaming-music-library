@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/view/settings_choices.dart';
 import 'package:frontend/features/settings/view/settings_row_texts.dart';
+import 'package:frontend/features/settings/view/settings_switch.dart';
 import 'package:frontend/features/settings/view/settings_value_row.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
 import 'package:frontend/ui/common/row_words.dart';
@@ -9,7 +10,6 @@ import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/reason_line.dart';
-import 'package:frontend/ui/design/switch.dart';
 
 /// The key of the row [id], which its first button is found by.
 Key settingsRowKey(String id) => ValueKey('settings.row.$id');
@@ -45,22 +45,11 @@ class SettingsRowView extends StatelessWidget {
   );
 
   Widget _rowIn({required bool isWide}) {
-    final SettingsRowState(:id, :title, :subtitle, :control) = row;
+    final SettingsRowState(:id, :title, :control) = row;
+    final subtitle = _subtitle(isWide: isWide);
     switch (control) {
-      case SwitchControl(:final isOn, :final lockedReason):
-        return _beside(
-          _texts([?subtitle], isWide: isWide, lockedReason: lockedReason),
-          isOn == null
-              ? null
-              : _InSwitchPlace(
-                  child: Switch(
-                    label: title,
-                    isOn: isOn,
-                    enabled: lockedReason == null,
-                    onChanged: (_) => commands.toggle(id),
-                  ),
-                ),
-        );
+      case SwitchControl():
+        return _switch(control, isWide: isWide);
       case ChoiceControl():
         return _choice(control, isWide: isWide);
       case LinkControl(:final label):
@@ -75,7 +64,7 @@ class SettingsRowView extends StatelessWidget {
           ),
         );
       case ActionControl(label: null, value: null):
-        return _action(control);
+        return _action(control, subtitle);
       case ActionControl(:final label, :final value):
         return _beside(
           _texts(
@@ -99,12 +88,37 @@ class SettingsRowView extends StatelessWidget {
     }
   }
 
+  String? _subtitle({required bool isWide}) =>
+      isWide ? row.subtitle : row.compactSubtitle ?? row.subtitle;
+
+  Widget _switch(SwitchControl control, {required bool isWide}) {
+    final SwitchControl(:isOn, :lockedReason) = control;
+    return SwitchRowGround(
+      control,
+      row: _beside(
+        _texts(
+          [?_subtitle(isWide: isWide)],
+          isWide: isWide,
+          lockedReason: lockedReason,
+        ),
+        isOn == null
+            ? null
+            : SettingsSwitch(
+                title: row.title,
+                isOn: isOn,
+                enabled: lockedReason == null,
+                onToggle: () => commands.toggle(row.id),
+              ),
+      ),
+    );
+  }
+
   Widget _choice(ChoiceControl control, {required bool isWide}) {
     final ChoiceControl(:labels, :chosenIndex, :lockedReason) = control;
     final chosen = chosenIndex == null ? null : labels[chosenIndex];
     return _beside(
       _texts(
-        [?chosen, ?row.subtitle],
+        [?chosen, ?_subtitle(isWide: isWide)],
         isWide: isWide,
         lockedReason: lockedReason,
       ),
@@ -170,7 +184,7 @@ class SettingsRowView extends StatelessWidget {
   );
 
   /// An action that has nothing to show is its button.
-  Widget _action(ActionControl control) => ConstrainedBox(
+  Widget _action(ActionControl control, String? subtitle) => ConstrainedBox(
     constraints: _room,
     child: Column(
       crossAxisAlignment: .start,
@@ -181,8 +195,7 @@ class SettingsRowView extends StatelessWidget {
           isBusy: control.isRunning,
           onTap: () => commands.press(row.id),
         ),
-        if (row.subtitle case final subtitle?)
-          SettingsRowNote(subtitle, searched: searched),
+        if (subtitle != null) SettingsRowNote(subtitle, searched: searched),
         if (control.lockedReason case final reason?) ReasonLine(reason),
         if (control.failure case final failure?) StatusLine.failed(failure),
       ],
@@ -195,6 +208,7 @@ class SettingsRowView extends StatelessWidget {
     final value = SettingsValueRow(
       row,
       control,
+      subtitle: _subtitle(isWide: isWide),
       searched: searched,
       link: link == null || !isWide
           ? null
@@ -220,27 +234,6 @@ class SettingsRowView extends StatelessWidget {
 
 const _aboveTitle = 2.0;
 const _change = 'Change';
-
-/// Holds a switch as far from the right end of a row as the others. Its target
-/// is a little higher than a button beside the texts of a row.
-class _InSwitchPlace extends StatelessWidget {
-  const _InSwitchPlace({required this.child});
-
-  final Widget child;
-
-  static const _right = 11.0;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: _right),
-    child: OverflowBox(
-      fit: .deferToChild,
-      minHeight: 0,
-      maxHeight: double.infinity,
-      child: child,
-    ),
-  );
-}
 
 /// 'Change' or another [label], on a wide layout in a frame.
 class _RowButton extends StatelessWidget {

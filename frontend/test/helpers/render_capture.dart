@@ -109,7 +109,7 @@ Future<List<String>> captureRenders(
                 child: Directionality(
                   textDirection: TextDirection.ltr,
                   child: DefaultTextStyle(
-                    style: TextStyle(fontFamily: saving ? _plainFamily : null),
+                    style: TextStyle(fontFamily: _plainFamily),
                     child: Builder(builder: builder),
                   ),
                 ),

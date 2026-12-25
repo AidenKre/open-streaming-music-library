@@ -26,7 +26,8 @@ import 'dart:io';
 /// per-file, so every test is still covered.
 const Map<String, String> excluded = <String, String>{
   'test/helpers/render_capture_test.dart':
-      'loads real fonts, which would change text sizes in later tests',
+      'checks that no font was loaded, but other tests load fonts, which stay '
+      'for the life of the process',
 };
 
 /// Escapes text for use inside a single-quoted Dart string literal.

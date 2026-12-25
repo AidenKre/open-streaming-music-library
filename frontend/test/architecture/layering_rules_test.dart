@@ -37,6 +37,33 @@ final _search = {
 String _importing(Iterable<String> targets) =>
     [for (final target in targets) "import 'package:frontend/$target';"].join();
 
+/// Packages for files, the network and databases.
+const _ioPackages = [
+  'dart:io',
+  'package:drift/drift.dart',
+  'package:file/file.dart',
+  'package:file_selector/file_selector.dart',
+  'package:flutter_cache_manager/flutter_cache_manager.dart',
+  'package:flutter_secure_storage/flutter_secure_storage.dart',
+  'package:http/http.dart',
+  'package:path_provider/path_provider.dart',
+  'package:shared_preferences/shared_preferences.dart',
+  'package:sqlite3/sqlite3.dart',
+];
+
+/// Expects one offence for each of [_ioPackages] that [file] imports, and for
+/// each that it exports.
+void _expectNoIoPackages(String file) {
+  for (final (word, does) in [('import', 'imports'), ('export', 'exports')]) {
+    expect(
+      _offences({
+        file: [for (final uri in _ioPackages) "$word '$uri';"].join(),
+      }),
+      [for (final uri in _ioPackages) '$file $does $uri'],
+    );
+  }
+}
+
 /// What the rules find in a lib/ of these files, as `<file> <what it does>`.
 List<String> _offences(Map<String, String> sources) {
   final lib = SourceTree(sources, package: 'frontend');
@@ -90,6 +117,7 @@ void _viewTests() {
 
   test('a view imports nothing of the model, the shell or the old pages', () {
     for (final view in [_page, _routes, 'features/album/view/parts/row.dart']) {
+      _expectNoIoPackages(view);
       expect(_offences({view: _importing(forbidden)}), [
         for (final target in forbidden) '$view imports $target',
       ]);
@@ -553,6 +581,7 @@ void _designLayerTests() {
         '$rain imports package:flutter/$look.dart',
       ]);
     }
+    _expectNoIoPackages(rain);
   });
 
   test('the design layer offers no number', () {
@@ -833,6 +862,7 @@ void _sharedWidgetTests() {
     expect(_offences({_sharedRow: _importing(forbidden)}), [
       for (final target in forbidden) '$_sharedRow imports $target',
     ]);
+    _expectNoIoPackages(_sharedRow);
     expect(
       _offences({
         _sharedRow: '''
@@ -1064,13 +1094,7 @@ void _scenarioTests() {
   test('the scenario code imports neither the network nor storage', () {
     const fake = 'scenarios/fakes/album_fakes.dart';
     const forbidden = [
-      'dart:io',
-      'package:drift/drift.dart',
-      'package:flutter_secure_storage/flutter_secure_storage.dart',
-      'package:http/http.dart',
-      'package:path_provider/path_provider.dart',
-      'package:shared_preferences/shared_preferences.dart',
-      'package:sqlite3/sqlite3.dart',
+      ..._ioPackages,
       'package:frontend/database/database.dart',
     ];
 
