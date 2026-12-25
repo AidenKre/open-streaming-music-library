@@ -172,8 +172,8 @@ void _lostConnectionTests() {
       h.coverWith(const OpenStats());
       // The connection counts as verified still, as it does in the app.
       h.goOffline();
-      await h.release(call);
       h.server.held.clear();
+      await h.release(call);
       await pumpEventQueue();
       expect((h.lists.length, h.summaries), (1, 1));
       expect(h.deletions.unfinishedReads, 1);

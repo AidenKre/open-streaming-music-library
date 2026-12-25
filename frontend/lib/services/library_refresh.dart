@@ -6,6 +6,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/history/history_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The refresh button of a page, for its view model: one library sync at a
@@ -13,15 +14,19 @@ import 'package:riverpod/riverpod.dart';
 class LibraryRefresh {
   /// [ref] gives the view model's current ref: each `build` has a new one.
   /// [onEnd] is called after every sync, until the view model ends, with how it
-  /// ended: null when none did.
+  /// ended: null when none did. [withHistory] syncs the listening history too,
+  /// which alone brings the listens of other devices.
   LibraryRefresh(
     Ref Function() ref, {
     required void Function(SyncLine? end) onEnd,
+    bool withHistory = false,
   }) : _ref = ref,
-       _onEnd = onEnd;
+       _onEnd = onEnd,
+       _withHistory = withHistory;
 
   final Ref Function() _ref;
   final void Function(SyncLine? end) _onEnd;
+  final bool _withHistory;
 
   /// The sync that is under way.
   Future<void>? _running;
@@ -36,8 +41,17 @@ class LibraryRefresh {
     if (_ref().mounted) _onEnd(end);
   });
 
-  /// How the sync ended: null when none did.
   Future<SyncLine?> _sync() async {
+    if (!_withHistory) return _syncLibrary();
+    final history = _ref().read(historyRunnerProvider)
+      ..request('refresh', bypassBackoff: true);
+    final end = await _syncLibrary();
+    await history.whenIdle();
+    return end;
+  }
+
+  /// How the sync ended: null when none did.
+  Future<SyncLine?> _syncLibrary() async {
     final effects = _ref().read(effectsCommandsProvider);
     SyncLine? end;
     try {

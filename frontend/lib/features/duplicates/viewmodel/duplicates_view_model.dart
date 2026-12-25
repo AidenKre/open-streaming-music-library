@@ -14,6 +14,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/duplicates/duplicates_decisions.dart';
@@ -110,7 +111,9 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   void _onVerified() {
-    if (!ref.mounted || _reading.isOffline) return;
+    // [_reading] stands still while another page covers this one, and the
+    // server stays verified offline: asking then would never end.
+    if (!ref.mounted || ref.read(offlineModeProvider)) return;
     if (_isUnsure) {
       _readAgain();
     } else {
