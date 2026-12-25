@@ -6,6 +6,7 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
@@ -22,7 +23,6 @@ import 'package:frontend/ui/convert_flow.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
@@ -47,7 +47,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenLibrary() => _answerToLibrary(destination),
   OpenAlbum(:final album) => _scopePage(album),
   OpenArtist(:final artist) => _scopePage(artist),
-  OpenGetInfo(subject: TrackScope(:final track)) => _oldPage(
+  OpenGetInfo(subject: final TrackScope track) => OpensPage(
     GetInfoPage(track: track),
   ),
   OpenGetInfo(:final subject) => _scopePage(subject),

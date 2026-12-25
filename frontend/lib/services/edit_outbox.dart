@@ -184,25 +184,9 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// Optimistic local write + queue, then a best-effort flush ([flush] is a
-  /// no-op offline). `base_revision` is the track's revision at submit (NULL
-  /// forces the conflict path).
-  Future<void> submit({
-    required String uuidId,
-    required MetadataEdit edit,
-    required EditWriteMode writeMode,
-    required int? baseRevision,
-  }) async {
-    await enqueue(
-      uuidId: uuidId,
-      edit: edit,
-      writeMode: writeMode,
-      baseRevision: baseRevision,
-    );
-    unawaited(flush());
-  }
-
   /// Shows [edit] on the track and queues it ([AppDatabase.saveTrackEdit]).
+  /// [baseRevision] is the revision of the track that the edit was made on; the
+  /// server answers a null one as a conflict.
   Future<void> enqueue({
     required String uuidId,
     required MetadataEdit edit,
