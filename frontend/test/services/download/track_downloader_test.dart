@@ -461,7 +461,7 @@ void main() {
       // A conversion lands and /changes raises the local revision after
       // the old-master bytes were already streamed.
       downloader.testHookBeforeRename = (_) async {
-        await db.updateTrackRevision('abc', 8);
+        await db.raiseRevision('abc', 8);
       };
 
       await run(downloader, trackJob('abc', quality: 'original'));

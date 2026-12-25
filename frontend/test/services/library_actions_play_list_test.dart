@@ -19,6 +19,7 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 
 import '../helpers/query_probes.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/running_queue.dart';
 import '../helpers/test_offline.dart';
 import '../repositories/playable_library.dart';
@@ -147,7 +148,7 @@ void _orderTests() {
     final queue = await _library();
     await queue.play(QueryList(ListQuery(kind: MediaKind.artists)));
 
-    final tracks = await queue.repo.getSessionTracksInPlayOrder(
+    final tracks = await queue.repo.tracksInPlayOrder(
       queue.state.queue.sessionId!,
     );
     expect(tracks.map((entry) => entry.uuidId).join(), 'fhdebacg');

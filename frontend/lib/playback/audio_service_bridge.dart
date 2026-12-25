@@ -3,6 +3,19 @@ import 'package:audio_service/audio_service.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_state.dart';
 
+/// What the media controls of the operating system can ask for.
+abstract interface class MediaCommands {
+  Future<void> play();
+  Future<void> pause();
+  Future<void> skipToNext();
+  Future<void> skipToPrevious();
+  Future<void> seek(Duration position);
+  Future<void> stop();
+
+  /// A press of a headset or media key.
+  Future<void> click(MediaButton button);
+}
+
 /// Function signatures for media button callbacks.
 /// `playbackWiringProvider` binds these (to `QueuePlayer`).
 typedef AsyncAction = Future<void> Function();
@@ -67,6 +80,10 @@ class AudioServiceBridge extends BaseAudioHandler {
     onStop = null;
     onClick = null;
   }
+
+  void connect(MediaCommands commands) => throw UnimplementedError();
+
+  void disconnect(MediaCommands commands) => throw UnimplementedError();
 
   /// Publishes now-playing. [duration] is the best known duration (the
   /// engine-measured one, else the catalog's); null = unknown, so the OS

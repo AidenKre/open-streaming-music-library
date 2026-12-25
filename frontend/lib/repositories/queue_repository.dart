@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/queue_track_removal.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -210,7 +211,7 @@ class QueueRepository {
     int? sourceAlbumId,
     required List<String> trackUuids,
     int currentIndex = 0,
-    String repeatMode = 'off',
+    QueueRepeatMode repeatMode = QueueRepeatMode.off,
     bool shuffleEnabled = false,
     bool activate = true,
     List<int>? playOrder,
@@ -712,10 +713,10 @@ class QueueRepository {
     );
   }
 
-  Future<void> updateRepeatMode(int sessionId, String mode) => _fenced(
+  Future<void> updateRepeatMode(int sessionId, QueueRepeatMode mode) => _fenced(
     () => _changeSession(
       sessionId,
-      QueueSessionsCompanion(repeatMode: Value(mode)),
+      QueueSessionsCompanion(repeatMode: Value(_nameOf(mode))),
     ),
   );
 
@@ -895,8 +896,9 @@ class QueueRepository {
       }
       Future<int?> firstAfter(int place) =>
           _nextSurvivorItemId(sessionId, place, removedUuids: uuids);
+      final repeat = QueueRepeatMode.stored(row.read<String>('repeat_mode'));
       var landing = await firstAfter(position);
-      if (landing == null && row.read<String>('repeat_mode') == 'all') {
+      if (landing == null && repeat == QueueRepeatMode.all) {
         landing = await firstAfter(-1);
       } else if (landing == null) {
         landing = await _previousSurvivorItemId(sessionId, position, uuids);
@@ -1115,7 +1117,7 @@ class QueueRepository {
     required String sourceType,
     int? sourceArtistId,
     int? sourceAlbumId,
-    required String repeatMode,
+    required QueueRepeatMode repeatMode,
     required bool shuffleEnabled,
   }) {
     final now = _timestampSeconds();
@@ -1129,7 +1131,7 @@ class QueueRepository {
             sourceType: sourceType,
             sourceArtistId: Value(sourceArtistId),
             sourceAlbumId: Value(sourceAlbumId),
-            repeatMode: Value(repeatMode),
+            repeatMode: Value(_nameOf(repeatMode)),
             shuffleEnabled: Value(shuffleEnabled),
           ),
         );
@@ -1435,6 +1437,8 @@ class QueueRepository {
       track: TrackUI.fromQueryRow(row),
     );
   }
+
+  static String _nameOf(QueueRepeatMode mode) => throw UnimplementedError();
 
   int _timestampSeconds() => _clock.nowUtcMs() ~/ 1000;
 }

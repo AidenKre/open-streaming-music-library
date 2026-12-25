@@ -78,7 +78,7 @@ class _StubTrackSync extends TrackSyncNotifier {
     if (!entered.isCompleted) entered.complete();
     if (gate != null) await gate!.future;
     if (db != null && bumpUuid != null && bumpRevisionTo != null) {
-      await db!.updateTrackRevision(bumpUuid!, bumpRevisionTo!);
+      await db!.raiseRevision(bumpUuid!, bumpRevisionTo!);
     }
     return result ? const NoSyncLine() : const SyncFailedLine();
   }

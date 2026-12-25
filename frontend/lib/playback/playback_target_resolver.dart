@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
@@ -71,7 +72,7 @@ class PlaybackTargetResolver {
       sessionId,
       from,
       PlayOrderDirection.forward,
-      'off',
+      QueueRepeatMode.off,
       totalCount,
       preferred == null,
       issues,
@@ -82,7 +83,7 @@ class PlaybackTargetResolver {
           sessionId,
           from,
           PlayOrderDirection.backward,
-          'off',
+          QueueRepeatMode.off,
           totalCount,
           false,
           issues,
@@ -94,7 +95,7 @@ class PlaybackTargetResolver {
     required int sessionId,
     required int fromPlayPosition,
     required PlayOrderDirection direction,
-    required String repeatMode,
+    required QueueRepeatMode repeatMode,
     required int totalCount,
     required bool offline,
     bool includeStart = false,
@@ -116,7 +117,9 @@ class PlaybackTargetResolver {
       final step = direction == PlayOrderDirection.forward ? 1 : -1;
       var position = fromPlayPosition + (includeStart ? 0 : step);
       if (position < 0 || position >= totalCount) {
-        if (repeatMode != 'all') return const PlaybackTargetResolution(null);
+        if (repeatMode != QueueRepeatMode.all) {
+          return const PlaybackTargetResolution(null);
+        }
         position = step > 0 ? 0 : totalCount - 1;
       }
       final entries = await _repository.getPlaybackEntries(
@@ -213,7 +216,7 @@ class PlaybackTargetResolver {
     int sessionId,
     int from,
     PlayOrderDirection direction,
-    String repeatMode,
+    QueueRepeatMode repeatMode,
     int totalCount,
     bool includeStart,
     List<PlaybackIssue> issues,
@@ -225,7 +228,7 @@ class PlaybackTargetResolver {
     var position = from + (includeStart ? 0 : step);
     for (var visited = 0; visited < totalCount; visited++, position += step) {
       if (position < 0 || position >= totalCount) {
-        if (repeatMode != 'all') return null;
+        if (repeatMode != QueueRepeatMode.all) return null;
         position = position < 0 ? totalCount - 1 : 0;
       }
       final entry = byPosition[position];

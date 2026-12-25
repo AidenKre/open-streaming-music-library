@@ -640,7 +640,7 @@ class QueuePlayer extends Notifier<AudioState>
 
       final sessionId = state.queue.sessionId;
       if (sessionId != null) {
-        await _queueRepo.updateRepeatMode(sessionId, nextMode.name);
+        await _queueRepo.updateRepeatMode(sessionId, nextMode);
       }
 
       state = state.copyWith(queue: state.queue.copyWith(repeatMode: nextMode));
