@@ -130,7 +130,7 @@ void _listPages() {
 }
 
 void _scopePages() {
-  group('old pages of one item', () {
+  group('pages of one item', () {
     test('an album or artist, its info and its conversion open its page', () {
       for (final destination in <Destination>[
         const OpenAlbum(albumScope),
