@@ -1553,7 +1553,7 @@ void main() {
       );
       await manager.enqueueTracks([track], quality: '320');
       await streamStarted.future;
-      expect(manager.snapshot().single.isActive, isTrue);
+      expect(manager.state.jobs.single.isActive, isTrue);
       final downloadStatusVersion = manager.downloadStatusVersion.value;
 
       deleteMode = true;
@@ -1563,7 +1563,7 @@ void main() {
         () => manager.downloadStatusVersion.value > downloadStatusVersion,
       );
 
-      expect(manager.snapshot(), isEmpty);
+      expect(manager.state.jobs, isEmpty);
       expect(await db.getTrackByUuid('uuid-drop'), isEmpty);
     });
 
@@ -2819,7 +2819,7 @@ void main() {
           for (final u in [...busy, 'uuid-drop']) await ui(u),
         ], quality: '320');
         await allBusyStreaming.future.timeout(const Duration(seconds: 5));
-        final drop = manager.snapshot().singleWhere(
+        final drop = manager.state.jobs.singleWhere(
           (j) => j.uuidId == 'uuid-drop',
         );
         expect(drop.isQueued, isTrue);
@@ -2832,8 +2832,8 @@ void main() {
           () => manager.downloadStatusVersion.value > version,
         );
 
-        expect(manager.snapshot().map((j) => j.uuidId).toSet(), busy.toSet());
-        expect(manager.snapshot().every((j) => j.isActive), isTrue);
+        expect(manager.state.jobs.map((j) => j.uuidId).toSet(), busy.toSet());
+        expect(manager.state.jobs.every((j) => j.isActive), isTrue);
         await pumpEventQueue();
         expect(streamed, isNot(contains('uuid-drop')));
         expect(await db.getTrackByUuid('uuid-drop'), isEmpty);
@@ -2899,7 +2899,7 @@ void main() {
         manager.downloadStatusVersion,
         () => manager.downloadStatusVersion.value > version,
       );
-      expect(manager.snapshot(), isEmpty);
+      expect(manager.state.jobs, isEmpty);
       await c.read(ownedFileCleanupRunnerProvider).whenIdle();
 
       expect(

@@ -235,8 +235,15 @@ void _firstWordTests() {
         }
 
         for (final (page, usual) in [
-          (390.0, look == .plain ? 25.0 : 21.0),
-          (1100.0, look == .plain ? 27.0 : 31.0),
+          (390.0, look == .framed ? 21.0 : 25.0),
+          (
+            1100.0,
+            switch (look) {
+              .plain => 27.0,
+              .small => 25.0,
+              .framed => 31.0,
+            },
+          ),
         ]) {
           for (final (width, count) in [
             (page, null),
@@ -286,7 +293,7 @@ void _fewTabsTests() {
       await show(_frames, chosen: 'All time');
       final end = switch (look) {
         .plain => 183,
-        .framed => 186,
+        .small || .framed => 186,
       };
       expect(_sidesOf(tester, 'All time').right, closeTo(end, 0.5));
     });
@@ -302,6 +309,15 @@ void _countTests() {
           ['Artists', 'Albums (3)', 'Singles (0)', 'Tracks (4)'],
           [
             OsmlColor.textMuted,
+            OsmlColor.text,
+            OsmlColor.text,
+            OsmlColor.textInverse,
+          ],
+        ),
+        .small => (
+          ['Artists', 'Albums (3)', 'Singles (0)', 'Tracks (4)'],
+          [
+            OsmlColor.text,
             OsmlColor.text,
             OsmlColor.text,
             OsmlColor.textInverse,

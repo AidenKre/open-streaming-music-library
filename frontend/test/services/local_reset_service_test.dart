@@ -246,7 +246,7 @@ void main() {
       // disposed when the ProviderScope is rebuilt after a successful reset.
       expect(container.read(offlineModeProvider), isTrue);
       expect(prefs.getKeys(), isEmpty);
-      expect(downloadManager.snapshot(), isEmpty);
+      expect(downloadManager.state.jobs, isEmpty);
       expect(downloadFile.existsSync(), isFalse);
       expect(partialFile.existsSync(), isFalse);
       expect(tracksDir.existsSync(), isFalse);

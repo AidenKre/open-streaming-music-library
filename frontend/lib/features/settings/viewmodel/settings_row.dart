@@ -100,11 +100,16 @@ final class LinkRow extends SettingsRow {
     super.subtitle,
     super.keywords,
     super.isAvailable,
+    this.label,
     required this.destination,
   });
 
   @override
   final String id;
+
+  /// What the link says in place of 'Open', such as 'Details' where it leads to
+  /// more about what the row itself tells.
+  final String? label;
   final Destination destination;
 }
 
