@@ -49,6 +49,7 @@ import 'package:frontend/services/uploads/upload_draft_codec.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_import_sync.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_item_pages.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_other_device.dart';
 import 'package:frontend/services/uploads/upload_polling.dart';
@@ -375,15 +376,7 @@ class UploadManager {
     final token = (await _binding.current())?.localBindingId;
     if (limits == null || token == null) throw const UploadsUnavailable();
 
-    final sources = <FileUploadSource>[];
-    final unreadable = <String>[];
-    for (final file in walk.audioFiles) {
-      try {
-        sources.add(await walk.sourceOf(file, open: _openWalked));
-      } on UploadSourceUnavailable {
-        unreadable.add(p.basename(file.path));
-      }
-    }
+    final (:sources, :unreadable) = await walk.openAll(open: _openWalked);
     final run = await _withRunsLock(() async {
       final created = await _runs.create(
         token,
@@ -432,13 +425,9 @@ class UploadManager {
       });
     } catch (_) {
       _preparations.remove(run.runId);
-      // A preparation that broke off is not left `preparing` (and active)
-      // for the session, nor ended as if every file were prepared: a folder
-      // run waits for its folder to be picked again, which continues it; a
-      // selection, which is held in memory only, is cancelled as a lost one
-      // is, and its stored files are still sent. A run stopped meanwhile is
-      // left as its stop leaves it. The throw still reaches the caller.
-      await _brokeOff(token, run);
+      // Not left `preparing` (and active) for the session, nor ended as if
+      // every file were prepared. The throw still reaches the caller.
+      await _runEnds.preparationBrokeOff(token, run);
       rethrow;
     }
     _preparations.remove(run.runId);
@@ -471,11 +460,7 @@ class UploadManager {
       _preparations[run.runId] = (preparation: preparation, done: done);
       var prepared = await done;
       while (!await _cancelWritten(run.runId)) {
-        if (isClosed ||
-            _cancelledRuns.contains(run.runId) ||
-            _limitedRuns.contains(run.runId)) {
-          break;
-        }
+        if (_isStopped(run.runId)) break;
         final current = await _runs.find(token, run.runId);
         if (current == null || current.state != UploadRunState.preparing) {
           break;
@@ -491,25 +476,6 @@ class UploadManager {
     } finally {
       // An ended, stopped or broken preparation never leaves its run marked.
       _setWaitingForServer(run.runId, false);
-    }
-  }
-
-  Future<void> _brokeOff(String token, UploadRun run) async {
-    if (isClosed ||
-        _cancelledRuns.contains(run.runId) ||
-        _limitedRuns.contains(run.runId)) {
-      return;
-    }
-    try {
-      await _runs.update(
-        token,
-        run.runId,
-        state: run.kind == UploadRunKind.folder
-            ? UploadRunState.needsFolder
-            : UploadRunState.cancelled,
-      );
-    } catch (e) {
-      developer.log('${e.runtimeType}', name: 'UploadManager');
     }
   }
 
@@ -574,28 +540,7 @@ class UploadManager {
           error: e,
           stackTrace: st,
         );
-        // On any system the run then waits for its folder to be picked
-        // again: it is not left `preparing` (and active) for the session,
-        // and its files not prepared yet are not dropped. A run stopped
-        // meanwhile is left as its stop leaves it.
-        if (!isClosed &&
-            !_cancelledRuns.contains(run.runId) &&
-            !_limitedRuns.contains(run.runId)) {
-          try {
-            await _runs.update(
-              token,
-              run.runId,
-              state: UploadRunState.needsFolder,
-            );
-          } catch (e, st) {
-            developer.log(
-              'a folder run whose resume failed could not wait for its folder',
-              name: 'UploadManager',
-              error: e,
-              stackTrace: st,
-            );
-          }
-        }
+        await _runEnds.preparationBrokeOff(token, run);
       } finally {
         _preparations.remove(run.runId);
       }
@@ -612,10 +557,7 @@ class UploadManager {
     FolderWalkResult? walked,
   ) async {
     // A limit stop ends the walk as a cancel does: the stop waits for it.
-    bool stopped() =>
-        isClosed ||
-        _cancelledRuns.contains(run.runId) ||
-        _limitedRuns.contains(run.runId);
+    bool stopped() => _isStopped(run.runId);
     final root = run.rootPath;
     var walk = walked;
     if (walk == null) {
@@ -623,11 +565,10 @@ class UploadManager {
         if (root == null) throw const UploadSourceUnavailable();
         walk = await walkFolder(root, stopped: stopped);
       } on UploadSourceUnavailable {
-        if (stopped()) return false;
-        await _runs.update(token, run.runId, state: UploadRunState.needsFolder);
+        await _runEnds.preparationBrokeOff(token, run);
         return false;
       }
-      if (stopped() || _limitedRuns.contains(run.runId)) return false;
+      if (stopped()) return false;
       await _runs.update(
         token,
         run.runId,
@@ -635,15 +576,7 @@ class UploadManager {
         bytesFound: Value(walk.bytesFound),
       );
     }
-    final sources = <FileUploadSource>[];
-    final unreadable = <String>[];
-    for (final file in walk.audioFiles) {
-      try {
-        sources.add(await walk.sourceOf(file, open: _openWalked));
-      } on UploadSourceUnavailable {
-        unreadable.add(p.basename(file.path));
-      }
-    }
+    final (:sources, :unreadable) = await walk.openAll(open: _openWalked);
     await preparation.run(run, sources, unreadable: unreadable, resumed: true);
     return true;
   }
@@ -930,6 +863,13 @@ class UploadManager {
   /// them is prepared or allocated until their folder is picked again.
   final _limitedRuns = <String>{};
 
+  /// Whether the preparation of the run was stopped: by the app closing, by
+  /// Cancel or at the storage limit.
+  bool _isStopped(String runId) =>
+      isClosed ||
+      _cancelledRuns.contains(runId) ||
+      _limitedRuns.contains(runId);
+
   /// An allocation of [runId] was refused for the storage limit: the run
   /// stops preparing and allocating, and [UploadRunEnds.stopAtLimit] writes it
   /// with the refused batch's [refusedFiles]. Batches already allocated are
@@ -983,9 +923,8 @@ class UploadManager {
     intents: _intents,
     runs: _runs,
     binding: _binding,
-    isClosed: () => isClosed,
+    isStopped: _isStopped,
     isCancelled: _cancelledRuns.contains,
-    isLimited: _limitedRuns.contains,
     requestPass: () => _runner.request('end'),
     // The run's last tally is read once more after its last file.
     onRunDone: _polling.listAgain,
@@ -1574,17 +1513,12 @@ class UploadManager {
         ))
           if (decodeDraft(r.draftJson).isNotEmpty) r.itemUuid,
       };
-      String? cursor;
-      // A repeated cursor would loop forever.
-      final seenCursors = <String>{};
-      do {
-        final page = await _api.listItems(
-          batch,
-          after: cursor,
-          limit: _adoptItemPageSize,
-          abortTrigger: _closing.future,
-        );
-        for (final item in page.items) {
+      await for (final items in uploadItemPages(
+        _api,
+        batch,
+        abortTrigger: _closing.future,
+      )) {
+        for (final item in items) {
           if (item.state != UploadItemState.reviewReady ||
               item.holdReason != UploadHoldReason.importFailed) {
             continue;
@@ -1615,8 +1549,7 @@ class UploadManager {
             continue;
           }
         }
-        cursor = page.nextAfter;
-      } while (cursor != null && seenCursors.add(cursor));
+      }
     }
     return (sent: sent, kept: kept);
   }
@@ -2187,9 +2120,6 @@ class UploadManager {
     _ => null,
   };
 
-  /// How many items an item page is read with at page entry.
-  static const _adoptItemPageSize = 100;
-
   /// Whether nothing is left to do with a file in the server's [state].
   static bool _isEnded(String state) =>
       UploadStateGroup.ended.contains(.of(state));
@@ -2230,22 +2160,16 @@ class UploadManager {
             batch.stateCounts.keys.every(_isEnded)) {
           continue;
         }
-        String? cursor;
-        // A repeated cursor would loop forever.
-        final seenCursors = <String>{};
-        do {
-          final page = await _api.listItems(
-            batch.batchUuid,
-            after: cursor,
-            limit: _adoptItemPageSize,
-            abortTrigger: _closing.future,
-          );
-          _arrivals = _arrivals.observe(page.items, _clock.nowUtcMs());
-          await _intents.adoptListedItems(token, page.items);
-          await _intents.storeRetryable(token, page.items);
-          await _intents.mirrorReviewStates(token, page.items);
-          cursor = page.nextAfter;
-        } while (cursor != null && seenCursors.add(cursor));
+        await for (final items in uploadItemPages(
+          _api,
+          batch.batchUuid,
+          abortTrigger: _closing.future,
+        )) {
+          _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
+          await _intents.adoptListedItems(token, items);
+          await _intents.storeRetryable(token, items);
+          await _intents.mirrorReviewStates(token, items);
+        }
       }
       // Only a complete list can tell that a batch was left out; the next
       // pass lists again.
@@ -2396,25 +2320,20 @@ class UploadManager {
         }
       }
       try {
-        String? cursor;
-        // A repeated cursor would loop forever.
-        final seenCursors = <String>{};
-        do {
-          final page = await _api.listItems(
-            batch,
-            after: cursor,
-            limit: _adoptItemPageSize,
-            abortTrigger: _closing.future,
-          );
-          _arrivals = _arrivals.observe(page.items, _clock.nowUtcMs());
-          await _intents.adoptListedChildren(token, page.items);
-          await _intents.storeRetryable(token, page.items);
+        await for (final items in uploadItemPages(
+          _api,
+          batch,
+          abortTrigger: _closing.future,
+        )) {
+          _arrivals = _arrivals.observe(items, _clock.nowUtcMs());
+          await _intents.adoptListedChildren(token, items);
+          await _intents.storeRetryable(token, items);
           // A waiting row whose file arrived takes the server's state.
           await _intents.mirrorReviewStates(token, [
-            for (final item in page.items)
+            for (final item in items)
               if (waiting.containsKey(item.itemUuid)) item,
           ]);
-          for (final item in page.items) {
+          for (final item in items) {
             final intent = local[item.itemUuid];
             if (intent == null ||
                 (intent.lastState == item.rawState &&
@@ -2434,8 +2353,7 @@ class UploadManager {
               _polling.listAgain();
             }
           }
-          cursor = page.nextAfter;
-        } while (cursor != null && seenCursors.add(cursor));
+        }
         _polling.itemsRead(batch);
       } catch (e) {
         if (await _endIfBatchForgotten(token, e, [
@@ -2782,21 +2700,3 @@ final uploadRunStoreProvider = Provider<UploadRunStore>(
     clock: ref.read(clockProvider),
   ),
 );
-
-/// The intents of one batch of the current binding, live (what the review
-/// of that batch shows); empty without a binding.
-final uploadBatchIntentsProvider =
-    StreamProvider.family<List<UploadIntentRecord>, String>((ref, batchUuid) {
-      // Read while building: the stream body runs later, possibly after the
-      // scope was disposed, and must not use ref then.
-      final store = ref.read(uploadIntentStoreProvider);
-      final binding = ref.read(serverBindingRepositoryProvider);
-      return () async* {
-        final token = (await binding.current())?.localBindingId;
-        if (token == null) {
-          yield const <UploadIntentRecord>[];
-          return;
-        }
-        yield* store.watchBatch(token, batchUuid);
-      }();
-    });

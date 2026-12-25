@@ -48,3 +48,9 @@ final class TrackItem extends LibraryItem {
   @override
   TrackScope get scope => TrackScope(track);
 }
+
+/// The tracks among [items], in their order.
+List<TrackUI> tracksAmong(Iterable<LibraryItem> items) => [
+  for (final item in items)
+    if (item case TrackItem(:final track)) track,
+];

@@ -117,13 +117,30 @@ class FolderWalkResult {
   final int linksSkipped;
   final int archivesSkipped;
 
+  /// The source of each audio file, in the walk's order, and the names of
+  /// those that [open] could not open.
+  Future<({List<FileUploadSource> sources, List<String> unreadable})> openAll({
+    required Future<FileUploadSource> Function(String path) open,
+  }) async {
+    final sources = <FileUploadSource>[];
+    final unreadable = <String>[];
+    for (final file in audioFiles) {
+      try {
+        sources.add(await _sourceOf(file, open));
+      } on UploadSourceUnavailable {
+        unreadable.add(p.basename(file.path));
+      }
+    }
+    return (sources: sources, unreadable: unreadable);
+  }
+
   /// The source of the walked [file]: from the size and time the walk recorded
   /// (no second stat before the run appears; a file changed since is caught
   /// by `unchangedSinceSelected`), else as [open] gives it.
-  Future<FileUploadSource> sourceOf(
-    File file, {
-    required Future<FileUploadSource> Function(String path) open,
-  }) async {
+  Future<FileUploadSource> _sourceOf(
+    File file,
+    Future<FileUploadSource> Function(String path) open,
+  ) async {
     final stat = audioFileStats[file.path];
     if (stat == null) return open(file.path);
     return FileUploadSource(

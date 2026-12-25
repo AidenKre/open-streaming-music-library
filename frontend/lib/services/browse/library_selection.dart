@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -7,6 +5,7 @@ import 'package:frontend/models/picked_items.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/browse/library_follower.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The selection of a provider that holds nothing else: it tells the listeners
@@ -17,10 +16,8 @@ LibrarySelection startLibrarySelection(Ref ref) {
     ref.watch(browseRepositoryProvider),
     onChanged: ref.notifyListeners,
   );
-  ref
-    ..onCancel(selection.pause)
-    ..onResume(selection.resume)
-    ..onDispose(selection.dispose);
+  selection._follower.restWith(ref);
+  ref.onDispose(selection.dispose);
   return selection;
 }
 
@@ -44,8 +41,7 @@ class LibrarySelection {
 
   /// The last answer of the library. It can lack what was picked since.
   PickedTracks? _known;
-  StreamSubscription<PickedTracks>? _following;
-  bool _isPaused = false;
+  late final _follower = LibraryFollower<PickedTracks>(_onTracks);
   bool _isDisposed = false;
 
   /// What [summary] gave since the last change.
@@ -177,13 +173,7 @@ class LibrarySelection {
     if (_isDisposed) return;
     _revision++;
     if (isEmpty) _known = null;
-    unawaited(_following?.cancel());
-    _following = isEmpty
-        ? null
-        : _library
-              .watchPickedTracks(_ids)
-              .listen(_onTracks, onError: _onFailure);
-    if (_isPaused) _following?.pause();
+    _follower.follow(isEmpty ? null : _library.watchPickedTracks(_ids));
     _tell();
   }
 
@@ -197,32 +187,13 @@ class LibrarySelection {
     _tell();
   }
 
-  /// What was known stays. The next change of the library is read again.
-  void _onFailure(Object error, StackTrace stack) {
-    // Only the type: an error's text can carry paths or SQL.
-    debugPrint('reading the picked tracks failed: ${error.runtimeType}');
-  }
-
   void _tell() {
     _summaries.clear();
     _onChanged();
   }
 
-  /// Follows the library no more until [resume].
-  void pause() {
-    if (_isPaused) return;
-    _isPaused = true;
-    _following?.pause();
-  }
-
-  void resume() {
-    if (!_isPaused) return;
-    _isPaused = false;
-    _following?.resume();
-  }
-
   void dispose() {
     _isDisposed = true;
-    unawaited(_following?.cancel());
+    _follower.dispose();
   }
 }
