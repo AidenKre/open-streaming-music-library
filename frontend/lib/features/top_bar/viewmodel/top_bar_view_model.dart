@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
