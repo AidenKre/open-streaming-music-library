@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/services/edit_outbox.dart';
+import 'package:frontend/services/track_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -616,6 +617,32 @@ void _stoppedSearchTests(_App app, _Server server) {
     expect(await restarted.foundAlbums('Newer'), {moved.albumId});
     expect(await restarted.foundAlbums('Long'), isEmpty);
     expect(await restarted.foundArtists('Fresh'), {moved.artistId});
+  });
+
+  test('the search finds the album of a last track that a stopped app had '
+      'stored and not finished', () async {
+    final h = app();
+    final uuids = [
+      for (var i = 0; i < EditOutbox.takeServerChunk + 1; i++) 't$i',
+    ];
+    // They are read in the order of their ids.
+    final last = ([...uuids]..sort()).last;
+    final edit = await _longAlbumConflict(h, server(), uuids, {
+      'album': 'Newer',
+    });
+    server().change(last, {'album': 'Alone'});
+    final restarted = await _stopAfterFirstGroup(h, server(), edit);
+    expect((await restarted.revisionsOf(edit)).keys, [last]);
+    // What the stopped run writes of a track before it finishes its group.
+    await restarted.container
+        .read(trackSyncProvider.notifier)
+        .refreshTrack(last, rebuildParentFts: false);
+
+    await restarted.outbox.retryTakeServerResolutions();
+    expect(await restarted.entries(), isEmpty);
+    expect(await restarted.foundAlbums('Alone'), {
+      server().tracks[last]!.albumId,
+    });
   });
 }
 

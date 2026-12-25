@@ -643,8 +643,6 @@ class EditOutbox implements LossReporter {
     // in between makes it a no-op (swallowed: nothing left to reap).
     final token = (await binding.current())?.localBindingId;
     if (open.isEmpty || token == null) return false;
-    // The parent-FTS rebuild once per chunk, instead of once per track.
-    final isSingle = open.length == 1;
     final uuids = {for (final track in open) track.uuidId};
     var finished = false;
     try {
@@ -654,7 +652,7 @@ class EditOutbox implements LossReporter {
           if (!ref.mounted) break;
           final isRefreshed = await ref
               .read(trackSyncProvider.notifier)
-              .refreshTrack(uuid, rebuildParentFts: isSingle);
+              .refreshTrack(uuid, rebuildParentFts: false);
           if (isRefreshed) read.add(uuid);
         }
         if (read.isEmpty) continue;
@@ -665,10 +663,12 @@ class EditOutbox implements LossReporter {
           for (final MapEntry(key: entryId, value: tracks) in entries.entries) {
             final gone = await db.finishTakeServer(entryId, {
               for (final track in tracks) track.uuidId,
-            }, rebuildParentFts: isSingle);
+            });
             finished = finished || gone;
           }
-          if (!isSingle) await db.rebuildParentFtsIndexes();
+          // Always, for a run that was stopped can have stored a track of this
+          // chunk already: this one then finds nothing new in it.
+          await db.rebuildParentFtsIndexes();
         });
       }
     } on BindingFencedException {
