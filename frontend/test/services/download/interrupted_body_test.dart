@@ -18,17 +18,21 @@ import '../../helpers/test_database.dart';
 
 /// Answers each request with a body of four bytes that the test sends itself.
 class _OpenBodies extends http.BaseClient {
+  _OpenBodies(this._onRequest);
+
+  final void Function() _onRequest;
   final bodies = <String, StreamController<List<int>>>{};
   final closed = <String>[];
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final uuid = request.url.pathSegments[1];
-    final body = bodies[uuid] = StreamController<List<int>>(
+    bodies[uuid] = StreamController<List<int>>(
       onCancel: () => closed.add(uuid),
     );
+    _onRequest();
     return http.StreamedResponse(
-      body.stream,
+      bodies[uuid]!.stream,
       200,
       contentLength: 4,
       headers: const {'x-audio-extension': 'm4a'},
@@ -77,11 +81,13 @@ class _Downloads {
       onWorkerFinished: (_) => _changed(),
     );
     queue.addListener(_changed);
+    // No download may still write when the folder and the database go.
+    addTearDown(pool.reset);
   }
 
   final AppDatabase _db;
   final Directory _files;
-  final server = _OpenBodies();
+  late final server = _OpenBodies(_changed);
   final queue = DownloadQueue();
   late final WorkerPool pool;
   bool isOffline = false;
@@ -93,7 +99,7 @@ class _Downloads {
     }
   }
 
-  /// Completes at the change of the downloads that makes [isMet] true.
+  /// Completes at the change or the request that makes [isMet] true.
   Future<void> until(bool Function() isMet) {
     final wait = Completer<void>();
     _waits.add((isMet, wait));

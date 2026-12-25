@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 
 import '../../helpers/library_seed.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 
 late AppDatabase _db;
@@ -82,6 +83,7 @@ void _downloadTests() {
       await _start();
 
       expect(await _forgetLostFiles(), isFalse);
+      await seedTestBinding(_db);
       final queue = QueueRepository(_db);
       final session = await queue.createSessionFromExplicitList(
         sourceType: 'explicit',

@@ -51,8 +51,10 @@ Future<void> main() async {
   addFontLicences();
   final db = AppDatabase(openAppDatabase());
   final capabilities = Capabilities.ofThisDevice();
+  final appFiles = appFilesDirectoryFor(capabilities);
+  await findMovedDownloads(db, appFiles);
   final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
-    directoryProvider: appFilesDirectoryFor(capabilities),
+    directoryProvider: appFiles,
   );
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
@@ -104,7 +106,16 @@ Future<void> main() async {
 Future<void> findMovedDownloads(
   AppDatabase db,
   Future<Directory> Function() appFiles,
-) => throw UnimplementedError();
+) async {
+  try {
+    await db.findDownloadsIn(downloadsFolderIn(await appFiles()));
+  } catch (e) {
+    developer.log(
+      'Could not look for moved downloads: ${e.runtimeType}',
+      name: 'FrontendApp',
+    );
+  }
+}
 
 /// Adds the licence of each typeface the app ships to the ones Flutter's
 /// licence page lists, under the name of the typeface.

@@ -96,7 +96,39 @@ mixin _DownloadStateQueries on _$AppDatabase {
   /// Names every stored file that is gone from its path but lies under its own
   /// name in [folder] by its path there. A file found in neither place keeps
   /// its path.
-  Future<void> findDownloadsIn(String folder) => throw UnimplementedError();
+  Future<void> findDownloadsIn(String folder) => transaction(() async {
+    // The new path of the file stored as [path]; null when it keeps its own.
+    Future<String?> movedTo(String? path) async {
+      if (path == null || p.dirname(path) == folder) return null;
+      final moved = p.join(folder, p.basename(path));
+      if (await File(path).exists() || !await File(moved).exists()) return null;
+      return moved;
+    }
+
+    final downloads =
+        await (select(tracks)..where(
+              (t) => t.filePath.isNotNull() | t.damagedFilePath.isNotNull(),
+            ))
+            .get();
+    for (final track in downloads) {
+      final file = await movedTo(track.filePath);
+      final damaged = await movedTo(track.damagedFilePath);
+      if (file == null && damaged == null) continue;
+      await (update(tracks)..where((t) => t.uuidId.equals(track.uuidId))).write(
+        TracksCompanion(
+          filePath: Value.absentIfNull(file),
+          damagedFilePath: Value.absentIfNull(damaged),
+        ),
+      );
+    }
+    for (final entry in await select(ownedFileCleanupEntries).get()) {
+      final file = await movedTo(entry.path);
+      if (file == null) continue;
+      await (update(ownedFileCleanupEntries)
+            ..where((e) => e.id.equals(entry.id)))
+          .write(OwnedFileCleanupEntriesCompanion(path: Value(file)));
+    }
+  });
 
   /// The usable downloads, counted again whenever one is added or deleted.
   Stream<DownloadsUsage> watchDownloadedStats() {
