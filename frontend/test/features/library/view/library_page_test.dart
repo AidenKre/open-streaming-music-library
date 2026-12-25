@@ -10,6 +10,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/card.dart';
+import 'package:frontend/ui/common/row_buttons.dart';
 import 'package:frontend/ui/design/select_button.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -220,7 +221,6 @@ void _rowTests() {
         libraryState(tab: tab),
         window: window,
       );
-      final place = tester.getRect(libraryRowOf('b'));
 
       for (final (sends, touch) in <(String, Future<void> Function())>[
         ('tap row b', () => tester.tapAt(_onRow(tester, tab))),
@@ -244,8 +244,10 @@ void _rowTests() {
         expect(sentBy(commands), [sends]);
         expect(commands.anchors, hasLength(sends == 'tap row b' ? 0 : 1));
         for (final anchor in commands.anchors) {
-          expect(anchor.center.dx, closeTo(place.center.dx, 12));
-          expect(anchor.center.dy, closeTo(place.center.dy, 12));
+          final pressed = sends == 'row more b'
+              ? tester.getCenter(inLibraryRow('b', find.byType(RowMoreButton)))
+              : _onRow(tester, tab);
+          expect(anchor.center, offsetMoreOrLessEquals(pressed, epsilon: 0.1));
         }
       }
     });
