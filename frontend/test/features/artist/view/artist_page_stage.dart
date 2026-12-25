@@ -59,6 +59,7 @@ LibraryTrackRow trackRow(
   String id,
   String title, {
   int? cover,
+  String artist = 'Mira Velde',
   String? album,
   int? year = 2021,
   Duration? length = const Duration(minutes: 3, seconds: 7),
@@ -72,7 +73,7 @@ LibraryTrackRow trackRow(
   canPlay: canPlay,
   isPlaying: isPlaying,
   title: title,
-  artist: 'Mira Velde',
+  artist: artist,
   album: album,
   year: year,
   length: length,

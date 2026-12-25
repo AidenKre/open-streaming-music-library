@@ -66,6 +66,11 @@ extension ArtistRows on ArtistState {
     );
   }
 
+  /// Who performs [track], where that is another artist than the one of the
+  /// page: the library files a track under the artist of its album.
+  String? _otherArtistOf(LibraryTrackRow track) =>
+      track.artist == header?.name ? null : track.artist;
+
   /// A single without '...' has no room for it, as on a shelf.
   SingleCard singleCard(
     LibraryTrackRow single,
@@ -73,6 +78,7 @@ extension ArtistRows on ArtistState {
     required bool hasMore,
   }) => SingleCard(
     single,
+    otherArtist: _otherArtistOf(single),
     actions: actionsOf(single, commands),
     alwaysShowsMore: alwaysShowsRowMenu,
     onTap: (id) => commands.tapTrack(.singles, id),
@@ -82,8 +88,9 @@ extension ArtistRows on ArtistState {
   );
 
   /// A track of [section]. With [hasCover] it has its picture and, for a list
-  /// of singles, its year. Without [hasAlbumColumn] it says nothing of the
-  /// album, for a place with too little room. With [isRuled] a rule parts it
+  /// of singles, its year. Another artist stands before its album. Without
+  /// [hasAlbumColumn] it says nothing of the two, for a place with too little
+  /// room. With [isRuled] a rule parts it
   /// from the next one.
   TrackRow trackRow(
     ArtistSection section,
@@ -95,9 +102,11 @@ extension ArtistRows on ArtistState {
     bool isRuled = true,
   }) {
     final isSingle = section == .singles;
-    final names = isSingle && isWide
-        ? joinKnownFacts([track.albumText, 'no album'])
-        : track.albumText;
+    final names = joinKnownFacts([
+      _otherArtistOf(track),
+      track.albumText,
+      if (isSingle && isWide) 'no album',
+    ]);
     return TrackRow(
       id: track.id,
       cover: hasCover ? Cover(track.coverArtId) : null,

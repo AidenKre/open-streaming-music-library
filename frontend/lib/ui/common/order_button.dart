@@ -26,21 +26,26 @@ class OrderButton extends StatelessWidget {
 
   final bool isWide;
 
-  /// Whether the label begins with what the button is for: 'Sort: Year'.
+  /// Whether the label begins with what the button is for: 'Sort: Year'. A
+  /// longer order stands alone, so that the label stays on one line.
   final bool saysSort;
 
   final ValueChanged<LibrarySort> onChosen;
 
   static const _menuName = 'Sort by';
 
+  /// There is room for 'Recently added'.
+  static const _mostLetters = 14;
+
   @override
   Widget build(BuildContext context) {
     final order = sorts.firstWhere((option) => option.sort == chosen).label;
+    final named = 'Sort: $order';
     return SizedBox(
       width: (isWide ? 196 : 168) * textScaleOf(context),
       child: Builder(
         builder: (context) => Button(
-          label: saysSort ? 'Sort: $order' : order,
+          label: saysSort && named.length <= _mostLetters ? named : order,
           opensMenu: true,
           onTap: () => showMenu(
             context,

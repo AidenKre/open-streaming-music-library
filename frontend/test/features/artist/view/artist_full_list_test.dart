@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/ui/library_row.dart';
+import 'package:frontend/ui/common/order_button.dart';
 import 'package:frontend/ui/design/menu.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -115,6 +116,22 @@ void _orderTests() {
       expect(commands.calls, ['sort title']);
     });
   }
+
+  testWidgets('on a phone the button of the order is as high for every order', (
+    tester,
+  ) async {
+    for (final section in ArtistSection.values) {
+      for (final (:sort, :label) in section.sorts) {
+        await showArtist(
+          tester,
+          artistState(content: fullList(section, sort: sort)),
+          window: compactWindow,
+        );
+        final height = tester.getSize(find.byType(OrderButton)).height;
+        expect(height, closeTo(48, 0.1), reason: '$section by $label');
+      }
+    }
+  });
 
   testWidgets('the overview offers no order', (tester) async {
     for (final window in [compactWindow, wideWindow]) {

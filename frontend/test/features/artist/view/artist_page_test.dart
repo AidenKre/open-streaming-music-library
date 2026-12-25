@@ -117,6 +117,50 @@ void _sectionTests() {
     }
   });
 
+  testWidgets('a heading over one item speaks of one', (tester) async {
+    await showArtist(
+      tester,
+      artistState(header: artistHeader(albums: 1, singles: 1, tracks: 1)),
+      window: compactWindow,
+    );
+    for (final name in [
+      'See all 1 album',
+      'See all 1 single',
+      'See all 1 track',
+    ]) {
+      expect(buttonsOfPage(tester, name), hasLength(1), reason: name);
+    }
+  });
+
+  testWidgets('a track and a single by another artist than the one of the page '
+      'name that artist, the others none', (tester) async {
+    const guest = 'Guest Singer';
+    for (final window in _windows) {
+      await showArtist(
+        tester,
+        artistState(
+          content: overviewOf(
+            singles: [
+              trackRow('s2', 'Hail', artist: guest),
+              twoSingles[1],
+            ],
+            tracks: [
+              trackRow('t2', 'Moss', artist: guest, album: 'Air'),
+              twoTracks[1],
+            ],
+          ),
+        ),
+        window: window,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('^(Hail|Moss).*$guest')),
+        findsExactly(2),
+      );
+      expect(find.bySemanticsLabel(RegExp('Mira Velde,|, Mira')), findsNothing);
+      expect(find.textContaining(guest), findsExactly(2));
+    }
+  });
+
   testWidgets('a number that is not known is left out of its heading', (
     tester,
   ) async {

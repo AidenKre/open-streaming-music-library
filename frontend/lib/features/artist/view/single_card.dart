@@ -12,7 +12,7 @@ import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 
 /// A single in a frame, 68 pixels high: its cover, and beside that its title
-/// and its year and length, where these are known.
+/// and another artist, its year and its length, where these are known.
 ///
 /// While a pointer or the keyboard focus is on it, on a layout that is not
 /// compact, its [actions] stand in the place of the year, and '...' at the
@@ -21,6 +21,7 @@ class SingleCard extends StatelessWidget {
   const SingleCard(
     this.single, {
     super.key,
+    this.otherArtist,
     required this.actions,
     required this.alwaysShowsMore,
     required this.onTap,
@@ -30,6 +31,10 @@ class SingleCard extends StatelessWidget {
   });
 
   final LibraryTrackRow single;
+
+  /// Stands before the year. Null where the single is by the artist of the
+  /// page.
+  final String? otherArtist;
   final List<RowAction> actions;
 
   /// Whether '...' does not wait for a pointer.
@@ -80,6 +85,7 @@ class SingleCard extends StatelessWidget {
   );
 
   List<RowWord> get _facts => [
+    if (otherArtist case final name?) RowWord(name),
     if (single.year case final year?) RowWord('$year'),
     if (single.length case final length?)
       RowWord(

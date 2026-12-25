@@ -68,8 +68,10 @@ class ArtistSectionHeading extends StatelessWidget {
   );
 
   /// 'See all 5 albums'.
-  String get _spoken =>
-      ['See all', ?_count, section.label.toLowerCase()].join(' ');
+  String get _spoken => switch (count) {
+    null => 'See all ${section.label.toLowerCase()}',
+    final count => 'See all ${section.kind.countLine(count)}',
+  };
 
   String? get _count => count == null ? null : formatCount(count!);
 
