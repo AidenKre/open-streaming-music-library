@@ -2,7 +2,9 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import 'below_page_head.dart';
+import 'goes_to_top.dart';
 import 'layout.dart';
+import 'page_back.dart';
 import 'page_frame_scope.dart';
 import 'page_head.dart';
 import 'page_header.dart';
@@ -29,10 +31,10 @@ const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
 ///
 /// From the [PageFrameScope] above it takes the bell, the place for the bottom
 /// slot, the offset to start at and whether the scrollbar shows at first. It
-/// tells the scope each new offset, and goes to its top when the scope's count
-/// rises. Without a scope it starts at its top; without a place for it, it
-/// draws the bottom slot itself, along its lower edge and below the end of the
-/// body.
+/// tells the scope each new offset, or the one it is to have while
+/// [PageSpec.awaitsList], and goes to its top when the scope's count rises.
+/// Without a scope it starts at its top; without a place for it, it draws the
+/// bottom slot itself, along its lower edge and below the end of the body.
 ///
 /// All refresh buttons on the page are busy together, as [RefreshScope] says,
 /// and its places that load share one wave, as [ShimmerGroup] says.
@@ -48,16 +50,14 @@ class PageTemplate extends StatefulWidget {
   State<PageTemplate> createState() => _PageTemplateState();
 }
 
-class _PageTemplateState extends State<PageTemplate> {
+class _PageTemplateState extends State<PageTemplate> with GoesToTop {
   /// Null until the scope above is read for the first time.
   PageScrollController? _scroll;
   final _headerKeys = PageHeaderKeys();
   final _isSlim = ValueNotifier(false);
 
-  int? _toTopCount;
-
-  /// The offset at which the page last had each list value.
-  final _offsets = <Object?, double>{};
+  /// Where the page last was, or was to be, with each list value.
+  final _places = <Object?, PageStart>{};
 
   /// Whether the page has just done a step of its own way back.
   bool _hasSteppedBack = false;
@@ -67,28 +67,39 @@ class _PageTemplateState extends State<PageTemplate> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final before = _toTopCount;
-    final count = _toTopCount = PageFrameScope.toTopCountOf(context);
-    if (_scroll case final scroll?) {
-      if (before != null && count != null && count > before) scroll.land(_top);
-    } else {
-      final kept = PageFrameScope.startOffsetOf(context);
-      _scroll = PageScrollController(
-        start: widget.spec.start ?? StartAtOffset(kept ?? 0),
-      );
-    }
+    if (_scroll != null) return;
+    final kept = PageFrameScope.startOffsetOf(context);
+    _scroll = PageScrollController(
+      start: widget.spec.start ?? StartAtOffset(kept ?? 0),
+      awaitsList: widget.spec.awaitsList,
+    );
   }
+
+  @override
+  void scrollToTop() => _land(_top);
+
+  void _land(PageStart place) {
+    _scroll!.land(place);
+    // Nothing may move for it while the list is still to come.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reportOffset();
+    });
+  }
+
+  void _reportOffset() =>
+      PageFrameScope.reportOffset(context, _scroll!.wantedOffset);
 
   @override
   void didUpdateWidget(PageTemplate oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _scroll!.awaitsList = widget.spec.awaitsList;
     final value = widget.spec.listValue;
     final before = oldWidget.spec.listValue;
     if (value == before) return;
-    _offsets[before] = _scroll!.offset;
-    final earlier = _hasSteppedBack ? _offsets[value] : null;
+    _places[before] = _scroll!.place;
+    final earlier = _hasSteppedBack ? _places[value] : null;
     _hasSteppedBack = false;
-    _scroll!.land(earlier == null ? _top : StartAtOffset(earlier));
+    _land(earlier ?? _top);
   }
 
   @override
@@ -100,20 +111,12 @@ class _PageTemplateState extends State<PageTemplate> {
 
   /// Whether the page did a step of its own way back.
   bool _stepBack() {
-    if (!(widget.spec.onBack?.call() ?? false)) return false;
+    if (!widget.spec.onBack!()) return false;
     _hasSteppedBack = true;
     WidgetsBinding.instance
       ..addPostFrameCallback((_) => _hasSteppedBack = false)
       ..ensureVisualUpdate();
     return true;
-  }
-
-  void _wasAskedToPop(bool didPop, Object? result) {
-    // Without a step of its own the page did not refuse: another part of the
-    // route did.
-    if (didPop || widget.spec.onBack == null || _stepBack()) return;
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) navigator.pop(result);
   }
 
   void _exit() => Navigator.of(context).maybePop().ignore();
@@ -122,9 +125,8 @@ class _PageTemplateState extends State<PageTemplate> {
   /// height.
   bool _metricsChanged(ScrollMetricsNotification notification) {
     if (notification.depth != 0) return false;
-    final offset = notification.metrics.pixels;
-    _isSlim.value = _scroll!.head.isSlimAt(offset);
-    PageFrameScope.reportOffset(context, offset);
+    _isSlim.value = _scroll!.head.isSlimAt(notification.metrics.pixels);
+    _reportOffset();
     return false;
   }
 
@@ -138,9 +140,8 @@ class _PageTemplateState extends State<PageTemplate> {
     return OsmlTextScaleCap(
       child: ShimmerGroup(
         child: RefreshScope(
-          child: PopScope(
-            canPop: widget.spec.onBack == null,
-            onPopInvokedWithResult: _wasAskedToPop,
+          child: PageBack(
+            onBack: widget.spec.onBack == null ? null : _stepBack,
             // It must not be below the layout builder, see there.
             child: PageBottomSlot(
               slot: slot,

@@ -11,6 +11,10 @@ const trackGoneMessage = 'This track is no longer in your library.';
 String trackTitleOrUnknown(String? title) =>
     title == null || title.trim().isEmpty ? unknownTrackName : title;
 
+/// Whether the album tag [album] names an album. As on the server, one of only
+/// spaces does not: its track is a single.
+bool namesAlbum(String? album) => album != null && album.trim().isNotEmpty;
+
 /// The names a deleted track is shown with: the first non-empty one of the
 /// name this device remembered, the local track's, and the server's copy;
 /// the title falls back to [trackTitleOrUnknown], the artist to null (no

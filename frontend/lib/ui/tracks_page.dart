@@ -196,7 +196,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
   Widget _buildBrowseList(_RowContext rows) {
     return ListView.builder(
       controller: scrollController,
-      // Ends above the shell's floating bottom chrome.
+      // Ends above what the frame lays over it.
       padding: ShellChromeInsets.padEnd(context),
       itemCount: paginatedItems.length + (paginationHasTrailing ? 1 : 0),
       // The builder's context is deliberately unnamed: long-lived flows

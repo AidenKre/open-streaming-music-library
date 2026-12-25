@@ -81,7 +81,7 @@ void main() {
   });
 
   Future<void> pump(WidgetTester tester, {bool offline = false}) async {
-    await tester.pumpWidget(h.wrap(const AlbumsBrowsePage(), offline: offline));
+    await tester.pumpWidget(_albumsPage(h, offline: offline));
     await tester.pumpAndSettle();
   }
 
@@ -285,3 +285,6 @@ void main() {
     await teardownTree(tester);
   });
 }
+
+Widget _albumsPage(BrowseHarness harness, {required bool offline}) =>
+    harness.wrapSignedIn(const AlbumsBrowsePage(), offline: offline);

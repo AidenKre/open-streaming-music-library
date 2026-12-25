@@ -110,7 +110,6 @@ class LibrarySearchController extends ChangeNotifier
   /// scroll); [isCapped] tells the UI when to suggest refining.
   @override
   final int limitPerType;
-  Duration get debounce => SearchText.wait;
 
   late final _text = SearchText(onChanged: (_) => unawaited(_search()));
   bool _isSearching = false;
@@ -168,7 +167,7 @@ class LibrarySearchController extends ChangeNotifier
   }
 
   /// Raw text-field input. Commits (and searches) once typing pauses for
-  /// [debounce].
+  /// [SearchText.wait].
   @override
   void onQueryChanged(String raw) => _text.change(raw);
 

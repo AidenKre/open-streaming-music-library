@@ -6,6 +6,9 @@ import 'overlay_child_place.dart';
 /// the tree and in sight, and builds it anew when this moves. It is out of
 /// sight where a scroll view or another part around it cuts all of it off.
 ///
+/// The [MediaQuery] in it has the keyboard and the safe areas of the window,
+/// whatever of them is taken around this, and follows them.
+///
 /// It belongs to a field: a press on it does not take the focus from there, and
 /// is inside of every [TapRegion] of [region]. The Tab key passes it by.
 class FieldOverlay extends StatefulWidget {
@@ -43,7 +46,14 @@ class _FieldOverlayState extends State<FieldOverlay> {
     if (sight == null || !sight.overlaps(layout.childRect)) {
       return const SizedBox.shrink();
     }
-    return widget.builder(context, layout.childRect, sight);
+    // The one that an [OverlayPortal] gives stays as it was when that is built,
+    // and the keyboard can come up without a build of the field.
+    return MediaQuery.fromView(
+      view: View.of(context),
+      child: Builder(
+        builder: (context) => widget.builder(context, layout.childRect, sight),
+      ),
+    );
   }
 
   /// Null where nothing of this can be seen.

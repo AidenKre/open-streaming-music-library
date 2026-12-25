@@ -8,6 +8,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_resettable.dart';
@@ -85,7 +86,7 @@ class CoverArtCacheManager implements LocalResettable {
   Future<File> _fetch(BaseCacheManager cache, String url) async {
     final headers = _authHeaders;
     if (headers == null || headers.isEmpty) return cache.getSingleFile(url);
-    final cached = await cache.getFileFromCache(url);
+    final cached = await cache.getFileFromCache(coverCacheKey(url));
     if (cached != null && cached.validTill.isAfter(DateTime.now())) {
       return cached.file;
     }
@@ -98,7 +99,6 @@ class CoverArtCacheManager implements LocalResettable {
     throw StateError('cover art not available without the token');
   }
 
-  /// Also the key the picture is cached under.
   String _url(int coverArtId, {CoverSize? size}) =>
       _api?.coverArtUrl(coverArtId, size: size) ?? '/cover_art/$coverArtId';
 
@@ -145,6 +145,39 @@ class CoverArtCacheManager implements LocalResettable {
         : CoverArtImageProvider(url, () => _fetch(cache, url), retry: retry);
   }
 
+  /// The key that cover [coverArtId] drawn in [style] is stored under, [size]
+  /// large.
+  String drawnCoverKey(
+    int coverArtId, {
+    required CoverStyle style,
+    required DrawnCoverSize size,
+  }) => coverCacheKey(_url(coverArtId), style: style, size: size);
+
+  /// How often the disk cache was cleared, by [clear] or on its own.
+  int get clears => switch (_cache) {
+    CoverDiskCache(:final clears) => clears,
+    _ => 0,
+  };
+
+  /// The file [storeDrawnCover] was given for [key]; null when there is none.
+  Future<Uint8List?> drawnCover(String key) async {
+    final stored = await _cache?.getFileFromCache(key);
+    return stored?.file.readAsBytes();
+  }
+
+  /// Keeps [file], a drawn cover, in the disk cache, unless the cache was
+  /// cleared since [clears] was [clearsBefore], read before its picture was
+  /// loaded: that picture is then gone. The system's media controls never get
+  /// it.
+  Future<void> storeDrawnCover(
+    String key,
+    Uint8List file, {
+    required int clearsBefore,
+  }) async {
+    if (clearsBefore != clears) return;
+    await _cache?.putFile(key, file);
+  }
+
   Future<void> clear() async {
     await _cache?.emptyCache();
     await _localStore?.clear();
@@ -183,7 +216,7 @@ class CoverArtCacheManager implements LocalResettable {
     final url = _url(coverArtId);
     final cache = _cache;
     if (cache != null) {
-      final fileInfo = await cache.getFileFromCache(url);
+      final fileInfo = await cache.getFileFromCache(coverCacheKey(url));
       if (fileInfo != null) return Uri.file(fileInfo.file.path);
       try {
         final file = await _fetch(cache, url);

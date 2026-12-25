@@ -234,6 +234,9 @@ DrawnRow _wideAlbumRow(
 }) {
   final isPlaying = track.isPlaying;
   final isHovered = track.number == 3;
+  // The approved actions lie over Download there. They are to stand before it,
+  // where they take the place of the title.
+  final givesWay = isHovered && at.width < 500;
   final Rect(:left, :top, :right) = at;
   return (
     at: at,
@@ -256,21 +259,20 @@ DrawnRow _wideAlbumRow(
     ),
     words: {
       _twoDigits(track.number): Offset(left + 34, top + 13),
-      _startOf(title): Offset(left + 82, top + 13),
+      if (!givesWay) _startOf(title): Offset(left + 82, top + 13),
       if (isPlaying)
         'PLAYING': Offset(left + 256, top + 14)
       else if (track.isSaved) ...{
         '[√]': Offset(left + 246, top + 13),
         saved: Offset(left + 282, top + 13),
-      } else if (!isHovered || at.width > 500) ...{
-        // In a narrower row the actions lie over it.
+      } else ...{
         'v_': Offset(left + 246, top + 13),
         'Download': Offset(left + 273, top + 13),
       },
       _lengths[track.number - 1]: Offset(right - 102, top + 13),
       if (isHovered) ...{
-        'PLAY NEXT': Offset(right - 255, top + 13),
-        'QUEUE': Offset(right - 154, top + 13),
+        'PLAY NEXT': Offset(givesWay ? left + 95 : right - 255, top + 13),
+        'QUEUE': Offset(givesWay ? left + 196 : right - 154, top + 13),
       },
       '[...]': Offset(right - 56, top + 13),
     },
@@ -279,7 +281,7 @@ DrawnRow _wideAlbumRow(
         : isHovered
         ? .hovered
         : .page,
-    leftOut: const {},
+    leftOut: {if (givesWay) _startOf(title)},
     cover: null,
   );
 }
@@ -407,6 +409,7 @@ final List<DrawnRow> _downloadedOnCompact = [
           id: 'track-${track.number}',
           title: track.title,
           album: _album,
+          columns: const {.album},
           length: Duration(seconds: track.seconds),
           actions: _actions(),
           onTap: _ignore,

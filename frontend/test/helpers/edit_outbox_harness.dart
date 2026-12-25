@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -14,6 +16,7 @@ import 'edit_server.dart';
 import 'library_seed.dart';
 import 'server_binding.dart';
 import 'test_container.dart';
+import 'test_database.dart' show ListedArtists;
 import 'test_offline.dart';
 import 'test_sync_service.dart';
 import 'upload_manager_harness.dart' show ManualTimers;
@@ -230,8 +233,31 @@ class EditOutboxHarness {
 
   /// The names in the list of artists, by id.
   Future<Map<int, String>> artists() async => {
-    for (final row in await db.watchArtists().first)
+    for (final row in await db.watchArtistsByName().first)
       row.read<int>('id'): row.read<String>('name'),
+  };
+
+  /// The artists and albums as their lists have them, and of each track the
+  /// ids of its artist and album and its tags.
+  Future<Map<String, Object?>> catalog() async => {
+    'artists': await artists(),
+    'albums': {
+      for (final row
+          in await db
+              .selectAlbumList(
+                ListQuery(kind: MediaKind.albums),
+                orderBy: [AlbumOrderParameter(column: 'id')],
+              )
+              .get())
+        row.read<int>('id'):
+            '${row.read<String>('name')} by ${row.read<String>('artist')}',
+    },
+    'tracks': {
+      for (final t in await db.select(db.trackmetadata).get())
+        t.uuidId:
+            '${t.artistId}/${t.albumId} '
+            '${t.artist}, ${t.albumArtist}, ${t.album}',
+    },
   };
 
   /// Name and year of each named album row, by id.

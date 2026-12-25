@@ -60,7 +60,7 @@ void main() {
     Widget card, {
     bool offline = false,
     Capabilities device = androidDevice,
-  }) => harness.wrap(
+  }) => harness.wrapSignedIn(
     Scaffold(
       body: Center(child: SizedBox(width: 160, height: 260, child: card)),
     ),

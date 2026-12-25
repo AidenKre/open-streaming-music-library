@@ -12,6 +12,16 @@ void main() {
     expect(positionWithin(_past, _length), _length);
   });
 
+  test('how much of a track has played is a part of its length, and unknown '
+      'without one', () {
+    expect(partOfTrack(Duration.zero, _length), 0);
+    expect(partOfTrack(_inside, _length), closeTo(1 / 3, 1e-9));
+    expect(partOfTrack(_length, _length), 1);
+    for (final length in [null, Duration.zero]) {
+      expect(partOfTrack(_inside, length), isNull);
+    }
+  });
+
   test('a track of unknown or zero length has no end to stop at', () {
     for (final length in [null, Duration.zero]) {
       expect(positionWithin(_past, length), _past);

@@ -13,6 +13,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
 import 'page_stage.dart';
+import 'print_piece.dart';
 
 final _title = find.byType(Display);
 final _refresh = find.byType(RefreshButton);
@@ -50,6 +51,7 @@ void main() {
   _titleTests();
   _crowdedLineTests();
   _refreshTests();
+  _longWordTests();
   _patchTests();
   _lineTests();
   _narrowWideTests();
@@ -428,6 +430,66 @@ void _refreshTests() {
     expect(refresh.left, greaterThanOrEqualTo(title.right));
     expect(refresh.right, lessThanOrEqualTo(376));
     expect(tester.getRect(rowAt(0)).top, greaterThanOrEqualTo(title.bottom));
+  });
+}
+
+/// A word of 34 letters.
+const _longWord = 'Supercalifragilisticexpialidocious';
+
+void _longWordTests() {
+  testWidgets('a word wider than the page breaks, and the refresh button after '
+      'it stays in the window', (tester) async {
+    for (final textScale in [1.0, 1.3]) {
+      setTextScale(tester, textScale);
+      for (final kind in PageTitleKind.values) {
+        final spec = PageSpec(
+          title: PageTitle(_longWord, kind: kind),
+          exit: .back,
+          refresh: _refreshButton(),
+          body: [pageRows(3)],
+        );
+        await _open(tester, spec);
+
+        final reason = '$kind at $textScale';
+        final title = tester.getRect(_title);
+        final refresh = tester.getRect(_refresh);
+        final lines = linesOf(tester, _title);
+        expect(lines.length, greaterThan(1), reason: reason);
+        expect(
+          lines.map((line) => line.text).join(),
+          'SUPERCALIFRAGILISTICEXPIALIDOCIOUS',
+          reason: reason,
+        );
+        for (final line in lines) {
+          expect(line.rect.right, lessThan(refresh.left), reason: reason);
+        }
+        expect(refresh.left, greaterThanOrEqualTo(title.right), reason: reason);
+        expect(refresh.right, lessThanOrEqualTo(374.1), reason: reason);
+        expect(_refresh.hitTestable(), findsOneWidget, reason: reason);
+        final firstRow = tester.getRect(rowAt(0));
+        expect(
+          firstRow.top,
+          greaterThanOrEqualTo(title.bottom),
+          reason: reason,
+        );
+      }
+    }
+  });
+
+  testWidgets('a word wider than the room before the search breaks there', (
+    tester,
+  ) async {
+    final spec = PageSpec(
+      title: const PageTitle('$_longWord$_longWord'),
+      refresh: _refreshButton(),
+      tools: PageTools(search: part('search', width: 228)),
+      body: [pageRows(3)],
+    );
+    await _open(tester, spec, size: const Size(1000, 800));
+
+    final refresh = tester.getRect(_refresh);
+    expect(refresh.left, greaterThanOrEqualTo(tester.getRect(_title).right));
+    expect(refresh.right, lessThanOrEqualTo(targetOf(tester, 'search').left));
   });
 }
 

@@ -161,6 +161,24 @@ void _factsTests() {
       ],
     );
   });
+
+  test('a job expects the size of the original when its bitrate is not above '
+      'the quality, waiting and once it has ended', () async {
+    final rig = await _Rig.create();
+    await rig.db
+        .update(rig.db.tracks)
+        .write(const TracksCompanion(masterSizeBytes: Value(3840000)));
+    await rig.manager.enqueueTracks([
+      await rig.track('a'),
+      await rig.track('s'),
+    ], quality: '320');
+    List<int?> expected() => [for (final job in rig.jobs) job.expectedBytes];
+    expect(expected(), [3840000, 3840000]);
+
+    await rig.run(['n'], quality: '320');
+    expect(rig.jobs.every((job) => job.isFailed), isTrue);
+    expect(expected(), [3840000, 3840000, 3840000]);
+  });
 }
 
 void _retryTests() {

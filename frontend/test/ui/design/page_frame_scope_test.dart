@@ -8,6 +8,7 @@ void main() {
   _placeTests();
   _turnTests();
   _moveTests();
+  _inViewTests();
   _rebuildTests();
   _nestedScopeTests();
   _scrollbarTests();
@@ -302,6 +303,33 @@ void _moveTests() {
 
     await frame.show([Center(child: lower)]);
     expect(frame.bar, ['lower bar']);
+  });
+}
+
+void _inViewTests() {
+  testWidgets('the nearest scope that says whether the page is in view decides '
+      'whether its widget is in the bar', (tester) async {
+    final frame = _Frame(tester);
+    await frame.open();
+    final page = _page('album', slot: 'select bar');
+
+    for (final (outer, inner, isShown) in [
+      (null, null, true),
+      (false, null, false),
+      (true, null, true),
+      (true, false, false),
+      (false, true, true),
+    ]) {
+      await frame.show([
+        PageFrameScope(
+          isInView: outer,
+          child: PageFrameScope(isInView: inner, child: page),
+        ),
+      ]);
+      expect(frame.bar, [
+        isShown ? 'select bar' : 'mini player',
+      ], reason: 'outer: $outer, inner: $inner');
+    }
   });
 }
 

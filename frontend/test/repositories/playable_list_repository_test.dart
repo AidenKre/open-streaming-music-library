@@ -123,6 +123,38 @@ void _collectionTests() {
         );
       }
     });
+
+    test('only the downloaded ones of those its own filter keeps, when '
+        'nothing else can play', () async {
+      await seedPlayableLibrary(_db, downloaded: {'b', 'd', 'g'});
+      await (_db.update(_db.trackmetadata)
+            ..where((t) => t.uuidId.isIn(['a', 'd', 'h'])))
+          .write(const TrackmetadataCompanion(codec: Value('flac')));
+      final repository = _container.read(playableListRepositoryProvider);
+
+      for (final (kind, filter, tracks) in [
+        (MediaKind.artists, LibraryFilter.notOnDevice, ''),
+        (MediaKind.albums, LibraryFilter.notOnDevice, ''),
+        (MediaKind.singles, LibraryFilter.notOnDevice, ''),
+        (MediaKind.tracks, LibraryFilter.notOnDevice, ''),
+        (MediaKind.artists, LibraryFilter.flacOnly, 'd'),
+        (MediaKind.albums, LibraryFilter.flacOnly, 'd'),
+        (MediaKind.singles, LibraryFilter.flacOnly, ''),
+        (MediaKind.tracks, LibraryFilter.flacOnly, 'd'),
+      ]) {
+        final list = QueryList(ListQuery(kind: kind, filter: filter));
+        final reason = '${kind.name}, ${filter.name}';
+        expect(
+          await _tracks(list, downloadedOnly: true),
+          tracks,
+          reason: reason,
+        );
+        expect(await repository.watchTracksIn(list).first, (
+          any: true,
+          downloaded: tracks.isNotEmpty,
+        ), reason: reason);
+      }
+    });
   });
 }
 

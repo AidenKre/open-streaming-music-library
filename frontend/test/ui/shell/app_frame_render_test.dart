@@ -6,11 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/slab.dart';
+import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
+import '../../helpers/painted_pixels.dart';
 import '../../helpers/render_capture.dart';
 import '../../helpers/sample_bell.dart';
 import '../design/print_piece.dart' show linesOf;
@@ -59,6 +62,7 @@ const _scenes = [
 
 void main() {
   setUpAll(loadAppFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   _renderTests();
 }
@@ -96,6 +100,7 @@ Future<void> _drawScene(WidgetTester tester, _Scene scene, String theme) async {
       if (scene.hasSelectBar) {
         final bar = tester.getRect(find.byType(SelectBar));
         expect((bar.top, bar.bottom), (662, 788));
+        await _expectStripAbove(tester, bar.bottom);
       }
       if (scene.hasDialog) {
         final dimmed = find.byKey(const ValueKey('dimmed'));
@@ -103,6 +108,15 @@ Future<void> _drawScene(WidgetTester tester, _Scene scene, String theme) async {
       }
     },
   );
+}
+
+/// The page's colour between the paper of a bar and the torn edge of the tabs,
+/// which begin at [top].
+Future<void> _expectStripAbove(WidgetTester tester, double top) async {
+  final pixels = await PaintedPixels.of(tester, find.byType(WidgetsApp));
+  final strip = Rect.fromLTRB(0, top - 5, 390, top - 3);
+  final background = OsmlTokens.dark.color(.background);
+  expect(pixels.coloursIn(strip), contains(background));
 }
 
 /// The frame of a [scene], with the sample parts in its places.
@@ -127,7 +141,7 @@ class _SceneFrame extends StatelessWidget {
         tab: scene.tab,
         onSelectTab: (_) {},
         queueCount: scene.queueCount,
-        showsTopBar: scene.showsTopBar,
+        topBar: scene.showsTopBar ? .always : .wideOnly,
         markLettering: 'aiden music',
         markLabel: 'Aiden Music',
         topBarActions: sampleActions,

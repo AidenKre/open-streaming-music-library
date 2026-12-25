@@ -146,7 +146,12 @@ class FakePager implements RecentsSnapshotPager {
   }
 
   @override
-  Future<Page> page(HistorySnapshotToken token, RecentRef? after, int limit) {
+  Future<Page> page(
+    HistorySnapshotToken token,
+    RecentRef? after,
+    int limit, {
+    bool withPlays = false,
+  }) {
     final p = PageCall(token, after, limit);
     pages.add(p);
     return p.done.future;
@@ -155,8 +160,9 @@ class FakePager implements RecentsSnapshotPager {
   @override
   Stream<List<ResolvedRecent>> watchLoaded(
     HistorySnapshotToken token,
-    List<RecentRef> refs,
-  ) {
+    List<RecentRef> refs, {
+    bool withPlays = false,
+  }) {
     final w = WatchCall(token, refs);
     watches.add(w);
     return w.stream;

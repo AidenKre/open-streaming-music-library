@@ -7,8 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/ui/app_theme.dart';
-import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
@@ -45,7 +45,17 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 /// hands the destinations to the opener of [screen]. The page stands on the
 /// ground of the theme. The parts of the design layer do not move.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
-  overrides: screen.overrides,
+  overrides: [
+    ...screen.overrides,
+    allowedMotionProvider.overrideWithValue(
+      const AllowedMotion(
+        rain: false,
+        animations: false,
+        visualizer: false,
+        reduceMotion: .off,
+      ),
+    ),
+  ],
   child: MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: appTheme(),
@@ -55,29 +65,25 @@ Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
     onGenerateInitialRoutes: (_) => [
       MaterialPageRoute<void>(builder: (_) => _rootOf(screen)),
     ],
-    builder: (_, navigator) => OsmlTheme(
-      tokens: OsmlTokens.dark,
-      child: OsmlMotion(allowed: false, child: navigator!),
-    ),
+    builder: (_, navigator) =>
+        OsmlTheme(tokens: OsmlTokens.dark, child: navigator!),
   ),
 );
 
 Widget _rootOf(ScenarioScreen screen) => AppRoot(child: _Frame(screen));
 
 /// Stands in for the frame of the app, without any bars.
-class _Frame extends ConsumerStatefulWidget {
+class _Frame extends StatefulWidget {
   const _Frame(this.screen);
 
   final ScenarioScreen screen;
 
   @override
-  ConsumerState<_Frame> createState() => _FrameState();
+  State<_Frame> createState() => _FrameState();
 }
 
-class _FrameState extends ConsumerState<_Frame> {
+class _FrameState extends State<_Frame> {
   final _area = PanelArea();
-  late final DestinationOpener _opener =
-      widget.screen.opener?.call(context, ref) ?? const _NoOpener();
 
   @override
   void dispose() {
@@ -86,15 +92,35 @@ class _FrameState extends ConsumerState<_Frame> {
   }
 
   @override
+  Widget build(BuildContext context) => PageFrameScope(
+    panelArea: _area,
+    child: _FrameContent(widget.screen, area: _area),
+  );
+}
+
+/// Is a widget of its own because the opener takes a context that is below the
+/// [PageFrameScope].
+class _FrameContent extends ConsumerStatefulWidget {
+  const _FrameContent(this.screen, {required this.area});
+
+  final ScenarioScreen screen;
+  final PanelArea area;
+
+  @override
+  ConsumerState<_FrameContent> createState() => _FrameContentState();
+}
+
+class _FrameContentState extends ConsumerState<_FrameContent> {
+  late final DestinationOpener _opener =
+      widget.screen.opener?.call(context, ref) ?? const _NoOpener();
+
+  @override
   Widget build(BuildContext context) => FrameRegistration(
     opener: _opener,
-    area: _area,
-    child: PageFrameScope(
-      panelArea: _area,
-      child: ColoredBox(
-        color: context.osml.color(.background),
-        child: widget.screen.home,
-      ),
+    area: widget.area,
+    child: ColoredBox(
+      color: context.osml.color(.background),
+      child: widget.screen.home,
     ),
   );
 }
