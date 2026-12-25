@@ -72,11 +72,7 @@ class RecentlyAddedSection extends ConsumerWidget {
     RecentlyAddedCommands commands,
   ) {
     final RecentlyAddedList(:rows) = state.content as RecentlyAddedList;
-    final items = RecentlyAddedItems(
-      commands,
-      isBusy: state.isBusy,
-      isWide: false,
-    );
+    final items = RecentlyAddedItems(state, commands, isWide: false);
     return [
       for (final added in rows.take(_most))
         if (added.row case final LibraryTrackRow track)

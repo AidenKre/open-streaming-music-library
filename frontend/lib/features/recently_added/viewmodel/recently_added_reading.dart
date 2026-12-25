@@ -11,6 +11,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/browse/paged_window.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_shuffle.dart';
@@ -63,6 +64,9 @@ typedef RecentlyAddedReading = ({
 
   /// Offline, or the server gives this device nothing.
   bool onlyDownloadsPlay,
+
+  /// Whether people use touch here, where nothing can hover over an item.
+  bool alwaysShowsRowMenu,
   SyncLine syncLine,
 });
 
@@ -107,6 +111,9 @@ final recentlyAddedReadingProvider = Provider.autoDispose
         ),
         isOffline: ref.watch(recentlyAddedOfflineProvider),
         onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
+        alwaysShowsRowMenu: ref
+            .watch(capabilitiesProvider)
+            .showsRowMenuButtonAlways,
         syncLine: ref.watch(syncLineProvider),
       );
     });

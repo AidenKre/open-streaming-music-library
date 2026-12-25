@@ -17,6 +17,7 @@ final class RecentlyAddedState extends ValueEqual {
     required this.moreStatus,
     required this.count,
     required this.isDownloadedOnly,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
     required this.isBusy,
@@ -45,6 +46,9 @@ final class RecentlyAddedState extends ValueEqual {
   /// Whether the Downloaded filter is on.
   final bool isDownloadedOnly;
 
+  /// Whether the '...' of an item does not wait for a pointer over the item.
+  final bool alwaysShowsRowMenu;
+
   /// Whether Play and Shuffle are on.
   final bool canPlay;
 
@@ -66,6 +70,7 @@ final class RecentlyAddedState extends ValueEqual {
     moreStatus,
     count,
     isDownloadedOnly,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
     isBusy,

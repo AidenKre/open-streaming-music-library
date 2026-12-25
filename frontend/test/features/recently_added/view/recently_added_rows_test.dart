@@ -16,6 +16,7 @@ void main() {
   _tapTests();
   _wordTests();
   _unknownTests();
+  _menuButtonTests();
   _hoverTests();
   _busyTests();
   _menuTests();
@@ -187,6 +188,34 @@ Map<String, Offset> _buttonsIn(WidgetTester tester, Finder row) => {
     if (name.startsWith('button '))
       name.substring('button '.length): tester.getTopLeft(row) + rect.center,
 };
+
+void _menuButtonTests() {
+  for (final always in [true, false]) {
+    testWidgets(
+      "on wide the '...' of an item "
+      "${always ? 'always stands there' : 'comes to the hovered item only'}",
+      (tester) async {
+        for (final (content, ids) in _contents) {
+          await showAdded(
+            tester,
+            addedState(content: content, alwaysShowsRowMenu: always),
+            window: _high(wideWindow),
+          );
+          for (final MapEntry(key: kind, value: id) in ids.entries) {
+            final row = addedRowOf(kind, id);
+            bool hasMore() => _buttonsIn(tester, row).containsKey('More');
+            expect(hasMore(), always, reason: '${kind.name} at rest');
+            final mouse = await mouseAt(tester, tester.getCenter(row));
+            await tester.pump();
+            expect(hasMore(), isTrue, reason: '${kind.name} hovered');
+            await mouse.removePointer();
+            await tester.pump();
+          }
+        }
+      },
+    );
+  }
+}
 
 void _hoverTests() {
   testWidgets('on wide a hovered item has Play next, + Queue and the menu, '

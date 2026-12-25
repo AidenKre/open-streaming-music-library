@@ -12,10 +12,10 @@ import 'package:frontend/ui/design/osml_theme.dart';
 /// An artist of All: the round [picture], the name and [when] they came. A
 /// press opens the artist.
 ///
-/// On a wide page the words stand beside the picture. While a pointer or the
-/// keyboard focus is on the tile, its [actions] stand below them and '...' at
-/// their right. On any other page they stand below the picture, in the middle,
-/// without a button.
+/// On a wide page the words stand beside the picture, with '...' at their
+/// right. While a pointer or the keyboard focus is on the tile, its [actions]
+/// stand below them. On any other page the words stand below the picture, in
+/// the middle, without a button.
 class AddedArtistTile extends StatelessWidget {
   const AddedArtistTile(
     this.artist, {
@@ -24,6 +24,7 @@ class AddedArtistTile extends StatelessWidget {
     required this.when,
     required this.isWide,
     required this.actions,
+    required this.alwaysShowsMore,
     required this.onTap,
     required this.onLongPress,
     required this.onRightClick,
@@ -37,6 +38,10 @@ class AddedArtistTile extends StatelessWidget {
   final String when;
   final bool isWide;
   final List<RowAction> actions;
+
+  /// Whether '...' does not wait for a pointer or the keyboard focus:
+  /// `Capabilities.showsRowMenuButtonAlways` answers it.
+  final bool alwaysShowsMore;
   final ValueChanged<String> onTap;
   final RowMenuCallback onLongPress;
   final RowMenuCallback onRightClick;
@@ -192,7 +197,7 @@ class AddedArtistTile extends StatelessWidget {
           ),
         ),
       ),
-      if (input.isActive)
+      if (input.showsMore(always: alwaysShowsMore, isPicking: false))
         Padding(
           padding: _groundOnWide,
           child: RowMoreButton(look: .framed, onTap: input.onMore!),

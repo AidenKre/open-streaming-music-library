@@ -30,7 +30,7 @@ class RecentlyAddedOverviewSections extends StatelessWidget {
   final RecentlyAddedItemKey keyOf;
 
   RecentlyAddedItems get _items =>
-      RecentlyAddedItems(commands, isBusy: state.isBusy, isWide: isWide);
+      RecentlyAddedItems(state, commands, isWide: isWide);
 
   @override
   Widget build(BuildContext context) {

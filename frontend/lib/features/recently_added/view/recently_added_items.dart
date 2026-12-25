@@ -22,16 +22,10 @@ typedef RecentlyAddedItemKey = Key Function(MediaKind kind, String id);
 /// less room. None has a play button: a press opens an artist or an album and
 /// plays a track.
 class RecentlyAddedItems {
-  const RecentlyAddedItems(
-    this.commands, {
-    required this.isBusy,
-    required this.isWide,
-  });
+  const RecentlyAddedItems(this.state, this.commands, {required this.isWide});
 
+  final RecentlyAddedState state;
   final RecentlyAddedCommands commands;
-
-  /// Whether something is being started, so that no action may be pressed.
-  final bool isBusy;
   final bool isWide;
 
   String _whenOf(RecentlyAddedRow row) => isWide ? row.added : row.when;
@@ -39,7 +33,7 @@ class RecentlyAddedItems {
   List<RowAction> _actionsOf(MediaKind kind, LibraryRow row) => hoverRowActions(
     row.id,
     canPlay: row.canPlay,
-    isBusy: isBusy,
+    isBusy: state.isBusy,
     onPress: (id, action) => commands.pressRowAction(kind, id, action),
   );
 
@@ -65,6 +59,7 @@ class RecentlyAddedItems {
         when: _whenOf(added),
         isWide: isWide,
         actions: _actionsOf(.artists, added.row),
+        alwaysShowsMore: state.alwaysShowsRowMenu,
         onTap: _tap(.artists),
         onLongPress: _longPress(.artists),
         onRightClick: _rightClick(.artists),
@@ -83,6 +78,7 @@ class RecentlyAddedItems {
       canPlay: artist.canPlay,
       ruled: true,
       actions: _actionsOf(.artists, artist),
+      alwaysShowsMore: state.alwaysShowsRowMenu,
       onTap: _tap(.artists),
       onLongPress: _longPress(.artists),
       onRightClick: _rightClick(.artists),
@@ -103,7 +99,7 @@ class RecentlyAddedItems {
       isPlaying: album.isPlaying,
       canPlay: album.canPlay,
       actions: _actionsOf(.albums, album),
-      alwaysShowsMore: false,
+      alwaysShowsMore: state.alwaysShowsRowMenu,
       onTap: _tap(.albums),
       onLongPress: _longPress(.albums),
       onRightClick: _rightClick(.albums),
@@ -131,6 +127,7 @@ class RecentlyAddedItems {
       canPlay: album.canPlay,
       ruled: true,
       actions: _actionsOf(.albums, album),
+      alwaysShowsMore: state.alwaysShowsRowMenu,
       onTap: _tap(.albums),
       onLongPress: _longPress(.albums),
       onRightClick: _rightClick(.albums),
@@ -144,7 +141,7 @@ class RecentlyAddedItems {
     facts: [?added.row.artist, added.when],
     hasLinesApart: true,
     actions: _actionsOf(.singles, added.row),
-    alwaysShowsMore: false,
+    alwaysShowsMore: state.alwaysShowsRowMenu,
     onTap: _tap(.singles),
     onLongPress: _longPress(.singles),
     onRightClick: _rightClick(.singles),
@@ -174,6 +171,7 @@ class RecentlyAddedItems {
       canPlay: track.canPlay,
       ruled: isRuled,
       actions: _actionsOf(kind, track),
+      alwaysShowsMore: state.alwaysShowsRowMenu,
       onTap: _tap(kind),
       onLongPress: _longPress(kind),
       onRightClick: _rightClick(kind),

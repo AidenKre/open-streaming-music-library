@@ -23,6 +23,7 @@ RecentlyAddedState buildRecentlyAddedState(
   moreStatus: _moreStatus(reading),
   count: reading.count,
   isDownloadedOnly: reading.isDownloadedOnly,
+  alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
   canPlay: reading.canPlay ?? false,
   playOffReason: playOffReasonOfList(
     isOffline: reading.isOffline,

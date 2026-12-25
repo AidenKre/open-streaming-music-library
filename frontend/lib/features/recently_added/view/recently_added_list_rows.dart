@@ -63,11 +63,7 @@ class RecentlyAddedListRows extends StatelessWidget {
   }
 
   Widget _row(RecentlyAddedRow<LibraryRow> added) {
-    final items = RecentlyAddedItems(
-      commands,
-      isBusy: state.isBusy,
-      isWide: isWide,
-    );
+    final items = RecentlyAddedItems(state, commands, isWide: isWide);
     final when = added.when;
     return switch (added.row) {
       final LibraryArtistRow artist => items.artistRow(

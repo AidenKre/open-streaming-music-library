@@ -136,6 +136,23 @@ Set<int> _coversOf(RecentlyAddedState state) => {
     ?row.row.coverArtId,
 };
 
+/// [state] on the device that [window] stands for: a phone, where '...' always
+/// shows, or a computer, where it waits for the pointer.
+RecentlyAddedState _on(Size window, RecentlyAddedState state) =>
+    RecentlyAddedState(
+      status: state.status,
+      content: state.content,
+      moreStatus: state.moreStatus,
+      count: state.count,
+      isDownloadedOnly: state.isDownloadedOnly,
+      alwaysShowsRowMenu: window == compactWindow,
+      canPlay: state.canPlay,
+      playOffReason: state.playOffReason,
+      isBusy: state.isBusy,
+      syncLine: state.syncLine,
+      canRefresh: state.canRefresh,
+    );
+
 /// Draws the page as [drawInSampleFrame] does, on the tab Home, as
 /// `recently_added_<name>_<width>w_1x.png`.
 Future<void> drawAdded(
@@ -146,19 +163,23 @@ Future<void> drawAdded(
   bool isQueueOpen = false,
   Future<void> Function(Size window)? prepare,
   required void Function(Size window) expectDrawn,
-}) => drawInSampleFrame(
-  tester,
-  const RecentlyAddedPage(),
-  page: 'recently_added',
-  name: name,
-  tab: .home,
-  overrides: addedFakes(state),
-  windows: windows,
-  isQueueOpen: isQueueOpen,
-  covers: _coversOf(state),
-  prepare: (window) async {
-    await prepare?.call(window);
-    await untilEveryPicture(tester);
-  },
-  expectDrawn: expectDrawn,
-);
+}) async {
+  for (final window in windows) {
+    await drawInSampleFrame(
+      tester,
+      const RecentlyAddedPage(),
+      page: 'recently_added',
+      name: name,
+      tab: .home,
+      overrides: addedFakes(_on(window, state)),
+      windows: [window],
+      isQueueOpen: isQueueOpen,
+      covers: _coversOf(state),
+      prepare: (window) async {
+        await prepare?.call(window);
+        await untilEveryPicture(tester);
+      },
+      expectDrawn: expectDrawn,
+    );
+  }
+}
