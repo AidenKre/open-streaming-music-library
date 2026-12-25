@@ -152,6 +152,15 @@ void _spokenTests() {
       isSemantics(hasTapAction: true, isButton: true, isFocusable: true),
     );
   });
+
+  testWidgets('the dot before a label is typed and not spoken', (tester) async {
+    await _show(
+      tester,
+      const ValueLine(hasBullet: true, label: 'Salt Line', value: '3:21'),
+    );
+    expect(find.text('·  Salt Line', findRichText: true), findsOne);
+    expect(spokenLabels(tester), ['Salt Line, 3:21']);
+  });
 }
 
 void _pressTests() {
