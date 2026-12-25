@@ -133,10 +133,6 @@ class DeleteJobsManager {
   final _acknowledged = ValueNotifier<Set<String>>(const {});
   final _followed = <String>{};
 
-  /// The server's sentence for a send it refused for good with a server
-  /// error, by operation UUID: kept from the failed send to the job it ends.
-  final _finalRefusalSentences = <String, String>{};
-
   /// A followed job that could not be read, by operation UUID: sent once per
   /// failed read of a job this scope does not hold, so a screen that asked to
   /// see it can say it could not (a job held already shows what is known).
@@ -268,7 +264,7 @@ class DeleteJobsManager {
 
   /// Acknowledges, for good, the end of a job that is over or has no known
   /// end; does nothing for one under way. The job stays in [jobs]: one with
-  /// no known end still holds a duplicate's other copy.
+  /// no known end may still hold a duplicate's other copy.
   void dismiss(String operationUuid) {
     final phase = _jobs.value[operationUuid]?.phase;
     if (phase == null) return;
@@ -593,7 +589,7 @@ class DeleteJobsManager {
             }
             await _applyServerJob(token, dto, targets);
             handled.add(op);
-          case SubmissionRejected(:final code):
+          case SubmissionRejected(:final code, :final sentence):
             await _apply(
               token,
               () => _putJob(
@@ -604,7 +600,7 @@ class DeleteJobsManager {
                       _jobs.value[op]?.targets ??
                       knownDeletionTargets(row.frozenBodyJson),
                   rejectionCode: code,
-                  rejectionMessage: _finalRefusalSentences.remove(op),
+                  rejectionMessage: sentence,
                   submittedAtMs: row.createdAtMs,
                 ),
               ),
@@ -759,17 +755,10 @@ class DeleteJobsManager {
             // The server no longer knows a job it accepted (a restored
             // database): its outcome is unknown and asking again cannot
             // help. The last outcomes read are dropped as stale.
+            final givenUp = _ends.forgotten(op);
             await _apply(
               token,
-              () => _putJob(
-                DeleteJob(
-                  operationUuid: op,
-                  phase: DeleteJobPhase.unknown,
-                  targets: known.targets,
-                  createdAt: known.createdAt,
-                  submittedAtMs: known.submittedAtMs,
-                ),
-              ),
+              () => _putJob(known.forgotten(isGivenUp: givenUp)),
             );
             continue;
           }
@@ -867,21 +856,20 @@ class DeleteJobsManager {
                   : 'status_unavailable',
             ),
       // A refused deletion is final whatever `retryable` says.
-      _ => _commonFailure(e) ?? refusalIsFinal(e) ?? _finalServerRefusal(op, e),
+      _ => _commonFailure(e) ?? refusalIsFinal(e) ?? _finalServerRefusal(e),
     },
   );
 
   /// A server error that says `retryable: false` and carries the server's
   /// sentence (a library folder the server may not enter) will not pass by
   /// itself: final for a deletion, which must not be carried out days later.
-  /// The sentence is kept for the job. Any other server error stays
-  /// ambiguous.
-  SubmissionFailureDisposition? _finalServerRefusal(String op, Object e) {
+  /// Any other server error stays ambiguous.
+  static SubmissionFailureDisposition? _finalServerRefusal(Object e) {
     if (e is! ApiException || e.statusCode < 500) return null;
     final sentence = e.finalRefusalMessage;
     if (sentence == null) return null;
-    _finalRefusalSentences[op] = sentence;
-    return SubmissionTerminal(e.errorCode ?? 'http_${e.statusCode}');
+    final code = e.errorCode ?? 'http_${e.statusCode}';
+    return SubmissionTerminal(code, sentence: sentence);
   }
 
   void _putJob(DeleteJob job) {

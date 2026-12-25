@@ -342,7 +342,7 @@ void main() {
       expect(seen.single.url.path, '/tracks/abc/stream');
       expect(
         seen.single.headers['Authorization'],
-        'Bearer ${testCredentials.token}',
+        'Bearer ${testCredentials.sessionToken}',
       );
       expect(manager.state.jobs.single.status, isA<Completed>());
     },

@@ -2,8 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Dots in [ink] along the top of 14 pixels of room, from its left to its right
-/// edge.
+/// edge. They are as large at every text scale; dots that lead from a name to
+/// its value are printed with the words and grow with them.
 class DottedLine extends StatelessWidget {
   const DottedLine({super.key, required this.ink});
 
@@ -23,7 +26,7 @@ class _DotsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) =>
-      InkMarks(canvas, weight: FontWeight.w600)
+      InkMarks.kept(canvas, weight: FontWeight.w600)
         ..strikeLine(
           const MarkLine('.', gap: 6, size: 10),
           Offset.zero,

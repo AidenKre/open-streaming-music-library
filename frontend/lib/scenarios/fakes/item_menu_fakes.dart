@@ -194,9 +194,7 @@ class ScenarioItems {
         queue: QueueSlice(sessionId: 1, currentItemId: currentEntryId),
       ),
     ),
-    libraryActionsProvider.overrideWith(
-      (ref) => ScenarioLibraryActions(ref, this),
-    ),
+    libraryActionsProvider.overrideWith((_) => ScenarioLibraryActions(this)),
   ];
 
   void _follow(Ref ref) {
@@ -321,11 +319,9 @@ class _ScenarioLibrary implements BrowseRepository {
 }
 
 /// Says that all it is asked to play was accepted, and changes the downloads
-/// and, for a track pressed in a list, the current track of [ScenarioItems]. It
-/// overrides every action: one that it left out would run on the real library
-/// and server.
-class ScenarioLibraryActions extends LibraryActions {
-  ScenarioLibraryActions(super._ref, this._items);
+/// and, for a track pressed in a list, the current track of [ScenarioItems].
+class ScenarioLibraryActions implements LibraryActionControls {
+  ScenarioLibraryActions(this._items);
 
   static const _started = Accepted(1);
 

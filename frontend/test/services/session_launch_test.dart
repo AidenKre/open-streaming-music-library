@@ -274,7 +274,7 @@ void main() {
       'Stored sign-in dropped at launch: reason=$reason';
   void expectNoSecretsLogged([List<String>? lines]) {
     for (final line in lines ?? logLines) {
-      expect(line, isNot(contains(testCredentials.token)));
+      expect(line, isNot(contains(testCredentials.sessionToken)));
       expect(line, isNot(contains(testCredentials.mediaToken)));
       expect(line, isNot(contains(testCredentials.username)));
       expect(line, isNot(contains('http://')));
@@ -891,7 +891,7 @@ void main() {
     await controls.login('tester', 'pw-tester-1');
     expect(controls.authError, 'Could not finish signing in.');
     expect(
-      (await store.read())?.token,
+      (await store.read())?.sessionToken,
       'tok',
       reason: 'the sign-in was saved before the rebuild threw',
     );

@@ -108,13 +108,6 @@ class LocalCoverArtStore implements LocalResettable {
     }
   }
 
-  Future<void> remove(int coverArtId) async {
-    final f = fileFor(coverArtId);
-    if (await f.exists()) {
-      await f.delete();
-    }
-  }
-
   /// Per cover id: the tail of the lookups and removals queued on it.
   final Map<int, Future<void>> _idTails = {};
 

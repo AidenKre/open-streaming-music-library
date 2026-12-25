@@ -5,84 +5,84 @@ from __future__ import annotations
 import argparse
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from tools.check_git import changed, inside, present
 from tools.check_session import Session
+from tools.floor_guard import closing, scan
 
 PART_OF = re.compile(r"^part\s+of\b", re.M)
 
 
 # --- coverage ----------------------------------------------------------------------
 
-# A coverage run records nothing for these, even when a test loaded them
-DECLARATION_ONLY = (
-    "frontend/lib/api/token_permit.dart",
-    "frontend/lib/database/statement_ids.dart",
-    "frontend/lib/features/album/album.dart",
-    "frontend/lib/features/album/album_viewmodel.dart",
-    "frontend/lib/features/album/viewmodel/album_commands.dart",
-    "frontend/lib/features/artist/artist.dart",
-    "frontend/lib/features/artist/artist_viewmodel.dart",
-    "frontend/lib/features/artist/viewmodel/artist_commands.dart",
-    "frontend/lib/features/deletion_review/deletion_review.dart",
-    "frontend/lib/features/deletion_review/deletion_review_viewmodel.dart",
-    "frontend/lib/features/deletion_review/viewmodel/deletion_review_commands.dart",
-    "frontend/lib/features/downloads/downloads.dart",
-    "frontend/lib/features/downloads/downloads_viewmodel.dart",
-    "frontend/lib/features/downloads/viewmodel/downloads_commands.dart",
-    "frontend/lib/features/duplicates/duplicates_viewmodel.dart",
-    "frontend/lib/features/duplicates/viewmodel/duplicates_commands.dart",
-    "frontend/lib/features/get_info/get_info.dart",
-    "frontend/lib/features/get_info/get_info_viewmodel.dart",
-    "frontend/lib/features/get_info/viewmodel/get_info_commands.dart",
-    "frontend/lib/features/item_menu/item_menu.dart",
-    "frontend/lib/features/item_menu/item_menu_viewmodel.dart",
-    "frontend/lib/features/item_menu/viewmodel/item_menu_commands.dart",
-    "frontend/lib/features/library/library.dart",
-    "frontend/lib/features/library/library_viewmodel.dart",
-    "frontend/lib/features/library/viewmodel/library_commands.dart",
-    "frontend/lib/features/manage_library/deletions_viewmodel.dart",
-    "frontend/lib/features/manage_library/viewmodel/deletions_commands.dart",
-    "frontend/lib/features/notifications/notifications_viewmodel.dart",
-    "frontend/lib/features/notifications/viewmodel/notifications_commands.dart",
-    "frontend/lib/features/player/player.dart",
-    "frontend/lib/features/player/player_viewmodel.dart",
-    "frontend/lib/features/player/viewmodel/player_commands.dart",
-    "frontend/lib/features/player/viewmodel/preview_commands.dart",
-    "frontend/lib/features/queue/queue.dart",
-    "frontend/lib/features/queue/queue_viewmodel.dart",
-    "frontend/lib/features/queue/viewmodel/queue_commands.dart",
-    "frontend/lib/features/recently_added/recently_added_viewmodel.dart",
-    "frontend/lib/features/recently_added/viewmodel/recently_added_commands.dart",
-    "frontend/lib/features/recently_played/recently_played_viewmodel.dart",
-    "frontend/lib/features/recently_played/viewmodel/recently_played_commands.dart",
-    "frontend/lib/features/search/search_viewmodel.dart",
-    "frontend/lib/features/search/viewmodel/search_commands.dart",
-    "frontend/lib/features/settings/settings.dart",
-    "frontend/lib/features/stats/stats_viewmodel.dart",
-    "frontend/lib/features/stats/viewmodel/stats_commands.dart",
-    "frontend/lib/features/suggestions/suggestions_viewmodel.dart",
-    "frontend/lib/features/suggestions/viewmodel/suggestions_commands.dart",
-    "frontend/lib/features/top_bar/top_bar.dart",
-    "frontend/lib/features/top_bar/top_bar_viewmodel.dart",
-    "frontend/lib/features/top_bar/viewmodel/top_bar_commands.dart",
-    "frontend/lib/features/upload_review/upload_review_viewmodel.dart",
-    "frontend/lib/features/upload_review/viewmodel/upload_review_commands.dart",
-    "frontend/lib/features/uploads/uploads_viewmodel.dart",
-    "frontend/lib/features/uploads/viewmodel/uploads_commands.dart",
-    "frontend/lib/models/app/view_model.dart",
-    "frontend/lib/models/item_kind.dart",
-    "frontend/lib/models/library_permission_text.dart",
-    "frontend/lib/models/library_sort.dart",
-    "frontend/lib/models/media_kind.dart",
-    "frontend/lib/models/server_blocked_reason.dart",
-    "frontend/lib/models/server_file.dart",
-    "frontend/lib/models/upload_filter.dart",
-    "frontend/lib/services/local_resettable.dart",
-    "frontend/lib/ui/design/line_look.dart",
-    "frontend/lib/ui/design/tick_box.dart",
+# What a coverage run records nothing for. All else, known or not, counts as code that
+# can run.
+NOTHING_TO_RUN = re.compile(r"(?:import|export|library|part|typedef|const)\b")
+TYPE = re.compile(
+    r"(?:(?:abstract|base|final|interface|sealed)\s+)*(?:mixin|class|enum|extension)\b"
 )
+EXTENSION_TYPE = re.compile(r"extension\s+type\b")
+TYPE_NAME = re.compile(r"\b(?:class|enum)\s+(\w+)")
+ANNOTATIONS = re.compile(r"^(?:@[\w.]+(?:\(\))?\s*)+")
+
+
+def _declarations(code: str) -> Iterator[tuple[str, str | None]]:
+    """Each declaration in a file or in the braces of a type, the code being without
+    comments and texts: its words, with nothing left between brackets, and what is in the
+    braces it ends with, None without them."""
+    words, at = "", 0
+    while at < len(code):
+        char = code[at]
+        end = closing(code, at) if char in "([{" else at
+        if char == ";" or (char == "{" and "=" not in words):
+            yield ANNOTATIONS.sub("", words.strip()), code[at + 1 : end] if char == "{" else None
+            words = ""
+        elif char in "([":
+            words += "()" if char == "(" else "[]"
+        elif char != "{":
+            words += char
+        at = end + 1
+    if words.strip():
+        yield ANNOTATIONS.sub("", words.strip()), None
+
+
+def _is_declared_only(words: str, body: str | None) -> bool:
+    """Whether a declaration at the top of a file holds nothing that can run."""
+    if NOTHING_TO_RUN.match(words):
+        return True
+    if not TYPE.match(words) or EXTENSION_TYPE.match(words):
+        return False
+    if body is None:  # `class A = B with C;`
+        return True
+    name = TYPE_NAME.search(words)
+    is_enum = re.match(r"enum\b", words) is not None
+    members = list(_declarations(body))
+    # an enum begins with its values, which are constants
+    return all(
+        _is_member_declared_only(member, inner, name.group(1) if name else "", is_enum)
+        for member, inner in (members[1:] if is_enum else members)
+    )
+
+
+def _is_member_declared_only(words: str, body: str | None, type_name: str, is_enum: bool) -> bool:
+    if body is not None:
+        return False
+    # only the compiler runs the constructor of an enum
+    if re.match(r"static\s+const\b", words) or (is_enum and re.match(r"const\b", words)):
+        return True
+    constructor = rf"(?:const\s+)?{type_name}\s*(?:\.\s*\w+\s*)?\("
+    if type_name and re.match(constructor, words):
+        return False
+    return "=" not in words and "external" not in words.split()
+
+
+def holds_only_declarations(text: str) -> bool:
+    """Whether a Dart file holds no code that can run, so that a coverage run records
+    nothing for it, even when a test loaded it."""
+    code = "\n".join(scan(text, "dart").bare)
+    return all(_is_declared_only(words, body) for words, body in _declarations(code))
 
 
 def library_files(front: Path) -> list[str]:
@@ -151,7 +151,7 @@ def cmd_coverage_assert(session: Session, args: argparse.Namespace) -> None:
         and f.endswith(".dart")
         and not f.endswith(".g.dart")
         and f not in recorded
-        and f not in DECLARATION_ONLY
+        and not holds_only_declarations((root / f).read_text(errors="replace"))
     ]
     if unrecorded:
         session.problem("these changed files have no record in coverage/lcov.info:", unrecorded)

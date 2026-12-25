@@ -3,25 +3,32 @@ import 'package:flutter/widgets.dart';
 import 'osml_theme.dart';
 import 'shrinking_sides.dart';
 import 'sign.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_width.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// The room at each side of a sign that stands without a label.
 const _sideOfSign = 10.0;
 
+/// The room above a label and below it, which its lift moves.
+const _aboveLabel = 6.0;
+
 /// How the label and the signs of a button are set.
 enum ButtonLettering {
   regular(
-    fontSize: 12.66,
+    step: .detail,
     letterSpacing: 1.4,
-    weight: FontWeight(560),
+    weight: OsmlWeight.label,
     sign: SignSize.small,
     signAlone: SignSize.word,
     signGap: 9,
     side: 15,
   ),
   small(
-    fontSize: 11.2,
+    step: .detail,
+    fontSize: .smallButton,
     letterSpacing: 0.54,
     weight: FontWeight(540),
     sign: SignSize.extraSmall,
@@ -32,7 +39,8 @@ enum ButtonLettering {
     signsStandOut: true,
   ),
   smallOnWide(
-    fontSize: 12,
+    step: .detail,
+    fontSize: .smallButtonOnWide,
     letterSpacing: 0.64,
     weight: FontWeight(540),
     sign: SignSize.extraSmall,
@@ -45,8 +53,8 @@ enum ButtonLettering {
 
   /// For a button that opens a menu.
   menu(
-    fontSize: 14.24,
-    weight: FontWeight(520),
+    step: .body,
+    weight: OsmlWeight.medium,
     sign: SignSize.small,
     signAlone: SignSize.small,
     signGap: 9,
@@ -56,8 +64,8 @@ enum ButtonLettering {
 
   /// For a button without a ground.
   bare(
-    fontSize: 14.24,
-    weight: FontWeight(520),
+    step: .body,
+    weight: OsmlWeight.medium,
     sign: SignSize.small,
     signAlone: SignSize.small,
     signGap: 9,
@@ -67,7 +75,8 @@ enum ButtonLettering {
   );
 
   const ButtonLettering({
-    required double fontSize,
+    required OsmlType step,
+    OsmlTypeSize? fontSize,
     double letterSpacing = 0,
     required FontWeight weight,
     required SignSize sign,
@@ -77,7 +86,8 @@ enum ButtonLettering {
     double lift = 0,
     bool inCapitals = true,
     bool signsStandOut = false,
-  }) : _fontSize = fontSize,
+  }) : _step = step,
+       _fontSize = fontSize,
        _letterSpacing = letterSpacing,
        _weight = weight,
        _sign = sign,
@@ -88,7 +98,10 @@ enum ButtonLettering {
        _inCapitals = inCapitals,
        _signsStandOut = signsStandOut;
 
-  final double _fontSize;
+  final OsmlType _step;
+
+  /// Null for that of the step.
+  final OsmlTypeSize? _fontSize;
   final double _letterSpacing;
   final FontWeight _weight;
   final SignSize _sign;
@@ -110,11 +123,11 @@ enum ButtonLettering {
   /// How a label is typed, in the thick letters that a slab needs where it
   /// [isHeavy].
   TextStyle styleIn(OsmlTokens osml, {required bool isHeavy}) => osml
-      .type(.body)
+      .type(_step)
       .copyWith(
-        fontSize: _fontSize,
+        fontSize: _fontSize == null ? null : osml.typeSize(_fontSize),
         letterSpacing: _letterSpacing,
-        fontWeight: isHeavy ? const FontWeight(750) : _weight,
+        fontWeight: isHeavy ? OsmlWeight.onSlab : _weight,
       );
 }
 
@@ -180,8 +193,8 @@ class ButtonFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(
-      top: 6 - lettering._lift,
-      bottom: 6 + lettering._lift,
+      top: _aboveLabel - lettering._lift,
+      bottom: _aboveLabel + lettering._lift,
     ),
     child: ShrinkingSides(
       widest: showsLabel ? lettering._side : _sideOfSign,
@@ -209,7 +222,7 @@ class ButtonFace extends StatelessWidget {
       Sign(.down, label: label, size: lettering._sign, ink: _standOutInk);
 
   double _signGapAt(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(lettering._signGap);
+      lettering._signGap * textScaleOf(context);
 
   Widget _withSign(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,

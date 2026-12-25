@@ -8,6 +8,8 @@ import 'osml_theme.dart';
 import 'text_scale_cap.dart';
 import 'window_margins.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 const _handleSize = Size(12, 15);
 
 /// The handles at both ends of [selection] and its edit menu, over the whole

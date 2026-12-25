@@ -581,6 +581,15 @@ void _lineTests() {
     expect(lineBelow.center.dy, closeTo(select.center.dy, 3));
     expect(lineBelow.right, lessThan(select.left));
     expect(select.right, closeTo(374, 2.1));
+
+    for (final (reachesEdges, left) in [(false, 16), (true, 0)]) {
+      final tools = PageTools(
+        sort: part('sort'),
+        sortReachesEdges: reachesEdges,
+      );
+      await _open(tester, PageSpec(tools: tools, body: [pageRows(3)]));
+      expect(targetOf(tester, 'sort').left, left);
+    }
   });
 
   testWidgets('on a wide page the tabs and the search are on the line of the '
@@ -605,6 +614,16 @@ void _lineTests() {
     expect(_areOnOneLine(sort, select), isTrue);
     expect(sort.top, greaterThanOrEqualTo(title.bottom - 12));
     expect(select.right, closeTo(1240, 2.1));
+
+    // Without a title the words of the tabs begin at the margin, not their
+    // edge.
+    final tools = PageTools(tabs: part('tabs', width: 300));
+    await _open(
+      tester,
+      PageSpec(tools: tools, body: [pageRows(3)]),
+      size: wideWindow,
+    );
+    expect(targetOf(tester, 'tabs').left, 28);
   });
 
   testWidgets('actions that do not fit go on in the next row', (tester) async {

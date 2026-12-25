@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'box.dart';
+import 'button.dart';
 import 'dismiss_button.dart';
 import 'notice_banner.dart';
 import 'osml_theme.dart';
@@ -10,6 +11,8 @@ import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_width.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// The row below a [NoticeBanner] that stands for the notices it hides:
 /// '+ 2 more notifications >', with an x of its own at the right end.
@@ -92,7 +95,7 @@ class _RowFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: 44),
+    constraints: BoxConstraints(minHeight: Button.leastSize.height),
     child: Padding(
       padding: const EdgeInsets.only(left: 4, right: 14),
       child: Row(
@@ -121,7 +124,7 @@ class _RowFace extends StatelessWidget {
     final osml = context.osml;
     final style = osml
         .type(.body)
-        .copyWith(fontWeight: const FontWeight(560), color: osml.color(.text));
+        .copyWith(fontWeight: OsmlWeight.label, color: osml.color(.text));
     final fits =
         typedWidth(context, TextSpan(text: words, style: style)) <=
         constraints.maxWidth;

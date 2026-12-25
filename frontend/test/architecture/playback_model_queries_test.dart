@@ -20,19 +20,19 @@ void main() {
   });
 
   test('a click is recorded in one place, inside PlaybackRequests.submit', () {
-    final names = appSources.files['playback/playback_requests.dart']!.names;
-    int declared(String method) => [
-      for (final (index, name) in names.indexed)
-        if (name == method && names[index - 1] == 'PlaybackOutcome') index,
-    ].single;
+    final file = appSources.files['playback/playback_requests.dart']!;
 
     expect(
-      names.where((name) => name == 'clickRecorderProvider'),
+      file.names.where((name) => name == 'clickRecorderProvider'),
       hasLength(1),
     );
     expect(
-      names.indexOf('clickRecorderProvider'),
-      inExclusiveRange(declared('submit'), declared('_submit')),
+      [
+        for (final method in file.methods)
+          if (method.names.contains('clickRecorderProvider'))
+            '${method.type}.${method.name}',
+      ],
+      ['PlaybackRequests.submit'],
     );
   });
 }

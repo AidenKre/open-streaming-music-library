@@ -9,7 +9,8 @@ import 'package:frontend/services/operations/durable_submission.dart';
 
 /// The jobs of this device that the server answered and whose end the person
 /// has not dismissed, kept in their submissions over a restart of the app. A
-/// completed job is dealt with by itself.
+/// completed job is dealt with by itself, and one that the server has
+/// [forgotten] once it was told after a restart.
 class DeletionEnds {
   DeletionEnds(this._submissions, this._binding);
 
@@ -17,6 +18,9 @@ class DeletionEnds {
   final ServerBindingRepository _binding;
 
   bool _restored = false;
+
+  /// The jobs that [restore] gave.
+  final _kept = <String>{};
   Future<void> _writes = Future.value();
 
   /// Completes when every [dealtWith] so far is written.
@@ -35,6 +39,7 @@ class DeletionEnds {
     if ((await _binding.current())?.localBindingId != token) return;
     _restored = true;
     if (kept.isEmpty) return;
+    _kept.addAll([for (final record in kept) record.operationUuid]);
     show({for (final record in kept) record.operationUuid: _jobOf(record)});
   }
 
@@ -48,7 +53,15 @@ class DeletionEnds {
     }
   }
 
-  /// The person dismissed the end of [operationUuid].
+  /// The server knows nothing of [operationUuid] any more. True when the job is
+  /// from before this start of the app: it is not restored again then.
+  bool forgotten(String operationUuid) {
+    if (!_kept.contains(operationUuid)) return false;
+    dealtWith(operationUuid);
+    return true;
+  }
+
+  /// Nothing more is to be told of the end of [operationUuid] after a restart.
   void dealtWith(String operationUuid) {
     Future<void> write() async {
       try {
@@ -80,6 +93,7 @@ class DeletionEnds {
       phase: accepted ? DeleteJobPhase.accepted : DeleteJobPhase.rejected,
       targets: targets,
       rejectionCode: accepted ? null : record.errorCode,
+      rejectionMessage: record.refusalSentence,
       submittedAtMs: record.createdAtMs,
     );
   }

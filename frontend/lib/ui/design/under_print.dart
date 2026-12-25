@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// How a sheet of paper lies over the page: how far its shadow is moved down
 /// and blurred, and how far its hatched print is moved right and down.
 typedef SheetLift = ({double drop, double blur, double slip});

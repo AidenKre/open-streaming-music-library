@@ -560,9 +560,9 @@ class QueuePlayer extends Notifier<AudioState>
       if (sessionId == null || currentItemId == null) return stayOnTrack();
 
       if (state.queue.repeatMode == QueueRepeatMode.one) {
+        if (_stopped != null) await _standOnStored(sessionId);
         await _seekCurrentInLane(Duration.zero, wantPlay: true);
-        await _player.play();
-        return;
+        return _player.play();
       }
 
       final target = await _resolveAdvanceTarget(
