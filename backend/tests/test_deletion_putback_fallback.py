@@ -265,7 +265,8 @@ def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(
         if moved.moved and Path(source) == master:
             copy = Path(str(destination) + ".copy")
             shutil.copyfile(destination, copy)
-            os.replace(copy, destination)  # same bytes, another inode
+            os.utime(copy, (1, 1))
+            os.replace(copy, destination)  # same bytes, another time of change
         return moved
 
     monkeypatch.setattr(file_ops, "move_file", move)
