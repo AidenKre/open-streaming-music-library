@@ -36,8 +36,7 @@ class HistorySyncStatus {
   /// blocked until the user keeps the server version.
   final List<HistoryServerEvent> blockedConflicts;
 
-  /// The server's history is behind this device's cursor (a restored
-  /// backup).
+  /// The server was restored from a backup older than this device's cursor.
   final bool serverRegressed;
 }
 
@@ -368,9 +367,15 @@ class HistorySyncService {
   Future<PassOutcome> _pull(String token, int? connection) async {
     try {
       for (var i = 0; i < maxPagesPerPass; i++) {
-        final after = await _cursors.read(SyncStream.history);
+        final (value: after, :startMark) = await _cursors.place(
+          SyncStream.history,
+        );
         if (!_canRequest(token)) return const PassFailed(BackoffReason.offline);
-        final page = await _api.changes(after: after, limit: pageSize);
+        final page = await _api.changes(
+          after: after,
+          startMark: startMark,
+          limit: pageSize,
+        );
         await _repository.applyPage(token, requestedAfter: after, page: page);
         if (page.nextCursor == null) {
           _update(blockedConflicts: const [], serverRegressed: false);

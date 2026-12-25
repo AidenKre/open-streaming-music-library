@@ -71,8 +71,9 @@ class LocalResetService {
   /// answer that arrives after a reset or a log-out: in
   /// `settings_service.dart` the stream-quality reconcile
   /// (`SettingsNotifier._syncQualityFromBackend`) and the stream-quality
-  /// change (`SettingsNotifier.setStreamQualityFull`), and in
-  /// `app_info_service.dart` the capabilities cache (`AppInfoService.load`).
+  /// change (`SettingsNotifier.setStreamQualityFull`, which also never sends a
+  /// change that still waits), and in `app_info_service.dart` the capabilities
+  /// cache (`AppInfoService.load`).
   /// In `last_syncs.dart` a run started before one reports nothing (`SyncRun`).
   int get generation => _generation;
   int _generation = 0;

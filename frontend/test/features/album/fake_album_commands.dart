@@ -44,7 +44,7 @@ class FakeAlbumCommands implements AlbumCommands {
   void pressMore(Rect anchor) => _menu('more', anchor);
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async => calls.add('refresh');
 
   @override
   void pressSettings() => calls.add('settings');

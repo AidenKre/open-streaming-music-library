@@ -1008,16 +1008,16 @@ class SourceLevel:
 
 class UserTurns:
     """Which user goes next, kept in memory for one source: the least recently
-    served first; a user never served comes first, in user-ID order."""
+    served first; a user never served comes first, in user-ID order or ``as_given``."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._serves = 0
         self._served: dict[int, int] = {}  # owner id -> serve counter
 
-    def order(self, ids: Iterable[int]) -> list[int]:
+    def order(self, ids: Iterable[int], *, as_given: bool = False) -> list[int]:
         with self._lock:
-            return sorted(ids, key=lambda owner: (self._served.get(owner, 0), owner))
+            return sorted(ids, key=lambda owner: (self._served.get(owner, 0), as_given or owner))
 
     def served(self, owner: int) -> None:
         with self._lock:

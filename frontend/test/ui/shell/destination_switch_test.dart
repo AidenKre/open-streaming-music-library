@@ -29,6 +29,7 @@ void main() {
   _uploadReview();
   _tabDestinations();
   _listOnTop();
+  _pageOnTop();
 }
 
 void _everyDestination() {
@@ -312,11 +313,44 @@ void _listOnTop() {
 
         // Below another page it is not on top, and no other page is a list.
         await h.open(_album);
-        await h.open(_album);
         await h.open(list);
-        expect(h.state.pages, [list, _album, _album, list]);
+        expect(h.state.pages, [list, _album, list]);
         await teardownTree(tester);
       }
     });
   });
+}
+
+void _pageOnTop() {
+  testWidgets(
+    'an album or artist that is on top of the shown tab is not opened '
+    'a second time, also when a track names the album with another artist, '
+    'and what lies above the frame gives way',
+    (tester) async {
+      const sameAlbum = OpenAlbum(AlbumScope(artistId: 5, albumId: 7));
+      const otherAlbum = OpenAlbum(AlbumScope(artistId: 4, albumId: 8));
+      const otherArtist = OpenArtist(ArtistScope(artistId: 7));
+      for (final (page, again, other) in const [
+        (_album, _album, otherAlbum),
+        (_album, sameAlbum, _artist),
+        (_artist, _artist, otherArtist),
+      ]) {
+        final h = await SwitchHarness.pump(tester);
+        h.navigation.open(page, tab: .home);
+        h.navigation.selectTab(.search);
+        await h.open(page);
+        await h.open(const OpenSettings());
+
+        await h.open(again);
+        expect(h.state.tab, ShellTab.search, reason: '$again');
+        expect(h.state.pages, [page], reason: '$again');
+        expect(h.top.isFirst, isTrue, reason: 'Settings has given way');
+
+        await h.open(other);
+        await h.open(page);
+        expect(h.state.pages, [page, other, page], reason: 'it was below');
+        await teardownTree(tester);
+      }
+    },
+  );
 }

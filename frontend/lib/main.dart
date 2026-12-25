@@ -59,6 +59,7 @@ Future<void> main() async {
   final scopeTokenRoute = ScopeTokenRoute();
   final coverArtDiskCache = CoverDiskCache(
     fileService: HttpFileService(httpClient: scopeTokenRoute.client),
+    fileSystem: CoverFolder(privateTemporaryDirectoryFor(capabilities)),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
     builder: AudioServiceBridge.new,

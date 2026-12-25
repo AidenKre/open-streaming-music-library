@@ -4,6 +4,7 @@ import '../helpers/running_queue.dart';
 
 void main() {
   _movedOnTests();
+  _savedPlaceTests();
 }
 
 const _tenSeconds = Duration(seconds: 10);
@@ -52,5 +53,21 @@ void _movedOnTests() {
 
     await queue.player.seek(_tenSeconds);
     expect(queue.engine.position, _tenSeconds);
+  });
+}
+
+void _savedPlaceTests() {
+  test('Previous on a paused track saves its start, though the audio player '
+      'reports nothing once it is there', () async {
+    final (queue, a, _) = await _playingA();
+    await queue.player.seek(_fortySeconds);
+    await queue.player.pause();
+    await queue.settled();
+    expect(await _storedPosition(queue), 40000);
+
+    await queue.player.skipPrevious();
+    await queue.settled();
+    expect(queue.state.queue.currentItemId, a);
+    expect(await _storedPosition(queue), 0);
   });
 }

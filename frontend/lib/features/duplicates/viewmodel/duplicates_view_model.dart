@@ -373,7 +373,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
 
   @override
   void pressRefresh() {
-    if (state.canRefresh) _refresh.press();
+    if (state.canRefresh) unawaited(_refresh.press());
   }
 
   @override

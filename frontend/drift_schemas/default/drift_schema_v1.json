@@ -1421,6 +1421,16 @@
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
+          },
+          {
+            "name": "start_mark",
+            "getter_name": "startMark",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
           }
         ],
         "is_virtual": false,
@@ -3569,7 +3579,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"sync_cursors\" (\"stream\" TEXT NOT NULL, \"value\" INTEGER NOT NULL, PRIMARY KEY (\"stream\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"sync_cursors\" (\"stream\" TEXT NOT NULL, \"value\" INTEGER NOT NULL, \"start_mark\" TEXT NULL, PRIMARY KEY (\"stream\"));"
         }
       ]
     },

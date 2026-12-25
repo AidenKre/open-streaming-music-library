@@ -1,3 +1,4 @@
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
@@ -87,8 +88,13 @@ final class ArtistRename extends BatchEdit {
 /// agreed to merge the two.
 typedef UnexpectedMerge = ({int artistId, String artistName});
 
-/// What the server says of a [BatchEdit] it did not refuse.
-sealed class BatchEditAnswer extends ValueEqual {
+/// Where a [BatchEdit] stands on the server.
+sealed class BatchEditStatus extends ValueEqual {
+  const BatchEditStatus();
+}
+
+/// What the server answers a [BatchEdit] it did not refuse at once.
+sealed class BatchEditAnswer extends BatchEditStatus {
   const BatchEditAnswer();
 }
 
@@ -125,4 +131,15 @@ final class BatchEditSaved extends BatchEditAnswer {
 
   @override
   List<Object?> get fields => [revisions, unwritten, filesLeft];
+}
+
+/// It was refused after the server had taken it, and nothing was changed.
+final class BatchEditRefused extends BatchEditStatus {
+  const BatchEditRefused(this.error);
+
+  /// What sending it would have thrown, had it been refused at once.
+  final ApiException error;
+
+  @override
+  List<Object?> get fields => [error.statusCode, error.message, error.servedBy];
 }

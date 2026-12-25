@@ -188,6 +188,14 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL
 );
 
+-- One random mark for each start of the server, never deleted. A client sends back
+-- the mark that came with the last changes it read: a database without it is an
+-- older copy that was put back.
+CREATE TABLE IF NOT EXISTS start_marks (
+    "id"   INTEGER PRIMARY KEY,
+    "mark" TEXT NOT NULL UNIQUE
+);
+
 -- Tombstones for tracks deleted from the server. The frontend's incremental
 -- sync only sees rows currently in `tracks`/`trackmetadata` (hard deletes leave
 -- no trace), so without a record of removed uuids the client cannot tell that
@@ -266,16 +274,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_conversion_jobs_one_active
     ON conversion_jobs("uuid_id") WHERE "status" IN ('queued','running');
 CREATE INDEX IF NOT EXISTS idx_conversion_jobs_queue ON conversion_jobs(owner_id, id) WHERE status = 'queued';
 
--- batch_edit_jobs: the batch edits accepted to run in the background, in the order of their ids. A row goes when
--- its batch is saved, in the save's own transaction; the operation receipt holds the result from then on. A
--- refused batch has no receipt: its row keeps the HTTP error (status_code, detail, headers as JSON) until the
--- batch id is sent again.
+-- batch_edit_jobs: the batch edits accepted to run in the background, those of one owner in the order of their ids
+-- and one at a time. A row goes when its batch is saved, in the save's own transaction; the operation receipt holds
+-- the result from then on. A refused batch has no receipt: its row keeps the HTTP error (status_code and detail as
+-- JSON) until the batch id is sent again.
 CREATE TABLE IF NOT EXISTS batch_edit_jobs (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id         INTEGER NOT NULL REFERENCES users(id),
   batch_id         TEXT NOT NULL,
   request_hash     TEXT NOT NULL,
   request          TEXT,
+  writes_files     INTEGER NOT NULL CHECK (writes_files IN (0,1)),
   track_count      INTEGER NOT NULL,
   tracks_prepared  INTEGER NOT NULL DEFAULT 0,
   status           TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','running','refused')),
@@ -286,7 +295,7 @@ CREATE TABLE IF NOT EXISTS batch_edit_jobs (
   CHECK ((status = 'refused') = (refusal IS NOT NULL)),
   CHECK ((status = 'refused') = (request IS NULL))
 );
-CREATE INDEX IF NOT EXISTS idx_batch_edit_jobs_waiting ON batch_edit_jobs(id) WHERE status = 'waiting';
+CREATE INDEX IF NOT EXISTS idx_batch_edit_jobs_unended ON batch_edit_jobs(owner_id, id) WHERE status <> 'refused';
 
 CREATE TABLE IF NOT EXISTS history_events (
     "event_uuid" TEXT NOT NULL PRIMARY KEY,

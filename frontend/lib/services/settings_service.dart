@@ -7,6 +7,7 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_settings.dart';
+import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -163,17 +164,14 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   /// Current settings, or the default fallback when state hasn't loaded yet.
   AppSettings get _current => state.value ?? const AppSettings();
 
-  /// The last [set], done or failed.
-  Future<void> _lastWrite = Future.value();
+  /// Changes of the settings kept on this device, stored one after another.
+  final _deviceChanges = AsyncMutex();
 
   /// Stores [value] on this device, then shows it. Calls run one after
   /// another, so the last one made is the one kept. Throws when the value was
   /// not saved; the old one then stays.
-  Future<void> set<T extends Object>(Setting<T> setting, T value) {
-    final write = _lastWrite.then((_) => _set(setting, value));
-    _lastWrite = write.then((_) {}, onError: (_) {});
-    return write;
-  }
+  Future<void> set<T extends Object>(Setting<T> setting, T value) =>
+      _deviceChanges.run(() => _set(setting, value));
 
   Future<void> _set<T extends Object>(Setting<T> setting, T value) async {
     // Before the others are read, they would be shown at their defaults.
@@ -183,8 +181,16 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     if (ref.mounted) state = AsyncData(_current.withValue(setting, value));
   }
 
-  /// Sends [quality] to the backend so the server warms all tracks at the new
-  /// default. On success, persists to SharedPreferences and updates state.
+  /// Changes of the default stream quality, sent one after another.
+  final _defaultChanges = AsyncMutex();
+
+  /// How many qualities were chosen for this session.
+  int _sessionChoices = 0;
+
+  /// Sends [quality] to the backend as the new default. On success, persists to
+  /// SharedPreferences and updates state, and clears the quality for this
+  /// session unless that was chosen after this call was made. Calls run one
+  /// after another, so the last one made is the one kept.
   /// On PUT failure, leaves state and prefs unchanged (the old default stays
   /// the default) and rethrows: a refused default is not shown as the
   /// default.
@@ -193,11 +199,38 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       throw ArgumentError('invalid stream quality: $quality');
     }
 
-    // PUT first; only persist on success. A failed PUT must not leave prefs
-    // ahead of the backend — that breaks cross-device sync.
-    // A reset or a log-out during the PUT must win over its late answer (as
-    // the reconcile does).
+    // Both as of the choice, not of its turn.
     final generation = ref.read(localResetServiceProvider).generation;
+    final sessionChoices = _sessionChoices;
+    // A reset or a log-out since then wins over a change that still waits and
+    // over a late answer (as the reconcile does).
+    bool isOutdated() =>
+        !ref.mounted ||
+        ref.read(localResetServiceProvider).generation != generation;
+    await _defaultChanges.run(() async {
+      if (isOutdated()) return;
+      // PUT first; only persist on success. A failed PUT must not leave prefs
+      // ahead of the backend — that breaks cross-device sync.
+      await _sendDefaultQuality(quality);
+      if (isOutdated()) return;
+      final prefs = await ref.read(sharedPreferencesProvider.future);
+      await prefs.setString(_streamQualityKey, quality);
+      final isSessionChoiceNewer = _sessionChoices != sessionChoices;
+      state = AsyncData(
+        _current.withStreamQuality(
+          persisted: quality,
+          temporary: isSessionChoiceNewer
+              ? _current.temporaryStreamQuality
+              : null,
+          changeKind: isSessionChoiceNewer
+              ? _current.streamQualityChangeKind
+              : QualityChangeKind.full,
+        ),
+      );
+    });
+  }
+
+  Future<void> _sendDefaultQuality(String quality) async {
     try {
       await ref
           .read(apiClientProvider)
@@ -213,20 +246,6 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       );
       rethrow;
     }
-
-    if (!ref.mounted ||
-        ref.read(localResetServiceProvider).generation != generation) {
-      return;
-    }
-    final prefs = await ref.read(sharedPreferencesProvider.future);
-    await prefs.setString(_streamQualityKey, quality);
-
-    state = AsyncData(
-      _current.withStreamQuality(
-        persisted: quality,
-        changeKind: QualityChangeKind.full,
-      ),
-    );
   }
 
   /// Sets [quality] for this session only — not persisted to prefs and reverts
@@ -235,6 +254,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     if (!isValidQuality(quality)) {
       throw ArgumentError('invalid stream quality: $quality');
     }
+    _sessionChoices++;
     state = AsyncData(
       _current.withStreamQuality(
         persisted: _current.persistedStreamQuality,
@@ -257,11 +277,10 @@ extension SettingOrDefault on AsyncValue<AppSettings> {
 }
 
 /// Whether a stream-quality default can be set now: the only quality setting
-/// whose change calls the server (its PUT pre-transcodes); offline the PUT
-/// would retry and fail. Download quality is saved on this device only, and
-/// the session-only stream quality is kept in memory only, so both stay
-/// usable offline. The rule lives here; the stream choice sheet only shows
-/// it.
+/// kept on the server; offline the PUT would retry and fail. Download quality
+/// is saved on this device only, and the session-only stream quality is kept in
+/// memory only, so both stay usable offline. The rule lives here; the stream
+/// choice sheet only shows it.
 final canChangeServerQualityProvider = Provider<bool>(
   (ref) => !ref.watch(offlineModeProvider),
 );
