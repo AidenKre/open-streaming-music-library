@@ -229,33 +229,19 @@ class _ShortSection extends StatelessWidget {
   }
 
   Widget _covers(double width) => OsmlLayoutBuilder(
-    builder: (_, layout) {
-      final line = _coverLine(width);
-      final inset = CardFace.besideSquareCover(isWide: layout.atLeast(.medium));
-      return Padding(
-        padding: EdgeInsets.only(top: isWide ? 0 : _aboveCoversOnCompact),
-        child: _overNext(
-          isWide ? _coversOverNextOnWide : _coversOverNext,
-          PlayedLine(
-            tileWidth: line.cover + 2 * inset,
-            step: line.step,
-            reach: inset,
-            tiles: [
-              for (final played in list.rows.take(line.count))
-                KeyedSubtree(
-                  key: keyOf(list.kind, played.item.id),
-                  child: state.playedCard(
-                    list.kind,
-                    played,
-                    commands,
-                    isShort: true,
-                  ),
-                ),
-            ],
-          ),
+    builder: (_, layout) => Padding(
+      padding: EdgeInsets.only(top: isWide ? 0 : _aboveCoversOnCompact),
+      child: _overNext(
+        isWide ? _coversOverNextOnWide : _coversOverNext,
+        state.playedCovers(
+          list,
+          commands,
+          line: _coverLine(width),
+          inset: CardFace.besideSquareCover(isWide: layout.atLeast(.medium)),
+          keyOf: keyOf,
         ),
-      );
-    },
+      ),
+    ),
   );
 
   Widget get _tracks => Padding(

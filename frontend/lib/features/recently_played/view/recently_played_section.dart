@@ -92,22 +92,13 @@ class RecentlyPlayedSection extends ConsumerWidget {
         return PulledUp(
           // The heading has empty room below it, as a card has above its cover.
           by: isWide ? 3 : 10,
-          child: PlayedLine(
-            tileWidth: line.cover + 2 * inset,
-            step: line.step,
-            reach: inset - (isWide ? _leftOnWide : _left),
-            tiles: [
-              for (final played in list.rows.take(line.count))
-                KeyedSubtree(
-                  key: RecentlyPlayedPage.rowKey(list.kind, played.item.id),
-                  child: state.playedCard(
-                    list.kind,
-                    played,
-                    commands,
-                    isShort: true,
-                  ),
-                ),
-            ],
+          child: state.playedCovers(
+            list,
+            commands,
+            line: line,
+            inset: inset,
+            left: isWide ? _leftOnWide : _left,
+            keyOf: RecentlyPlayedPage.rowKey,
           ),
         );
       },

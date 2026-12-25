@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/features/recently_played/view/played_artist_tile.dart';
+import 'package:frontend/features/recently_played/view/played_line.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/collection_download.dart';
@@ -84,6 +85,30 @@ extension PlayedItems on RecentlyPlayedState {
       onMore: (id, anchor) => commands.pressRowMore(kind, id, anchor),
     );
   }
+
+  /// The first covers of [list], as many as stand on the [line] of a section.
+  ///
+  /// The first cover begins [left] from the left edge. The card around a cover
+  /// is [inset] wider at either side.
+  PlayedLine playedCovers(
+    PlayedList list,
+    RecentlyPlayedCommands commands, {
+    required CoverLine line,
+    required double inset,
+    double left = 0,
+    required PlayedRowKey keyOf,
+  }) => PlayedLine(
+    tileWidth: line.cover + 2 * inset,
+    step: line.step,
+    reach: inset - left,
+    tiles: [
+      for (final played in list.rows.take(line.count))
+        KeyedSubtree(
+          key: keyOf(list.kind, played.item.id),
+          child: playedCard(list.kind, played, commands, isShort: true),
+        ),
+    ],
+  );
 
   /// An artist of the short section.
   PlayedArtistTile playedArtist(
