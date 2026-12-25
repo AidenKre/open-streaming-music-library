@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -8,7 +9,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 
@@ -315,7 +316,7 @@ class LibraryTrackTile extends ConsumerWidget {
         scope,
         availability,
         actions: ref.watch(libraryActionsProvider),
-        onGetInfo: () => openTrackInfo(context, track),
+        onGetInfo: () => askForDestination(context, OpenGetInfo(scope)),
         extraActions: extraActions,
       ),
     );

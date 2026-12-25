@@ -6,9 +6,9 @@
 // track (a select over QueuePlayer state) and the Home chip controller.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';

@@ -11,7 +11,8 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/painted_pixels.dart';
-import '../design/print_piece.dart' show InkTest, blueInk, linesOf, plainInks;
+import '../design/print_piece.dart'
+    show InkTest, blueInk, linesOf, plainInks, redInk;
 
 const _screenKey = ValueKey('screen');
 const _pictureKey = ValueKey('picture');
@@ -159,9 +160,6 @@ void _tapeInkTests() {
         return ink((r * 255).round(), (g * 255).round(), (b * 255).round());
       });
     }
-
-    bool redInk(int red, int green, int blue) =>
-        red > 60 && green < red / 2 && blue < red / 2;
 
     for (final (isPlaying, seesGiven, seesFirst) in [
       (false, true, false),

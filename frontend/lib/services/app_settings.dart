@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/services/quality_presets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -102,6 +103,12 @@ enum Setting<T extends Object> {
     if (!saved) throw StateError('$name could not be saved');
   }
 }
+
+/// The setting that says whether a suggestion rail is shown on Home.
+Setting<bool> shownSettingOf(SuggestionRail rail) => switch (rail) {
+  SuggestionRail.rediscover => Setting.showRediscover,
+  SuggestionRail.moreFromArtists => Setting.showMoreFromArtists,
+};
 
 /// How the values of a kind of setting are stored: as a bool or a String.
 abstract class _SettingKind<T extends Object> {

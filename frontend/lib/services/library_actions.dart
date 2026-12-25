@@ -412,6 +412,9 @@ class LibraryActions implements LibraryActionControls {
 /// The queue source of a list of the whole library.
 const libraryQueueSource = 'library';
 
+/// The queue source of the rows that a search page shows.
+const searchQueueSource = 'search';
+
 /// The queue source of a track tapped in the recents surfaces.
 const recentsQueueSource = 'recents';
 
@@ -428,6 +431,15 @@ extension StatsTrackPlay on LibraryActionControls {
   /// A statistics track tap: a new single-track queue and one track click.
   Future<PlaybackOutcome> playStatsTrack(TrackUI track) =>
       playFromList([track], 0, source: listeningStatsQueueSource);
+}
+
+/// The queue source of a track tapped in a suggestion rail.
+const suggestionsQueueSource = 'suggestions';
+
+extension SuggestedTrackPlay on LibraryActionControls {
+  /// A suggestion tap: a new single-track queue and one track click.
+  Future<PlaybackOutcome> playSuggestedTrack(TrackUI track) =>
+      playFromList([track], 0, source: suggestionsQueueSource);
 }
 
 /// Shown when nothing of an item or a collection plays on this device offline.

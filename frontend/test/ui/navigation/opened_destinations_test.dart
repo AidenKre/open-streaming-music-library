@@ -15,8 +15,7 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 import '../../helpers/pump_app.dart';
 import '../../helpers/signed_in_app.dart';
 import '../fake_session_controls.dart';
-import '../shell/destination_switch_harness.dart'
-    show albumScope, artistScope, song, songScope;
+import '../shell/destination_switch_harness.dart' show albumScope, artistScope;
 
 void main() {
   _namedDestinations();
@@ -44,7 +43,6 @@ const _browsed = {
 
 const _ofSession = {
   SessionDestination.conversions: OpenConversions(),
-  SessionDestination.syncDiagnostics: OpenSyncDiagnostics(),
   SessionDestination.manageLibrary: OpenManageLibrary(),
   SessionDestination.duplicates: OpenDuplicates(),
   SessionDestination.integrations: OpenIntegrations(),
@@ -61,7 +59,6 @@ final _ofTab = <(_Opener, Destination)>[
     (context) => openAlbumDetail(context, const AlbumUI(id: 9, artistId: 4)),
     const OpenAlbum(albumScope),
   ),
-  ((context) => openTrackInfo(context, song), OpenGetInfo(songScope)),
   for (final MapEntry(key: entry, value: destination) in _browsed.entries)
     ((context) => openBrowse(context, entry), destination),
   (

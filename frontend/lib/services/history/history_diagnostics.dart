@@ -10,7 +10,7 @@ import 'package:frontend/services/history/history_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// One blocked conflict: this device's payload and the server's (the
-/// "Keep server version" action shows both).
+/// "Keep the server's version" action shows both).
 typedef HistoryConflictPair = ({
   HistoryEventPayload local,
   HistoryServerEvent server,
@@ -113,7 +113,10 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     final conflicts = <HistoryConflictPair>[];
     for (final server in s.blockedConflicts) {
       final local = await repository.localPayload(server.payload.eventUuid);
-      if (local != null) conflicts.add((local: local, server: server));
+      // The same on both sides: the server's version was kept, and no pull has
+      // ended since.
+      if (local == null || local == server.payload) continue;
+      conflicts.add((local: local, server: server));
     }
     // Each conflict's track as a person knows it, never its reference.
     final trackNames = <String, String>{};
@@ -186,7 +189,7 @@ class HistoryDiagnosticsActions {
           ?.localBindingId;
 
   /// Retry now: clears the rejected/oversized quarantine (conflicts stay —
-  /// only "Keep server version" resolves them) and requests a pass that
+  /// only "Keep the server's version" resolves them) and requests a pass that
   /// bypasses the backoff.
   Future<void> retry() async {
     final token = await _token();
