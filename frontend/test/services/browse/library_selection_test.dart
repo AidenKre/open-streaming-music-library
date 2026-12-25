@@ -288,6 +288,23 @@ void _unknownTests() {
   );
 
   test(
+    'an album picked again after everything was unpicked is unknown until it '
+    'is read again',
+    withoutShortWaits(() async {
+      final rig = await _Rig.create();
+      await rig.toggle(MediaKind.albums, 'Moth');
+      await rig.counts(2, 1);
+      await rig.toggle(MediaKind.albums, 'Moth');
+      final gate = Completer<void>();
+      rig.reads.pickedGate = gate.future;
+      await rig.toggle(MediaKind.albums, 'Moth');
+      expect(rig.summary.trackCount, isNull);
+      gate.complete();
+      await rig.counts(2, 1);
+    }),
+  );
+
+  test(
     'an answer after everything was unpicked, or after the end, brings '
     'nothing back',
     withoutShortWaits(() async {
