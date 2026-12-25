@@ -42,6 +42,8 @@ DECLARATION_ONLY = (
     "frontend/lib/features/library/library.dart",
     "frontend/lib/features/library/library_viewmodel.dart",
     "frontend/lib/features/library/viewmodel/library_commands.dart",
+    "frontend/lib/features/manage_library/deletions_viewmodel.dart",
+    "frontend/lib/features/manage_library/viewmodel/deletions_commands.dart",
     "frontend/lib/features/notifications/notifications_viewmodel.dart",
     "frontend/lib/features/notifications/viewmodel/notifications_commands.dart",
     "frontend/lib/features/player/player.dart",

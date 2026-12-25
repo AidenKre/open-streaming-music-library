@@ -17,8 +17,10 @@ Map<String, dynamic> deletionItemJson(
   String? error,
   int? tombstoneRevision,
   List<String> details = const [],
+  String? title,
 }) => {
   'uuid_id': uuid,
+  'title': ?title,
   'base_revision': baseRevision,
   'status': status,
   'error': error,
@@ -165,6 +167,10 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
       (after, limit) async =>
           const DeletionJobPageDto(jobs: [], nextAfter: null);
 
+  /// The list of only the unfinished jobs. Default: what [onListJobs] gives.
+  late Future<DeletionJobPageDto> Function(String? after, int? limit)
+  onListUnfinished = (after, limit) => onListJobs(after, limit);
+
   void _record(String call) {
     calls.add(call);
     final g = gate;
@@ -241,7 +247,8 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
   }) async {
     _failFast(waitForBinding);
     _record('listJobs $after');
-    return _abortable(onListJobs(after, limit), abortTrigger);
+    final list = unfinished ? onListUnfinished : onListJobs;
+    return _abortable(list(after, limit), abortTrigger);
   }
 
   /// Possible duplicates. The defaults throw: the delete-jobs model
