@@ -183,29 +183,44 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   // ── Download status aggregates ────────────────────────────────────────
 
-  /// The counts of album [albumId]; null when the library has no track of it.
-  Future<DownloadCounts?> albumDownloadCounts(int albumId) =>
-      _downloadCountsOf('album_id', albumId);
+  /// The counts of each of [albumIds] that the library has a track of, by id.
+  Future<Map<int, DownloadCounts>> albumDownloadCounts(Set<int> albumIds) =>
+      _downloadCountsOf('album_id', albumIds);
 
-  /// The counts of artist [artistId]; null when the library has no track of
-  /// theirs.
-  Future<DownloadCounts?> artistDownloadCounts(int artistId) =>
-      _downloadCountsOf('artist_id', artistId);
+  /// The counts of each of [artistIds] that the library has a track of, by id.
+  Future<Map<int, DownloadCounts>> artistDownloadCounts(Set<int> artistIds) =>
+      _downloadCountsOf('artist_id', artistIds);
 
-  /// The counts of the tracks whose `trackmetadata.[column]` is [id].
-  Future<DownloadCounts?> _downloadCountsOf(String column, int id) async {
-    // Without a usable download the codec column says nothing.
-    final rows = await customSelect(
-      'SELECT COUNT(*) AS n, ($usableDownloadPredicate) AS is_downloaded, '
-      'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
-      'AS codec '
-      'FROM trackmetadata tm '
-      'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
-      'WHERE tm.$column = ? GROUP BY 2, 3',
-      variables: [Variable.withInt(id)],
-      readsFrom: {trackmetadata, tracks},
-    ).get();
-    if (rows.isEmpty) return null;
+  /// The counts of the tracks of each of [ids], by their
+  /// `trackmetadata.[column]`.
+  Future<Map<int, DownloadCounts>> _downloadCountsOf(
+    String column,
+    Set<int> ids,
+  ) async {
+    final counts = <int, DownloadCounts>{};
+    for (final chunk in ids.slices(idsPerStatement)) {
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      // Without a usable download the codec column says nothing.
+      final rows = await customSelect(
+        'SELECT tm.$column AS id, ($usableDownloadPredicate) AS is_downloaded, '
+        'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
+        'AS codec, COUNT(*) AS n '
+        'FROM trackmetadata tm '
+        'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
+        'WHERE tm.$column IN ($placeholders) GROUP BY 1, 2, 3',
+        variables: chunk.map(Variable.withInt).toList(),
+        readsFrom: {trackmetadata, tracks},
+      ).get();
+      counts.addAll(
+        rows
+            .groupListsBy((row) => row.read<int>('id'))
+            .map((id, rows) => MapEntry(id, _countsIn(rows))),
+      );
+    }
+    return counts;
+  }
+
+  DownloadCounts _countsIn(List<QueryRow> rows) {
     final codecs = {
       for (final row in rows)
         if (row.read<bool>('is_downloaded'))

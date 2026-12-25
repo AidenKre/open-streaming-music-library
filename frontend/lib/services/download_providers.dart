@@ -5,8 +5,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/database/database.dart'
-    show AppDatabase, DownloadCounts;
+import 'package:frontend/database/database.dart' show DownloadCounts;
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -220,32 +219,64 @@ void _recomputeAfterSync(Ref ref) {
   });
 }
 
-/// What [count] reads, once per download-status change and once per finished
-/// sync.
-Future<DownloadCounts?> _keepCounted(
-  Ref ref,
-  Future<DownloadCounts?> Function(AppDatabase db) count,
-) {
-  ref.watch(downloadStatusVersionProvider);
-  _recomputeAfterSync(ref);
-  return count(ref.watch(databaseProvider));
+/// Reads the counts of all ids that are asked for in one turn together. What a
+/// finished download or sync has counted again asks in one turn.
+final class _CountReads {
+  _CountReads(this._read);
+
+  final Future<Map<int, DownloadCounts>> Function(Set<int> ids) _read;
+  var _asked = <int>{};
+  Future<Map<int, DownloadCounts>>? _next;
+
+  /// Null when the library has no track of [id].
+  Future<DownloadCounts?> of(int id) async {
+    _asked.add(id);
+    final counts = await (_next ??= Future.microtask(() {
+      final ids = _asked;
+      _asked = {};
+      _next = null;
+      return _read(ids);
+    }));
+    return counts[id];
+  }
 }
 
+final _albumCountReadsProvider = Provider<_CountReads>(
+  (ref) => _CountReads(ref.watch(databaseProvider).albumDownloadCounts),
+);
+
+final _artistCountReadsProvider = Provider<_CountReads>(
+  (ref) => _CountReads(ref.watch(databaseProvider).artistDownloadCounts),
+);
+
 /// The one read of an album's counts, for [albumDownloadCountsProvider] and
-/// [playbackAvailabilityProvider]. Auto-dispose: an album that nothing shows is
-/// not counted.
+/// [playbackAvailabilityProvider], once per download-status change and once per
+/// finished sync. Auto-dispose: an album that nothing listens to is not
+/// counted. A list listens to all rows it has loaded, also those out of sight.
 final _albumCountsProvider = FutureProvider.autoDispose
-    .family<DownloadCounts?, int>(
-      (ref, albumId) =>
-          _keepCounted(ref, (db) => db.albumDownloadCounts(albumId)),
-    );
+    .family<DownloadCounts?, int>((ref, albumId) {
+      ref.watch(downloadStatusVersionProvider);
+      _recomputeAfterSync(ref);
+      return ref.watch(_albumCountReadsProvider).of(albumId);
+    });
 
 /// The artists' form of [_albumCountsProvider].
 final _artistCountsProvider = FutureProvider.autoDispose
-    .family<DownloadCounts?, int>(
-      (ref, artistId) =>
-          _keepCounted(ref, (db) => db.artistDownloadCounts(artistId)),
-    );
+    .family<DownloadCounts?, int>((ref, artistId) {
+      ref.watch(downloadStatusVersionProvider);
+      _recomputeAfterSync(ref);
+      return ref.watch(_artistCountReadsProvider).of(artistId);
+    });
+
+/// How many tracks the library has of an album, null when it has none. Read
+/// again after a finished sync only: a download does not change it.
+final albumTrackTotalProvider = FutureProvider.autoDispose.family<int?, int>((
+  ref,
+  albumId,
+) async {
+  _recomputeAfterSync(ref);
+  return (await ref.watch(_albumCountReadsProvider).of(albumId))?.total;
+});
 
 /// The counts in [read]. While they are counted again it has the last known
 /// ones.

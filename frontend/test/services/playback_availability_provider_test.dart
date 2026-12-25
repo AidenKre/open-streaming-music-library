@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show ApplyInterceptor, Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -42,15 +43,15 @@ class _GatedDb extends AppDatabase {
   }
 
   @override
-  Future<DownloadCounts?> albumDownloadCounts(int albumId) {
-    countedAlbums.add(albumId);
-    return _held(() => super.albumDownloadCounts(albumId));
+  Future<Map<int, DownloadCounts>> albumDownloadCounts(Set<int> albumIds) {
+    countedAlbums.addAll(albumIds);
+    return _held(() => super.albumDownloadCounts(albumIds));
   }
 
   @override
-  Future<DownloadCounts?> artistDownloadCounts(int artistId) {
-    countedArtists.add(artistId);
-    return _held(() => super.artistDownloadCounts(artistId));
+  Future<Map<int, DownloadCounts>> artistDownloadCounts(Set<int> artistIds) {
+    countedArtists.addAll(artistIds);
+    return _held(() => super.artistDownloadCounts(artistIds));
   }
 }
 
@@ -140,6 +141,7 @@ void main() {
 
   _countTests();
   _shownTests();
+  _manyShownTests();
   _syncTests();
   _reloadTests();
   _scopeTests();
@@ -148,6 +150,12 @@ void main() {
 
 PlaybackAvailability _read(LibraryScope scope) =>
     _container.read(playbackAvailabilityProvider(scope));
+
+/// The counts that are asked for in one turn are read at its end.
+Future<void> _startCounts() async {
+  await _container.pump();
+  await pumpEventQueue(times: 1);
+}
 
 /// The download counter of the app goes up, and what follows from it is read.
 Future<void> _finishDownload() async {
@@ -159,7 +167,7 @@ Future<void> _finishDownload() async {
     reason: 'the counter',
   );
   counter.close();
-  await _container.pump();
+  await _startCounts();
   await turnsUntil(() => _db.countsUnderWay == 0, reason: 'the counts');
   await _container.pump();
 }
@@ -195,7 +203,7 @@ Future<void> _runSync() async {
   sync.publish(const TrackSyncState(isSyncing: true));
   await _container.pump();
   sync.publish(const TrackSyncState());
-  await _container.pump();
+  await _startCounts();
 }
 
 /// Album 1 (artist 1) gains a track that is not downloaded.
@@ -357,6 +365,93 @@ void _shownTests() {
         reason: '$step',
       );
     }
+  });
+}
+
+void _manyShownTests() {
+  test('a finished download, and a finished sync, runs as many statements with '
+      '200 albums and artists shown as with 20', () async {
+    await seedLibrary(_db, [
+      for (var id = 101; id <= 300; id++)
+        SeedTrack(
+          uuid: 'many-$id',
+          title: 'm',
+          artistId: id,
+          artist: 'Artist $id',
+          albumId: id,
+          album: 'Album $id',
+        ),
+    ]);
+    Future<void> show(int from, int to) async {
+      for (var id = from; id <= to; id++) {
+        _container.listen(albumDownloadCountsProvider(id), (_, _) {});
+        _container.listen(artistDownloadCountsProvider(id), (_, _) {});
+      }
+      await turnsUntil(
+        () => _container.read(albumDownloadCountsProvider(to)).hasValue,
+        reason: 'the counts',
+      );
+      await _container.pump();
+    }
+
+    Future<(int, int)> statements() async {
+      _statements.reset();
+      await _finishDownload();
+      final afterDownload = _statements.selects;
+      await _runSync();
+      await turnsUntil(() => _db.countsUnderWay == 0, reason: 'the counts');
+      return (afterDownload, _statements.selects - afterDownload);
+    }
+
+    await show(101, 120);
+    // One for the albums and one for the artists.
+    expect(await statements(), (2, 2));
+    await show(121, 300);
+    expect(await statements(), (2, 2));
+
+    await markDownloaded(_db, 'many-250');
+    await _finishDownload();
+    expect(_shownCounts(250), (1, 1));
+    expect(_shownCounts(251), (0, 1));
+  });
+
+  test('more albums than one statement takes are all counted', () async {
+    final counts = await _db.albumDownloadCounts({
+      1,
+      for (var id = 0; id < idsPerStatement; id++) 1000 + id,
+      3,
+    });
+    expect(
+      {for (final MapEntry(:key, :value) in counts.entries) key: value.total},
+      {1: 1, 3: 1},
+    );
+  });
+
+  test('of two open albums the one that is closed is not counted by the next '
+      'download, and the other is', () async {
+    await _settle(const AlbumScope(artistId: 1, albumId: 1));
+    await _settle(const AlbumScope(artistId: 1, albumId: 2));
+    _cards.first.close();
+    await _container.pump();
+    _db.countedAlbums.clear();
+    await markDownloaded(_db, 'c');
+    await _finishDownload();
+    expect(_db.countedAlbums, [2]);
+    expect(_shownCounts(2), (2, 2));
+  });
+
+  test('how many tracks an album has is read again after a sync, and not after '
+      'a download', () async {
+    final total = _container.listen(albumTrackTotalProvider(1), (_, _) {});
+    await turnsUntil(() => total.read().value == 1, reason: 'the total');
+    _db.countedAlbums.clear();
+    await _finishDownload();
+    expect(_db.countedAlbums, isEmpty);
+
+    await _addTrackToAlbumOne();
+    await _runSync();
+    await turnsUntil(() => total.read().value == 2, reason: 'the new total');
+    expect(_db.countedAlbums, [1]);
   });
 }
 
