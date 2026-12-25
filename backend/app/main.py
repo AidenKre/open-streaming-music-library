@@ -133,6 +133,7 @@ from app.services.user_delete import (
     resume_user_deletes,
 )
 from app.services.waiting_work import WaitingWork
+from app.services.warm_up_room import WarmUpRoom
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
     SourceLevel,
@@ -581,14 +582,14 @@ def _build_caches(encoded_cache_dir: Path) -> str:
             max_size_bytes=max_cache_bytes,
         )
     )
-    # Unlimited cache for the server's default streaming quality — these files
-    # are never evicted by on-demand traffic.
+    # The cache for the server's default streaming quality: these files are never
+    # evicted by on-demand traffic, and only the free disk space limits them.
     default_cache_dir = settings.app_data_dir / "default_cache"
     default_cache_dir.mkdir(parents=True, exist_ok=True)
     default_cache = EncodedCache(
         ctx=EncodedCacheContext(
             cache_dir=default_cache_dir,
-            max_size_bytes=0,  # unlimited
+            max_size_bytes=0,  # no eviction
         )
     )
     default_quality = resolve_default_quality(
@@ -707,6 +708,10 @@ def _start_encoder(database: Database, default_quality: str) -> None:
         pool=app.state.work_pool,
         stored_audio_lookup=lambda uuid_id: live_source_audio(database, uuid_id),
         registry=app.state.encoder_registry,
+        warm_up_room=WarmUpRoom(
+            floor_bytes=settings.storage_free_space_floor_bytes
+            + settings.pre_encode_free_space_reserve_bytes
+        ),
     )
     app.state.encoder_coordinator = encoder_coordinator
     encoder_coordinator.startup()
