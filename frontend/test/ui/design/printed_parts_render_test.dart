@@ -40,14 +40,9 @@ _Part _plates(Rect at, {required double reach, double degrees = -1.2}) => (
   ),
 );
 
-_Part _smudge(
-  Offset center,
-  double radius,
-  SmudgeStrokes strokes, {
-  int seed = 0,
-}) => (
+_Part _smudge(Offset center, double radius, SmudgeShape shape) => (
   at: Rect.fromCircle(center: center, radius: radius),
-  build: (_) => Smudge(strokes: strokes, place: center, seed: seed),
+  build: (_) => Smudge(shape: shape),
 );
 
 /// The main button of a page, with its sign and its name.
@@ -182,7 +177,7 @@ final _pages = <_Page>[
     size: _compact,
     moves: false,
     parts: [
-      _smudge(const Offset(300, 640), 90, .level),
+      _smudge(const Offset(300, 640), 90, .emptyPage),
       _button(const Rect.fromLTWH(16, 409, 173, 44), '+', 'Upload'),
     ],
   ),
@@ -191,8 +186,8 @@ final _pages = <_Page>[
     size: _wide,
     moves: false,
     parts: [
-      _smudge(const Offset(300, 600), 120, .level),
-      _smudge(const Offset(1000, 250), 110, .slanted),
+      _smudge(const Offset(300, 600), 120, .emptyPageWide),
+      _smudge(const Offset(1000, 250), 110, .besideEmptyPage),
       _button(const Rect.fromLTWH(414, 493, 220, 48), '+', 'Upload files'),
     ],
   ),
@@ -201,8 +196,8 @@ final _pages = <_Page>[
     size: _wide,
     moves: false,
     parts: [
-      _smudge(const Offset(1040, 560), 120, .level, seed: -2),
-      _smudge(const Offset(200, 240), 100, .slanted),
+      _smudge(const Offset(1040, 560), 120, .errorPageFoot),
+      _smudge(const Offset(200, 240), 100, .errorPageTop),
     ],
   ),
   (

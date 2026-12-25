@@ -5,6 +5,8 @@ import 'osml_theme.dart';
 import 'pressable.dart';
 import 'sign.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// How the button that empties a field is drawn.
 enum ClearButtonLook {
   /// The sign alone.

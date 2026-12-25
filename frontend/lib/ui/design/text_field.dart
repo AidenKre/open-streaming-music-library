@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'block_caret.dart';
 import 'box.dart';
+import 'button.dart';
 import 'contrast.dart';
 import 'field_clear_button.dart';
 import 'field_measures.dart';
@@ -22,6 +23,8 @@ import 'suggestion_list.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_frame.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// From the frame to the text, on a side where nothing else stands.
 const _roomAtSide = 16.0;
@@ -261,7 +264,7 @@ class _TextFieldState extends State<TextField> {
 
   FieldMeasures _measuresIn(OsmlLayout layout) => switch (widget.size) {
     .low => const .regular(height: 38),
-    .regular => const .regular(height: 44),
+    .regular => .regular(height: Button.leastSize.height),
     .tall => .tall,
     .large => layout.responsive(
       compact: FieldMeasures.large,
@@ -581,8 +584,9 @@ class _TextFieldState extends State<TextField> {
           leadingDistribution: .even,
           color: osml.color(.textMuted),
         );
+    final typeSize = measures.typeSize;
     final typed = untyped.copyWith(
-      fontSize: measures.typeSize,
+      fontSize: typeSize == null ? null : osml.typeSize(typeSize),
       height: measures.lineHeight,
       color: osml.color(widget.enabled ? .text : .textMuted),
     );

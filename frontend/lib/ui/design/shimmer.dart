@@ -3,12 +3,14 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'ink_marks.dart';
 import 'motion.dart';
 import 'noise.dart';
 import 'osml_theme.dart';
 import 'press.dart';
-import 'typed_character.dart';
 import 'typed_frame.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// The characters of a cover place. Neighbours take the next.
 const _screens = <ToneCharacters>[
@@ -27,7 +29,12 @@ const _screens = <ToneCharacters>[
 /// [seed] is the number of the row or tile; the wave reaches each one 0.44 s
 /// after the one before. [along] is the position in it, from 0 to 1.
 double shimmerWave(Duration time, {required int seed, double along = 0}) =>
-    0.3 + 0.7 * _wave(time, 0.22 * seed + along);
+    0.3 + 0.7 * _wave(time, _toNextPlace * seed + along);
+
+/// How much later the wave of 2 s reaches the next row or name, and the band
+/// the next cover, which it does sooner. Both are parts of a whole wave.
+const _toNextPlace = 0.22;
+const _toNextCover = 0.15;
 
 /// A wave from 0 to 1 that takes 2 s to pass, with narrow crests. It comes to
 /// a place 1 further [ahead] a whole wave later.
@@ -206,6 +213,14 @@ class _CoverPainter extends _ShimmerPainter {
 
   static const _cell = Size(6, 9);
 
+  /// How heavy the crest of the band is, and how far chance moves the tone of
+  /// a cell up and down in all.
+  static const _band = 0.6;
+  static const _grain = 0.5;
+
+  /// The tone up to which a cell stays bare.
+  static const _bare = 0.02;
+
   @override
   void paint(Canvas canvas, Size size) {
     final screen = _screens[seed % _screens.length];
@@ -215,18 +230,15 @@ class _CoverPainter extends _ShimmerPainter {
         final x = (column + 0.5) * _cell.width;
         final y = (row + 0.5) * _cell.height;
         final across = (x / size.width + y / size.height) / 2;
-        final grain = 0.5 * (noiseAt(column, row, 7 + seed) - 0.5);
-        final tone = 0.6 * _wave(time.value, across + 0.15 * seed) + grain;
-        if (tone <= 0.02) continue;
+        final wave = _wave(time.value, across + _toNextCover * seed);
+        final chance = noiseAt(column, row, 7 + seed) - 0.5;
+        final tone = _band * wave + _grain * chance;
+        if (tone <= _bare) continue;
         final (character, weight) = screen.at(tone);
-        typeCharacter(
+        InkMarks.asLetters(
           canvas,
-          character,
-          Offset(x, y),
-          size: 10.5,
           weight: FontWeight(weight.round()),
-          color: ink,
-        );
+        ).strike(character, Offset(x, y), 10.5, ink);
       }
     }
   }
@@ -245,31 +257,47 @@ class _NamePainter extends _ShimmerPainter {
 class _RowPainter extends _ShimmerPainter {
   const _RowPainter(super.time, {required super.seed, required super.color});
 
+  static const _cover = Rect.fromLTWH(2, 5, 36, 36);
+
+  /// Where the names begin, and how much of a row is not theirs: the cover at
+  /// the left and the [_length] at the right.
+  static const _namesLeft = 54.0;
+  static const _besideNames = 120.0;
+
+  /// How long the line for the length of the track is.
+  static const _length = 40.0;
+
+  /// The wave comes to the cover, the two names and the length in turn. The
+  /// first name takes 35 to 75% of the room, the second one 20 to 45%.
   @override
   void paint(Canvas canvas, Size size) {
     paintFrame(
       canvas,
-      const Rect.fromLTWH(2, 5, 36, 36),
+      _cover,
       marks: .sparse,
       ink: inkAt(0, opacity: 0.8),
       seed: 80 + seed,
     );
 
-    const start = 54.0;
-    final room = size.width - 120;
+    final room = size.width - _besideNames;
     final first = room * (0.35 + 0.4 * noiseAt(seed, 1, 81));
     final second = room * (0.2 + 0.25 * noiseAt(seed, 2, 81));
     _dashes(
       canvas,
-      (start, start + first),
+      (_namesLeft, _namesLeft + first),
       14,
       inkAt(0.08, opacity: 0.8),
       heavy: true,
     );
-    _dashes(canvas, (start, start + second), 32, inkAt(0.14, opacity: 0.55));
     _dashes(
       canvas,
-      (size.width - 40, size.width),
+      (_namesLeft, _namesLeft + second),
+      32,
+      inkAt(0.14, opacity: 0.55),
+    );
+    _dashes(
+      canvas,
+      (size.width - _length, size.width),
       23,
       inkAt(0.5, opacity: 0.55),
     );
@@ -286,15 +314,14 @@ void _dashes(
   bool heavy = false,
 }) {
   final (start, end) = span;
-  final gaps = max(1, ((end - start) / 6).round());
-  for (var i = 0; i <= gaps; i++) {
-    typeCharacter(
-      canvas,
-      heavy && i.isOdd ? '=' : '-',
-      Offset(start + (end - start) * i / gaps, y),
-      size: 11,
-      weight: heavy ? FontWeight.w700 : FontWeight.w600,
-      color: color,
-    );
-  }
+  InkMarks.asLetters(
+    canvas,
+    weight: heavy ? FontWeight.w700 : FontWeight.w600,
+  ).strikeLine(
+    MarkLine(heavy ? '-=' : '-', gap: 6, size: 11, inTurn: true),
+    Offset(start, y),
+    Offset(end, y),
+    ink: color,
+    seed: 0,
+  );
 }

@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import 'osml_theme.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The [title] of a notice and the [detail] under it, in the middle of a room
 /// at least 58 pixels high and as wide as its parent makes it.
 ///

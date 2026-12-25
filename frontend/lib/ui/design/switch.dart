@@ -7,6 +7,8 @@ import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 const _boxSize = 20.0;
 
 /// The room between the sides of the box, a little less than a letter.
@@ -14,6 +16,8 @@ const _boxInside = 11.4;
 
 /// Where the tick lies, from its second print in the middle of the box.
 const _tickShift = Offset(-1.3, -1);
+
+/// Stronger than that of a [Sign], as in the drawing.
 const _secondPrintOpacity = 0.8;
 
 /// Turns one thing on or off: at the left a tick box and its word, '[√] On' or
@@ -106,7 +110,7 @@ class _BoxAndWord extends StatelessWidget {
           children: [
             Row(
               mainAxisSize: MainAxisSize.min,
-              spacing: MediaQuery.textScalerOf(context).scale(_boxInside),
+              spacing: _boxInside * textScaleOf(context),
               children: [
                 Text(OsmlSign.boxLeft, style: frameStyle),
                 Text(OsmlSign.boxRight, style: frameStyle),

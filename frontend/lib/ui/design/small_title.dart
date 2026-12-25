@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'osml_theme.dart';
+import 'tokens.dart';
 
 /// The name of what a page is about in letters as small as its text: in the
 /// slim head, and on a page that has it so from its top on.
@@ -21,7 +22,7 @@ class SmallTitle extends StatelessWidget {
         .type(.body)
         .copyWith(
           color: context.osml.color(.text),
-          fontWeight: const FontWeight(650),
+          fontWeight: OsmlWeight.strong,
         ),
   );
 }

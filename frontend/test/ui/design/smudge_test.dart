@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/contrast.dart';
@@ -32,6 +33,7 @@ void main() {
 
   _shapeTests();
   _strengthTests();
+  _ownPrintTests();
 }
 
 void _shapeTests() {
@@ -40,7 +42,7 @@ void _shapeTests() {
     'shorter side, heavier in the middle than in the corners',
     (tester) async {
       useScreen(tester);
-      final pixels = await _painted(tester, const Smudge());
+      final pixels = await _painted(tester, const Smudge(shape: .emptyPage));
       final ground = OsmlTokens.dark.color(.background);
       bool isPrinted(Color color) => colourDistance(color, ground) > 0.03;
       final square = Rect.fromCircle(center: _box.center, radius: 120);
@@ -84,11 +86,33 @@ void _strengthTests() {
             .reduce(max);
       }
 
-      final still = await strongest(const Smudge());
-      final shimmering = await strongest(const Smudge(phase: 0));
+      final still = await strongest(const Smudge(shape: .emptyPage));
+      final shimmering = await strongest(
+        const Smudge(shape: .emptyPage, phase: 0),
+      );
 
       expect(still, inInclusiveRange(1.2, 2));
       expect(shimmering, inInclusiveRange(still + 0.1, 3));
     });
   }
+}
+
+void _ownPrintTests() {
+  testWidgets('a smudge that gets another shape is printed anew, each shape '
+      'unlike the others', (tester) async {
+    useScreen(tester);
+    final prints = <SmudgeShape, List<int>>{};
+    for (final shape in SmudgeShape.values) {
+      final pixels = await _painted(tester, Smudge(shape: shape));
+      final print = pixels.bytesIn(_box);
+      for (final MapEntry(key: other, value: earlier) in prints.entries) {
+        expect(
+          listEquals(print, earlier),
+          isFalse,
+          reason: '${shape.name} and ${other.name}',
+        );
+      }
+      prints[shape] = print;
+    }
+  });
 }
