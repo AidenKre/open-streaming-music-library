@@ -154,9 +154,8 @@ def _open_source(path: Path) -> BinaryIO:
     return Path(path).open("rb")
 
 
-def _waiting_file(library: Library, uuid_id: str) -> StagedMaster | None:
+def _still_waiting(staged: StagedMaster | None) -> StagedMaster | None:
     """The new file the row already describes, while the old one is in its place."""
-    staged = library.staged_master_copy(uuid_id)
     return staged if staged is not None and os.path.lexists(staged.path) else None
 
 
@@ -170,14 +169,18 @@ def _open_result(
     """The file to serve, and the row that describes it.
 
     The master itself is waited for while a new one is about to replace it: the
-    writer holds the track's lock from its save until then. A converted file that
-    is still not there is ``StreamFileChanging``, also for an encode that is asked
-    for by version. Anything else goes out as older than the row's revision."""
-    waiting = _waiting_file(library, track.uuid_id)
-    if waiting is not None and not result.transcoded:
+    writer holds the track's lock from its save until the encodes of the old file
+    are dropped. A converted file that is still not there is ``StreamFileChanging``,
+    also for an encode that is asked for by version. Any other old file or old sound
+    goes out as older than the row's revision; an encode outlives new tags."""
+    staged = library.staged_master_copy(track.uuid_id)
+    waiting = _still_waiting(staged)
+    # An encode is waited for only once the new file is in place: it may be of the old
+    # one, and the caller's look at the cache generation then tells.
+    if staged is not None and (waiting is None) == result.transcoded:
         with suppress(LocksBusy), track_locks.lock_all((track.uuid_id,), FILE_SWAP_WAIT_S):
             pass
-        waiting = _waiting_file(library, track.uuid_id)
+        waiting = _still_waiting(library.staged_master_copy(track.uuid_id))
     if waiting is not None:
         if waiting.converted and (version is not None or not result.transcoded):
             raise StreamFileChanging()

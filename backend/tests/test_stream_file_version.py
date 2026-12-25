@@ -201,6 +201,8 @@ def test_a_transcoded_stream_stays_transcoded_while_the_new_file_waits(
     response = _stream(rig, track, _version(rig, track), start=0)
 
     assert (response.status_code, response.content) == (206, b"encoded")
+    # New tags are no new sound: this download is not outdated.
+    assert response.headers["X-Track-Revision"] == str(rig.track(track.uuid_id).revision)
 
 
 def test_a_retag_while_the_file_is_being_opened_is_noticed(rig: FileRig) -> None:

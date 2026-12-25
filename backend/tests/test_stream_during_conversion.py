@@ -2,22 +2,25 @@
 place. A stream in that moment never gets the old audio as the converted one."""
 
 import os
+import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
+from typing import NoReturn
 
 import httpx
 import pytest
 
 from app.models.track import Track
+from app.services import conversion
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from tests.batch_edit_rig import FileRig
 from tests.conftest import AppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import master
-from tests.rows import must, track_of
+from tests.rows import track_of
 
 OLD = b"the lossless original|{}"
 NEW = master("A", "Airbag", "Radiohead")
@@ -126,12 +129,18 @@ def test_a_request_during_the_swap_waits_for_the_converted_file(
 def test_a_swap_that_takes_longer_than_the_wait_is_answered_with_try_again(
     rig: SwapRig, version: int | None
 ) -> None:
+    def unwritten(*_args: object, **_facts: object) -> NoReturn:
+        raise sqlite3.OperationalError("the identity could not be written")
+
+    rig.patch.setattr(rig.db, "write_conversion_identity", unwritten)
     rig.on_wait(lambda: None, for_real_s=0)
     with rig.held_swap():
         _assert_told_to_try_again(rig.stream(version))
         assert rig.waits == [2.0]
         assert rig.path(rig.before).read_bytes() == OLD
 
+    # The journal row is kept, but the file it names is in place: nothing is changing.
+    assert rig.db.has_journal_entry_for_uuid(rig.before.uuid_id, owner_id=rig.owner)
     assert rig.stream(version).content == NEW
 
 
@@ -142,10 +151,35 @@ def test_a_converted_stream_of_the_new_version_never_gets_the_old_sound(rig: Swa
     with rig.held_swap():
         _assert_told_to_try_again(rig.stream(2, quality="128"))
         unnamed = rig.stream(quality="128")
-    saved = must(rig.track(rig.before.uuid_id)).revision
+    saved = rig.track(rig.before.uuid_id).revision
 
     # A download names no version: it is told that what it got is from before.
     assert unnamed.content == old_sound
     assert int(unnamed.headers["X-Track-Revision"]) < saved
     after = rig.stream(2, quality="128")
     assert (after.content, after.headers["X-Track-Revision"]) == (b"encoded:" + NEW, str(saved))
+
+
+def test_a_converted_stream_waits_until_the_old_sound_is_dropped(rig: SwapRig) -> None:
+    """The new file is in place, and the encode of the old one is still kept."""
+    assert rig.stream(1, quality="128").content == b"encoded:" + OLD
+    in_place, go = threading.Event(), threading.Event()
+    flush = conversion.flush_move
+
+    def held(dest: Path, source: Path) -> None:
+        in_place.set()
+        assert go.wait(30)
+        flush(dest, source)
+
+    rig.patch.setattr(conversion, "flush_move", held)
+    rig.on_wait(go.set, for_real_s=30)
+    with rig.held_swap() as finish:
+        finish()
+        assert in_place.wait(30)
+        try:
+            response = rig.stream(2, quality="128")
+        finally:
+            go.set()
+
+    assert (response.status_code, response.content) == (200, b"encoded:" + NEW)
+    assert rig.waits == [2.0]

@@ -575,6 +575,10 @@ class EncoderCoordinator:
                 return source_kbps
         return None
 
+    def _stored_audio(self, uuid_id: str) -> SourceAudio:
+        stored = None if self.stored_audio_lookup is None else self.stored_audio_lookup(uuid_id)
+        return SourceAudio(None, None) if stored is None else stored
+
     def _tool_options(self, held: Slot | ToolLane) -> ToolOptions:
         """One encode's tool options: registered for the stop, at low priority
         under a slot at bulk or maintenance level."""
@@ -694,10 +698,6 @@ class EncoderCoordinator:
             return True, warming
 
     # ── Background workers ────────────────────────────────────────────────
-
-    def _stored_audio(self, uuid_id: str) -> SourceAudio:
-        stored = None if self.stored_audio_lookup is None else self.stored_audio_lookup(uuid_id)
-        return SourceAudio(None, None) if stored is None else stored
 
     def _prefetch_one(
         self,
