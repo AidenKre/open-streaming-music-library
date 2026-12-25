@@ -107,18 +107,34 @@ void main() {
     );
   });
 
-  // The undecodable flag can't say whether *every* download is undecodable,
-  // so a partial scope with one stays conservative offline. Album/artist
-  // counts never carry it (the resolver rejects instead).
-  test('offline partial with an undecodable download does not play', () {
+  test('offline partial with only an undecodable download does not play', () {
     final a = PlaybackAvailability.of(
       offline: true,
-      downloaded: 2,
+      downloaded: 1,
       total: 4,
       undecodable: 1,
     );
     expect(a.coverage, LocalCoverage.partial);
     expect(a.canPlay, isFalse);
     expect(a.hasAnyDownloaded, isTrue);
+  });
+
+  _decodableTests();
+}
+
+void _decodableTests() {
+  test('offline a collection plays while one download of it can be '
+      'decoded', () {
+    PlaybackAvailability withUndecodable(int undecodable) =>
+        PlaybackAvailability.of(
+          offline: true,
+          downloaded: 2,
+          total: 4,
+          undecodable: undecodable,
+        );
+    expect(withUndecodable(1).canPlay, isTrue);
+    expect(withUndecodable(2).canPlay, isFalse);
+    expect(withUndecodable(2).coverage, LocalCoverage.partial);
+    expect(withUndecodable(2) == withUndecodable(1), isFalse);
   });
 }

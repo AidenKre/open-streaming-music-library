@@ -1,19 +1,28 @@
-"""The single source of truth for user-editable track tag fields.
+"""The user-editable track tag fields: ``EDIT_FIELD_SPECS``, the table, and
+``EditableFields``, its request model.
 
-One spec per field drives everything that must stay in lockstep:
-``EDITABLE_METADATA_COLUMNS`` (the DB spine's edit allowlist),
-``EDITABLE_FIELD_META`` / ``GET /app/info`` (the advertised schema the client
-form renders from), the ffmpeg tag-key mapping in the master-file writer, and
-an import-time assert against ``TrackPatchRequest``'s declared fields.
-Adding an editable field in a later phase means adding one spec here (plus a
-typed field on ``TrackPatchRequest``) — a lagging copy now fails at import,
-not with a request-time KeyError.
+``GET /app/info`` advertises the table and the client's form renders from it. The
+statements of an edit, reading and writing the file's tags, and the tags of an upload
+come from it too.
 
-Deliberately a leaf module (stdlib imports only) so the database layer,
-services, and API models can all import it without cycles.
+To add a field, add its spec and its typed field here; the import fails when one
+of them is missing. These places name each field by hand:
+
+- the ``trackmetadata`` column in ``database/init.sql``, and the statements in
+  ``app/database/`` that add a track and read one;
+- ``TrackMetaData``;
+- the Flutter app's database table and track models.
+
+``tests/test_edit_field_round_trip.py`` sends every field through an edit, a batch and
+an upload, and fails for one that the server's places leave out.
+
+Imports nothing of the app, so the database layer, the services and the API
+models can all import it without cycles.
 """
 
 from dataclasses import dataclass
+
+from pydantic import BaseModel, field_validator
 
 
 @dataclass(frozen=True)
@@ -29,9 +38,12 @@ class EditFieldSpec:
     (text/int/year today; e.g. a future ``image`` slots in without refactor)."""
 
     ffmpeg_key: str | None = None
-    """The file tag name when it differs from the column (``None`` = same).
-    ``year``/``date`` are special-cased by the tag writer (both target the
-    file's single ``date`` tag), not here."""
+    """The file tag name when it differs from the column (``None`` = same)."""
+
+    @property
+    def file_tag(self) -> str:
+        """The tag of the file that holds the field."""
+        return self.ffmpeg_key or self.key
 
 
 # In display order — /app/info advertises fields in this order.
@@ -40,9 +52,58 @@ EDIT_FIELD_SPECS: tuple[EditFieldSpec, ...] = (
     EditFieldSpec("artist", "Artist", "text"),
     EditFieldSpec("album", "Album", "text"),
     EditFieldSpec("album_artist", "Album Artist", "text"),
-    EditFieldSpec("year", "Year", "year"),
+    # A file has one tag for both: the date, whose first four digits are the year.
+    EditFieldSpec("year", "Year", "year", ffmpeg_key="date"),
     EditFieldSpec("date", "Date", "text"),
     EditFieldSpec("genre", "Genre", "text"),
     EditFieldSpec("track_number", "Track Number", "int", ffmpeg_key="track"),
     EditFieldSpec("disc_number", "Disc Number", "int", ffmpeg_key="disc"),
 )
+
+
+class EditableFields(BaseModel):
+    """The editable columns with their field rules, shared by the single edit, the
+    batch edit and the edits of a staged upload. Present fields are changed; an
+    explicit ``null`` clears; a missing field is untouched."""
+
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    album_artist: str | None = None
+    year: int | None = None
+    date: str | None = None
+    genre: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
+
+    @field_validator("year")
+    @classmethod
+    def _year_in_range(cls, v: int | None) -> int | None:
+        if v is not None and not (0 <= v <= 9999):
+            raise ValueError("year must be between 0 and 9999")
+        return v
+
+    @field_validator("track_number", "disc_number")
+    @classmethod
+    def _non_negative(cls, v: int | None) -> int | None:
+        if v is not None and v < 0:
+            raise ValueError("must be non-negative")
+        return v
+
+    def edit_fields(self) -> dict:
+        """The present subset of editable columns (preserving an explicit
+        ``None`` so 'clear' is distinguishable from 'untouched'). Control fields
+        of subclasses are not columns, so they are excluded."""
+        return {
+            spec.key: getattr(self, spec.key)
+            for spec in EDIT_FIELD_SPECS
+            if spec.key in self.model_fields_set
+        }
+
+
+# A spec without a typed field would be advertised and then refused; a typed field
+# without a spec would be accepted and never advertised.
+# Reason: An import-time check that the request model mirrors the field table.
+assert set(EditableFields.model_fields) == {  # noqa: S101
+    spec.key for spec in EDIT_FIELD_SPECS
+}, "EditableFields out of sync with EDIT_FIELD_SPECS"
