@@ -89,4 +89,22 @@ void _signedOutTests() {
 
     await expectLater(sync, completes);
   });
+
+  test('a sync that waits for the running one does not start once its session '
+      'is gone', () async {
+    final notifier = _scope.read(trackSyncProvider.notifier);
+    final running = notifier.sync();
+    await _asked.future;
+    final waiting = notifier.syncFresh();
+
+    _scope.dispose();
+    _page.complete({
+      'changes': <Object>[],
+      'latestRevision': 0,
+      'nextCursor': null,
+    });
+
+    await expectLater(running, completes);
+    expect(await waiting, isFalse);
+  });
 }

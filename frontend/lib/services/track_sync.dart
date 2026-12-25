@@ -66,10 +66,11 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// pull may predate the caller's precondition) it is awaited first and
   /// then a fresh one is run. Returns true only when that fresh pull
   /// succeeded; false when offline, when no connection is verified (it
-  /// never waits on the binding gate), or the pull failed (the error is
-  /// still published on [state]). Used where a stale local revision would be
-  /// sent to the server (e.g. the convert flow's `base_revision`) and after a
-  /// server-side change the client must pick up (a finished conversion).
+  /// never waits on the binding gate), when the session ended meanwhile, or
+  /// when the pull failed (the error is still published on [state]). Used
+  /// where a stale local revision would be sent to the server (e.g. the convert
+  /// flow's `base_revision`) and after a server-side change the client must
+  /// pick up (a finished conversion).
   Future<bool> syncFresh() async =>
       await _syncFresh(sendsBatches: true) is NoSyncLine;
 
@@ -102,6 +103,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       final inFlight = _inFlightRun;
       if (inFlight != null) {
         await inFlight;
+        if (!ref.mounted) return null;
         continue;
       }
       if (ref.read(offlineModeProvider)) return null;
