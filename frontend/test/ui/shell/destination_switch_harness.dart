@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
@@ -34,7 +35,6 @@ import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
@@ -123,7 +123,7 @@ final destinationRows = <DestinationRow>[
     tab: .library,
   ),
   _page(const OpenAlbum(albumScope), AlbumPage),
-  _page(const OpenArtist(artistScope), ArtistDetailPage),
+  _page(const OpenArtist(artistScope), ArtistPage),
   _page(const OpenRecentlyPlayed(), SeeAllRecentsPage),
   _page(const OpenRecentlyAdded(), TracksBrowsePage),
   _root(const OpenSearch(), .search),
@@ -162,7 +162,7 @@ final destinationRows = <DestinationRow>[
   _page(const OpenDownloads(), DownloadsPage),
   _above(const OpenConversions(), ConversionsPage),
   _action(OpenConvert(songScope), takesPlace: false),
-  _page(const OpenConvert(artistScope), ArtistDetailPage),
+  _page(const OpenConvert(artistScope), ArtistPage),
   _page(const OpenStats(), ListeningStatsPage),
   _page(
     const OpenRanking(ItemKind.album, LocalAllTimeRange()),

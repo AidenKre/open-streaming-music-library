@@ -20,6 +20,7 @@ void main() {
   _busyTests();
   _offTests();
   _openTests();
+  _filteredMenuTests();
   _rowActionTests();
   _unplayableRowTests();
   _downloadTests();
@@ -280,5 +281,20 @@ void _downloadTests() {
     );
     expect(h.actions.calls, ['download track(x1)']);
     expect(queuedToasts(h.container).single.message, 'Download queued.');
+  });
+}
+
+void _filteredMenuTests() {
+  test('the menu of a row takes only what is on the device while the filter is '
+      'on', () async {
+    final h = await RecentlyAddedHarness.create();
+    await h.open();
+    h.commands().pressDownloaded();
+    await h.shows((state) => state.isDownloadedOnly && state.isRead);
+    h.commands().pressRowMore(MediaKind.albums, '4', .zero);
+    const cove = AlbumScope(artistId: 7, albumId: 4);
+    expect(h.destinations, const [
+      OpenItemMenu(LibraryItemSubject(cove, downloadedOnly: true), .zero),
+    ]);
   });
 }

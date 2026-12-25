@@ -64,6 +64,21 @@ class FakeLibraryCommands implements LibraryCommands {
   void loadMore() => calls.add('load more');
 
   @override
+  void pressSelect() => calls.add('select');
+
+  @override
+  void pressPlaySelected() => calls.add('play selected');
+
+  @override
+  void pressPlaySelectedNext() => calls.add('play selected next');
+
+  @override
+  void pressAddSelectedToQueue() => calls.add('add selected to queue');
+
+  @override
+  void pressDeleteSelectedDownloads() => calls.add('delete selected downloads');
+
+  @override
   void tapRow(String id) => calls.add('tap row $id');
 
   @override

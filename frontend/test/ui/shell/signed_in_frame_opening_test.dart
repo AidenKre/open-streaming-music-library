@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/view/item_menu_view.dart';
 import 'package:frontend/features/queue/queue.dart';
@@ -20,7 +21,6 @@ import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
@@ -146,7 +146,7 @@ void _queueTests() {
       expect(navigationStateOf(tester).tab, ShellTab.queue);
 
       await openTab(tester, 'Library');
-      expect(find.byType(ArtistDetailPage), findsOneWidget);
+      expect(find.byType(ArtistPage), findsOneWidget);
     }
     await teardownTree(tester);
   });
@@ -183,13 +183,13 @@ void _queueTests() {
       expect(find.byType(QueuePage), findsNothing, reason: name);
       expect(navigationStateOf(tester).tab, ShellTab.library, reason: name);
       expect(navigationStateOf(tester).pages, const [
-        OpenArtist(ArtistScope(artistId: 1)),
+        OpenArtist(ArtistScope(artistId: 2)),
       ], reason: name);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayer), findsNothing, reason: name);
-      expect(find.byType(ArtistDetailPage), findsOneWidget, reason: name);
+      expect(find.byType(ArtistPage), findsOneWidget, reason: name);
     }
     await teardownTree(tester);
   });
@@ -197,10 +197,11 @@ void _queueTests() {
   _emptyQueueTests();
 }
 
+/// Not the artist that plays, whose page never stops moving.
 Future<void> _openArtist(WidgetTester tester) async {
   openArtistDetail(
     tester.element(find.byType(ArtistsBrowsePage)),
-    const ArtistUI(id: 1, name: 'Downloaded Artist'),
+    const ArtistUI(id: 2, name: 'Streaming Artist'),
   );
   await tester.pumpAndSettle();
 }
@@ -387,7 +388,7 @@ void _fromAboveTests() {
       const ArtistUI(id: 1, name: 'Artist'),
     );
     await tester.pumpAndSettle();
-    final artist = find.byType(ArtistDetailPage);
+    final artist = find.byType(ArtistPage);
     expect(isAboveFrame(tester, artist), isTrue);
     expect(navigationStateOf(tester).tab, ShellTab.home);
     expect(navigationStateOf(tester).pages, isEmpty);

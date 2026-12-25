@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -9,7 +10,6 @@ import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
@@ -141,9 +141,9 @@ void main() {
       const ArtistUI(id: 1, name: 'Ann'),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistDetailPage), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
     expect(tester.element(find.byType(FrameTabs)), same(before));
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(tester.element(find.byType(FrameTabs)), same(before));
     await teardownTree(tester);

@@ -18,10 +18,10 @@ enum TrackColumn {
 
 /// One track of a list.
 ///
-/// On a compact layout, and wherever it has a [cover], it has two lines: the
-/// title, and under it what else is known. What is not given is left out.
-/// Without a cover, all of it stands in one line on a wider layout, in the
-/// [columns] of its list.
+/// On a compact layout it has two lines: the title, and under it what else is
+/// known. What is not given is left out. All of it stands in one line on a
+/// wider layout, in the [columns] of its list, but for a row with a [cover] in
+/// a list without a column of names.
 ///
 /// A title that is too long scrolls while the track [isPlaying] and while the
 /// row is hovered or focused; any other is cut with '…'.

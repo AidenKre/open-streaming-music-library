@@ -1,3 +1,4 @@
+import 'package:frontend/models/device_time_text.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Elapsed time from a monotonic source (never jumps with wall-clock
@@ -37,3 +38,6 @@ class _SystemStopwatch implements MonotonicStopwatch {
 }
 
 final clockProvider = Provider<Clock>((ref) => const SystemClock());
+
+/// The zone the listener is in: that of the device, asked at each instant.
+final zoneOffsetProvider = Provider<ZoneOffsetAt>((ref) => deviceZoneOffset);

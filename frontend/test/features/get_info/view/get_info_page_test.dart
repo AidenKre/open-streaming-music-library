@@ -58,6 +58,31 @@ void _factTests() {
     ]);
   });
 
+  testWidgets('a damaged download is not called streamed', (tester) async {
+    const facts = GetInfoFacts(
+      codec: null,
+      bitrateKbps: null,
+      sampleRateHz: null,
+      bitDepth: null,
+      length: null,
+      channels: null,
+      serverBytes: null,
+      isOnDevice: false,
+      isDownloadDamaged: true,
+      deviceBytes: 400,
+      deviceQuality: null,
+      path: '/music/a.flac',
+    );
+    await showInfo(tester, infoState(facts: facts));
+    expect(
+      factsOn(tester),
+      containsAllInOrder(const [
+        ('On this device', 'Downloaded, but the file looks damaged'),
+        ('Path', '/music/a.flac'),
+      ]),
+    );
+  });
+
   testWidgets('a bitrate that is really 0 is shown, and a download of an '
       'unknown size and quality is only named', (tester) async {
     const facts = GetInfoFacts(

@@ -11,6 +11,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/picked_items.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/models/ui/library_row.dart';
@@ -159,6 +160,10 @@ LibraryState libraryState({
   shuffleLibrary: shuffleLibrary,
   syncLine: syncLine,
   canRefresh: canRefresh,
+  isSelecting: false,
+  selectedIds: const {},
+  picked: PickedItems(counts: const {}, trackCount: 0, downloadedCount: 0),
+  deleteDownloadsLabel: null,
 );
 
 /// The Play and Shuffle of the page. The cards of the artists have a smaller

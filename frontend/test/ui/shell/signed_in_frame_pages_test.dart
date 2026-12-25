@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
@@ -50,7 +51,7 @@ void _oneTopBarTests() {
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
         // The new pages have no AppBar.
-        const newPages = [AlbumPage, DownloadsPage, GetInfoPage];
+        const newPages = [AlbumPage, ArtistPage, DownloadsPage, GetInfoPage];
         if (page == null || newPages.contains(page)) continue;
         final reason = '${destination.runtimeType} with $page';
         effectsOf(tester).open(destination);
@@ -221,10 +222,10 @@ void _messageTests() {
       await tester.pumpAndSettle();
       for (final (page, words) in [
         (HomePage, 'a message of Home'),
-        (ArtistDetailPage, 'a message of the artist'),
+        (TracksBrowsePage, 'a message of the tracks'),
       ]) {
-        if (page == ArtistDetailPage) {
-          effectsOf(tester).open(const OpenArtist(ArtistScope(artistId: 1)));
+        if (page == TracksBrowsePage) {
+          effectsOf(tester).open(const OpenRecentlyAdded());
           await tester.pumpAndSettle();
         }
         final messenger = ScaffoldMessenger.of(

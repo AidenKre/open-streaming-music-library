@@ -30,6 +30,7 @@ void main() {
   _tapTests();
   _seeAllTests();
   _menuTests();
+  _filteredMenuTests();
   _rowActionTests();
   _busyTests();
 }
@@ -421,5 +422,20 @@ void _busyTests() {
     gate.completeError(StateError('no queue'));
     await h.shows(overview, (state) => !state.isBusy);
     expect(h.toasts, ["Couldn't start playback."]);
+  });
+}
+
+void _filteredMenuTests() {
+  test('the menu of a row takes only what is on the device while the filter is '
+      'on', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.open(overview);
+    h.commands(overview).pressDownloaded();
+    await h.showsNames(overview, .artists, playedOnDevice[MediaKind.artists]!);
+    h.commands(overview).pressRowMore(.artists, '6', .zero);
+    const artist = ArtistScope(artistId: 6);
+    expect(h.destinations, const [
+      OpenItemMenu(LibraryItemSubject(artist, downloadedOnly: true), .zero),
+    ]);
   });
 }

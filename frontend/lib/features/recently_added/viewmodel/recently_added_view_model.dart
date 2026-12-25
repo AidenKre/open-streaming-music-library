@@ -208,7 +208,11 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
 
   void _openRowMenu(MediaKind kind, String id, Rect anchor) {
     if (_find(kind, id)?.scope case final scope?) {
-      _goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
+      final subject = LibraryItemSubject(
+        scope,
+        downloadedOnly: state.isDownloadedOnly,
+      );
+      _goTo(OpenItemMenu(subject, anchor));
     }
   }
 

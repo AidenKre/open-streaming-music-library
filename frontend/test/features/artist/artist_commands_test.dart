@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -102,11 +103,12 @@ void _tapTests() {
     await h.run((commands) => commands.tapTrack(ArtistSection.singles, 's1'));
     expect(await h.startedTracks(), ['s3', 's1', 's5', 's2', 's4']);
 
-    // The last single, a single and an album: none is where it is tapped.
+    // The last single, also as the last track, and an album: none is where it
+    // is tapped.
     h.commands()
       ..pressBack()
       ..tapTrack(ArtistSection.singles, 's1')
-      ..tapTrack(ArtistSection.tracks, 's5')
+      ..tapTrack(ArtistSection.tracks, 's1')
       ..tapTrack(ArtistSection.albums, '21');
     await h.run((commands) => commands.tapTrack(ArtistSection.singles, 's2'));
     expect(await h.startedTracks(), ['s5', 's4', 's3', 's2', 's1']);
@@ -138,6 +140,54 @@ void _albumTests() {
     await h.run((commands) => commands.pressPlayAlbum('26'));
     expect(h.actions.calls.last, 'play album(4,26)');
   });
+
+  test(
+    'Pause on the album that is heard pauses the player, on any other album '
+    'or while it is paused it does nothing, and Play goes on after it',
+    () async {
+      final h = await ArtistHarness.create();
+      await h.open();
+      final current = (await h.track('f2')).track;
+      Future<ArtistState> report({required bool isPlaybackOn}) {
+        h.player.report(
+          AudioState(
+            playback: PlaybackSlice(
+              currentTrack: current,
+              playWhenReady: isPlaybackOn,
+            ),
+          ),
+        );
+        return h.shows(
+          (state) =>
+              state.album('Air').isPlaying &&
+              state.isPlaybackOn == isPlaybackOn,
+        );
+      }
+
+      final paused = await report(isPlaybackOn: false);
+      expect(paused.isHeard(paused.album('Air')), isFalse);
+      h.commands().pressPauseAlbum('25');
+      expect(h.player.calls, isEmpty);
+      h.commands().pressPlayAlbum('25');
+      expect(h.player.calls, ['resume']);
+      expect(h.actions.calls, isEmpty);
+      h.player.calls.clear();
+
+      final heard = await report(isPlaybackOn: true);
+      expect(
+        [
+          for (final album in heard.content.albums)
+            if (heard.isHeard(album)) album.title,
+        ],
+        ['Air'],
+      );
+      h.commands()
+        ..pressPauseAlbum('21')
+        ..pressPauseAlbum('25');
+      expect(h.player.calls, ['pause']);
+      expect(h.actions.calls, isEmpty);
+    },
+  );
 
   test('an album of which nothing can play now cannot be played, which a '
       'download changes', () async {

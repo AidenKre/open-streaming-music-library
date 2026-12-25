@@ -20,6 +20,11 @@ enum LibraryTile {
   /// where one more fits then, but no narrower than 360, and where not even one
   /// fits.
   artistCard,
+
+  /// A large cover with its words below it, for a wide layout: 206 pixels wide,
+  /// the first one 56 pixels from the left edge of the page, 28 pixels apart or
+  /// closer where one more fits then, but no closer than 20.
+  largeCover,
 }
 
 /// Tiles in lines from the left, as a sliver with the margins of the page. The
@@ -148,7 +153,18 @@ class _Columns {
   factory _Columns.of(LibraryTile tile, double page, OsmlLayout layout) =>
       switch (tile) {
         .artistCard => _Columns._ofArtistCards(page),
-        .cover when layout.atLeast(.wide) => _Columns._ofCoversOnWide(page),
+        .largeCover => _Columns._ofFixedCovers(
+          page,
+          margins: (left: 56, right: 28),
+          cover: 206,
+          gaps: (widest: 28, least: 20),
+        ),
+        .cover when layout.atLeast(.wide) => _Columns._ofFixedCovers(
+          page,
+          margins: (left: 46, right: 28),
+          cover: 140,
+          gaps: (widest: 23, least: 16),
+        ),
         .cover => _Columns._ofCovers(
           page,
           inset: CardFace.besideSquareCover(isWide: layout.atLeast(.medium)),
@@ -169,20 +185,24 @@ class _Columns {
     );
   }
 
-  factory _Columns._ofCoversOnWide(double page) {
-    final (left, right) = (46.0, 28.0);
-    final (cover, widestGap, leastGap) = (140.0, 23.0, 16.0);
+  /// Covers that are [cover] pixels wide however many stand on a line.
+  factory _Columns._ofFixedCovers(
+    double page, {
+    required ({double left, double right}) margins,
+    required double cover,
+    required ({double widest, double least}) gaps,
+  }) {
     final inset = CardFace.besideSquareCover(isWide: true);
-    final room = page - left - right;
-    final count = _countIn(room, least: cover, gap: leastGap);
+    final room = page - margins.left - margins.right;
+    final count = _countIn(room, least: cover, gap: gaps.least);
     final gap = count == 1
-        ? widestGap
-        : math.min(widestGap, (room - count * cover) / (count - 1));
+        ? gaps.widest
+        : math.min(gaps.widest, (room - count * cover) / (count - 1));
     return _Columns(
       count: count,
       width: cover + 2 * inset,
       gap: gap - 2 * inset,
-      left: left - inset,
+      left: margins.left - inset,
       belowLine: 2,
     );
   }

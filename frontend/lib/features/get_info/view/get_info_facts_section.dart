@@ -73,11 +73,15 @@ class GetInfoFactsSection extends StatelessWidget {
     _ => '$channels',
   };
 
-  String get _deviceText => facts.isOnDevice
-      ? joinKnownFacts([
-          'Downloaded',
-          facts.deviceQuality,
-          if (facts.deviceBytes case final bytes?) formatBytesBriefly(bytes),
-        ])!
-      : 'Streamed, not downloaded';
+  String get _deviceText {
+    if (facts.isDownloadDamaged) {
+      return 'Downloaded, but the file looks damaged';
+    }
+    if (!facts.isOnDevice) return 'Streamed, not downloaded';
+    return joinKnownFacts([
+      'Downloaded',
+      facts.deviceQuality,
+      if (facts.deviceBytes case final bytes?) formatBytesBriefly(bytes),
+    ])!;
+  }
 }

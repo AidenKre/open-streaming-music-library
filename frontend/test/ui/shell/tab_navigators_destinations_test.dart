@@ -172,23 +172,15 @@ void _goneTests() {
   testWidgets('an album or artist that is not in the library shows a sentence, '
       'and Back leaves it', (tester) async {
     final app = await _App.show(tester);
-    for (final (destination, sentence, back) in [
-      (
-        const OpenAlbum(AlbumScope(artistId: 4, albumId: 77)),
-        albumGoneMessage,
-        buttonNamed('Back').hitTestable(),
-      ),
-      (
-        const OpenArtist(ArtistScope(artistId: 77)),
-        artistGoneMessage,
-        find.byTooltip('Back'),
-      ),
+    for (final (destination, sentence) in [
+      (const OpenAlbum(AlbumScope(artistId: 4, albumId: 77)), albumGoneMessage),
+      (const OpenArtist(ArtistScope(artistId: 77)), artistGoneMessage),
     ]) {
       await app.openThroughQueue(destination);
       expect(app.state.pages, [destination]);
       expect(find.text(sentence), findsOneWidget);
 
-      await tester.tap(back);
+      await tester.tap(buttonNamed('Back').hitTestable());
       await app.draw();
       expect(app.state.pages, isEmpty);
       expect(find.text(sentence, skipOffstage: false), findsNothing);

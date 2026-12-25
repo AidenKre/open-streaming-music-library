@@ -7,8 +7,8 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 
-/// The lists of the library page over [tracks] of the sample library: what was
-/// added last is at the end of the sample.
+/// The lists of the library and of its artists over [tracks] of the sample
+/// library: what was added last is at the end of the sample.
 ///
 /// Artists and albums are ordered as in the real library by name, artist, year
 /// and the time they were added. The sample has no listens and no ranking of
@@ -30,20 +30,26 @@ final class SampleLists {
 
   List<AlbumUI> albums(ListQuery query) => [
     for (final album in sampleLibrary.albums)
-      if (_holds(query, [
-        album.name,
-        album.artist,
-      ], tracks.where((track) => track.albumId == album.id)))
-        album,
+      if (_isBy(query, album.artistId))
+        if (_holds(query, [
+          album.name,
+          album.artist,
+        ], tracks.where((track) => track.albumId == album.id)))
+          album,
   ]..sort(_albumOrder(query));
 
   /// The tracks of the library, or its singles, in the order of the sample.
   List<TrackUI> songs(ListQuery query) => [
     for (final track in tracks)
       if (query.kind == MediaKind.tracks || track.albumId == null)
-        if (_holds(query, [track.title, track.artist, track.album], [track]))
-          track,
+        if (_isBy(query, track.artistId))
+          if (_holds(query, [track.title, track.artist, track.album], [track]))
+            track,
   ];
+
+  /// Whether [query] asks for what the artist [id] made too.
+  static bool _isBy(ListQuery query, int? id) =>
+      query.artistId == null || query.artistId == id;
 
   int count(ListQuery query) => switch (query.kind) {
     MediaKind.artists => artists(query).length,
