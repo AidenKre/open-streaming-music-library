@@ -223,6 +223,7 @@ CREATE TABLE IF NOT EXISTS edit_journal (
     "old_path"   TEXT,
     "new_path"   TEXT,
     "temp_path"  TEXT,
+    "conversion_job_id" INTEGER, -- the job that wrote the staged file; NULL for a tag edit's
     "created_at" INTEGER NOT NULL,
     "owner_id"   INTEGER NOT NULL REFERENCES users("id")
 );
@@ -432,6 +433,8 @@ CREATE TABLE IF NOT EXISTS upload_items (
   -- The expiry clock: set when the item moves forward or is handed back to the person.
   progress_at          INTEGER NOT NULL,
   auto_import          INTEGER NOT NULL DEFAULT 0 CHECK (auto_import IN (0,1)),
+  -- The person wants the file although the library has its audio.
+  import_duplicates    INTEGER NOT NULL DEFAULT 0 CHECK (import_duplicates IN (0,1)),
   hold_reason          TEXT CHECK (hold_reason IS NULL OR hold_reason IN ('needs_tags','check_incomplete','import_failed','same_audio_other_tags')),
   PRIMARY KEY (owner_id, item_uuid),
   UNIQUE (owner_id, batch_uuid, item_uuid),

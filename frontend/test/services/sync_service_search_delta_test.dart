@@ -717,9 +717,9 @@ void main() {
   });
 
   group('a seeded random sequence', () {
-    // Artist and album names stay unique per id (the schema's unique
-    // indexes); a rename bumps the id's version. Albums 7 and 8 are single
-    // groupings (no album name), unique by (artist, year): year = album id.
+    // Artist and album names stay unique per id, as on the server; a rename
+    // bumps the id's version. Albums 7 and 8 are single groupings (no album
+    // name), unique by (artist, year): year = album id.
     const artistWords = ['Alpha', 'Ça va', 'Δelta', '東 京', 'Echo'];
     const titleWords = [
       'love',

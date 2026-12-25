@@ -32,6 +32,14 @@ class FakeCovers extends Fake implements CoverArtCacheManager {
   /// The files of the drawn covers that are stored, by their key.
   final drawn = <String, Uint8List>{};
 
+  /// How often the test has cleared the cache.
+  @override
+  int clears = 0;
+
+  /// The files of drawn covers that were not kept, as the cache was cleared
+  /// while they were drawn.
+  final refused = <Uint8List>[];
+
   final _open = <int, List<Completer<ImageInfo>>>{};
 
   List<int> get loadedIds => [for (final load in loads) load.id];
@@ -88,8 +96,11 @@ class FakeCovers extends Fake implements CoverArtCacheManager {
   Future<Uint8List?> drawnCover(String key) async => drawn[key];
 
   @override
-  Future<void> storeDrawnCover(String key, Uint8List file) async =>
-      drawn[key] = file;
+  Future<void> storeDrawnCover(
+    String key,
+    Uint8List file, {
+    required int clearsBefore,
+  }) async => clearsBefore == clears ? drawn[key] = file : refused.add(file);
 }
 
 /// The key in the image cache is as that of a real cover: another [retry] is

@@ -46,7 +46,7 @@ from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.owned_database import add_test_user
 from tests.replace_matrix_rig import master
 from tests.rows import must
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.track_removal import delete_track
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ class _BusyOn[C: sqlite3.Connection | sqlite3.Cursor]:
         self, sql: str, *args: "SupportsLenAndGetItem[object] | Mapping[str, object]"
     ) -> sqlite3.Cursor:
         if self._fragment in sql:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return self._conn.execute(sql, *args)
 
     def cursor(self: "_BusyOn[sqlite3.Connection]") -> "_BusyOn[sqlite3.Cursor]":

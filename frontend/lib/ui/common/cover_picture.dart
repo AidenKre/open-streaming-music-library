@@ -13,7 +13,8 @@ import 'printed_cover.dart';
 
 /// Loads a cover through the cache and fills its box with it; what sticks out
 /// of the box is cut off. The longer side of the box, in physical pixels, says
-/// which thumbnail it loads and how large that is decoded. There are a few
+/// which thumbnail it loads, or the original where none is large enough, and
+/// how large that is decoded: at most [maxDecodedCoverPixels]. There are a few
 /// sizes for that, those of [coverPixelsFor], so that a box that grows pixel
 /// by pixel does not load a picture for each.
 ///

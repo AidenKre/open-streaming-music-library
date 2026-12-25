@@ -215,10 +215,11 @@ def test_each_failure_says_whether_a_retry_can_help(
 
 
 def test_a_disk_full_conversion_failure_can_be_retried_whatever_it_says() -> None:
-    error = ConversionFailed(conv_mod.TRACK_GONE_ERROR, retryable=False)
-    error.__cause__ = OSError(28, "No space left on device")
-
-    assert ConversionOrchestrator._job_failure_retryable(error) is True
+    for error in (
+        ConversionFailed(conv_mod.CONVERSION_DISK_FULL_ERROR),
+        OSError(28, "another sentence"),
+    ):
+        assert ConversionOrchestrator._job_failure_retryable(error) is True
 
 
 def test_a_conversion_failure_can_be_retried_unless_it_says_otherwise() -> None:
@@ -505,7 +506,7 @@ def test_a_settled_swap_says_whether_a_retry_can_help(
         "intent": "convert",
         "uuid_id": uuid,
         "owner_id": ann,
-        "temp_path": f"/staging/{uuid}.{job_id}.tagged.m4a",
+        "conversion_job_id": job_id,
     }
 
     journal_settle.end_swap_job(db, entry, text)

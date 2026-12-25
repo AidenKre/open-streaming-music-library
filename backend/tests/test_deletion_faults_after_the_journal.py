@@ -37,6 +37,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.sqlite_helpers import sqlite_error
 
 
 class _CommitArgs(TypedDict):
@@ -158,11 +159,11 @@ def test_an_unexpected_error_before_the_commit_restores_the_master(
 @pytest.mark.parametrize(
     "error, expected",
     [
-        (sqlite3.OperationalError("database is locked"), ("busy", "busy")),
-        (sqlite3.OperationalError("database table is locked"), ("busy", "busy")),
-        (sqlite3.OperationalError("database is busy"), ("busy", "busy")),
+        (sqlite_error("database is locked"), ("busy", "busy")),
+        (sqlite_error("database table is locked"), ("busy", "busy")),
+        (sqlite_error("database is busy"), ("busy", "busy")),
         (sqlite3.OperationalError("disk I/O error"), ("failed", "internal_error")),
-        (sqlite3.OperationalError("database or disk is full"), ("failed", "internal_error")),
+        (sqlite_error("database or disk is full"), ("failed", "internal_error")),
         (sqlite3.DatabaseError("database disk image is malformed"), ("failed", "internal_error")),
         (sqlite3.IntegrityError("CHECK constraint failed"), ("failed", "internal_error")),
     ],

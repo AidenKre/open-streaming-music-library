@@ -4,7 +4,6 @@ unknown. This file covers the insert paths (``add_track`` and the upload
 publish), the tag edits and the conversions."""
 
 import os
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
@@ -31,6 +30,7 @@ from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import master
 from tests.rows import must, track_of
+from tests.sqlite_helpers import sqlite_error
 from tests.test_journal_settle import World as SettleWorld
 from tests.test_journal_settle import _sql as settle_sql
 from tests.test_journal_settle import run as settle_run
@@ -479,7 +479,7 @@ def test_a_refused_swap_whose_undo_fails_keeps_the_staged_size_until_the_next_st
     original_size = os.stat(source).st_size
 
     def busy(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "undo_inplace_conversion", busy)
     refused = _refuse_the_swap(monkeypatch)

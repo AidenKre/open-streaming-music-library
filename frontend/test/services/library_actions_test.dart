@@ -244,6 +244,7 @@ void _collectionQueueTests() {
   test(
     'the controller passes the observed offline state to the model',
     () async {
+      await markDownloaded(db, 'n2');
       container.read(offlineModeProvider);
       offline.set(true);
       await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
@@ -490,7 +491,7 @@ void _playAndShuffleTests() {
     test('offline with nothing downloaded, Play submits nothing', () async {
       container.read(offlineModeProvider);
       offline.set(true);
-      expect(await actions().play(album), isA<RejectedEmpty>());
+      expect(await actions().play(album), isA<RejectedUnplayableOffline>());
       expect(audio.calls, isEmpty);
     });
 

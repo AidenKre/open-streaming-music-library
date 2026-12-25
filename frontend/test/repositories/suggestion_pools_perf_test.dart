@@ -152,7 +152,7 @@ void _recentsPlanTests() {
     final recorder = _Recorder();
     final db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
     addTearDown(db.close);
-    // A tapped artist: only then the artists' plays are read.
+    // A tapped artist: only then a read that asks for plays reads any.
     await seedTestBinding(db, reconciled: true);
     final seed = CatalogSeed(db);
     await seed.artist(1, 'Aria');
@@ -176,6 +176,7 @@ void _recentsPlanTests() {
         boundaryLocalId: 1000,
         limit: 20,
         downloadedOnly: downloadedOnly,
+        withPlays: true,
       );
       await recents.page(
         boundaryLocalId: 1000,

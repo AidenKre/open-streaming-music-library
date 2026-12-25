@@ -8,6 +8,12 @@ sealed class SyncLine extends ValueEqual {
   /// Null: nothing to say.
   final String? message;
 
+  /// Whether the last sync failed, for good or not.
+  bool get isFailure => switch (this) {
+    NoSyncLine() || SyncingLine() => false,
+    SyncFailedLine() || SyncRefusedLine() || ServerRestoredLine() => true,
+  };
+
   @override
   List<Object?> get fields => [message];
 }

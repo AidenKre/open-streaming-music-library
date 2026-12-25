@@ -614,7 +614,6 @@ class QueuePlayer extends Notifier<AudioState>
       // Decided before the edit: the edit and engine events may change the
       // processing state.
       final end = _queueHasEnded ? _queueEnd : null;
-      final playingTitle = state.playback.currentTrack?.title;
       final add = switch (position) {
         EnqueuePosition.next => _queueRepo.prependManualItems,
         EnqueuePosition.end => _queueRepo.appendManualItems,
@@ -623,12 +622,12 @@ class QueuePlayer extends Notifier<AudioState>
         sessionId,
         // Described inside the edit: when the title cannot be read, nothing
         // is added and the add can be tried again.
-        () async => describeQueueAddition(
+        (playingItemId) async => describeQueueAddition(
           _queueRepo,
           sessionId,
           await add(sessionId, uuids),
           position,
-          playingTitle: playingTitle,
+          playingItemId: playingItemId,
         ),
       );
       result = EnqueueApplied(addition: end == null ? addition : null);
@@ -655,7 +654,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// it gives. The engine and state follow only after the commit.
   Future<T?> _applyQueueEdit<T extends Object>(
     int sessionId,
-    Future<T?> Function() add,
+    Future<T?> Function(int playingItemId) add,
   ) async {
     final added = await _orderManager.addEntries(
       sessionId,
@@ -734,7 +733,7 @@ class QueuePlayer extends Notifier<AudioState>
       final ClearedQueue(:sessionId, :entries) = cleared;
       if (state.queue.sessionId != sessionId) return;
       if (_restoredClears.contains(cleared)) return;
-      final restored = await _applyQueueEdit(sessionId, () async {
+      final restored = await _applyQueueEdit(sessionId, (_) async {
         final uuids = [for (final entry in entries) entry.uuid];
         final known = await _queueRepo.getLocalSourcesForUuids(uuids);
         uuids.retainWhere(known.containsKey);
@@ -762,19 +761,18 @@ class QueuePlayer extends Notifier<AudioState>
     return removed;
   }
 
+  /// Takes the entry [itemId] out of the queue, unless it is the playing one.
   Future<void> removeFromQueue(int itemId) {
     return _serialize(() async {
       final QueueSlice(:sessionId, :currentItemId) = state.queue;
-      if (sessionId == null ||
-          currentItemId == null ||
-          currentItemId == itemId) {
-        return;
-      }
-
-      final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
-      if (entry == null) return;
-      await _queueRepo.removeItem(sessionId, itemId);
-      await _followStoredEdit(() => _followRemoval(sessionId, [entry]));
+      if (sessionId == null || currentItemId == null) return;
+      final removed = await _orderManager.removeUnlessPlaying(
+        sessionId,
+        itemId,
+        playingItemId: () => _currentItemId!,
+      );
+      if (removed == null) return;
+      await _followStoredEdit(() => _followRemoval(sessionId, [removed]));
     });
   }
 
@@ -1379,7 +1377,8 @@ class QueuePlayer extends Notifier<AudioState>
     return resolution;
   }
 
-  /// Publishes [issues] as their applier. A missing
+  /// Publishes [issues] as their applier, all before the first repair, so that
+  /// listeners hear of them together however long the repairs take. A missing
   /// download confirmed by a file check (resolver or playback) also stops
   /// being claimed by the catalog, so no later seed, rebuild or tap
   /// hands the engine the dead path again.
@@ -1391,11 +1390,9 @@ class QueuePlayer extends Notifier<AudioState>
     Iterable<PlaybackIssue> issues, {
     bool publish = true,
   }) async {
-    for (final issue in issues) {
-      if (publish) _issues.publish(issue);
-      if (issue is LocalFileMissing) {
-        await _reconcileMissingDownload(issue.trackUuid);
-      }
+    if (publish) issues.forEach(_issues.publish);
+    for (final issue in issues.whereType<LocalFileMissing>()) {
+      await _reconcileMissingDownload(issue.trackUuid);
     }
   }
 

@@ -118,6 +118,7 @@ class _ScriptedRecents implements RecentlyPlayedRepository {
     int limit = 20,
     bool downloadedOnly = false,
     MediaKind? kind,
+    bool withPlays = false,
   }) {
     final s = _LateStream(limit, downloadedOnly);
     streams.add(s);

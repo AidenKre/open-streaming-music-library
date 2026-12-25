@@ -1,17 +1,23 @@
 """``POST /tracks/batch-edit`` looks at each album and artist it touches once per
-batch, not once per track: the save holds the database write lock."""
+batch, not once per track, and reads its tracks in one go before it changes the first:
+the save holds the database write lock."""
 
+import sqlite3
 import uuid
 from collections import Counter
 from collections.abc import Callable
+from itertools import takewhile
 from pathlib import Path
 from sqlite3 import Connection
 
 import pytest
 
 from app.database.database import Database
+from app.models.batch_edit import TrackBatchEditRequest
+from tests.batch_edit_rig import Body, Rig
 from tests.conftest import AppClient
 from tests.rows import must, track_of
+from tests.sqlite_helpers import trace_connections
 
 
 def test_a_batch_of_many_tracks_reconciles_each_parent_once(
@@ -69,3 +75,43 @@ def test_a_batch_of_many_tracks_reconciles_each_parent_once(
         ("_recompute_named_album_year", old.album_id): 1,
         ("_recompute_named_album_year", new.album_id): 1,
     }
+
+
+def _changes_the_library(statement: str) -> bool:
+    """Whether the statement writes anything but the batch's own receipt."""
+    writes = statement.startswith(("INSERT", "UPDATE", "DELETE"))
+    return writes and "operation_receipts" not in statement
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [{"genre": "Rock"}, {"album": "OKNOTOK"}, {"new_artist_name": "Zoot"}],
+    ids=["field", "album", "merge"],
+)
+def test_the_checks_of_a_batch_read_its_tracks_in_one_go(
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: Body
+) -> None:
+    rig = Rig(app_client, tmp_path)
+    rig.add("Theirs", artist="Zoot", album="Zoot Allures")
+    statements: list[str] = []
+    monkeypatch.setattr(
+        "app.database.core.sqlite3.connect", trace_connections(sqlite3.connect, statements)
+    )
+
+    def before_the_first_write(artist: str, count: int) -> tuple[int, int]:
+        """The statements of a plan, and of a save up to its first change."""
+        tracks = [rig.add(f"{artist} {n}", artist=artist, album=artist) for n in range(count)]
+        target = {"artist_id": tracks[0].metadata.artist_id} if "new_artist_name" in edit else {}
+        request = TrackBatchEditRequest(**rig.body(tracks, **target, **edit))
+        statements.clear()
+        assert len(rig.db.plan_batch_edit(request, owner_id=rig.owner)) == count
+        plan = len(statements)
+        statements.clear()
+        saved = rig.db.apply_batch_metadata_edit(request, owner_id=rig.owner, now=1)
+        assert len(saved.tracks) == count
+        return plan, len(list(takewhile(lambda s: not _changes_the_library(s), statements)))
+
+    few, many = before_the_first_write("Radiohead", 2), before_the_first_write("Portishead", 9)
+
+    assert few == many
+    assert min(few) > 0

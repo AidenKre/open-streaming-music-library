@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -45,6 +46,14 @@ class _QueueStore extends QueueRepository {
   bool failOrderWrite = false;
   void Function()? asNextWriteBegins;
 
+  /// Each is called once, as the rows of an edit have been written and its
+  /// transaction is still open.
+  final asEditsAreWritten = <void Function()>[];
+
+  void _editWritten() {
+    if (asEditsAreWritten.isNotEmpty) asEditsAreWritten.removeAt(0)();
+  }
+
   @override
   Future<T> writeAtomically<T>(Future<T> Function() body) =>
       super.writeAtomically(() {
@@ -56,6 +65,7 @@ class _QueueStore extends QueueRepository {
   @override
   Future<void> removeItems(int sessionId, List<int> itemIds) async {
     await super.removeItems(sessionId, itemIds);
+    _editWritten();
     _failMetadataRead = failMetadataReadAfterRemoval;
     failMetadataReadAfterRemoval = false;
   }
@@ -67,6 +77,7 @@ class _QueueStore extends QueueRepository {
       throw StateError('order write refused');
     }
     await super.replacePlayOrder(sessionId, itemIds);
+    _editWritten();
     _failMetadataRead = failMetadataReadAfterAdd;
     failMetadataReadAfterAdd = false;
   }
@@ -112,15 +123,21 @@ class RunningQueue {
   /// c d e becomes d e c.
   final _lowestDraws = FixedRandom(0);
   final _downloaded = <String>{};
+
+  /// The error of every play or queue action that failed.
+  final loggedErrors = <Object?>[];
   final _tasks = <Future<void>>[];
   late final _store = _QueueStore(db, random: _lowestDraws);
   QueueRepository get repo => _store;
   late final fixture = LibraryFixture(db);
   late final ProviderContainer container;
 
-  static Future<RunningQueue> create(List<String> library) async {
+  static Future<RunningQueue> create(
+    List<String> library, {
+    QueryInterceptor? interceptor,
+  }) async {
     SharedPreferences.setMockInitialValues({});
-    final db = testDatabase();
+    final db = testDatabase(interceptor: interceptor);
     await seedTestBinding(db);
     final queue = RunningQueue._(db);
     await queue.fixture.insertSingles(library);
@@ -144,6 +161,9 @@ class RunningQueue {
         ),
         offlineModeProvider.overrideWith(() => _offline),
         playbackEngineProvider.overrideWithValue(engine),
+        failureLogProvider.overrideWithValue(
+          (_, {name = '', error, stackTrace}) => loggedErrors.add(error),
+        ),
         audioSessionPortProvider.overrideWithValue(session),
         queueRandomProvider.overrideWithValue(_lowestDraws),
         queueRepositoryProvider.overrideWithValue(repo),
@@ -258,6 +278,17 @@ class RunningQueue {
   /// queue edit. The player has not heard of it yet.
   void moveOnAsNextWriteBegins(int itemId) =>
       _store.asNextWriteBegins = () => engine.commitSilently(itemId);
+
+  /// The engine plays on to the first of [itemIds] when the rows of the next
+  /// queue edit have been written, to the second when those of the edit after
+  /// that have been, and so on. The player has not heard of it yet.
+  void moveOnAsEditsAreWritten(List<int> itemIds) =>
+      _store.asEditsAreWritten.addAll([
+        for (final itemId in itemIds) () => engine.commitSilently(itemId),
+      ]);
+
+  /// Takes back what of [moveOnAsEditsAreWritten] no edit has come to.
+  void forgetMoves() => _store.asEditsAreWritten.clear();
 
   /// The stored queue in play order.
   Future<List<QueuePlaybackEntry>> entries() async {

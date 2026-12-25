@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/track_sync.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -66,7 +67,7 @@ class TopBarHarness extends LibraryHarness {
 
   /// A sync of the library runs from its start to its end.
   Future<void> syncLibrary() async {
-    sync.set(const TrackSyncState(isSyncing: true, librarySyncing: true));
+    sync.set(const TrackSyncState(isSyncing: true, library: SyncingLine()));
     await container.read(libraryCatalogSyncedProvider.future);
     await container.pump();
     await seedTestBinding(db, reconciled: true);

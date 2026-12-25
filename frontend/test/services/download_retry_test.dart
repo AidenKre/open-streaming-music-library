@@ -148,10 +148,10 @@ void _factsTests() {
           (
             job.uuidId,
             job.isCompleted,
-            job.albumTitle,
-            job.coverArtId,
-            job.duration,
-            job.masterSizeBytes,
+            job.track.album,
+            job.track.coverArtId,
+            job.track.duration,
+            job.track.masterSizeBytes,
           ),
       ],
       const [
@@ -160,6 +160,24 @@ void _factsTests() {
         ('n', true, null, null, null, null),
       ],
     );
+  });
+
+  test('a job expects the size of the original when its bitrate is not above '
+      'the quality, waiting and once it has ended', () async {
+    final rig = await _Rig.create();
+    await rig.db
+        .update(rig.db.tracks)
+        .write(const TracksCompanion(masterSizeBytes: Value(3840000)));
+    await rig.manager.enqueueTracks([
+      await rig.track('a'),
+      await rig.track('s'),
+    ], quality: '320');
+    List<int?> expected() => [for (final job in rig.jobs) job.expectedBytes];
+    expect(expected(), [3840000, 3840000]);
+
+    await rig.run(['n'], quality: '320');
+    expect(rig.jobs.every((job) => job.isFailed), isTrue);
+    expect(expected(), [3840000, 3840000, 3840000]);
   });
 }
 
@@ -177,7 +195,7 @@ void _retryTests() {
     expect(
       [
         for (final job in rig.jobs)
-          (job.uuidId, job.title, job.quality, job.isQueued),
+          (job.uuidId, job.track.title, job.quality, job.isQueued),
       ],
       unorderedEquals([
         ('a', 'Track a', '192', false),

@@ -80,7 +80,7 @@ class BatchEditFollower {
   final Future<void> Function(Future<void> Function(String token))
   onVerifiedConnection;
 
-  /// A batch has ended, and the edits behind it may go.
+  /// A batch has ended, and it or the edits behind it may be sent.
   final void Function() onOutOfTheWay;
 
   late final SingleFlightRunner _runner;
@@ -184,14 +184,14 @@ class BatchEditFollower {
       answer = await sender.api.batchEditStatus(batchId);
     } on ApiException catch (e) {
       if (!_isRefusal(e)) rethrow;
-      final isOutOfTheWay = await sender.recordRefusal(
+      final outcome = await sender.recordRefusal(
         batch,
         e,
         token,
         maybeSaved: false,
       );
       _tellEnded(batchId);
-      if (isOutOfTheWay) onOutOfTheWay();
+      if (outcome != RefusedBatch.waits) onOutOfTheWay();
       return true;
     }
     switch (answer) {

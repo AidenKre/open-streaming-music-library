@@ -31,34 +31,34 @@ void main() {
       );
       expect(
         pendingEditsSummary(pending: 0, conflicted: 1, rejected: 0),
-        '1 conflict',
+        '1 edit in conflict',
       );
       expect(
         pendingEditsSummary(pending: 0, conflicted: 2, rejected: 0),
-        '2 conflicts',
+        '2 edits in conflict',
       );
       expect(
         pendingEditsSummary(pending: 0, conflicted: 0, rejected: 1),
-        '1 rejected',
+        '1 edit rejected',
       );
       expect(
         pendingEditsSummary(pending: 0, conflicted: 0, rejected: 3),
-        '3 rejected',
+        '3 edits rejected',
       );
     });
 
     test('the parts that are not zero, in order, joined by a bullet', () {
       expect(
         pendingEditsSummary(pending: 2, conflicted: 1, rejected: 1),
-        '2 edits pending • 1 conflict • 1 rejected',
+        '2 edits pending • 1 edit in conflict • 1 edit rejected',
       );
       expect(
         pendingEditsSummary(pending: 0, conflicted: 2, rejected: 1),
-        '2 conflicts • 1 rejected',
+        '2 edits in conflict • 1 edit rejected',
       );
       expect(
         pendingEditsSummary(pending: 1, conflicted: 0, rejected: 2),
-        '1 edit pending • 2 rejected',
+        '1 edit pending • 2 edits rejected',
       );
     });
   });

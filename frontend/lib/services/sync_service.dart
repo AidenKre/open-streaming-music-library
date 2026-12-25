@@ -6,6 +6,7 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
@@ -298,10 +299,7 @@ class SyncService {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
       await _db.batch((batch) {
-        // Artists first (parent table). A row of another id that still has the
-        // name of an artist or album of the page is out of date and is
-        // replaced: a saved edit gave it that name on this device, and on the
-        // server it was merged into the one of the page.
+        // Artists first (parent table).
         for (final dto in tracks) {
           final meta = dto.metadata;
           final effectiveArtist = meta.albumArtist ?? meta.artist;
@@ -322,7 +320,7 @@ class SyncService {
         for (final dto in tracks) {
           final meta = dto.metadata;
           if (meta.albumId != null && meta.artistId != null) {
-            final hasAlbumName = meta.album != null && meta.album!.isNotEmpty;
+            final hasAlbumName = namesAlbum(meta.album);
             final albumRow = AlbumsCompanion(
               id: Value(meta.albumId!),
               name: hasAlbumName ? Value(meta.album) : const Value(null),

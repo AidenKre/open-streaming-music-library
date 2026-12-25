@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/providers/whole_library_provider.dart';
 import 'package:frontend/services/library_sync_status.dart';
@@ -42,11 +43,11 @@ void _finishedSyncTests() {
       true,
     ),
     'another sync runs': (
-      TrackSyncState(isSyncing: true, librarySyncing: true),
+      TrackSyncState(isSyncing: true, library: SyncingLine()),
       false,
     ),
     'another sync failed': (
-      TrackSyncState(error: 'boom', libraryError: 'boom'),
+      TrackSyncState(error: 'boom', library: SyncFailedLine()),
       false,
     ),
   };

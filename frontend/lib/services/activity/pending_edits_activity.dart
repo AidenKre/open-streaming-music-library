@@ -23,12 +23,13 @@ final editsToAnswerActivityProvider = Provider<List<ActivityItem>>((ref) {
       destination: const OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
       isWork: false,
+      problemCount: counts.conflicted + counts.rejected,
     ),
   ];
 });
 
-/// The unsent edits that go out by themselves. The item opens the edits only
-/// while the server says what they wait for; there is nothing else to see.
+/// The unsent edits that need no answer. While the server says what they wait
+/// for, its admin has to act: only then is the item a warning and opens them.
 final waitingEditsActivityProvider = Provider<List<ActivityItem>>((ref) {
   final pending = ref.watch(pendingEditCountsProvider).value?.pending ?? 0;
   if (pending == 0) return const [];
@@ -37,7 +38,9 @@ final waitingEditsActivityProvider = Provider<List<ActivityItem>>((ref) {
     ActivityItem(
       id: 'edit:waiting',
       kind: ActivityKind.waitingEdits,
-      severity: ActivitySeverity.info,
+      severity: sentences.isEmpty
+          ? ActivitySeverity.info
+          : ActivitySeverity.warning,
       title: pendingEditsSummary(pending: pending, conflicted: 0, rejected: 0),
       detail: sentences.isEmpty ? null : sentences.join('\n'),
       destination: sentences.isEmpty ? null : const OpenEditConflict(),

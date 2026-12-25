@@ -67,6 +67,7 @@ from tests.lastfm_secrets import valid_env
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = valid_env(
@@ -1348,7 +1349,7 @@ def test_one_failing_requeue_at_the_stop_does_not_leave_the_next_job_running(
     assert library.mark_conversion_job_running(second)
     database = state.database
     real_requeue, real_close = database.requeue_conversion_job, database.close
-    error = sqlite3.OperationalError("database is locked")
+    error = sqlite_error("database is locked")
     seen = {}
 
     def requeue(job_id: int, *, owner_id: int) -> bool:
