@@ -13,12 +13,14 @@ const noDownloadedRecentsMessage = 'No downloaded recents';
 /// Shown when a list could not be read and has no rows to show.
 const recentlyPlayedLoadFailedMessage = "Couldn't load recently played.";
 
-/// Shown after the rows of a list when the last read failed.
+/// Shown after the rows of a full list when the rows after them could not be
+/// read.
 const recentlyPlayedRowsFailedMessage =
     "Couldn't load more of recently played.";
 
 /// Shown once above the short sections when rows of any of them could not be
-/// renewed, and below the heading of a section on a page of something else.
+/// renewed, below the heading of a section on a page of something else, and
+/// after the rows of a full list.
 const recentlyPlayedUpdateFailedMessage = "Couldn't update recently played.";
 
 final class RecentlyPlayedState extends ValueEqual {
@@ -112,9 +114,10 @@ final class PlayedList extends ValueEqual {
   final List<PlayedRow> rows;
 
   /// What stands after [rows]: a [LoadingStatus] while more may follow, an
-  /// [ErrorStatus] with [recentlyPlayedRowsFailedMessage], or on a short
-  /// section [recentlyPlayedUpdateFailedMessage], after a failed read, else a
-  /// [ReadyStatus]. A short section that has all its rows is ready.
+  /// [ErrorStatus] after a failed read, else a [ReadyStatus]. A short section
+  /// that has all its rows is ready. The error says
+  /// [recentlyPlayedUpdateFailedMessage] when [rows] could not be renewed, and
+  /// [recentlyPlayedRowsFailedMessage] when those after them could not be read.
   final LoadStatus moreStatus;
 
   @override

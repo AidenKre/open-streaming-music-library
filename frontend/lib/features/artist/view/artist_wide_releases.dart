@@ -1,10 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
 import 'package:frontend/features/artist/view/artist_rows.dart';
 import 'package:frontend/features/artist/view/artist_section_heading.dart';
 import 'package:frontend/features/artist/view/artist_wide_measures.dart';
+import 'package:frontend/ui/common/cover_line.dart';
 
 /// The lower part of the overview on a wide layout: one line of albums and one
 /// of singles, each with as many as fit on it.
@@ -149,12 +148,12 @@ class _OneLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, room) {
-      final fitting = (room.maxWidth + gap) ~/ (cardWidth + gap);
+      final line = CoverLine.fixed(room.maxWidth, cover: cardWidth, gap: gap);
       return Row(
         crossAxisAlignment: .start,
         spacing: gap,
         children: [
-          for (final card in cards.take(math.max(1, fitting)))
+          for (final card in cards.take(line.count))
             SizedBox(width: cardWidth, child: card),
         ],
       );

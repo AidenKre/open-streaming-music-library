@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
@@ -10,6 +12,7 @@ import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/cover_line.dart';
 import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 
@@ -35,11 +38,13 @@ extension PlayedItems on RecentlyPlayedState {
   ///
   /// One that [isShort] stands in a section: its title has one line, a single
   /// does not say when it was played, and '...' waits for a pointer everywhere.
+  /// Its cover is [coverSize] wide, or as wide as the card.
   Card playedCard(
     MediaKind kind,
     PlayedRow played,
     RecentlyPlayedCommands commands, {
     bool isShort = false,
+    double? coverSize,
   }) {
     final item = played.item;
     final (itemKind, title, facts, download) = switch (item) {
@@ -71,6 +76,7 @@ extension PlayedItems on RecentlyPlayedState {
         shape: itemKind == .artist ? .round : .square,
         seed: title.length,
       ),
+      coverSize: coverSize,
       title: title,
       titleLines: isShort ? 1 : 2,
       factLines: facts,
@@ -89,23 +95,36 @@ extension PlayedItems on RecentlyPlayedState {
   /// The first covers of [list], as many as stand on the [line] of a section.
   ///
   /// The first cover begins [left] from the left edge. The card around a cover
-  /// is [inset] wider at either side.
+  /// is [inset] wider at either side. With a [room] its words have the width up
+  /// to the next card, but never go past the [room], where no press meets them.
   PlayedLine playedCovers(
     PlayedList list,
     RecentlyPlayedCommands commands, {
     required CoverLine line,
     required double inset,
     double left = 0,
+    double? room,
     required PlayedRowKey keyOf,
   }) => PlayedLine(
-    tileWidth: line.cover + 2 * inset,
     step: line.step,
     reach: inset - left,
     tiles: [
-      for (final played in list.rows.take(line.count))
-        KeyedSubtree(
-          key: keyOf(list.kind, played.item.id),
-          child: playedCard(list.kind, played, commands, isShort: true),
+      for (final (index, played) in list.rows.take(line.count).indexed)
+        (
+          width: math.max(
+            line.cover + 2 * inset,
+            room == null ? 0 : math.min(line.step, room - index * line.step),
+          ),
+          child: KeyedSubtree(
+            key: keyOf(list.kind, played.item.id),
+            child: playedCard(
+              list.kind,
+              played,
+              commands,
+              isShort: true,
+              coverSize: line.cover,
+            ),
+          ),
         ),
     ],
   );

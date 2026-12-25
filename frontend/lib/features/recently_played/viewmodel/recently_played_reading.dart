@@ -30,6 +30,9 @@ typedef PlayedPages = ({
   bool hasMore,
   bool failed,
 
+  /// Whether what failed was to renew [items], and not to read more of them.
+  bool hasFailedRenewal,
+
   /// The marks of [items], by their id. An artist and an album can have the
   /// same one, so each kind has its own.
   Map<String, CollectionMarks> collections,
@@ -116,6 +119,7 @@ PlayedPages _readPages(Ref ref, PlayedLists lists, MediaKind kind) {
     items: items,
     hasMore: pages.hasMore,
     failed: pages.failed,
+    hasFailedRenewal: pages.hasFailedRenewal,
     collections: watchCollectionMarks(ref, shown),
     tracks: watchTrackMarks(ref, [
       for (final item in shown)

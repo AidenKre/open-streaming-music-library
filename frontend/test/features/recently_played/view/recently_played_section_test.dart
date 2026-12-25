@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/layout.dart';
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
 import '../../../helpers/typed_parts.dart';
+import '../../../ui/design/print_piece.dart' show linesOf;
 import '../fake_recently_played_commands.dart';
 import 'recently_played_stage.dart';
 
@@ -127,6 +128,46 @@ void _roomTests() {
       expect(playedRowOf(.albums, 'row 1'), findsOneWidget);
     });
   }
+
+  testWidgets('under a search a long title has 12 letters before it is cut', (
+    tester,
+  ) async {
+    const title = 'Abcdefghijklmnopqrstuvwxyz';
+    await _show(
+      tester,
+      playedState([
+        playedList(
+          .albums,
+          rows: [PlayedRow(albumRow('long', title), detail: null)],
+        ),
+      ]),
+      place: _underSearch,
+      window: wideWindow,
+      room: 1152,
+    );
+    final lines = [
+      for (final line in linesOf(tester, playedRowOf(.albums, 'long')))
+        line.text,
+    ];
+    expect(lines, contains(startsWith(title.substring(0, 12))));
+    expect(lines, isNot(contains(startsWith(title.substring(0, 14)))));
+  });
+
+  testWidgets("the last album of a line has its '...' where a press meets it", (
+    tester,
+  ) async {
+    final commands = await _show(
+      tester,
+      playedState([playedList(.albums, rows: manyRows(.albums, 20))]),
+      window: wideWindow,
+      room: 788,
+    );
+    final mouse = await mouseAt(tester, onPlayedRow(tester, .albums, 'row 5'));
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(find.bySemanticsLabel('More')));
+    expect(sentBy(commands), ['row more albums row 5']);
+  });
 }
 
 void _statusTests() {

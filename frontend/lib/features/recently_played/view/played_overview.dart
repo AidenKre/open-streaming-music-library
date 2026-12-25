@@ -7,6 +7,7 @@ import 'package:frontend/features/recently_played/view/played_line.dart';
 import 'package:frontend/features/recently_played/view/played_list_status.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/card_face.dart';
+import 'package:frontend/ui/common/cover_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/overlapping_column.dart';
 import 'package:frontend/ui/design/section.dart';
@@ -214,13 +215,15 @@ class _ShortSection extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(top: isWide ? 0 : _aboveArtistsOnCompact),
       child: PlayedLine(
-        tileWidth: line.cover,
         step: line.step,
         tiles: [
           for (final played in list.rows.take(line.count))
-            KeyedSubtree(
-              key: keyOf(.artists, played.item.id),
-              child: state.playedArtist(played, commands),
+            (
+              width: line.cover,
+              child: KeyedSubtree(
+                key: keyOf(.artists, played.item.id),
+                child: state.playedArtist(played, commands),
+              ),
             ),
         ],
       ),

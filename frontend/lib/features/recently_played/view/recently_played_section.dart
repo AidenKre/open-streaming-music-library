@@ -1,14 +1,12 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/features/recently_played/view/played_items.dart';
-import 'package:frontend/features/recently_played/view/played_line.dart';
 import 'package:frontend/features/recently_played/view/played_list_status.dart';
 import 'package:frontend/features/recently_played/view/recently_played_page.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/card_face.dart';
+import 'package:frontend/ui/common/cover_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/section.dart';
@@ -21,8 +19,9 @@ import 'package:frontend/ui/design/section.dart';
 /// a hovered album has Play next, + Queue and '...'.
 ///
 /// On a wide layout a cover is 118 pixels wide and the next one begins 164
-/// pixels after it, under a search 100 and 144 pixels. On a narrower one the
-/// covers fill the room: two, or as many more as leave each 150 pixels.
+/// pixels after it, under a search 100 and 144 pixels, and its words have the
+/// width up to the next one. On a narrower layout the covers fill the room:
+/// two, or as many more as leave each 150 pixels.
 ///
 /// While there is no album, a line under the heading says that they load, that
 /// there are none, or that they could not be read, there with 'Try again'.
@@ -88,13 +87,7 @@ class RecentlyPlayedSection extends ConsumerWidget {
         );
         final line = isWide
             ? _lineOnWide(room.maxWidth)
-            : CoverLine.filling(
-                room.maxWidth - 2 * _left,
-                least: 150,
-                // Two cards side by side do not overlap.
-                gap: math.max(14, 2 * inset),
-                fewest: 2,
-              );
+            : CoverLine.ofCards(room.maxWidth - 2 * _left, inset: inset);
         return PulledUp(
           // The heading has empty room below it, as a card has above its cover.
           by: switch (isBelowHeading) {
@@ -107,6 +100,7 @@ class RecentlyPlayedSection extends ConsumerWidget {
             line: line,
             inset: inset,
             left: isWide ? _leftOnWide : _left,
+            room: isWide ? room.maxWidth : null,
             keyOf: RecentlyPlayedPage.rowKey,
           ),
         );
@@ -115,10 +109,10 @@ class RecentlyPlayedSection extends ConsumerWidget {
   );
 
   CoverLine _lineOnWide(double width) {
-    final (:cover, :step) = switch (place) {
-      RecentlyPlayedOnHome() => (cover: 118.0, step: 164.0),
-      RecentlyPlayedUnderSearch() => (cover: 100.0, step: 144.0),
+    final (:cover, :gap) = switch (place) {
+      RecentlyPlayedOnHome() => (cover: 118.0, gap: 46.0),
+      RecentlyPlayedUnderSearch() => (cover: 100.0, gap: 44.0),
     };
-    return CoverLine.fixed(width - _leftOnWide, cover: cover, step: step);
+    return CoverLine.fixed(width - _leftOnWide, cover: cover, gap: gap);
   }
 }

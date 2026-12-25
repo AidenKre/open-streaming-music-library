@@ -280,10 +280,14 @@ void _failureTests() {
     },
   );
 
-  test('a short section that could not be renewed keeps its rows and says that '
-      'they are not up to date', () async {
+  test('a list that could not be renewed keeps its rows and says that they are '
+      'not up to date', () async {
     final h = await RecentlyPlayedHarness.create();
-    for (final place in const <RecentlyPlayedPlace>[overview, home]) {
+    for (final place in const <RecentlyPlayedPlace>[
+      overview,
+      home,
+      RecentlyPlayedFullList(.albums),
+    ]) {
       h.snapshots.isFailing = (_) => false;
       final before = (await h.open(place)).names(MediaKind.albums);
       expect(before, containsAllInOrder(_sections[MediaKind.albums]!));

@@ -554,6 +554,20 @@ void _sectionTests() {
           expect(cover.width, _near(size));
           expect(cover.top, covers.first.top);
         }
+        if (window == wideWindow) {
+          for (final (id, line) in const [
+            ('1', 'Salt and Signal'),
+            ('21', 'The Quiet Engines'),
+          ]) {
+            expect(
+              linesInWindow(
+                tester,
+                playedRowOf(.albums, id),
+              ).map((line) => line.text),
+              contains(line),
+            );
+          }
+        }
         expect(
           inPlayedRow(.albums, '1', find.bySemanticsLabel(RegExp('^Play '))),
           findsNothing,

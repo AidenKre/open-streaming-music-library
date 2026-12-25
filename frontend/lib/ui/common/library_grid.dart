@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/common/card_face.dart';
+import 'package:frontend/ui/common/cover_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/told_when_built.dart';
 
@@ -174,11 +175,15 @@ class _Columns {
   factory _Columns._ofArtistCards(double page) {
     final (left, right) = (48.0, 34.0);
     final (widest, narrowest, gap) = (376.0, 360.0, 32.0);
-    final room = page - left - right;
-    final count = _countIn(room, least: narrowest, gap: gap);
+    final line = CoverLine.filling(
+      page - left - right,
+      least: narrowest,
+      gap: gap,
+      widest: widest,
+    );
     return _Columns(
-      count: count,
-      width: math.min(widest, _widthIn(room, count: count, gap: gap)),
+      count: line.count,
+      width: line.cover,
       gap: gap,
       left: left,
       belowLine: 18,
@@ -194,7 +199,7 @@ class _Columns {
   }) {
     final inset = CardFace.besideSquareCover(isWide: true);
     final room = page - margins.left - margins.right;
-    final count = _countIn(room, least: cover, gap: gaps.least);
+    final count = CoverLine.fixed(room, cover: cover, gap: gaps.least).count;
     final gap = count == 1
         ? gaps.widest
         : math.min(gaps.widest, (room - count * cover) / (count - 1));
@@ -208,35 +213,16 @@ class _Columns {
   }
 
   factory _Columns._ofCovers(double page, {required double inset}) {
-    final (side, least, narrowGap) = (22.0, 150.0, 14.0);
-    // Two cards side by side do not overlap.
-    final gap = math.max(narrowGap, 2 * inset);
-    final room = page - 2 * side;
-    final count = math.max(2, _countIn(room, least: least, gap: gap));
+    const side = 22.0;
+    final line = CoverLine.ofCards(page - 2 * side, inset: inset);
     return _Columns(
-      count: count,
-      width: _widthIn(room, count: count, gap: gap) + 2 * inset,
-      gap: gap - 2 * inset,
+      count: line.count,
+      width: line.cover + 2 * inset,
+      gap: math.max(0, line.step - line.cover - 2 * inset),
       left: side - inset,
       belowLine: 7,
     );
   }
-
-  /// How many tiles that are at least [least] wide have the [room], one at
-  /// least.
-  static int _countIn(
-    double room, {
-    required double least,
-    required double gap,
-  }) => math.max(1, (room + gap) ~/ (least + gap));
-
-  /// That of each of [count] tiles that fill the [room]. A window may have no
-  /// width yet.
-  static double _widthIn(
-    double room, {
-    required int count,
-    required double gap,
-  }) => math.max(0, (room - (count - 1) * gap) / count);
 
   final int count;
 

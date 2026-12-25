@@ -78,6 +78,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
 
   bool _inFlight = false;
   bool _failed = false;
+  bool _hasFailedRenewal = false;
   VoidCallback? _again;
 
   /// Whether a read found the snapshot expired and no new one is there yet.
@@ -104,6 +105,10 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
 
   /// Whether the last request failed; [retry] repeats it.
   bool get failed => _failed;
+
+  /// Whether that request was for a newer snapshot in the place of [rows], and
+  /// not for the rows after them.
+  bool get hasFailedRenewal => _hasFailedRenewal;
 
   /// Whether paging has stopped because the snapshot expired.
   bool get expired => _isSpent && _onExpired == null;
@@ -144,6 +149,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
       _generation,
       () => _readPage(token, after, _pageSize),
       (page) => _show(token, page, isFirst: false),
+      isNextPage: true,
     );
   }
 
@@ -188,6 +194,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
 
   void _clearFailure() {
     _failed = false;
+    _hasFailedRenewal = false;
     _again = null;
   }
 
@@ -225,8 +232,9 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
   void _request<T>(
     int generation,
     Future<T> Function() read,
-    void Function(T answer) onAnswer,
-  ) {
+    void Function(T answer) onAnswer, {
+    bool isNextPage = false,
+  }) {
     bool isLate() => _disposed || generation != _generation;
     // A listener told just before can have asked for a newer snapshot.
     if (isLate()) return;
@@ -242,7 +250,9 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
           if (isLate()) return;
           _inFlight = false;
           _failed = true;
-          _again = () => _request(generation, read, onAnswer);
+          _hasFailedRenewal = !isNextPage && _rows != null;
+          _again = () =>
+              _request(generation, read, onAnswer, isNextPage: isNextPage);
           notifyListeners();
         },
       ),
