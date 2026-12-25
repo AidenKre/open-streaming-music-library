@@ -7,6 +7,8 @@ import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -20,7 +22,6 @@ import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
@@ -55,12 +56,12 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
   ),
   OpenConvert(:final scope) => _scopePage(scope),
-  OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
-    SeeAllRecentsPage(initialDownloaded: downloadedOnly),
+  OpenRecentlyPlayed(:final downloadedOnly) => _playedPage(
+    RecentlyPlayedOverview(downloadedOnly: downloadedOnly),
   ),
   OpenRecentlyAdded() => _oldPage(const TracksBrowsePage()),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
-  OpenSeeAll() => _oldPage(_seeAllPage(destination)),
+  OpenSeeAll() => _seeAllPage(destination),
   OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
   OpenPlayer() => _above(
@@ -207,14 +208,19 @@ DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
 
 OpensPage _inLibrary(Widget page) => _oldPage(page, tab: ShellTab.library);
 
-Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
-  RecentlyPlayedSeeAll() => SeeAllRecentsPage(
-    initialDownloaded: seeAll.downloadedOnly,
+OpensPage _playedPage(RecentlyPlayedPagePlace place) =>
+    OpensPage(RecentlyPlayedPage(place: place));
+
+OpensPage _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
+  RecentlyPlayedSeeAll(:final media) => _playedPage(
+    RecentlyPlayedFullList(media, downloadedOnly: seeAll.downloadedOnly),
   ),
-  RecentlyAddedSeeAll() => const TracksBrowsePage(),
-  SearchSeeAll() => Scaffold(
-    appBar: AppBar(title: const Text('Search')),
-    body: const SearchPage(underAppBar: true),
+  RecentlyAddedSeeAll() => _oldPage(const TracksBrowsePage()),
+  SearchSeeAll() => _oldPage(
+    Scaffold(
+      appBar: AppBar(title: const Text('Search')),
+      body: const SearchPage(underAppBar: true),
+    ),
   ),
 };
 

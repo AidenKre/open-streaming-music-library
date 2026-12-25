@@ -50,7 +50,9 @@ class TrackRowOnTwoLines extends StatelessWidget {
     else if (!isWide) ...[
       if (row.detail case final detail?) RowWord(detail),
       if (row.lengthText case final length?) RowWord(length),
-      if (row.isPlaying && row.cover == null) const RowWord('Playing'),
+      // The bars mark a row with a cover, which has little room for the word.
+      if (row.isPlaying && (row.cover == null || row.length == null))
+        const RowWord('Playing'),
       ...row.states(isBrief: true),
     ],
   ];

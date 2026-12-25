@@ -1,6 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
+import 'package:frontend/features/recently_played/view/played_items.dart';
+import 'package:frontend/features/recently_played/view/played_line.dart';
+import 'package:frontend/features/recently_played/view/played_list_status.dart';
+import 'package:frontend/features/recently_played/view/recently_played_page.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/ui/common/card_face.dart';
+import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/pulled_up.dart';
+import 'package:frontend/ui/design/section.dart';
 
 /// 'Recently played' on a page of another feature: the heading with 'See all >'
 /// and one line of the albums played last, as many as have room.
@@ -25,7 +36,89 @@ class RecentlyPlayedSection extends ConsumerWidget {
 
   final RecentlyPlayedSectionPlace place;
 
+  /// The first cover begins so far from the left edge.
+  static const _left = 4.0;
+  static const _leftOnWide = 2.0;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      throw UnimplementedError();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(recentlyPlayedStateProvider(place));
+    final commands = ref.watch(recentlyPlayedCommandsProvider(place));
+    final list = state.lists.single;
+    final hasRows = list.status is ReadyStatus;
+    return Column(
+      mainAxisSize: .min,
+      crossAxisAlignment: .stretch,
+      children: [
+        Section(
+          'Recently played',
+          heading: .display,
+          seeAll: hasRows
+              ? (
+                  spokenLabel: 'See all recently played',
+                  onTap: () => commands.pressSeeAll(list.kind),
+                )
+              : null,
+          ruled: false,
+        ),
+        if (hasRows)
+          _covers(list, state, commands)
+        else
+          PlayedListStatus(list.status, onTryAgain: commands.retry),
+      ],
+    );
+  }
+
+  Widget _covers(
+    PlayedList list,
+    RecentlyPlayedState state,
+    RecentlyPlayedCommands commands,
+  ) => OsmlLayoutBuilder(
+    builder: (_, layout) => LayoutBuilder(
+      builder: (_, room) {
+        final isWide = layout.atLeast(.wide);
+        final inset = CardFace.besideSquareCover(
+          isWide: layout.atLeast(.medium),
+        );
+        final line = isWide
+            ? _lineOnWide(room.maxWidth)
+            : CoverLine.filling(
+                room.maxWidth - 2 * _left,
+                least: 150,
+                // Two cards side by side do not overlap.
+                gap: math.max(14, 2 * inset),
+                fewest: 2,
+              );
+        return PulledUp(
+          // The heading has empty room below it, as a card has above its cover.
+          by: isWide ? 3 : 10,
+          child: PlayedLine(
+            tileWidth: line.cover + 2 * inset,
+            step: line.step,
+            reach: inset - (isWide ? _leftOnWide : _left),
+            tiles: [
+              for (final played in list.rows.take(line.count))
+                KeyedSubtree(
+                  key: RecentlyPlayedPage.rowKey(list.kind, played.item.id),
+                  child: state.playedCard(
+                    list.kind,
+                    played,
+                    commands,
+                    isShort: true,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
+  CoverLine _lineOnWide(double width) {
+    final (:cover, :step) = switch (place) {
+      RecentlyPlayedOnHome() => (cover: 118.0, step: 164.0),
+      RecentlyPlayedUnderSearch() => (cover: 100.0, step: 144.0),
+    };
+    return CoverLine.fixed(width - _leftOnWide, cover: cover, step: step);
+  }
 }

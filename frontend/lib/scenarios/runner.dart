@@ -49,8 +49,10 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 /// banner. It stands in an [AppRoot], which shows the questions and toasts and
 /// hands the destinations to the opener of [screen]. The page stands on the
 /// ground of the theme. The parts of the design layer do not move, whatever the
-/// settings are.
+/// settings are. Another [screen] is another app, with nothing left of the one
+/// before.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
+  key: ObjectKey(screen),
   overrides: [
     ...screen.overrides,
     allowedMotionProvider.overrideWith((ref) {

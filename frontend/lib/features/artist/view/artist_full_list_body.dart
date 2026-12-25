@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
 import 'package:frontend/features/artist/view/artist_head_parts.dart';
@@ -13,7 +11,6 @@ import 'package:frontend/ui/common/order_button.dart';
 import 'package:frontend/ui/design/head_above_list.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 import 'package:frontend/ui/design/rule.dart';
-import 'package:frontend/ui/design/told_when_built.dart';
 
 /// What stands above the rows of a full list: Play and Shuffle for all of it,
 /// its order, and the line of the sync.
@@ -106,9 +103,6 @@ class ArtistListRows extends StatelessWidget {
   final bool isWide;
   final ArtistRowKey keyOf;
 
-  /// So many rows before the last one more are asked for.
-  static const _rowsAhead = 10;
-
   static const _aboveGrid = 16.0;
   static const _aboveRows = 2.0;
   static const _leftOnWide = 44.0;
@@ -166,27 +160,24 @@ class ArtistListRows extends StatelessWidget {
   );
 
   Widget _tracks(List<LibraryTrackRow> tracks) {
-    final asking = tracks[math.max(0, tracks.length - _rowsAhead)].id;
     final height = isWide && list.section == .tracks
         ? _wideTrackHeight
         : _rowHeight;
     return rowsWithKeptFocus(
       tracks,
       keyOf: (track) => keyOf(list.section, track.id),
-      rowOf: (track) => ToldWhenBuilt(
-        onBuilt: track.id == asking ? _onNearEnd : null,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: height),
-          child: state.trackRow(
-            list.section,
-            track,
-            commands,
-            hasCover: true,
-            isWide: isWide,
-            isRuled: track != tracks.last,
-          ),
+      rowOf: (track) => ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height),
+        child: state.trackRow(
+          list.section,
+          track,
+          commands,
+          hasCover: true,
+          isWide: isWide,
+          isRuled: track != tracks.last,
         ),
       ),
+      onNearEnd: _onNearEnd,
     );
   }
 }

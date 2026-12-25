@@ -66,6 +66,9 @@ class CardFace extends StatelessWidget {
   /// Between the actions on the cover and what is below them.
   static const _belowActions = 4.0;
 
+  /// Below this width a cover has no room for two actions beside each other.
+  static const _actionsBesideFrom = 94.0;
+
   /// From the edges of a [Card] with a square cover to that cover.
   static double besideSquareCover({required bool isWide}) =>
       _Places.of(.square, isWide: isWide).cover;
@@ -140,7 +143,11 @@ class CardFace extends StatelessWidget {
             child: button,
           ),
         if (_hasActions)
-          _actions(coverFoot: edge + size, hasPlay: button != null),
+          _actions(
+            coverFoot: edge + size,
+            hasPlay: button != null,
+            isStacked: button == null && size < _actionsBesideFrom,
+          ),
       ],
     );
   }
@@ -180,8 +187,14 @@ class CardFace extends StatelessWidget {
 
   /// They may be wider than the cover, and stay on the card. On a round cover,
   /// which has little room at its foot, half of them is below its edge.
-  Widget _actions({required double coverFoot, required bool hasPlay}) {
-    final height = RowActionButtons.heightOnCover;
+  Widget _actions({
+    required double coverFoot,
+    required bool hasPlay,
+    required bool isStacked,
+  }) {
+    final height = isStacked
+        ? RowActionButtons.heightStackedOnCover(card.actions.length)
+        : RowActionButtons.heightOnCover;
     final isRound = card.kind.coverShape == .round;
     final foot = isRound
         ? coverFoot + height / 2
@@ -193,7 +206,12 @@ class CardFace extends StatelessWidget {
       height: height,
       child: Align(
         alignment: isRound ? Alignment.bottomCenter : Alignment.bottomLeft,
-        child: RowActionButtons.onCover(card.actions, isShown: input.isActive),
+        child: isStacked
+            ? RowActionButtons.stackedOnCover(
+                card.actions,
+                isShown: input.isActive,
+              )
+            : RowActionButtons.onCover(card.actions, isShown: input.isActive),
       ),
     );
   }
@@ -220,7 +238,7 @@ class CardFace extends StatelessWidget {
         0,
         _hasMore && card.alwaysShowsMore ? besideMore : atRest,
       ),
-      maxLines: 2,
+      maxLines: card.titleLines,
     ).count;
     // Level with the words, and clear of the actions on a round cover.
     final moreTop = _places.gap / 2;

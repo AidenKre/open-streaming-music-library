@@ -12,6 +12,7 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -83,7 +84,9 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
             : ref.watch(canPlayListProvider(playable)),
         isOffline: ref.watch(offlineModeProvider),
         onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
-        alwaysShowsRowMenu: false,
+        alwaysShowsRowMenu: ref
+            .watch(capabilitiesProvider)
+            .showsRowMenuButtonAlways,
         syncLine: ref.watch(syncLineProvider),
         nowUtcMs: ref.watch(clockProvider).nowUtcMs(),
       );
