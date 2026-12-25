@@ -15,12 +15,16 @@ const _reachedWithin = Duration(milliseconds: 1500);
 /// target after its release, else the player's. It is never past the end of the
 /// track, and zero while nothing plays.
 ///
-/// The target is given up once the player is within 1.5 s of it, when the seek
-/// fails and when another track plays.
+/// The player gets one seek at a time. Of the targets released while one runs
+/// it gets the last alone, once that one has ended.
+///
+/// The target is given up once its seek was sent and the player is within 1.5 s
+/// of it, when that seek fails and when another track plays.
 class PlayerPositionViewModel extends ViewModel<Duration>
     implements SeekCommands {
   _Drag? _drag;
   _Target? _target;
+  bool _isSeeking = false;
 
   @override
   Duration build() => _shown(ref.watch(_playingProvider));
@@ -51,12 +55,8 @@ class PlayerPositionViewModel extends ViewModel<Duration>
         position != null &&
         drag.itemId == playing.itemId &&
         isSeekableLength(playing.length)) {
-      final target = _Target(
-        drag.itemId,
-        positionWithin(position, playing.length),
-      );
-      _target = target;
-      unawaited(_seek(target));
+      _target = _Target(drag.itemId, positionWithin(position, playing.length));
+      if (!_isSeeking) unawaited(_seekToTargets());
     }
     _show();
   }
@@ -65,6 +65,21 @@ class PlayerPositionViewModel extends ViewModel<Duration>
   void cancelSeek() {
     _drag = null;
     _show();
+  }
+
+  /// Seeks to the target, and then to the newest one released meanwhile, until
+  /// none is left.
+  Future<void> _seekToTargets() async {
+    _isSeeking = true;
+    for (var next = _target; next != null && !next.isSent; next = _target) {
+      next.isSent = true;
+      await _seek(next);
+      if (!ref.mounted) return;
+      // Gives up a target of another track. While no view listens, nothing else
+      // does, and nothing else tells that the target was reached.
+      _show();
+    }
+    _isSeeking = false;
   }
 
   Future<void> _seek(_Target target) async {
@@ -76,8 +91,6 @@ class PlayerPositionViewModel extends ViewModel<Duration>
       developer.log('Seek failed', name: 'PlayerPosition', error: error);
       if (identical(_target, target)) _target = null;
     }
-    // While no view listens, nothing else tells that the target was reached.
-    if (ref.mounted) _show();
   }
 
   void _show() => state = _shown(ref.read(_playingProvider));
@@ -90,8 +103,9 @@ class PlayerPositionViewModel extends ViewModel<Duration>
     if (_drag?.itemId != playing.itemId) _drag = null;
     if (_target case final target?) {
       final isReached =
+          target.isSent &&
           (within(target.position) - within(playing.position)).abs() <=
-          _reachedWithin;
+              _reachedWithin;
       if (isReached || target.itemId != playing.itemId) _target = null;
     }
     final shown =
@@ -120,6 +134,10 @@ class _Target {
 
   final int? itemId;
   final Duration position;
+
+  /// Whether the player was told. Until then it is on its way to another one,
+  /// and only passes this one if it is near.
+  bool isSent = false;
 }
 
 typedef _Playing = ({int? itemId, Duration position, Duration? length});

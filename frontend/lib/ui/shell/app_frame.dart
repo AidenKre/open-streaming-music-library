@@ -36,8 +36,8 @@ typedef PlayerPartBuilder =
 /// stands at the bottom: the highest banner, or without banners the bar; on a
 /// wide frame always the bar. From the two ends of that edge it drips down to
 /// the bottom of the window, over all that stands there. While a panel is open,
-/// or anything lies over the route that the frame is on, neither the rain nor a
-/// drip moves or asks for a frame.
+/// or anything lies over the route that the frame is on or over the whole app,
+/// neither the rain nor a drip moves or asks for a frame.
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs.

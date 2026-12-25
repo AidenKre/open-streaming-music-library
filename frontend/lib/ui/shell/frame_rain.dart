@@ -6,10 +6,17 @@ import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/rain_drips.dart';
 import 'package:frontend/ui/design/rain_layer.dart';
 import 'package:frontend/ui/design/state_after_build.dart';
+import 'package:frontend/ui/session/session_host.dart';
+
+/// Whether nothing lies over the route that [context] is on, nor over the
+/// session host that the route is in.
+bool _isInFront(BuildContext context) =>
+    (ModalRoute.isCurrentOf(context) ?? true) &&
+    SessionHost.isInFrontOf(context);
 
 /// The ground behind the whole frame, with the rain on it. While a panel of
 /// [area] is open both are one still picture. The rain also rests while
-/// anything lies over the route that this is on.
+/// anything lies over the route that this is on, or over the whole app.
 class FrameGround extends StatelessWidget {
   const FrameGround({
     super.key,
@@ -29,7 +36,7 @@ class FrameGround extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = context.osml.color;
     return TickerMode(
-      enabled: ModalRoute.isCurrentOf(context) ?? true,
+      enabled: _isInFront(context),
       child: CoveredPage(
         area: area,
         child: Stack(
@@ -52,7 +59,7 @@ class FrameGround extends StatelessWidget {
 
 /// What drips from the edge the rain lands on, over all that stands below it.
 /// It takes no press. While a panel of [area] is open, or anything lies over
-/// the route that this is on, it stands still.
+/// the route that this is on or over the whole app, it stands still.
 class FrameDrips extends StatefulWidget {
   const FrameDrips({super.key, required this.area, required this.isRaining});
 
@@ -77,7 +84,7 @@ class _FrameDripsState extends State<FrameDrips> with StateAfterBuild {
   Widget build(BuildContext context) {
     final color = context.osml.color;
     return TickerMode(
-      enabled: !_isCovered && (ModalRoute.isCurrentOf(context) ?? true),
+      enabled: !_isCovered && _isInFront(context),
       child: RainDrips(
         isFalling: widget.isRaining,
         firstInk: color(.firstInk),

@@ -15,8 +15,9 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// destination. An answer that is no page of a tab throws a [StateError].
 ///
 /// The root and the pages of a hidden tab are not built, but for the tabs in
-/// [mountedTabs]. Those are built from the start and keep their state; while
-/// hidden they are not drawn, have no focus and their tickers are off.
+/// [mountedTabs]. Those are built also before they are first shown and keep
+/// their state; while hidden they are not drawn, have no focus and their
+/// tickers are off.
 ///
 /// The root and each page have a [PageFrameScope] of their own. It starts them
 /// at the scroll offset the navigation has kept, and keeps each new one there.

@@ -4,8 +4,7 @@ part of 'database.dart';
 
 // The server alone decides which names are taken. A name can be on two rows
 // here between two pages of a sync: the one that gives it up and the one that
-// gets it. So no index on the name of an artist or album is unique.
-@TableIndex(name: 'idx_artists_name_lower', columns: {#nameLower})
+// gets it. So neither an artist's name nor an album's is unique.
 class Artists extends Table {
   IntColumn get id => integer()();
   TextColumn get name => text()();
@@ -20,10 +19,6 @@ class Artists extends Table {
 @TableIndex.sql(
   'CREATE INDEX idx_albums_regular '
   'ON albums (name_lower, artist_id) WHERE is_single_grouping = 0',
-)
-@TableIndex.sql(
-  'CREATE INDEX idx_albums_singles '
-  'ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1',
 )
 class Albums extends Table {
   IntColumn get id => integer()();
