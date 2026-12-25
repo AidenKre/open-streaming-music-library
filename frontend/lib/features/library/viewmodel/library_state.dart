@@ -20,6 +20,7 @@ final class LibraryState extends ValueEqual {
     required this.status,
     required List<LibraryRow> rows,
     required this.moreStatus,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
     required this.isBusy,
@@ -67,6 +68,9 @@ final class LibraryState extends ValueEqual {
   /// [ReadyStatus].
   final LoadStatus moreStatus;
 
+  /// Whether the '...' of a row does not wait for a pointer over the row.
+  final bool alwaysShowsRowMenu;
+
   /// Whether Play and Shuffle are on for the whole list.
   final bool canPlay;
 
@@ -96,6 +100,7 @@ final class LibraryState extends ValueEqual {
     status,
     rows,
     moreStatus,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
     isBusy,

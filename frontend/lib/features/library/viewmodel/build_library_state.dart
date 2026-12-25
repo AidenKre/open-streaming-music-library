@@ -30,6 +30,7 @@ LibraryState buildLibraryState(
     status: _status(reading.rows),
     rows: [for (final item in reading.rows.items) _row(item, reading)],
     moreStatus: reading.rows.moreStatus(failure: libraryRowsFailedMessage),
+    alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
     canPlay: reading.canPlay ?? false,
     playOffReason: playOffReasonOfList(
       isOffline: reading.isOffline,

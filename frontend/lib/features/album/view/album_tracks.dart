@@ -6,6 +6,7 @@ import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
+import 'package:frontend/ui/design/told_when_built.dart';
 
 /// The rows of an album's tracks as a sliver, each as wide as its room.
 ///
@@ -45,7 +46,7 @@ class AlbumTracks extends StatelessWidget {
         : null;
     return SliverList.builder(
       itemCount: rows.length,
-      itemBuilder: (_, index) => _ToldWhenBuilt(
+      itemBuilder: (_, index) => ToldWhenBuilt(
         key: keyOf(rows[index].id),
         onBuilt: index == asking ? commands.loadMore : null,
         child: SizedBox(height: rowHeight, child: _row(rows[index], columns)),
@@ -85,39 +86,4 @@ class AlbumTracks extends StatelessWidget {
     onMore: commands.pressRowMore,
     onDownload: row.offersDownload ? commands.pressRowDownload : null,
   );
-}
-
-/// Calls [onBuilt] after the frame in which [child] is first built with one.
-class _ToldWhenBuilt extends StatefulWidget {
-  const _ToldWhenBuilt({super.key, required this.onBuilt, required this.child});
-
-  final VoidCallback? onBuilt;
-  final Widget child;
-
-  @override
-  State<_ToldWhenBuilt> createState() => _ToldWhenBuiltState();
-}
-
-class _ToldWhenBuiltState extends State<_ToldWhenBuilt> {
-  @override
-  void initState() {
-    super.initState();
-    _tell();
-  }
-
-  @override
-  void didUpdateWidget(_ToldWhenBuilt oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.onBuilt == null) _tell();
-  }
-
-  void _tell() {
-    if (widget.onBuilt == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onBuilt?.call();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
