@@ -48,7 +48,7 @@ enum RoundButtonSize {
 /// The ring and the sign are printed twice. [OsmlSign.play] and
 /// [OsmlSign.pause], the main ones, have a larger sign and a ring in
 /// [OsmlColor.text] that is a pixel larger. The ring grows with the text, as
-/// the sign does.
+/// the sign does, up to [largestRingScale].
 ///
 /// Pressed, disabled and busy it looks and is spoken as a framed `Button`, and
 /// [OsmlSign.pending] stands in the place of the sign while it is busy. A

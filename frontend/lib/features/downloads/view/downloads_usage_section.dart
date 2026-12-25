@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/common/value_with_bar.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -28,7 +28,7 @@ class DownloadsUsageSection extends StatelessWidget {
     final muted = osml.type(.detail).copyWith(color: osml.color(.textMuted));
     final room = usage.roomText(volumeBytes: volumeBytes);
     if (!isWide) {
-      final facts = [countText(usage.trackCount, '1 track', 'tracks'), ?room];
+      final facts = [MediaKind.tracks.countLine(usage.trackCount), ?room];
       return Text(
         '${facts.join(RowWords.betweenFacts)} on this device',
         style: muted,

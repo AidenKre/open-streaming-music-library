@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
-import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
@@ -31,7 +31,7 @@ class ConnectionText extends ConsumerWidget {
     final OsmlColor ink = isOffline ? .error : .success;
     final count = trackCount == null
         ? null
-        : countText(trackCount, '1 track', 'tracks');
+        : MediaKind.tracks.countLine(trackCount);
     return OsmlTextScaleCap(
       child: Semantics(
         label: [connection, ?count].join(', '),

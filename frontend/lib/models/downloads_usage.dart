@@ -1,6 +1,6 @@
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/byte_text.dart';
-import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 /// The downloads on this device that play.
@@ -25,7 +25,7 @@ final class DownloadsUsage extends ValueEqual {
 
   /// '70 tracks downloaded at 192 kbps'.
   String get tracksText {
-    final tracks = countText(trackCount, '1 track', 'tracks');
+    final tracks = MediaKind.tracks.countLine(trackCount);
     return switch (quality) {
       null => '$tracks downloaded',
       originalQuality => '$tracks downloaded in original quality',

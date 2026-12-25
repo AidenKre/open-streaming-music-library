@@ -140,8 +140,8 @@ class LibraryPage extends ConsumerWidget {
   }
 }
 
-/// The four tabs. On a wide page they leave the room beside them to the title
-/// and the search.
+/// The tabs. On a wide page they leave the room beside them to the title and
+/// the search.
 class _LibraryTabs extends StatelessWidget {
   const _LibraryTabs(
     this.chosen, {
@@ -152,9 +152,6 @@ class _LibraryTabs extends StatelessWidget {
   final MediaKind chosen;
   final bool isWide;
   final ValueChanged<MediaKind> onChosen;
-
-  /// The four with their words at the plain size.
-  static const _width = 351.0;
 
   @override
   Widget build(BuildContext context) {
@@ -168,9 +165,9 @@ class _LibraryTabs extends StatelessWidget {
     );
     if (!isWide) return strip;
     return OsmlTextScaleCap(
-      child: Builder(
-        builder: (context) => ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: _width * textScaleOf(context)),
+      child: OsmlLayoutBuilder(
+        builder: (context, layout) => ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: strip.widthAt(context, layout)),
           child: strip,
         ),
       ),
