@@ -34,6 +34,7 @@ final _day = StatsChart(
     for (var hour = 0; hour < 24; hour++)
       StatsBar(
         label: hoursOfDay[hour],
+        spokenLabel: hour < 12 ? 'hour $hour AM' : 'hour $hour PM',
         number: switch (hour) {
           7 => '10',
           13 => '28',
@@ -289,7 +290,9 @@ void _spokenTests() {
     testWidgets('a screen reader hears each time of the $name with its '
         'number', (tester) async {
       await _show(tester, chart, window: window);
-      final (label, number) = name == 'rows' ? ('7:00', '10') : ('Tue', '0');
+      final (label, number) = name == 'rows'
+          ? ('hour 7 AM', '10')
+          : ('Tue', '0');
       expect(tester.getSemantics(find.bySemanticsLabel(label)).value, number);
       // The scale is only to look at.
       expect(

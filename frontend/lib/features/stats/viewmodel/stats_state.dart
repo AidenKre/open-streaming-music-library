@@ -164,12 +164,17 @@ final class StatsChart extends ValueEqual {
 final class StatsBar extends ValueEqual {
   const StatsBar({
     required this.label,
+    String? spokenLabel,
     required this.number,
     required this.share,
     required this.isListed,
-  });
+  }) : spokenLabel = spokenLabel ?? label;
 
   final String label;
+
+  /// [label] in words that stand alone: the hours of a day say whether they are
+  /// AM or PM.
+  final String spokenLabel;
 
   /// Null for one that has not begun.
   final String? number;
@@ -182,7 +187,7 @@ final class StatsBar extends ValueEqual {
   final bool isListed;
 
   @override
-  List<Object?> get fields => [label, number, share, isListed];
+  List<Object?> get fields => [label, spokenLabel, number, share, isListed];
 }
 
 final class StatsCalendar extends ValueEqual {

@@ -53,7 +53,7 @@ class SpokenBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     container: true,
-    label: bar.label,
+    label: bar.spokenLabel,
     value: bar.number,
     excludeSemantics: true,
     child: child,

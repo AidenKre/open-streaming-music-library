@@ -9,6 +9,7 @@ import 'stats_harness.dart';
 
 void main() {
   _dayTests();
+  _spokenTests();
   _clockChangeTests();
   _weekTests();
   _monthTests();
@@ -57,6 +58,26 @@ void _dayTests() {
       );
       expect(chart.bars[7].share, closeTo(13 / 30, 1e-9));
       expect(chart.bars[8].share, 0);
+    },
+  );
+}
+
+void _spokenTests() {
+  test(
+    'a screen reader can tell a morning hour from the evening one, and hears '
+    'the other times as they are written',
+    () async {
+      final h = await StatsHarness.create([
+        listen(winter(2026, 12, 2, 7, 15), minutes: 12),
+        listen(winter(2026, 12, 2, 19, 15), minutes: 9),
+      ], now: winter(2026, 12, 2, 23, 30));
+      final day = (await h.open(StatsFrame.day)).bars;
+      expect((day[7].label, day[7].spokenLabel), ('7:00', '7:00 AM'));
+      expect((day[19].label, day[19].spokenLabel), ('7:00', '7:00 PM'));
+
+      for (final bar in (await h.open(StatsFrame.week)).bars) {
+        expect(bar.spokenLabel, bar.label);
+      }
     },
   );
 }
