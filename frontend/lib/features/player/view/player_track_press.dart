@@ -7,15 +7,20 @@ class PlayerTrackPress extends StatelessWidget {
   const PlayerTrackPress({
     super.key,
     required this.onOpenPlayer,
+    this.ringOutside = 0,
     required this.child,
   });
 
   final VoidCallback onOpenPlayer;
+
+  /// How far outside [child] the focus ring is drawn.
+  final double ringOutside;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Pressable(
     onTap: onOpenPlayer,
+    ringOutside: ringOutside,
     builder: (_, states) => Semantics(
       button: true,
       child: PressedGround(

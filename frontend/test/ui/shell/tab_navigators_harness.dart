@@ -34,9 +34,6 @@ class TabsHarness {
   /// How often the shown tab was built for each destination or tab.
   final builds = <Object, int>{};
 
-  /// How often the queue's action ran.
-  int queueRuns = 0;
-
   final _tabs = GlobalKey<TabNavigatorsState>();
   final _barPlace = BottomSlotPlace();
 
@@ -53,8 +50,8 @@ class TabsHarness {
   NavigationState get state => container.read(navigationProvider);
 
   DestinationAnswer _answerTo(Destination destination) =>
-      destination is OpenQueue
-      ? RunsAction((_, _) => queueRuns++, takesPlaceOfScreen: true)
+      destination is OpenPlayer
+      ? RunsAction((_, _) {}, takesPlaceOfScreen: true)
       : OpensPage(pages[destination] ?? _rows(destination));
 
   Widget _rows(Object name) => RowsPage(

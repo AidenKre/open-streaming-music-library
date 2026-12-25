@@ -18,6 +18,7 @@ import 'sheet.dart';
 import 'sign.dart';
 import 'slab.dart';
 import 'spaced_capitals.dart';
+import 'spoken_heading.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
@@ -428,11 +429,7 @@ class _RowsState extends State<_Rows> {
         constraints: const BoxConstraints(minHeight: 28),
         child: Padding(
           padding: EdgeInsets.only(left: margins.words, top: 2, bottom: 6),
-          child: Semantics(
-            container: true,
-            header: true,
-            child: SpacedCapitals(words, ink: .secondInk),
-          ),
+          child: SpokenHeading(child: SpacedCapitals(words, ink: .secondInk)),
         ),
       ),
       MenuAction(:final label) => Padding(

@@ -3,14 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
-import 'package:frontend/features/player/view/painted_apart.dart';
 import 'package:frontend/features/player/view/player_buttons.dart';
 import 'package:frontend/features/player/view/player_names.dart';
+import 'package:frontend/features/player/view/player_track_line.dart';
 import 'package:frontend/features/player/view/player_track_press.dart';
-import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/design/printed_line.dart';
-import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// The player above the tabs of a frame below the wide class: 56 pixels high at
@@ -67,7 +65,7 @@ class MiniPlayerSection extends ConsumerWidget {
                 height: _lineHeight,
                 child: track == null
                     ? const PrintedLine(value: 0, look: .fine)
-                    : PaintedApart(child: _TrackLine(length: track.length)),
+                    : PlayerTrackLine(length: track.length, look: .fine),
               ),
               Positioned.fill(
                 top: _lineMiddle,
@@ -121,22 +119,4 @@ class MiniPlayerSection extends ConsumerWidget {
       SizedBox(width: after),
     ],
   );
-}
-
-/// How far a track of [length] is.
-class _TrackLine extends ConsumerWidget {
-  const _TrackLine({required this.length});
-
-  /// Null while it is unknown.
-  final Duration? length;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final position = ref.watch(playerPositionProvider);
-    return ProgressBar(
-      label: 'Position',
-      value: partOfTrack(position, length),
-      look: .fine,
-    );
-  }
 }

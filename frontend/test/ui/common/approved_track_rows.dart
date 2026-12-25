@@ -440,8 +440,8 @@ const _queued = [
 ];
 
 /// The rows the listener added, without the x that the page sets beside each.
-/// [insets] is how far their texts stay from both ends. The approved page marks
-/// the first row by ink and weight alone, without the word 'NEXT'.
+/// [insets] is how far their texts stay from both ends. Ink and weight alone
+/// mark the first row.
 List<DrawnRow> _queue(
   PictureOf pictureOf, {
   required Offset at,
@@ -475,7 +475,6 @@ List<DrawnRow> _queue(
           '${index + 1}': Offset(at.dx + insets.left, middle - 9),
           track.title!: Offset(at.dx + insets.left + 70, middle - 18),
           track.artist!: Offset(at.dx + insets.left + 70, middle + 1),
-          if (index == 0) 'NEXT': Offset(at.dx + insets.left + 192, middle + 1),
           length: Offset(at.dx + width - insets.right - 36, middle - 9),
         },
         ground: .page,

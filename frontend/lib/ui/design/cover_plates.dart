@@ -36,12 +36,14 @@ class CoverPlates extends StatelessWidget {
 
   /// The place in the loop, from 0 to 1, where 1 looks as 0 does: bands of
   /// heavier type run outward from the cover, and the plates slide a few pixels
-  /// and swell on each of the 20 beats of the loop. A loop is drawn for
-  /// 10 seconds and holds five bands. Null for plates that stand still, without
+  /// and swell on each of the 20 beats of the loop. It holds five bands and is
+  /// drawn to take the time [loop]. Null for plates that stand still, without
   /// bands or beats.
   final double? phase;
 
   final Widget child;
+
+  static const loop = Duration(seconds: 10);
 
   @override
   Widget build(BuildContext context) {

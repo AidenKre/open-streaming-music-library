@@ -6,6 +6,7 @@ import 'osml_theme.dart';
 import 'pressable.dart';
 import 'rule.dart';
 import 'spaced_capitals.dart';
+import 'spoken_heading.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
@@ -119,9 +120,7 @@ class _PlainHeading extends StatelessWidget {
   final String title;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    header: true,
+  Widget build(BuildContext context) => SpokenHeading(
     child: Padding(
       padding: EdgeInsets.only(left: context.osml.space(.xxs)),
       child: SpacedCapitals(title, ink: .firstInk),
