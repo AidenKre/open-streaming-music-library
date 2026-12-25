@@ -43,7 +43,7 @@ class _DownloadQualityDialogState extends ConsumerState<DownloadQualityDialog> {
       name: downloadQualityName,
       buttons: [
         ConstrainedBox(
-          constraints: BoxConstraints(minWidth: isCompact ? 180 : 210),
+          constraints: BoxConstraints(minWidth: isCompact ? 0 : 210),
           child: Button(label: 'Cancel', onTap: commands.cancelQuality),
         ),
       ],

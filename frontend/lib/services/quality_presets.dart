@@ -5,6 +5,7 @@ library;
 
 import 'package:frontend/models/app_info.dart'
     show isDownloadedAudioUnchanged, isLosslessCodec;
+import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart' show AudioCodecFamily;
 
@@ -102,8 +103,11 @@ int? expectedDownloadBytes({
   }
   final kbps = int.tryParse(quality);
   if (kbps == null || duration == null) return null;
-  return (kbps * 1000 / 8 * duration).round();
+  return _convertedBytes(kbps, duration);
 }
+
+int _convertedBytes(int kbps, double seconds) =>
+    (kbps * 1000 / 8 * seconds).round();
 
 String qualityLabel(String quality) {
   if (quality == originalQuality) return 'Original';
@@ -118,14 +122,12 @@ String? qualityLabelOrNull(String? quality) =>
 /// leaves out 'about'.
 String qualityUsage(String quality, {bool isBrief = false}) {
   final kbps = int.tryParse(quality);
-  final (kind, megabytes) = kbps == null
-      ? ('As is', _originalMegabytesAnHour)
-      : (
-          AudioCodecFamily.nameOf(transcodedCodec),
-          (kbps * 1000 / 8 * 3600 / 1000000).round(),
-        );
-  return '$kind · ${isBrief ? '' : 'about '}$megabytes MB an hour';
+  final (kind, bytes) = kbps == null
+      ? ('As is', _originalBytesAnHour)
+      : (AudioCodecFamily.nameOf(transcodedCodec), _convertedBytes(kbps, 3600));
+  final size = formatBytesBriefly(bytes);
+  return '$kind · ${isBrief ? '' : 'about '}$size an hour';
 }
 
-/// Of a usual FLAC file, with 960 kbps, to the nearest ten.
-const _originalMegabytesAnHour = 430;
+/// Of a usual FLAC file, with 960 kbps, to the nearest ten megabytes.
+const _originalBytesAnHour = 430000000;

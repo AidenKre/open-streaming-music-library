@@ -19,6 +19,7 @@ void main() {
   _closingTests();
   _choiceTests();
   _nextQuestionTests();
+  _askedAgainTests();
   _destinationTests();
 }
 
@@ -135,6 +136,34 @@ void _nextQuestionTests() {
     expect(asking.stage.question, isNull);
     await goBack(tester);
     expect(asking.answers, hasLength(2));
+  });
+}
+
+void _askedAgainTests() {
+  testWidgets('a caller that asks again as soon as it is answered has its '
+      'next question on screen', (tester) async {
+    final asking = _Asking(tester)..stage.frame = 'north';
+    await asking.stage.show();
+    final commands = asking.stage.container.read(
+      downloadQualityCommandsProvider,
+    );
+    final next = commands
+        .askQuality(_once)
+        .then((_) => commands.askQuality(const SetDefaultQuality()));
+    unawaited(next.then(asking.answers.add));
+    await asking.stage.settle();
+
+    commands.cancelQuality();
+    await asking.stage.settle();
+    expect(asking.prompt?.purpose, const SetDefaultQuality());
+    expect(asking.stage.question, _name);
+    expect(find.text('For downloads on this device.'), findsOneWidget);
+    expect(asking.answers, isEmpty);
+
+    commands.cancelQuality();
+    await asking.stage.settle();
+    expect(asking.answers, [QualityAnswer.cancelled]);
+    expect(asking.stage.question, isNull);
   });
 }
 
