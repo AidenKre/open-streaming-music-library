@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -46,7 +47,8 @@ void _oneTopBarTests() {
       navigationOf(tester).selectTab(ShellTab.home);
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
-        if (page == null) continue;
+        // The new page of the downloads has no AppBar.
+        if (page == null || page == DownloadsPage) continue;
         final reason = '${destination.runtimeType} with $page';
         effectsOf(tester).open(destination);
         await drawMotion(tester);
