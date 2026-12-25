@@ -5,10 +5,11 @@ import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// The row of the preset for new downloads, [quality]. It cannot be changed
-/// while the settings of this device are unreadable.
+/// The row of the preset for new downloads, [quality]: null until the settings
+/// of this device are read, and while they are unreadable. It cannot be changed
+/// until it is known.
 SettingsRow downloadQualityRow(
-  String quality, {
+  String? quality, {
   required bool isUnreadable,
   required void Function() onPressed,
 }) => ActionRow(
@@ -17,9 +18,10 @@ SettingsRow downloadQualityRow(
   subtitle: 'for new downloads only',
   compactSubtitle: 'new downloads only',
   keywords: const ['bitrate', 'kbps', 'format'],
-  value: qualityLabel(quality),
+  label: quality == null ? 'Change' : null,
+  value: qualityLabelOrNull(quality),
   lockedReason: isUnreadable ? settingsUnreadableMessage : null,
-  onPressed: onPressed,
+  onPressed: quality == null ? () {} : onPressed,
 );
 
 const _manage = LinkRow(

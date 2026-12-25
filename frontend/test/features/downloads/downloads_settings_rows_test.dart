@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
 
 import '../settings/settings_harness.dart';
@@ -161,6 +164,17 @@ void _linkTests() {
   });
 }
 
+/// The Settings page with the rows of the app, over what the read of the
+/// settings gives.
+SettingsHarness _pageOver(Future<AppSettings> settings) => SettingsHarness(
+  settings: settings,
+  overrides: [
+    downloadedStatsProvider.overrideWith((_) => const Stream.empty()),
+    downloadsVolumeBytesProvider.overrideWith((_) => null),
+  ],
+  contributed: settingsRowsOverride,
+);
+
 void _qualityTests() {
   test('the quality stands first in the section, follows the setting, and its '
       'button asks for another default', () async {
@@ -186,23 +200,34 @@ void _qualityTests() {
     expect(row().control, const ActionControl(value: 'Original'));
   });
 
+  test('while the settings are read the row names no quality and asks '
+      'nothing yet', () async {
+    final read = Completer<AppSettings>();
+    final page = _pageOver(read.future);
+    ActionControl control() => page.shownRows.first.control as ActionControl;
+    void press() => page.commands.press(page.shownRows.first.id);
+    expect(control(), const ActionControl(label: 'Change'));
+    press();
+    expect(page.container.read(downloadQualityPromptProvider), isNull);
+
+    read.complete(const AppSettings());
+    await page.load();
+    await page.container.pump();
+    expect(control(), const ActionControl(value: 'Original'));
+    press();
+    expect(page.container.read(downloadQualityPromptProvider), isNotNull);
+  });
+
   test('while the settings cannot be read the row says so and asks '
       'nothing', () async {
-    final page = SettingsHarness(
-      settings: Future.error(StateError('unreadable')),
-      overrides: [
-        downloadedStatsProvider.overrideWith((_) => const Stream.empty()),
-        downloadsVolumeBytesProvider.overrideWith((_) => null),
-      ],
-      contributed: settingsRowsOverride,
-    );
+    final page = _pageOver(Future.error(StateError('unreadable')));
     await expectLater(page.load(), throwsStateError);
     await page.container.pump();
     final row = page.shownRows.first;
     expect(
       row.control,
       const ActionControl(
-        value: 'Original',
+        label: 'Change',
         lockedReason: "This device's saved settings could not be read.",
       ),
     );

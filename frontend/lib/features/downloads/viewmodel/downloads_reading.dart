@@ -73,7 +73,9 @@ DownloadsReading watchDownloadsReading(Ref ref) {
 final downloadsSettingsRowsProvider = Provider.autoDispose<List<SettingsRow>>(
   (ref) => [
     downloadQualityRow(
-      ref.watch(downloadQualityProvider),
+      ref.watch(settingsProvider.select((read) => read.hasValue))
+          ? ref.watch(downloadQualityProvider)
+          : null,
       isUnreadable: ref.watch(
         settingsProvider.select((read) => read.hasOnlyFailed),
       ),
