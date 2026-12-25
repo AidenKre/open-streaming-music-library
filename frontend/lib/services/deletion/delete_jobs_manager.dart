@@ -4,8 +4,8 @@
 // by minting a new operation. Passes run on a SingleFlightRunner paced by a
 // BackoffSchedule and poll accepted jobs to their end. Every apply to the
 // in-memory `jobs` is fenced by the binding token, and a target that newly
-// reaches deleted asks for one `/changes` sync. No UI here, and no Drift
-// table: jobs live in memory; DeletionEnds keeps their ends over a restart.
+// reaches deleted asks for one `/changes` sync. Jobs live in memory;
+// DeletionEnds keeps their ends over a restart.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -251,8 +251,7 @@ class DeleteJobsManager {
     final wanted = uuids.toSet();
     return _jobs.value.values.any(
       (j) =>
-          (j.phase == DeleteJobPhase.submitting ||
-              j.phase == DeleteJobPhase.unconfirmed) &&
+          j.phase.awaitsAnswer &&
           j.targets.any((t) => wanted.contains(t.uuidId)),
     );
   }
@@ -526,19 +525,16 @@ class DeleteJobsManager {
   Future<PassOutcome> _runPass(Set<String> reasons) async {
     if (_closed) return const PassDone();
     await restoreEnds();
-    if (_isOffline()) {
-      _reportFollowedNeedConnection();
-      return const PassFailed(BackoffReason.offline);
-    }
+    if (_isOffline()) return _cannotAsk(BackoffReason.offline);
     // serverDelete off does not stop a pass: an accepted job stays readable.
     final AdvertisedFeature<LibraryToolsFeature>? advertised;
     try {
       advertised = await _liveFeatureOrRefreshed();
     } on FeatureUnread {
-      return const PassFailed(BackoffReason.capabilityMissing);
+      return _cannotAsk(BackoffReason.capabilityMissing);
     }
     if (featureForNetwork(advertised) == null) {
-      return const PassFailed(BackoffReason.capabilityMissing);
+      return _cannotAsk(BackoffReason.capabilityMissing);
     }
     try {
       // A receipt asked for is answered while the sign-in is checked; the
@@ -661,7 +657,7 @@ class DeleteJobsManager {
     } on SubmissionClosed {
       return const PassDone();
     } on ServerInstanceChangedException {
-      return const PassFailed(BackoffReason.offline);
+      return _cannotAsk(BackoffReason.offline);
     }
   }
 
@@ -701,13 +697,16 @@ class DeleteJobsManager {
     }
   }
 
-  /// Tells [followFailed] that each followed job this scope does not hold
-  /// cannot be read now: the pass cannot ask the server (offline, or the
-  /// connection not verified). It stays followed and is read when a pass can.
+  /// Tells [followFailed] that the followed jobs cannot be read now.
   void _reportFollowedNeedConnection() {
     for (final op in _followed) {
       _reportFollowFailure(op, FollowFailure.needsConnection);
     }
+  }
+
+  PassFailed _cannotAsk(BackoffReason reason) {
+    _reportFollowedNeedConnection();
+    return PassFailed(reason);
   }
 
   /// A read of [op] failed (not for lack of a connection). Reports it once;
