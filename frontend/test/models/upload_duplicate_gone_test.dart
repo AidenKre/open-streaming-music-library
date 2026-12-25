@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 
-import '../../helpers/duplicate_check_fixtures.dart';
+import '../helpers/duplicate_check_fixtures.dart';
 
 DuplicateBanner _exactMatches(List<bool?> available) => DuplicateBanners.of(
   reviewItem(

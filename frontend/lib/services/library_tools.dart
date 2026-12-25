@@ -44,9 +44,12 @@ const _homeTools = [
 ];
 
 int? _countOf(Ref ref, LibraryTool tool) => switch (tool) {
-  LibraryTool.uploads => ref.watch(_uploadCountProvider).value,
-  LibraryTool.possibleDuplicates =>
-    ref.watch(possibleDuplicatesCountProvider).value,
+  LibraryTool.uploads => ref.watch(
+    _uploadCountProvider.select((count) => count.value),
+  ),
+  LibraryTool.possibleDuplicates => ref.watch(
+    possibleDuplicatesCountProvider.select((count) => count.value),
+  ),
   LibraryTool.conversions ||
   LibraryTool.manageLibrary ||
   LibraryTool.downloads ||

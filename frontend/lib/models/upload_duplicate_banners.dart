@@ -1,5 +1,6 @@
 // The per-item duplicate banners: built from the item's `duplicate_check`
-// only. Model code: pure, nothing from ui/.
+// only.
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
@@ -21,7 +22,7 @@ enum DuplicateBannerKind {
 }
 
 /// One match as the banner shows it.
-class DuplicateRow {
+class DuplicateRow extends ValueEqual {
   const DuplicateRow({
     required this.title,
     required this.details,
@@ -34,9 +35,12 @@ class DuplicateRow {
 
   /// The library track to play or resolve to; null unless available.
   final String? trackUuid;
+
+  @override
+  List<Object?> get fields => [title, details, available, trackUuid];
 }
 
-class DuplicateBanner {
+class DuplicateBanner extends ValueEqual {
   const DuplicateBanner({
     required this.kind,
     required this.headline,
@@ -50,12 +54,15 @@ class DuplicateBanner {
   final List<DuplicateRow> rows;
   final bool needsChoice;
 
+  @override
+  List<Object?> get fields => [kind, headline, rows, needsChoice];
+
   List<DuplicateRow> get shown => rows.take(duplicateDisplayCap).toList();
   int get moreCount =>
       rows.length > duplicateDisplayCap ? rows.length - duplicateDisplayCap : 0;
 }
 
-class DuplicateBanners {
+class DuplicateBanners extends ValueEqual {
   const DuplicateBanners._({
     required this.banners,
     required this.useExistingTrackUuid,
@@ -78,77 +85,51 @@ class DuplicateBanners {
     int? nowUtcMs,
     DeviceTimeFormatter times = const DeviceTimeFormatter(),
   }) {
+    final check = item.duplicateCheck;
+    final isReadable = check != null && check.isReadable;
+    final matches = isReadable ? check.matches : const <DuplicateMatch>[];
+    List<DuplicateMatch> of<S>({required bool isExact}) => [
+      for (final m in matches)
+        if (m.subject is S && m.isExact == isExact) m,
+    ];
     DuplicateRow stagedRow(DuplicateMatch m) =>
         _stagedRow(m, item.batchUuid, sameUpload, times, nowUtcMs);
-    final check = item.duplicateCheck;
-    final thisFile = joinKnownFacts([
-      AudioCodecFamily.labelOf(item.detectedMetadata?.codec),
-      _bitrate(item.detectedMetadata?.bitrateKbps),
-      _duration(item.detectedMetadata?.durationS),
-    ]);
-    if (check == null || !check.isReadable) {
-      return DuplicateBanners._(
-        banners: const [],
-        useExistingTrackUuid: null,
-        dontImportTrackUuid: null,
-        thisFile: thisFile,
-        coverage: _coverage(check),
-        notes: const [],
-      );
-    }
-    final exactLib = <DuplicateMatch>[];
-    final exactStaged = <DuplicateMatch>[];
-    final fpLib = <DuplicateMatch>[];
-    final fpStaged = <DuplicateMatch>[];
-    for (final m in check.matches) {
-      final s = m.subject;
-      if (s is LibraryTrackSubject) {
-        (m.isExact ? exactLib : fpLib).add(m);
-      } else if (s is StagedItemSubject) {
-        (m.isExact ? exactStaged : fpStaged).add(m);
-      }
-    }
-    final fpLibSorted = _bestFirst(fpLib);
-    final fpStagedSorted = _bestFirst(fpStaged);
-    final exactStagedRows = [for (final m in exactStaged) stagedRow(m)];
-    final fpStagedRows = [for (final m in fpStagedSorted) stagedRow(m)];
-    final banners = <DuplicateBanner>[
-      if (exactLib.isNotEmpty)
-        DuplicateBanner(
-          kind: DuplicateBannerKind.exactLibrary,
-          headline: _exactLibraryHeadline(exactLib),
-          rows: exactLib.map(_libraryRow).toList(),
+    final exactLibrary = of<LibraryTrackSubject>(isExact: true);
+    final similarLibrary = _bestFirst(of<LibraryTrackSubject>(isExact: false));
+    return DuplicateBanners._(
+      banners: [
+        ?_banner(
+          DuplicateBannerKind.exactLibrary,
+          exactLibrary.map(_libraryRow),
+          headline: (_) => _exactLibraryHeadline(exactLibrary),
           needsChoice: !chosen.contains(DuplicateGroup.library),
         ),
-      if (exactStaged.isNotEmpty)
-        DuplicateBanner(
-          kind: DuplicateBannerKind.exactStaged,
-          headline: _stagedHeadline('Same audio as ', exactStagedRows),
-          rows: exactStagedRows,
+        ?_banner(
+          DuplicateBannerKind.exactStaged,
+          of<StagedItemSubject>(isExact: true).map(stagedRow),
+          headline: (rows) => _stagedHeadline('Same audio as ', rows),
           needsChoice: !chosen.contains(DuplicateGroup.staged),
         ),
-      if (fpLibSorted.isNotEmpty)
-        DuplicateBanner(
-          kind: DuplicateBannerKind.fingerprintLibrary,
-          headline: _fingerprintHeadline(fpLibSorted),
-          rows: fpLibSorted.map(_libraryRow).toList(),
-          needsChoice: false,
+        ?_banner(
+          DuplicateBannerKind.fingerprintLibrary,
+          similarLibrary.map(_libraryRow),
+          headline: (_) => _fingerprintHeadline(similarLibrary),
         ),
-      if (fpStagedSorted.isNotEmpty)
-        DuplicateBanner(
-          kind: DuplicateBannerKind.fingerprintStaged,
-          headline: _stagedHeadline('Sounds like ', fpStagedRows),
-          rows: fpStagedRows,
-          needsChoice: false,
+        ?_banner(
+          DuplicateBannerKind.fingerprintStaged,
+          _bestFirst(of<StagedItemSubject>(isExact: false)).map(stagedRow),
+          headline: (rows) => _stagedHeadline('Sounds like ', rows),
         ),
-    ];
-    return DuplicateBanners._(
-      banners: banners,
-      useExistingTrackUuid: _firstAvailableUuid(exactLib),
-      dontImportTrackUuid: _firstAvailableUuid(fpLibSorted),
-      thisFile: thisFile,
+      ],
+      useExistingTrackUuid: _firstAvailableUuid(exactLibrary),
+      dontImportTrackUuid: _firstAvailableUuid(similarLibrary),
+      thisFile: joinKnownFacts([
+        AudioCodecFamily.labelOf(item.detectedMetadata?.codec),
+        _bitrate(item.detectedMetadata?.bitrateKbps),
+        _duration(item.detectedMetadata?.durationS),
+      ]),
       coverage: _coverage(check),
-      notes: _notes(check),
+      notes: isReadable ? _notes(check) : const [],
     );
   }
 
@@ -167,6 +148,33 @@ class DuplicateBanners {
   final List<String> notes;
 
   bool get needsChoice => banners.any((b) => b.needsChoice);
+
+  @override
+  List<Object?> get fields => [
+    banners,
+    useExistingTrackUuid,
+    dontImportTrackUuid,
+    thisFile,
+    coverage,
+    notes,
+  ];
+}
+
+/// Null without a match.
+DuplicateBanner? _banner(
+  DuplicateBannerKind kind,
+  Iterable<DuplicateRow> matches, {
+  required String Function(List<DuplicateRow> rows) headline,
+  bool needsChoice = false,
+}) {
+  if (matches.isEmpty) return null;
+  final rows = matches.toList();
+  return DuplicateBanner(
+    kind: kind,
+    headline: headline(rows),
+    rows: rows,
+    needsChoice: needsChoice,
+  );
 }
 
 /// [matches], strong before possible, then by score descending with an unknown
@@ -329,7 +337,7 @@ String _fingerprintHeadline(List<DuplicateMatch> sortedLibrary) {
 }
 
 /// A `duplicate_conflict` item: the library tracks that now match.
-class DuplicateConflictView {
+class DuplicateConflictView extends ValueEqual {
   const DuplicateConflictView._({
     required this.headline,
     required this.rows,
@@ -352,4 +360,7 @@ class DuplicateConflictView {
   final String headline;
   final List<DuplicateRow> rows;
   final String? useExistingTrackUuid;
+
+  @override
+  List<Object?> get fields => [headline, rows, useExistingTrackUuid];
 }

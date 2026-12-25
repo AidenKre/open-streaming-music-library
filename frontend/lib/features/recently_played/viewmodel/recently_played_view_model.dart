@@ -35,7 +35,7 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
     onBusy: (_) => state = _currentState(),
   );
   late RecentlyPlayedReading _reading;
-  late final _refresh = LibraryRefresh(() => ref, onEnd: takeSnapshot);
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) => takeSnapshot());
 
   /// The last known answer to whether anything can play, and the filter it is
   /// for. It holds until that of new snapshots is known, so that Play does not
