@@ -477,6 +477,27 @@ void _failureTests() {
   );
 
   test(
+    'a list that was read as empty and then cannot be read says so, and is '
+    'loading until a retry brings its rows',
+    withoutShortWaits(() async {
+      final h = await LibraryPageHarness.create(isEmpty: true);
+      h.listen();
+      await h.shows((state) => state.status == const EmptyStatus());
+      h.reads.areListsFailing = true;
+      await h.addEve();
+      await h.shows((state) => state.status == _loadFailed);
+
+      h.reads.areListsFailing = false;
+      h.states.clear();
+      h.commands.retry();
+      await h.showsRows(['Eve']);
+      expect([
+        for (final state in h.states) state.status,
+      ], isNot(contains(const EmptyStatus())));
+    }),
+  );
+
+  test(
     'a failed read of more rows keeps those there are, and only a retry reads '
     'again',
     withoutShortWaits(() async {

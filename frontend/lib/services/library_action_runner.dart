@@ -140,10 +140,12 @@ class LibraryActionRunner {
   /// Asks before the [count] downloads of [scope] are deleted from this device,
   /// and deletes them once that is confirmed. The question of a collection
   /// names the unfinished downloads that go with them, so it comes once those
-  /// are counted; that they could not be is told in its place.
+  /// are counted, unless [isWanted] then says that nobody waits for it; that
+  /// they could not be counted is told in its place.
   Future<void> askToDeleteDownloads(
     LibraryScope scope, {
     required int count,
+    bool Function()? isWanted,
   }) async {
     var unfinished = 0;
     if (scope is CollectionScope) {
@@ -152,6 +154,7 @@ class LibraryActionRunner {
         failure: deleteDownloadsFailedMessage(scope),
       );
       if (!isCounted) return;
+      if (isWanted != null && !isWanted()) return;
     }
     _prompts.publish(
       deleteDownloadsPrompt(

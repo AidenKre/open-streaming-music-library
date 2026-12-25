@@ -20,6 +20,14 @@ extension PagedRowsStatus on PagedRows<Object?> {
   /// Whether the first rows are there, or the list is known to have none.
   bool get hasFirstRows => items.isNotEmpty || loadedEmpty;
 
+  /// Whether a page that shows nothing but this list has only a failed read to
+  /// show, also after an earlier answer without rows.
+  bool get hasOnlyFailed => failed && items.isEmpty;
+
+  /// Whether a page that shows nothing but this list may say that it is empty:
+  /// the last read was answered so, and none is repeated after a failure.
+  bool get isSettledEmpty => loadedEmpty && !failed && !hasMore;
+
   /// What stands after the rows: an [ErrorStatus] that says [failure] after a
   /// failed read, a [LoadingStatus] while more may follow, else a
   /// [ReadyStatus].
@@ -124,9 +132,9 @@ class PagedWindow<T> extends ChangeNotifier {
   /// retry. Cleared by [retry], by a restart and by a later answer.
   bool get failed => _failed;
 
-  /// The last answer had nothing in it. The one "loaded and empty" test: it
-  /// holds on while a later read fails or is repeated, and before the first
-  /// answer the list is unknown, never empty.
+  /// The last answer had nothing in it. It holds on while a later read fails
+  /// or is repeated, and before the first answer the list is unknown, never
+  /// empty.
   bool get loadedEmpty => _hasAnswered && _items.isEmpty;
 
   /// The read failed before any answer, so there is nothing to show.
