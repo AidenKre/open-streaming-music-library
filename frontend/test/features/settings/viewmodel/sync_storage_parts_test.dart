@@ -104,7 +104,7 @@ void _historyTests() {
       'This server does not sync listening history yet. This device keeps '
           'every event and uploads them once the server supports history sync.',
       "The server's history looks restored from an older backup. This device "
-          'sends its listens again. Once none waits to upload or is held back, '
+          'sends its listens again. Once none waits to upload, '
           'reset this device with Settings → Disconnect and sign in again. '
           'Listens that were not sent by then may be lost.',
     ]);

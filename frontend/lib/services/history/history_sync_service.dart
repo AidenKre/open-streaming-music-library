@@ -57,7 +57,8 @@ class HistorySyncStatus {
 /// reset) ends the pass quietly. A page or an upload response stamped by
 /// another server instance is not applied: the pass reports it through
 /// `onServerInstanceChanged`, sends nothing further (no next batch, no pull)
-/// and fails with the offline wait.
+/// and fails with the offline wait. A server that was restored from an older
+/// backup gets every event of this device again.
 class HistorySyncService {
   HistorySyncService({
     required HistoryRepository repository,
@@ -71,6 +72,7 @@ class HistorySyncService {
     onServerInstanceChanged,
     int? Function()? verifiedConnection,
     SyncRun Function()? startRun,
+    ValueNotifier<HistorySyncStatus>? status,
     this.maxBatchesPerPass = 10,
     this.maxPagesPerPass = 10,
     this.pageSize = 200,
@@ -83,7 +85,8 @@ class HistorySyncService {
        _refreshCapabilities = refreshCapabilities,
        _onServerInstanceChanged = onServerInstanceChanged,
        _verifiedConnection = verifiedConnection,
-       _startRun = startRun;
+       _startRun = startRun,
+       _status = status ?? ValueNotifier(const HistorySyncStatus());
 
   final HistoryRepository _repository;
   final HistoryApi _api;
@@ -101,7 +104,7 @@ class HistorySyncService {
   final int maxPagesPerPass;
   final int pageSize;
 
-  final _status = ValueNotifier(const HistorySyncStatus());
+  final ValueNotifier<HistorySyncStatus> _status;
 
   ValueListenable<HistorySyncStatus> get status => _status;
 
@@ -198,18 +201,17 @@ class HistorySyncService {
 
   /// The end of a pass whose [upload] and [pull] did not fail.
   Future<PassOutcome> _finish(PassOutcome upload, PassOutcome pull) async {
+    final hasMore = upload is PassMoreWork || pull is PassMoreWork;
     if (_status.value.blockedConflicts.isNotEmpty ||
         _status.value.serverRegressed) {
       // A blocked pull is a diagnostic, not a long wait; uploads that
       // still have work go on.
-      return upload is PassMoreWork ? const PassMoreWork() : const PassDone();
+      return hasMore ? const PassMoreWork() : const PassDone();
     }
     // Clean: clear the last error, unless this pass quarantined events
     // (they stay visible in diagnostics until resolved).
     if (!_quarantinedThisPass) _update(lastError: null);
-    if (upload is PassMoreWork || pull is PassMoreWork) {
-      return const PassMoreWork();
-    }
+    if (hasMore) return const PassMoreWork();
     if (!_quarantinedThisPass) await _run?.endedWell();
     return const PassDone();
   }
@@ -396,8 +398,7 @@ class HistorySyncService {
       _update(lastError: e.toString(), blockedConflicts: e.events);
       return const PassDone();
     } on ServerRegressedException catch (e) {
-      _update(lastError: e.toString(), serverRegressed: true);
-      return const PassDone();
+      return _afterRestore(token, e);
     } on FormatException catch (e) {
       _update(lastError: e.message);
       return const PassFailed(BackoffReason.transient);
@@ -418,5 +419,16 @@ class HistorySyncService {
       _update(lastError: e.toString());
       return const PassFailed(BackoffReason.transient);
     }
+  }
+
+  /// The end of a pull that found the server restored: the next pass sends it
+  /// the listens again. They wait before the status tells of the restore.
+  Future<PassOutcome> _afterRestore(
+    String token,
+    ServerRegressedException restore,
+  ) async {
+    final hasEvents = await _repository.sendAllAgain(token);
+    _update(lastError: restore.toString(), serverRegressed: true);
+    return hasEvents ? const PassMoreWork() : const PassDone();
   }
 }

@@ -1,6 +1,7 @@
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:riverpod/riverpod.dart';
@@ -16,21 +17,29 @@ enum _SyncProblem {
     id: 'library:restored',
     destination: OpenSettings(),
     endedTitle: 'This device can sync again',
+  ),
+  listensRestored(
+    id: 'history:restored',
+    title: historyNotSyncedMessage,
+    destination: OpenSettings(),
+    endedTitle: 'Your listening history syncs again',
   );
 
   const _SyncProblem({
     required this.id,
+    this.title = SyncFailedLine.sentence,
     required this.destination,
     required this.endedTitle,
   });
 
   final String id;
+  final String title;
   final Destination destination;
   final String endedTitle;
 }
 
-/// The library cannot sync until the server is repaired or this device is
-/// reset.
+/// The library, or the listening history, cannot sync until the server is
+/// repaired or this device is reset.
 final librarySyncActivityProvider = Provider<List<ActivityItem>>(
   (ref) => [?ref.watch(_librarySyncItemProvider)],
 );
@@ -65,7 +74,10 @@ class _LibrarySyncItem extends Notifier<ActivityItem?> {
         _SyncProblem.serverRestored,
         message,
       ),
-      ListensRestoredLine() => throw UnimplementedError(),
+      ListensRestoredLine(:final message) => _item(
+        _SyncProblem.listensRestored,
+        message,
+      ),
     };
   }
 }
@@ -77,7 +89,7 @@ ActivityItem _item(_SyncProblem problem, String? detail) => ActivityItem(
   id: problem.id,
   kind: ActivityKind.librarySync,
   severity: ActivitySeverity.error,
-  title: SyncFailedLine.sentence,
+  title: problem.title,
   detail: detail,
   destination: problem.destination,
   endedTitle: problem.endedTitle,

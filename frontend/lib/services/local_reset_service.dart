@@ -690,6 +690,14 @@ class _HistoryLossReporter implements LossReporter {
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
     if (n == 0) return null;
+    // Sent again, so the server may hold some of them.
+    if (await repository.serverWasRestored()) {
+      return countText(
+        n,
+        '1 history event that the restored server may not have',
+        'history events that the restored server may not have',
+      );
+    }
     return countText(n, '1 unsent history event', 'unsent history events');
   }
 }

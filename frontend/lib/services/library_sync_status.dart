@@ -3,14 +3,21 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/live_value.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// What every page says about the library sync: nothing offline, where the
-/// offline banner explains and no sync can run.
+/// What every page says about the sync: nothing offline, where the offline
+/// banner explains and no sync can run. Listens that the server lost are said
+/// only while there is nothing to say about the library.
 final syncLineProvider = Provider<SyncLine>((ref) {
   if (ref.watch(offlineModeProvider)) return const NoSyncLine();
-  return ref.watch(trackSyncProvider.select((sync) => sync.value?.library)) ??
+  final library =
+      ref.watch(trackSyncProvider.select((sync) => sync.value?.library)) ??
       const NoSyncLine();
+  if (library is! NoSyncLine) return library;
+  final history = liveValue(ref, ref.watch(historySyncStatusProvider));
+  return history.serverRegressed ? const ListensRestoredLine() : library;
 });
 
 /// Whether a complete library (catalog) sync has finished since this device

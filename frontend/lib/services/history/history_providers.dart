@@ -55,6 +55,7 @@ final historySyncServiceProvider = Provider<HistorySyncService>((ref) {
     repository: ref.read(historyRepositoryProvider),
     api: ref.read(historyApiProvider),
     cursors: SyncCursorStore(ref.read(databaseProvider)),
+    status: ref.read(historySyncStatusProvider),
     verifiedToken: () => switch (gate.state) {
       BindingVerified(:final token) => token,
       _ => null,
