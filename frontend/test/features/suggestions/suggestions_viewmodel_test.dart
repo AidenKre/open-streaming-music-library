@@ -108,7 +108,9 @@ void _awayTests() {
       'happens; coming back reads once for all of it', () async {
     final h = await SuggestionsHarness.opened(onDevice: {oldId(2), oldId(3)});
     final shown = h.state.names;
-    h.commands.setHomeVisible(false);
+    h.commands
+      ..takeNewPicks()
+      ..setHomeVisible(false);
     await h.hear(oldId(3));
     h.commands
       ..takeNewPicks()
@@ -126,6 +128,8 @@ void _awayTests() {
       rediscover: ['Old 02'],
       moreFromArtists: [],
     });
+    h.commands.setHomeVisible(true);
+    await h.container.pump();
     expect(h.loads, 2);
   });
 
@@ -285,14 +289,22 @@ void _newPickTests() {
     expect(h.loads, 1);
   });
 
-  test('asking twice at once reads once, and asking twice during a read reads '
-      'once more, whose answer alone is shown', () async {
+  test('asking twice at once reads once', () async {
     final h = await SuggestionsHarness.opened();
-    final states = h.recordStates();
-    final first = h.holdLoads();
+    await h.hear(oldId(1));
     h.commands
       ..takeNewPicks()
       ..takeNewPicks();
+    await h.showsNames({rediscover: old(2, 21), moreFromArtists: _ofArtists});
+    expect(h.loads, 2);
+  });
+
+  test('asking twice during a read reads once more, whose answer alone is '
+      'shown', () async {
+    final h = await SuggestionsHarness.opened();
+    final states = h.recordStates();
+    final first = h.holdLoads();
+    h.commands.takeNewPicks();
     await turnsUntil(() => h.loads == 2, reason: 'the read');
     await h.hear(oldId(1));
 
@@ -320,6 +332,8 @@ void _filterTests() {
       onDevice: {oldId(3), oldId(22), 'm7'},
     );
     h.commands.setDownloadedOnly(false);
+    await h.container.pump();
+    expect(h.loads, 1);
     final gate = h.holdLoads();
     h.commands.setDownloadedOnly(true);
     final loading = await h.shows(
@@ -396,6 +410,22 @@ void _lateAnswerTests() {
     for (final state in states) {
       expect(state.rails.first.updateStatus, const ReadyStatus());
     }
+  });
+
+  test('a rail turned off during a read stays out, and the other takes the '
+      'answer', () async {
+    final h = await SuggestionsHarness.opened();
+    await h.hear('m9');
+    final gate = h.holdLoads();
+    h.commands.takeNewPicks();
+    await turnsUntil(() => h.loads == 2, reason: 'the read');
+    h.setShown(rediscover, isShown: false);
+    await h.shows((state) => state.of(rediscover) == null);
+    gate.complete();
+    final state = await h.showsNames({
+      moreFromArtists: ['Birch', 'Dune', 'Cedar'],
+    });
+    expect(state.rails.single.updateStatus, const ReadyStatus());
   });
 
   test('a rail turned off and on again during a read takes the later '

@@ -100,6 +100,30 @@ void _replaceTests() {
     states.forEach(expectWhole);
   });
 
+  test('a change of the filter during the read of a replacement leaves nothing '
+      'to replace', () async {
+    final h = await SuggestionsHarness.opened(onDevice: {oldId(9)});
+    final replacement = Completer<void>();
+    h.reads.tracksByUuidGate = replacement.future;
+    final reads = h.reads.tracksByUuidReads.length;
+    await h.startElsewhere(oldId(5));
+    await turnsUntil(
+      () => h.reads.tracksByUuidReads.length > reads,
+      reason: 'the read of the next pick',
+    );
+    h.reads.tracksByUuidGate = null;
+    final load = h.holdLoads();
+    h.commands.setDownloadedOnly(true);
+    replacement.complete();
+    await turnsUntil(() => h.loads == 2, reason: 'the new picks');
+    await h.finishDownload(oldId(10));
+    expect(h.state.of(rediscover)!.status, const LoadingStatus());
+    load.complete();
+    await h.shows(
+      (state) => '${state.names[rediscover]}' == '[Old 09, Old 10]',
+    );
+  });
+
   test('a replacement that cannot be read leaves its row out and offers Try '
       'again', () async {
     final h = await SuggestionsHarness.opened();
