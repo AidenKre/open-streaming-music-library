@@ -104,7 +104,7 @@ class LoadedQueue {
       fromPlayPosition: place,
       includeStart: isIncluded,
       direction: direction,
-      repeatMode: repeatMode.name,
+      repeatMode: repeatMode,
       totalCount: stored.totalCount,
       offline: offline,
     );

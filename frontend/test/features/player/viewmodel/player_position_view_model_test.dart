@@ -269,8 +269,14 @@ void _soughtEntryTests() {
 
 void _notSeekableTests() {
   final notSeekable = {
-    'a track of unknown length': playingAt(_tenSeconds, length: null),
-    'a track of no length': playingAt(_tenSeconds, length: Duration.zero),
+    'a track of unknown length': playingAt(
+      _tenSeconds,
+      track: playerTrack('first', length: null),
+    ),
+    'a track of no length': playingAt(
+      _tenSeconds,
+      track: playerTrack('first', length: Duration.zero),
+    ),
     'no track': const AudioState(),
   };
   for (final MapEntry(key: name, value: playing) in notSeekable.entries) {
@@ -330,15 +336,19 @@ void _shorterLengthTests() {
   const librarySays = Duration(minutes: 5);
   const measured = Duration(minutes: 4, seconds: 50);
   const nearTheEnd = Duration(minutes: 4, seconds: 58);
-  PlayerHarness playingLong() =>
-      PlayerHarness(playing: playingAt(_tenSeconds, length: librarySays));
+  PlayerHarness playingLong() => PlayerHarness(
+    playing: playingAt(
+      _tenSeconds,
+      track: playerTrack('first', length: librarySays),
+    ),
+  );
 
   /// The player reaches the end and, repeating the track, starts it again.
   Future<void> expectFollowed(PlayerHarness harness) async {
-    await harness.report(playingAt(measured, length: measured));
+    await harness.report(playingAt(measured, measured: measured));
     expect(harness.position, measured);
     await harness.report(
-      playingAt(const Duration(seconds: 3), length: measured),
+      playingAt(const Duration(seconds: 3), measured: measured),
     );
     expect(harness.position, const Duration(seconds: 3));
   }
@@ -351,7 +361,7 @@ void _shorterLengthTests() {
       ..dragSeek(nearTheEnd);
     expect(harness.position, nearTheEnd);
 
-    await harness.report(playingAt(_tenSeconds, length: measured));
+    await harness.report(playingAt(_tenSeconds, measured: measured));
     expect(harness.position, measured);
 
     harness.commands.releaseSeek();
@@ -366,14 +376,14 @@ void _shorterLengthTests() {
     _drag(harness, nearTheEnd);
     expect(harness.player.calls, ['seek 298000']);
 
-    await harness.report(playingAt(_tenSeconds, length: measured));
+    await harness.report(playingAt(_tenSeconds, measured: measured));
     expect(harness.position, measured);
     await expectFollowed(harness);
   });
 
   test('a position past the end is shown as the end', () async {
     final harness = playingLong();
-    await harness.report(playingAt(nearTheEnd, length: measured));
+    await harness.report(playingAt(nearTheEnd, measured: measured));
     expect(harness.position, measured);
   });
 }

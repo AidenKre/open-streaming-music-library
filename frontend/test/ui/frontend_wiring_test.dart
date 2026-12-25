@@ -68,7 +68,8 @@ void _mediaInputTest() {
 
     // Scope gone (e.g. a reset rebuilt it): the binding goes with it.
     await tester.pumpWidget(const SizedBox.shrink());
-    expect(bridge.onPlay, isNull);
+    await bridge.play();
+    expect(player.calls, ['resume'], reason: 'unbound with its scope');
   });
 }
 

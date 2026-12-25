@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor, QueryRow;
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, QueryRow, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -59,6 +59,14 @@ extension ListedArtists on AppDatabase {
     limit: limit,
     downloadedOnly: downloadedOnly,
   );
+}
+
+extension ServerRevisions on AppDatabase {
+  /// The track [uuid] is at [revision] on the server, as a sync stores it.
+  Future<void> setRevision(String uuid, int revision) =>
+      (update(tracks)..where((t) => t.uuidId.equals(uuid))).write(
+        TracksCompanion(revision: Value(revision)),
+      );
 }
 
 extension WrittenRows on AppDatabase {

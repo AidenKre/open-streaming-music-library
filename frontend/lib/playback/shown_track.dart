@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -77,7 +76,6 @@ extension ShownEntry on AudioState {
     playback: playback.copyWith(
       currentTrack: entry.track,
       position: position,
-      catalogDuration: durationOfSeconds(entry.track.duration),
       measuredDuration: null,
     ),
     queue: queue.copyWith(
