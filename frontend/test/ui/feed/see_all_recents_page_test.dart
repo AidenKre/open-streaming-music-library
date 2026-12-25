@@ -16,14 +16,18 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
 import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
+import 'package:frontend/ui/shell/tab_navigators.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_recents_pager.dart';
-import '../../helpers/test_database.dart';
+import '../../helpers/library_seed.dart' show databaseWithAlbum;
+import '../../helpers/signed_in_app.dart';
 import '../browse_harness.dart';
 import '../fake_see_all_recents_controls.dart';
+import '../fake_session_controls.dart';
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
@@ -52,6 +56,24 @@ final _chip = find.byKey(FilterBar.downloadedChipKey);
 final _refresh = find.byTooltip('Refresh');
 final _spinner = find.byType(CircularProgressIndicator);
 
+/// A root page with a button that opens See all.
+class _Opener extends StatelessWidget {
+  const _Opener({required this.initialDownloaded});
+
+  final bool initialDownloaded;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: TextButton(
+        onPressed: () =>
+            openSeeAllRecents(context, initialDownloaded: initialDownloaded),
+        child: const Text('open'),
+      ),
+    ),
+  );
+}
+
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -59,7 +81,7 @@ void main() {
   late List<bool> created;
 
   setUp(() async {
-    db = testDatabase();
+    db = await databaseWithAlbum(_album);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
     created = [];
@@ -79,27 +101,18 @@ void main() {
     fake = FakeSeeAllRecentsControls(initialDownloaded: initialDownloaded);
     await tester.pumpWidget(
       harness.wrap(
-        // Like a shell tab: the insets sit above the tab's own navigator.
-        ShellChromeInsets(
-          top: 0,
-          bottom: bottomInset,
-          child: Navigator(
-            onGenerateRoute: (_) => MaterialPageRoute<void>(
-              builder: (context) => Scaffold(
-                body: Center(
-                  child: TextButton(
-                    onPressed: () => openSeeAllRecents(
-                      context,
-                      initialDownloaded: initialDownloaded,
-                    ),
-                    child: const Text('open'),
-                  ),
-                ),
-              ),
+        signedInApp(
+          // Like in the frame: the insets sit above the tab's own navigator.
+          root: ShellChromeInsets(
+            top: 0,
+            bottom: bottomInset,
+            child: TabNavigators(
+              rootOf: (_) => _Opener(initialDownloaded: initialDownloaded),
             ),
           ),
         ),
         overrides: [
+          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           seeAllRecentsControllerFactoryProvider.overrideWithValue(({
             required initialDownloaded,
           }) {
@@ -342,20 +355,8 @@ void main() {
     final freshness = FakeFreshness();
     pager.freshness = freshness;
     await tester.pumpWidget(
-      harness.wrap(
-        Navigator(
-          onGenerateRoute: (_) => MaterialPageRoute<void>(
-            builder: (context) => Scaffold(
-              body: Center(
-                child: TextButton(
-                  onPressed: () =>
-                      openSeeAllRecents(context, initialDownloaded: false),
-                  child: const Text('open'),
-                ),
-              ),
-            ),
-          ),
-        ),
+      harness.wrapSignedIn(
+        const _Opener(initialDownloaded: false),
         overrides: [
           recentsSnapshotPagerProvider.overrideWithValue(pager),
           snapshotFreshnessProvider.overrideWithValue(freshness),

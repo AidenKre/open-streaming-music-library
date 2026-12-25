@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart' show OrderParameter;
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
@@ -15,6 +15,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/click_recorder.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Where a queue came from (typed, not a free string). Its
 /// [sourceType] is what the queue session row records.
@@ -74,6 +75,13 @@ final class CollectionSource extends QueueSource {
   final int? albumId;
 }
 
+/// Tracks the user picked by hand.
+final class SelectionSource extends QueueSource {
+  const SelectionSource();
+  @override
+  String get sourceType => 'selection';
+}
+
 enum EnqueuePosition { next, end }
 
 /// A request to the playback model.
@@ -124,6 +132,49 @@ final class PlayCollection extends PlaybackRequest {
   final ShuffleStart shuffle;
 }
 
+/// Play the tracks the user picked (a replacement) in the order given, not
+/// shuffled even when the sticky shuffle is on.
+final class PlaySelection extends PlaybackRequest {
+  const PlaySelection(this.uuids, {super.intent});
+  final List<String> uuids;
+}
+
+/// Reads the uuids of a whole list in its order, at least one. Throws
+/// [NothingToPlay] when the list gives none.
+typedef ListReader = Future<List<String>> Function();
+
+/// Why a [ListReader] gave no tracks: [outcome] is how the request ends.
+final class NothingToPlay implements Exception {
+  const NothingToPlay(this.outcome);
+  final PlaybackOutcome outcome;
+}
+
+/// Play a list a page shows (a replacement). It takes its place in the order
+/// of requests when it is submitted, and only then does [read] give the tracks.
+sealed class PlayPageList extends PlaybackRequest {
+  const PlayPageList(this.read, this.source, {super.intent});
+  final ListReader read;
+  final QueueSource source;
+}
+
+/// Play every track of the list by its own [shuffle] start, not the sticky
+/// shuffle.
+final class PlayWholeList extends PlayPageList {
+  const PlayWholeList(super.read, super.source, {required this.shuffle});
+  final ShuffleStart shuffle;
+}
+
+/// Play the list from the track [startUuid]; a list without it starts nothing.
+final class PlayListFrom extends PlayPageList {
+  const PlayListFrom(
+    super.read,
+    super.source, {
+    required this.startUuid,
+    super.intent,
+  });
+  final String startUuid;
+}
+
 /// Play next / add to queue. With no session it starts one (a replacement).
 /// Offline, into an active queue, only the members that play from a local
 /// file are enqueued; none playable is [RejectedUnplayableOffline].
@@ -133,8 +184,114 @@ final class Enqueue extends PlaybackRequest {
   final EnqueuePosition position;
 }
 
+/// The queue entries one Play next added to a running queue: what an Undo of
+/// it takes out again.
+final class PlayNextReceipt extends ValueEqual {
+  PlayNextReceipt({required this.sessionId, required List<int> itemIds})
+    : itemIds = List.unmodifiable(itemIds);
+
+  final int sessionId;
+
+  /// The added entries, in the order they play.
+  final List<int> itemIds;
+
+  @override
+  List<Object?> get fields => [sessionId, itemIds];
+}
+
+/// The entries added by hand that one Clear took out of the queue
+/// [sessionId]: what an Undo of it puts back.
+final class ClearedQueue extends ValueEqual {
+  ClearedQueue({
+    required this.sessionId,
+    required List<({int itemId, String uuid})> entries,
+  }) : entries = List.unmodifiable(entries);
+
+  final int sessionId;
+
+  /// The removed entries, in the order they would have played. Their item ids
+  /// tell two Clears of the same tracks apart.
+  final List<({int itemId, String uuid})> entries;
+
+  @override
+  List<Object?> get fields => [sessionId, entries];
+}
+
+/// What an [Enqueue] added to a running queue.
+sealed class QueueAddition extends ValueEqual {
+  const QueueAddition({required this.count, required this.title});
+
+  /// How many entries were added. Offline this can be fewer than were asked
+  /// for.
+  final int count;
+
+  /// The title of the one added track; null when it is unknown and when
+  /// several were added.
+  final String? title;
+}
+
+/// Added by Play next.
+final class PlaysNext extends QueueAddition {
+  PlaysNext(this.receipt, {super.title, this.playingTitle})
+    : super(count: receipt.itemIds.length);
+
+  final PlayNextReceipt receipt;
+
+  /// The title of the track that was playing when the entries were added
+  /// behind it; null when it is unknown.
+  final String? playingTitle;
+
+  @override
+  List<Object?> get fields => [receipt, title, playingTitle];
+}
+
+/// Added by Add to queue.
+final class AddedToQueue extends QueueAddition {
+  const AddedToQueue({required super.count, super.title});
+
+  @override
+  List<Object?> get fields => [count, title];
+}
+
+/// What an enqueue at [position] added to the running queue [sessionId]: the
+/// entries [itemIds], while [playingTitle] was playing.
+Future<QueueAddition> describeQueueAddition(
+  QueueRepository queue,
+  int sessionId,
+  List<int> itemIds,
+  EnqueuePosition position, {
+  required String? playingTitle,
+}) async {
+  final only = itemIds.length == 1
+      ? await queue.getTrackForItem(sessionId, itemIds.single)
+      : null;
+  final title = only?.track.title;
+  return switch (position) {
+    EnqueuePosition.next => PlaysNext(
+      PlayNextReceipt(sessionId: sessionId, itemIds: itemIds),
+      title: title,
+      playingTitle: playingTitle,
+    ),
+    EnqueuePosition.end => AddedToQueue(count: itemIds.length, title: title),
+  };
+}
+
 /// How the playback core handled a conditional enqueue.
-enum EnqueueResult { applied, superseded }
+sealed class EnqueueResult {
+  const EnqueueResult();
+}
+
+final class EnqueueApplied extends EnqueueResult {
+  const EnqueueApplied({this.addition});
+
+  /// Null when the queue had ended, so that the first added track became the
+  /// current one.
+  final QueueAddition? addition;
+}
+
+final class EnqueueSuperseded extends EnqueueResult {
+  const EnqueueSuperseded();
+}
 
 /// How the playback core handled a prepared session's activation:
 /// `superseded` when a newer request (or stop) won, `stale` when the
@@ -148,8 +305,12 @@ sealed class PlaybackOutcome {
 }
 
 final class Accepted extends PlaybackOutcome {
-  const Accepted(this.sessionId);
+  const Accepted(this.sessionId, {this.addition});
   final int sessionId;
+
+  /// What an [Enqueue] added to a running queue; null when the request
+  /// started playback instead.
+  final QueueAddition? addition;
   @override
   String toString() => 'Accepted($sessionId)';
 }
@@ -170,6 +331,14 @@ final class RejectedUnplayableOffline extends PlaybackOutcome {
   const RejectedUnplayableOffline();
   @override
   String toString() => 'RejectedUnplayableOffline';
+}
+
+/// The list to play was a snapshot of the history that has expired. The queue
+/// stays as it was; the page can take a new snapshot.
+final class RejectedExpiredSnapshot extends PlaybackOutcome {
+  const RejectedExpiredSnapshot();
+  @override
+  String toString() => 'RejectedExpiredSnapshot';
 }
 
 final class Failed extends PlaybackOutcome {
@@ -207,6 +376,10 @@ final class Failed extends PlaybackOutcome {
 /// (canonical, or a full random permutation from the injected generator
 /// written before activation) and keeps the current repeat mode. The caller
 /// resolves the membership; the playback model never queries the library.
+/// [PlaySelection] is the same for picked tracks, always with a canonical
+/// start, and [PlayWholeList] for a list a page shows. That one and
+/// [PlayListFrom] bring the read of their list with them, which runs once the
+/// request is admitted: a request or stop that comes during it is newer.
 class PlaybackRequests {
   PlaybackRequests(this._ref);
   final Ref _ref;
@@ -240,19 +413,22 @@ class PlaybackRequests {
   Future<PlaybackOutcome> _submit(PlaybackRequest request) async {
     try {
       return switch (request) {
-        PlayList() => await _replace(
-          empty: request.uuids.isEmpty,
-          prepare: (shuffle, repeat) => _queue.createSessionFromExplicitList(
-            sourceType: request.source.sourceType,
-            sourceArtistId: request.source.artistId,
-            sourceAlbumId: request.source.albumId,
-            trackUuids: request.uuids,
-            currentIndex: request.startIndex,
-            repeatMode: repeat,
-            shuffleEnabled: shuffle,
-            activate: false,
+        PlayList(:final uuids, :final startIndex, :final source) =>
+          await _replace(
+            empty: uuids.isEmpty,
+            prepare: (shuffle, repeat) =>
+                _prepareFrom(startIndex, uuids, source, shuffle, repeat),
           ),
-        ),
+        PlayListFrom(:final read, :final startUuid, :final source) =>
+          await _replace(
+            empty: false,
+            prepare: (shuffle, repeat) async {
+              final uuids = await read();
+              final start = uuids.indexOf(startUuid);
+              if (start < 0) throw const NothingToPlay(RejectedEmpty());
+              return _prepareFrom(start, uuids, source, shuffle, repeat);
+            },
+          ),
         PlayQuery() => await _replace(
           empty: false,
           prepare: (shuffle, repeat) => _queue.createSessionFromQuery(
@@ -271,37 +447,77 @@ class PlaybackRequests {
           ),
         ),
         Enqueue() => await _enqueue(request),
-        PlayCollection() => await _playCollection(request),
+        // A scope that is no collection fails here, before anything is
+        // admitted or prepared.
+        PlayCollection() => await _playMembers(
+          CollectionSource.of(request.collection),
+          request.uuids,
+          request.shuffle,
+        ),
+        PlaySelection() => await _playMembers(
+          const SelectionSource(),
+          request.uuids,
+          ShuffleStart.canonical,
+        ),
+        PlayWholeList(:final read, :final source, :final shuffle) =>
+          await _replace(
+            empty: false,
+            prepare: (_, repeat) async =>
+                _prepareMembers(source, await read(), shuffle, repeat),
+          ),
       };
     } catch (error) {
       return Failed(error);
     }
   }
 
-  Future<PlaybackOutcome> _playCollection(PlayCollection request) {
-    // A scope that is no collection fails here, before anything is admitted
-    // or prepared.
-    final source = CollectionSource.of(request.collection);
-    final random = request.shuffle == ShuffleStart.random;
-    return _replace(
-      empty: request.uuids.isEmpty,
-      prepare: (_, repeat) => _queue.createSessionFromExplicitList(
-        sourceType: source.sourceType,
-        sourceArtistId: source.artistId,
-        sourceAlbumId: source.albumId,
-        trackUuids: request.uuids,
-        currentIndex: 0,
-        repeatMode: repeat,
-        shuffleEnabled: random,
-        playOrder: random
-            ? _ref
-                  .read(queueOrderManagerProvider)
-                  .initializeShuffled(
-                    List.generate(request.uuids.length, (i) => i),
-                  )
-            : null,
-        activate: false,
-      ),
+  Future<int> _prepareFrom(
+    int startIndex,
+    List<String> uuids,
+    QueueSource source,
+    bool shuffle,
+    String repeatMode,
+  ) => _queue.createSessionFromExplicitList(
+    sourceType: source.sourceType,
+    sourceArtistId: source.artistId,
+    sourceAlbumId: source.albumId,
+    trackUuids: uuids,
+    currentIndex: startIndex,
+    repeatMode: repeatMode,
+    shuffleEnabled: shuffle,
+    activate: false,
+  );
+
+  Future<PlaybackOutcome> _playMembers(
+    QueueSource source,
+    List<String> uuids,
+    ShuffleStart shuffle,
+  ) => _replace(
+    empty: uuids.isEmpty,
+    prepare: (_, repeat) => _prepareMembers(source, uuids, shuffle, repeat),
+  );
+
+  Future<int> _prepareMembers(
+    QueueSource source,
+    List<String> uuids,
+    ShuffleStart shuffle,
+    String repeatMode,
+  ) {
+    final random = shuffle == ShuffleStart.random;
+    return _queue.createSessionFromExplicitList(
+      sourceType: source.sourceType,
+      sourceArtistId: source.artistId,
+      sourceAlbumId: source.albumId,
+      trackUuids: uuids,
+      currentIndex: 0,
+      repeatMode: repeatMode,
+      shuffleEnabled: random,
+      playOrder: random
+          ? _ref
+                .read(queueOrderManagerProvider)
+                .initializeShuffled(List.generate(uuids.length, (i) => i))
+          : null,
+      activate: false,
     );
   }
 
@@ -393,9 +609,13 @@ class PlaybackRequests {
       expectedSessionId: sessionId,
       sinceSubmitted: sinceSubmitted,
     );
-    return result == EnqueueResult.applied
-        ? Accepted(sessionId)
-        : const Superseded();
+    return switch (result) {
+      EnqueueApplied(:final addition) => Accepted(
+        sessionId,
+        addition: addition,
+      ),
+      EnqueueSuperseded() => const Superseded(),
+    };
   }
 
   Future<PlaybackOutcome> _replace({
@@ -412,21 +632,17 @@ class PlaybackRequests {
     _replacements = Future.wait([previous, settled.future]);
     int? prepared;
     try {
-      // Never prepared before this scope's startup prune (it would delete
-      // the prepared session).
-      try {
-        await _queue.pruneInactiveSessionsOnce();
-      } on BindingFencedException {
-        // no session store; preparing fails the same way below
-      }
+      await _pruneBeforePreparing();
       final state = _ref.read(queuePlayerProvider);
       try {
         prepared = await prepare(
           state.shuffle.shuffleOn,
           state.queue.repeatMode.name,
         );
-      } on NothingToQueue {
-        return const RejectedEmpty(); // any other error is a failure
+      } catch (error) {
+        if (!player.isCurrentRequest(revision)) return const Superseded();
+        if (_rejectionOf(error) case final rejection?) return rejection;
+        rethrow;
       }
       final sessionId = prepared;
       if (!player.isCurrentRequest(revision)) {
@@ -477,6 +693,24 @@ class PlaybackRequests {
       rethrow;
     } finally {
       settled.complete();
+    }
+  }
+
+  /// How a request ends when preparing its queue threw [error]; null when that
+  /// is a failure.
+  static PlaybackOutcome? _rejectionOf(Object error) => switch (error) {
+    NothingToQueue() => const RejectedEmpty(),
+    NothingToPlay(:final outcome) => outcome,
+    _ => null,
+  };
+
+  /// Nothing is prepared before this scope's startup prune, which would delete
+  /// the prepared session.
+  Future<void> _pruneBeforePreparing() async {
+    try {
+      await _queue.pruneInactiveSessionsOnce();
+    } on BindingFencedException {
+      // No session store: preparing fails the same way.
     }
   }
 

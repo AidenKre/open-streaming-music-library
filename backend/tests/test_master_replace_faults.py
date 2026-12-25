@@ -1098,13 +1098,13 @@ def test_a_failed_read_while_remembering_the_old_file_still_answers_success(
     failed = []
 
     def busy_once(*args: object, **kwargs: object) -> list[dict]:
-        """Fails the first read made by settle_old_master (other callers read
+        """Fails the first read made by settle_old_masters (other callers read
         the journal too, before the commit)."""
         frame, callers = sys._getframe(1), set()
         while frame is not None:
             callers.add(frame.f_code.co_name)
             frame = frame.f_back
-        if not failed and "settle_old_master" in callers:
+        if not failed and "settle_old_masters" in callers:
             failed.append(True)
             raise sqlite3.OperationalError("database is locked")
         return real_list(*args, **kwargs)

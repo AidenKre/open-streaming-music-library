@@ -54,6 +54,14 @@ class LibraryFixture {
     }
   }
 
+  /// The tracks [uuids] leave the library, as after a sync.
+  Future<void> remove(List<String> uuids) async {
+    await (db.delete(
+      db.trackmetadata,
+    )..where((t) => t.uuidId.isIn(uuids))).go();
+    await (db.delete(db.tracks)..where((t) => t.uuidId.isIn(uuids))).go();
+  }
+
   Future<TrackUI> track(String uuid) async {
     final rows = await db.getTrackByUuid(uuid);
     return TrackUI.fromQueryRow(rows.single);

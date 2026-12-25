@@ -1,7 +1,9 @@
-import 'package:drift/drift.dart' show ApplyInterceptor, QueryInterceptor;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryInterceptor, QueryRow;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/repositories/collection_ordering.dart';
 
 /// A fresh in-memory [AppDatabase], opened through the normal `onCreate`.
 /// With [interceptor] every statement goes through it, once. With
@@ -30,4 +32,39 @@ class _TestAppDatabase extends AppDatabase {
 
   @override
   Future<void> close() => _closing ??= super.close();
+}
+
+extension ListedArtists on AppDatabase {
+  /// The artists in the order the app lists them.
+  Stream<List<QueryRow>> watchArtistsByName({
+    int? limit,
+    bool downloadedOnly = false,
+  }) => watchArtists(
+    orderBy: CollectionOrdering.artistsByName,
+    limit: limit,
+    downloadedOnly: downloadedOnly,
+  );
+}
+
+extension WrittenRows on AppDatabase {
+  /// How many rows this database has written since it was opened.
+  Future<int> rowsWritten() async {
+    final row = await customSelect('SELECT total_changes() AS n').getSingle();
+    return row.read<int>('n');
+  }
+}
+
+extension AlbumReads on AppDatabase {
+  /// The first value of [watchAlbums].
+  Future<List<QueryRow>> getAlbums({
+    int? artistId,
+    List<AlbumOrderParameter> orderBy = const [],
+    int? limit,
+    bool downloadedOnly = false,
+  }) => watchAlbums(
+    artistId: artistId,
+    orderBy: orderBy,
+    limit: limit,
+    downloadedOnly: downloadedOnly,
+  ).first;
 }
