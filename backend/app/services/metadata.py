@@ -2,11 +2,13 @@ import json
 import logging
 import math
 import os
+import unicodedata
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
 from pathlib import Path
+from typing import Any
 
 from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
@@ -39,6 +41,9 @@ SHORT_PROBE_MAX_STDOUT_BYTES = 64 * 1024
 COVER_ART_MAX_BYTES = 16 * 1024 * 1024
 COVER_ART_MAX_PIXELS = 36_000_000
 
+# The tags that may hold a total after the number.
+_NUMBER_TAGS = frozenset(spec.file_tag for spec in EDIT_FIELD_SPECS if spec.value_type == "int")
+
 
 class TagWriteError(Exception):
     """Raised when writing tags to a master file fails (ffmpeg non-zero exit,
@@ -62,11 +67,9 @@ class TagReadbackError(TagWriteError):
 def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
     """Map DB columns to ffmpeg metadata keys for the columns present in
     ``fields``: a present ``None`` clears the tag, an absent column leaves the
-    file's tag untouched (the caller decides which columns to reconcile).
+    file's tag untouched (the caller decides which columns to give).
     ``year``/``date`` both target the file's ``date`` tag — an explicit
-    ``date`` wins, else ``year``. Shared by the PATCH tag-reconcile path and
-    the conversion tag-baking (which reconciles every editable column,
-    not just the ones a PATCH touched)."""
+    ``date`` wins, else ``year``."""
     tags: dict[str, str | None] = {}
     for spec in EDIT_FIELD_SPECS:
         if spec.key not in fields or (spec.key == "year" and "date" in fields):
@@ -93,6 +96,45 @@ def is_wav(file_path: Path) -> bool:
     return file_path.suffix.lower() == ".wav"
 
 
+def _probe_for_write(path: Path, options: ToolOptions) -> dict | None:
+    """ffprobe's answer under the options of a tag write. Raises ProbeUnavailable."""
+    with tool_options(options), probe_unavailable_raises():
+        return ffprobe_for_metadata(path, options.input_format)
+
+
+def _with_total(number: str, in_file: object) -> str:
+    """``number`` with the total that follows the number in the file's tag."""
+    total = _parse_track_number(str(in_file).partition("/")[2])
+    return f"{number}/{total}" if total else number
+
+
+def _tags_to_write(
+    source: Path, tags: dict[str, str | None], unedited: Collection[str], options: ToolOptions
+) -> dict[str, str | None]:
+    """``tags`` without the ``unedited`` ones ``source`` has already, the numbers with
+    the totals it has. The file is read only when that can change something."""
+    if not unedited and not any(tags.get(tag) for tag in _NUMBER_TAGS):
+        return tags
+    try:
+        # A file ffprobe refuses has no tags to keep: ffmpeg refuses it with its own reason.
+        probed = _probe_for_write(source, options) or {}
+    except ProbeUnavailable as e:
+        raise TagWriteError("the file's tags could not be read") from e
+    metadata = build_track_metadata(probed)
+    as_read = {} if metadata is None else build_ffmpeg_tags(metadata.model_dump())
+    in_file = _format_tags(probed)
+    return {
+        tag: _with_total(value, in_file.get(tag)) if value and tag in _NUMBER_TAGS else value
+        for tag, value in tags.items()
+        if tag not in unedited or _nfc(value) != _nfc(as_read.get(tag))
+    }
+
+
+def _nfc(text: str | None) -> str | None:
+    """``text`` in the Unicode form the library stores names in."""
+    return None if text is None else unicodedata.normalize("NFC", text)
+
+
 def write_metadata_tags(
     source: Path,
     dest: Path,
@@ -105,8 +147,10 @@ def write_metadata_tags(
 
     ``tags`` maps ffmpeg metadata keys to values; ``None`` (or "") clears the
     tag. Uses ``-map 0 -c copy -map_metadata 0`` so every stream — including the
-    attached-pic cover-art stream — and all unedited tags are preserved; only
-    the named tags are overwritten. Because the audio bytes are unchanged, the
+    attached-pic cover-art stream — and every tag not named is preserved. The tags
+    of ``unedited`` are the library's values of fields nobody edited: each is written
+    only where the file says something else. A number keeps the total the file has
+    after it ("5/12"). Because the audio bytes are unchanged, the
     ``(uuid, quality)``-keyed encoded cache stays valid across an edit. Verifies
     by re-probing ``dest`` and raises ``TagWriteError`` on any failure; ``dest``
     is removed then, so a failed write leaves nothing behind.
@@ -114,8 +158,7 @@ def write_metadata_tags(
     conversion job's tag-baking pass to be cancelled — see
     ``FfmpegProcessRegistry``; ``options.input_format`` forces an upload's demuxer.
     """
-    if unedited:
-        raise NotImplementedError
+    tags = _tags_to_write(source, tags, unedited, options)
     cmd = [
         "ffmpeg",
         "-hide_banner",
@@ -160,8 +203,7 @@ def write_metadata_tags(
     # corrupt remux). Field-level verification is intentionally light — ffmpeg
     # normalizes some tag spellings, so we confirm probe-ability, not equality.
     try:
-        with tool_options(options), probe_unavailable_raises():
-            reprobed = ffprobe_for_metadata(dest, options.input_format)
+        reprobed = _probe_for_write(dest, options)
     except ProbeUnavailable as e:
         dest.unlink(missing_ok=True)
         raise TagReadbackError("re-probe of written file failed") from e
@@ -367,9 +409,13 @@ def ffprobe_for_metadata(
         return _probe_unavailable("ffprobe answered garbage", e)
 
 
+def _format_tags(json_data: dict) -> dict[str, Any]:
+    """The file's tags in ffprobe's answer, their names in lower case."""
+    return {k.lower(): v for k, v in json_data.get("format", {}).get("tags", {}).items()}
+
+
 def build_track_metadata(json_data: dict) -> TrackMetaData | None:
-    raw_format_tags = json_data.get("format", {}).get("tags", {})
-    format_tags = {k.lower(): v for k, v in raw_format_tags.items()}
+    format_tags = _format_tags(json_data)
     streams = json_data.get("streams", {})
 
     audio_stream = None
