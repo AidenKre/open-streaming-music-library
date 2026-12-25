@@ -50,7 +50,7 @@ void _manageTests() => group('the scripted run', () {
         'Salt Line',
         'No results for “quasar”.',
         '3 selected',
-        'Delete 3 tracks?',
+        'Delete 3 tracks from the server permanently',
       ]),
       const [
         ['Salt Line'],
@@ -60,7 +60,7 @@ void _manageTests() => group('the scripted run', () {
         ['Salt Line', '3 selected'],
         ['Salt Line'],
         ['Salt Line', '3 selected'],
-        ['Delete 3 tracks?'],
+        ['Delete 3 tracks from the server permanently'],
       ],
     );
   });

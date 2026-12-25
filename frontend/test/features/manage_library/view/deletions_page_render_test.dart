@@ -133,8 +133,7 @@ void _stateTests() {
         tester,
         state,
         name: name,
-        expectDrawn: (_) =>
-            expect(linesReading(tester, shown), isNotEmpty, reason: shown),
+        expectDrawn: (_) => expect(find.text(shown), findsOneWidget),
       );
     });
   }

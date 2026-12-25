@@ -19,7 +19,7 @@ import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/run_once_track_sync.dart';
 import '../browse_harness.dart' show teardownTree;
 import '../fake_track_selection_controls.dart';
-import 'fake_manage_library_controls.dart';
+import 'fake_deletion_review_controls.dart';
 
 const _confirmButton = Key('confirm-deletion');
 const _dialog = Key('deletion-confirmation');

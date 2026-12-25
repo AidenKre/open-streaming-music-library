@@ -256,23 +256,4 @@ void main() {
       );
     });
   });
-
-  group('receipt status (server summary strings)', () {
-    test('known statuses read plainly; an unknown one is never echoed', () {
-      final texts = [
-        for (final s in [
-          'pending',
-          'running',
-          'succeeded',
-          'partial',
-          'failed',
-          'mystery_state',
-        ])
-          receiptStatusText(s),
-      ];
-      texts.forEach(_plain);
-      expect(texts.take(5).toSet().length, 5);
-      expect(texts.last, isNot(contains('mystery')));
-    });
-  });
 }

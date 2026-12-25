@@ -64,7 +64,7 @@ class ScenarioDeletions implements DeleteJobsManager {
 
   /// The server with its [history], which is connected.
   List<Override> get serverOverrides => [
-    libraryToolsApiProvider.overrideWithValue(_ScenarioHistory(history)),
+    libraryToolsApiProvider.overrideWithValue(_ScenarioHistory(this)),
     serverBindingGateProvider.overrideWithValue(_VerifiedServer()),
     serverBlockedProvider.overrideWithValue(ServerBlockedReason.none),
     zoneOffsetProvider.overrideWithValue((_) => Duration.zero),
@@ -162,11 +162,13 @@ class _SampleTracks implements BrowseRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Gives the deletions of [_history], a few at a time. Anything else fails.
+/// Gives the history of [_deletions], a few at a time. Anything else fails.
 class _ScenarioHistory implements LibraryToolsApi {
-  _ScenarioHistory(this._history);
+  _ScenarioHistory(this._deletions);
 
-  final List<DeletionJobDto> _history;
+  final ScenarioDeletions _deletions;
+
+  List<DeletionJobDto> get _history => _deletions.history;
 
   static const _pageSize = 5;
 
@@ -200,7 +202,11 @@ class _ScenarioHistory implements LibraryToolsApi {
   Future<DeletionJobDto> getJob(
     String operationUuid, {
     Future<void>? abortTrigger,
-  }) async => _history.firstWhere((job) => job.operationUuid == operationUuid);
+  }) async => _history.firstWhere(
+    (job) =>
+        job.operationUuid == operationUuid &&
+        operationUuid != _deletions.unreadableId,
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -210,6 +216,16 @@ class _ScenarioHistory implements LibraryToolsApi {
 class _VerifiedServer implements ServerBindingGate {
   @override
   bool get isVerifiedNow => true;
+
+  @override
+  BindingGateState get state =>
+      const BindingVerified(token: 'token', instanceId: null);
+
+  @override
+  Stream<BindingGateState> get states => const Stream.empty();
+
+  @override
+  bool get lastVerdictFailed => false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

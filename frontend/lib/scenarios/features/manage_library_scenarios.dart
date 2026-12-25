@@ -10,10 +10,12 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/scenarios/fakes/deletion_fakes.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/scenarios/push_opener.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
 /// The Manage library page and the Deletions page with their real view models,
@@ -38,11 +40,16 @@ List<Scenario> manageLibraryScenarios() => const [
 
 /// Holds what the steps of a run read the commands with.
 class _Run {
+  _Run({this.opensPages = false});
+
+  /// Whether a page is opened on top, and no sheet.
+  final bool opensPages;
+
   late final WidgetRef _ref;
 
-  SwitchOpener open(BuildContext context, WidgetRef ref) {
+  DestinationOpener open(BuildContext context, WidgetRef ref) {
     _ref = ref;
-    return SwitchOpener(context, ref);
+    return opensPages ? PushOpener(context) : SwitchOpener(context, ref);
   }
 
   ScenarioStep manage(
@@ -73,7 +80,7 @@ ScenarioScreen _manageScreen(
   List<ScenarioStep> Function(_Run run) stepsOf, {
   bool deletes = true,
 }) {
-  final run = _Run();
+  final run = _Run(opensPages: !deletes);
   final deletions = ScenarioDeletions(history: _history);
   return ScenarioScreen(
     home: const ManageLibraryPage(),

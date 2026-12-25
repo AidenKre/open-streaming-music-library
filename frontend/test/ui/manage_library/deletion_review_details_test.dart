@@ -14,7 +14,7 @@ import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
 
 import '../../helpers/fake_library_tools_api.dart';
 import '../browse_harness.dart' show teardownTree;
-import 'fake_manage_library_controls.dart';
+import 'fake_deletion_review_controls.dart';
 
 DeletionPreview _preview(String uuid) => DeletionPreview.fromServer(
   [DeletionCandidate(uuid, 1)],

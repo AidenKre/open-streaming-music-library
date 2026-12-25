@@ -95,7 +95,10 @@ void _pickTests() => group('picked tracks', () {
       expect(find.text(readyText), findsOneWidget);
       expect(
         typedIn(tester, find.byType(SelectBar)),
-        allOf(contains('3selected'), contains('10:33·76MBontheserver')),
+        allOf(
+          contains('3selected'),
+          contains(width < 600 ? '10:33·76MB' : '10:33·76MBontheserver'),
+        ),
       );
       await tester.tap(buttonNamed('Review deletion'));
       await tester.tap(buttonNamed('Clear'));
@@ -209,7 +212,9 @@ void _listTests() => group('the list', () {
         width: 390,
         height: 844,
       );
-      await tester.dragFrom(const Offset(200, 700), Offset(0, -offset));
+      if (offset > 0) {
+        await tester.dragFrom(const Offset(200, 700), Offset(0, -offset));
+      }
       await tester.pump();
       return commands.calls;
     }

@@ -1,12 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
-import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -15,12 +13,11 @@ import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/fakes/settings_fakes.dart';
 import 'package:frontend/scenarios/press.dart';
+import 'package:frontend/scenarios/push_opener.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
 
@@ -215,7 +212,7 @@ ScenarioScreen _inSettings() {
     ],
     opener: (context, openerRef) {
       ref = openerRef;
-      return _PushOpener(context);
+      return PushOpener(context);
     },
     steps: [
       const ScenarioStep(label: 'Settings', action: 'open'),
@@ -290,27 +287,5 @@ ScenarioScreen _quality() {
         run: () async => commands().chooseQuality('128'),
       ),
     ],
-  );
-}
-
-/// Puts a page on top of the one that is shown, as the runner has no tabs.
-class _PushOpener implements DestinationOpener {
-  const _PushOpener(this._context);
-
-  final BuildContext _context;
-
-  @override
-  bool takesPlaceOfScreen(Destination destination) => true;
-
-  @override
-  void open(Destination destination) => unawaited(
-    Navigator.of(_context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => ColoredBox(
-          color: context.osml.color(.background),
-          child: pageToPush(context, destination),
-        ),
-      ),
-    ),
   );
 }

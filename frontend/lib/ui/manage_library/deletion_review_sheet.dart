@@ -14,9 +14,9 @@ const _missingFileEntry = 'Remove missing-file catalog entry';
 /// handed over, false when the sheet was dismissed.
 ///
 /// This does not request the preview itself: call `review.requestPreview()`
-/// first, as the Manage library page does.
+/// first.
 ///
-/// This is also the single-track entry Possible duplicates uses:
+/// Possible duplicates opens it for one track:
 /// create a one-track selection, a review from
 /// `deletionReviewControllerFactoryProvider`, call `requestPreview()`, then
 /// this.

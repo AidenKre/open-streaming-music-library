@@ -20,7 +20,7 @@ import 'package:frontend/ui/selection/track_selection_controller.dart';
 
 import '../../helpers/duplicate_fixtures.dart';
 import '../fake_track_selection_controls.dart';
-import '../manage_library/fake_manage_library_controls.dart';
+import '../manage_library/fake_deletion_review_controls.dart';
 import 'duplicates_test_support.dart';
 
 /// Only the manager's job map: what the page's rules read.

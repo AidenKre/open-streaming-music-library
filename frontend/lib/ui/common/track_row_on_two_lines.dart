@@ -61,7 +61,9 @@ class TrackRowOnTwoLines extends StatelessWidget {
       isWide && row.isInQueue ? row.states() : const [];
 
   List<RowWord> get _besideLines => [
-    if (isWide || row.isInQueue) ...[
+    if (row.factsBeside)
+      ...row.facts(strongInPlay: true)
+    else if (isWide || row.isInQueue) ...[
       if (row.detail case final detail?) RowWord(detail),
       if (!row.isInQueue) ...row.states(isBrief: true, savedWord: 'Downloaded'),
       if (row.isPlaying && !row.isInQueue)

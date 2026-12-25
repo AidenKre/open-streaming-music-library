@@ -46,32 +46,31 @@ void _rowTests() => group('a deletion', () {
     );
     final rows = tester.widgetList<JobRow>(find.byType(JobRow));
     expect(
-      [for (final row in rows) (row.title, row.details, row.status)],
+      [
+        for (final row in rows)
+          (row.title, row.details.join(' | '), row.status),
+      ],
       [
         (
           'Deleting  ·  3 tracks',
-          ['Salt Line, Velvet Notes, Hollow Road'],
+          'Salt Line, Velvet Notes, Hollow Road',
           JobStatus.running,
         ),
         (
           'The server refused the request  ·  1 track',
-          [
-            'Salt Line',
-            'A track in this request is already being deleted. Nothing was '
-                'deleted.',
-            '2 Dec 2026, 6:20 PM',
-          ],
+          'Salt Line | A track in this request is already being deleted. '
+              'Nothing was deleted. | 2 Dec 2026, 6:20 PM',
           JobStatus.incomplete,
         ),
-        ('Sending to the server', isEmpty, JobStatus.running),
+        ('Sending to the server', '', JobStatus.running),
         (
           'Deleted  ·  3 tracks',
-          ['Paper Kite, Tin Mirror, Cold Porch', '2 Dec 2026, 5:12 PM'],
+          'Paper Kite, Tin Mirror, Cold Porch | 2 Dec 2026, 5:12 PM',
           JobStatus.done,
         ),
         (
           'Some tracks were not deleted  ·  2 tracks',
-          ['1 Dec 2026, 9:40 PM'],
+          '1 Dec 2026, 9:40 PM',
           JobStatus.incomplete,
         ),
       ],

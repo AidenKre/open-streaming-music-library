@@ -19,6 +19,22 @@ extension TrackRowWords on TrackRow {
     final length => formatTrackTime(length),
   };
 
+  /// The detail and the length, in the ink of 'Playing' while it plays, and in
+  /// its weight too where they are [strongInPlay].
+  List<RowWord> facts({required bool strongInPlay}) {
+    const playing = RowWord.playing;
+    return [
+      for (final fact in [?detail, ?lengthText])
+        isPlaying
+            ? RowWord(
+                fact,
+                ink: playing.ink,
+                weight: strongInPlay ? playing.weight : null,
+              )
+            : RowWord(fact),
+    ];
+  }
+
   /// How the track stands, as it is typed. A saved one is called [savedWord],
   /// with a tick before it where it [hasTick], and with its quality unless
   /// [isBrief]. Without [hasDownload] nothing is said of the download.

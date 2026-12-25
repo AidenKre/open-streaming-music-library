@@ -18,7 +18,8 @@ class SettingsSection {
 
 /// One row of a section. [isAvailable] (null = always) lets a row react to
 /// capabilities or session state. Rows that open a page navigate through
-/// `openSession`.
+/// `askForDestination`, or `openSession` where the page is not yet a
+/// destination of the app.
 @immutable
 class SettingsRow {
   const SettingsRow({required this.build, this.isAvailable});

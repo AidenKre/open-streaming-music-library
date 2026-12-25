@@ -23,7 +23,7 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 import '../../helpers/duplicate_fixtures.dart';
 import '../../helpers/fake_library_tools_api.dart';
 import '../browse_harness.dart' show teardownTree;
-import '../manage_library/fake_manage_library_controls.dart';
+import '../manage_library/fake_deletion_review_controls.dart';
 import 'fake_duplicates_controls.dart';
 
 const _tool =

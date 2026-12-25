@@ -8,6 +8,7 @@ import 'track_row.dart';
 import 'track_row_on_one_line.dart';
 import 'track_row_on_two_lines.dart';
 import 'track_row_parts.dart';
+import 'track_row_with_facts_beside.dart';
 import 'track_row_words.dart';
 
 /// How a [TrackRow] is drawn.
@@ -91,8 +92,8 @@ class TrackRowFace extends StatelessWidget {
     ),
   );
 
-  Widget _body() => row.factsBeside
-      ? throw UnimplementedError()
+  Widget _body() => row.factsBeside && !_isWide
+      ? TrackRowWithFactsBeside(row)
       : _isOnOneLine
       ? TrackRowOnOneLine(row, isActive: input.isActive)
       : TrackRowOnTwoLines(row, isWide: _isWide, isActive: input.isActive);

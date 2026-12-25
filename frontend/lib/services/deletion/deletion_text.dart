@@ -131,16 +131,6 @@ String unavailableText(DeleteJobsUnavailableReason reason) => switch (reason) {
     'Deletion is not available right now. Try again in a moment.',
 };
 
-/// A server job status, as shown on a receipt.
-String receiptStatusText(String status) => switch (status) {
-  'pending' => 'Waiting to start',
-  'running' => 'In progress',
-  'succeeded' => 'Finished',
-  'partial' => 'Finished with some tracks not deleted',
-  'failed' => 'Failed',
-  _ => 'Status unknown',
-};
-
 /// More tracks selected than one deletion may carry.
 String tooManyTracksText(int limit) =>
     'You can delete up to $limit tracks at a time. Select fewer and delete '
@@ -199,8 +189,7 @@ String notSentText() =>
 
 /// Manage library banner: deletion is available.
 String deletionEnabledBannerText() =>
-    'Server deletion is enabled on this server. Deleting removes music from '
-    'the server permanently.';
+    'Select tracks to delete them from the server';
 
 /// Manage library banner: the server can't be reached to confirm.
 String deletionUnreachableBannerText() =>
