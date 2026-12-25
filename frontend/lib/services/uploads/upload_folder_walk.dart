@@ -54,6 +54,23 @@ class FolderWalkResult {
   final int unreadableAudioFiles;
   final int linksSkipped;
   final int archivesSkipped;
+
+  /// The source of the walked [file]: from the size and time the walk recorded
+  /// (no second stat before the run appears; a file changed since is caught
+  /// by `unchangedSinceSelected`), else as [open] gives it.
+  Future<FileUploadSource> sourceOf(
+    File file, {
+    required Future<FileUploadSource> Function(String path) open,
+  }) async {
+    final stat = audioFileStats[file.path];
+    if (stat == null) return open(file.path);
+    return FileUploadSource(
+      path: file.path,
+      displayName: p.basename(file.path),
+      length: stat.size,
+      mtimeMs: stat.mtimeMs,
+    );
+  }
 }
 
 /// Walks a folder and its subfolders without following links.

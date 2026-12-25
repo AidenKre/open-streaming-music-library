@@ -1,11 +1,11 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/repositories/home_suggestions_service.dart'
     show SuggestionRail;
+import 'package:frontend/services/app_settings.dart' show Setting;
 
-// Home's section ids, the rail-to-section mapping ([homeSectionIdOf]) and
-// the rail engagement value, in a file of their own so the suggestions
-// controller needs neither the Home page nor the feed view. It imports only
-// the `SuggestionRail` enum.
+// Home's section ids, the setting that shows each suggestion rail
+// ([shownSettingOf]) and the rail engagement value, in a file of their own so
+// the suggestions controller needs neither the Home page nor the feed view.
 
 /// Stable Home section ids, in feed order. Reserving an id fixes its
 /// position; it does not render anything until its feature registers a spec.
@@ -29,16 +29,15 @@ abstract final class HomeSectionIds {
   ];
 }
 
-/// The Home section a suggestion rail is shown in (its hide preference too).
-String homeSectionIdOf(SuggestionRail rail) => switch (rail) {
-  SuggestionRail.rediscover => HomeSectionIds.rediscover,
-  SuggestionRail.moreFromArtists => HomeSectionIds.moreFromArtists,
+/// The setting that says whether a suggestion rail is shown on Home.
+Setting<bool> shownSettingOf(SuggestionRail rail) => switch (rail) {
+  SuggestionRail.rediscover => Setting.showRediscover,
+  SuggestionRail.moreFromArtists => Setting.showMoreFromArtists,
 };
 
 /// Whether the user is looking into a rail: at its start offset
 /// or scrolled in, and whether a pointer is down on it.
-@immutable
-class RailEngagement {
+class RailEngagement extends ValueEqual {
   const RailEngagement({required this.atStart, required this.pointerDown});
 
   final bool atStart;
@@ -49,13 +48,7 @@ class RailEngagement {
   bool get atRest => atStart && !pointerDown;
 
   @override
-  bool operator ==(Object other) =>
-      other is RailEngagement &&
-      other.atStart == atStart &&
-      other.pointerDown == pointerDown;
-
-  @override
-  int get hashCode => Object.hash(atStart, pointerDown);
+  List<Object?> get fields => [atStart, pointerDown];
 
   @override
   String toString() =>

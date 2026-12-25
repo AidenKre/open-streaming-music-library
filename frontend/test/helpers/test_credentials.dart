@@ -27,10 +27,8 @@ final signedInOverrides = <Override>[
 /// keychain) that holds nothing; no file is written.
 Override credentialStoreTestOverride() =>
     credentialStoreProvider.overrideWithValue(
-      CredentialStore(
-        secure: FakeSecureBackend(),
-        directory: Directory(
-          '${Directory.systemTemp.path}/osml-no-credentials',
-        ),
+      FakeKeychainStore(
+        FakeSecureBackend(),
+        Directory('${Directory.systemTemp.path}/osml-no-credentials'),
       ),
     );

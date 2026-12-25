@@ -1,0 +1,112 @@
+name: red-green
+
+# The new and changed tests of a pull request, run on the code before it and on the
+# code with it. Not a required check. The script is the base branch's copy, so a pull
+# request cannot loosen it; this file is the pull request's own.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: red-green-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BASE: origin/${{ github.base_ref }}
+  # the pull request's own newest commit, not GitHub's test merge into the base
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  # Finds the code before the change. When there is nothing to run, it says why and
+  # the job below is skipped, so it is neither red nor green.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      script: ${{ steps.script.outputs.commit }}
+      run: ${{ steps.plan.outputs.run }}
+      server: ${{ steps.plan.outputs.server }}
+      app: ${{ steps.plan.outputs.app }}
+      start: ${{ steps.plan.outputs.start }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The base branch's copy of the script
+        id: script
+        run: |
+          if ! git cat-file -e "$BASE:tools/red_green.py" 2>/dev/null; then
+            echo "The base branch has no tools/red_green.py yet, so nothing ran." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$BASE" tools | tar -x -C "$RUNNER_TEMP/base"
+          echo "commit=$(git rev-parse "$BASE")" >>"$GITHUB_OUTPUT"
+      - name: The open pull requests with this base branch
+        if: steps.script.outputs.commit != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base="$BASE_REF" -f per_page=100 \
+            --jq '.[] | "\(.number) \(.head.sha)"' >"$RUNNER_TEMP/pulls"
+      - id: plan
+        if: steps.script.outputs.commit != ''
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        # -I so nothing in the checkout is imported in its place
+        run: >-
+          python3 -I "$RUNNER_TEMP/base/tools/red_green.py" plan --base "$BASE"
+          --head "$HEAD_SHA" --number "$NUMBER" --pulls "$RUNNER_TEMP/pulls"
+          --output "$GITHUB_OUTPUT" --page "$GITHUB_STEP_SUMMARY"
+
+  # Red when a new or changed test does not pass on the new code.
+  red-green:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      SERVER: ${{ needs.plan.outputs.server }}
+      APP: ${{ needs.plan.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: env.SERVER == 'true'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
+      - if: env.APP == 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      # drift's tests open the system sqlite as libsqlite3.so, which only the
+      # development package provides.
+      - if: env.APP == 'true'
+        run: grep -q 'libsqlite3\.so ' <<<"$(ldconfig -p)" || { sudo apt-get update && sudo apt-get install -y libsqlite3-dev; }
+      - name: The new tests on the old and the new code
+        env:
+          SCRIPT: ${{ needs.plan.outputs.script }}
+          START: ${{ needs.plan.outputs.start }}
+        run: |
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$SCRIPT" tools | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/tools/red_green.py" run --base "$BASE" \
+            --head "$HEAD_SHA" --start "$START" --work "$RUNNER_TEMP/red-green" \
+            --page "$GITHUB_STEP_SUMMARY"

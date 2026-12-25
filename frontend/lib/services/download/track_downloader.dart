@@ -21,21 +21,22 @@ import 'package:path/path.dart' as p;
 /// job completed, re-queues it for retry, or fails it.
 ///
 /// On [success], [sizeBytes] holds the number of bytes received. On
-/// [otherFailure], [errorMessage] is the human-readable failure.
+/// [otherFailure], [errorMessage] is the human-readable failure, [isFinal]
+/// says whether the server refused for good (`retryable: false`), and
+/// [serverSentence] is its own sentence for that, shown as it is.
 /// [authRequired] (a 401) is a wait, not a failure: the job stays queued.
 class DownloadOutcome {
   final DownloadOutcomeKind kind;
   final int sizeBytes;
   final String? errorMessage;
-
-  /// The server's own sentence for a refusal it says is final
-  /// (`retryable: false`), shown to the person as it is; null otherwise.
   final String? serverSentence;
+  final bool isFinal;
   const DownloadOutcome._(
     this.kind, {
     this.sizeBytes = 0,
     this.errorMessage,
     this.serverSentence,
+    this.isFinal = false,
   });
 
   static const cancelled = DownloadOutcome._(DownloadOutcomeKind.cancelled);
@@ -48,13 +49,15 @@ class DownloadOutcome {
   static const notVerified = DownloadOutcome._(DownloadOutcomeKind.notVerified);
   static DownloadOutcome success(int sizeBytes) =>
       DownloadOutcome._(DownloadOutcomeKind.success, sizeBytes: sizeBytes);
-  static DownloadOutcome otherFailure(
-    String message, {
-    String? serverSentence,
-  }) => DownloadOutcome._(
+  static DownloadOutcome otherFailure(String message) => DownloadOutcome._(
     DownloadOutcomeKind.otherFailure,
     errorMessage: message,
-    serverSentence: serverSentence,
+  );
+  static DownloadOutcome refused(ApiException e) => DownloadOutcome._(
+    DownloadOutcomeKind.otherFailure,
+    errorMessage: 'HTTP ${e.statusCode}',
+    serverSentence: e.finalRefusalMessage,
+    isFinal: e.retryable == false,
   );
 }
 
@@ -211,10 +214,7 @@ class TrackDownloader {
       );
     } on ApiException catch (e) {
       if (e.statusCode == 401) return DownloadOutcome.authRequired;
-      return DownloadOutcome.otherFailure(
-        'HTTP ${e.statusCode}',
-        serverSentence: e.finalRefusalMessage,
-      );
+      return DownloadOutcome.refused(e);
     } on NetworkException {
       // ApiClient already fired its onNetworkFailure hook for the exhausted
       // handshake; report defensively too in case it wasn't wired.
@@ -613,7 +613,7 @@ class TrackDownloader {
     if (header != null && header.isNotEmpty) return header;
     if (quality == originalQuality) return sourceCodec;
     final mime = contentType?.split(';').first.trim().toLowerCase();
-    if (mime == 'audio/mp4') return 'aac';
+    if (mime == 'audio/mp4') return transcodedCodec;
     return sourceCodec;
   }
 
