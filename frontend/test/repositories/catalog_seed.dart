@@ -1,4 +1,4 @@
-// Explicit-ID catalog and click seeding for the recents and resolver
+// Explicit-ID catalog, click and listen seeding for the recents and resolver
 // tests. Every ID, name and timestamp is chosen by the test, so expected
 // results come from the test's own manifest, never from production SQL.
 import 'package:drift/drift.dart';
@@ -32,8 +32,10 @@ class CatalogSeed {
         ),
       );
 
-  /// A synced track. [art] sets `has_album_art` + `cover_art_id`;
-  /// [downloaded] records a local file, [damaged] marks it damaged too.
+  /// A synced track. [masterSize] is the size of its file on the server;
+  /// [art] sets `has_album_art` + `cover_art_id`; [downloaded] records a local
+  /// file of [fileSize] bytes in [quality], [damaged] marks it damaged too.
+  /// [unknown] names the metadata keys left without a value.
   Future<void> track(
     String uuid, {
     int? artistId,
@@ -42,29 +44,42 @@ class CatalogSeed {
     String? title,
     String? artistName,
     String? albumName,
+    int? year,
+    int createdAt = 1700000000,
     int? art,
+    double? duration = 180.0,
+    String? codec,
+    int? sampleRate = 44100,
     bool downloaded = false,
     bool damaged = false,
+    int? fileSize,
+    int? masterSize,
+    String? quality,
+    Set<String> unknown = const {},
   }) async {
     final dto = ClientTrackDto.fromJson({
       'uuid_id': uuid,
-      'created_at': 1700000000,
+      'created_at': createdAt,
       'last_updated': 1700000100,
       'revision': 1,
+      'master_size': masterSize,
       'metadata': {
         'title': title ?? 'Track $uuid',
         'artist': artistName ?? 'artist-$artistId',
         'album': albumName ?? 'album-$albumId',
+        'year': year,
         'artist_id': artistId,
         'album_id': albumId,
         'track_number': trackNumber,
         'disc_number': 1,
-        'duration': 180.0,
+        'codec': codec,
+        'duration': duration,
         'bitrate_kbps': 320.0,
-        'sample_rate_hz': 44100,
+        'sample_rate_hz': sampleRate,
         'channels': 2,
         'has_album_art': art != null,
         'cover_art_id': art,
+        for (final key in unknown) key: null,
       },
     });
     await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
@@ -74,12 +89,35 @@ class CatalogSeed {
         TracksCompanion(
           filePath: Value('/local/$uuid.flac'),
           damagedFilePath: Value(damaged ? '/local/$uuid.flac' : null),
+          fileSizeBytes: Value(fileSize),
+          downloadedQuality: Value(quality),
         ),
       );
     }
   }
 
   var _seq = 0;
+
+  /// One finished listen of track [uuid].
+  Future<void> play(
+    String uuid, {
+    required double seconds,
+    double length = 180,
+    int at = 1,
+  }) => db
+      .into(db.historyEvents)
+      .insert(
+        HistoryEventsCompanion.insert(
+          eventUuid: 'ev-${(_seq++).toString().padLeft(6, '0')}',
+          kind: 'play',
+          entityType: 'track',
+          entityRef: uuid,
+          occurredAt: at,
+          secondsPlayed: Value(seconds),
+          trackLength: Value(length),
+          pendingUpload: false,
+        ),
+      );
 
   /// One `clicked` history row. [eventUuid] defaults to a fresh unique
   /// value; pass it to pin tie order.
@@ -99,6 +137,29 @@ class CatalogSeed {
           entityRef: ref,
           occurredAt: at,
           pendingUpload: false,
+        ),
+      );
+
+  /// One listen of [seconds] that started at [at], to a [track] of [length]
+  /// seconds.
+  Future<void> listen(
+    int at,
+    double seconds, {
+    String track = 't-1',
+    double length = 200,
+    bool pending = false,
+  }) => db
+      .into(db.historyEvents)
+      .insert(
+        HistoryEventsCompanion.insert(
+          eventUuid: 'listen-${_seq++}',
+          kind: 'play',
+          entityType: 'track',
+          entityRef: track,
+          occurredAt: at,
+          secondsPlayed: Value(seconds),
+          trackLength: Value(length),
+          pendingUpload: pending,
         ),
       );
 }

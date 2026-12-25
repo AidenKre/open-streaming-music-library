@@ -24,7 +24,7 @@ import pytest
 import tests.conversion_fixtures as conv
 from app.core import durable_fs
 from app.models.track import Track
-from app.services.track_edit import WriteMode
+from app.models.write_mode import WriteMode
 from app.services.track_editor import MasterWriteError, reconcile_journal
 from tests.conversion_fixtures import _FakeCoordinator
 from tests.identity_editor_fixtures import _editor, _world

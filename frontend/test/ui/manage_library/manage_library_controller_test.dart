@@ -226,7 +226,7 @@ void main() {
       expect(m.availability, ServerDeleteAvailability.checking);
     });
 
-    test('review r1: a failed server-info read is unknown (unreachable), '
+    test('a failed server-info read is unknown (unreachable), '
         'never "not offered"', () async {
       await build(feature: () async => throw StateError('info failed'));
       expect(m.availability, ServerDeleteAvailability.unreachable);
@@ -1146,7 +1146,7 @@ void main() {
     });
 
     test('Retry after a failed reload of the first page reloads the first '
-        'page, not the next one (B-06)', () async {
+        'page, not the next one', () async {
       var n = 0;
       h.api.onListJobs = (after, limit) async {
         n++;
