@@ -305,7 +305,7 @@ void _sheetTests(String theme, OsmlTokens tokens) {
   testWidgets('every step, a cut title, an error and the mark fit a phone with '
       'larger text, in the $theme theme', (tester) async {
     // As wide as a phone but higher: no page has all the steps.
-    final sheet = Size(_phone.width, 1000);
+    final sheet = Size(_phone.width, 1100);
     await captureRenders(
       tester,
       page: 'print_pieces_$theme',

@@ -590,6 +590,14 @@ class BrowseRepository {
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
+  /// Live form of [getTracksByUuids].
+  Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) => watchTables(
+    _db,
+    [_db.tracks, _db.trackmetadata],
+    () => getTracksByUuids(uuids),
+    quietTime: burstQuietTime,
+  );
+
   // ── Search ──────────────────────────────────────────────────────────────
 
   /// The one search used by every search surface: the global Search page

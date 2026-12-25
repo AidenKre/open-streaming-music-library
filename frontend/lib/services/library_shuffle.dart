@@ -11,12 +11,22 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
 final _everyTrack = ListQuery(kind: MediaKind.tracks);
+final _everyDownload = ListQuery(
+  kind: MediaKind.tracks,
+  filter: LibraryFilter.downloaded,
+);
 
 /// Every track of the library on this device.
 final wholeLibrary = QueryList(_everyTrack);
 
 /// How many tracks the library on this device has.
 final libraryTrackCountProvider = listCountProvider(_everyTrack);
+
+/// Every downloaded track of the library.
+final downloadedLibrary = QueryList(_everyDownload);
+
+/// How many tracks of the library are downloaded.
+final downloadedTrackCountProvider = listCountProvider(_everyDownload);
 
 /// The button that shuffles [wholeLibrary], never busy. Null while the library
 /// has no tracks, or has not been read.

@@ -1,5 +1,4 @@
 import 'package:frontend/models/app/sync_line.dart';
-import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/list_query.dart';
@@ -91,33 +90,16 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query) {
 }
 
 /// The facts of all artists read so far of a list of artists, by their id.
-/// While those of more artists are read, it has the ones from before.
 final _artistFactsProvider = StreamProvider.autoDispose
-    .family<Map<int, ArtistFacts>, ListQuery>((ref, query) {
-      final artistIds = ref.watch(
-        libraryRowsProvider(query).select(
-          // A set: other places in the list need no other facts.
-          (window) => ByContent({
-            for (final item in window.items)
-              if (item case ArtistItem(:final artist)) artist.id,
-          }),
-        ),
-      );
-      return ref
-          .watch(browseRepositoryProvider)
-          .watchArtistFacts(
-            artistIds.value,
-            downloadedOnly: query.filter == LibraryFilter.downloaded,
-          );
-    });
+    .family<Map<int, ArtistFacts>, ListQuery>(
+      (ref, query) =>
+          watchFactsOfArtists(ref, libraryRowsProvider(query), query),
+    );
 
-/// The search text of the page. It tells its listeners each time the text
-/// became another one.
-final librarySearchTextProvider = Provider.autoDispose<SearchText>((ref) {
-  final searchText = SearchText(onChanged: (_) => ref.notifyListeners());
-  ref.onDispose(searchText.dispose);
-  return searchText;
-});
+/// The search text of the page.
+final librarySearchTextProvider = Provider.autoDispose<SearchText>(
+  startSearchText,
+);
 
 /// What is picked on the page, on every tab.
 final librarySelectionProvider = Provider<LibrarySelection>(

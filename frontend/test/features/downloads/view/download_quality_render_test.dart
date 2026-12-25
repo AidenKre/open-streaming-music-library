@@ -14,12 +14,14 @@ import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/design/choice_list.dart';
-import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/panel_route.dart';
+import 'package:frontend/ui/design/pressable.dart';
+import 'package:frontend/ui/design/torn_sheet.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/osml_themes.dart';
+import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/shell/sample_app_frame.dart';
 import '../../album/view/album_page_stage.dart'
     show albumFakes, albumState, shownAlbum;
@@ -36,11 +38,13 @@ void main() {
 
   _onceTests();
   _defaultTests();
+  _largeTextTests();
   _rowTests();
 }
 
-/// Opens the question over [page], and checks that its parts stand as on the
-/// approved sheet.
+/// Opens the question over [page], and has [expectDrawn] look at it. Unless a
+/// test says otherwise, that checks that its parts stand as on the approved
+/// sheet.
 Future<void> _draw(
   WidgetTester tester,
   Widget page,
@@ -48,7 +52,9 @@ Future<void> _draw(
   required String name,
   required ShellTab tab,
   String theme = 'dark',
+  double textScale = 1,
   required List<Override> overrides,
+  void Function(WidgetTester tester, Size window) expectDrawn = _expectSheet,
 }) => drawInSampleFrame(
   tester,
   page,
@@ -56,6 +62,7 @@ Future<void> _draw(
   name: name,
   tab: tab,
   theme: theme,
+  textScale: textScale,
   overrides: [...overrides, ...qualityFakes(prompt)],
   prepare: (_) async {
     unawaited(
@@ -66,22 +73,65 @@ Future<void> _draw(
     );
     await tester.pumpAndSettle();
   },
-  expectDrawn: (window) => _expectSheet(tester, window),
+  expectDrawn: (window) => expectDrawn(tester, window),
 );
 
 void _expectSheet(WidgetTester tester, Size window) {
-  double middleOf(String text) => linesReading(tester, text).single.center.dy;
-  final purpose = tester.getCenter(find.textContaining('For ').hitTestable());
-  // On the approved sheet, from the middle of what the choice is for.
-  final (first, last) = window == compactWindow ? (56.0, 272.0) : (57.5, 273.5);
-  expect(middleOf('Original') - purpose.dy, closeTo(first, 2));
-  expect(middleOf('128 kbps') - purpose.dy, closeTo(last, 2));
+  final paper = tester.getRect(find.byType(TornSheet));
+  Rect onPaper(Finder part) =>
+      tester.getRect(part).shift(Offset.zero - paper.topLeft);
+  Matcher at(Rect place) => rectMoreOrLessEquals(place, epsilon: 1);
 
-  final sheet = tester.getRect(find.byType(Dialog));
-  final row = tester.getRect(find.byType(ChoiceList<String>));
-  final margin = window == compactWindow ? 26.0 : 36.0;
-  expect(row.left - sheet.left, moreOrLessEquals(margin));
-  expect(sheet.right - row.right, moreOrLessEquals(margin));
+  // Everything from the top left corner of the approved sheet.
+  final isCompact = window == compactWindow;
+  final (:size, :name, :nameWidth, :purpose, :firstRow, :cancel) = isCompact
+      ? (
+          size: const Size(342, 480),
+          name: 47.0,
+          nameWidth: 199.0,
+          purpose: 94.0,
+          firstRow: const Rect.fromLTWH(26, 134, 290, 48),
+          cancel: const Rect.fromLTWH(91, 412, 160, 48),
+        )
+      : (
+          size: const Size(420, 494),
+          name: 52.0,
+          nameWidth: 256.0,
+          purpose: 103.5,
+          firstRow: const Rect.fromLTWH(36, 146, 348, 48),
+          cancel: const Rect.fromLTWH(105, 424, 210, 48),
+        );
+  expect(paper.left, closeTo(isCompact ? 16 : 430, 0.1));
+  expect(paper.width, closeTo(size.width, 0.1));
+  expect(paper.height, closeTo(size.height, 1.5));
+
+  final title = linesReading(tester, 'DOWNLOAD QUALITY').single;
+  expect(title.center.dy - paper.top, closeTo(name, 2));
+  expect(title.width, closeTo(nameWidth, 1));
+  final whatFor = find.textContaining('For ').hitTestable();
+  expect(onPaper(whatFor).center.dy, closeTo(purpose, 2));
+
+  for (final (index, title) in const [
+    'Original',
+    '320 kbps',
+    '256 kbps',
+    '192 kbps',
+    '128 kbps',
+  ].indexed) {
+    final row = find.descendant(
+      of: find.byType(ChoiceList<String>),
+      matching: find.ancestor(
+        of: find.text(title),
+        matching: find.byType(Pressable),
+      ),
+    );
+    expect(
+      onPaper(row),
+      at(firstRow.translate(0, 54.0 * index)),
+      reason: title,
+    );
+  }
+  expect(onPaper(buttonNamed('Cancel')), at(cancel));
 }
 
 List<Override> _openedSettings(SettingsState state) => [
@@ -128,6 +178,30 @@ void _defaultTests() {
       );
     });
   }
+}
+
+void _largeTextTests() {
+  testWidgets('with the text at 130% the sheet keeps its width and its title '
+      'one line, and the last quality and Cancel stay in view', (tester) async {
+    await _draw(
+      tester,
+      const AlbumPage(album: shownAlbum),
+      approvedOnce,
+      name: 'once_dark',
+      tab: .library,
+      textScale: 1.3,
+      overrides: albumFakes(albumState()),
+      expectDrawn: (tester, window) {
+        final paper = tester.getRect(find.byType(TornSheet));
+        expect(paper.width, closeTo(window == compactWindow ? 342 : 420, 0.1));
+        expect(linesReading(tester, 'DOWNLOAD QUALITY'), hasLength(1));
+        expect(find.text('128 kbps').hitTestable(), findsOneWidget);
+        final lined = paper.deflate(13);
+        final cancel = tester.getRect(buttonNamed('Cancel').hitTestable());
+        expect(lined.expandToInclude(cancel), lined);
+      },
+    );
+  });
 }
 
 /// The page of the approved pictures with the rows of the downloads that the

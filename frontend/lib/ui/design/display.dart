@@ -92,7 +92,10 @@ class Display extends StatelessWidget {
     .artistPlayer ||
     .headingCompact ||
     .heading => .worn,
-    .displaySmall || .displayEmptyCompact || .displayCompact => .twice,
+    .displaySmall ||
+    .displayEmptyCompact ||
+    .displayCompact ||
+    .displayChoiceList => .twice,
     .display || .displayEmpty => .twiceWide,
     .displayLarge || .displayPlayer => error ? .twiceWide : .twiceSlipped,
   };
