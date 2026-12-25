@@ -29,6 +29,8 @@ void main() {
 
   tearDown(() => states.close());
 
+  _positionTests();
+
   test('its own player is built with plugin interruption handling off', () {
     bool? handled;
     JustAudioPreviewEngine.create(
@@ -104,4 +106,39 @@ void main() {
       EngineTransportState(true, EngineProcessingState.completed),
     ]);
   });
+}
+
+void _positionTests() {
+  test('a seek and the positions pass through the plugin', () async {
+    final plugin = _Plugin();
+    when(() => plugin.seek(any())).thenAnswer((_) async {});
+    when(
+      () => plugin.positionStream,
+    ).thenAnswer((_) => Stream.value(const Duration(milliseconds: 1500)));
+    final engine = JustAudioPreviewEngine(plugin);
+
+    await engine.seek(const Duration(seconds: 12));
+
+    verify(() => plugin.seek(const Duration(seconds: 12))).called(1);
+    expect(await engine.positions.first, const Duration(milliseconds: 1500));
+  });
+
+  test(
+    'a failed seek is logged without the token and throws nothing',
+    () async {
+      final plugin = _Plugin();
+      final logs = <String>[];
+      when(() => plugin.setUrl(any())).thenAnswer((_) async => null);
+      when(() => plugin.seek(any())).thenThrow(
+        ja.PlayerException(0, 'http://srv/p?access_token=secret-token', 0),
+      );
+      final engine = JustAudioPreviewEngine(plugin, log: logs.add);
+      await engine.load(Uri.parse('http://srv/p?access_token=secret-token'));
+
+      await engine.seek(const Duration(seconds: 12));
+
+      expect(logs.single, startsWith('preview seek failed'));
+      expect(logs.single, isNot(contains('secret-token')));
+    },
+  );
 }

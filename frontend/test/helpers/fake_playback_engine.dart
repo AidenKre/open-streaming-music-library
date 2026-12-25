@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 // The fake playback engine the queue-player tests drive.
@@ -34,6 +35,9 @@ class FakePlaybackEngine implements PlaybackEngine {
   final List<int> seekedItems = [];
   final List<PlaybackTransitionCause> seekCauses = [];
   int playCalls = 0;
+
+  /// Where the current track stood at each play, seeds that play left out.
+  final playedFrom = <Duration>[];
   int pauseCalls = 0;
   int stopCalls = 0;
 
@@ -318,6 +322,11 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   @override
   Future<void> removeItem(int itemId) async {
+    final error = removeItemError;
+    if (error != null) {
+      removeItemError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     final index = _loadedEntries.indexWhere((entry) => entry.itemId == itemId);
     if (index < 0) return;
     playlistRevision++;
@@ -335,6 +344,11 @@ class FakePlaybackEngine implements PlaybackEngine {
     Duration position = Duration.zero,
     PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
   }) async {
+    final error = seekToItemError;
+    if (error != null) {
+      seekToItemError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     final index = _loadedEntries.indexWhere((entry) => entry.itemId == itemId);
     if (index < 0) {
       throw StateError('Item $itemId is not loaded');
@@ -479,6 +493,12 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   Future<void> play() async {
     playCalls++;
+    final error = playError;
+    if (error != null) {
+      playError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
+    playedFrom.add(_position);
     wantsPlaying = true;
     _lastTransport = EngineTransportState(true, _processing);
   }
@@ -567,11 +587,26 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   Object? replaceFutureEntriesError;
 
+  /// When set, the next [seekToItem] fails with it (one shot).
+  Object? seekToItemError;
+
+  /// When set, the next [play] fails with it (one shot).
+  Object? playError;
+
+  /// When set, the next [removeItem] fails with it (one shot).
+  Object? removeItemError;
+
   /// The engine moved to [itemId] but its item-change event has not been
   /// processed yet (it is still in flight).
   void commitSilently(int itemId) {
     _committedCurrentItemId = itemId;
     _currentLocalIndex = _loadedEntries.indexWhere((e) => e.itemId == itemId);
+  }
+
+  /// The engine plays on to the loaded entry [itemId], and says so.
+  void playOnTo(int itemId) {
+    commitSilently(itemId);
+    _currentItemIdController.add(itemId);
   }
 
   void emitPosition(Duration position) {
@@ -623,6 +658,26 @@ class FakePlaybackEngine implements PlaybackEngine {
     );
   }
 
+  final _playingSoundsController = StreamController<PlayingSound?>.broadcast(
+    sync: true,
+  );
+
+  @override
+  PlayingSound? playingSound;
+
+  @override
+  Stream<PlayingSound?> get playingSounds => _playingSoundsController.stream;
+
+  /// The engine settled on [sound] at [position].
+  void emitPlayingSound(
+    PlayingSound? sound, {
+    Duration position = Duration.zero,
+  }) {
+    playingSound = sound;
+    _position = position;
+    _playingSoundsController.add(sound);
+  }
+
   void emitUnavailableAdvance(UnavailableAdvance event) {
     _unavailableAdvanceController.add(event);
   }
@@ -634,6 +689,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     unawaited(_playerStateController.close());
     unawaited(_positionController.close());
     unawaited(_observationsController.close());
+    unawaited(_playingSoundsController.close());
     unawaited(_sourceFailuresController.close());
     unawaited(_commandFailuresController.close());
     unawaited(_loadEventsController.close());

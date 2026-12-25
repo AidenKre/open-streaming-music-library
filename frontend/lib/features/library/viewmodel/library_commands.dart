@@ -1,0 +1,83 @@
+import 'dart:ui' show Rect;
+
+import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/media_kind.dart';
+
+/// What the user can do on the Library page. A command that the state does not
+/// offer does nothing. So does one that plays, queues or downloads while
+/// another of these is under way.
+///
+/// The id of a row is its `LibraryRow.id` on the tab that is shown.
+abstract interface class LibraryCommands {
+  /// Shows [tab] from its top, in the order it had, with the same search text
+  /// and filter. Does nothing for the tab that is shown.
+  void pressTab(MediaKind tab);
+
+  /// Orders the shown tab by [sort], one of `LibraryState.sorts`. The other
+  /// tabs keep theirs.
+  void chooseSort(LibrarySort sort);
+
+  /// The search field now holds [text]. It counts once the typing pauses.
+  void changeSearchText(String text);
+
+  /// The search field holds [text], which counts at once.
+  void submitSearchText(String text);
+
+  /// Ends the search at once.
+  void clearSearchText();
+
+  /// Turns the Downloaded filter on or off.
+  void pressDownloaded();
+
+  /// Plays every track of the shown list in its order, those not read yet too.
+  void pressPlayAll();
+
+  /// Plays the tracks of [pressPlayAll] in a random order.
+  void pressShuffleAll();
+
+  /// Plays every track of the library in a random order, whatever the page
+  /// shows; offline every one that is on this device.
+  void pressShuffleLibrary();
+
+  /// Plays the artist [id], whatever the search text; with the Downloaded
+  /// filter on only what is on this device of them.
+  void pressPlayArtist(String id);
+
+  /// Plays the tracks of [pressPlayArtist] in a random order.
+  void pressShuffleArtist(String id);
+
+  /// Syncs the library.
+  void pressRefresh();
+
+  /// Opens the settings.
+  void pressSettings();
+
+  /// Reads the shown list again after a failed read. Its rows stay meanwhile.
+  void retry();
+
+  /// Asks for more rows. Ignored until the rows asked for before are there,
+  /// after the last row and after a failed read.
+  void loadMore();
+
+  /// Opens the page of the artist or album [id], or plays the shown list from
+  /// the track or single [id].
+  void tapRow(String id);
+
+  /// Opens the item menu of the row [id] at [anchor].
+  void longPressRow(String id, Rect anchor);
+
+  /// Opens the item menu of the row [id] at [anchor].
+  void rightClickRow(String id, Rect anchor);
+
+  /// Opens the item menu of the row [id] at [anchor].
+  void pressRowMore(String id, Rect anchor);
+
+  /// Play next or Add to queue for the row [id], which it offers while the
+  /// pointer is over it; with the Downloaded filter on only what is on this
+  /// device of it. Any other [action] does nothing.
+  void pressRowAction(String id, ItemActionKind action);
+
+  /// Downloads the track or single [id] in the default quality.
+  void pressRowDownload(String id);
+}

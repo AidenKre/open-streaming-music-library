@@ -1,23 +1,45 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max, min;
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show protected;
+import 'package:frontend/database/statement_ids.dart';
+import 'package:frontend/models/artist_merge_preview.dart';
+import 'package:frontend/models/batch_edit.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
+import 'package:frontend/models/history_event.dart';
+import 'package:frontend/models/indexed_text.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/pending_edit_display.dart';
+import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
+part 'album_edit_rows.dart';
+part 'artist_rename_queries.dart';
 part 'autocomplete_queries.dart';
+part 'batch_edit_queries.dart';
 part 'browse_queries.dart';
 part 'database.g.dart';
 part 'download_state_queries.dart';
 part 'edit_outbox_queries.dart';
+part 'list_track_queries.dart';
+part 'moved_track_queries.dart';
 part 'query_parameters.dart';
 part 'search_index.dart';
 part 'tables.dart';
+part 'track_edit_queries.dart';
 part 'track_sql.dart';
 
 const _historyContentTrigger = '''
@@ -87,19 +109,22 @@ const clearedDownloadColumns = TracksCompanion(
 
 // ── FTS5 virtual table creation statements ──────────────────────────────
 
+/// `remove_diacritics 2` also takes the marks off a letter that has two.
+const _tokenizer = "tokenize='unicode61 remove_diacritics 2'";
+
 // The search tables are contentless (`content=''`): every insert gives the
 // rowid itself (the trackmetadata rowid, the artist id, the album id).
 // `content_rowid='id'` names no column of theirs; it is kept as written.
 const _ftsStatements = [
   "CREATE VIRTUAL TABLE IF NOT EXISTS fts_tracks USING fts5("
       "title, artist_name, album_name, "
-      "content='', content_rowid='id', tokenize='unicode61')",
+      "content='', content_rowid='id', $_tokenizer)",
   "CREATE VIRTUAL TABLE IF NOT EXISTS fts_artists USING fts5("
       "name, "
-      "content='', content_rowid='id', tokenize='unicode61')",
+      "content='', content_rowid='id', $_tokenizer)",
   "CREATE VIRTUAL TABLE IF NOT EXISTS fts_albums USING fts5("
       "name, artist_name, "
-      "content='', content_rowid='id', tokenize='unicode61')",
+      "content='', content_rowid='id', $_tokenizer)",
 ];
 
 String _quoteSqlIdentifier(String identifier) {
@@ -111,14 +136,28 @@ String _quoteSqlIdentifier(String identifier) {
 /// Why an outbox edit was rejected because its track was deleted server-side.
 const trackGoneRejectionReason = 'Track no longer exists on the server';
 
-/// The stored states of an unsent metadata edit (`pending_edits.status`; the
-/// table's column default is the same `pending`). See the column's comment
+/// Why the edit of the whole of [target] was rejected because the server no
+/// longer has it or one of its tracks.
+String collectionGoneRejectionReason(CollectionScope target) =>
+    switch (target) {
+      AlbumScope() =>
+        'The album or one of its tracks is no longer on the server.',
+      ArtistScope() =>
+        'The artist or one of their tracks is no longer on the server.',
+    };
+
+/// The stored states of a metadata edit in the outbox (`pending_edits.status`;
+/// the table's column default is the same `pending`). See the column's comment
 /// for what each means.
 abstract final class PendingEditStatus {
   static const pending = 'pending';
   static const conflicted = 'conflicted';
   static const rejected = 'rejected';
   static const takeServer = 'take_server';
+  static const sent = 'sent';
+
+  /// Those of an edit whose outcome is still open.
+  static const unsettled = [pending, conflicted, sent];
 }
 
 /// The app's local database. The tables declare references and cascades
@@ -135,6 +174,7 @@ abstract final class PendingEditStatus {
     QueueSessionItems,
     QueueSessionPlayOrder,
     PendingEdits,
+    PendingBatchTracks,
     ServerBinding,
     SyncCursors,
     HistoryEvents,
@@ -155,8 +195,14 @@ class AppDatabase extends _$AppDatabase
         _DownloadStateQueries,
         _SearchIndex,
         _BrowseQueries,
-        // Must follow _SearchIndex: its 'on' clause needs that mixin.
-        _EditOutboxQueries
+        _ListTrackQueries,
+        // Must follow _SearchIndex: their 'on' clauses need that mixin.
+        _ArtistRenameQueries,
+        _AlbumEditRows,
+        _EditOutboxQueries,
+        _MovedTrackQueries,
+        _BatchEditQueries,
+        _TrackEditQueries
     implements LocalResettable {
   AppDatabase(super.e);
 
@@ -321,6 +367,18 @@ Future<File> appDatabaseFile() async {
   return File(p.join(dir.path, 'database.db'));
 }
 
+/// Gives SQL the app's own function `indexed_text`, which is [indexedText].
+/// Every connection of an [AppDatabase] needs it, as its `setup`.
+DatabaseSetup get registerSearchFunction =>
+    (raw) => raw.createFunction(
+      functionName: 'indexed_text',
+      deterministic: true,
+      function: (arguments) {
+        final text = arguments.single as String?;
+        return text == null ? null : indexedText(text);
+      },
+    );
+
 /// The app's database connection: a background isolate on
 /// [appDatabaseFile], opened when first used.
 AppDatabaseConnection openAppDatabase() =>
@@ -333,7 +391,10 @@ AppDatabaseConnection openAppDatabase() =>
 /// files, and the next use opens a fresh file at the same path.
 class AppDatabaseConnection extends QueryExecutor {
   AppDatabaseConnection(this._locate, {QueryExecutor Function(File)? open})
-    : _open = open ?? NativeDatabase.createInBackground;
+    : _open = open ?? _openInBackground;
+
+  static QueryExecutor _openInBackground(File file) =>
+      NativeDatabase.createInBackground(file, setup: registerSearchFunction);
 
   final Future<File> Function() _locate;
   final QueryExecutor Function(File) _open;
@@ -451,6 +512,8 @@ TracksCompanion tracksCompanionFromDto(ClientTrackDto dto) {
     createdAt: Value(dto.createdAt),
     lastUpdated: Value(dto.lastUpdated),
     revision: Value(dto.revision),
+    masterSizeBytes: Value(dto.masterSizeBytes),
+    bitDepth: Value(dto.bitDepth),
     // `filePath` is local download state, never owned by the server, so leave
     // it absent — the `/changes` upsert must not clobber it.
     filePath: Value.absent(),
