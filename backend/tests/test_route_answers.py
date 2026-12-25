@@ -36,6 +36,7 @@ from app.services.conversion import (
 )
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import TagWriteError, write_metadata_tags
+from app.services.track_edit_errors import NewFolderRefused
 from app.services.track_editor import MasterSwapPending, MasterWriteError, NameInUse, TrackEditor
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
@@ -468,7 +469,32 @@ def test_get_track_ok(client: AppClient) -> None:
             {"detail": "Edit would leave the track with no title, artist, album, or album artist"},
         ),
         (TagWriteError("tags"), 500, {"detail": "Master file write failed: tags"}),
+        (
+            TagWriteError("tags", is_final=True),
+            422,
+            {
+                "detail": {
+                    "error": "master_write_failed",
+                    "message": "The new tags can't be written to this track's file."
+                    " Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
         (MasterWriteError("move"), 500, {"detail": "Master file write failed: move"}),
+        (
+            NewFolderRefused(),
+            500,
+            {
+                "detail": {
+                    "error": "track_folder_not_writable",
+                    "message": "The server doesn't have permission to write to the folder where"
+                    " this track's file would go. The server's admin needs to fix it."
+                    " Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
         (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
@@ -476,7 +502,9 @@ def test_get_track_ok(client: AppClient) -> None:
         "pending-deletion",
         "empty-edit",
         "tag-write",
+        "tag-write-final",
         "master-write",
+        "new-folder-refused",
         "busy",
     ],
 )
