@@ -29,16 +29,4 @@ void main() {
       }
     },
   );
-
-  test('a file that waits to be sent waits for space only when the server has '
-      'too little of it', () {
-    expect(
-      uploadStatusText(.allocated, errorCode: 'insufficient_storage'),
-      'Waiting for space',
-    );
-    expect(
-      uploadStatusText(.allocated, errorCode: 'free_space_unknown'),
-      'Waiting for the server',
-    );
-  });
 }

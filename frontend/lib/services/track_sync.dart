@@ -188,7 +188,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// result is mapped onto the state that is current AT PUBLISH TIME. [op]
   /// takes the edit/sync mutex itself for all that it writes to the library.
   /// Returns how [op] ended, [NoSyncLine] when it went well; null when it did
-  /// not run or waits for a sign-in or for the right server.
+  /// not run, waits for a sign-in or for the right server, or outlived its
+  /// session.
   Future<SyncLine?> _runGuarded(
     Future<SyncResult> Function(SyncService service) op, {
     bool library = false,
@@ -262,6 +263,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
             ref.read(localCoverArtStoreProvider).removeEachIfUnused(ids, inUse),
       );
       final result = await op(service);
+      if (!ref.mounted) return null;
       const end = NoSyncLine();
       state = AsyncData(
         _publishedState(
@@ -274,6 +276,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       ref.read(ownedFileCleanupRunnerProvider).request('sync');
       return end;
     } catch (e) {
+      if (!ref.mounted) return null;
       final latest = state.value ?? current;
       final committed = service?.committedChanges ?? const SyncResult();
       if ((e is ApiException && e.statusCode == 401) ||

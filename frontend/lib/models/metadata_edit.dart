@@ -97,8 +97,14 @@ class MetadataEdit extends ValueEqual {
   );
 
   /// This edit as it is submitted. An emptied date beside a typed year becomes
-  /// that year: left empty, it would empty the year too.
-  MetadataEdit get submitted => throw UnimplementedError();
+  /// that year, in the four digits a date starts with: left empty, it would
+  /// empty the year too.
+  MetadataEdit get submitted {
+    final year = values['year'];
+    return year != null && isTouched('date') && values['date'] == null
+        ? set('date', '$year'.padLeft(4, '0'))
+        : this;
+  }
 
   /// The touched subset as a plain map — the payload a flush sends (`null`
   /// values included so a clear is transmitted).
