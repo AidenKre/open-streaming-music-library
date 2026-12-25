@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/osml_app.dart';
@@ -113,7 +114,8 @@ void _smokeTests() {
       'of text', (tester) async {
     await smokePage<DownloadQualityPrompt>(
       tester,
-      page: const DownloadQualityDialog(),
+      // The panel that it opens in holds the size of the text.
+      page: const OsmlTextScaleCap(child: DownloadQualityDialog()),
       states: {'default': approvedDefault, 'one download': approvedOnce},
       statusOf: null,
       moreWidths: const [320],

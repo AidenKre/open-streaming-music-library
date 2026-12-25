@@ -6,6 +6,7 @@ library;
 import 'package:frontend/models/app_info.dart'
     show isDownloadedAudioUnchanged, isLosslessCodec;
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/codec_support.dart' show AudioCodecFamily;
 
 const String originalQuality = 'original';
 
@@ -115,5 +116,16 @@ String? qualityLabelOrNull(String? quality) =>
 
 /// What music in [quality] uses: 'AAC · about 144 MB an hour'. A brief one
 /// leaves out 'about'.
-String qualityUsage(String quality, {bool isBrief = false}) =>
-    throw UnimplementedError();
+String qualityUsage(String quality, {bool isBrief = false}) {
+  final kbps = int.tryParse(quality);
+  final (kind, megabytes) = kbps == null
+      ? ('As is', _originalMegabytesAnHour)
+      : (
+          AudioCodecFamily.nameOf(transcodedCodec),
+          (kbps * 1000 / 8 * 3600 / 1000000).round(),
+        );
+  return '$kind · ${isBrief ? '' : 'about '}$megabytes MB an hour';
+}
+
+/// Of a usual FLAC file, with 960 kbps, to the nearest ten.
+const _originalMegabytesAnHour = 430;

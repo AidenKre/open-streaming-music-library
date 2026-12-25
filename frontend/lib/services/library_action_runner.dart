@@ -124,17 +124,25 @@ class LibraryActionRunner {
     return wentThrough;
   }
 
-  /// Downloads the missing tracks of [scope] in the default quality, and tells
-  /// that they are queued or, in the sentence [failure] when one is given, that
-  /// they could not be.
-  Future<void> download(LibraryScope scope, {String? failure}) async {
+  /// Downloads the missing tracks of [scope] in the default quality, or all of
+  /// them in [quality] when one is given, and tells that they are queued or, in
+  /// the sentence [failure] when one is given, that they could not be. Returns
+  /// whether they are queued.
+  Future<bool> download(
+    LibraryScope scope, {
+    String? quality,
+    String? failure,
+  }) async {
     final isQueued = await runOrTell(
-      (actions) => actions.download(scope),
+      (actions) => quality == null
+          ? actions.download(scope)
+          : actions.downloadAtQuality(scope, quality),
       failure: failure ?? downloadFailedMessage(scope),
     );
     if (isQueued) {
       _effects.showToast(ToastMessage(downloadQueuedMessage(scope)));
     }
+    return isQueued;
   }
 
   /// Asks before the [count] downloads of [scope] are deleted from this device,

@@ -13,6 +13,7 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/ui/design/choice_list.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
@@ -38,8 +39,8 @@ void main() {
   _rowTests();
 }
 
-/// Opens the question over [page], and checks that its parts stand below each
-/// other as on the approved sheet.
+/// Opens the question over [page], and checks that its parts stand as on the
+/// approved sheet.
 Future<void> _draw(
   WidgetTester tester,
   Widget page,
@@ -69,17 +70,18 @@ Future<void> _draw(
 );
 
 void _expectSheet(WidgetTester tester, Size window) {
+  double middleOf(String text) => linesReading(tester, text).single.center.dy;
+  final purpose = tester.getCenter(find.textContaining('For ').hitTestable());
+  // On the approved sheet, from the middle of what the choice is for.
+  final (first, last) = window == compactWindow ? (56.0, 272.0) : (57.5, 273.5);
+  expect(middleOf('Original') - purpose.dy, closeTo(first, 2));
+  expect(middleOf('128 kbps') - purpose.dy, closeTo(last, 2));
+
   final sheet = tester.getRect(find.byType(Dialog));
-  double middleOf(String text) =>
-      linesReading(tester, text).single.center.dy - sheet.top;
-  // From the top of the approved sheet to the middle of each line.
-  final (purpose, first, last) = window == compactWindow
-      ? (93.0, 149.0, 365.0)
-      : (103.0, 161.0, 377.0);
-  final said = find.textContaining('For ').hitTestable();
-  expect(tester.getRect(said).center.dy - sheet.top, closeTo(purpose, 3));
-  expect(middleOf('Original'), closeTo(first, 3));
-  expect(middleOf('128 kbps'), closeTo(last, 3));
+  final row = tester.getRect(find.byType(ChoiceList<String>));
+  final margin = window == compactWindow ? 26.0 : 36.0;
+  expect(row.left - sheet.left, moreOrLessEquals(margin));
+  expect(sheet.right - row.right, moreOrLessEquals(margin));
 }
 
 List<Override> _openedSettings(SettingsState state) => [
