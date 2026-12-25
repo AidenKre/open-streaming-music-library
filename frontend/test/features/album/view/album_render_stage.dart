@@ -171,12 +171,13 @@ class _Frame extends StatelessWidget {
   );
 }
 
-/// Scrolls until the slim head has just come, which alone has the title of the
-/// album in small letters.
+/// Scrolls until the slim head has just come: the title of the album in small
+/// letters at the top. The bar of select mode has the same line at the bottom.
 Future<void> scrollToSlimHead(WidgetTester tester) async {
   for (var offset = 380.0; offset <= 700; offset += 4) {
     await scrollAlbumTo(tester, offset);
-    if (linesReading(tester, 'Salt and Signal').isNotEmpty) return;
+    final titles = linesReading(tester, 'Salt and Signal');
+    if (titles.any((line) => line.top < 60)) return;
   }
   fail('The slim head has not come.');
 }

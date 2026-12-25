@@ -215,7 +215,7 @@ void _partTests() {
       textScale: 1.3,
       expectDrawn: (_) {
         for (final (label, drawn) in const [
-          ('Delete downloads', 'Delete downloads'),
+          ('Delete downloads', 'DELETE DOWNLOADS'),
           ('Download album', 'DOWNLOAD ALBUM'),
         ]) {
           final button = tester.getRect(buttonNamed(label));
