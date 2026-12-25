@@ -18,7 +18,7 @@ final class PlayerState extends ValueEqual {
   /// Null while nothing plays.
   final PlayerTrack? track;
 
-  /// What to say under 'Nothing playing'; null while a track plays or when
+  /// What to say under [nothingPlayingTitle]; null while a track plays or when
   /// there is nothing to say.
   final NothingPlayingHint? nothingPlayingHint;
 
@@ -87,6 +87,9 @@ final class PlayerTrack extends ValueEqual {
     unsupportedCodec,
   ];
 }
+
+/// What stands in the place of the title while nothing plays.
+const nothingPlayingTitle = 'Nothing playing';
 
 /// Why nothing plays, or what still can. The first that holds is shown.
 enum NothingPlayingHint {

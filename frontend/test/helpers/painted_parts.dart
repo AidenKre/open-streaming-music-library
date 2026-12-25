@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 /// What draws something, and is painted while [act] runs; each part as often as
 /// it is painted. Those that only hold others are left out.
@@ -18,6 +19,20 @@ Future<List<RenderObject>> partsPaintedDuring(
     debugOnProfilePaint = null;
   }
   return painted;
+}
+
+/// How often what draws something in one of [places] is painted while [act]
+/// runs. The places are looked for when it has ended.
+Future<int> paintsDuring(
+  WidgetTester tester,
+  Finder places,
+  Future<void> Function() act,
+) async {
+  final painted = await partsPaintedDuring(act);
+  final roots = tester.renderObjectList(places).toList();
+  return painted
+      .where((part) => roots.any((root) => isWithin(part, root)))
+      .length;
 }
 
 /// The widgets that are built while [act] runs, each as often as it is built.
@@ -39,9 +54,15 @@ Future<List<Widget>> widgetsBuiltDuring(
   return built;
 }
 
-/// Whether [object] is the last of its branch, so that it draws and does not
-/// only hold others.
+/// Whether [object] draws and does not only hold others: it has a painter, or
+/// it is the last of its branch.
 bool _draws(RenderObject object) {
+  if (object case RenderCustomPaint(
+    :final painter,
+    :final foregroundPainter,
+  ) when (painter ?? foregroundPainter) != null) {
+    return true;
+  }
   var hasChild = false;
   object.visitChildren((_) => hasChild = true);
   return !hasChild;

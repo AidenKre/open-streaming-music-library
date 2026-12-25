@@ -29,32 +29,17 @@ class _CoveredPageState extends State<CoveredPage> with StateAfterBuild {
   PageCover _cover = PageCover.none;
 
   @override
-  void initState() {
-    super.initState();
-    widget.area.pageCover.addListener(_followArea);
-    _takeCover();
-  }
-
-  @override
-  void didUpdateWidget(CoveredPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.area == oldWidget.area) return;
-    oldWidget.area.pageCover.removeListener(_followArea);
-    widget.area.pageCover.addListener(_followArea);
-    _takeCover();
-  }
+  Listenable get followed => widget.area.pageCover;
 
   @override
   void dispose() {
-    widget.area.pageCover.removeListener(_followArea);
     _snapshot.dispose();
     _painter.dispose();
     super.dispose();
   }
 
-  void _followArea() => setStateAfterBuild(_takeCover);
-
-  void _takeCover() {
+  @override
+  void takeFollowed() {
     _cover = widget.area.pageCover.value;
     _snapshot.allowSnapshotting = _cover != PageCover.none;
     _painter.isBlurred = _cover == PageCover.blurred;

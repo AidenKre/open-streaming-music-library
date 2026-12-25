@@ -1,15 +1,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/activity/playback_problem_toasts.dart';
+import 'package:frontend/services/download/download_reconciliation_service.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/fake_playback_engine.dart';
 import '../../helpers/fake_recents_pager.dart' show track;
+import '../../helpers/test_database.dart';
 
 /// The library: the tracks 'a' to 'd', and one without a title. Reading
 /// 'broken' fails.
@@ -30,20 +40,44 @@ class _Library extends Fake implements BrowseRepository {
   }
 }
 
+/// Takes two seconds to repair the catalog's row of one missing download.
+class _SlowRepairs extends Fake implements DownloadReconciliationService {
+  final repaired = <String>[];
+
+  @override
+  Future<bool> reconcileTrack(String trackUuid) async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    repaired.add(trackUuid);
+    return true;
+  }
+}
+
 /// The listener, on a bus the test publishes to. The time is the tester's.
 class _Toasts {
-  _Toasts(this._tester) {
+  _Toasts(this._tester, {List<Override> overrides = const []})
+    : _overrides = overrides {
     _listener = _container.listen(playbackProblemToastsProvider, (_, _) {});
   }
 
   final WidgetTester _tester;
+  final List<Override> _overrides;
   late final ProviderSubscription<void> _listener;
-  final _container = ProviderContainer.test(
-    overrides: [browseRepositoryProvider.overrideWithValue(_Library())],
+  late final _container = ProviderContainer.test(
+    overrides: [
+      browseRepositoryProvider.overrideWithValue(_Library()),
+      ..._overrides,
+    ],
   );
 
   void publish(PlaybackIssue issue) =>
       _container.read(playbackIssueBusProvider).publish(issue);
+
+  /// The real player reports [trackUuids] as found missing together.
+  Future<void> foundMissing(List<String> trackUuids) =>
+      _container.read(queuePlayerProvider.notifier).reportIssues([
+        for (final uuid in trackUuids)
+          LocalFileMissing(uuid, '/music/$uuid.flac'),
+      ]);
 
   void missing(String trackUuid) =>
       publish(LocalFileMissing(trackUuid, '/music/$trackUuid.flac'));
@@ -69,43 +103,64 @@ class _Toasts {
 }
 
 void _failureTests() {
-  testWidgets('each kind of failed source is told once in its own words', (
-    tester,
-  ) async {
+  testWidgets(
+    'each kind of failed source is told once, in words that also hold for '
+    'a track that broke off in the middle',
+    (tester) async {
+      final toasts = _Toasts(tester);
+      for (final kind in SourceFailureKind.values) {
+        toasts.publish(PlaybackSourceFailed('a', kind));
+        expect(await toasts.after(2000), switch (kind) {
+          SourceFailureKind.missingLocalFile => isEmpty,
+          SourceFailureKind.damagedLocalFile => [
+            'Playback of the downloaded file of Blue Train failed',
+          ],
+          SourceFailureKind.gone => [
+            'Playback of Blue Train failed. It is no longer on the server.',
+          ],
+          SourceFailureKind.transient => [
+            'Playback of Blue Train failed. It could not be loaded from the '
+                'server.',
+          ],
+          SourceFailureKind.unknown => [
+            'Playback of Blue Train failed. The reason is not known.',
+          ],
+        }, reason: kind.name);
+      }
+    },
+  );
+
+  testWidgets('a failure that is only suspected is not told, the certain one '
+      'after it once', (tester) async {
     final toasts = _Toasts(tester);
-    for (final kind in SourceFailureKind.values) {
-      toasts.publish(PlaybackSourceFailed('a', kind));
-      expect(await toasts.after(2000), switch (kind) {
-        SourceFailureKind.missingLocalFile => isEmpty,
-        SourceFailureKind.damagedLocalFile => [
-          'The downloaded file of Blue Train could not be played',
-        ],
-        SourceFailureKind.gone => [
-          "Blue Train didn't play. It is no longer on the server.",
-        ],
-        SourceFailureKind.transient => [
-          "Blue Train didn't play. It could not be loaded from the server.",
-        ],
-        SourceFailureKind.unknown => [
-          "Blue Train didn't play. The reason is not known.",
-        ],
-      }, reason: kind.name);
-    }
+    const suspected = PlaybackSourceFailed(null, SourceFailureKind.unknown);
+    toasts.publish(suspected);
+    expect(await toasts.after(5000), isEmpty);
+
+    toasts
+      ..publish(suspected)
+      ..publish(const PlaybackSourceFailed('a', SourceFailureKind.gone));
+    expect(await toasts.after(5000), [
+      'Playback of Blue Train failed. It is no longer on the server.',
+    ]);
   });
 
   testWidgets('a track without a known name is "a track"', (tester) async {
     final toasts = _Toasts(tester);
-    for (final uuid in [null, 'left the library', 'untitled', 'broken']) {
+    for (final uuid in ['left the library', 'untitled', 'broken']) {
       toasts.publish(PlaybackSourceFailed(uuid, SourceFailureKind.unknown));
       expect(await toasts.after(0), [
-        "A track didn't play. The reason is not known.",
-      ], reason: '$uuid');
+        'Playback of a track failed. The reason is not known.',
+      ], reason: uuid);
     }
     toasts.publish(
-      const PlaybackSourceFailed(null, SourceFailureKind.damagedLocalFile),
+      const PlaybackSourceFailed(
+        'untitled',
+        SourceFailureKind.damagedLocalFile,
+      ),
     );
     expect(await toasts.after(0), [
-      'The downloaded file of a track could not be played',
+      'Playback of the downloaded file of a track failed',
     ]);
     toasts.missing('left the library');
     expect(await toasts.after(1000), ['A downloaded file is missing']);
@@ -129,7 +184,7 @@ void _failureTests() {
       )
       ..publish(const PlaybackSourceFailed('b', SourceFailureKind.gone));
     expect(await toasts.after(2000), [
-      "So What didn't play. It is no longer on the server.",
+      'Playback of So What failed. It is no longer on the server.',
     ]);
   });
 }
@@ -167,6 +222,31 @@ void _missingFileTests() {
   });
 }
 
+void _slowRepairTests() {
+  testWidgets('files the player finds missing together are one toast with '
+      'their whole number, however long the repair of each takes', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final repairs = _SlowRepairs();
+    final toasts = _Toasts(
+      tester,
+      overrides: [
+        databaseProvider.overrideWithValue(testDatabase()),
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        streamQualityProvider.overrideWithValue('original'),
+        playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+        downloadReconciliationServiceProvider.overrideWithValue(repairs),
+      ],
+    );
+    final reported = toasts.foundMissing(['c', 'a', 'd', 'b']);
+    expect(await toasts.after(1000), ['4 downloaded files are missing']);
+    expect(await toasts.after(9000), isEmpty);
+    await reported;
+    expect(repairs.repaired, ['c', 'a', 'd', 'b']);
+  });
+}
+
 void _stopTests() {
   testWidgets('nothing is told once nobody watches the listener', (
     tester,
@@ -187,5 +267,6 @@ void _stopTests() {
 void main() {
   _failureTests();
   _missingFileTests();
+  _slowRepairTests();
   _stopTests();
 }

@@ -267,6 +267,7 @@ ITEM_COLUMNS = (
     "updated_at",
     "progress_at",
     "auto_import",
+    "import_duplicates",
     "hold_reason",
 )
 REQUIRED_ITEM_COLUMNS = {
@@ -284,6 +285,7 @@ REQUIRED_ITEM_COLUMNS = {
     "updated_at",
     "progress_at",
     "auto_import",
+    "import_duplicates",
 }
 
 

@@ -10,6 +10,7 @@ import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import 'panel_stage.dart';
+import 'sample_pictures.dart';
 
 /// One line, with the top left corner of its letters.
 typedef SampleWords = (String words, Offset at, OsmlType step, OsmlColor color);
@@ -25,6 +26,7 @@ class SamplePage {
     this.plates = const [],
     this.covers = const [],
     this.tapes = const [],
+    this.onCovers,
     required this.words,
   });
 
@@ -36,10 +38,13 @@ class SamplePage {
 
   /// One-coloured prints behind the covers.
   final List<(Rect, OsmlColor)> plates;
-  final List<Rect> covers;
+  final List<(Rect, SamplePicture)> covers;
 
   /// Strips of see-through tape that hold the covers.
   final List<Rect> tapes;
+
+  /// What lies over the covers and their tapes, such as the play buttons.
+  final SamplePage? onCovers;
   final List<SampleWords> words;
 
   /// The part of the page that begins left of [x], and the part that begins
@@ -61,8 +66,12 @@ class SamplePage {
       fills: prints(fills),
       smudges: rects(smudges),
       plates: prints(plates),
-      covers: rects(covers),
+      covers: [
+        for (final cover in covers)
+          if (isIn(cover.$1.left)) cover,
+      ],
       tapes: rects(tapes),
+      onCovers: onCovers?._where(isIn),
       words: [
         for (final line in words)
           if (isIn(line.$2.dx)) line,
@@ -70,12 +79,14 @@ class SamplePage {
     );
   }
 
-  /// The page with its top left corner at that of the window, [top] of it out
-  /// of sight, and [onGround] between its ground and all that stands on it.
-  /// Without its ground, what is behind the page shows through.
+  /// The page with its top left corner at that of the window, [left] and [top]
+  /// of it out of sight, and [onGround] between its ground and all that stands
+  /// on it. Without its ground, what is behind the page shows through. The
+  /// [plates] are printed in the shape of [cover].
   Widget build(
     OsmlTokens osml,
     ui.Image cover, {
+    double left = 0,
     double top = 0,
     bool hasGround = true,
     Widget? onGround,
@@ -87,7 +98,7 @@ class SamplePage {
         ?onGround,
         for (final (rect, color) in plates)
           Positioned.fromRect(
-            rect: rect.translate(0, -top),
+            rect: rect.translate(-left, -top),
             child: RawImage(
               image: cover,
               color: osml.color(color),
@@ -100,22 +111,23 @@ class SamplePage {
               this,
               osml,
               MediaQuery.textScalerOf(context),
-              top,
+              Offset(left, top),
             ),
           ),
         ),
-        for (final rect in covers)
+        for (final (rect, picture) in covers)
           Positioned.fromRect(
-            rect: rect.translate(0, -top),
-            child: RawImage(image: cover, fit: BoxFit.fill),
+            rect: rect.translate(-left, -top),
+            child: samplePicture(picture),
           ),
         for (final rect in tapes)
           Positioned.fromRect(
-            rect: rect.translate(0, -top),
+            rect: rect.translate(-left, -top),
             child: ColoredBox(
               color: osml.color(.secondInkPlate).withValues(alpha: 0.3),
             ),
           ),
+        ?onCovers?.build(osml, cover, left: left, top: top, hasGround: false),
       ],
     ),
   );
@@ -169,16 +181,18 @@ Future<void> openOverSample(
 }
 
 class _SamplePainter extends CustomPainter {
-  const _SamplePainter(this.page, this.osml, this.textScaler, this.top);
+  const _SamplePainter(this.page, this.osml, this.textScaler, this.corner);
 
   final SamplePage page;
   final OsmlTokens osml;
   final TextScaler textScaler;
-  final double top;
+
+  /// The point of the page that is painted at the top left.
+  final Offset corner;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.translate(0, -top);
+    canvas.translate(-corner.dx, -corner.dy);
     for (final rect in page.smudges) {
       _paintSmudge(canvas, rect);
     }
@@ -240,7 +254,7 @@ const albumOnCompact = SamplePage(
   ],
   fills: [(Rect.fromLTWH(18, 506, 136, 44), .text)],
   smudges: [Rect.fromLTWH(262, 4, 116, 30)],
-  covers: [Rect.fromLTWH(11, 51, 368, 368)],
+  covers: [(Rect.fromLTWH(11, 51, 368, 368), .saltAndSignal)],
   tapes: [Rect.fromLTWH(152, 50, 62, 12)],
   words: [
     ('<  BACK', Offset(25, 17), .label, .textMuted),
@@ -317,7 +331,7 @@ final albumOnWide = SamplePage(
     (Rect.fromLTWH(28.6, 155, 352, 352), .secondInkPlate),
     (Rect.fromLTWH(79, 147.8, 352, 352), .firstInkPlate),
   ],
-  covers: [Rect.fromLTWH(53, 129, 350, 350)],
+  covers: [(Rect.fromLTWH(53, 129, 350, 350), .saltAndSignal)],
   tapes: [Rect.fromLTWH(184, 128, 64, 14)],
   words: [
     ..._wideTopWords,
@@ -372,7 +386,7 @@ final albumBesideQueue = SamplePage(
     (Rect.fromLTWH(28.6, 155, 252, 252), .secondInkPlate),
     (Rect.fromLTWH(79, 147.8, 252, 252), .firstInkPlate),
   ],
-  covers: [Rect.fromLTWH(53, 129, 250, 250)],
+  covers: [(Rect.fromLTWH(53, 129, 250, 250), .saltAndSignal)],
   tapes: [Rect.fromLTWH(137, 128, 64, 14)],
   words: [
     ..._wideTopWords,
@@ -532,7 +546,9 @@ const _compactBarFills = <(Rect, OsmlColor)>[
   (Rect.fromLTWH(0, 736, 172, 3), .firstInk),
   (Rect.fromLTWH(0, 788, 390, 56), .panel),
 ];
-const _compactBarCovers = [Rect.fromLTWH(14, 739.5, 44, 43.5)];
+const _compactBarCovers = <(Rect, SamplePicture)>[
+  (Rect.fromLTWH(14, 739.5, 44, 43.5), .saltAndSignal),
+];
 const _compactBarWords = <SampleWords>[
   ('Night Drive', Offset(66, 742.5), .title, .text),
   ('Mira Velde', Offset(66, 762.5), .detail, .textMuted),
@@ -579,7 +595,7 @@ const barOnWide = SamplePage(
     (Rect.fromLTWH(336, 767, 270, 2), .border),
     (Rect.fromLTWH(336, 766, 116, 5), .firstInk),
   ],
-  covers: [Rect.fromLTWH(40, 747, 44, 44)],
+  covers: [(Rect.fromLTWH(40, 747, 44, 44), .saltAndSignal)],
   words: [
     ('Night Drive', Offset(96, 750), .title, .text),
     ('Mira Velde', Offset(96, 770), .body, .textMuted),

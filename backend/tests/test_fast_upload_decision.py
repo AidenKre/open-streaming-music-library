@@ -43,6 +43,7 @@ def decide(
         exact_state=exact_state,
         report_ok=report_ok,
         extension=extension,
+        import_duplicates=False,
     )
 
 

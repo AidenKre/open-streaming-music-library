@@ -1,0 +1,4 @@
+{
+  "thumbnail": "private, max-age=31536000, immutable",
+  "full_picture_in_its_place": "no-store, no-cache"
+}

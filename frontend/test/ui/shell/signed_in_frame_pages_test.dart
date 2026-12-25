@@ -126,7 +126,7 @@ void _keptPlaceTests() {
       'chip, their text and their scroll place, and an album that an old page '
       'opened is still open', (tester) async {
     // Low enough for both to scroll.
-    await _stage.show(tester, size: const Size(390, 480));
+    await _stage.show(tester, size: const Size(390, 536));
     final chip = find.byKey(FilterBar.downloadedChipKey);
     await tester.scrollUntilVisible(
       chip,

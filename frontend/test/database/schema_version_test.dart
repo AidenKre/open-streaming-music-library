@@ -269,6 +269,7 @@ const _tables = {
 const _searchTables = {'fts_tracks', 'fts_artists', 'fts_albums'};
 
 const _indexes = {
+  'idx_artists_name_lower',
   'idx_albums_name_lower',
   'idx_albums_artist_id',
   'idx_albums_regular',
@@ -1506,24 +1507,19 @@ void main() {
       },
     );
 
-    // name_lower has one unique index: the automatic one of its unique()
-    // constraint.
-    test('a second artist with the same lower-cased name is refused', () async {
-      await db.customStatement(
-        "INSERT INTO artists (id, name) VALUES (1, 'Abba')",
-      );
-      await expectLater(
-        db.customStatement("INSERT INTO artists (id, name) VALUES (2, 'ABBA')"),
-        throwsA(isA<SqliteException>()),
-      );
-      final unique = await db
-          .customSelect(
-            "SELECT il.name FROM pragma_index_list('artists') il "
-            "JOIN pragma_index_info(il.name) ii "
-            "WHERE il.\"unique\" = 1 AND ii.name = 'name_lower'",
-          )
-          .get();
-      expect(unique, hasLength(1));
+    // Between two pages of a sync the row that gives a name up can have it yet.
+    test('two artists or two albums of an artist can have one name', () async {
+      for (final sql in [
+        "INSERT INTO artists (id, name) VALUES (1, 'Abba'), (2, 'ABBA')",
+        'INSERT INTO albums (id, name, artist_id, year, is_single_grouping) '
+            "VALUES (3, 'Live', 1, 1990, 0), (4, 'live', 1, 1990, 0), "
+            '(5, NULL, 1, 1990, 1), (6, NULL, 1, 1990, 1), '
+            '(7, NULL, 1, NULL, 1), (8, NULL, 1, NULL, 1)',
+      ]) {
+        await db.customStatement(sql);
+      }
+      expect(await _rows(db, 'SELECT id FROM artists'), hasLength(2));
+      expect(await _rows(db, 'SELECT id FROM albums'), hasLength(6));
     });
 
     test('has the columns the upgrade tests pinned', () async {
@@ -1713,10 +1709,14 @@ void main() {
       ),
       (
         'an index made non-unique',
-        (s) =>
-            sql(s, 'idx_albums_regular', 'CREATE UNIQUE INDEX', 'CREATE INDEX'),
-        'CREATE statements: index idx_albums_regular, unique: snapshot `no`, '
-            'live `yes`',
+        (s) => sql(
+          s,
+          'idx_active_listens_accumulating',
+          'CREATE UNIQUE INDEX',
+          'CREATE INDEX',
+        ),
+        'CREATE statements: index idx_active_listens_accumulating, unique: '
+            'snapshot `no`, live `yes`',
       ),
       (
         "a SQL-declared index's WHERE",

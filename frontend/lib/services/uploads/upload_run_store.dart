@@ -50,6 +50,9 @@ class UploadRun {
   final int? filesFound;
   final int? bytesFound;
   final int? filesPrepared;
+
+  /// The files the library already had, of a folder's run. Those of a file
+  /// selection have rows and are not counted here.
   final int? alreadyOnServer;
   final int? leftOut;
   final int? notSentLimit;
@@ -146,8 +149,8 @@ class UploadRunStore {
 
   /// Every run of this binding, oldest first, live: one typed read of
   /// `upload_runs` per change, emitted only when a stored row differs from
-  /// the last emission (a run whose every file was skipped has no intent,
-  /// so its row is the only signal).
+  /// the last emission (a folder run whose every file was skipped has no
+  /// intent, so its row is the only signal).
   Stream<List<UploadRun>> watchForBinding(String bindingToken) =>
       (_db.select(_db.uploadRuns)
             ..where((t) => t.localBindingId.equals(bindingToken))

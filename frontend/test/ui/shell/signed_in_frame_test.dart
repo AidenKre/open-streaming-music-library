@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -16,7 +17,6 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
 import '../../helpers/frame_parts.dart';
@@ -664,7 +664,7 @@ void _modalTests() {
       await tester.tap(find.text('Albums'));
       await tester.pumpAndSettle();
       await _stage.play(tester);
-      await tester.tap(find.byType(MiniPlayer));
+      await tester.tap(find.byType(MiniPlayerSection));
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayer), findsOneWidget);
 

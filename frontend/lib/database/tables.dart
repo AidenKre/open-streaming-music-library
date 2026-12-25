@@ -2,12 +2,14 @@ part of 'database.dart';
 
 // ── Table definitions ──────────────────────────────────────────────────
 
-// name_lower needs no index of its own: its unique() constraint gives it one.
+// The server alone decides which names are taken. A name can be on two rows
+// here between two pages of a sync: the one that gives it up and the one that
+// gets it. So no index on the name of an artist or album is unique.
+@TableIndex(name: 'idx_artists_name_lower', columns: {#nameLower})
 class Artists extends Table {
   IntColumn get id => integer()();
   TextColumn get name => text()();
-  TextColumn get nameLower =>
-      text().unique().generatedAs(name.lower(), stored: true)();
+  TextColumn get nameLower => text().generatedAs(name.lower(), stored: true)();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -16,11 +18,11 @@ class Artists extends Table {
 @TableIndex(name: 'idx_albums_name_lower', columns: {#nameLower})
 @TableIndex(name: 'idx_albums_artist_id', columns: {#artistId})
 @TableIndex.sql(
-  'CREATE UNIQUE INDEX idx_albums_regular '
+  'CREATE INDEX idx_albums_regular '
   'ON albums (name_lower, artist_id) WHERE is_single_grouping = 0',
 )
 @TableIndex.sql(
-  'CREATE UNIQUE INDEX idx_albums_singles '
+  'CREATE INDEX idx_albums_singles '
   'ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1',
 )
 class Albums extends Table {
@@ -249,7 +251,8 @@ class QueueSessionPlayOrder extends Table {
 @TableIndex(name: 'idx_pending_edits_uuid', columns: {#uuidId})
 class PendingEdits extends Table {
   /// The entry's place in the order. An edit that joins a waiting entry takes
-  /// that entry's place.
+  /// that entry's place, and the edit a track gets when it leaves a batch the
+  /// first one, below 1.
   IntColumn get id => integer().autoIncrement()();
 
   /// The edited track; null for a batch.

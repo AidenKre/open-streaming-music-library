@@ -13,7 +13,6 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -28,7 +27,6 @@ import '../../helpers/test_credentials.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
-import '../fake_player_controls.dart';
 import '../fake_session_controls.dart';
 import 'app_frame_stage.dart' show setWindow;
 
@@ -52,8 +50,8 @@ class SignedInStage {
       _db = testDatabase(closeAtEnd: false);
       await seedLibrary(_db, _songs);
       harness = await BrowseHarness.create(_db);
+      _wasShown = false;
       session = FakeSessionControls();
-      player = FakePlayerControls();
       browse = CountingBrowse();
       suggestions = FakeHomeSuggestionsControls();
     });
@@ -85,8 +83,8 @@ class SignedInStage {
 
   late AppDatabase _db;
   late BrowseHarness harness;
+  late bool _wasShown;
   late FakeSessionControls session;
-  late FakePlayerControls player;
   late CountingBrowse browse;
   late FakeHomeSuggestionsControls suggestions;
 
@@ -104,7 +102,8 @@ class SignedInStage {
   ]);
 
   /// Shows the [app] in a window of [size], and draws until nothing changes any
-  /// more.
+  /// more. Once the app is out of the tree it can be shown again, with a new
+  /// [harness] over the same library.
   Future<void> show(
     WidgetTester tester, {
     Size size = phoneWindow,
@@ -112,9 +111,19 @@ class SignedInStage {
     Widget? home,
     List<Override> overrides = const [],
   }) async {
+    if (_wasShown && find.byType(SessionHost).evaluate().isEmpty) {
+      await tester.runAsync(_renewHarness);
+    }
+    _wasShown = true;
     setWindow(tester, size, safeArea: safeArea);
     await tester.pumpWidget(app(home: home, overrides: overrides));
     await tester.pumpAndSettle();
+  }
+
+  /// A player notifier belongs to one provider scope for good.
+  Future<void> _renewHarness() async {
+    await harness.dispose();
+    harness = await BrowseHarness.create(_db);
   }
 
   /// The whole app, or [home] in its place.
@@ -133,7 +142,6 @@ class SignedInStage {
           ),
           credentialStoreTestOverride(),
           sessionControlsProvider.overrideWithValue(session),
-          playerControlsProvider.overrideWithValue(player),
           browseControlsProvider.overrideWithValue(browse),
           homeSuggestionsControlsProvider.overrideWithValue(suggestions),
           ...overrides,
