@@ -43,7 +43,8 @@ class _CancelRunDialogState extends ConsumerState<CancelRunDialog> {
         _last;
     if (question == null) return const SizedBox.shrink();
     final commands = ref.watch(uploadRunsCommandsProvider);
-    final body = context.osml.type(.body);
+    final osml = context.osml;
+    final body = osml.type(.body);
     return Dialog(
       name: question.title,
       buttons: [
@@ -56,11 +57,11 @@ class _CancelRunDialogState extends ConsumerState<CancelRunDialog> {
           ),
       ],
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 22),
+        padding: EdgeInsets.only(bottom: osml.space(.lg) + osml.space(.xs)),
         child: Text(
           question.text,
           style: body.copyWith(
-            color: context.osml.color(.text),
+            color: osml.color(.text),
             height: 21 / body.fontSize!,
           ),
         ),

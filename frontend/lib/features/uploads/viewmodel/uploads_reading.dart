@@ -44,26 +44,23 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
   ),
 );
 
-extension UploadsInProgress on UploadsReading {
-  /// Whether a file of this device is being uploaded or waits for it. One that
-  /// waits for the person, such as for its folder, does not.
-  bool get isUploading =>
-      (overview?.runs.any((run) => run.state == UploadRunState.preparing) ??
-          false) ||
-      runCounts.values.any(
+/// Whether a file of this device is being uploaded or waits for it. One that
+/// waits for the person, such as for its folder, does not.
+bool isUploadingIn(UploadsReading reading) {
+  final runs = reading.overview?.runs ?? const [];
+  final groups = reading.counts.value ?? const {};
+  return runs.any((run) => run.state == UploadRunState.preparing) ||
+      reading.runCounts.values.any(
         (counts) => (counts[UploadItemState.receiving] ?? 0) > 0,
       ) ||
-      (counts.value?.entries.any(
-            (group) => group.value > 0 && _isSentFromHere(group.key),
-          ) ??
-          false);
-
-  static bool _isSentFromHere(UploadGroup group) => switch (group) {
-    SameStateUploads(:final state) =>
-      UploadStateGroup.needsBytesHere.contains(state) &&
-          UploadStateGroup.inProgress.contains(state),
-    RefusedReviewUploads() ||
-    WaitingForFolderUploads() ||
-    OtherDeviceUploads() => false,
-  };
+      groups.entries.any((group) => group.value > 0 && _isSentHere(group.key));
 }
+
+bool _isSentHere(UploadGroup group) => switch (group) {
+  SameStateUploads(:final state) =>
+    UploadStateGroup.needsBytesHere.contains(state) &&
+        UploadStateGroup.inProgress.contains(state),
+  RefusedReviewUploads() ||
+  WaitingForFolderUploads() ||
+  OtherDeviceUploads() => false,
+};

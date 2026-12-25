@@ -167,28 +167,46 @@ void _approvedTests() {
 const _keepOpen = 'Keep the app open while files upload.';
 
 void _everyRowTests() {
-  testWidgets('a file in each state stands with its buttons', (tester) async {
-    await _draw(
-      tester,
-      UploadsStage(
-        state: uploadsState(counts: {.all: everyRow.length}, isUploading: true),
-        rows: everyRow,
-      ),
-      name: 'every_state',
-      windows: const [Size(390, 3000), Size(1280, 1900)],
-      expectDrawn: (_) {
-        for (final row in everyRow) {
-          expect(rowOf(row.name), findsOneWidget);
-          for (final button in row.buttons) {
-            expect(
-              buttonOf(row.name, everyLabel[button.action]!),
-              findsOneWidget,
-            );
-          }
-        }
-      },
-    );
-  });
+  for (final (part, rows) in [
+    everyRow.sublist(0, 8),
+    everyRow.sublist(8, 13),
+    everyRow.sublist(13),
+  ].indexed) {
+    testWidgets('a file in each state stands with its buttons, part '
+        '${part + 1}', (tester) async {
+      await _draw(
+        tester,
+        UploadsStage(
+          state: uploadsState(counts: {.all: rows.length}, isUploading: true),
+          rows: rows,
+        ),
+        name: 'every_state_${part + 1}',
+        prepare: () => _scrollToEnd(tester),
+        expectDrawn: (_) => rows.forEach(_expectWithButtons),
+      );
+    });
+  }
+}
+
+void _expectWithButtons(UploadRowReady row) {
+  expect(rowOf(row.name).hitTestable(), findsOneWidget);
+  for (final UploadRowButton(:action) in row.buttons) {
+    final button = buttonOf(row.name, everyLabel[action]!);
+    expect(button.hitTestable(), findsOneWidget);
+  }
+}
+
+Future<void> _scrollToEnd(WidgetTester tester) async {
+  final page = tester.state<ScrollableState>(
+    find
+        .descendant(
+          of: find.byType(UploadsPage),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  page.position.jumpTo(page.position.maxScrollExtent);
+  await tester.pump();
 }
 
 void _statusTests() {
