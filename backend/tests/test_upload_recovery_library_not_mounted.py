@@ -13,6 +13,7 @@ import pytest
 
 from app.services import organizer
 from app.services.upload_janitor import UploadJanitor
+from app.services.upload_receipt import owner_dir
 from tests.identity_worker_fixtures import sql
 from tests.test_upload_recovery import assert_imported_once
 from tests.test_upload_recovery_validate import assert_safe_failure
@@ -194,6 +195,20 @@ def test_a_file_moved_just_before_the_crash_waits_for_its_library_folder(
     _start(world)
 
     assert_imported_once(world, commit, final)
+
+
+def test_a_prepared_file_waits_for_its_uploads_folder(world: World) -> None:
+    commit = world.crash_at("before_link")
+    before = _state(world, commit)
+    library_root(world.db, world.music, commit["owner_id"]).mkdir()
+
+    with _away(owner_dir(world.music / ".uploads", commit["owner_id"])):
+        _start(world)
+        assert _state(world, commit) == before
+
+    _start(world)
+
+    assert_imported_once(world, commit, before[0]["final_path"])
 
 
 def test_the_work_copy_of_a_refused_duplicate_counts_until_it_is_removed(world: World) -> None:
