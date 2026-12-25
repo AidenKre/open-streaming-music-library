@@ -1,5 +1,3 @@
-"""What one attempt at an import-folder archive counted."""
-
 from dataclasses import dataclass
 
 from app.services.import_outcome import ImportOutcome

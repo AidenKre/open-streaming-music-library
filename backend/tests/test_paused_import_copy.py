@@ -130,7 +130,7 @@ def test_a_song_whose_copy_pauses_is_imported_once_the_rest_has_come(
 
 
 def test_the_list_tries_a_broken_song_again_but_not_an_archive_without_its_end(
-    watch: Callable[..., _Folder], tmp_path: Path
+    watch: Callable[..., _Folder], tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     song = _song(tmp_path, b"broken")
     archive = write_tar(song.parent / "album.tar", [("a.mp3", _MARKER + b"Airbag")])
@@ -143,6 +143,10 @@ def test_the_list_tries_a_broken_song_again_but_not_an_archive_without_its_end(
     assert folder.attempts == [
         ("song.mp3", ImportOutcome.STILL_ARRIVING),
         ("album.tar", ImportOutcome.INCOMPLETE),
+    ]
+    assert [r.getMessage() for r in caplog.records if "tried again" in r.getMessage()] == [
+        "A file in an import folder of user None was not imported now (still_arriving); "
+        "it is tried again later."
     ]
     folder.pass_time(1)
     folder.pass_time(LOOK_INTERVAL_S)
