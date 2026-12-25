@@ -96,6 +96,10 @@ class MetadataEdit extends ValueEqual {
         : changes,
   );
 
+  /// This edit as it is submitted. An emptied date beside a typed year becomes
+  /// that year: left empty, it would empty the year too.
+  MetadataEdit get submitted => throw UnimplementedError();
+
   /// The touched subset as a plain map — the payload a flush sends (`null`
   /// values included so a clear is transmitted).
   Map<String, Object?> toPayload() => {
