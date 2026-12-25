@@ -146,10 +146,7 @@ ChangedDownloadRow _changedRow(
   title: trackTitleOrUnknown(track.title),
   artist: track.artist,
   coverArtId: track.coverArtId,
-  quality: switch (track.downloadedQuality) {
-    final quality? => qualityLabel(quality),
-    null => null,
-  },
+  quality: qualityLabelOrNull(track.downloadedQuality),
   audioChange: _audioChange(track),
   isRedownloading: isRedownloading,
   offersRedownload: !isOffline && !isRedownloading,

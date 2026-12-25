@@ -89,3 +89,7 @@ String qualityLabel(String quality) {
   if (quality == originalQuality) return 'Original';
   return '$quality kbps';
 }
+
+/// Null when the [quality] of a download is not known.
+String? qualityLabelOrNull(String? quality) =>
+    quality == null ? null : qualityLabel(quality);

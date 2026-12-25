@@ -18,6 +18,9 @@ final class LibraryShuffle extends ValueEqual {
   /// Whether the queue is being made.
   final bool isBusy;
 
+  LibraryShuffle withBusy(bool isBusy) =>
+      LibraryShuffle(label: label, offReason: offReason, isBusy: isBusy);
+
   @override
   List<Object?> get fields => [label, offReason, isBusy];
 }

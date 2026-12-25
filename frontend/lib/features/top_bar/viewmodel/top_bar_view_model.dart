@@ -2,15 +2,9 @@ import 'dart:async';
 
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_shuffle.dart';
-import 'package:frontend/models/list_query.dart';
-import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/playable_list.dart';
-import 'package:frontend/models/shuffle_library_label.dart';
 import 'package:frontend/playback/media_token_binding.dart';
-import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
-import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -31,26 +25,18 @@ class TopBarViewModel extends ViewModel<TopBarState> implements TopBarCommands {
     _reading = (
       isOffline: ref.watch(streamsUnavailableNowProvider),
       isSynced: ref.watch(libraryCatalogSyncedProvider).value ?? false,
-      trackCount: ref.watch(_trackCountProvider).value,
-      canPlay: ref.watch(canPlayListProvider(_library)),
+      trackCount: ref.watch(libraryTrackCountProvider).value,
+      shuffle: ref.watch(libraryShuffleProvider),
     );
     return _currentState();
   }
 
   TopBarState _currentState() {
-    final (:isOffline, :isSynced, :trackCount, :canPlay) = _reading;
+    final (:isOffline, :isSynced, :trackCount, :shuffle) = _reading;
     return TopBarState(
       isOffline: isOffline,
       trackCount: isSynced && !isOffline ? trackCount : null,
-      shuffle: trackCount == null || trackCount == 0
-          ? null
-          : LibraryShuffle(
-              label: shuffleLibraryLabel(isOffline: isOffline),
-              offReason: isOffline && canPlay == false
-                  ? nothingPlaysOfflineMessage
-                  : null,
-              isBusy: _runner.busy,
-            ),
+      shuffle: shuffle?.withBusy(_runner.busy),
     );
   }
 
@@ -58,7 +44,7 @@ class TopBarViewModel extends ViewModel<TopBarState> implements TopBarCommands {
   void pressShuffle() {
     final shuffle = state.shuffle;
     if (shuffle == null || shuffle.offReason != null) return;
-    unawaited(_runner.run((actions) => actions.shuffleList(_library)));
+    unawaited(_runner.run((actions) => actions.shuffleList(wholeLibrary)));
   }
 }
 
@@ -69,16 +55,8 @@ typedef _Reading = ({
   /// Of the library on this device. Null until it has been read.
   int? trackCount,
 
-  /// Null until that is known.
-  bool? canPlay,
+  LibraryShuffle? shuffle,
 });
-
-final _everyTrack = ListQuery(kind: MediaKind.tracks);
-final _library = QueryList(_everyTrack);
-
-final _trackCountProvider = StreamProvider.autoDispose<int>(
-  (ref) => ref.watch(browseRepositoryProvider).watchCount(_everyTrack),
-);
 
 final topBarStateProvider = NotifierProvider<TopBarViewModel, TopBarState>(
   TopBarViewModel.new,
