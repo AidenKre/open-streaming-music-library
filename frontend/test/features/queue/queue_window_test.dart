@@ -7,7 +7,6 @@ import 'package:frontend/models/app/load_status.dart';
 import 'queue_harness.dart';
 
 const _tab = QueuePlacement.tab;
-const _docked = QueuePlacement.docked;
 const _player = QueuePlacement.player;
 const _more = LoadingStatus();
 const _end = ReadyStatus();
@@ -93,6 +92,31 @@ void _stretchTests() {
     expect(state.stretch, ('Song 152', 'Song 291', 140));
   });
 
+  test(
+    'in the full player a new order counts from the current track before the '
+    'player has told its place',
+    () async {
+      final h = await QueueHarness.create(songs: 12);
+      await h.play(at: 5);
+      await h.showsRead(_player);
+      final ids = [...await h.order()];
+      final current = ids.removeAt(4);
+      await h.queue.replacePlayOrder(h.sessionId, [current, ...ids]);
+      final state = await h.shows(
+        (state) =>
+            state.rows.length == 11 &&
+            state.queuedLength == const Duration(minutes: 11),
+        placement: _player,
+      );
+      expect(state.rows.map((row) => row.number), [
+        for (var number = 1; number <= 11; number++) number,
+      ]);
+      expect(state.headingTexts, [
+        ('From your library · in order (11)', 'Song 1'),
+      ]);
+    },
+  );
+
   test('on the last track the list of the full player is empty, until one is '
       'added', () async {
     final h = await _longQueue(at: 300);
@@ -162,17 +186,20 @@ void _replacedTests() {
   test('an answer for a queue that was replaced meanwhile changes '
       'nothing', () async {
     final h = await _longQueue();
-    await h.showsRead();
     final held = h.facts.gate = Completer<void>();
-    h.commands().loadBefore();
+    h.listen();
     h.facts.gate = null;
+    // Its rows are read by then, and only their answer is held.
+    await pumpEventQueue();
     await h.play(at: 2, songs: [1, 2, 3]);
     expect(h.listen().rows, isEmpty);
     await h.showsRead();
     final seen = <QueueState>[];
     h.container.listen(queueStateProvider(_tab), (_, state) => seen.add(state));
     held.complete();
-    // Answered after the held one.
+    await pumpEventQueue();
+    expect(seen, isEmpty);
+    expect(h.listen().titles, ['Song 1', 'Song 2', 'Song 3']);
     await h.writeTitle(3, 'Last');
     await h.shows((state) => state.titles.lastOrNull == 'Last');
     expect(seen.map((state) => state.titles), [
@@ -182,11 +209,11 @@ void _replacedTests() {
 
   test('once nothing plays, nothing of the queue is left', () async {
     final h = await _longQueue();
-    for (final placement in [_tab, _docked, _player]) {
+    for (final placement in QueuePlacement.values) {
       await h.showsRead(placement);
     }
     h.stop();
-    for (final placement in [_tab, _docked, _player]) {
+    for (final placement in QueuePlacement.values) {
       final state = await h.shows(
         (state) => state.status is EmptyStatus,
         placement: placement,

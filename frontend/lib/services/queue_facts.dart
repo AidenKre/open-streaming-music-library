@@ -4,16 +4,8 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_facts_repository.dart';
 import 'package:riverpod/riverpod.dart';
-
-final queueFactsRepositoryProvider = Provider<QueueFactsRepository>(
-  (ref) => QueueFactsRepository(
-    ref.watch(databaseProvider),
-    ref.watch(queueRepositoryProvider),
-  ),
-);
 
 /// Where the queue that plays comes from. Null without one, and until it is
 /// read.

@@ -10,7 +10,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 /// The state of one place from the rows it shows ([window]) and what the app
 /// knows of the queue ([reading]).
 QueueState buildQueueState(QueueRowsWindow window, QueueReading reading) {
-  final rows = _rows(window.entries, reading);
+  final rows = _rows(window, reading);
   return QueueState(
     status: window.status,
     rows: rows,
@@ -25,16 +25,11 @@ QueueState buildQueueState(QueueRowsWindow window, QueueReading reading) {
   );
 }
 
-List<QueueRow> _rows(List<QueueTrackEntry> entries, QueueReading reading) {
+List<QueueRow> _rows(QueueRowsWindow window, QueueReading reading) {
   // The stored place wins: the player hears of a change of the order later.
-  final current =
-      entries
-          .where((entry) => entry.itemId == reading.currentItemId)
-          .firstOrNull
-          ?.playPosition ??
-      reading.currentPlayPosition;
+  final current = window.currentPlayPosition ?? reading.currentPlayPosition;
   return [
-    for (final entry in entries)
+    for (final entry in window.entries)
       _row(entry, entry.playPosition - current, reading),
   ];
 }

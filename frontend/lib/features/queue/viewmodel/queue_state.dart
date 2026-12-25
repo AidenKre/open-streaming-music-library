@@ -10,13 +10,18 @@ const queueRowsFailedMessage = "Couldn't load more of the queue.";
 /// Where the queue is shown.
 enum QueuePlacement {
   /// The Queue tab.
-  tab,
+  tab(startsAfterCurrent: false),
 
   /// The panel beside a page.
-  docked,
+  docked(startsAfterCurrent: false),
 
-  /// The full player, whose list has only the tracks to come.
-  player,
+  /// The full player.
+  player(startsAfterCurrent: true);
+
+  const QueuePlacement({required this.startsAfterCurrent});
+
+  /// Whether the list has only the tracks to come.
+  final bool startsAfterCurrent;
 }
 
 /// The queue as one of its places draws it.

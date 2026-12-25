@@ -9,7 +9,6 @@ import 'package:riverpod/riverpod.dart';
 
 /// What the app knows now of the queue as a whole.
 typedef QueueReading = ({
-  int? currentItemId,
   int currentPlayPosition,
   int? followingCount,
   TracksToCome? toCome,
@@ -27,7 +26,6 @@ typedef QueueReading = ({
 final queueReadingProvider = Provider.autoDispose
     .family<QueueReading, QueuePlacement>(
       (ref, _) => (
-        currentItemId: ref.watch(queueCurrentItemIdProvider),
         currentPlayPosition: ref.watch(queueCurrentPlayPositionProvider),
         followingCount: ref.watch(queueFollowingCountProvider),
         toCome: ref.watch(tracksToComeProvider),

@@ -7,7 +7,6 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/repositories/queue_facts_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
-import 'package:frontend/services/queue_facts.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Where the list stands: [entryId] is its first row on screen, scrolled
@@ -90,6 +89,16 @@ class QueueRowsWindow {
     final top = _top;
     final index = _indexOf(top?.entryId);
     return top == null || index == null ? null : QueuePlace(index, top.offset);
+  }
+
+  /// The place of the current track in the play order, as of the last read.
+  /// Null when that does not tell it.
+  int? get currentPlayPosition {
+    if (_indexOf(_currentId) case final index?) {
+      return entries[index].playPosition;
+    }
+    final stretch = _stretch;
+    return _startsAfterCurrent && stretch != null ? stretch.start - 1 : null;
   }
 
   bool get showsCurrent => _currentOnScreen != null;
@@ -309,7 +318,7 @@ final queueRowsWindowProvider = Provider.autoDispose
     .family<QueueRowsWindow, QueuePlacement>((ref, placement) {
       final window = QueueRowsWindow(
         ref.watch(queueFactsRepositoryProvider),
-        startsAfterCurrent: placement == QueuePlacement.player,
+        startsAfterCurrent: placement.startsAfterCurrent,
         onChange: ref.notifyListeners,
       );
       ref

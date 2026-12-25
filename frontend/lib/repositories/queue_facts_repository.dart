@@ -6,8 +6,10 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// How many tracks there are and how long they take: null when the length of
 /// one is unknown.
@@ -46,11 +48,11 @@ class QueueFactsRepository {
 
   /// Null while [itemId] is not in the queue.
   Stream<TracksToCome?> watchTracksToCome(int sessionId, int itemId) =>
-      watchTables(
-        _db,
-        _entryTables,
-        () => _tracksToCome(sessionId, itemId),
-      ).distinct();
+      watchTables(_db, {
+        _db.queueSessionPlayOrder,
+        _db.queueSessionItems,
+        _db.trackmetadata,
+      }, () => _tracksToCome(sessionId, itemId)).distinct();
 
   Future<TracksToCome?> _tracksToCome(int sessionId, int itemId) async {
     // One row without a type when nothing comes after the entry, and none
@@ -205,3 +207,10 @@ class QueueFactsRepository {
     );
   }
 }
+
+final queueFactsRepositoryProvider = Provider<QueueFactsRepository>(
+  (ref) => QueueFactsRepository(
+    ref.watch(databaseProvider),
+    ref.watch(queueRepositoryProvider),
+  ),
+);

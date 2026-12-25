@@ -12,7 +12,6 @@ import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_facts_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
-import 'package:frontend/services/queue_facts.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 

@@ -171,7 +171,7 @@ void _placementTests() {
   test('each place keeps its own rows and stands on its own', () async {
     final h = await QueueHarness.create(songs: 300);
     await h.play(at: 150);
-    for (final placement in [_tab, _docked, _player]) {
+    for (final placement in QueuePlacement.values) {
       await h.showsRead(placement);
     }
     h.scroll('Song 112', 1, last: 'Song 120');
@@ -192,7 +192,7 @@ void _placementTests() {
     final pages = h.container.read(navigationCommandsProvider);
     await h.play(at: 150);
     pages.open(const OpenPlayer());
-    for (final placement in [_tab, _docked, _player]) {
+    for (final placement in QueuePlacement.values) {
       await h.showsRead(placement);
       h.scroll('Song 156', 8, last: 'Song 161', placement: placement);
       h.leave(placement);
@@ -202,7 +202,7 @@ void _placementTests() {
     await h.moveTo((await h.order())[150]);
     await h.writeTitle(158, 'Other');
     await h.container.pump();
-    for (final placement in [_tab, _docked, _player]) {
+    for (final placement in QueuePlacement.values) {
       expect(h.isAlive(placement), isTrue, reason: placement.name);
       final state = await h.shows(
         (state) => state.titles.contains('Other'),
@@ -217,9 +217,7 @@ void _placementTests() {
     );
     await h.container.pump();
     expect(
-      [
-        for (final placement in [_tab, _docked, _player]) h.isAlive(placement),
-      ],
+      [for (final placement in QueuePlacement.values) h.isAlive(placement)],
       [true, true, false],
     );
     expect((await h.showsRead(_player)).place, isNull);
