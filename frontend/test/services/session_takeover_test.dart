@@ -409,7 +409,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: 'transferring');
+      ], state: .transferring);
       await sessionEndedLogOut();
       await scope().read(sessionServiceProvider).login('alice', 'pw');
       final now = await current();
@@ -455,7 +455,7 @@ void main() {
     });
   });
 
-  group('another user (SC-28)', () {
+  group('another user', () {
     setUp(() {
       loginUserId = 8;
       loginUsername = 'bob';

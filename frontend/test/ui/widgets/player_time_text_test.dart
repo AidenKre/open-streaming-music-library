@@ -1,4 +1,4 @@
-// The mini and full player show track times as the track list does:
+// The full player shows track times as the track list does:
 // "1:30:00" from one hour, "m:ss" below.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +10,6 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
@@ -69,15 +68,6 @@ void main() {
   const longPosition = Duration(hours: 1, minutes: 1, seconds: 5);
   const longDuration = Duration(minutes: 90);
 
-  testWidgets('the mini player shows a position past an hour as h:mm:ss', (
-    tester,
-  ) async {
-    await _pump(tester, const MiniPlayer(), _state(longPosition, longDuration));
-    expect(find.text('1:01:05'), findsOneWidget);
-    expect(find.text('61:05'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets('the full player shows elapsed and length past an hour as '
       'h:mm:ss', (tester) async {
     await _pump(tester, const FullPlayer(), _state(longPosition, longDuration));
@@ -89,14 +79,9 @@ void main() {
       tester.widget<Text>(find.byKey(const Key('now_playing_duration'))).data,
       '1:30:00',
     );
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
 
-  testWidgets('under an hour both players keep m:ss', (tester) async {
     const position = Duration(minutes: 5, seconds: 7, milliseconds: 900);
     const duration = Duration(minutes: 59, seconds: 59);
-    await _pump(tester, const MiniPlayer(), _state(position, duration));
-    expect(find.text('5:07'), findsOneWidget);
     await _pump(tester, const FullPlayer(), _state(position, duration));
     expect(
       tester.widget<Text>(find.byKey(const Key('now_playing_elapsed'))).data,

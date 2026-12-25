@@ -24,6 +24,7 @@ from typing import NoReturn
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.services import audio_identity, ffmpeg_runner, upload_validation
 from app.services.ffmpeg_runner import CaptureResult, ToolLane, ToolNotHeld, ToolOptions
@@ -201,8 +202,9 @@ def test_every_start_up_tool_call_names_the_startup_lane(
         assert library.add_track(_track(uncovered, b"uncovered audio with a cover", art=True))
         # An interrupted edit: the track's file is in place and another file of
         # other audio lies at the path the edit was moving it to.
-        database.insert_journal_entry(
-            "relocate", track.uuid_id, str(edited), str(leftover), None, owner_id=library.owner_id
+        database.insert_journal_entries(
+            [JournalRow("relocate", track.uuid_id, str(edited), str(leftover), None)],
+            owner_id=library.owner_id,
         )
         # An interrupted import: its final file is in the library, its staged
         # work file is gone, and its digest is to be checked.

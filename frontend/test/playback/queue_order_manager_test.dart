@@ -101,7 +101,7 @@ void main() {
     });
   });
 
-  group('6A.1b initializeShuffled (spec §5 Shuffle, SC-27)', () {
+  group('initializeShuffled', () {
     late AppDatabase db;
     setUp(() => db = testDatabase());
     QueueOrderManager managerWith(Random random) =>
@@ -162,7 +162,7 @@ void main() {
     });
   });
 
-  group('6A.1b played-prefix rule (O1/DEV-6-01, spec §5)', () {
+  group('played-prefix rule', () {
     late AppDatabase db;
     late QueueRepository repo;
     late LibraryFixture fixture;
@@ -302,7 +302,7 @@ void main() {
     // Turning shuffle off puts the whole queue back in its original order,
     // behind and ahead of the current track; each queued item stays right
     // after the track it followed.
-    group('restoreCanonicalOrder (DEV-6-01, shuffle off)', () {
+    group('restoreCanonicalOrder (shuffle off)', () {
       Future<bool> restart(int sessionId) =>
           QueueOrderManager(repo, Random(0)).restoreCanonicalOrder(sessionId);
 
@@ -318,7 +318,7 @@ void main() {
       });
 
       test('a played queued item whose track lies ahead of the current one '
-          'is kept, after that track (Phase 5 dropped it)', () async {
+          'is kept, after that track', () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
         final (s, ids) = await sessionWith(
           ['a', 'b', 'c', 'd', 'e'],

@@ -10,6 +10,7 @@ from typing import NoReturn
 import pytest
 
 from tests.database_fixtures import OwnedTestDatabase
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_zip, zip_worker
 
 
@@ -63,7 +64,7 @@ def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(
     ]
 
     def always_busy(**kw: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "finish_upload_expansion", always_busy)
     expander = make_expander(db, root, tmp_path)
