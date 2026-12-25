@@ -7,6 +7,7 @@ import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/common/sync_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/tab_strip.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
@@ -29,7 +30,11 @@ class StatsControls extends StatelessWidget {
   final StatsMeasures measures;
 
   /// The room below the buttons where they stand above the frames.
-  static const _belowRaisedButtons = 10.0;
+  static const _belowRaisedButtons = 12.0;
+
+  /// How far the buttons are raised there, so that their frames begin where
+  /// their place does.
+  static const _raisedBy = 2.0;
 
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
@@ -76,7 +81,7 @@ class StatsControls extends StatelessWidget {
                 children: [
                   _lines,
                   if (!isOneLine) ...[
-                    buttons,
+                    PulledUp(by: _raisedBy, child: buttons),
                     const SizedBox(height: _belowRaisedButtons),
                   ],
                 ],

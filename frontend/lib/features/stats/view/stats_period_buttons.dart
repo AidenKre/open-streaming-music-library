@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
+import 'package:frontend/features/stats/view/low_menu_button.dart';
 import 'package:frontend/features/stats/view/stats_measures.dart';
 import 'package:frontend/models/stats_period.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -80,7 +81,7 @@ class StatsPeriodButtons extends StatelessWidget {
         ),
         SizedBox(
           width: _periodWidthAt(context, chooser, layout),
-          child: chooser,
+          child: isWide ? LowMenuButton(chooser) : chooser,
         ),
         SizedBox(
           width: _signWidth,
@@ -117,7 +118,7 @@ class StatsPeriodButtons extends StatelessWidget {
   String get _frameWord => state.frame.label.toLowerCase();
 
   Button _chooserOf(StatsPeriod period) => Button(
-    label: measures == .wide ? period.title : period.shortTitle,
+    label: measures == .compact ? period.shortTitle : period.title,
     spokenLabel: 'Choose a $_frameWord: ${period.title}',
     opensMenu: true,
     onTap: commands.pressPeriod,

@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
+import 'package:frontend/features/stats/view/low_menu_button.dart';
+import 'package:frontend/features/stats/view/stats_period_buttons.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/ui/design/box.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../fake_stats_commands.dart';
@@ -19,6 +22,7 @@ void main() {
   _frameTests();
   _periodTests();
   _periodNameTests();
+  _periodFrameTests();
   _allTimeTests();
   _refreshTests();
   _lineTests();
@@ -105,6 +109,25 @@ void _periodNameTests() {
       'button Choose a week: November 2026',
     );
     expect(button.contains(onButton.center), isTrue);
+  });
+}
+
+void _periodFrameTests() {
+  testWidgets('on a wide page the frame of the button that names the period is '
+      'as high as its label, level with the top of the others, and takes a '
+      'press below it too', (tester) async {
+    final commands = await showStats(tester, statsState(), window: wideWindow);
+    Rect frameOf(Type button) => tester.getRect(
+      find.descendant(of: find.byType(button), matching: find.byType(Box)).last,
+    );
+    final chooser = frameOf(LowMenuButton);
+    final jump = frameOf(StatsPeriodButtons);
+    expect(chooser.height, closeTo(30, 1));
+    expect(jump.height, 44);
+    expect(chooser.top, jump.top);
+
+    await tester.tapAt(chooser.bottomCenter + const Offset(0, 13));
+    expect(commands.calls, ['period']);
   });
 }
 

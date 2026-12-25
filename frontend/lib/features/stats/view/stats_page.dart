@@ -29,22 +29,28 @@ class StatsPage extends ConsumerWidget {
     final state = ref.watch(statsStateProvider);
     final commands = ref.watch(statsCommandsProvider);
     return OsmlLayoutBuilder(
-      builder: (_, layout) => PageTemplate(
-        PageSpec(
-          title: PageTitle(
-            'Listening stats',
-            lineBelow: layout.atLeast(.wide) ? null : state.title,
+      builder: (_, layout) => LayoutBuilder(
+        builder: (_, page) => PageTemplate(
+          PageSpec(
+            title: PageTitle(
+              'Listening stats',
+              lineBelow: layout.atLeast(.wide) ? null : state.title,
+            ),
+            exit: .back,
+            refresh: RefreshButton(
+              enabled: state.canRefresh,
+              onRefresh: () async => commands.pressRefresh(),
+            ),
+            awaitsList: switch (state.status) {
+              LoadingStatus() || ErrorStatus() => true,
+              EmptyStatus() || ReadyStatus() => false,
+            },
+            body: _bodyOf(
+              state,
+              commands,
+              StatsMeasures.of(layout, width: page.maxWidth),
+            ),
           ),
-          exit: .back,
-          refresh: RefreshButton(
-            enabled: state.canRefresh,
-            onRefresh: () async => commands.pressRefresh(),
-          ),
-          awaitsList: switch (state.status) {
-            LoadingStatus() || ErrorStatus() => true,
-            EmptyStatus() || ReadyStatus() => false,
-          },
-          body: _bodyOf(state, commands, StatsMeasures.of(layout)),
         ),
       ),
     );

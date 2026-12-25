@@ -20,24 +20,10 @@ enum StatsMeasures {
     plotLeft: 30,
     plotRight: 2,
   ),
-  wide(
-    left: 48,
-    right: 64,
-    aboveFrames: 58,
-    periodWidth: 230,
-    periodGap: 8,
-    jumpSides: 4,
-    aboveTotals: 20,
-    totalsInset: 0,
-    totalsPerLine: 4,
-    raisedChart: 6,
-    chartInset: 0,
-    plotHeight: 78,
-    abovePlot: 12,
-    scaleReach: 0,
-    plotLeft: 48,
-    plotRight: 16,
-  );
+  wide._wide(right: 64),
+
+  /// For a page beside the docked queue, and one in a narrower window.
+  narrowWide._wide(right: 50);
 
   const StatsMeasures({
     required this.left,
@@ -58,8 +44,31 @@ enum StatsMeasures {
     required this.plotRight,
   });
 
-  factory StatsMeasures.of(OsmlLayout layout) =>
-      layout.responsive(compact: compact, wide: wide);
+  const StatsMeasures._wide({required this.right})
+    : left = 48,
+      aboveFrames = 58,
+      periodWidth = 230,
+      periodGap = 8,
+      jumpSides = 4,
+      aboveTotals = 20,
+      totalsInset = 0,
+      totalsPerLine = 4,
+      raisedChart = 6,
+      chartInset = 0,
+      plotHeight = 78,
+      abovePlot = 12,
+      scaleReach = 0,
+      plotLeft = 48,
+      plotRight = 16;
+
+  /// Those for a page [width] pixels wide in [layout].
+  factory StatsMeasures.of(OsmlLayout layout, {required double width}) =>
+      layout.responsive(
+        compact: compact,
+        wide: width >= _leastWide ? wide : narrowWide,
+      );
+
+  static const _leastWide = 1180.0;
 
   /// The margins of the page.
   final double left;

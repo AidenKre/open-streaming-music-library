@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
+import 'package:frontend/features/stats/view/stats_period_buttons.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/design/box.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../ui/shell/sample_app_frame.dart' hide linesReading;
@@ -108,6 +110,7 @@ void _approvedTests() {
               'Sun': Offset(337, 554),
             },
             ('week', true) => const {
+              '23 - 29 Nov 2026': Offset(819.4, 196),
               'MINUTES PER DAY': Offset(50, 332),
               'Mon': Offset(163, 486),
               'Sun': Offset(1109, 486),
@@ -152,8 +155,24 @@ void _dockedTests() {
       expectDrawn: (_) {
         expectTextsAt(tester, const {
           'DAY': Offset(65, 203),
-          'THIS MONTH': Offset(692, 143),
+          'THIS MONTH': Offset(705, 143),
+          'November 2026': Offset(410, 136),
+          'QUALIFIED PLAYS': Offset(242, 256),
+          'UNIQUE TRACKS': Offset(434, 256),
+          'ACTIVE DAYS': Offset(626, 256),
         });
+        final [button] = targetsNamed(tester, 'button This month');
+        final frame = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(StatsPeriodButtons),
+                matching: find.byType(Box),
+              )
+              .last,
+        );
+        expect(frame.top, closeTo(130, 0.1));
+        expect(frame.right, closeTo(816, 0.1));
+        expect(button.height, greaterThanOrEqualTo(44));
       },
     );
   });
@@ -169,7 +188,7 @@ void _dockedTests() {
       expectDrawn: (_) {
         expectTextsAt(tester, const {
           'DAY': Offset(65, 203),
-          'Since 14 Mar 2024': Offset(650, 144),
+          'Since 14 Mar 2024': Offset(664, 144),
         });
       },
     );
