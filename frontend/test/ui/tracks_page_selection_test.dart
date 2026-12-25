@@ -3,17 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'browse_search_driver.dart';
-import 'fake_library_actions.dart';
 import 'fake_track_selection_controls.dart';
 
 /// Selection mode on the Tracks browse body.
@@ -154,7 +154,7 @@ void main() {
       expect(find.byType(Checkbox), findsNothing);
       await tester.tap(find.text('Kept Song'));
       await tester.pumpAndSettle();
-      expect(actions.calls.single, startsWith('playQuery d1'));
+      expect(actions.calls.single, 'playFrom d1');
       expect(selection.calls, isEmpty);
       await teardownTree(tester);
     });
@@ -169,7 +169,7 @@ void main() {
       expect(find.text("Couldn't start playback."), findsNothing);
       await tester.tap(find.text('Kept Song'));
       await tester.pumpAndSettle();
-      expect(actions.calls.single, startsWith('playQuery d1'));
+      expect(actions.calls.single, 'playFrom d1');
       expect(find.text("Couldn't start playback."), findsOneWidget);
       await teardownTree(tester);
     });

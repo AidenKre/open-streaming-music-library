@@ -18,7 +18,6 @@ import errno
 import logging
 import os
 import re
-import sqlite3
 from collections.abc import Callable, Iterator
 from os import stat_result
 from pathlib import Path
@@ -37,6 +36,7 @@ from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -638,7 +638,7 @@ def _full_database_at_the_failure(
             *args: object, _real: Callable[..., object] = real, **kwargs: object
         ) -> object:
             if full[0]:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
             return _real(*args, **kwargs)
 
         monkeypatch.setattr(db, name, refusing)
@@ -721,7 +721,7 @@ def _scripted(
         ) -> object:
             step = _script.pop(0) if _script else None
             if step in errors:
-                raise sqlite3.OperationalError(errors[step])
+                raise sqlite_error(errors[step])
             if step is False:
                 return False
             return _real(*args, **kwargs)
@@ -1314,7 +1314,7 @@ def test_a_full_database_disk_reads_as_the_disk_full_error_like_a_full_file_disk
     from app.services.upload_commit import _failure_for
 
     for exc in (
-        sqlite3.OperationalError("database or disk is full"),
+        sqlite_error("database or disk is full"),
         OSError(errno.ENOSPC, "No space left on device"),
     ):
         error, item_state = _failure_for(exc)

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 
 /// Shows the outcome of a row tap's playback request as a short notice at
 /// the bottom when there is something to say: the text of

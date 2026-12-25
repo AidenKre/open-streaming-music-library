@@ -225,7 +225,7 @@ void main() {
     }
   });
 
-  group('another server answers (SC-01 rule 6)', () {
+  group('another server answers', () {
     setUp(verify);
 
     for (final name in ['commit', 'resolveDuplicate', 'retry']) {

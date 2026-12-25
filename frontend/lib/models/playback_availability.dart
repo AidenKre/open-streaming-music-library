@@ -24,13 +24,13 @@ final class PlaybackAvailability {
   /// The counts are not known yet.
   const PlaybackAvailability.unknown({required this.offline})
     : coverage = null,
-      hasUndecodable = false;
+      _hasPlayableDownload = false;
 
   const PlaybackAvailability._(
     this.offline,
-    this.coverage, {
-    this.hasUndecodable = false,
-  });
+    this.coverage,
+    this._hasPlayableDownload,
+  );
 
   /// [undecodable]: how many of the [downloaded] tracks are in a codec this
   /// device can't decode: still downloads (Delete applies),
@@ -57,17 +57,13 @@ final class PlaybackAvailability {
     } else {
       coverage = LocalCoverage.partial;
     }
-    return PlaybackAvailability._(
-      offline,
-      coverage,
-      hasUndecodable: undecodable > 0,
-    );
+    return PlaybackAvailability._(offline, coverage, downloaded > undecodable);
   }
 
   final bool offline;
 
-  /// Some downloads are in a codec this device can't decode.
-  final bool hasUndecodable;
+  /// Some download is in a codec that this device decodes.
+  final bool _hasPlayableDownload;
 
   /// Null while unknown.
   final LocalCoverage? coverage;
@@ -80,12 +76,9 @@ final class PlaybackAvailability {
       coverage == LocalCoverage.partial || coverage == LocalCoverage.downloaded;
 
   /// Play / Play next / Add to queue. Online everything streams. Offline a
-  /// scope plays when at least one member is downloaded (the offline
-  /// membership query then narrows the request to those members). A single
-  /// track whose download this device can't decode doesn't play offline;
-  /// collection counts carry no undecodable count, so a collection whose
-  /// downloads are all undecodable ends `RejectedUnplayableOffline`.
-  bool get canPlay => !offline || (hasAnyDownloaded && !hasUndecodable);
+  /// scope plays when at least one member has a download that this device
+  /// decodes: the queue is then narrowed to those members.
+  bool get canPlay => !offline || _hasPlayableDownload;
 
   /// Download (the missing tracks) needs the server and something missing.
   bool get canDownload => !offline && !isFullyDownloaded;
@@ -95,14 +88,14 @@ final class PlaybackAvailability {
       other is PlaybackAvailability &&
       other.offline == offline &&
       other.coverage == coverage &&
-      other.hasUndecodable == hasUndecodable;
+      other._hasPlayableDownload == _hasPlayableDownload;
 
   @override
-  int get hashCode => Object.hash(offline, coverage, hasUndecodable);
+  int get hashCode => Object.hash(offline, coverage, _hasPlayableDownload);
 
   @override
   String toString() =>
       'PlaybackAvailability(offline: $offline, '
       'coverage: ${coverage?.name ?? 'unknown'}'
-      '${hasUndecodable ? ', undecodable downloads' : ''})';
+      '${hasAnyDownloaded && !_hasPlayableDownload ? ', none decodable' : ''})';
 }

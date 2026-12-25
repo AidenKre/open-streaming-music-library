@@ -1,15 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// A conversion target the user picked (or a still-valid preset): the
 /// target codec, plus a bitrate when the codec is lossy (null for a lossless
@@ -83,6 +84,21 @@ class ConversionService {
   /// server's `job_active` guard makes a repeat harmless).
   static const _busyResends = 2;
 
+  /// Why nothing is converted after a fresh sync that ended with [end]; null
+  /// when the library is up to date.
+  static ConversionRefused? _refusalBySync(SyncLine? end) => switch (end) {
+    NoSyncLine() => null,
+    // The server's own words: another try cannot help.
+    SyncRefusedLine(message: final sentence?) => ConversionRefused(sentence),
+    null ||
+    SyncingLine() ||
+    SyncFailedLine() ||
+    SyncRefusedLine() ||
+    ServerRestoredLine() => const ConversionRefused(
+      "Couldn't sync with the server. Try again.",
+    ),
+  };
+
   /// Online + not loaded in the player + a fresh completed sync + no pending
   /// edit for the track + the track still exists + the server advertises
   /// convert with an allowed target. A valid preset skips the target pick.
@@ -113,19 +129,8 @@ class ConversionService {
     // ignores an unawaited `.future`: an early refusal leaves no stray error.
     final appInfoBeforeSync = _ref.read(appInfoProvider.future);
 
-    final outcome = await syncNotifier.syncFreshForUserAction();
-    if (outcome != SyncFreshOutcome.ok) {
-      // The server's own sentence when this call's library sync was refused
-      // for good (such as an unusable library folder): trying again cannot
-      // help. When no sync ran, an earlier sentence is not this call's reason.
-      final refusal = outcome == SyncFreshOutcome.refused && _ref.mounted
-          ? _ref.read(trackSyncProvider).value?.libraryRefusal
-          : null;
-      if (refusal != null) return ConversionRefused(refusal);
-      return const ConversionRefused(
-        "Couldn't sync with the server. Try again.",
-      );
-    }
+    final end = await syncNotifier.syncFreshForUserAction();
+    if (_refusalBySync(end) case final refusal?) return refusal;
 
     if (await db.pendingWriteMode(uuidId) != null) {
       return const ConversionRefused(
@@ -135,9 +140,7 @@ class ConversionService {
 
     final current = await browse.getTrack(uuidId);
     if (current == null) {
-      return const ConversionRefused(
-        'This track is no longer in your library.',
-      );
+      return const ConversionRefused(trackGoneMessage);
     }
 
     final appInfo = await (_ref.mounted
@@ -303,20 +306,15 @@ ConvertTargetChoice? _presetChoice(
 /// earlier change before it answered and looks again at its next start, so
 /// trying again sooner does not help. Where it knows the job's own sentence
 /// it sends it as `message`.
-String _pendingRecoveryMessage(ApiException error) {
-  final message = error.details?['message'];
-  if (message is String && message.isNotEmpty) return message;
-  return 'The server has not finished an earlier change to this track. '
-      'The server checks this track at its next start.';
-}
+String _pendingRecoveryMessage(ApiException error) =>
+    error.serverSentence ??
+    'The server has not finished an earlier change to this track. '
+        'The server checks this track at its next start.';
 
 /// The text for a 409 `track_pending_deletion`: the server's own sentence
 /// when it sent one, else the same words.
-String _pendingDeletionMessage(ApiException error) {
-  final message = error.details?['message'];
-  if (message is String && message.isNotEmpty) return message;
-  return 'This track is being deleted.';
-}
+String _pendingDeletionMessage(ApiException error) =>
+    error.serverSentence ?? 'This track is being deleted.';
 
 /// User-facing text for a failed `POST /jobs`. Never shows the raw
 /// `ApiException(...)` string.

@@ -19,6 +19,7 @@ from app.services.upload_publish import SimulatedCrash, _MoveFailed
 from app.services.work_pool import BUSY_RETRY_S
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.sqlite_helpers import sqlite_error
 from tests.track_paths import set_track_path
 from tests.upload_commit_fixtures import (
     NOW,
@@ -271,7 +272,7 @@ def test_a_busy_database_while_recording_a_publish_failure_is_recorded_once_it_a
     def busy_twice(**kwargs: object) -> bool:
         if len(busy_calls) < 2:
             busy_calls.append(kwargs["operation_uuid"])
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_fail(**kwargs)
 
     monkeypatch.setattr(db, "fail_upload_publish", busy_twice)
@@ -310,7 +311,7 @@ def test_the_retry_first_records_a_link_that_is_already_its_own(
     ) -> list[str] | None:  # passes on the first run, busy on any later one
         preflights.append(kwargs)
         if len(preflights) > 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_preflight(**kwargs)
 
     monkeypatch.setattr(db, "upload_commit_preflight", preflight)
@@ -639,7 +640,7 @@ def _busy_user_reads_after(
     def get_user(*args: object, **kwargs: object) -> dict | None:
         reads.append(args)
         if len(reads) > real_reads:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_get_user(*args, **kwargs)
 
     monkeypatch.setattr(db, "get_user", get_user)
