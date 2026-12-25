@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
+import 'package:frontend/models/upload_duplicate_summary.dart';
 
-import '../../helpers/duplicate_check_fixtures.dart';
+import '../helpers/duplicate_check_fixtures.dart';
 
 void _largeCountTests() {
   test('counts of 1,000 and more have a comma', () {

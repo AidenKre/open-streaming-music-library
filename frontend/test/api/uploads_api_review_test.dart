@@ -1,6 +1,6 @@
 // The review requests of /tracks/uploads: commit, resolve-duplicate and retry,
-// and the HTTP review transport the upload manager sends commit and
-// resolve-duplicate through.
+// the picture inside a file, and the HTTP review transport the upload manager
+// sends commit and resolve-duplicate through.
 //  * Every request waits for the binding gate and goes through the bound
 //    client: an answer stamped by another instance is never returned, the
 //    gate's different-server flow runs, nothing further is sent.
@@ -61,16 +61,19 @@ class _Server extends http.BaseClient {
       (202, _itemJson());
   final requests = <({String method, Uri url, String body})>[];
 
+  /// The body of every answer, in place of the JSON of [answer].
+  List<int>? bytes;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final body = await request.finalize().bytesToString();
     requests.add((method: request.method, url: request.url, body: body));
     final (status, json) = answer(request.method, request.url);
     return http.StreamedResponse(
-      Stream.value(utf8.encode(jsonEncode(json))),
+      Stream.value(bytes ?? utf8.encode(jsonEncode(json))),
       status,
       headers: {
-        'content-type': 'application/json',
+        'content-type': bytes == null ? 'application/json' : 'image/jpeg',
         'x-server-instance-id': ?stamp,
       },
     );
@@ -223,6 +226,24 @@ void main() {
         expect(server.requests, hasLength(1));
       });
     }
+  });
+
+  group('the picture of a file', () {
+    setUp(verify);
+
+    test('is read as bytes from the route of the item', () async {
+      server.bytes = [0xff, 0xd8, 7];
+      expect(await api.itemCover(_item), [0xff, 0xd8, 7]);
+      final r = server.requests.single;
+      expect(r.method, 'GET');
+      expect(r.url.path, '/tracks/uploads/items/$_item/cover');
+    });
+
+    test('is asked for once, also when the server is busy', () async {
+      server.answer = (_, _) => (503, {'detail': 'busy'});
+      await expectLater(api.itemCover(_item), throwsA(isA<ApiException>()));
+      expect(server.requests, hasLength(1));
+    });
   });
 
   group('another server answers', () {

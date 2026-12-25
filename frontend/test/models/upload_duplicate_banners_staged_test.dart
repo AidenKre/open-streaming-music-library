@@ -15,9 +15,9 @@
 //    track or Back to review.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/device_time_text.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 
-import '../../helpers/duplicate_check_fixtures.dart';
+import '../helpers/duplicate_check_fixtures.dart';
 
 DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
     b.banners.singleWhere((x) => x.kind == kind);

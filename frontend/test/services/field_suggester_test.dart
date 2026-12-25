@@ -1,12 +1,11 @@
 // What the library suggests while a tag is typed: when it is asked, and which
 // answers count. testWidgets for its fake time.
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/field_suggester.dart';
 
+import '../helpers/library_suggestions.dart';
 import '../helpers/test_container.dart';
 
 void main() {
@@ -21,7 +20,7 @@ class _Form {
     container.listen(fieldSuggesterProvider('form'), (_, _) {});
   }
 
-  final library = _Library();
+  final library = LibrarySuggestions();
   late final container = testContainer(
     overrides: [editOutboxProvider.overrideWithValue(library)],
   );
@@ -30,24 +29,6 @@ class _Form {
       container.read(fieldSuggesterProvider('form').notifier);
 
   TagSuggestions? get shown => container.read(fieldSuggesterProvider('form'));
-}
-
-class _Library extends Fake implements EditOutbox {
-  final asked = <(String, String)>[];
-  final _answers = <Completer<List<String>>>[];
-
-  @override
-  Future<List<String>> fieldSuggestions(String fieldKey, String prefix) {
-    asked.add((fieldKey, prefix));
-    _answers.add(Completer());
-    return _answers.last.future;
-  }
-
-  void answer(int question, List<String> texts) =>
-      _answers[question].complete(texts);
-
-  void fail(int question) =>
-      _answers[question].completeError(Exception('disk'));
 }
 
 const _wait = Duration(milliseconds: 250);

@@ -16,14 +16,15 @@
 // unavailable: never hidden, never counted as absent, never offered to play
 // or to resolve to.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 
-import '../../helpers/duplicate_check_fixtures.dart';
+import '../helpers/duplicate_check_fixtures.dart';
 
 DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
     b.banners.singleWhere((x) => x.kind == kind);
 
 void main() {
+  _equalityTests();
   _codecNameTests();
 
   group('exact library match', () {
@@ -429,5 +430,36 @@ void _codecNameTests() {
     final blank = bannersOf('');
     expect(blank.thisFile, '1:01');
     expect(blank.banners.single.headline, endsWith('Artist (4:12)'));
+  });
+}
+
+void _equalityTests() {
+  test('banners are equal by what they say, and differ once a choice is made '
+      'or a match changes', () {
+    DuplicateBanners of(
+      String title, {
+      Set<DuplicateGroup> chosen = const {},
+    }) => DuplicateBanners.of(
+      reviewItem(
+        'i-1',
+        check: duplicateCheckJson(
+          matches: [libraryMatchJson('t-1', title: title)],
+        ),
+      ),
+      chosen: chosen,
+    );
+    expect(of('Airbag'), of('Airbag'));
+    expect(of('Airbag'), isNot(of('Creep')));
+    expect(of('Airbag'), isNot(of('Airbag', chosen: {DuplicateGroup.library})));
+
+    DuplicateConflictView conflict(String title) => DuplicateConflictView.of(
+      reviewItem(
+        'i-1',
+        state: 'duplicate_conflict',
+        conflicts: [libraryMatchJson('t-1', title: title)],
+      ),
+    );
+    expect(conflict('Airbag'), conflict('Airbag'));
+    expect(conflict('Airbag'), isNot(conflict('Creep')));
   });
 }
