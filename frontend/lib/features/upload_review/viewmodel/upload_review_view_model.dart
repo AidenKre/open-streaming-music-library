@@ -51,7 +51,7 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   late UploadReviewReading _reading;
   late final _refresh = LibraryRefresh(
     () => ref,
-    onEnd: () => unawaited(_readAll(isAskedFor: true)),
+    onEnd: ([_]) => unawaited(_readAll(isAskedFor: true)),
   );
 
   /// Null without a file.
