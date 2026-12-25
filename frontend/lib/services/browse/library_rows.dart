@@ -4,6 +4,8 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_facts.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
@@ -34,6 +36,21 @@ final libraryRowsProvider = Provider.autoDispose
         },
       );
     });
+
+LibraryArtistRow libraryArtistRowOf(
+  ArtistUI artist,
+  CollectionMarks marks, {
+  ArtistFacts? facts,
+}) => LibraryArtistRow(
+  id: ArtistItem(artist).id,
+  coverArtId: artist.coverArtId,
+  canPlay: marks.canPlay,
+  isPlaying: marks.isPlaying,
+  download: marks.download,
+  savedCounts: marks.savedCounts,
+  name: artist.name,
+  facts: facts,
+);
 
 LibraryAlbumRow libraryAlbumRowOf(AlbumUI album, CollectionMarks marks) =>
     LibraryAlbumRow(
