@@ -39,7 +39,8 @@ void main() {
 
   String? auth(http.BaseRequest r) => r.headers['Authorization'];
   final art = Uri.parse('http://s/cover_art/1');
-  Map<String, String> aliceHeader() => bearerAuthHeader(testCredentials.token);
+  Map<String, String> aliceHeader() =>
+      bearerAuthHeader(testCredentials.sessionToken);
 
   group('the route', () {
     test('no live scope: withheld, nothing reaches the transport', () async {
@@ -71,7 +72,7 @@ void main() {
         await route.client.send(
           http.Request('GET', art)..headers.addAll(aliceHeader()),
         );
-        expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+        expect(auth(wire.single), 'Bearer ${testCredentials.sessionToken}');
       },
     );
 
@@ -138,7 +139,7 @@ void main() {
         headers: aliceHeader(),
       );
       expect(response.statusCode, 200);
-      expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+      expect(auth(wire.single), 'Bearer ${testCredentials.sessionToken}');
     });
   });
 
@@ -177,7 +178,7 @@ void main() {
           );
           await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
           await route.client.send(http.Request('GET', art));
-          expect(auth(wire.single), 'Bearer ${testCredentials.token}');
+          expect(auth(wire.single), 'Bearer ${testCredentials.sessionToken}');
 
           c.dispose();
           disposed = true;

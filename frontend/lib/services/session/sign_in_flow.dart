@@ -188,7 +188,7 @@ class _SignInFlow {
     if (h.revoked) return;
     h.revoked = true;
     try {
-      await h.api.logout(bearerToken: h.session.credentials.token);
+      await h.api.logout(bearerToken: h.session.credentials.sessionToken);
     } catch (_) {}
   }
 

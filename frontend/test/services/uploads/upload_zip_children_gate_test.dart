@@ -456,7 +456,7 @@ void main() {
         expect(wire.requests.single.url.path, '/tracks/uploads/$_batch/items');
         expect(
           wire.requests.single.headers['Authorization'],
-          'Bearer ${testCredentials.token}',
+          'Bearer ${testCredentials.sessionToken}',
         );
       },
     );

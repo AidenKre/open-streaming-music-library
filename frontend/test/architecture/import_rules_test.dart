@@ -435,8 +435,8 @@ void _plainModelTests() {
       _stateOffences(
         state,
         plain:
-            'class Size { final int wide; final cup = Cup(); }'
-            'class Unseen { final Cup cup; }',
+            'class Size extends Value { final int wide; final cup = Cup(); }'
+            'class Value {} class Unseen extends Value { final Cup cup; }',
       ),
       ['$plainFile keeps a field without a written type in Size (why)'],
     );
@@ -726,7 +726,7 @@ void _standInTests() {
         const StandInRule(
           _play,
           base: 'Holder',
-          otherHolders: {},
+          otherHolders: <String>{},
           pages: _oldPages,
           because: 'why',
         ),

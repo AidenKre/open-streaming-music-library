@@ -77,21 +77,20 @@ final _uniqueBusName = RegExp(r'''(^|[\s'"]):\d+\.\d+''');
 /// The signed-in session's credentials: immutable, scope-bound.
 class Credentials extends ValueEqual {
   const Credentials({
-    required this.token,
+    required String token,
     required this.mediaToken,
     required this.userId,
     required this.username,
-  });
+  }) : sessionToken = token;
 
-  final String token;
+  /// Named apart from every other token, so that each use of it is found.
+  final String sessionToken;
   final String mediaToken;
   final int userId;
   final String username;
 
-  String get sessionToken => throw UnimplementedError();
-
   Map<String, Object> toJson() => {
-    'token': token,
+    'token': sessionToken,
     'media_token': mediaToken,
     'user_id': userId,
     'username': username,
@@ -127,7 +126,7 @@ class Credentials extends ValueEqual {
   }
 
   @override
-  List<Object?> get fields => [token, mediaToken, userId, username];
+  List<Object?> get fields => [sessionToken, mediaToken, userId, username];
 
   /// Never shows either token.
   @override

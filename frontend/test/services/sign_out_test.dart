@@ -180,8 +180,9 @@ void main() {
   ServerBindingRepository repo() => ServerBindingRepository(db);
 
   /// Every recorded request that carried the session token (any path).
-  Iterable<String> tokenRequests() =>
-      _events.where((e) => e.contains('[Bearer ${testCredentials.token}]'));
+  Iterable<String> tokenRequests() => _events.where(
+    (e) => e.contains('[Bearer ${testCredentials.sessionToken}]'),
+  );
 
   /// The session's connection verified against the bound server: the only
   /// state in which a revoke may carry the token.
@@ -213,7 +214,7 @@ void main() {
         'quiesce listens',
         'quiesce history',
         'rotate',
-        'POST /auth/logout [Bearer ${testCredentials.token}]',
+        'POST /auth/logout [Bearer ${testCredentials.sessionToken}]',
         'store.delete',
       ]);
       await expectLater(
@@ -277,7 +278,7 @@ void main() {
         final c = scope();
         await c.read(localResetServiceProvider).signOut();
         expect(tokenRequests(), [
-          'POST /auth/logout [Bearer ${testCredentials.token}]',
+          'POST /auth/logout [Bearer ${testCredentials.sessionToken}]',
         ]);
         expect(await store.read(), isNull);
       },
@@ -290,7 +291,7 @@ void main() {
       final c = scope();
       await c.read(localResetServiceProvider).signOut();
       expect(tokenRequests(), [
-        'POST /auth/logout [Bearer ${testCredentials.token}]',
+        'POST /auth/logout [Bearer ${testCredentials.sessionToken}]',
       ]);
       expect(await store.read(), isNull);
       expect(_events, contains('rotate'));
@@ -773,7 +774,9 @@ void main() {
         await c.read(localResetServiceProvider).signOut();
         expect(
           _events.where(
-            (e) => e == 'POST /auth/logout [Bearer ${testCredentials.token}]',
+            (e) =>
+                e ==
+                'POST /auth/logout [Bearer ${testCredentials.sessionToken}]',
           ),
           hasLength(1),
         );
@@ -939,7 +942,7 @@ void main() {
         final failure = await c.read(sessionServiceProvider).resetLocalData();
         expect(failure, isNull);
         final revoke = _events.indexOf(
-          'POST /auth/logout [Bearer ${testCredentials.token}]',
+          'POST /auth/logout [Bearer ${testCredentials.sessionToken}]',
         );
         expect(revoke, greaterThan(_events.indexOf('fence')));
         expect(revoke, greaterThan(_events.indexOf('quiesce history')));
@@ -970,7 +973,7 @@ void main() {
       final failure = await c.read(sessionServiceProvider).resetLocalData();
       expect(failure, isNull);
       expect(tokenRequests(), [
-        'POST /auth/logout [Bearer ${testCredentials.token}]',
+        'POST /auth/logout [Bearer ${testCredentials.sessionToken}]',
       ]);
       expect(_events, contains('wipe'));
       expect(await store.read(), isNull);

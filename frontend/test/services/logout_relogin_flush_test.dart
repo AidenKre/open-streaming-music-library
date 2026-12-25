@@ -307,7 +307,7 @@ void main() {
     // --- Scope C: the next launch reads what was stored. ---
     final stored = await FakeKeychainStore(secure, dir).read();
     expect(stored, isNotNull);
-    expect(stored!.token, 'tok-new');
+    expect(stored!.sessionToken, 'tok-new');
     final c = signedInScope(stored, gateC);
     await verifyGate(gateC, url: 'http://s', instanceId: 'inst-1');
 

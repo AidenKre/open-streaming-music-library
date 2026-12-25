@@ -272,21 +272,31 @@ SourceFile _read(String path, String text, String package) {
   file.providers.addAll(unit.declarations.expand(_providersOf));
   final code = _CodeReader();
   unit.accept(code);
-  file.names.addAll(_namesIn(unit, code.operators));
+  final start = unit.directives.lastOrNull?.endToken.next ?? unit.beginToken;
+  file.names.addAll(_namesIn(start, unit.endToken, code.operators));
   file.numbers.addAll(code.numbers);
+  for (final (type, method) in code.methods) {
+    final own = method.operatorKeyword ?? method.name;
+    file.methods.add((
+      type: type,
+      name: method.name.lexeme,
+      names: [..._namesIn(own, method.endToken, code.operators)],
+    ));
+  }
   return file;
 }
 
-/// [operators] holds the names of the declared operators by their `operator`.
+/// The entries of [SourceFile.names] from [first] to [last]. [operators] holds
+/// the names of the declared operators by their `operator`.
 Iterable<String> _namesIn(
-  CompilationUnit unit,
+  Token first,
+  Token last,
   Map<Token, String> operators,
 ) sync* {
-  Token? token = unit.directives.lastOrNull?.endToken.next ?? unit.beginToken;
-  while (token != null && !token.isEof) {
+  for (Token? token = first; token != null && !token.isEof;) {
     final name = operators[token] ?? _nameAt(token);
     if (name != null) yield name;
-    token = token.next;
+    token = token == last ? null : token.next;
   }
 }
 
@@ -314,22 +324,27 @@ class _CodeReader extends RecursiveAstVisitor<void> {
   final Map<Token, String> operators = {};
   final List<SourceNumber> numbers = [];
 
+  /// Each with the name of its type, empty for an extension without one.
+  final List<(String, MethodDeclaration)> methods = [];
+
   /// The `<` of each list of type arguments by its `>`.
   final Map<Token, Token> _typeArguments = {};
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
+    final type = switch (node.parent?.parent) {
+      ClassDeclaration(:final namePart) => namePart.typeName,
+      EnumDeclaration(:final namePart) => namePart.typeName,
+      MixinDeclaration(:final name) => name,
+      ExtensionDeclaration(:final name) => name,
+      ExtensionTypeDeclaration(:final primaryConstructor) =>
+        primaryConstructor.typeName,
+      _ => null,
+    };
+    final typeName = type?.lexeme ?? '';
+    methods.add((typeName, node));
     if (node.operatorKeyword case final keyword?) {
-      final type = switch (node.parent?.parent) {
-        ClassDeclaration(:final namePart) => namePart.typeName,
-        EnumDeclaration(:final namePart) => namePart.typeName,
-        MixinDeclaration(:final name) => name,
-        ExtensionDeclaration(:final name) => name,
-        ExtensionTypeDeclaration(:final primaryConstructor) =>
-          primaryConstructor.typeName,
-        _ => null,
-      };
-      operators[keyword] = '${type?.lexeme ?? ''}.operator ${node.name.lexeme}';
+      operators[keyword] = '$typeName.operator ${node.name.lexeme}';
     }
     super.visitMethodDeclaration(node);
   }
@@ -665,7 +680,10 @@ Set<String> _typesIn(AstNode? node) => switch (node) {
   DoubleLiteral() => {'double'},
   PrefixExpression() => _typesIn(node.operand),
   ParenthesizedExpression() => _typesIn(node.expression),
-  BinaryExpression() => _typesIn(node.leftOperand),
+  BinaryExpression(operator: Token(:final type)) => {
+    ..._typesIn(node.leftOperand),
+    if (_arithmetic.contains(type)) ..._typesIn(node.rightOperand),
+  },
   NamedExpression() => _typesIn(node.expression),
   TypedLiteral() => {
     ..._typesInAll(node.typeArguments?.arguments),
@@ -677,6 +695,15 @@ Set<String> _typesIn(AstNode? node) => switch (node) {
   MapLiteralEntry() => {..._typesIn(node.key), ..._typesIn(node.value)},
   RecordLiteral() => _typesInAll(node.fields),
   _ => const {},
+};
+
+const _arithmetic = {
+  TokenType.PLUS,
+  TokenType.MINUS,
+  TokenType.STAR,
+  TokenType.SLASH,
+  TokenType.TILDE_SLASH,
+  TokenType.PERCENT,
 };
 
 Set<String> _typesInAll(Iterable<AstNode>? nodes) => {

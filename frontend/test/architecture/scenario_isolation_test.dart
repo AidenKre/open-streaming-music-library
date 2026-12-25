@@ -6,6 +6,7 @@ import 'layering_rules.dart';
 import 'source_tree.dart';
 
 const _viewModel = 'features/album/viewmodel/album_view_model.dart';
+const _public = 'features/album/album_viewmodel.dart';
 
 /// What the rules find in a lib/ of these files, as `<file> <what it does>`.
 List<String> _offences(Map<String, String> sources) {
@@ -48,6 +49,7 @@ void _standInTests() {
         ' implements AlbumCommands {}'
         'final state = NotifierProvider<AlbumViewModel, int>(make);'
         'final commands = Provider<AlbumCommands>(read);',
+    _public: "export 'viewmodel/album_view_model.dart';",
     'ui/browse_controller.dart':
         'abstract interface class BrowseControls {}'
         'class BrowseController implements BrowseControls {}',
@@ -61,7 +63,8 @@ void _standInTests() {
         'class LibraryActions implements LibraryActionControls {}',
   };
   final imports = [
-    for (final path in app.keys) "import 'package:frontend/$path';",
+    for (final path in app.keys)
+      if (path != _viewModel) "import 'package:frontend/$path';",
   ].join();
 
   test('no scenario class stands in for a controller or a view model', () {
