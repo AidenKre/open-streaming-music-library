@@ -103,13 +103,14 @@ void _historyTests() {
 HistoryEventPayload _event(
   String uuid, {
   required int occurredAt,
+  String type = 'track',
   String track = 'track-abc',
   double? secondsPlayed,
   double? trackLength,
 }) => HistoryEventPayload(
   eventUuid: uuid,
   kind: 'play',
-  entityType: 'track',
+  entityType: type,
   entityRef: track,
   occurredAt: occurredAt,
   secondsPlayed: secondsPlayed,
@@ -133,6 +134,7 @@ void _conflictTests() {
             payload: _event(
               'mine',
               occurredAt: utcMs(2026, 12, 3, 8, 30),
+              type: 'future-type',
               track: 'track-xyz',
               trackLength: 100,
             ),
@@ -153,7 +155,7 @@ void _conflictTests() {
           lengths: const ['30.5 s played', 'track length: unknown'],
         ),
         onServer: EventCopy(
-          event: const ['play', 'track', 'Unknown track'],
+          event: const ['play', 'future-type', 'Unknown track'],
           occurredAt: '3 Dec 2026, 12:30 AM',
           lengths: const ['unknown time played', 'track length: 100 s'],
         ),

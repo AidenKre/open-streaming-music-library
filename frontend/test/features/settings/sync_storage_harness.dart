@@ -23,6 +23,7 @@ import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/uploads/upload_diagnostics.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/riverpod.dart' show ProviderSubscription;
 
 import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/fake_recents_pager.dart' as recents;
@@ -51,8 +52,19 @@ class SyncStorageHarness extends LibraryHarness {
       address: address,
     );
     await harness.start();
-    harness.container.listen(syncStorageStateProvider, (_, _) {});
+    harness.draw();
     return harness;
+  }
+
+  /// Listens to the page's state, as the view does, until [leave].
+  void draw() => _view = container.listen(syncStorageStateProvider, (_, _) {});
+
+  late ProviderSubscription<SyncStorageState> _view;
+
+  /// The page is not drawn any more.
+  Future<void> leave() async {
+    _view.close();
+    await container.pump();
   }
 
   final Future<void> Function(CatalogSeed seed)? _library;
@@ -151,7 +163,7 @@ class SyncStorageHarness extends LibraryHarness {
   PromptCommands get prompts => container.read(promptCommandsProvider);
 }
 
-/// The [lines] as a person reads them, their facts between dots.
+/// The [line] as a person reads it, its facts between dots.
 String textOf(LabelledFacts line) => '${line.label}: ${line.facts.join(' · ')}';
 
 UploadDiagnostics uploads({

@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 
+import '../../../helpers/close_top_page.dart';
 import '../../../helpers/queued_toasts.dart';
 import '../sync_storage_harness.dart';
 
@@ -57,6 +59,31 @@ void _detailsTests() {
 
     page.commands.toggleDetails(.signIn);
     expect(open(), [SyncPart.cleanup]);
+  });
+
+  test('a part stays open while the page is open and not drawn, also when what '
+      'it says changes, and is closed when the page is opened anew', () async {
+    final page = await SyncStorageHarness.open();
+    page.cleanup = 1;
+    final navigation = page.container.read(navigationCommandsProvider)
+      ..open(const OpenSyncDiagnostics());
+    page.commands.toggleDetails(.cleanup);
+
+    navigation.selectTab(.search);
+    await page.leave();
+    page.cleanup = 2;
+    await page.container.pump();
+    page.draw();
+    await pumpEventQueue();
+    expect(page.part(.cleanup).isOpen, isTrue);
+    expect(page.part(.cleanup).summary, ['Storage cleanup pending (2)']);
+
+    await page.leave();
+    navigation.selectTab(.home);
+    closeTopPage(page.container);
+    await page.container.pump();
+    page.draw();
+    expect(page.part(.cleanup).isOpen, isFalse);
   });
 }
 

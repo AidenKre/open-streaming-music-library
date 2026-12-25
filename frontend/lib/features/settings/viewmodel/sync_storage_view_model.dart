@@ -7,6 +7,7 @@ import 'package:frontend/features/settings/viewmodel/sync_storage_state.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/byte_text.dart';
@@ -48,92 +49,42 @@ abstract interface class SyncStorageCommands {
   void openDownloaded();
 }
 
+/// The page Sync & storage. It lives as long as the page is open on some tab.
 class SyncStorageViewModel extends ViewModel<SyncStorageState>
     implements SyncStorageCommands {
   final _open = <SyncPart>{};
 
   @override
   SyncStorageState build() {
-    final times = DeviceTimeFormatter(offsetAt: ref.watch(zoneOffsetProvider));
+    keepWhileOpen(ref, const OpenSyncDiagnostics());
+    ref.watch(_closedPageProvider);
+    return _currentState();
+  }
+
+  SyncStorageState _currentState() {
+    final closed = ref.read(_closedPageProvider);
     return SyncStorageState(
-      parts: [for (final part in SyncPart.values) _partOf(part, times)],
-      recentSyncs: _recentSyncs(times),
-      usage: ref.watch(downloadedStatsProvider).value,
-      volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
-      serverName: serverNameOf(ref.watch(apiClientProvider).baseUrl),
-      largestAlbums: _largestOf(ref.watch(_largestDownloadsProvider).value),
+      parts: [
+        for (final part in closed.parts)
+          SyncPartState(
+            part.part,
+            summary: part.summary,
+            details: part.details,
+            isOpen: part.details != null && _open.contains(part.part),
+          ),
+      ],
+      recentSyncs: closed.recentSyncs,
+      usage: closed.usage,
+      volumeBytes: closed.volumeBytes,
+      serverName: closed.serverName,
+      largestAlbums: closed.largestAlbums,
     );
-  }
-
-  SyncPartState _partOf(SyncPart part, DeviceTimeFormatter times) {
-    final facts = switch (part) {
-      .history => historyFacts(
-        ref.watch(historyDiagnosticsProvider).value,
-        times,
-      ),
-      .signIn => signInFacts(
-        liveValue(ref, ref.watch(credentialStorageStatusProvider)),
-      ),
-      .uploads => uploadsFacts(
-        ref.watch(uploadDiagnosticsProvider).value,
-        ref.watch(uploadStateCountsProvider).value,
-      ),
-      .cleanup => cleanupFacts(
-        ref.watch(ownedFileCleanupPendingCountProvider).value,
-      ),
-    };
-    if (facts == null) return SyncPartState(part);
-    return SyncPartState(
-      part,
-      summary: facts.summary,
-      details: facts.details,
-      isOpen: facts.details != null && _open.contains(part),
-    );
-  }
-
-  List<LabelledFacts> _recentSyncs(DeviceTimeFormatter times) {
-    final syncs = ref.watch(lastSyncsProvider).value;
-    if (syncs == null) return const [];
-    final tracks = ref.watch(libraryTrackCountProvider).value;
-    final changed = ref.watch(staleDownloadsProvider).value?.length;
-    (String, String?) wordsOf(SyncJob job) => switch (job) {
-      .library => (
-        'Library',
-        tracks == null ? null : MediaKind.tracks.countLine(tracks),
-      ),
-      .history => ('Listening history', _counted(syncs.listensSent, 'sent')),
-      .downloadCheck => ('Downloads checked', _counted(changed, 'changed')),
-    };
-    return [
-      for (final job in SyncJob.values)
-        if (syncs.endedAt[job] case final endedAt?)
-          if (wordsOf(job) case (final label, final found))
-            LabelledFacts(label, [
-              times.dateTime(endedAt.millisecondsSinceEpoch),
-              ?found,
-            ]),
-    ];
-  }
-
-  static String? _counted(int? count, String word) =>
-      count == null ? null : '${formatCount(count)} $word';
-
-  static LargestAlbums? _largestOf(DownloadsByAlbum? downloads) {
-    if (downloads == null || downloads.albums.isEmpty) return null;
-    final (:albums, :albumCount) = downloads;
-    return LargestAlbums([
-      for (final album in albums)
-        LabelledFacts(album.title ?? unknownAlbumName, [
-          MediaKind.tracks.countLine(album.trackCount),
-          if (album.bytes case final bytes?) formatBytesBriefly(bytes),
-        ]),
-    ], moreCount: albumCount - albums.length);
   }
 
   @override
   void toggleDetails(SyncPart part) {
     if (!_open.remove(part)) _open.add(part);
-    ref.invalidateSelf();
+    state = _currentState();
   }
 
   @override
@@ -191,6 +142,79 @@ class SyncStorageViewModel extends ViewModel<SyncStorageState>
   void openDownloaded() => ref
       .read(effectsCommandsProvider)
       .open(const OpenLibrary(downloadedOnly: true));
+}
+
+/// The page with every part closed.
+final _closedPageProvider = Provider.autoDispose<SyncStorageState>((ref) {
+  final times = DeviceTimeFormatter(offsetAt: ref.watch(zoneOffsetProvider));
+  return SyncStorageState(
+    parts: [for (final part in SyncPart.values) _partOf(ref, part, times)],
+    recentSyncs: _recentSyncs(ref, times),
+    usage: ref.watch(downloadedStatsProvider).value,
+    volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
+    serverName: serverNameOf(ref.watch(apiClientProvider).baseUrl),
+    largestAlbums: _largestOf(ref.watch(_largestDownloadsProvider).value),
+  );
+});
+
+SyncPartState _partOf(Ref ref, SyncPart part, DeviceTimeFormatter times) {
+  final facts = switch (part) {
+    .history => historyFacts(
+      ref.watch(historyDiagnosticsProvider).value,
+      times,
+    ),
+    .signIn => signInFacts(
+      liveValue(ref, ref.watch(credentialStorageStatusProvider)),
+    ),
+    .uploads => uploadsFacts(
+      ref.watch(uploadDiagnosticsProvider).value,
+      ref.watch(uploadStateCountsProvider).value,
+    ),
+    .cleanup => cleanupFacts(
+      ref.watch(ownedFileCleanupPendingCountProvider).value,
+    ),
+  };
+  if (facts == null) return SyncPartState(part);
+  return SyncPartState(part, summary: facts.summary, details: facts.details);
+}
+
+List<LabelledFacts> _recentSyncs(Ref ref, DeviceTimeFormatter times) {
+  final syncs = ref.watch(lastSyncsProvider).value;
+  if (syncs == null) return const [];
+  final tracks = ref.watch(libraryTrackCountProvider).value;
+  final changed = ref.watch(staleDownloadsProvider).value?.length;
+  (String, String?) wordsOf(SyncJob job) => switch (job) {
+    .library => (
+      'Library',
+      tracks == null ? null : MediaKind.tracks.countLine(tracks),
+    ),
+    .history => ('Listening history', _counted(syncs.listensSent, 'sent')),
+    .downloadCheck => ('Downloads checked', _counted(changed, 'changed')),
+  };
+  return [
+    for (final job in SyncJob.values)
+      if (syncs.endedAt[job] case final endedAt?)
+        if (wordsOf(job) case (final label, final found))
+          LabelledFacts(label, [
+            times.dateTime(endedAt.millisecondsSinceEpoch),
+            ?found,
+          ]),
+  ];
+}
+
+String? _counted(int? count, String word) =>
+    count == null ? null : '${formatCount(count)} $word';
+
+LargestAlbums? _largestOf(DownloadsByAlbum? downloads) {
+  if (downloads == null || downloads.albums.isEmpty) return null;
+  final (:albums, :albumCount) = downloads;
+  return LargestAlbums([
+    for (final album in albums)
+      LabelledFacts(album.title ?? unknownAlbumName, [
+        MediaKind.tracks.countLine(album.trackCount),
+        if (album.bytes case final bytes?) formatBytesBriefly(bytes),
+      ]),
+  ], moreCount: albumCount - albums.length);
 }
 
 /// How many albums the page lists.

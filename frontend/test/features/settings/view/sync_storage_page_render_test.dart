@@ -134,13 +134,10 @@ void _stateTests() {
       syncStorageState(),
       name: 'end',
       scrolledBy: 900,
-      expectDrawn: (_) {
-        final [syncs, albums] = _tops(tester, [
-          'Downloads checked',
-          'Ferry Songs',
-        ]);
-        expect((syncs, albums), isNotNull);
-      },
+      expectDrawn: (window) => expect(
+        _tops(tester, ['Downloads checked', 'Ferry Songs', '18 more albums']),
+        everyElement(inInclusiveRange(0, window.height)),
+      ),
     );
   });
 
