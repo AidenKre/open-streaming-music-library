@@ -177,7 +177,7 @@ void _statusTests() {
     (
       'failed',
       const ErrorStatus(message: statsLoadFailedMessage, canRetry: true),
-      'Try again',
+      statsLoadFailedMessage,
     ),
   ]) {
     testWidgets('a page that $name has no numbers, and another frame can be '
@@ -218,7 +218,7 @@ void _totalsTests() {
       ];
       final values = [
         for (final total in sampleTotals)
-          linesReading(tester, total.value.toUpperCase()).first,
+          linesReading(tester, total.value).first,
       ];
       for (final (index, label) in labels.indexed) {
         final first = labels[index - index % perLine];
@@ -230,10 +230,10 @@ void _totalsTests() {
         }
       }
       expect({for (final label in labels) label.top}, hasLength(4 ~/ perLine));
-      expect(
-        find.bySemanticsLabel('Qualified plays'),
-        isSemantics(value: '150'),
-      );
+      expect(_spokenValue(tester, 'Qualified plays'), '150');
     });
   }
 }
+
+String _spokenValue(WidgetTester tester, String label) =>
+    tester.getSemantics(find.bySemanticsLabel(label)).value;

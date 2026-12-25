@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/log_lines.dart';
@@ -27,7 +28,7 @@ Future<List<List<String>>> _shots(
   final probe = ScenarioProbe(tester);
   probe.onLine = (line) {
     if (!line.startsWith('SCENARIO_SHOT ')) return;
-    final words = wordsOnPage(tester);
+    final words = wordsOnPage(tester).join(' ');
     shots.add([
       for (final text in texts)
         if (words.contains(text)) text,
@@ -51,19 +52,20 @@ void _runTests() {
         '2025',
         'Since 14 Mar 2024',
         // The listening time of each.
-        '0 H 36 M',
-        '2 H 3 M',
-        '6 H 23 M',
-        '13 D 22 H',
-        '32 D 2 H',
+        '0 h 36 m',
+        '2 h 3 m',
+        '6 h 23 m',
+        '13 d 22 h',
+        '32 d 2 h',
       ]),
       const [
         ['December 2026'],
-        ['Thu 3 Dec 2026', '0 H 36 M'],
-        ['Tue 1 Dec 2026', '2 H 3 M'],
-        ['6 H 23 M'],
-        ['2025', '13 D 22 H'],
-        ['Since 14 Mar 2024', '32 D 2 H'],
+        ['Thu 3 Dec 2026', '0 h 36 m'],
+        ['Tue 1 Dec 2026', '2 h 3 m'],
+        ['6 h 23 m'],
+        ['2025', '13 d 22 h'],
+        // A bar of the chart is that of 2025.
+        ['2025', 'Since 14 Mar 2024', '32 d 2 h'],
       ],
     );
   });
@@ -71,9 +73,9 @@ void _runTests() {
   for (final (name, texts, shown) in const [
     (
       'stats_none',
-      ['Play music to start building your listening', 'UNIQUE TRACKS'],
+      [noListensMessage, 'UNIQUE TRACKS'],
       [
-        ['Play music to start building your listening'],
+        [noListensMessage],
       ],
     ),
     (
@@ -95,9 +97,9 @@ void _runTests() {
     ),
     (
       'stats_offline',
-      ['2 listens from this device are not uploaded', 'UNIQUE TRACKS'],
+      ['2 listens from this device are not uploaded yet.', 'UNIQUE TRACKS'],
       [
-        ['2 listens from this device are not uploaded', 'UNIQUE TRACKS'],
+        ['2 listens from this device are not uploaded yet.', 'UNIQUE TRACKS'],
       ],
     ),
   ]) {

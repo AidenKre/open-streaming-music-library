@@ -245,7 +245,7 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
   }
 
   @override
-  void pressSettings() => throw UnimplementedError();
+  void pressSettings() => _open(const OpenSettings());
 
   @override
   void retry() {

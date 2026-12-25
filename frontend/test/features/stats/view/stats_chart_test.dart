@@ -39,12 +39,12 @@ final _day = StatsChart(
         },
         number: switch (hour) {
           7 => '10',
-          13 => '30',
+          13 => '28',
           _ => '0',
         },
         share: switch (hour) {
           7 => 0.25,
-          13 => 0.75,
+          13 => 0.7,
           _ => 0,
         },
         isListed: const [0, 7, 12, 13].contains(hour),
@@ -125,7 +125,7 @@ void _dayAxisTests() {
       '6:00',
       '9:00',
     ]);
-    expect(words, containsAll(['10', '30']));
+    expect(words, containsAll(['10', '28']));
   });
 }
 
@@ -136,7 +136,7 @@ void _rowTests() {
     final bars = barsOnPage(tester);
     final [midnight, seven, noon, one] = bars;
     expect([for (final bar in bars) bar.isEmpty], [true, false, true, false]);
-    expect(one.rect.width, closeTo(seven.rect.width * 3, 0.1));
+    expect(one.rect.width, closeTo(seven.rect.width * 2.8, 0.1));
     expect(midnight.rect.width, 2);
     final starts = {for (final bar in bars) bar.rect.left};
     expect(starts, hasLength(1));
@@ -146,7 +146,7 @@ void _rowTests() {
       ('12 AM', zeros[0], midnight.rect),
       ('7:00', linesReading(tester, '10').single, seven.rect),
       ('12 PM', zeros[1], noon.rect),
-      ('1:00', linesReading(tester, '30').single, one.rect),
+      ('1:00', linesReading(tester, '28').single, one.rect),
     ]) {
       final [name] = linesReading(tester, label);
       expect(name.right, lessThan(bar.left));
@@ -156,7 +156,7 @@ void _rowTests() {
       expect(number.left, greaterThan(bar.right));
     }
 
-    final room = one.rect.width / 0.75;
+    final room = one.rect.width / 0.7;
     final [half] = linesReading(tester, '20');
     final [top] = linesReading(tester, '40');
     expect(zeros[2].center.dx, closeTo(starts.single, 1));
@@ -280,13 +280,16 @@ void _spokenTests() {
         'number', (tester) async {
       await _show(tester, chart, window: window);
       final (label, number) = name == 'rows' ? ('7:00', '10') : ('Tue', '0');
-      expect(find.bySemanticsLabel(label), isSemantics(value: number));
+      expect(tester.getSemantics(find.bySemanticsLabel(label)).value, number);
       // The scale is only to look at.
       expect(
         find.bySemanticsLabel(name == 'rows' ? '40' : '100'),
         findsNothing,
       );
-      expect(find.bySemanticsLabel(chart.title), isSemantics(isHeader: true));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(chart.title)),
+        isSemantics(isHeader: true),
+      );
     });
   }
 }

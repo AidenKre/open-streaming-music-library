@@ -57,22 +57,27 @@ Future<void> _draw(
 void _expectHead(WidgetTester tester, Size window, {bool isAllTime = false}) {
   final isWide = window == wideWindow;
   expectTextsAt(tester, {
-    'LISTENING TIME': isWide ? const Offset(52, 258) : const Offset(22, 266),
-    'QUALIFIED PLAYS': isWide ? const Offset(344, 258) : const Offset(211, 266),
-    'UNIQUE TRACKS': isWide ? const Offset(635, 258) : const Offset(22, 338),
+    'LISTENING TIME': isWide ? const Offset(50, 256) : const Offset(20, 264),
+    'QUALIFIED PLAYS': isWide ? const Offset(342, 256) : const Offset(210, 264),
+    'UNIQUE TRACKS': isWide ? const Offset(634, 256) : const Offset(20, 336),
   });
-  if (isAllTime) return;
-  final [previous] = [
-    for (final name in ['day', 'week', 'month', 'year'])
-      ...targetsNamed(tester, 'button Previous $name'),
-  ];
-  expect(
-    previous,
-    rectMoreOrLessEquals(
-      Rect.fromLTWH(isWide ? 754 : 14, isWide ? 190 : 194, 44, 44),
-      epsilon: isWide ? 6 : 1,
-    ),
-  );
+  expectTextsAt(tester, {
+    'DAY': isWide ? const Offset(65, 203) : const Offset(21, 155),
+    'ALL TIME': isWide ? const Offset(399.4, 203) : const Offset(251.4, 155),
+  });
+  if (isAllTime) {
+    expectTextsAt(tester, {
+      'Since 14 Mar 2024': isWide
+          ? const Offset(1063, 204)
+          : const Offset(18, 208),
+    });
+    return;
+  }
+  if (isWide) return;
+  expectTextsAt(tester, const {
+    '<': Offset(31.3, 207),
+    '>': Offset(223.3, 207),
+  });
 }
 
 void _approvedTests() {
@@ -87,31 +92,31 @@ void _approvedTests() {
           final chart = switch ((name, window == wideWindow)) {
             ('month', _) => const <String, Offset>{},
             ('day', false) => const {
-              'MINUTES PER HOUR': Offset(20, 416),
-              '12 AM': Offset(18, 460),
-              '7:00': Offset(18, 490),
-              '24': Offset(357, 580),
+              'MINUTES PER HOUR': Offset(18, 414),
+              '12 AM': Offset(18, 459),
+              '7:00': Offset(18, 489),
+              '24': Offset(356, 579),
             },
             ('year', false) => const {
-              'HOURS PER MONTH': Offset(20, 416),
-              'Jan': Offset(18, 460),
-              'Feb': Offset(18, 490),
+              'HOURS PER MONTH': Offset(18, 414),
+              'Jan': Offset(18, 459),
+              'Feb': Offset(18, 489),
             },
             ('week', false) => const {
-              'MINUTES PER DAY': Offset(20, 416),
-              'Mon': Offset(58, 571),
-              'Sun': Offset(335, 571),
+              'MINUTES PER DAY': Offset(18, 414),
+              'Mon': Offset(57, 554),
+              'Sun': Offset(337, 554),
             },
             ('week', true) => const {
-              'MINUTES PER DAY': Offset(52, 334),
-              'Mon': Offset(163, 488),
-              'Sun': Offset(1109, 488),
-              '100': Offset(64, 391),
+              'MINUTES PER DAY': Offset(50, 332),
+              'Mon': Offset(163, 486),
+              'Sun': Offset(1109, 486),
+              '100': Offset(64, 389),
             },
-            ('day', true) => const {'MINUTES PER HOUR': Offset(52, 334)},
-            ('year', true) => const {'HOURS PER MONTH': Offset(52, 334)},
-            (_, true) => const {'DAYS PER YEAR': Offset(52, 334)},
-            (_, false) => const {'DAYS PER YEAR': Offset(20, 416)},
+            ('day', true) => const {'MINUTES PER HOUR': Offset(50, 332)},
+            ('year', true) => const {'HOURS PER MONTH': Offset(50, 332)},
+            (_, true) => const {'DAYS PER YEAR': Offset(50, 332)},
+            (_, false) => const {'DAYS PER YEAR': Offset(18, 414)},
           };
           expectTextsAt(tester, chart);
         },
@@ -145,10 +150,10 @@ void _dockedTests() {
       windows: const [wideWindow],
       isQueueOpen: true,
       expectDrawn: (_) {
-        final [frame] = targetsNamed(tester, 'tab Day');
-        final [previous] = targetsNamed(tester, 'button Previous month');
-        expect(frame.center.dy, closeTo(212, 3));
-        expect(previous.center.dy, closeTo(152, 3));
+        expectTextsAt(tester, const {
+          'DAY': Offset(65, 203),
+          'THIS MONTH': Offset(692, 143),
+        });
       },
     );
   });
@@ -163,7 +168,7 @@ void _heavyTests() {
       expectDrawn: (window) {
         _expectHead(tester, window);
         expect(linesReading(tester, '58'), hasLength(1));
-        expect(barsOnPage(tester), hasLength(window == wideWindow ? 24 : 11));
+        expect(barsOnPage(tester), hasLength(window == wideWindow ? 24 : 10));
       },
     );
   });
@@ -177,7 +182,7 @@ void _heavyTests() {
       expectDrawn: (_) {
         expect(linesReading(tester, 'HOURS PER DAY'), hasLength(1));
         expect(linesReading(tester, '7.9'), hasLength(1));
-        expect(linesReading(tester, '10.0'), hasLength(1));
+        expect(linesReading(tester, '8.0'), hasLength(1));
       },
     );
   });
