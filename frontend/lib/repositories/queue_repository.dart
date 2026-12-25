@@ -937,22 +937,14 @@ class QueueRepository {
         landings[sessionId] = null;
         continue;
       }
-      var landing = await _nextSurvivorItemId(
-        sessionId,
-        position,
-        removedUuids: uuids,
-      );
-      if (landing == null) {
-        if (row.read<String>('repeat_mode') == 'all') {
-          landing = await _nextSurvivorItemId(
-            sessionId,
-            -1,
-            removedUuids: uuids,
-          );
-        } else {
-          landing = await _previousSurvivorItemId(sessionId, position, uuids);
-          if (landing != null) endedSessionIds.add(sessionId);
-        }
+      Future<int?> firstAfter(int place) =>
+          _nextSurvivorItemId(sessionId, place, removedUuids: uuids);
+      var landing = await firstAfter(position);
+      if (landing == null && row.read<String>('repeat_mode') == 'all') {
+        landing = await firstAfter(-1);
+      } else if (landing == null) {
+        landing = await _previousSurvivorItemId(sessionId, position, uuids);
+        if (landing != null) endedSessionIds.add(sessionId);
       }
       landings[sessionId] = landing;
     }
