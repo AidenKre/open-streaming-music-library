@@ -170,17 +170,17 @@ void main() {
     await pumpEventQueue();
     expect(server.requests, hasLength(1));
 
-    // Every later trigger waits on the gate instead of sending.
-    unawaited(c.read(editOutboxProvider).flush());
-    unawaited(syncNow());
     await c
         .read(editOutboxProvider)
-        .submit(
+        .enqueue(
           uuidId: 'u1',
           edit: const MetadataEdit.empty().set('title', 'Again'),
           writeMode: EditWriteMode.dbOnly,
           baseRevision: 5,
         );
+    // Every later trigger waits on the gate instead of sending.
+    unawaited(c.read(editOutboxProvider).flush());
+    unawaited(syncNow());
     await pumpEventQueue();
 
     expect(server.requests, hasLength(1));

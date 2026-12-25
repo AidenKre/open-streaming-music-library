@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/recently_played/recently_played.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -12,7 +13,6 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
@@ -154,10 +154,10 @@ void _scopePages() {
       }
     });
 
-    test('Get info on a track opens the old inspector; several tracks '
+    test('Get info on a track opens its page; several tracks '
         'open the track list', () {
       final info = pageOf(OpenGetInfo(songScope)) as GetInfoPage;
-      expect(info.track, same(song));
+      expect(info.track, songScope);
       expect(pageOf(OpenGetInfo(songsScope)), isA<TracksBrowsePage>());
       expect(pageOf(OpenConvert(songsScope)), isA<TracksBrowsePage>());
     });

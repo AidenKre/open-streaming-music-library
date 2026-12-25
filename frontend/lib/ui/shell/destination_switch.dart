@@ -6,9 +6,11 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/recently_played/recently_played.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
+import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -22,13 +24,11 @@ import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
@@ -48,7 +48,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenLibrary() => _answerToLibrary(destination),
   OpenAlbum(:final album) => _scopePage(album),
   OpenArtist(:final artist) => _scopePage(artist),
-  OpenGetInfo(subject: TrackScope(:final track)) => _oldPage(
+  OpenGetInfo(subject: final TrackScope track) => OpensPage(
     GetInfoPage(track: track),
   ),
   OpenGetInfo(:final subject) => _scopePage(subject),
@@ -70,7 +70,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   ),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
   OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
-  OpenSyncDiagnostics() => const OpensAboveFrame(SyncDiagnosticsPage()),
+  OpenSyncDiagnostics() => const OpensPage(SyncStoragePage()),
   OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
   OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),

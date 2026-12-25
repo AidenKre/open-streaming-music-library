@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/repositories/home_suggestions_service.dart'
-    show SuggestionRail;
+import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/feed_header.dart';

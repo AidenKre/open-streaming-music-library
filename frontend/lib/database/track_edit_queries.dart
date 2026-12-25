@@ -53,8 +53,9 @@ mixin _TrackEditQueries
   /// of the track that was never sent, unless it would overtake the edit of an
   /// album or artist it moves the track to; else it waits behind the earlier
   /// ones as one of its own. One that replaces every field of the edit in
-  /// conflict answers that question, and builds on the version it was about. A
-  /// rejected edit was undone and is not shown any more.
+  /// conflict answers that question, and builds on the version it was about; a
+  /// year or a date replaces both. A rejected edit was undone and is not shown
+  /// any more.
   ///
   /// [baseRevision] is the version the person saw. If it is one that their own
   /// edits have replaced since, the edit builds on the newest of those.
@@ -148,13 +149,14 @@ mixin _TrackEditQueries
         last?.status == PendingEditStatus.pending &&
         !last!.sent &&
         !await _wouldOvertakeBatch(last, edit);
+    final replaced = withYearAndDate(edit.toPayload());
     return (
       joined: canJoin ? last : null,
       answered: entries.firstWhereOrNull(
         (e) =>
             e.status == PendingEditStatus.conflicted &&
             e.values.isNotEmpty &&
-            e.values.keys.every(edit.isTouched),
+            e.values.keys.every(replaced.containsKey),
       ),
       rejected: last?.status == PendingEditStatus.rejected ? last : null,
     );
