@@ -2,7 +2,9 @@ import 'package:flutter/widgets.dart';
 
 import 'tokens.dart';
 
-class OsmlTheme extends InheritedWidget {
+/// The look of all that is below it. A route that captures the themes of the
+/// place it is opened from takes this one along.
+class OsmlTheme extends InheritedTheme {
   const OsmlTheme({super.key, required this.tokens, required super.child});
 
   final OsmlTokens tokens;
@@ -16,6 +18,10 @@ class OsmlTheme extends InheritedWidget {
     }
     return theme.tokens;
   }
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      OsmlTheme(tokens: tokens, child: child);
 
   @override
   bool updateShouldNotify(OsmlTheme oldWidget) => tokens != oldWidget.tokens;

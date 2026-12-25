@@ -1,29 +1,32 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
+import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
+import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/shell/frame_banner_column.dart';
+import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
+import 'app_frame_stage.dart' show setWindow;
 
-/// Sheets above the chrome, safe areas counted once, a stable bottom stack,
-/// snackbars above the chrome, the bar returning only after a pop, tiny
-/// windows, title capsule text scale, status text.
+/// Sheets above the chrome, safe areas counted once, stable bottom bars,
+/// snackbars above the chrome, tiny windows, status text.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -108,7 +111,7 @@ void main() {
       expect(find.text(entry).hitTestable(), findsOneWidget, reason: entry);
     }
     expect(
-      find.byType(NavigationBar).hitTestable(),
+      frameTab('Home').hitTestable(),
       findsNothing,
       reason: 'the modal barrier covers the chrome too',
     );
@@ -122,10 +125,10 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
     addTearDown(tester.view.resetPadding);
-    await pumpShell(tester);
-    final nav = tester.getSize(find.byType(NavigationBar)).height;
-    expect(nav, 80 + 34);
-    expect(tester.getSize(find.byKey(AppShell.bottomStackKey)).height, nav);
+    await pumpShell(tester, size: const Size(390, 844));
+    final window = tester.view.physicalSize.height;
+    expect(tester.getRect(find.byType(FrameTabs)).bottom, window - 34);
+    expect(topOfFrameBottom(tester), window - 34 - 56);
     await teardownTree(tester);
   });
 
@@ -133,19 +136,17 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester);
-    final before = tester.element(find.byType(NavigationBar));
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    expect(
-      identical(tester.element(find.byType(NavigationBar)), before),
-      isTrue,
+    final before = tester.element(find.byType(FrameTabs));
+    openAlbumDetail(
+      tester.element(find.byType(HomePage)),
+      const AlbumUI(id: 10, artistId: 1),
     );
+    await tester.pumpAndSettle();
+    expect(find.byType(AlbumDetailPage), findsOneWidget);
+    expect(tester.element(find.byType(FrameTabs)), same(before));
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(
-      identical(tester.element(find.byType(NavigationBar)), before),
-      isTrue,
-    );
+    expect(tester.element(find.byType(FrameTabs)), same(before));
     await teardownTree(tester);
   });
 
@@ -153,6 +154,7 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester);
+    await showPlayer(tester);
     ScaffoldMessenger.of(
       tester.element(find.byType(HomePage)),
     ).showSnackBar(const SnackBar(content: Text('Saved')));
@@ -166,28 +168,8 @@ void main() {
           )
           .first,
     );
-    final chromeTop = tester.getTopLeft(find.byKey(AppShell.bottomStackKey)).dy;
-    expect(bar.bottom, lessThanOrEqualTo(chromeTop + 0.5));
-    await teardownTree(tester);
-  });
-
-  testWidgets('the floating bar returns only after the pop transition', (
-    tester,
-  ) async {
-    await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    await tester.pageBack();
-    await tester.pump(); // pop started
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(
-      find.byType(ArtistsBrowsePage),
-      findsOneWidget,
-      reason: 'sliding out',
-    );
-    expect(find.byKey(AppShell.topBarKey), findsNothing);
-    await tester.pumpAndSettle();
-    expect(find.byKey(AppShell.topBarKey), findsOneWidget);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(bar.bottom, lessThanOrEqualTo(topOfFrameBottom(tester) + 0.5));
     await teardownTree(tester);
   });
 
@@ -196,9 +178,8 @@ void main() {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     await showPlayer(tester);
     expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
-    final bar = tester.getRect(find.byKey(AppShell.topBarKey));
-    final stack = tester.getRect(find.byKey(AppShell.bottomStackKey));
-    expect(stack.top, greaterThanOrEqualTo(bar.bottom - 0.5));
+    final bar = tester.getRect(frameTopBar);
+    expect(topOfFrameBottom(tester), greaterThanOrEqualTo(bar.bottom - 0.5));
     await teardownTree(tester);
   });
 
@@ -221,33 +202,12 @@ void main() {
     await pumpShell(tester);
     final scrolls = tester.widgetList<SingleChildScrollView>(
       find.descendant(
-        of: find.byKey(AppShell.bottomStackKey),
+        of: find.byType(FrameBannerColumn),
         matching: find.byType(SingleChildScrollView),
       ),
     );
     expect(scrolls, isNotEmpty);
     expect(scrolls.every((s) => s.primary == false), isTrue);
-    await teardownTree(tester);
-  });
-
-  // Compare with the text's own (unclamped) height.
-  testWidgets('the title capsule grows with the text', (tester) async {
-    await pumpShell(tester, textScale: 2);
-    final title = find.descendant(
-      of: find.byKey(AppShell.topBarKey),
-      matching: find.text('OSML'),
-    );
-    final paragraph = tester.renderObject<RenderParagraph>(title);
-    final needed = paragraph.getMinIntrinsicHeight(paragraph.size.width);
-    expect(
-      paragraph.size.height,
-      greaterThanOrEqualTo(needed - 0.5),
-      reason: 'not clipped to a fixed 48',
-    );
-    final capsule = tester.getRect(
-      find.ancestor(of: title, matching: find.byType(ClipRRect)).first,
-    );
-    expect(capsule.height, greaterThanOrEqualTo(needed));
     await teardownTree(tester);
   });
 
@@ -262,8 +222,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     final msg = tester.getRect(find.text('No tracks match "zzz".'));
-    final chromeTop = tester.getTopLeft(find.byKey(AppShell.bottomStackKey)).dy;
-    // The message's area runs under the chrome; it centres in what's left.
+    final chromeTop = topOfFrameBottom(tester);
     final area = tester.getRect(find.byType(ListStatusMessage));
     expect(msg.bottom, lessThanOrEqualTo(chromeTop));
     expect((msg.center.dy - (area.top + chromeTop) / 2).abs(), lessThan(2));
@@ -276,13 +235,7 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text('Search'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await tapFrameTab(tester, 'Search');
     await tester.enterText(find.byType(TextField).hitTestable(), 'Nope');
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
@@ -295,58 +248,38 @@ void main() {
     await teardownTree(tester);
   });
 
-  // The root keeps its top inset while covered, so it does not jump when
-  // the pushed route leaves.
-  testWidgets('the root feed keeps its top inset under a pushed route', (
-    tester,
-  ) async {
-    await pumpShell(tester);
-    final home = find.byType(HomePage, skipOffstage: false);
-    final top = ShellChromeInsets.of(tester.element(home)).top;
-    expect(top, greaterThan(0));
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    expect(ShellChromeInsets.of(tester.element(home)).top, top);
-    await teardownTree(tester);
-  });
-
-  // Mid-session resize and safe-area change; reduced motion.
   testWidgets('a window resize and a safe-area change keep the insets right', (
     tester,
   ) async {
     await pumpShell(tester);
-    final home = find.byType(HomePage, skipOffstage: false);
+    h.offline.set(true);
+    final home = find.byType(HomePage);
+    void expectToldWhatCoversIt() {
+      final covered = tester.getRect(home).bottom - topOfFrameBottom(tester);
+      final insets = ShellChromeInsets.of(tester.element(home));
+      expect(insets.bottom, closeTo(covered, 0.1));
+      expect(insets.top, 0);
+    }
+
     for (final size in [const Size(420, 900), const Size(1400, 700)]) {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
+      setWindow(tester, size);
       await tester.pumpAndSettle();
+      expectToldWhatCoversIt();
+      setWindow(
+        tester,
+        size,
+        safeArea: const EdgeInsets.only(top: 40, bottom: 30),
+      );
+      await tester.pumpAndSettle();
+      expectToldWhatCoversIt();
+      expect(tester.getRect(frameTopBar).top, 40);
+      final bars = size.width < 1000 ? 56 : 62;
       expect(
-        ShellChromeInsets.of(tester.element(home)).bottom,
-        tester.getSize(find.byKey(AppShell.bottomStackKey)).height,
+        topOfFrameBottom(tester) +
+            tester.getSize(find.byType(FrameBannerColumn)).height,
+        size.height - 30 - bars,
       );
     }
-    tester.view.padding = const FakeViewPadding(top: 40, bottom: 30);
-    await tester.pumpAndSettle();
-    final insets = ShellChromeInsets.of(tester.element(home));
-    expect(insets.top, tester.getSize(find.byKey(AppShell.topBarKey)).height);
-    expect(
-      insets.bottom,
-      tester.getSize(find.byKey(AppShell.bottomStackKey)).height,
-    );
-    expect(tester.getSize(find.byType(NavigationBar)).height, 80 + 30);
-    tester.view.reset();
-    await tester.pumpAndSettle();
-    await teardownTree(tester);
-  });
-
-  testWidgets('reduced motion also selects the reduced-effects glass', (
-    tester,
-  ) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await pumpShell(tester);
-    expect(find.byType(BackdropFilter), findsNothing);
     await teardownTree(tester);
   });
 
@@ -359,19 +292,13 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.view.padding = const FakeViewPadding(left: 44, right: 44);
     addTearDown(tester.view.resetPadding);
-    await pumpShell(tester);
+    await pumpShell(tester, size: const Size(390, 844));
     await showPlayer(tester);
     expect(
       tester.getRect(find.byType(MiniPlayer)).left,
       greaterThanOrEqualTo(44),
     );
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text('Search'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await tapFrameTab(tester, 'Search');
     final field = tester.getRect(
       find.descendant(
         of: find.byType(SearchPage),

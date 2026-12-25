@@ -299,6 +299,23 @@ void _pressTests() {
 }
 
 void _pageTests() {
+  for (final (platform, isShown) in [
+    (TargetPlatform.macOS, true),
+    (TargetPlatform.iOS, false),
+  ]) {
+    testWidgets('the scrollbar of a root and of a page '
+        '${isShown ? 'shows' : 'does not show'} from the start on '
+        '${platform.name}', (tester) async {
+      final harness = TabsHarness(tester, platform: platform);
+      await harness.show();
+      expect(harness.showsScrollbar, isShown);
+
+      harness.commands.open(albumDestination(1));
+      await harness.show();
+      expect(harness.showsScrollbar, isShown);
+    });
+  }
+
   testWidgets('a destination that is an action cannot be a page', (
     tester,
   ) async {

@@ -18,7 +18,8 @@ enum ActivityKind {
   /// Unsent edits in conflict or refused, which the user has to resolve.
   editsToAnswer,
 
-  /// Unsent edits that go out by themselves.
+  /// Unsent edits that go out by themselves, some perhaps only once the
+  /// server's admin has acted.
   waitingEdits,
   possibleDuplicates,
 }

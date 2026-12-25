@@ -35,9 +35,15 @@ from app.services.track_edit_errors import (
     empty_edit,
     master_write_failed,
     name_in_use,
+    new_path_occupied,
     track_not_found,
 )
-from app.services.track_editor import MasterFileRefused, MasterWriteError, NameInUse
+from app.services.track_editor import (
+    MasterFileRefused,
+    MasterWriteError,
+    NameInUse,
+    NewPathOccupied,
+)
 
 
 @contextmanager
@@ -48,6 +54,8 @@ def file_write_errors() -> Iterator[None]:
         yield
     except NameInUse as err:
         raise name_in_use().to_http() from err
+    except NewPathOccupied as err:
+        raise new_path_occupied().to_http() from err
     except LibraryFolderUnusable as err:
         raise permission_folder_error() from err
     except MasterFileRefused as err:

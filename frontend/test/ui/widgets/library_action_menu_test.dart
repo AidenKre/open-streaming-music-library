@@ -250,31 +250,6 @@ void main() {
         ],
       );
     });
-
-    test('open detail comes first when the surface supplies it', () {
-      expect(
-        _describe(
-          buildLibraryActionMenu(
-            album,
-            _a(false, 0, 1),
-            actions: actions,
-            onOpenDetail: () {},
-          ),
-        ).first,
-        'Go to album',
-      );
-      expect(
-        _describe(
-          buildLibraryActionMenu(
-            const ArtistScope(artistId: 3),
-            _a(false, 0, 1),
-            actions: actions,
-            onOpenDetail: () {},
-          ),
-        ).first,
-        'Go to artist',
-      );
-    });
   });
 
   test('every entry acts on the menu scope through the controller', () {

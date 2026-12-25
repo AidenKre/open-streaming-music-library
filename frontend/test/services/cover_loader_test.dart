@@ -107,6 +107,7 @@ void main() {
   _tileSizeTests();
   _tileLoadTests();
   _artworkTests();
+  _drawnCoverTests();
 }
 
 void _thumbnailTests() {
@@ -191,6 +192,45 @@ void _existingUserTests() {
     expect(tile.url, _url);
     final cached = await disk.cache.getFileFromCache(_url);
     expect(uri, Uri.file(cached!.file.path));
+  });
+}
+
+void _drawnCoverTests() {
+  const size = (width: 512, columns: 62);
+
+  test('a drawn cover is kept in the disk cache: it counts towards its size, '
+      'is read back, and Clear removes it', () async {
+    final disk = _disk(lengthOf: (_) => 40);
+    final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
+    await _load(manager.imageProvider(7));
+    final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
+    expect(key, coverCacheKey(_url, style: .asciiFullColor, size: size));
+    expect(await manager.drawnCover(key), isNull);
+
+    await manager.storeDrawnCover(key, Uint8List.fromList([1, 2, 3]));
+
+    expect(await manager.drawnCover(key), [1, 2, 3]);
+    expect(await disk.cache.sizeInBytes(), 43);
+    // The system's media controls get the original all the same.
+    final uri = await manager.resolveArtUri(hasAlbumArt: true, coverArtId: 7);
+    expect(
+      disk.files.disk.file(uri!.toFilePath()).readAsBytesSync(),
+      hasLength(40),
+    );
+
+    await manager.clear();
+    expect(await manager.drawnCover(key), isNull);
+    expect(disk.files.bytes, 0);
+    expect(disk.server.urls, [_url]);
+  });
+
+  test('without a disk cache a drawn cover is not kept', () async {
+    final manager = CoverArtCacheManager.noop(api: _api());
+    final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
+
+    await manager.storeDrawnCover(key, Uint8List(3));
+
+    expect(await manager.drawnCover(key), isNull);
   });
 }
 

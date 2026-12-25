@@ -36,6 +36,7 @@ import '../../helpers/fake_audio_focus.dart'
     show RelinquishingOwner, FakeTimers;
 import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
+import '../../helpers/frame_parts.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -100,12 +101,7 @@ void main() {
       await tester.tap(find.text('Possible duplicates'));
       await tester.pumpAndSettle();
       expect(find.byType(DuplicatesPage), findsOneWidget);
-      expect(
-        ModalRoute.of(
-          tester.element(find.byType(DuplicatesPage)),
-        )!.settings.name,
-        'session/duplicates',
-      );
+      expect(isAboveFrame(tester, find.byType(DuplicatesPage)), isTrue);
       await teardownTree(tester);
     });
   });

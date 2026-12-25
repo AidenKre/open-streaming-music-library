@@ -26,6 +26,7 @@ import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 
 import '../../helpers/fake_lastfm_api.dart';
+import '../../helpers/frame_parts.dart';
 import '../../helpers/signed_in_app.dart';
 import '../browse_harness.dart' show teardownTree;
 import '../fake_session_controls.dart';
@@ -245,12 +246,7 @@ void main() {
       await tester.tap(find.text('Integrations'));
       await tester.pumpAndSettle();
       expect(find.byType(IntegrationsPage), findsOneWidget);
-      expect(
-        ModalRoute.of(
-          tester.element(find.byType(IntegrationsPage)),
-        )!.settings.name,
-        'session/integrations',
-      );
+      expect(isAboveFrame(tester, find.byType(IntegrationsPage)), isTrue);
       await teardownTree(tester);
     });
 

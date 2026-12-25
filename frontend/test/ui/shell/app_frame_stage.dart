@@ -167,7 +167,7 @@ class FrameStage {
     tab: tab,
     onSelectTab: (tab) => heard.add('tab ${tab.name}'),
     queueCount: queueCount,
-    showsTopBar: showsTopBar,
+    topBar: showsTopBar ? .always : .wideOnly,
     markLettering: 'north radio',
     markLabel: 'The North Radio',
     topBarActions: [

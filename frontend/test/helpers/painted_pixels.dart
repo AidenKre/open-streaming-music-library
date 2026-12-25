@@ -4,9 +4,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The pixels a [RepaintBoundary] painted. Every [Rect] is in its logical
-/// pixels, and what lies outside of it is left out.
+/// The pixels of a picture, or those a [RepaintBoundary] painted. Every [Rect]
+/// is in logical pixels, and what lies outside of the picture is left out.
 class PaintedPixels {
+  /// [bytes] are the pixels row by row, each as red, green, blue and alpha, one
+  /// to a logical pixel.
+  PaintedPixels(Uint8List bytes, {required int width, required int height})
+    : this._(bytes, width, height, 1);
+
   PaintedPixels._(this._bytes, this._width, this._height, this._ratio);
 
   /// Reads what the first [RepaintBoundary] in [finder] shows, at the pixel

@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
@@ -41,6 +42,7 @@ class RootStage {
   final _bottomHeight = ValueNotifier<double>(0);
 
   late final container = testContainer(
+    settings: const AppSettings(),
     overrides: [effectsQueueProvider.overrideWith(() => _HeardQueue(this))],
   );
 
