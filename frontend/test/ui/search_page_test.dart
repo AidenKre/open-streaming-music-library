@@ -47,6 +47,10 @@ Finder _albumTitle(String name) => find.descendant(
 AlbumScope _shownAlbum(WidgetTester tester) =>
     tester.widget<AlbumPage>(find.byType(AlbumPage)).album;
 
+/// The artist whose page is shown.
+int _shownArtistId(WidgetTester tester) =>
+    tester.widget<ArtistPage>(find.byType(ArtistPage)).artist.artistId;
+
 void main() {
   testWidgets(
     'search artist and album cards expose queue actions on long press',
@@ -332,10 +336,7 @@ void main() {
       await search(tester, 'Quasar');
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ArtistPage>(find.byType(ArtistPage)).artist.artistId,
-        50,
-      );
+      expect(_shownArtistId(tester), 50);
       await teardownTree(tester);
     });
 
@@ -516,10 +517,7 @@ void main() {
       expect(artist.dimmed, isTrue);
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ArtistPage>(find.byType(ArtistPage)).artist.artistId,
-        50,
-      );
+      expect(_shownArtistId(tester), 50);
       await teardownTree(tester);
     });
 

@@ -35,6 +35,7 @@ class ArtistCompactOverview extends StatelessWidget {
   static const _albumWidth = 107.0;
   static const _albumsLeft = 15.0;
   static const _aboveAlbums = 4.0;
+  static const _afterAlbums = 5.0;
   static const _aboveSingles = 9.0;
   static const _afterShelf = 19.0;
 
@@ -140,8 +141,6 @@ class ArtistCompactOverview extends StatelessWidget {
         ),
     ];
   }
-
-  static const _afterAlbums = 5.0;
 
   List<Widget> get _singles {
     final singles = overview.singles;

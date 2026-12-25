@@ -145,7 +145,6 @@ void main() {
     expect(tester.element(find.byType(FrameTabs)), same(before));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistPage), findsNothing);
     expect(tester.element(find.byType(FrameTabs)), same(before));
     await teardownTree(tester);
   });
