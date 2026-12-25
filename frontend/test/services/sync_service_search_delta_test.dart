@@ -15,12 +15,13 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_sync_service.dart';
 
 const _ftsTables = ['fts_tracks', 'fts_artists', 'fts_albums'];
 
@@ -219,6 +220,9 @@ class _Harness {
   final pages = <int, Map<String, Object?>>{};
   int revision = 0;
 
+  /// What the server answers when it is asked for one track, by its uuid.
+  final tracks = <String, Object?>{};
+
   /// Requests for an `after_revision` held here wait for the completer.
   final holds = <int, Completer<void>>{};
   final requested = <int, Completer<void>>{};
@@ -234,6 +238,13 @@ class _Harness {
     final api = testApiClient(
       'http://test:8080',
       MockClient((req) async {
+        if (tracks[req.url.pathSegments.last] case final track?) {
+          return http.Response(
+            jsonEncode(track),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         final after = int.parse(req.url.queryParameters['after_revision']!);
         requested[after]?.complete();
         final hold = holds[after];
@@ -247,12 +258,7 @@ class _Harness {
         );
       }),
     );
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-    );
+    return testSyncService(db, TracksApi(api: api), token);
   }
 
   /// Serves [pageOps] as consecutive pages (an empty list: a sync that
@@ -499,7 +505,7 @@ const _probes = [
 
 void main() {
   late _Harness h;
-
+  _refetchTests();
   group('hand-written syncs', () {
     setUp(() async {
       h = _Harness.recorded();
@@ -721,9 +727,9 @@ void main() {
   });
 
   group('a seeded random sequence', () {
-    // Artist and album names stay unique per id (the schema's unique
-    // indexes); a rename bumps the id's version. Albums 7 and 8 are single
-    // groupings (no album name), unique by (artist, year): year = album id.
+    // Artist and album names stay unique per id, as on the server; a rename
+    // bumps the id's version. Albums 7 and 8 are single groupings (no album
+    // name), unique by (artist, year): year = album id.
     const artistWords = ['Alpha', 'Ça va', 'Δelta', '東 京', 'Echo'];
     const titleWords = [
       'love',
@@ -1200,6 +1206,68 @@ void main() {
   });
 }
 
+void _refetchTests() {
+  test('the refetch of one track updates the search as a page of a sync does: '
+      'the artists and albums only when one of them changed', () async {
+    final h = _Harness.recorded();
+    await h.init();
+    addTearDown(h.db.close);
+    await h.sync([
+      [_Up(t1), _Up(t2), _Up(t3), _Up(t5)],
+    ]);
+
+    Future<List<String>> refetch(_T track) async {
+      h.tracks[track.uuid] = _upsert(track, ++h.revision)['track'];
+      h.recorder!.reset();
+      await h.service().refetchAndApplyTrack(track.uuid);
+      return [
+        for (final table in ['fts_artists', 'fts_albums'])
+          if (h.recorder!.statements.any(
+            (sql) => sql.startsWith('INSERT INTO $table($table)'),
+          ))
+            table,
+      ];
+    }
+
+    const retitled = _T(
+      't1',
+      title: 'Green Moon',
+      artist: _ella,
+      album: 'Songbook',
+      artistId: 1,
+      albumId: 10,
+    );
+    expect(await refetch(retitled), isEmpty);
+    expect(await _trackHits(h.db, 'green'), ['t1']);
+    expect(await _trackHits(h.db, 'blue'), isEmpty);
+
+    const renamed = _T(
+      't1',
+      title: 'Green Moon',
+      artist: 'Sarah Vaughan',
+      album: 'Songbook',
+      artistId: 1,
+      albumId: 10,
+    );
+    expect(await refetch(renamed), ['fts_artists', 'fts_albums']);
+    expect(await _artistHits(h.db, 'sarah'), [1]);
+
+    // Björk and Début go with their last track.
+    const moved = _T(
+      't2',
+      title: 'Café',
+      artist: 'Sarah Vaughan',
+      album: 'Songbook',
+      artistId: 1,
+      albumId: 10,
+    );
+    expect(await refetch(moved), ['fts_artists', 'fts_albums']);
+    expect(await _artistHits(h.db, 'bjork'), isEmpty);
+    expect(await _albumHits(h.db, 'debut'), isEmpty);
+    await _expectMatchesRebuild(h.db, when: 'after the refetches');
+  });
+}
+
 /// Writes catalog rows without their search entries, the way a test seed
 /// that inserts into the tables directly does (and the state an older build
 /// left when killed between a saved page and its end-of-sync rebuild).
@@ -1250,8 +1318,8 @@ class _ThrowingSearchDb extends AppDatabase {
   Object? error;
 
   @override
-  Future<void> applySearchDeltaOfPage(
-    PageSearchBefore before, {
+  Future<void> applySearchDelta(
+    SearchBeforeWrite before, {
     required bool parentsPruned,
   }) async {
     final e = error;
@@ -1259,6 +1327,6 @@ class _ThrowingSearchDb extends AppDatabase {
       error = null;
       Error.throwWithStackTrace(e, StackTrace.current);
     }
-    return super.applySearchDeltaOfPage(before, parentsPruned: parentsPruned);
+    return super.applySearchDelta(before, parentsPruned: parentsPruned);
   }
 }

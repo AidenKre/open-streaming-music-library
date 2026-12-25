@@ -28,7 +28,7 @@ void main() {
 
   Future<void> pump(
     WidgetTester tester, {
-    LibraryScope scope = album,
+    CollectionScope scope = album,
     PlaybackAvailability availability = online,
     bool empty = false,
   }) async {
@@ -115,7 +115,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('offline with a partial download: enabled (O2)', (tester) async {
+  testWidgets('offline with a partial download: enabled', (tester) async {
     await pump(
       tester,
       availability: PlaybackAvailability.of(

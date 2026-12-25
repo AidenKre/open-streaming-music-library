@@ -2,24 +2,32 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/database/database.dart' show DownloadCounts;
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download_manager.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Built per scope over the scope's client and the startup-resolved directory.
 final localCoverArtStoreProvider = Provider<LocalCoverArtStore>((ref) {
@@ -39,7 +47,7 @@ final coverArtDirectoryProvider = Provider<Directory>((ref) {
 });
 
 final downloadDirectoryProvider = Provider<Future<Directory> Function()>((ref) {
-  return appFilesDirectory;
+  return appFilesDirectoryFor(ref.read(capabilitiesProvider));
 });
 
 final downloadManagerProvider = Provider<DownloadManager>((ref) {
@@ -116,15 +124,15 @@ final downloadReconciliationServiceProvider =
       return DownloadReconciliationService(
         db: ref.read(databaseProvider),
         statusReader: manager.statusReader,
+        startRun: () =>
+            ref.read(lastSyncsProvider.notifier).start(SyncJob.downloadCheck),
       );
     });
 
-/// Live count and total size of downloaded tracks for the Downloads tab header.
-final downloadedStatsProvider = StreamProvider<({int count, int totalBytes})>((
-  ref,
-) {
-  return ref.watch(databaseProvider).watchDownloadedStats();
-});
+/// The downloads that play, counted again whenever one is added or deleted.
+final downloadedStatsProvider = StreamProvider<DownloadsUsage>(
+  (ref) => ref.watch(databaseProvider).watchDownloadedStats(),
+);
 
 /// Bumps every time a track is downloaded or deleted, so derived providers
 /// (album/artist downloaded badges) can revalidate.
@@ -142,23 +150,21 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
 });
 
 /// True iff any queued/active job belongs to the scope picked by [scopeId]
-/// (e.g. `(j) => j.albumId`). One implementation shared by the album/artist
-/// variants so a fix can't land in one and miss the other.
+/// (e.g. `(j) => j.track.albumId`). One implementation shared by the album
+/// and artist variants so a fix can't land in one and miss the other.
 bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
   final manager = ref.watch(downloadManagerListenableProvider);
-  return manager.state.jobs.any(
-    (j) => scopeId(j) == id && (j.isQueued || j.isActive),
-  );
+  return manager.state.jobs.any((j) => scopeId(j) == id && j.isPending);
 }
 
 /// True iff any queued/active jobs belong to the given album.
 final albumIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, albumId) => _isDownloading(ref, albumId, (j) => j.albumId),
+  (ref, albumId) => _isDownloading(ref, albumId, (j) => j.track.albumId),
 );
 
 /// True iff any queued/active jobs belong to the given artist.
 final artistIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, artistId) => _isDownloading(ref, artistId, (j) => j.artistId),
+  (ref, artistId) => _isDownloading(ref, artistId, (j) => j.track.artistId),
 );
 
 /// Recomputes the calling count map when a sync or a single-track refresh
@@ -177,22 +183,32 @@ void _recomputeAfterSync(Ref ref) {
 /// Cards read their own slice via [albumDownloadCountsProvider] instead of
 /// each issuing its own query.
 final _albumDownloadCountsMapProvider =
-    FutureProvider<Map<int, ({int total, int downloaded})>>((ref) async {
+    FutureProvider<Map<int, DownloadCounts>>((ref) async {
       ref.watch(downloadStatusVersionProvider);
       _recomputeAfterSync(ref);
       return ref.watch(databaseProvider).getAllAlbumDownloadCounts();
     });
 
 final _artistDownloadCountsMapProvider =
-    FutureProvider<Map<int, ({int total, int downloaded})>>((ref) async {
+    FutureProvider<Map<int, DownloadCounts>>((ref) async {
       ref.watch(downloadStatusVersionProvider);
       _recomputeAfterSync(ref);
       return ref.watch(databaseProvider).getAllArtistDownloadCounts();
     });
 
+/// [id]'s counts in [read]. While they are counted again it has the last known
+/// ones.
+AsyncValue<({int downloaded, int total})?> _countsOf(
+  AsyncValue<Map<int, DownloadCounts>> read,
+  int id,
+) => switch (read.value) {
+  final map? => AsyncData(_sliceCounts(map, id)),
+  null => read.whenData((map) => _sliceCounts(map, id)),
+};
+
 /// [id]'s counts, or null when the map has no entry (unknown, not 0/0).
 ({int downloaded, int total})? _sliceCounts(
-  Map<int, ({int total, int downloaded})> map,
+  Map<int, DownloadCounts> map,
   int id,
 ) {
   final entry = map[id];
@@ -205,9 +221,8 @@ final _artistDownloadCountsMapProvider =
 /// map provider.
 final albumDownloadCountsProvider =
     Provider.family<AsyncValue<({int downloaded, int total})?>, int>(
-      (ref, albumId) => ref
-          .watch(_albumDownloadCountsMapProvider)
-          .whenData((map) => _sliceCounts(map, albumId)),
+      (ref, albumId) =>
+          _countsOf(ref.watch(_albumDownloadCountsMapProvider), albumId),
     );
 
 /// DB-backed (downloaded, total) counts for an artist; refreshes on each
@@ -215,13 +230,13 @@ final albumDownloadCountsProvider =
 /// map provider.
 final artistDownloadCountsProvider =
     Provider.family<AsyncValue<({int downloaded, int total})?>, int>(
-      (ref, artistId) => ref
-          .watch(_artistDownloadCountsMapProvider)
-          .whenData((map) => _sliceCounts(map, artistId)),
+      (ref, artistId) =>
+          _countsOf(ref.watch(_artistDownloadCountsMapProvider), artistId),
     );
 
 /// Whether [LibraryScope] can play/queue now and what its download actions
-/// offer: the one enablement predicate every surface reads.
+/// offer: the one enablement predicate of a scope; that of a whole list is
+/// [canPlayListProvider].
 ///
 /// Album/artist scopes read the batched count maps above (one grouped query
 /// for every card, recomputed per download event and per finished sync),
@@ -236,8 +251,7 @@ final playbackAvailabilityProvider = Provider.autoDispose
       // Under a failed server check a track that is not downloaded shows what
       // it shows offline.
       final offline = ref.watch(streamsUnavailableNowProvider);
-      ({int total, int downloaded})? counts;
-      var undecodable = 0;
+      final DownloadCounts? counts;
       switch (scope) {
         case AlbumScope(:final albumId):
           final map = ref.watch(_albumDownloadCountsMapProvider).value;
@@ -251,29 +265,41 @@ final playbackAvailabilityProvider = Provider.autoDispose
             return PlaybackAvailability.unknown(offline: offline);
           }
           counts = map[artistId];
-        // A download in a codec this device can't decode is still a
-        // download (Delete applies) but doesn't play offline.
-        // Album/artist counts above are by download only; offline
-        // playback skips such a track.
         case TrackScope(:final track):
-          final codecs = ref.watch(codecSupportProvider);
-          counts = (total: 1, downloaded: track.isDownloaded ? 1 : 0);
-          undecodable = track.isDownloaded && !codecs.playsDownload(track)
-              ? 1
-              : 0;
+          return ref.watch(codecSupportProvider).availabilityOf([
+            track,
+          ], offline: offline);
         case TracksScope(:final tracks):
-          final codecs = ref.watch(codecSupportProvider);
-          final downloaded = tracks.where((t) => t.isDownloaded).toList();
-          counts = (total: tracks.length, downloaded: downloaded.length);
-          undecodable = downloaded
-              .where((t) => !codecs.playsDownload(t))
-              .length;
+          return ref
+              .watch(codecSupportProvider)
+              .availabilityOf(tracks, offline: offline);
       }
       if (counts == null) return PlaybackAvailability.unknown(offline: offline);
+      final codecs = ref.watch(codecSupportProvider);
       return PlaybackAvailability.of(
         offline: offline,
         downloaded: counts.downloaded,
         total: counts.total,
-        undecodable: undecodable,
+        undecodable: [
+          for (final MapEntry(key: codec, value: n) in counts.codecs.entries)
+            if (!codecs.canDecode(codec)) n,
+        ].sum,
       );
     });
+
+final _tracksInListProvider = StreamProvider.autoDispose
+    .family<TracksInList, PlayableList>(
+      (ref, list) =>
+          ref.watch(playableListRepositoryProvider).watchTracksIn(list),
+    );
+
+/// Whether anything in a list can play now: it has a track and, while streams
+/// are unavailable, a downloaded one. Null until that is known.
+final canPlayListProvider = Provider.autoDispose.family<bool?, PlayableList>((
+  ref,
+  list,
+) {
+  final offline = ref.watch(streamsUnavailableNowProvider);
+  final tracks = ref.watch(_tracksInListProvider(list)).value;
+  return offline ? tracks?.downloaded : tracks?.any;
+});
