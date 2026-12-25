@@ -88,8 +88,7 @@ def batch_edit_tracks(
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
     - 500 ``track_file_unreadable`` (not retryable): the server may not read a file;
-    - 500 ``track_folder_not_writable`` (not retryable): the server may not write to
-      the folder a file would go to;
+    - 500 ``track_folder_not_writable`` (not retryable): no right to write to the new folder;
     - 422 ``master_write_failed`` (not retryable): a file never takes the new tags;
     - 500 ``master_write_failed`` (retryable): a file could not be written this time.
 
