@@ -78,6 +78,8 @@ class LibraryGrid extends StatelessWidget {
         itemBuilder: (_, line) {
           final first = line * count;
           return ToldWhenBuilt(
+            // More tiles can leave the same line as the one that asks.
+            key: line == asking ? ValueKey(itemCount) : null,
             onBuilt: line == asking ? onNearEnd : null,
             child: Padding(
               padding: EdgeInsets.only(bottom: columns.belowLine),

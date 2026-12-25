@@ -167,6 +167,24 @@ void _stateTests() {
 }
 
 void _nearEndTests() {
+  testWidgets('more tiles are asked for each time more came, also on a window '
+      'so wide that they stay in the same few lines', (tester) async {
+    var asked = 0;
+    Future<void> show(int count) => _showGrid(
+      tester,
+      _tiles(count),
+      window: const Size(5120, 1440),
+      onNearEnd: () => asked++,
+    );
+
+    await show(50);
+    expect(asked, 1);
+    await show(100);
+    expect(asked, 2);
+    await show(100);
+    expect(asked, 2);
+  });
+
   testWidgets('more tiles are asked for once near the end, and once more when '
       'there are more', (tester) async {
     var asked = 0;
