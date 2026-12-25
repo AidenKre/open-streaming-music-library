@@ -85,8 +85,10 @@ void _knownArtistTests() {
 
       final entry = (await h.batchEntry(id)).id;
       if (agrees) {
+        h.offline = true;
         await h.outbox.resolveKeepMine(entry);
-        await h.outbox.flush();
+        expect(await h.waitingSentences(), isEmpty);
+        await _goOnline(h);
         expect(_expected(server), [3]);
         expect(server.merges, [(id: id, into: 3)]);
       } else {
@@ -154,6 +156,21 @@ void _unknownArtistTests() {
 }
 
 void _agreedTests() {
+  test('a rename whose answer was lost is sent again as it was, and asks only '
+      'once the server refuses it', () async {
+    final server = EditServer()..loseAnswerOnce(saved: false);
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    await h.sync();
+    final id = await h.rename(theBand, 'Nonet');
+    await h.outbox.flush();
+    server.add(_trackOf(3, 'Nonet'));
+
+    await _goOnline(h);
+    expect(server.batches, hasLength(2));
+    expect(server.batches.last, server.batches.first);
+    await _expectAsks(h, id, _nonetAsks);
+  });
+
   test('a merge agreed to before going offline is sent without asking '
       'again', () async {
     final server = EditServer()..add(_trackOf(4, 'Quintet', uuid: 'q'));
@@ -229,6 +246,7 @@ void _propertyTests() {
         await run.answerAll(agrees: () => true);
       }
       run.expectOnlyAgreed('the end');
+      expect(run.asked, isPositive);
       expect(await h.entries(), isEmpty);
     });
   }
@@ -246,10 +264,13 @@ class _RandomRun {
   /// The artist the person last agreed to merge with, per batch.
   final _agreed = <String, int?>{};
 
+  /// How often the person agreed to a merge they were asked about.
+  int asked = 0;
+
   T _pick<T>(Iterable<T> from) => from.elementAt(random.nextInt(from.length));
 
   Future<void> step() async {
-    switch (random.nextInt(6)) {
+    switch (random.nextInt(8)) {
       case 0 || 1:
         await _rename();
       case 2:
@@ -263,12 +284,31 @@ class _RandomRun {
         await _goOnline(h);
       case 4:
         await _goOnline(h);
+      case 5 || 6:
+        await _addArtistOfAQueuedName();
       case _:
         h.offline = false;
         await answerAll(agrees: random.nextBool);
     }
     h.offline = true;
   }
+
+  /// Another device adds an artist with the name that a queued rename gives,
+  /// when the server has none.
+  Future<void> _addArtistOfAQueuedName() async {
+    final taken = server.valuesOf('album_artist').values.map(_keyOf).toSet();
+    final free = [
+      for (final entry in await h.entries())
+        if (entry.newArtistName case final name?
+            when !taken.contains(_keyOf(name)))
+          name,
+    ];
+    if (free.isEmpty) return;
+    final id = 200 + server.tracks.length;
+    server.add(_trackOf(id, _pick(free), uuid: 'n$id'));
+  }
+
+  static String? _keyOf(Object? name) => (name as String?)?.toLowerCase();
 
   Future<void> _rename() async {
     final id = _pick((await h.artists()).keys);
@@ -284,7 +324,10 @@ class _RandomRun {
           await h.outbox.dismissRejected(entry.id);
         case PendingEditStatus.conflicted when agrees():
           final asked = entry.askedMergeArtistId;
-          if (asked != null) _agreed[entry.batchId!] = asked;
+          if (asked != null) {
+            _agreed[entry.batchId!] = asked;
+            this.asked++;
+          }
           await h.outbox.resolveKeepMine(entry.id);
         case PendingEditStatus.conflicted:
           await h.outbox.resolveTakeServer(entry.id);
