@@ -102,9 +102,10 @@ class PlayedLists {
   void setOffline(bool isOffline) =>
       _setFilters(isOffline ? _filters.wentOffline() : _filters.cameOnline());
 
-  /// Takes new snapshots after a sync that can have brought the first rows: when
-  /// nothing is shown, and at the first good end on this device, as the history
-  /// comes from its oldest listen on and a list can have been read amid that.
+  /// Takes new snapshots after a sync that can have brought the first rows:
+  /// when nothing is shown, and at the first good end on this device, as the
+  /// history comes from its oldest listen on and a list can have been read amid
+  /// that.
   void setLastSyncs(LastSyncs now) {
     final before = _syncs;
     _syncs = now;
