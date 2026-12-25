@@ -24,3 +24,46 @@ Future<void> refuseQueueRemoval(AppDatabase db, int itemId) =>
 
 Future<void> allowQueueRemovals(AppDatabase db) =>
     db.customStatement('DROP TRIGGER refuse_removal');
+
+/// Counts from now on what [db] rewrites of the places of queue entries.
+Future<PlaceWrites> watchPlaceWrites(AppDatabase db) async {
+  await db.customStatement(
+    'CREATE TEMP TABLE place_writes (item_id INTEGER, place INTEGER)',
+  );
+  for (final (table, column) in const [
+    ('queue_session_play_order', 'play_position'),
+    ('queue_session_items', 'position'),
+  ]) {
+    await db.customStatement(
+      'CREATE TEMP TRIGGER log_$table AFTER UPDATE OF $column ON main.$table '
+      'BEGIN INSERT INTO place_writes VALUES (NEW.item_id, NEW.$column); END',
+    );
+  }
+  return PlaceWrites._(db);
+}
+
+class PlaceWrites {
+  PlaceWrites._(this._db);
+  final AppDatabase _db;
+
+  /// The entries rewritten since the last call, whatever was written to them.
+  Future<Set<int>> takeEntries() async {
+    final rows = await _db
+        .customSelect('SELECT DISTINCT item_id FROM place_writes')
+        .get();
+    await _db.customStatement('DELETE FROM place_writes');
+    return {for (final row in rows) row.read<int>('item_id')};
+  }
+
+  /// The most often that one entry was given a new place in play order or
+  /// among its kind. A place below zero only makes room and is not counted.
+  Future<int> mostPerEntry() async {
+    final row = await _db
+        .customSelect(
+          'SELECT COALESCE(MAX(n), 0) AS most FROM (SELECT COUNT(*) AS n '
+          'FROM place_writes WHERE place >= 0 GROUP BY item_id)',
+        )
+        .getSingle();
+    return row.read<int>('most');
+  }
+}

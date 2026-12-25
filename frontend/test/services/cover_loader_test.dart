@@ -439,6 +439,8 @@ const _playing = AudioState(
       hasAlbumArt: true,
       coverArtId: 7,
     ),
+    status: PlayerStatus.playing,
+    playWhenReady: true,
   ),
   queue: QueueSlice(sessionId: 1, currentItemId: 1),
 );

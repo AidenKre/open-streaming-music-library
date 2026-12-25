@@ -54,16 +54,12 @@ class NowPlayingPublisher {
     final sessionId = next.queue.sessionId;
     final itemId = next.queue.currentItemId;
     final track = next.playback.currentTrack;
-    if (sessionId == null || itemId == null || track == null) {
-      if (_current == null && _cleared) return;
-      _current = null;
-      _currentMetadata = null;
-      _currentArt = null;
-      _currentArtSource = null;
-      _generation++;
-      _cleared = true;
-      _bridge.clearNowPlaying();
-      return;
+    // A stopped player keeps its queue, and lets the media controls go.
+    if (next.playback.isStopped ||
+        sessionId == null ||
+        itemId == null ||
+        track == null) {
+      return _clearNowPlaying();
     }
     final key = (sessionId: sessionId, itemId: itemId);
     // Same item: republish only when what the OS shows changed (an edit).
@@ -117,6 +113,17 @@ class NowPlayingPublisher {
             );
           }),
     );
+  }
+
+  void _clearNowPlaying() {
+    if (_current == null && _cleared) return;
+    _current = null;
+    _currentMetadata = null;
+    _currentArt = null;
+    _currentArtSource = null;
+    _generation++;
+    _cleared = true;
+    _bridge.clearNowPlaying();
   }
 
   /// Published on a transport, status or item change, or when the position

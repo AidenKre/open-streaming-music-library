@@ -356,7 +356,6 @@ void _staleTests() {
           (queue, _) => queue.start(['b', 'x'], at: 'b'),
         ),
         ('a first Undo', (queue, r) => queue.player.undoPlayNext(r)),
-        ('a stop', (queue, _) => queue.player.stop()),
       ]) {
     test('an Undo after $label changes nothing', () async {
       final queue = await RunningQueue.create(['a', 'b', 'x']);
