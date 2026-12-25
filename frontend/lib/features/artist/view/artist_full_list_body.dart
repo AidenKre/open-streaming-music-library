@@ -35,7 +35,7 @@ class ArtistListHead extends StatelessWidget {
   static const _leftOnWide = 48.0;
   static const _rightOnWide = 64.0;
   static const _aboveOnWide = 18.5;
-  static const _aboveOrder = 9.0;
+  static const _aboveOrder = 6.0;
   static const _aboveRuleOnWide = 8.0;
 
   /// Right of the order on a wide page.
