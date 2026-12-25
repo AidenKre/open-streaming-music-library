@@ -156,7 +156,10 @@ void _deletedTrackTests(EditOutboxHarness Function() harness, _SetState set) {
 
       await h.db.rejectUnsentEditsOfDeletedTracks(['a']);
       (state, tracks) = await stateOf(id);
-      expect(state, ('rejected', 'Track no longer exists on the server'));
+      expect(state, (
+        'rejected',
+        'The album or one of its tracks is no longer on the server.',
+      ));
       expect(tracks, isEmpty);
       expect((await h.albumRows())[3], ('Morning', 1970));
     });

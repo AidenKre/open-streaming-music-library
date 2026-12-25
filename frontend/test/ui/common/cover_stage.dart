@@ -19,6 +19,7 @@ import '../../helpers/fake_covers.dart';
 import '../../helpers/held_prints.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/test_offline.dart';
+import '../design/approved_cover_pictures.dart';
 import '../design/print_stage.dart';
 
 /// What can stand in the place of a [Cover].
@@ -48,6 +49,31 @@ Finder _in(Finder? cover, Type part) => find.descendant(
 /// The [Cover] of [id] on the screen.
 Finder coverOf(int? id) => find.byWidgetPredicate(
   (widget) => widget is Cover && widget.coverArtId == id,
+);
+
+/// The covers of the approved [albums], each under its number.
+Future<FakeCovers> approvedCovers(WidgetTester tester, Set<int> albums) async {
+  final pictures = <int, ui.Image>{};
+  await tester.runAsync(() async {
+    for (final album in albums) {
+      pictures[album] = await approvedCoverPicture(album);
+    }
+  });
+  return FakeCovers(ready: pictures);
+}
+
+/// Waits until every [Cover] on the screen has its picture.
+Future<void> untilEveryPicture(WidgetTester tester) => runAsyncUntil(
+  tester,
+  () =>
+      find.byType(CoverPlaceholder).evaluate().isEmpty &&
+      find
+          .byType(Cover)
+          .evaluate()
+          .every(
+            (cover) => pictureIn(tester, find.byWidget(cover.widget)) != null,
+          ),
+  reason: 'every cover to have its picture',
 );
 
 /// What covers find above them in the app: [covers] as their cache, whether the

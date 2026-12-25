@@ -75,9 +75,8 @@ class Cover extends ConsumerWidget {
     return ExcludeSemantics(
       child: switch (ref.watch(coverStyleProvider)) {
         null => coverArtId == null ? missing : loading,
-        .asciiFullColor ||
-        .asciiMutedColor ||
-        .asciiThemeInks => picture(_inFullColour),
+        .asciiFullColor || .asciiMutedColor => picture(_inFullColour),
+        .asciiThemeInks => picture(_inThemeInks),
         .plain => picture(),
       },
     );
@@ -87,6 +86,11 @@ class Cover extends ConsumerWidget {
 const CoverPrint _inFullColour = (
   style: .asciiFullColor,
   drawing: printInFullColour,
+);
+
+const CoverPrint _inThemeInks = (
+  style: .asciiThemeInks,
+  drawing: printInTwoInks,
 );
 
 /// The place of a picture there is none of: a typed frame along the edges of

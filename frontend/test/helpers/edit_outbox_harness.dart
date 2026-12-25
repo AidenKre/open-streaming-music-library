@@ -15,6 +15,7 @@ import 'library_seed.dart';
 import 'server_binding.dart';
 import 'test_container.dart';
 import 'test_offline.dart';
+import 'test_sync_service.dart';
 import 'upload_manager_harness.dart' show ManualTimers;
 
 /// The artist of [outboxLibrary], and its album rows.
@@ -158,6 +159,22 @@ class EditOutboxHarness {
     writeMode: mode,
   ))!;
 
+  /// Queues the new name of an artist; the batch's id.
+  Future<String> rename(ArtistScope artist, String newName) async =>
+      (await outbox.enqueueBatch(
+        target: artist,
+        tracks: await outbox.tracksToRename(artist),
+        edit: const MetadataEdit.empty().set(newArtistNameField, newName),
+        writeMode: EditWriteMode.dbOnly,
+      ))!;
+
+  /// A library sync that brings [tracks] as the server has them, in a change
+  /// stream that has got to [revision].
+  Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
+      syncEntries(db, await seedTestBinding(db), [
+        for (final track in tracks) seedTrackEntry(track, revision: revision),
+      ]);
+
   MetadataEdit _edit(Map<String, Object?> values) => values.entries.fold(
     const MetadataEdit.empty(),
     (edit, e) => edit.set(e.key, e.value),
@@ -211,10 +228,22 @@ class EditOutboxHarness {
       uuid: columns[field],
   };
 
+  /// The names in the list of artists, by id.
+  Future<Map<int, String>> artists() async => {
+    for (final row in await db.watchArtists().first)
+      row.read<int>('id'): row.read<String>('name'),
+  };
+
   /// Name and year of each named album row, by id.
   Future<Map<int, (String?, int?)>> albumRows() async => {
     for (final row in await db.select(db.albums).get())
       if (!row.isSingleGrouping) row.id: (row.name, row.year),
+  };
+
+  /// The ids of the artists that [query] finds.
+  Future<Set<int>> foundArtists(String query) async => {
+    for (final row in (await db.getSearchResults(query)).artists)
+      row.read<int>('id'),
   };
 
   /// The ids of the albums that [query] finds.

@@ -4,6 +4,7 @@ A base of ``DatabaseCore`` (``app/database/core.py``). It imports no part and
 nothing from ``app.services`` at its top.
 """
 
+import json
 import sqlite3
 from collections.abc import Collection, Mapping
 from pathlib import Path
@@ -381,19 +382,27 @@ class LibraryWrites(IdentityWrites, Revisions):
     ) -> list[tuple[int, _AlbumPlace]]:
         """By id, the albums whose tracks are all given another album or artist, and
         all go to one place."""
+        moved = [
+            uuid_id
+            for uuid_id, fields in edits.items()
+            if not fields.keys().isdisjoint(("artist", "album", "album_artist"))
+        ]
+        rows = {
+            row["uuid_id"]: row
+            for row in conn.execute(
+                # The album's name is its row's: the tags may spell it otherwise.
+                "SELECT m.uuid_id, m.artist, a.name AS album, m.album_artist, m.year, m.album_id "
+                "FROM trackmetadata m JOIN albums a ON a.id = m.album_id "
+                "WHERE m.uuid_id IN (SELECT value FROM json_each(?))",
+                (json.dumps(moved),),
+            )
+        }
         places: dict[int, list[_AlbumPlace | None]] = {}
-        for uuid_id, fields in edits.items():
-            if fields.keys().isdisjoint(("artist", "album", "album_artist")):
-                continue
-            # The album's name is its row's: the tags may spell it otherwise.
-            row = conn.execute(
-                "SELECT m.artist, a.name AS album, m.album_artist, m.year, m.album_id "
-                "FROM trackmetadata m JOIN albums a ON a.id = m.album_id WHERE m.uuid_id = ?",
-                (uuid_id,),
-            ).fetchone()
+        for uuid_id in moved:
+            row = rows.get(uuid_id)
             if row is None:
                 continue
-            tags = dict(row) | fields
+            tags = dict(row) | edits[uuid_id]
             artist, name = _library_identity(tags["artist"], tags["album"], tags["album_artist"])
             places.setdefault(row["album_id"], []).append(
                 None
