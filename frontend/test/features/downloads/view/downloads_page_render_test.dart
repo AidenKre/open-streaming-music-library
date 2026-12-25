@@ -47,8 +47,7 @@ Future<void> _draw(
 );
 
 /// Has the navigation say that the page is open above Settings, on the tab that
-/// the frame shows. A wide frame marks Settings then. The tabs of a compact one
-/// have no unmarked state, so Library stays marked there.
+/// the frame shows. A wide frame marks Settings then, and a compact one no tab.
 void _openFromSettings(WidgetTester tester) {
   ProviderScope.containerOf(
       tester.element(find.byType(DownloadsPage)),
