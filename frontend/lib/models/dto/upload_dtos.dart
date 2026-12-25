@@ -1,8 +1,8 @@
-/// Upload API DTOs, mirroring the server
-/// (`backend/app/models/uploads.py`): snake_case wire names, times in unix
-/// seconds. Parsing ignores unknown fields; a required field that is missing
-/// or of the wrong type is a [FormatException]; a nullable field keeps null
-/// as unknown (never 0).
+/// Upload API DTOs: what the app reads of the server's answers, and the bodies
+/// it sends (`backend/app/models/uploads.py`). Wire names are snake_case,
+/// times are in unix seconds. Parsing ignores unknown fields; a required field
+/// that is missing or of the wrong type is a [FormatException]; a nullable
+/// field keeps null as unknown (never 0).
 library;
 
 import 'dart:convert';
@@ -510,8 +510,7 @@ final class StagedItemSubject extends DuplicateSubject {
 
 /// A subject kind this client doesn't know; kept so a match is never lost.
 final class UnknownDuplicateSubject extends DuplicateSubject {
-  const UnknownDuplicateSubject(this.kind);
-  final String kind;
+  const UnknownDuplicateSubject();
 }
 
 /// One match (`{subject_kind, track_uuid?, item_uuid?, kind, band, score?,
@@ -569,7 +568,7 @@ class DuplicateMatch {
               : jsonIntOrNull(staged, 'batch_created_at'),
         );
       default:
-        subject = UnknownDuplicateSubject(subjectKind);
+        subject = const UnknownDuplicateSubject();
     }
     return DuplicateMatch(
       kind: kind,

@@ -328,10 +328,6 @@ void main() {
 
       expect(check.matches, hasLength(1));
       expect(check.matches.single.subject, isA<UnknownDuplicateSubject>());
-      expect(
-        (check.matches.single.subject as UnknownDuplicateSubject).kind,
-        'remote_track',
-      );
       expect(check.noDuplicatesFound(layers: _both), isFalse);
     });
 
