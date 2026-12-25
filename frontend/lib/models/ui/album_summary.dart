@@ -20,7 +20,8 @@ final class AlbumSummary extends ValueEqual {
   final AlbumUI album;
 
   /// The album under the artist it has now.
-  AlbumScope get scope => throw UnimplementedError();
+  AlbumScope get scope =>
+      AlbumScope(artistId: album.artistId, albumId: album.id);
 
   final int trackCount;
 

@@ -3,6 +3,12 @@ part of 'database.dart';
 mixin _BrowseQueries on _$AppDatabase {
   // ── Track queries ─────────────────────────────────────────────────────
 
+  /// Keeps the tracks `tm` that are on an album and by the artist it has now, so
+  /// not those of a guest. Takes the id of the album twice.
+  static const _ofAlbum =
+      'tm."album_id" = ? '
+      'AND tm."artist_id" = (SELECT artist_id FROM albums WHERE id = ?)';
+
   /// The rows of [filter] as `FROM ... WHERE ...` with its variables: a track
   /// is `tm` and `t`, with [withAlbums] its album, if any, is `a`, and with a
   /// search text its match is `found` (see [_foundJoin]). [joins] are
@@ -42,13 +48,12 @@ mixin _BrowseQueries on _$AppDatabase {
       }
     }
 
-    if (artistId != null) {
+    if (albumId != null) {
+      whereClauses.add(_ofAlbum);
+      vars.addAll([Variable.withInt(albumId), Variable.withInt(albumId)]);
+    } else if (artistId != null) {
       whereClauses.add('tm."artist_id" = ?');
       vars.add(Variable.withInt(artistId));
-    }
-    if (albumId != null) {
-      whereClauses.add('tm."album_id" = ?');
-      vars.add(Variable.withInt(albumId));
     }
     whereClauses.addAll(_filterPredicates(filter.filters));
     if (singlesOnly) whereClauses.add(singleGroupingPredicate);
@@ -95,7 +100,10 @@ mixin _BrowseQueries on _$AppDatabase {
       readsFrom: {
         trackmetadata,
         tracks,
-        if (albumOrder.isNotEmpty || filter.singlesOnly) albums,
+        if (albumOrder.isNotEmpty ||
+            filter.singlesOnly ||
+            filter.albumId != null)
+          albums,
         ..._readBy(joins),
       },
     );
@@ -591,10 +599,7 @@ mixin _BrowseQueries on _$AppDatabase {
 
   /// Reactive row of one album with the facts of its tracks, for
   /// `AlbumSummary.fromQueryRow`; no row for an album without a track.
-  Stream<List<QueryRow>> watchAlbumSummary({
-    required int artistId,
-    required int albumId,
-  }) {
+  Stream<List<QueryRow>> watchAlbumSummary(int albumId) {
     const onDevice = 'FILTER (WHERE $usableDownloadPredicate)';
     return customSelect(
       'SELECT listed.*, facts.* FROM ('
@@ -609,13 +614,9 @@ mixin _BrowseQueries on _$AppDatabase {
       'AS downloaded_quality '
       'FROM trackmetadata AS tm '
       'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
-      'WHERE tm.artist_id = ? AND tm.album_id = ?) AS facts '
+      'WHERE $_ofAlbum) AS facts '
       'ON facts.track_count > 0',
-      variables: [
-        Variable.withInt(albumId),
-        Variable.withInt(artistId),
-        Variable.withInt(albumId),
-      ],
+      variables: [for (var i = 0; i < 3; i++) Variable.withInt(albumId)],
       readsFrom: {albums, artists, trackmetadata, tracks},
     ).watch();
   }

@@ -190,7 +190,7 @@ List<ItemAction> _downloadActions(
       _serverAction(
         ItemActionKind.downloadAgain,
         'Download again',
-        offline: facts.availability.offline,
+        facts: facts,
       ),
       const ItemAction(
         ItemActionKind.deleteDamagedFile,
@@ -214,7 +214,7 @@ List<ItemAction> _conversionActions(ItemMenuFacts facts) => [
     _serverAction(
       ItemActionKind.cancelConversion,
       'Cancel conversion',
-      offline: facts.availability.offline,
+      facts: facts,
     )
   else if (facts.offersConvert)
     const ItemAction(ItemActionKind.convert, label: 'Convert'),
@@ -223,10 +223,17 @@ List<ItemAction> _conversionActions(ItemMenuFacts facts) => [
 ItemAction _serverAction(
   ItemActionKind kind,
   String label, {
-  required bool offline,
-}) => ItemAction(
-  kind,
-  label: label,
-  isOff: offline,
-  offReason: offline ? unavailableOfflineMessage : null,
-);
+  required ItemMenuFacts facts,
+}) {
+  final isOff = facts.availability.offline;
+  return ItemAction(
+    kind,
+    label: label,
+    isOff: isOff,
+    offReason: switch (isOff) {
+      false => null,
+      true when facts.isOffline => unavailableOfflineMessage,
+      true => unavailableUntilServerAnswersMessage,
+    },
+  );
+}

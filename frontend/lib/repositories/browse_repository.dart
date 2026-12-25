@@ -98,10 +98,11 @@ class BrowseRepository {
   }
 
   /// The live summary of [album], over the tracks [watchTracks] lists for it.
-  /// Null while the library has no such album or no track of it.
+  /// An album that got another artist is found by the one it had. Null while the
+  /// library has no such album or no track of it.
   Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
     return _db
-        .watchAlbumSummary(artistId: album.artistId, albumId: album.albumId)
+        .watchAlbumSummary(album.albumId)
         .map(
           (rows) => rows.isEmpty ? null : AlbumSummary.fromQueryRow(rows.first),
         );

@@ -15,12 +15,12 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:riverpod/misc.dart' show KeepAliveLink;
 import 'package:riverpod/riverpod.dart';
 
-/// The menu of one item. It outlives the menu while its question is open.
+/// The menu of one item. What it has started, and its question, outlive it.
 class ItemMenuViewModel extends ViewModel<ItemMenuState>
     implements ItemMenuCommands {
   ItemMenuViewModel(this.subject);
@@ -32,15 +32,8 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
   late bool _isAnchored;
   bool _isOpen = true;
 
-  /// The question that waits for its answer, and what keeps this view model
-  /// alive until then.
-  ConfirmPrompt? _question;
-  KeepAliveLink? _untilAnswered;
-
   @override
   ItemMenuState build() {
-    // A link holds only until the next build.
-    if (_question != null) _untilAnswered = ref.keepAlive();
     _isAnchored = ref.watch(capabilitiesProvider).anchorsMenus;
     _item = watchItemMenuReading(ref, subject, isAnchored: _isAnchored);
     if (_item.isGone) _isOpen = false;
@@ -116,13 +109,12 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
       case LibraryItemSubject():
         _start((actions) => actions.play(scope));
       case QueueEntrySubject(:final entryId):
-        final sessionId = ref.read(queuePlayerProvider).queue.sessionId;
         final player = ref.read(queuePlayerProvider.notifier);
         _start((_) async {
           await player.skipToTrack(entryId);
-          // Without a session the entry went with its queue, and the player
-          // did nothing.
-          return sessionId == null ? const Superseded() : Accepted(sessionId);
+          // The player does not say how the jump ended; this outcome tells the
+          // user nothing.
+          return const Superseded();
         });
     }
   }
@@ -150,24 +142,23 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
   void _askToDelete(LibraryScope scope) {
     final count = _item.facts.downloadedCount;
     if (count == null) return;
-    final question = deleteDownloadsPrompt(
-      count,
-      unfinished: 0,
-      onConfirm: () {
-        unawaited(_runner.deleteDownloads(scope));
-        _endQuestion();
-      },
-      onCancel: _endQuestion,
-    );
-    _question = question;
-    _untilAnswered = ref.keepAlive();
-    ref.read(promptCommandsProvider).publish(question);
-  }
-
-  void _endQuestion() {
-    _question = null;
-    _untilAnswered?.close();
-    _untilAnswered = null;
+    // Made now: the menu is gone by the time of the answer.
+    final runner = _runner;
+    ref
+        .read(promptCommandsProvider)
+        .publish(
+          deleteDownloadsPrompt(
+            count,
+            unfinished: switch (scope) {
+              final CollectionScope collection => ref.read(
+                unfinishedDownloadsProvider(collection),
+              ),
+              TrackScope() || TracksScope() => 0,
+            },
+            onConfirm: () => unawaited(runner.deleteDownloads(scope)),
+            onCancel: () {},
+          ),
+        );
   }
 }
 

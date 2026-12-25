@@ -12,6 +12,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -150,52 +151,53 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
   return controller.stream;
 });
 
-/// The albums and artists with a track whose download waits or runs. One pass
-/// over the queue for all rows and cards that ask.
-final _downloadingCollectionsProvider = Provider<_DownloadingCollections>((
-  ref,
-) {
+/// How many downloads of each album and artist wait or run. One pass over the
+/// queue for all rows and cards that ask.
+final _unfinishedDownloadsProvider = Provider<_UnfinishedDownloads>((ref) {
   final jobs = ref.watch(downloadManagerListenableProvider).state.jobs;
-  final tracks = [
-    for (final job in jobs)
-      if (job.isPending) job.track,
-  ];
-  return _DownloadingCollections(
-    albumIds: {for (final track in tracks) ?track.albumId},
-    artistIds: {for (final track in tracks) ?track.artistId},
-  );
+  final byAlbum = <int, int>{};
+  final byArtist = <int, int>{};
+  for (final job in jobs.where((job) => job.isPending)) {
+    final TrackUI(:albumId, :artistId) = job.track;
+    if (albumId != null) byAlbum[albumId] = (byAlbum[albumId] ?? 0) + 1;
+    if (artistId != null) byArtist[artistId] = (byArtist[artistId] ?? 0) + 1;
+  }
+  return _UnfinishedDownloads(byAlbum: byAlbum, byArtist: byArtist);
 });
 
-final class _DownloadingCollections extends ValueEqual {
-  const _DownloadingCollections({
-    required this.albumIds,
-    required this.artistIds,
-  });
+/// An album or artist without one is absent.
+final class _UnfinishedDownloads extends ValueEqual {
+  const _UnfinishedDownloads({required this.byAlbum, required this.byArtist});
 
-  final Set<int> albumIds;
-  final Set<int> artistIds;
+  final Map<int, int> byAlbum;
+  final Map<int, int> byArtist;
 
   @override
-  List<Object?> get fields => [albumIds, artistIds];
+  List<Object?> get fields => [byAlbum, byArtist];
 }
+
+/// How many downloads of a collection wait or run.
+final unfinishedDownloadsProvider = Provider.autoDispose
+    .family<int, CollectionScope>((ref, collection) {
+      final unfinished = ref.watch(_unfinishedDownloadsProvider);
+      return switch (collection) {
+            AlbumScope(:final albumId) => unfinished.byAlbum[albumId],
+            ArtistScope(:final artistId) => unfinished.byArtist[artistId],
+          } ??
+          0;
+    });
 
 /// True iff any queued/active jobs belong to the given album.
 final albumIsDownloadingProvider = Provider.family<bool, int>(
   (ref, albumId) =>
-      ref.watch(_downloadingCollectionsProvider).albumIds.contains(albumId),
+      ref.watch(_unfinishedDownloadsProvider).byAlbum.containsKey(albumId),
 );
 
 /// True iff any queued/active jobs belong to the given artist.
 final artistIsDownloadingProvider = Provider.family<bool, int>(
   (ref, artistId) =>
-      ref.watch(_downloadingCollectionsProvider).artistIds.contains(artistId),
+      ref.watch(_unfinishedDownloadsProvider).byArtist.containsKey(artistId),
 );
-
-/// How many downloads of a collection wait or run.
-final unfinishedDownloadsProvider = Provider.autoDispose
-    .family<int, CollectionScope>((ref, collection) {
-      throw UnimplementedError();
-    });
 
 /// Recomputes the calling count map when a sync or a single-track refresh
 /// finishes: the catalog it counts may have gained or lost tracks.

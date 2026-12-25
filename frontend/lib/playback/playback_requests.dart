@@ -12,6 +12,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/saved_queue.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -538,7 +539,7 @@ class PlaybackRequests {
       }
       await _player.reportIssues(filtered.issues);
       if (_supersededSince(admittedAt)) return const Superseded();
-      if (filtered.playable.isEmpty) return const RejectedUnplayableOffline();
+      if (filtered.playable.isEmpty) return _nothingPlayable();
       uuids = filtered.playable;
     }
     var sessionId = _ref.read(queuePlayerProvider).queue.sessionId;
@@ -715,13 +716,14 @@ class PlaybackRequests {
     if (target == null) {
       return (
         target: null,
-        outcome: offline
-            ? const RejectedUnplayableOffline()
-            : const RejectedEmpty(),
+        outcome: offline ? _nothingPlayable() : const RejectedEmpty(),
       );
     }
     return (target: target, outcome: null);
   }
+
+  RejectedUnplayableOffline _nothingPlayable() =>
+      RejectedUnplayableOffline(isOffline: _ref.read(offlineModeProvider));
 
   Future<void> _discard(int sessionId) async {
     try {

@@ -17,6 +17,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/session_service.dart';
@@ -39,6 +40,9 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   List<AlbumTrackRow> _shownRows = const [];
   bool _isSelecting = false;
   final _selected = <String>{};
+
+  /// How often the user has changed the selection.
+  int _selectionChanges = 0;
 
   @override
   AlbumState build() {
@@ -66,6 +70,10 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     return current;
   }
 
+  /// The album under the artist it has now, which a sync can change while the
+  /// page is open.
+  AlbumScope get _albumNow => _reading.summary.value?.scope ?? album;
+
   void _show() => state = _currentState();
 
   @override
@@ -74,7 +82,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   @override
   void pressShuffle() {
     if (state.isSelecting) return;
-    _start((actions, _) => actions.shuffle(album));
+    _start((actions, _) => actions.shuffle(_albumNow));
   }
 
   @override
@@ -88,11 +96,13 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   void _start(_ScopeAction action) {
     final AlbumState(:canPlay, :isSelecting) = state;
     if (!canPlay) return;
+    final album = _albumNow;
     if (!isSelecting) {
       unawaited(_runner.run((actions) => action(actions, album)));
       return;
     }
     if (_selected.isEmpty) return;
+    final changes = _selectionChanges;
     final selected = {..._selected};
     final library = ref.read(browseRepositoryProvider);
     unawaited(
@@ -104,7 +114,8 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
         ];
         if (tracks.isEmpty) return const RejectedEmpty();
         final outcome = await action(actions, TracksScope(tracks));
-        if (outcome is Accepted && ref.mounted) _setSelecting(false);
+        final isUnchanged = ref.mounted && changes == _selectionChanges;
+        if (outcome is Accepted && isUnchanged) _setSelecting(false);
         return outcome;
       }),
     );
@@ -117,19 +128,20 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
 
   @override
   void pressDownload() {
-    if (state.offersDownload) unawaited(_runner.download(album));
+    if (state.offersDownload) unawaited(_runner.download(_albumNow));
   }
 
   @override
   void pressDeleteDownloads() {
     final AlbumState(:header, :offersDeleteDownloads, :isBusy) = state;
     if (header == null || !offersDeleteDownloads || isBusy) return;
+    final album = _albumNow;
     ref
         .read(promptCommandsProvider)
         .publish(
           deleteDownloadsPrompt(
             header.downloadedCount,
-            unfinished: 0,
+            unfinished: ref.read(unfinishedDownloadsProvider(album)),
             onConfirm: () => unawaited(_runner.deleteDownloads(album)),
             onCancel: () {},
           ),
@@ -138,17 +150,19 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
 
   @override
   void pressSelect() {
-    if (state.header != null) _setSelecting(!_isSelecting);
+    if (state.header == null) return;
+    _selectionChanges++;
+    _setSelecting(!_isSelecting);
   }
 
   @override
   void pressArtist() {
-    if (state.header != null) _goTo(OpenArtist(album.artist));
+    if (state.header != null) _goTo(OpenArtist(_albumNow.artist));
   }
 
   @override
   void pressMore(Rect anchor) {
-    if (state.header != null) _openMenu(album, anchor);
+    if (state.header != null) _openMenu(_albumNow, anchor);
   }
 
   void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
@@ -188,12 +202,14 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     final found = _find(id);
     if (found == null) return;
     if (_isSelecting) {
+      _selectionChanges++;
       if (!_selected.remove(id)) _selected.add(id);
       _show();
     } else if (found.row.canPlay) {
       unawaited(
         _runner.run(
-          (actions) => actions.playFrom(ListQuery.album(album), found.track),
+          (actions) =>
+              actions.playFrom(ListQuery.album(_albumNow), found.track),
         ),
       );
     }
