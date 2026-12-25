@@ -426,6 +426,11 @@ String? notUploadedText(UploadRunSummary run) {
       '${countText(files, '1 file', 'files')}';
 }
 
+/// What can be done about the files that [notUploadedText] counts; null when it
+/// says nothing.
+String? overLimitAdviceText(UploadRunSummary run) =>
+    notUploadedText(run) == null ? null : storageLimitFileText;
+
 /// The line of a run, or null for none. "Paused" is read from the
 /// connection, never stored. A run waiting for its folder counts the files
 /// that still need it (the summary's `filesLeft`), whatever the connection.

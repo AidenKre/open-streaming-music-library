@@ -12,6 +12,9 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/uploads/dismissed_uploads.dart';
 import 'package:frontend/services/uploads/upload_cancel_text.dart';
+import 'package:frontend/services/uploads/upload_files_done.dart';
+import 'package:frontend/services/uploads/upload_folder_walk.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
@@ -73,6 +76,9 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
         ) ??
         run.notAddedLine,
     tallyText: run.tallyLine,
+    progress: _progressOf(run),
+    ignoredText: _ignoredTextOf(run),
+    limitText: overLimitAdviceText(run),
     failedImports: run.importFailed,
     isRetryingImports: isRunning(_retryOfRun(run.runId)),
     offersReview: run.reviewBatchUuids.isNotEmpty,
@@ -80,6 +86,23 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
     offersCancel: run.offersCancel,
     offersDismiss: offersDismissRun(run),
   );
+
+  static UploadRunProgress? _progressOf(UploadRunSummary run) {
+    if (run.state == UploadRunState.cancelled) return null;
+    return switch ((run.filesDone, run.filesFound)) {
+      (final done?, final found?) when found > 0 => UploadRunProgress(
+        done: done,
+        total: found,
+      ),
+      _ => null,
+    };
+  }
+
+  String? _ignoredTextOf(UploadRunSummary run) =>
+      switch (ref.read(uploadsReadingProvider).ignoredFiles[run.runId]) {
+        final files? when files > 0 => otherFilesIgnoredText(files),
+        _ => null,
+      };
 
   static CancelRunQuestion _questionOf(UploadRunSummary run) =>
       run.nothingLeftToCancel
