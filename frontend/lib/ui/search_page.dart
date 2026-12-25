@@ -5,10 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
@@ -24,10 +24,13 @@ import 'package:frontend/ui/widgets/search_status.dart';
 /// Local FTS only, [cap] results per type, no pagination. The chip follows
 /// `autoApply`: offline turns it on, reconnecting undoes only that.
 /// The header sits above the feed (never scrolls away), so its text and
-/// focus survive scrolling. The field never autofocuses: the shell calls
+/// focus survive scrolling. The field never autofocuses: the frame calls
 /// [SearchPageState.focusSearchField] when Search is visible at its root.
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.underAppBar = false});
+
+  /// Pushed under a back bar, which already covers the frame's top inset.
+  final bool underAppBar;
 
   /// Results fetched per type.
   static const cap = 100;
@@ -44,7 +47,6 @@ class SearchPageState extends ConsumerState<SearchPage> {
   // The page owns the text and focus (one owner, reused by the field).
   final _queryText = TextEditingController();
   final _focus = FocusNode(debugLabel: 'search.field');
-  final _feed = GlobalKey<SectionedFeedViewState>();
 
   /// The chip selection and its offline policy.
   late final BrowseFilterControls _filterControls;
@@ -92,14 +94,11 @@ class SearchPageState extends ConsumerState<SearchPage> {
     super.dispose();
   }
 
-  /// Put the keyboard in the search field (the shell calls this when Search
+  /// Put the keyboard in the search field (the frame calls this when Search
   /// is shown at its root).
   void focusSearchField() {
     if (mounted) _focus.requestFocus();
   }
-
-  /// Scroll the results back to the top (shell re-tap).
-  void scrollToTop() => _feed.currentState?.scrollToTop();
 
   /// The chips changed (a tap or an offline flip; the controller only
   /// notifies on a real change): new results, rails from the start.
@@ -128,14 +127,13 @@ class SearchPageState extends ConsumerState<SearchPage> {
       unawaited(_search.onDownloadStatusChanged());
     });
 
-    // The shell owns the top bar (shown while Search is at its root) and
-    // the bottom chrome: the header sits below the bar, the feed pads its
-    // end by the bottom inset (and scrolls behind it).
+    // What the frame covers of the page: the header sits below the top of it,
+    // the feed pads its end by the bottom inset (and scrolls behind it).
     final insets = ShellChromeInsets.of(context);
     return Scaffold(
       body: Padding(
-        padding: EdgeInsets.only(top: insets.top),
-        // Side safe areas (landscape notches); top/bottom are the chrome's.
+        padding: EdgeInsets.only(top: widget.underAppBar ? 0 : insets.top),
+        // Side safe areas (landscape notches); top and bottom are the frame's.
         child: SafeArea(
           top: false,
           bottom: false,
@@ -174,7 +172,6 @@ class SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 Expanded(
                   child: SectionedFeedView(
-                    key: _feed,
                     sections: _sections(context),
                     bottomPadding: insets.bottom,
                   ),

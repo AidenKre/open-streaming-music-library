@@ -25,8 +25,8 @@ const List<FieldDescriptor> defaultEditableTrackFields = [
 ];
 
 /// Track tag columns a user may edit, derived from the descriptors above.
-/// Gates the optimistic local write (`applyOptimisticTrackEdit`) and the
-/// pre-edit snapshot read (`readEditableColumns`).
+/// Gates the optimistic local write (`applyOptimisticTrackEdits`) and the
+/// pre-edit snapshot read (`readEditableColumnsOf`).
 final Set<String> editableMetadataColumns = {
   for (final f in defaultEditableTrackFields) f.key,
 };

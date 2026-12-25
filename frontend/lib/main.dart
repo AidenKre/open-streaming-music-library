@@ -3,7 +3,9 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -14,10 +16,14 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/playback/playback_wiring.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
@@ -26,26 +32,33 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/playback_wiring.dart';
+import 'package:frontend/ui/app_theme.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/settings_rows.dart';
+import 'package:frontend/ui/shell/signed_in_frame.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-export 'package:frontend/ui/shell/app_shell.dart' show AppShell;
+const _appName = 'Aiden Music';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  addFontLicences();
   final db = AppDatabase(openAppDatabase());
-  final coverArtDirectory = await LocalCoverArtStore.ensureDirectory();
+  final capabilities = Capabilities.ofThisDevice();
+  final coverArtDirectory = await LocalCoverArtStore.ensureDirectory(
+    directoryProvider: appFilesDirectoryFor(capabilities),
+  );
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();
-  final coverArtDiskCache = CacheManager(
-    Config(
-      DefaultCacheManager.key,
-      fileService: HttpFileService(httpClient: scopeTokenRoute.client),
-    ),
+  final coverArtDiskCache = CoverDiskCache(
+    fileService: HttpFileService(httpClient: scopeTokenRoute.client),
   );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
     builder: AudioServiceBridge.new,
@@ -56,18 +69,17 @@ Future<void> main() async {
     ),
   );
   // Which codecs this device can decode, asked once.
-  final codecSupport = await CodecSupport.probe();
+  final codecSupport = await CodecSupport.probe(capabilities);
   // The app's support folder holds the credential fallback file and the
   // session log file.
   final supportDirectory = await getApplicationSupportDirectory();
-  // One credential store for the process. iOS keychain items survive an
-  // uninstall, so a first launch with no prefs clears stale items.
+  // One credential store for the process.
   final credentialStore = CredentialStore(
     secure: FlutterSecureCredentialBackend(),
     directory: supportDirectory,
+    capabilities: capabilities,
   );
   await credentialStore.clearStaleAfterReinstall(
-    isIOS: Platform.isIOS,
     hasPrefs: (await SharedPreferences.getInstance()).getKeys().isNotEmpty,
   );
   runApp(
@@ -80,17 +92,28 @@ Future<void> main() async {
       coverArtDiskCache: coverArtDiskCache,
       scopeTokenRoute: scopeTokenRoute,
       codecSupport: codecSupport,
+      capabilities: capabilities,
     ),
   );
 }
+
+/// Adds the licence of each typeface the app ships to the ones Flutter's
+/// licence page lists, under the name of the typeface.
+void addFontLicences() => LicenseRegistry.addLicense(() async* {
+  for (final typeface in OsmlTypeface.values) {
+    final licence = await rootBundle.loadString(typeface.licence);
+    yield LicenseEntryWithLineBreaks([typeface.family], licence);
+  }
+});
 
 class FrontendApp extends StatefulWidget {
   final AppDatabase db;
   final AudioServiceBridge audioHandler;
   final Directory coverArtDirectory;
-  final BaseCacheManager? coverArtDiskCache;
+  final CoverDiskCache? coverArtDiskCache;
   final ScopeTokenRoute? scopeTokenRoute;
   final CodecSupport codecSupport;
+  final Capabilities capabilities;
   final Future<String?> Function()? loadSessionUrl;
   final CredentialStore credentialStore;
 
@@ -110,6 +133,7 @@ class FrontendApp extends StatefulWidget {
     this.coverArtDiskCache,
     this.scopeTokenRoute,
     this.codecSupport = const CodecSupport.unknown(),
+    required this.capabilities,
     this.loadSessionUrl,
     required this.credentialStore,
     this.sessionEventLog,
@@ -193,12 +217,14 @@ class _FrontendAppState extends State<FrontendApp> {
   Widget build(BuildContext context) {
     if (!_loaded) {
       return const MaterialApp(
+        title: _appName,
         home: Scaffold(body: Center(child: CircularProgressIndicator())),
       );
     }
     return ProviderScope(
       key: ValueKey(_providerGeneration),
       overrides: [
+        capabilitiesProvider.overrideWithValue(widget.capabilities),
         databaseProvider.overrideWithValue(widget.db),
         audioServiceProvider.overrideWithValue(widget.audioHandler),
         coverArtDirectoryProvider.overrideWithValue(widget.coverArtDirectory),
@@ -221,6 +247,7 @@ class _FrontendAppState extends State<FrontendApp> {
         ),
         if (widget.sessionEventLog != null)
           sessionEventLogFileProvider.overrideWithValue(widget.sessionEventLog),
+        settingsRowsOverride,
         ...widget.testOverrides,
       ],
       child: const Frontend(),
@@ -280,6 +307,11 @@ class _FrontendState extends ConsumerState<Frontend>
       ref.read(appLifecycleServiceProvider).changed(state);
 
   @override
+  void didChangeAccessibilityFeatures() => ref
+      .read(systemReduceMotionProvider.notifier)
+      .accessibilityFeaturesChanged();
+
+  @override
   Widget build(BuildContext context) {
     // Recovery side effects live here, not inside the offline notifier, so the
     // notifier stays focused on local-only state. When the app leaves offline
@@ -302,9 +334,19 @@ class _FrontendState extends ConsumerState<Frontend>
     });
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'OSML',
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.indigo),
-      home: StartupGate(),
+      title: _appName,
+      theme: appTheme(),
+      home: AppRoot(
+        child: StartupGate(
+          signedIn: SessionHost(
+            pageOf: pageToPush,
+            root: SignedInFrame(
+              markLettering: _appName.toLowerCase(),
+              markLabel: _appName,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

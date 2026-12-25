@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
+from app.core.api_errors import operation_conflict
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
@@ -24,6 +25,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.operation_receipts import OperationConflict
 from app.library import folder_entry_refusal, is_plain_folder_name
+from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
 from app.models.uploads import CommitOperation, CommitRequest
 from app.services import (
@@ -49,7 +51,6 @@ from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage
 from app.services.upload_errors import (
     UploadError,
     commit_disk_full,
-    operation_conflict,
     tag_write_failed,
     tag_write_unsupported,
     upload_commit_failed,
@@ -147,7 +148,7 @@ def accept(
             now=now,
         )
     except OperationConflict as exc:
-        raise operation_conflict() from exc
+        raise operation_conflict(UploadError) from exc
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "replay":
@@ -269,17 +270,6 @@ _UNFINISHED_IMPORT_LINE = (
 )
 IMPORT_TAG_WRITE_HEADROOM_BYTES = 1024 * 1024  # a tag write may grow the file
 _COPY_CHUNK_BYTES = 1024 * 1024
-_FINAL_FIELDS = (
-    "title",
-    "artist",
-    "album",
-    "album_artist",
-    "year",
-    "date",
-    "genre",
-    "track_number",
-    "disc_number",
-)
 
 
 def _final_stem(display_name: str, track_uuid: str, extension: str) -> str:
@@ -1002,7 +992,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         tags = probed["tags"]
         final = {
             "v": 1,
-            **{k: tags.get(k) for k in _FINAL_FIELDS},
+            **{spec.key: tags.get(spec.key) for spec in EDIT_FIELD_SPECS},
             "codec": probed["codec"],
             "duration": probed["duration_s"],
             "bitrate_kbps": probed["bitrate_kbps"],

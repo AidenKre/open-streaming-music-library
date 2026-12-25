@@ -6,7 +6,6 @@ logged once at ERROR with its type.
 """
 
 import logging
-import sqlite3
 from typing import NoReturn
 
 import pytest
@@ -14,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.core.api_errors import database_busy_error
 from tests.conftest import AppClient
+from tests.sqlite_helpers import sqlite_error
 
 
 def _quiet_client(client: AppClient) -> TestClient:
@@ -40,9 +40,7 @@ def _library_get_changes_raises(
 def test_a_busy_database_answers_503_with_retry_after(
     app_client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _library_get_changes_raises(
-        monkeypatch, app_client, sqlite3.OperationalError("database is locked")
-    )
+    calls = _library_get_changes_raises(monkeypatch, app_client, sqlite_error("database is locked"))
 
     response = _quiet_client(app_client).get("/changes")
 
