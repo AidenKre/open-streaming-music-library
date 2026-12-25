@@ -76,6 +76,26 @@ void _firstPartTests() => group('the first part', () {
     expect(state.unfinished.first.statusText, 'Sending to the server');
   });
 
+  test('a running deletion below the receipts loaded, which could not be asked '
+      'for with the page, is asked for with the next first page', () async {
+    final h = await DeletionsHarness.create();
+    h.pageSize = 1;
+    h.serverHas('elsewhere', 'running', createdAt: 100);
+    final id = await h.delete(['a']);
+    final list = h.api.onListUnfinished;
+    h.api.onListUnfinished = (_, _) async =>
+        throw apiError(500, 'server_error', retryable: false);
+    expect((await h.showsPage()).first, [id]);
+    h.api.onListUnfinished = list;
+
+    h.serverEnds(id, 'succeeded', itemStatus: 'deleted');
+    await h.poll();
+
+    final state = await h.shows((state) => state.first.contains('elsewhere'));
+    expect(state.first, isNot(contains(id)));
+    expect(state.second, [id]);
+  });
+
   test('a deletion started on another device is loaded with the page, and '
       'asked for again once the connection is back', () async {
     final h = await DeletionsHarness.create();
