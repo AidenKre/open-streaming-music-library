@@ -33,7 +33,7 @@ void _shutDownTest() {
     expect(outcome, isA<Superseded>());
     expect((engine.playCalls, engine.seedCalls.length), (plays, seeds));
     expect(await queue.storedQueues(), ['ab']);
-    expect(engine.stopCalls, 1);
+    expect(engine.heldStop, isNull, reason: 'the stop was asked for');
     expect(engine.wantsPlaying, isTrue, reason: 'the sound has yet to stop');
     expect(ended, isEmpty);
 

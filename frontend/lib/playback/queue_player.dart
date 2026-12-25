@@ -183,6 +183,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// The shutdown, from the moment it has begun. It is never undone.
   Future<void>? _quiescing;
+
   late Clock _clock;
   late PlaybackIssueBus _issues;
   late SourceFailureClassifier _classifier;
@@ -2476,8 +2477,7 @@ class QueuePlayer extends Notifier<AudioState>
       );
 
   /// Runs [action] on the playback lane. Once a quiesce has closed
-  /// admission nothing is admitted: the action is
-  /// dropped and a completed future returned.
+  /// admission, the action is dropped and a completed future returned.
   Future<void> _serialize(Future<void> Function() action) {
     if (_admissionClosed) return Future.value();
     final future = _mutationTail.then((_) => action());

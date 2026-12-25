@@ -272,6 +272,20 @@ class TrackServer extends TracksApi {
   }
 }
 
+/// The engine of a [RunningQueue].
+class QueueEngine extends TokenAwareFakeEngine {
+  /// When set, the sound of the next stop ends only once this completes.
+  Completer<void>? heldStop;
+
+  @override
+  Future<void> stop() async {
+    final held = heldStop;
+    heldStop = null;
+    if (held != null) await held.future;
+    await super.stop();
+  }
+}
+
 /// Tracks `f0` to `f59`: more than the engine is ever given ahead of the
 /// playing one.
 final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
@@ -284,7 +298,7 @@ class RunningQueue {
       _random = random ?? FixedRandom(0);
 
   final AppDatabase db;
-  final engine = TokenAwareFakeEngine();
+  final engine = QueueEngine();
   final sync = RecordingTrackSync();
   final server = TrackServer();
   final clock = FakeClock();

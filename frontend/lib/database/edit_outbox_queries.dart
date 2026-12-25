@@ -477,9 +477,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
           .get();
 
   /// Records the revision the user's OWN successful edit produced (raising
-  /// `revision`, never lowering it) and, when the downloaded
-  /// file was current as of [currentAsOf] -- the revision the server held
-  /// immediately before the edit -- advances `downloaded_at_revision` to
+  /// `revision`, never lowering it) and, when the downloaded file was current
+  /// as of [currentAsOf] -- the revision the server held immediately before the
+  /// edit -- advances `downloaded_at_revision` to
   /// [newRevision] in the same statement. The app displays metadata from this
   /// DB, not the file's tags, so a self-edit doesn't make the download
   /// meaningfully outdated; server-originated changes (a conversion, another

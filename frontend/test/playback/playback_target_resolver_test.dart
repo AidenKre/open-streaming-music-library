@@ -164,18 +164,15 @@ void main() {
 
   test('online advance boundaries', () async {
     queue.entries = [entry(1), entry(2), entry(3)];
-    Future<int?> adv(
-      int from,
-      PlayOrderDirection d,
-      QueueRepeatMode repeat,
-    ) async => (await resolver.resolveAdvance(
-      sessionId: 1,
-      fromPlayPosition: from,
-      direction: d,
-      repeatMode: repeat,
-      totalCount: 3,
-      offline: false,
-    )).target?.entry.itemId;
+    Future<int?> adv(int from, PlayOrderDirection d, QueueRepeatMode r) async =>
+        (await resolver.resolveAdvance(
+          sessionId: 1,
+          fromPlayPosition: from,
+          direction: d,
+          repeatMode: r,
+          totalCount: 3,
+          offline: false,
+        )).target?.entry.itemId;
     expect(
       await adv(2, PlayOrderDirection.forward, QueueRepeatMode.off),
       isNull,

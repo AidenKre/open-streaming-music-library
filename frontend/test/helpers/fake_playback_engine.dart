@@ -41,9 +41,6 @@ class FakePlaybackEngine implements PlaybackEngine {
   int pauseCalls = 0;
   int stopCalls = 0;
 
-  /// When set, the sound of the next stop ends only once this completes.
-  Completer<void>? heldStop;
-
   /// The desired transport as `JustAudioEngine` keeps it: a play stays
   /// issued across a seed without autoplay (just_audio keeps `playing`
   /// across a playlist replacement); only a pause or a stop clears it.
@@ -578,9 +575,6 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   Future<void> stop() async {
     stopCalls++;
-    final held = heldStop;
-    heldStop = null;
-    if (held != null) await held.future;
     wantsPlaying = false;
     _reportNotPlaying();
     _processing = EngineProcessingState.idle;
