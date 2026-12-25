@@ -14,6 +14,7 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -289,14 +290,19 @@ class LibraryActions implements LibraryActionControls {
     Future<List<E>> Function({required bool downloadedOnly}) read, {
     bool downloadedOnly = false,
   }) {
-    final offline = _ref.read(streamsUnavailableProvider)();
+    final onlyDownloadsPlay = _ref.read(streamsUnavailableProvider)();
+    final isOffline = _ref.read(offlineModeProvider);
     return () async {
-      final playable = await read(downloadedOnly: offline || downloadedOnly);
+      final playable = await read(
+        downloadedOnly: onlyDownloadsPlay || downloadedOnly,
+      );
       if (playable.isNotEmpty) return playable;
       final elsewhere =
-          offline && (await read(downloadedOnly: false)).isNotEmpty;
+          onlyDownloadsPlay && (await read(downloadedOnly: false)).isNotEmpty;
       throw NothingToPlay(
-        elsewhere ? const RejectedUnplayableOffline() : const RejectedEmpty(),
+        elsewhere
+            ? RejectedUnplayableOffline(isOffline: isOffline)
+            : const RejectedEmpty(),
       );
     };
   }
@@ -365,19 +371,33 @@ extension StatsTrackPlay on LibraryActionControls {
 const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
 
 /// Why playing and queueing are off; null when they are on, or when that is
-/// not known yet.
-String? playOffReasonOf(PlaybackAvailability availability) =>
-    availability.canPlay || availability.isUnknown
+/// not known yet. [isOffline] is whether the device has no connection: the
+/// `offline` of [availability] is true too while the server could not be
+/// checked.
+String? playOffReasonOf(
+  PlaybackAvailability availability, {
+  required bool isOffline,
+}) => availability.canPlay || availability.isUnknown
     ? null
-    : nothingPlaysOfflineMessage;
+    : _onlyDownloadsPlayMessage(isOffline: isOffline);
 
 /// Why playing a whole list is off, where [canPlay] is that of
-/// `canPlayListProvider`; null when it is on, when the list has no tracks
-/// online, or when that is not known yet.
+/// `canPlayListProvider`; null when it is on, when the list has no tracks, or
+/// when that is not known yet. [onlyDownloadsPlay] is true offline and while
+/// the server could not be checked, [isOffline] only offline.
 String? playOffReasonOfList({
   required bool isOffline,
+  required bool onlyDownloadsPlay,
   required bool? canPlay,
-}) => isOffline && canPlay == false ? nothingPlaysOfflineMessage : null;
+}) => onlyDownloadsPlay && canPlay == false
+    ? _onlyDownloadsPlayMessage(isOffline: isOffline)
+    : null;
+
+/// Why nothing plays while only downloads can: offline, or else because the
+/// server could not be checked.
+String _onlyDownloadsPlayMessage({required bool isOffline}) => isOffline
+    ? nothingPlaysOfflineMessage
+    : unavailableUntilServerAnswersMessage;
 
 /// Why a playback request did not play; null when it was accepted or
 /// superseded. What an accepted request added to the queue is told by
@@ -385,7 +405,9 @@ String? playOffReasonOfList({
 String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
   Accepted() || Superseded() => null,
   RejectedEmpty() => 'Nothing to play here right now.',
-  RejectedUnplayableOffline() => nothingPlaysOfflineMessage,
+  RejectedUnplayableOffline(:final isOffline) => _onlyDownloadsPlayMessage(
+    isOffline: isOffline,
+  ),
   RejectedExpiredSnapshot() => 'This list was out of date. Try again.',
   Failed() => "Couldn't start playback.",
 };
@@ -478,17 +500,27 @@ String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't delete the download."
     : "Couldn't delete the downloads.";
 
-/// The question before [count] downloads are deleted from this device.
+/// The question before [count] downloads are deleted from this device, and
+/// [unfinished] ones, that wait or run, are cancelled with them.
 ConfirmPrompt deleteDownloadsPrompt(
   int count, {
+  required int unfinished,
   required void Function() onConfirm,
   required void Function() onCancel,
 }) => ConfirmPrompt(
   title: 'Delete ${countText(count, '1 download', 'downloads')}?',
-  body: count == 1
-      ? 'It is removed from this device only. The track stays in your library.'
-      : 'They are removed from this device only. The tracks stay in your '
-            'library.',
+  body: [
+    if (count == 1)
+      'It is removed from this device only. The track stays in your library.'
+    else
+      'They are removed from this device only. The tracks stay in your '
+          'library.',
+    if (unfinished == 1)
+      '1 download that has not finished is cancelled too.'
+    else if (unfinished > 1)
+      '${formatCount(unfinished)} downloads that have not finished are '
+          'cancelled too.',
+  ].join(' '),
   confirmLabel: 'Delete',
   destructive: true,
   onConfirm: onConfirm,

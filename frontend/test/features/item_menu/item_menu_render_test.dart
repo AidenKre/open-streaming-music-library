@@ -98,7 +98,6 @@ void _questionRender(String theme) {
       final app = ItemMenuApp(
         tester,
         testContainer(
-          offline: false,
           settings: const AppSettings(),
           overrides: ScenarioItems().overrides,
         ),

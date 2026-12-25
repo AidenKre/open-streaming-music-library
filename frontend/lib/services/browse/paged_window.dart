@@ -167,9 +167,11 @@ class PagedWindow<T> extends ChangeNotifier {
 
   /// Grow the reactive window by one page. The stream re-emits the larger
   /// window (or the same rows if there are no more), clearing [isLoading].
-  /// Nothing after a failure: only [retry] resubscribes then.
+  /// Nothing before the window has answered, and nothing after a failure: only
+  /// [retry] resubscribes then.
   void loadMore() {
-    if (_disposed || _suspended || _isLoading || !hasMore) return;
+    if (_disposed || _suspended || _isLoading) return;
+    if (_extent != _Extent.more) return;
     _isLoading = true;
     _loadedCount += pageSize;
     _subscribe();

@@ -175,7 +175,7 @@ void main() {
     });
 
     testWidgets('an in-page search result row', (tester) async {
-      actions.playOutcome = const RejectedUnplayableOffline();
+      actions.playOutcome = const RejectedUnplayableOffline(isOffline: true);
       await pump(tester, selectionMode: false);
       await searchFor(tester, 'Remote');
       expect(find.text('Nothing here plays offline.'), findsNothing);

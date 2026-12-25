@@ -129,7 +129,10 @@ SectionReading _firstRows(SectionReading list, int count) {
   final availability = ref.watch(playbackAvailabilityProvider(artist));
   return (
     canPlay: availability.canPlay,
-    offReason: playOffReasonOf(availability),
+    offReason: playOffReasonOf(
+      availability,
+      isOffline: ref.watch(offlineModeProvider),
+    ),
   );
 }
 
@@ -138,7 +141,8 @@ SectionReading _firstRows(SectionReading list, int count) {
   return (
     canPlay: canPlay ?? false,
     offReason: playOffReasonOfList(
-      isOffline: ref.watch(streamsUnavailableNowProvider),
+      isOffline: ref.watch(offlineModeProvider),
+      onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
       canPlay: canPlay,
     ),
   );

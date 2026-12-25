@@ -38,7 +38,6 @@ class _LiveMenu extends ItemMenuApp {
     return _LiveMenu._(
       tester,
       testContainer(
-        offline: false,
         overrides: [
           ...library.overrides,
           capabilitiesProvider.overrideWithValue(

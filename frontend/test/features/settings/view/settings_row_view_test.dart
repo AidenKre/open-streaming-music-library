@@ -17,6 +17,7 @@ void main() {
   _switchTests();
   _choiceTests();
   _pressTests();
+  _actionTests();
   _valueTests();
   _linkOfAValueTests();
   _compactSubtitleTests();
@@ -153,6 +154,55 @@ void _pressTests() {
       await tester.tap(spokenPart(label));
       expect(commands.calls, calls, reason: '$control, $label');
     }
+  });
+}
+
+void _actionTests() {
+  for (final (name, window) in const [
+    ('compact', compactWindow),
+    ('wide', wideWindow),
+  ]) {
+    testWidgets('an action with a label is pressed beside its title, also '
+        'after a failure, which it tells, $name', (tester) async {
+      final commands = await _show(
+        tester,
+        const ActionControl(label: 'Clear', failure: "Couldn't clear it."),
+        subtitle: 'What it does',
+        window: window,
+      );
+      expect(find.text('Quality'), findsOneWidget);
+      expect(find.text('What it does'), findsOneWidget);
+      expect(find.text("Couldn't clear it."), findsOneWidget);
+
+      await tester.tap(spokenPart('Clear Quality'));
+      expect(commands.calls, ['press id']);
+    });
+  }
+
+  testWidgets('a locked action says why and takes no press, with a label and '
+      'without', (tester) async {
+    for (final (control, button) in const [
+      (ActionControl(label: 'Clear', lockedReason: _reason), 'Clear Quality'),
+      (ActionControl(value: 'High', lockedReason: _reason), 'Change Quality'),
+      (ActionControl(lockedReason: _reason), 'Quality'),
+    ]) {
+      final commands = await _show(tester, control);
+      expect(find.text(_reason), findsOneWidget, reason: button);
+      await tester.tap(spokenPart(button));
+      expect(commands.calls, isEmpty, reason: button);
+    }
+  });
+
+  testWidgets('an action without a label tells of a failure too', (
+    tester,
+  ) async {
+    final commands = await _show(
+      tester,
+      const ActionControl(failure: "Couldn't clear it."),
+    );
+    expect(find.text("Couldn't clear it."), findsOneWidget);
+    await tester.tap(spokenPart('Quality'));
+    expect(commands.calls, ['press id']);
   });
 }
 

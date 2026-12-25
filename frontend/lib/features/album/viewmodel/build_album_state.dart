@@ -43,7 +43,9 @@ AlbumState buildAlbumState(
         ? const ReadyStatus()
         : reading.tracks.moreStatus(failure: albumRowsFailedMessage),
     canPlay: summary != null && availability.canPlay,
-    playOffReason: summary == null ? null : playOffReasonOf(availability),
+    playOffReason: summary == null
+        ? null
+        : playOffReasonOf(availability, isOffline: reading.isOffline),
     offersDownload:
         summary != null && !availability.isUnknown && availability.canDownload,
     offersDeleteDownloads: summary != null && summary.downloadedCount > 0,
