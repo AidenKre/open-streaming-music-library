@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/services/edit_outbox.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -38,6 +39,7 @@ void main() {
   _oneTagTests(() => h, () => server);
   _readOnceTests(() => h, () => server);
   _rebuildTests();
+  _stoppedRunTests(() => h, () => server);
   _propertyTests(() => h, () => server);
 }
 
@@ -497,6 +499,68 @@ void _rebuildTests() {
       expect(await _rebuildsOfTakeServer(50), await _rebuildsOfTakeServer(5));
     },
   );
+
+  test(
+    "taking the server's version of more tracks than are finished together "
+    'rebuilds the search entries of artists and albums as often as of 5',
+    () async {
+      expect(
+        await _rebuildsOfTakeServer(2 * EditOutbox.takeServerChunk + 1),
+        await _rebuildsOfTakeServer(5),
+      );
+    },
+  );
+}
+
+void _stoppedRunTests(_App app, _Server server) {
+  test("an app that is stopped while it takes the server's version of many "
+      'tracks does not read those it has finished again', () async {
+    const chunk = EditOutbox.takeServerChunk;
+    final uuids = [for (var i = 0; i < chunk + 3; i++) 't$i'];
+    for (final uuid in uuids) {
+      server().add(placedTrack(uuid, (8, 'Big'), (20, 'Long')));
+    }
+    final h = app();
+    await h.sync();
+    await h.outbox.sendBatches();
+    final edit = await h.editAll(
+      const AlbumScope(artistId: 8, albumId: 20),
+      uuids,
+      {'genre': 'Jazz'},
+      revisions: {for (final u in uuids) u: (await h.track(u)).revision!},
+    );
+    for (final uuid in uuids) {
+      server().change(uuid, {'title': 'Theirs'});
+    }
+    await h.outbox.flush();
+
+    final http = server().http;
+    final read = http.onGetTrack;
+    http.onGetTrack = (uuid) {
+      if (http.requestsMatching('GET /tracks/t').length > chunk) {
+        h.container.dispose();
+      }
+      return read(uuid);
+    };
+    final id = (await h.batchEntry(edit)).id;
+    await expectLater(
+      h.outbox.resolveTakeServer(id),
+      throwsA(anything),
+      reason: 'the app is gone while the answer comes',
+    );
+    expect(await h.revisionsOf(edit), hasLength(3));
+
+    http.onGetTrack = read;
+    http.requests.clear();
+    final restarted = EditOutboxHarness.online(h.db, server());
+    await restarted.outbox.retryTakeServerResolutions();
+    expect(http.requestsMatching('GET /tracks/t'), hasLength(3));
+    expect(await restarted.entries(), isEmpty);
+    for (final uuid in [uuids.first, uuids.last]) {
+      expect(await restarted.shown(uuid, 'title'), 'Theirs');
+      expect(await restarted.shown(uuid, 'genre'), isNull);
+    }
+  });
 }
 
 /// The person's edits of three tracks and two artists, and the artists each
