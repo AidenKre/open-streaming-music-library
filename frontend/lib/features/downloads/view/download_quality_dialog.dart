@@ -28,12 +28,11 @@ class _DownloadQualityDialogState extends ConsumerState<DownloadQualityDialog> {
     if (prompt == null) return const SizedBox.shrink();
     final commands = ref.watch(downloadQualityCommandsProvider);
     return OsmlLayoutBuilder(
-      builder: (context, layout) => _dialog(context, prompt, commands, layout),
+      builder: (_, layout) => _dialog(prompt, commands, layout),
     );
   }
 
   static Widget _dialog(
-    BuildContext context,
     DownloadQualityPrompt prompt,
     DownloadQualityCommands commands,
     OsmlLayout layout,
@@ -41,34 +40,25 @@ class _DownloadQualityDialogState extends ConsumerState<DownloadQualityDialog> {
     final isCompact = !layout.atLeast(.medium);
     return Dialog(
       name: downloadQualityName,
-      buttons: [
-        ConstrainedBox(
-          constraints: BoxConstraints(minWidth: isCompact ? 0 : 210),
-          child: Button(label: 'Cancel', onTap: commands.cancelQuality),
-        ),
-      ],
+      kind: .choiceList,
+      buttons: [Button(label: 'Cancel', onTap: commands.cancelQuality)],
       child: Column(
         crossAxisAlignment: .stretch,
         children: [
           _Words(prompt.purpose),
-          const SizedBox(height: 10),
-          Padding(
-            padding: isCompact
-                ? EdgeInsets.symmetric(horizontal: context.osml.space(.sm))
-                : EdgeInsets.zero,
-            child: ChoiceList(
-              choices: [
-                for (final choice in prompt.choices)
-                  Choice(
-                    choice.quality,
-                    title: choice.label,
-                    detail: isCompact ? choice.compactUsage : choice.usage,
-                    mark: choice.mark,
-                  ),
-              ],
-              chosen: prompt.chosen,
-              onChosen: commands.chooseQuality,
-            ),
+          SizedBox(height: layout.responsive(compact: 8, medium: 10)),
+          ChoiceList(
+            choices: [
+              for (final choice in prompt.choices)
+                Choice(
+                  choice.quality,
+                  title: choice.label,
+                  detail: isCompact ? choice.compactUsage : choice.usage,
+                  mark: choice.mark,
+                ),
+            ],
+            chosen: prompt.chosen,
+            onChosen: commands.chooseQuality,
           ),
         ],
       ),

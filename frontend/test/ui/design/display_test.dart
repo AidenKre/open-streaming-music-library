@@ -25,6 +25,7 @@ final _titleSteps = [
   .displaySmall => (width: 87.0, twice: true),
   .displayEmptyCompact => (width: 93.2, twice: true),
   .displayCompact => (width: 99.5, twice: true),
+  .displayChoiceList => (width: 111.9, twice: true),
   .display => (width: 118.1, twice: true),
   .displayEmpty => (width: 155.4, twice: true),
   .displayLarge => (width: 167.8, twice: true),

@@ -51,6 +51,7 @@ const _pairs =
           .displaySmall,
           .displayEmptyCompact,
           .displayCompact,
+          .displayChoiceList,
           .display,
           .displayEmpty,
           .displayLarge,

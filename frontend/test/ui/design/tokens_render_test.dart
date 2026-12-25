@@ -65,7 +65,7 @@ List<Widget> _colourRows(OsmlTokens osml) => [
 ];
 
 /// The steps from here on fill a screen of their own.
-final _firstLarge = OsmlType.displayLarge.index;
+final _firstLarge = OsmlType.displayEmpty.index;
 
 List<Widget> _typeRows(OsmlTokens osml, Iterable<OsmlType> steps) => [
   for (final step in steps) Text('${step.name} 0123', style: osml.type(step)),

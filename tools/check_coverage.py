@@ -57,6 +57,8 @@ DECLARATION_ONLY = (
     "frontend/lib/features/settings/settings.dart",
     "frontend/lib/features/stats/stats_viewmodel.dart",
     "frontend/lib/features/stats/viewmodel/stats_commands.dart",
+    "frontend/lib/features/suggestions/suggestions_viewmodel.dart",
+    "frontend/lib/features/suggestions/viewmodel/suggestions_commands.dart",
     "frontend/lib/features/top_bar/top_bar.dart",
     "frontend/lib/features/top_bar/top_bar_viewmodel.dart",
     "frontend/lib/features/top_bar/viewmodel/top_bar_commands.dart",
