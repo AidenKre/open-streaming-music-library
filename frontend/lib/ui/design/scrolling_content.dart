@@ -9,11 +9,22 @@ class ScrollingContent extends StatefulWidget {
   const ScrollingContent({
     super.key,
     this.padding = EdgeInsets.zero,
-    required this.child,
-  });
+    required Widget this.child,
+  }) : slivers = const [];
+
+  /// With [slivers] in the place of one child, of which only those in view are
+  /// built.
+  const ScrollingContent.slivers({
+    super.key,
+    this.padding = EdgeInsets.zero,
+    required this.slivers,
+  }) : child = null;
 
   final EdgeInsets padding;
-  final Widget child;
+
+  /// Null where there are [slivers].
+  final Widget? child;
+  final List<Widget> slivers;
 
   @override
   State<ScrollingContent> createState() => _ScrollingContentState();
@@ -32,10 +43,22 @@ class _ScrollingContentState extends State<ScrollingContent> {
   Widget build(BuildContext context) => OsmlScrollbar(
     controller: _controller,
     shownAtFirst: false,
-    child: SingleChildScrollView(
-      controller: _controller,
-      padding: widget.padding,
-      child: widget.child,
-    ),
+    child: switch (widget.child) {
+      final child? => SingleChildScrollView(
+        controller: _controller,
+        padding: widget.padding,
+        child: child,
+      ),
+      null => CustomScrollView(
+        controller: _controller,
+        shrinkWrap: true,
+        slivers: [
+          SliverPadding(
+            padding: widget.padding,
+            sliver: SliverMainAxisGroup(slivers: widget.slivers),
+          ),
+        ],
+      ),
+    },
   );
 }

@@ -253,13 +253,22 @@ class ScenarioLibraryActions extends LibraryActions {
   final ScenarioItems _items;
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope scope) async => _started;
+  Future<PlaybackOutcome> play(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) async => _started;
 
   @override
-  Future<PlaybackOutcome> shuffle(CollectionScope collection) async => _started;
+  Future<PlaybackOutcome> shuffle(
+    CollectionScope collection, {
+    bool downloadedOnly = false,
+  }) async => _started;
 
   @override
-  Future<PlaybackOutcome> playNext(LibraryScope scope) async {
+  Future<PlaybackOutcome> playNext(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) async {
     final tracks = _items.tracksOf(scope);
     return Accepted(
       1,
@@ -275,7 +284,10 @@ class ScenarioLibraryActions extends LibraryActions {
   }
 
   @override
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope) async {
+  Future<PlaybackOutcome> addToQueue(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) async {
     final tracks = _items.tracksOf(scope);
     return Accepted(
       1,

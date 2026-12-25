@@ -11,12 +11,11 @@ enum OfflineFilterPolicy {
 }
 
 /// The filter-chip selection for one browse surface (a root browse tab,
-/// Search or Home). Session-only: the surface's
-/// `BrowseFilterControls` holds it; it is never global or persisted.
+/// Search or Home). Session-only: it is held by the page or view model it
+/// belongs to, never global or persisted.
 ///
 /// Minimal on purpose — a new filter is a new field + `copyWith` arg, a chip in
-/// `FilterBar`, and its query clause. The search query is deliberately NOT
-/// here; it belongs to `LibrarySearchController`.
+/// `FilterBar`, and its query clause. The search text is not part of it.
 ///
 /// Offline mode switches Downloaded on ([wentOffline]) as a sensible default,
 /// but never locks it: the user can switch it off to browse the full library

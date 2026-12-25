@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/ui/common/job_row.dart';
 
 import '../../../helpers/fake_covers.dart';
@@ -126,6 +127,10 @@ DownloadsState downloadsState({
   List<ActiveDownloadRow> active = const [],
   List<QueuedDownloadRow> queued = const [],
   List<FinishedDownloadRow> finished = const [],
+  List<ChangedDownloadRow> changed = const [],
+  List<DamagedDownloadRow> damaged = const [],
+  DownloadsUsage? usage,
+  int? volumeBytes,
 }) => DownloadsState(
   status: active.isEmpty && queued.isEmpty && finished.isEmpty
       ? const EmptyStatus(message: noDownloadsMessage)
@@ -135,9 +140,10 @@ DownloadsState downloadsState({
   active: active,
   queued: queued,
   finished: finished,
-  changed: const [],
-  damaged: const [],
-  usage: null,
+  changed: changed,
+  damaged: damaged,
+  usage: usage,
+  volumeBytes: volumeBytes,
 );
 
 /// The state of the approved pages.

@@ -30,12 +30,16 @@ class _GatedActions extends FakeLibraryActions {
   }
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) =>
-      _answer('play ${FakeLibraryActions.describe(collection)}');
+  Future<PlaybackOutcome> play(
+    LibraryScope collection, {
+    bool downloadedOnly = false,
+  }) => _answer('play ${FakeLibraryActions.describe(collection)}');
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) =>
-      _answer('shuffle ${FakeLibraryActions.describe(collection)}');
+  Future<PlaybackOutcome> shuffle(
+    LibraryScope collection, {
+    bool downloadedOnly = false,
+  }) => _answer('shuffle ${FakeLibraryActions.describe(collection)}');
 }
 
 void main() {

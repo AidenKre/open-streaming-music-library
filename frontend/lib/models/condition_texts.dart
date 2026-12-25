@@ -26,6 +26,10 @@ String staleDownloadsBannerLabel(int count) =>
   ),
 };
 
+/// Shown when the library on this device could not be read and there is nothing
+/// of it to show.
+const libraryLoadFailedMessage = "Couldn't load your library.";
+
 /// Marks a track in a codec this device cannot decode.
 const unsupportedCodecLabel = 'Unsupported codec';
 

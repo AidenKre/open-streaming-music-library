@@ -29,11 +29,12 @@ import 'package:riverpod/riverpod.dart';
 /// outcome of `PlaybackRequests.submit`. Each takes its place in the order of
 /// requests when it is called, before its tracks are read. Play and Shuffle
 /// replace the queue with an album or artist, and Play also with a picked list
-/// or one track; Play Next and Add to Queue enqueue any scope.
+/// or one track; Play Next and Add to Queue enqueue any scope. With
+/// `downloadedOnly` these four take only what is on this device, online too.
 abstract interface class LibraryActionControls {
-  Future<PlaybackOutcome> playNext(LibraryScope scope);
+  Future<PlaybackOutcome> playNext(LibraryScope scope, {bool downloadedOnly});
 
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope);
+  Future<PlaybackOutcome> addToQueue(LibraryScope scope, {bool downloadedOnly});
 
   /// Takes back the Play next that gave [receipt], as
   /// `QueuePlayer.undoPlayNext` does. Never throws: a failure puts
@@ -44,11 +45,14 @@ abstract interface class LibraryActionControls {
   /// Replace the queue with an album or artist [scope] in its canonical
   /// order, or with a picked [TracksScope] in the order given; a [TrackScope]
   /// is a picked list of one (shuffle off for the new session).
-  Future<PlaybackOutcome> play(LibraryScope scope);
+  Future<PlaybackOutcome> play(LibraryScope scope, {bool downloadedOnly});
 
   /// Replace the queue with [collection] from a random member, followed by a
   /// random permutation of the rest.
-  Future<PlaybackOutcome> shuffle(CollectionScope collection);
+  Future<PlaybackOutcome> shuffle(
+    CollectionScope collection, {
+    bool downloadedOnly,
+  });
 
   /// Play an explicit ordered list (e.g. search results) from
   /// [startIndex].
@@ -97,12 +101,16 @@ class LibraryActions implements LibraryActionControls {
       .getTracksForScope(scope, offline: false);
 
   @override
-  Future<PlaybackOutcome> playNext(LibraryScope scope) =>
-      _enqueue(scope, EnqueuePosition.next);
+  Future<PlaybackOutcome> playNext(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) => _enqueue(scope, EnqueuePosition.next, downloadedOnly: downloadedOnly);
 
   @override
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope) =>
-      _enqueue(scope, EnqueuePosition.end);
+  Future<PlaybackOutcome> addToQueue(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) => _enqueue(scope, EnqueuePosition.end, downloadedOnly: downloadedOnly);
 
   @override
   Future<void> undoPlayNext(PlayNextReceipt receipt) async {
@@ -123,7 +131,10 @@ class LibraryActions implements LibraryActionControls {
   }
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope scope) => _submitMembers(
+  Future<PlaybackOutcome> play(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) => _submitMembers(
     scope,
     PlayOnceRead.new,
     (uuids, intent) => switch (scope) {
@@ -135,10 +146,14 @@ class LibraryActions implements LibraryActionControls {
         intent: intent,
       ),
     },
+    downloadedOnly: downloadedOnly,
   );
 
   @override
-  Future<PlaybackOutcome> shuffle(CollectionScope collection) => _submitMembers(
+  Future<PlaybackOutcome> shuffle(
+    CollectionScope collection, {
+    bool downloadedOnly = false,
+  }) => _submitMembers(
     collection,
     PlayOnceRead.new,
     (uuids, intent) => PlayCollection(
@@ -147,32 +162,37 @@ class LibraryActions implements LibraryActionControls {
       shuffle: ShuffleStart.random,
       intent: intent,
     ),
+    downloadedOnly: downloadedOnly,
   );
 
   Future<PlaybackOutcome> _enqueue(
     LibraryScope scope,
-    EnqueuePosition position,
-  ) => _submitMembers(
+    EnqueuePosition position, {
+    required bool downloadedOnly,
+  }) => _submitMembers(
     scope,
     EnqueueOnceRead.new,
     (uuids, intent) => Enqueue(uuids, position, intent: intent),
+    downloadedOnly: downloadedOnly,
   );
 
   /// Submits at once the request that [whenRead] makes of a read: the tracks
-  /// of [scope] that can play now, then the server binding, then [build]. An
-  /// ended session and a pick of nothing are [RejectedEmpty] without
-  /// submitting.
+  /// of [scope] that can play now, only the downloaded ones with
+  /// [downloadedOnly], then the server binding, then [build]. An ended session
+  /// and a pick of nothing are [RejectedEmpty] without submitting.
   Future<PlaybackOutcome> _submitMembers<T extends PlaybackRequest>(
     LibraryScope scope,
     ReadFirst<T> Function(Future<T> Function() read) whenRead,
-    T Function(List<String> uuids, HistoryIntent? intent) build,
-  ) async {
+    T Function(List<String> uuids, HistoryIntent? intent) build, {
+    required bool downloadedOnly,
+  }) async {
     final isEmptyPick = scope is TracksScope && scope.tracks.isEmpty;
     if (!_ref.mounted || isEmptyPick) return const RejectedEmpty();
     final browse = _ref.read(browseRepositoryProvider);
     final readTracks = _readerOfPlayable(
       ({required downloadedOnly}) =>
           browse.getTracksForScope(scope, offline: downloadedOnly),
+      downloadedOnly: downloadedOnly,
     );
     return _submitAtPress(
       whenRead(() async {
@@ -262,14 +282,16 @@ class LibraryActions implements LibraryActionControls {
   }
 
   /// Reads with [read] what can play now, as of the press: only what is
-  /// downloaded when offline or when the server check failed. Throws
+  /// downloaded when offline, when the server check failed or with
+  /// [downloadedOnly]. Throws
   /// [NothingToPlay] when that is nothing.
   Future<List<E>> Function() _readerOfPlayable<E>(
-    Future<List<E>> Function({required bool downloadedOnly}) read,
-  ) {
+    Future<List<E>> Function({required bool downloadedOnly}) read, {
+    bool downloadedOnly = false,
+  }) {
     final offline = _ref.read(streamsUnavailableProvider)();
     return () async {
-      final playable = await read(downloadedOnly: offline);
+      final playable = await read(downloadedOnly: offline || downloadedOnly);
       if (playable.isNotEmpty) return playable;
       final elsewhere =
           offline && (await read(downloadedOnly: false)).isNotEmpty;
@@ -348,6 +370,14 @@ String? playOffReasonOf(PlaybackAvailability availability) =>
     availability.canPlay || availability.isUnknown
     ? null
     : nothingPlaysOfflineMessage;
+
+/// Why playing a whole list is off, where [canPlay] is that of
+/// `canPlayListProvider`; null when it is on, when the list has no tracks
+/// online, or when that is not known yet.
+String? playOffReasonOfList({
+  required bool isOffline,
+  required bool? canPlay,
+}) => isOffline && canPlay == false ? nothingPlaysOfflineMessage : null;
 
 /// Why a playback request did not play; null when it was accepted or
 /// superseded. What an accepted request added to the queue is told by

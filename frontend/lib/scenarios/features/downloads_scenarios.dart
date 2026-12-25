@@ -1,12 +1,24 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
+import 'package:frontend/features/settings/settings.dart';
+import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/scenarios/fakes/settings_fakes.dart';
+import 'package:frontend/scenarios/press.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/settings_rows.dart';
 
 /// The Downloads page with its real view model over downloads in memory.
 ///
@@ -16,10 +28,20 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 ///   again, and for 'Cleared' the finished ones go.
 /// - `downloads_offline`: the same lists while the server cannot be reached.
 /// - `downloads_empty`: without any download.
+/// - `downloads_changed`: with downloads that changed on the server and damaged
+///   ones, and the room they all take. 'Review' is their sheet. Then one is
+///   downloaded again, another one dismissed, and all of them.
+/// - `downloads_changed_offline`: the same page and sheet offline.
+/// - `downloads_in_settings`: the rows of the downloads on the Settings page,
+///   as a download ends and as the last one is deleted, and for 'Managed' the
+///   page that their link opens.
 List<Scenario> downloadsScenarios() => const [
   Scenario(name: 'downloads', open: _run),
   Scenario(name: 'downloads_offline', open: _offline),
   Scenario(name: 'downloads_empty', open: _empty),
+  Scenario(name: 'downloads_changed', open: _changed),
+  Scenario(name: 'downloads_changed_offline', open: _changedOffline),
+  Scenario(name: 'downloads_in_settings', open: _inSettings),
 ];
 
 TrackUI _track(String title) =>
@@ -102,3 +124,127 @@ ScenarioScreen _offline() => _screen(
 );
 
 ScenarioScreen _empty() => _screen(ScenarioDownloads(), label: 'Empty');
+
+DownloadsUsage _usageOf(int trackCount, {required int megabytes}) =>
+    DownloadsUsage(
+      trackCount: trackCount,
+      bytes: megabytes * 1000 * 1000,
+      quality: '192',
+    );
+
+const _volumeBytes = 32 * 1000 * 1000 * 1000;
+
+final _softMoon = _track('Soft Moon');
+final _secondSky = _track('Second Sky');
+
+ScenarioDownloads _withChanged({bool isOffline = false}) => ScenarioDownloads(
+  isOffline: isOffline,
+  changed: [_softMoon, _secondSky, _track('Amber Garden')],
+  damaged: [
+    for (final title in const ['Slow Light', 'Low Bridge'])
+      sampleLibrary.withDownload(
+        _track(title),
+        isDownloaded: false,
+        isDamaged: true,
+      ),
+  ],
+  usage: _usageOf(70, megabytes: 352),
+  volumeBytes: _volumeBytes,
+);
+
+final _review = ScenarioStep(
+  label: 'Review',
+  action: 'review the changed downloads',
+  run: () async => pressButton(reviewChangedDownloadsKey),
+);
+
+ScenarioScreen _changed() => _screen(
+  _withChanged(),
+  label: 'Changed and damaged',
+  then: (commands) => [
+    _review,
+    ScenarioStep(
+      label: 'Downloading again',
+      action: 're-download one',
+      run: () async => commands().pressRedownloadChanged(_softMoon.uuidId),
+    ),
+    ScenarioStep(
+      label: 'One dismissed',
+      action: 'dismiss one',
+      run: () async => commands().pressDismissChanged(_secondSky.uuidId),
+    ),
+    ScenarioStep(
+      label: 'All dismissed',
+      action: 'dismiss all',
+      run: () async => commands().pressDismissAllChanged(),
+    ),
+  ],
+);
+
+ScenarioScreen _changedOffline() => _screen(
+  _withChanged(isOffline: true),
+  label: 'Offline, changed and damaged',
+  then: (_) => [_review],
+);
+
+ScenarioScreen _inSettings() {
+  final downloads = ScenarioDownloads(
+    usage: _usageOf(69, megabytes: 347),
+    volumeBytes: _volumeBytes,
+  );
+  late WidgetRef ref;
+  ScenarioStep nowTaking(DownloadsUsage usage, String label, String action) =>
+      ScenarioStep(
+        label: label,
+        action: action,
+        run: () async => downloads.usage = usage,
+      );
+  return ScenarioScreen(
+    home: openSettings(),
+    overrides: [
+      ...downloads.overrides,
+      ...settingsOverrides(rows: settingsRowsOverride),
+    ],
+    opener: (context, openerRef) {
+      ref = openerRef;
+      return _PushOpener(context);
+    },
+    steps: [
+      const ScenarioStep(label: 'Settings', action: 'open'),
+      nowTaking(_usageOf(70, megabytes: 352), 'One more', 'end a download'),
+      nowTaking(
+        const DownloadsUsage(trackCount: 0, bytes: 0, quality: null),
+        'None left',
+        'delete the downloads',
+      ),
+      ScenarioStep(
+        label: 'Managed',
+        action: 'manage the downloads',
+        run: () async =>
+            ref.read(settingsCommandsProvider).press('downloads.manage'),
+      ),
+    ],
+  );
+}
+
+/// Puts a page on top of the one that is shown, as the runner has no tabs.
+class _PushOpener implements DestinationOpener {
+  const _PushOpener(this._context);
+
+  final BuildContext _context;
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) => true;
+
+  @override
+  void open(Destination destination) => unawaited(
+    Navigator.of(_context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => ColoredBox(
+          color: context.osml.color(.background),
+          child: pageToPush(context, destination),
+        ),
+      ),
+    ),
+  );
+}
