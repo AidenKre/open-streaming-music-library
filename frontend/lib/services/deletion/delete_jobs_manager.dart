@@ -128,6 +128,7 @@ class DeleteJobsManager {
   /// runner the 401 parked runs the next request.
   void resumeAfterBoundServerBack() => _runner.resumeParked();
   final _jobs = ValueNotifier<Map<String, DeleteJob>>(const {});
+  final _acknowledged = ValueNotifier<Set<String>>(const {});
   final _followed = <String>{};
 
   /// The server's sentence for a send it refused for good with a server
@@ -160,6 +161,10 @@ class DeleteJobsManager {
 
   /// The jobs this scope knows, by operation UUID.
   ValueListenable<Map<String, DeleteJob>> get jobs => _jobs;
+
+  /// The operations of [jobs] whose end is no news to the person: dismissed,
+  /// or over before they were first read from the history.
+  ValueListenable<Set<String>> get acknowledged => _acknowledged;
 
   /// Asks the server what deleting [candidates] would do. Throws
   /// [DeleteJobsUnavailable] (nothing sent) without a live `library_tools`
@@ -260,8 +265,19 @@ class DeleteJobsManager {
     request('follow', bypassBackoff: true);
   }
 
-  /// Statuses of a job the server has finished (`GET /tracks/deletions`).
-  static const _finishedStatuses = {'succeeded', 'partial', 'failed'};
+  /// Acknowledges the end of a job that is over or has no known end; does
+  /// nothing for one under way. The job stays in [jobs]: one with no known end
+  /// still holds a duplicate's other copy.
+  void dismiss(String operationUuid) {
+    final phase = _jobs.value[operationUuid]?.phase;
+    if (phase == null) return;
+    if (phase.isTerminal || phase == DeleteJobPhase.unknown) {
+      _acknowledge(operationUuid);
+    }
+  }
+
+  void _acknowledge(String operationUuid) => _acknowledged.value =
+      Set.unmodifiable({..._acknowledged.value, operationUuid});
 
   /// Reads the server's list of unfinished jobs and loads every job not
   /// finished there (pending, running, or a status this app does not know) that
@@ -279,7 +295,7 @@ class DeleteJobsManager {
       if (listed == null) return false;
       final unfinished = [
         for (final j in listed)
-          if (!_finishedStatuses.contains(j.status)) j.operationUuid,
+          if (!DeleteJobPhase.fromStatus(j.status).isTerminal) j.operationUuid,
       ];
       for (final op in unfinished) {
         if (_jobs.value.containsKey(op)) continue;
@@ -642,15 +658,16 @@ class DeleteJobsManager {
     DeletionJobDto dto,
     List<DeletionTargetDto> targets,
   ) => _apply(token, () {
-    final job = _jobFromServer(dto, targets);
+    final job = DeleteJob.fromDto(dto, targets);
+    final held = _jobs.value[job.operationUuid];
     final before = {
-      for (final i
-          in _jobs.value[dto.operationUuid]?.items ?? const <DeleteJobItem>[])
-        i.uuid: i.isGone,
+      for (final i in held?.items ?? const <DeleteJobItem>[]) i.uuid: i.isGone,
     };
     if (job.items.any((i) => i.isGone && before[i.uuid] != true)) {
       _syncNeeded = true;
     }
+    final opened = held == null && _followed.contains(job.operationUuid);
+    if (opened && job.phase.isTerminal) _acknowledge(job.operationUuid);
     _putJob(job);
   });
 
@@ -881,28 +898,6 @@ class DeleteJobsManager {
       return const [];
     }
   }
-
-  static DeleteJobPhase _phaseOf(String status) => switch (status) {
-    'pending' => DeleteJobPhase.accepted,
-    'running' => DeleteJobPhase.running,
-    'succeeded' => DeleteJobPhase.completed,
-    'partial' => DeleteJobPhase.partial,
-    'failed' => DeleteJobPhase.failed,
-    _ => DeleteJobPhase.running,
-  };
-
-  static DeleteJob _jobFromServer(
-    DeletionJobDto dto,
-    List<DeletionTargetDto> targets,
-  ) => DeleteJob(
-    operationUuid: dto.operationUuid,
-    phase: _phaseOf(dto.status),
-    targets: targets,
-    items: List.unmodifiable([
-      for (final i in dto.items) DeleteJobItem.fromDto(i),
-    ]),
-    createdAt: dto.createdAt,
-  );
 
   static SubmissionFailureDisposition? _commonFailure(Object e) => switch (e) {
     // TokenWithheldException: nothing was sent, the row stays as it was and

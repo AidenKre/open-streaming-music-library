@@ -303,17 +303,7 @@ class UploadTally {
   };
 
   /// The sum of the ten groups.
-  int get total =>
-      imported +
-      skipped +
-      needReview +
-      failed +
-      waitingToCheck +
-      queued +
-      uploading +
-      importing +
-      cancelled +
-      expired;
+  int get total => toJson().values.reduce((a, b) => a + b);
 
   UploadTally operator +(UploadTally o) => UploadTally(
     imported: imported + o.imported,
@@ -484,7 +474,8 @@ class AllocationRequest {
     this.label,
     required this.items,
     this.autoImport = false,
-  });
+    this.importDuplicates = false,
+  }) : assert(autoImport || !importDuplicates, 'the server refuses it');
   final String batchUuid;
   final String? label;
   final List<AllocationItem> items;
@@ -493,10 +484,15 @@ class AllocationRequest {
   /// request as absent, so it is left out.
   final bool autoImport;
 
+  /// Import also a file the library already has, as a second track; only
+  /// with [autoImport]. Left out when false, as [autoImport] is.
+  final bool importDuplicates;
+
   Map<String, dynamic> toJson() => {
     'batch_uuid': batchUuid,
     if (label != null) 'label': label,
     if (autoImport) 'auto_import': true,
+    if (importDuplicates) 'import_duplicates': true,
     'items': [
       for (final i in items)
         {
@@ -511,6 +507,10 @@ class AllocationRequest {
   /// The body frozen by `DurableSubmission.prepare`: `jsonEncode` of
   /// [toJson], stable for the same request.
   String toFrozenJson() => jsonEncode(toJson());
+
+  /// The [importDuplicates] of a body [toFrozenJson] made.
+  static bool frozenImportsDuplicates(String frozenJson) =>
+      (jsonDecode(frozenJson) as Map)['import_duplicates'] == true;
 }
 
 /// A duplicate-check layer.

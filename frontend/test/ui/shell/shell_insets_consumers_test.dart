@@ -9,20 +9,20 @@ import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 
-/// Every surface inside the shell pads its end by the MEASURED bottom
-/// chrome, so its last item is reachable above the glass.
+/// Every surface in the frame pads its end by what covers it there, so its last
+/// item is reachable above the bars and the banners.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -75,7 +75,7 @@ void main() {
   Future<void> pumpShell(WidgetTester tester) async {
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
         ],
@@ -119,7 +119,7 @@ void main() {
     final last = tester.getRect(
       find.descendant(of: within, matching: items).last,
     );
-    final chromeTop = tester.getTopLeft(find.byKey(AppShell.bottomStackKey)).dy;
+    final chromeTop = topOfFrameBottom(tester);
     expect(
       last.bottom,
       lessThanOrEqualTo(chromeTop + 0.5),
@@ -240,28 +240,15 @@ void main() {
     final pos = tester.state<ScrollableState>(scrollable).position;
     pos.jumpTo(pos.maxScrollExtent);
     await tester.pumpAndSettle();
-    // The list's last child: its bottom edge sits above the chrome.
-    final listBox = tester.getRect(scrollable);
-    final chromeTop = tester.getTopLeft(find.byKey(AppShell.bottomStackKey)).dy;
-    final contentEnd =
-        listBox.top +
-        pos.viewportDimension -
-        (pos.pixels - pos.maxScrollExtent);
     expect(pos.extentAfter, 0);
-    // The padding at the end is at least the chrome's height over the list.
-    expect(
-      listBox.bottom - chromeTop,
-      greaterThan(0),
-      reason: 'list runs under chrome',
-    );
+    final chromeTop = topOfFrameBottom(tester);
     final lastText = tester.getRect(
       find.descendant(of: page, matching: find.byType(Text)).last,
     );
     expect(
       lastText.bottom,
       lessThanOrEqualTo(chromeTop + 0.5),
-      reason:
-          'last text ${lastText.bottom} vs chrome $chromeTop (end $contentEnd)',
+      reason: 'last text ${lastText.bottom} vs chrome $chromeTop',
     );
     await teardownTree(tester);
   });

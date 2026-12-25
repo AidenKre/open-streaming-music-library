@@ -35,6 +35,7 @@ from tests.conversion_fixtures import _FakeCoordinator
 from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_editor_fixtures import _add_track, _db
 
 INTENTS = ["relocate", "convert"]
@@ -190,7 +191,6 @@ def test_the_rows_own_copy_is_removed_when_its_temp_was_consumed(
 
 
 def _locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None:
-    import sqlite3
 
     real = db.delete_journal_entry
     calls = []
@@ -198,7 +198,7 @@ def _locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None
     def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(db, "delete_journal_entry", flaky)
@@ -279,13 +279,12 @@ def test_a_conversion_whose_commit_failed_never_costs_a_file_that_appears_later(
 ) -> None:
     """The commit fails, the in-process revert takes its copy back, the row's delete
     fails: a file that later lands at the destination is not the row's."""
-    import sqlite3
 
     db, _orch, coordinator, track, source, job_id = _conversion_world(tmp_path, media_tools)
     dest = source.with_suffix(".m4a")
 
     def commit_fails(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "complete_conversion_job", commit_fails)
     _locked_once(monkeypatch, db)
@@ -316,7 +315,7 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     """The same for a tag edit that relocates the master."""
     import sqlite3
 
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
@@ -330,7 +329,7 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     dest = library / "owner" / "New" / audio.name
 
     def commit_fails(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "apply_track_metadata_edit", commit_fails)
     _locked_once(monkeypatch, db)
@@ -368,7 +367,7 @@ def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
     the file at the destination is left alone), then stages its own temp."""
     import sqlite3
 
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
@@ -667,7 +666,7 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     """A is edited to ``first_artist``, then edited again; that second move
     commits but its row's delete hits a locked database. Track B lands at
     another spelling of A's first folder; the finisher finishes the row."""
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor
     from tests.identity_editor_fixtures import _world as _editor_world
     from tests.track_editor_fixtures import _lib
@@ -805,8 +804,8 @@ def _owner_library(db: OwnedTestDatabase, tmp_path: Path) -> Library:
 def _a_tag_edit(
     db: OwnedTestDatabase, track: Track, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Exception:
+    from app.models.write_mode import WriteMode
     from app.services import track_editor
-    from app.services.track_edit import WriteMode
 
     def no_tool_runs(*args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("the edit went past the kept row")

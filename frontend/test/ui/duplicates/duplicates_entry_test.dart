@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
@@ -26,7 +28,6 @@ import 'package:frontend/services/history/click_recorder.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
@@ -35,18 +36,19 @@ import '../../helpers/fake_audio_focus.dart'
     show RelinquishingOwner, FakeTimers;
 import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
+import '../../helpers/frame_parts.dart';
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
+import '../shell/destination_switch_harness.dart' show pageOf;
 import 'fake_duplicates_controls.dart';
 
-SettingsRowContribution _row(ProviderContainer c) => c
-    .read(settingsRowsProvider)
-    .singleWhere(
-      (r) =>
-          r.sectionId == 'library_tools' &&
-          r.isAvailable == duplicateReviewAdvertisedProvider,
-    );
+SettingsRow _row(ProviderContainer c) => c
+    .read(settingsSectionsProvider)
+    .singleWhere((s) => s.id == 'library_tools')
+    .rows
+    .singleWhere((r) => r.isAvailable == duplicateReviewAdvertisedProvider);
 
 class _NoSession implements AudioSessionPort {
   @override
@@ -86,7 +88,7 @@ void main() {
       c.dispose();
       await tester.pumpWidget(
         h.wrap(
-          SessionHost(
+          signedInApp(
             root: Scaffold(body: Builder(builder: row.build)),
           ),
           overrides: [
@@ -99,21 +101,13 @@ void main() {
       await tester.tap(find.text('Possible duplicates'));
       await tester.pumpAndSettle();
       expect(find.byType(DuplicatesPage), findsOneWidget);
-      expect(
-        ModalRoute.of(
-          tester.element(find.byType(DuplicatesPage)),
-        )!.settings.name,
-        'session/duplicates',
-      );
+      expect(isAboveFrame(tester, find.byType(DuplicatesPage)), isTrue);
       await teardownTree(tester);
     });
   });
 
   test('the destination builds the Possible duplicates page', () {
-    expect(
-      sessionDestinationPage(SessionDestination.duplicates),
-      isA<DuplicatesPage>(),
-    );
+    expect(pageOf(const OpenDuplicates()), isA<DuplicatesPage>());
   });
 
   group('Play and leaving, with the real preview stack', () {

@@ -87,8 +87,8 @@ void main() {
               .getSingle())
           .data;
 
-  test('in_library counts already_on_server, waiting and failed_before '
-      'count left_out, and none of the three is queued', () async {
+  test('a picked in_library file is not counted already_on_server, waiting and '
+      'failed_before count left_out, and none is queued', () async {
     await h.verify();
     final sources = [
       await h.file('in-library.flac', 'abc'),
@@ -120,7 +120,7 @@ void main() {
     expect(knownCalls(), ['knownFiles 4']);
     expect(allocatedNames(), ['new.flac']);
     final run = await onlyRun();
-    expect(run['already_on_server'], 1);
+    expect(run['already_on_server'], isNull);
     expect(run['left_out'], 2);
     expect(run['files_prepared'], 4);
   });
