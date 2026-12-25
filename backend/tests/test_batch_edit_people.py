@@ -85,6 +85,16 @@ def test_people_take_turns_and_the_edits_of_one_person_run_as_they_came(
     assert people.run_all(people.worker) == [a1, b1, a2, a3]
 
 
+def test_an_edit_that_the_second_worker_ran_was_the_persons_turn_too(people: PeopleRig) -> None:
+    a1, a2 = (people.accept_edit(people.owner, album) for album in ("One", "Two"))
+    b1 = people.accept_edit(people.sam, "Three")
+
+    assert people.library_worker.process_one() == "done"
+
+    assert people.saved() == [a1]
+    assert people.run_all(people.worker) == [b1, a2]
+
+
 def test_an_edit_without_files_passes_only_another_persons_edit_that_writes_files(
     people: PeopleRig,
 ) -> None:
