@@ -22,7 +22,8 @@ final class TagsOrArtworkChange extends TrackChange {
 }
 
 /// The audio of a download beside that of the track on the server, its codecs
-/// named as a person reads them ('FLAC'). What is not known is null.
+/// named as a person reads them ('FLAC'). A bitrate or a size that is not known
+/// is null.
 final class AudioChange extends TrackChange {
   const AudioChange({
     required this.downloadedCodec,
@@ -32,10 +33,10 @@ final class AudioChange extends TrackChange {
     required this.serverKbps,
   });
 
-  final String? downloadedCodec;
+  final String downloadedCodec;
   final int? downloadedKbps;
   final int? downloadedBytes;
-  final String? serverCodec;
+  final String serverCodec;
   final int? serverKbps;
 
   @override

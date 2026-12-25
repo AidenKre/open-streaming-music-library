@@ -53,11 +53,12 @@ DamagedDownloadRow damagedRow(
   offersRedownload: offersRedownload,
 );
 
-/// The rows of the approved sheet. All that is known of the changed audio is
-/// what the approved page says of it.
+/// The rows of the approved sheet. There the audio of 'Second Sky' changed, and
+/// its codecs are left out. The app always names them, which takes a line
+/// more, so here its tags changed.
 final approvedChanged = [
   changedRow('c9', 'Soft Moon'),
-  changedRow('c5', 'Second Sky', change: audioChange(kbps: 192)),
+  changedRow('c5', 'Second Sky'),
   changedRow('c1', 'Amber Garden'),
 ];
 

@@ -195,7 +195,7 @@ final _oddDownloads = downloadsState(
       coverArtId: null,
       queuedCount: 2,
       trackCount: null,
-      quality: null,
+      quality: '192 kbps',
       unplayableCodec: null,
       expectedBytes: null,
     ),
