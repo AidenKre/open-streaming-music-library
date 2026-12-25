@@ -415,6 +415,7 @@ void _sizeTests() {
         (OsmlSign.back, false, '~DELETE'),
         (OsmlSign.closeDown, false, '~DELETE'),
         (OsmlSign.forward, false, 'DELETE~'),
+        (OsmlSign.closeRight, false, 'DELETE~'),
         (null, true, '~DELETEV'),
       ]) {
         Button make({required bool isBusy}) => Button(
