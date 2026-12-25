@@ -61,7 +61,7 @@ from app.services import (
 )
 from app.services import file_watcher as file_watcher_module
 from app.services import upload_receipt as upload_receipts
-from app.services.batch_edit_worker import BatchEditWorker
+from app.services.batch_edit_worker import batch_edit_workers
 from app.services.conversion import (
     ConversionOrchestrator,
     reconcile_conversion_jobs,
@@ -448,7 +448,7 @@ def _startup_locked() -> None:
     if settings.enable_deletion_worker:
         _start_deletion_worker(database)
     if settings.enable_batch_edit_worker:
-        _start_batch_edit_worker(database)
+        _start_batch_edit_workers(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
     # The work monitor: last of the sources it counts, after the workers that drain them.
@@ -1011,8 +1011,8 @@ def _start_deletion_worker(database: Database) -> None:
     deletion_worker.start()
 
 
-def _start_batch_edit_worker(database: Database) -> None:
-    app.state.batch_edit_worker = BatchEditWorker(
+def _start_batch_edit_workers(database: Database) -> None:
+    app.state.batch_edit_worker, app.state.library_edit_worker = batch_edit_workers(
         database,
         track_editor=app.state.track_editor,
         track_locks=app.state.track_locks,
@@ -1021,6 +1021,7 @@ def _start_batch_edit_worker(database: Database) -> None:
         boot_id=app.state.boot_id,
     )
     app.state.batch_edit_worker.start()
+    app.state.library_edit_worker.start()
 
 
 def _start_identity_workers() -> None:
@@ -1189,12 +1190,11 @@ def _build_identity_worker(
     )
 
 
-# The one list of background worker threads, in stop order: each worker's state
-# name with the state name of the kill registry it owns (None when it owns
-# none). Start-up sets these names to None; the teardown, used by shutdown and
-# by a failed start-up, stops exactly these, and the instance lock is kept
-# while any of them is alive. A state name may hold one worker or a list of
-# instances. A new worker adds one line here.
+# The one list of background worker threads, in stop order: each worker's state name with the
+# state name of the kill registry it owns (None when it owns none). Start-up sets these names
+# to None; the teardown, used by shutdown and by a failed start-up, stops exactly these, and the
+# instance lock is kept while any of them is alive. A state name may hold one worker or a list
+# of instances. A new worker adds one line here.
 _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     # Its join comes first; it takes no pool slot of its own and shares the
     # import stop flag.
@@ -1203,9 +1203,8 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     # flag, joined with the others; a walk hung on a dead mount keeps the instance lock until
     # it returns.
     ("import_folder_look", None),
-    # The list of waiting work (its own thread, joined with its own bound): closed
-    # before the clock and the workers are drained, so nothing is handed back while
-    # the server stops.
+    # The list of waiting work (its own thread, joined with its own bound): closed before the
+    # clock and the workers are drained, so nothing is handed back while the server stops.
     ("waiting_work", None),
     ("work_pool_clock", None),
     # Counts what waits in four sources; it takes no pool slot and owns no kill registry.
@@ -1213,6 +1212,7 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("lastfm_sender", None),
     ("deletion_worker", None),
     ("batch_edit_worker", None),
+    ("library_edit_worker", None),
     ("upload_janitor_thread", None),
     ("upload_commit_worker", "upload_commit_registry"),
     ("upload_validation_worker", "upload_validation_registry"),

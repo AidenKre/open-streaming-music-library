@@ -57,6 +57,16 @@ class KeyedLocks[K: LockKey]:
                 held.callback(lock.release)
             yield
 
+    def wait_until_free(self, keys: Iterable[K], timeout_s: float) -> None:
+        """Wait, holding no lock, until each of ``keys`` was seen free, or for
+        ``timeout_s``. Another caller may have taken one again by then."""
+        deadline = self._clock() + timeout_s
+        for key in sorted(set(keys)):
+            lock = self.lock_for(key)
+            if not lock.acquire(timeout=max(0.0, deadline - self._clock())):
+                return
+            lock.release()
+
     def __contains__(self, key: K) -> bool:
         with self._guard:
             return key in self._locks
