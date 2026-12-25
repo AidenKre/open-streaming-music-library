@@ -181,7 +181,18 @@ class LibraryActionRunner {
     Future<List<TrackUI>> Function() read, {
     required bool Function() isWanted,
     required void Function() onDeleted,
-  }) => throw UnimplementedError();
+  }) async {
+    var scope = const TracksScope([]);
+    var unfinished = 0;
+    final isRead = await runOrTell((_) async {
+      final onDevice = (await read()).where((track) => track.isDownloaded);
+      scope = TracksScope(onDevice.toList());
+      if (onDevice.isNotEmpty) unfinished = await _countUnfinished(scope);
+    }, failure: deleteDownloadsFailedMessage(scope));
+    final count = scope.tracks.length;
+    if (!isRead || count == 0 || !isWanted()) return;
+    _ask(scope, count: count, unfinished: unfinished, onDeleted: onDeleted);
+  }
 
   void _ask(
     LibraryScope scope, {

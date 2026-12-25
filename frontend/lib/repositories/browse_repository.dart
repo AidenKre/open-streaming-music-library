@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/item_kind.dart';
@@ -388,8 +389,30 @@ class BrowseRepository {
     quietTime: burstQuietTime,
   );
 
-  Future<PickedTracks> _readPicked(PickedIds picked) =>
-      throw UnimplementedError();
+  Future<PickedTracks> _readPicked(PickedIds picked) async {
+    final (:artistIds, :albumIds, :uuids) = picked;
+    final byArtist = await getTrackUuidsByArtist(artistIds, filters: const {});
+    final byAlbum = await getTrackUuidsByAlbum(albumIds, filters: const {});
+    // The library also lists an album that has only tracks of other artists.
+    final empty = albumIds.where((id) => !byAlbum.containsKey(id)).toList();
+    for (final ids in empty.slices(idsPerStatement)) {
+      for (final album in await getAlbumsByIds(ids)) {
+        byAlbum[album.id] = const [];
+      }
+    }
+    final tracks = {
+      for (final track in await getTracksByUuids([...uuids])) track.uuidId,
+    };
+    final downloaded = await getDownloadedUuids([
+      ...{...byArtist.values.flattened, ...byAlbum.values.flattened, ...tracks},
+    ]);
+    return (
+      byArtist: byArtist,
+      byAlbum: byAlbum,
+      tracks: tracks,
+      downloaded: downloaded,
+    );
+  }
 
   /// Whether [filter] keeps any of the tracks that [getTrackUuidsByArtist]
   /// gives for [artistIds] or [getTrackUuidsByAlbum] for [albumIds], or any of

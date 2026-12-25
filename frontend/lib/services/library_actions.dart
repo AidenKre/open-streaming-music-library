@@ -512,7 +512,11 @@ String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
 
 /// The button that deletes the [count] downloads that are picked: exact up to
 /// 9,999. Null, for no button, when there are none and while that is not known.
-String? deleteDownloadsLabel(int? count) => throw UnimplementedError();
+String? deleteDownloadsLabel(int? count) => switch (count) {
+  null || 0 => null,
+  > 9999 => 'Delete 10k+ downloads',
+  _ => 'Delete ${countText(count, '1 download', 'downloads')}',
+};
 
 /// The question before [count] downloads are deleted from this device, and
 /// [unfinished] ones, that wait or run, are cancelled with them.

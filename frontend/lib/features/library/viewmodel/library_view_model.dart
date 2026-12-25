@@ -23,6 +23,8 @@ import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/browse/library_rows.dart';
+import 'package:frontend/services/browse/library_selection.dart';
+import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_shuffle.dart';
@@ -36,9 +38,15 @@ typedef _ListAction =
       PlayableList list,
     );
 
+typedef _TracksAction =
+    Future<PlaybackOutcome> Function(
+      LibraryActionControls actions,
+      TracksScope tracks,
+    );
+
 /// The Library page. It is the first page of its tab, so it lives as long as
-/// the session: the tab, the orders, the search text, the filter and the rows
-/// stay while another page is shown.
+/// the session: the tab, the orders, the search text, the filter, the picks
+/// and the rows stay while another page is shown.
 class LibraryViewModel extends ViewModel<LibraryState>
     implements LibraryCommands {
   late final _runner = LibraryActionRunner(() => ref, onBusy: _onBusy);
@@ -51,6 +59,8 @@ class LibraryViewModel extends ViewModel<LibraryState>
   BrowseFilters _filters = const BrowseFilters();
   bool _wasOffline = false;
   bool _isShufflingLibrary = false;
+  bool _isSelecting = false;
+  late LibrarySelection _selection;
 
   @override
   LibraryState build() {
@@ -69,6 +79,11 @@ class LibraryViewModel extends ViewModel<LibraryState>
         filter: LibraryFilter.ofDownloadedOnly(_filters.downloaded),
       ),
     );
+    _selection = ref.watch(librarySelectionProvider);
+    // Rows that are not read yet leave the picks in the order they had.
+    if (_reading.rows.hasFirstRows) {
+      _selection.showRows(_tab, _reading.rows.items);
+    }
     return _currentState();
   }
 
@@ -76,8 +91,8 @@ class LibraryViewModel extends ViewModel<LibraryState>
     _reading,
     isBusy: _runner.busy,
     isShufflingLibrary: _isShufflingLibrary && _runner.busy,
-    isSelecting: false,
-    selection: ref.read(librarySelectionProvider),
+    isSelecting: _isSelecting,
+    selection: _selection,
   );
 
   void _onBusy(bool busy) => state = _currentState();
@@ -209,24 +224,71 @@ class LibraryViewModel extends ViewModel<LibraryState>
   }
 
   @override
-  void pressSelect() => throw UnimplementedError();
+  void pressSelect() => _setSelecting(!_isSelecting);
+
+  void _setSelecting(bool isSelecting) {
+    _isSelecting = isSelecting;
+    _selection.clear();
+    if (ref.mounted) state = _currentState();
+  }
+
+  /// Ends select mode, unless the user has changed the picks since [revision].
+  void _endSelecting(int revision) {
+    if (revision == _selection.revision) _setSelecting(false);
+  }
 
   @override
-  void pressPlaySelected() => throw UnimplementedError();
+  void pressPlaySelected() =>
+      _startSelected((actions, tracks) => actions.play(tracks));
 
   @override
-  void pressPlaySelectedNext() => throw UnimplementedError();
+  void pressPlaySelectedNext() =>
+      _startSelected((actions, tracks) => actions.playNext(tracks));
 
   @override
-  void pressAddSelectedToQueue() => throw UnimplementedError();
+  void pressAddSelectedToQueue() =>
+      _startSelected((actions, tracks) => actions.addToQueue(tracks));
+
+  void _startSelected(_TracksAction action) {
+    if (_selection.isEmpty) return;
+    final revision = _selection.revision;
+    final readTracks = _selection.trackReader(
+      downloadedOnly: state.isDownloadedOnly,
+    );
+    unawaited(
+      _runner.run((actions) async {
+        final tracks = await readTracks();
+        if (tracks.isEmpty) return const RejectedEmpty();
+        // Not only the downloaded ones: a track picked before the filter was
+        // turned on counts too.
+        final outcome = await action(actions, TracksScope(tracks));
+        if (outcome is Accepted) _endSelecting(revision);
+        return outcome;
+      }),
+    );
+  }
 
   @override
-  void pressDeleteSelectedDownloads() => throw UnimplementedError();
+  void pressDeleteSelectedDownloads() {
+    if (state.deleteDownloadsLabel == null) return;
+    final revision = _selection.revision;
+    unawaited(
+      _runner.askToDeletePicked(
+        _selection.trackReader(downloadedOnly: true),
+        isWanted: () => ref.mounted && revision == _selection.revision,
+        onDeleted: () => _endSelecting(revision),
+      ),
+    );
+  }
 
   @override
   void tapRow(String id) {
     final found = _find(id);
     if (found == null) return;
+    if (_isSelecting) {
+      if (!_runner.busy) _selection.toggle(_reading.query.kind, found.item);
+      return;
+    }
     switch (found.item) {
       case ArtistItem(:final scope):
         _goTo(OpenArtist(scope));
@@ -250,7 +312,11 @@ class LibraryViewModel extends ViewModel<LibraryState>
 
   void _openRowMenu(String id, Rect anchor) {
     if (_find(id)?.item.scope case final scope?) {
-      _goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
+      final subject = LibraryItemSubject(
+        scope,
+        downloadedOnly: state.isDownloadedOnly,
+      );
+      _goTo(OpenItemMenu(subject, anchor));
     }
   }
 
