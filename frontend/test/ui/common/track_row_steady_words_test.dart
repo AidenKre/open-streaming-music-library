@@ -41,6 +41,7 @@ void main() {
   _mouseTests();
   _keyboardTest();
   _explanationTest();
+  _queueRowTests();
   _measuringTest();
 }
 
@@ -151,6 +152,55 @@ void _explanationTest() {
     await tester.pump(const Duration(seconds: 2));
     expect(explanation, findsWidgets);
   });
+}
+
+/// A track in a queue as wide as the docked one.
+TrackRow _queueRow(RowReports reports, {required bool offersDownload}) =>
+    TrackRow(
+      id: 't7',
+      number: 7,
+      cover: const SizedBox.expand(),
+      title: 'Dune',
+      artist: 'The Quiet Engines',
+      album: 'Salt and Signal',
+      length: const Duration(minutes: 3, seconds: 21),
+      unsupportedCodec: 'Opus',
+      onTap: reports.tap,
+      onDownload: offersDownload ? reports.download : null,
+    );
+
+void _queueRowTests() {
+  for (final offersDownload in [true, false]) {
+    testWidgets('a row of 320 pixels with a number and a cover, '
+        '${offersDownload ? 'with' : 'without'} Download, says "Unsupported '
+        'codec" whole and before the length, and explains it there', (
+      tester,
+    ) async {
+      final row = _queueRow(RowReports(), offersDownload: offersDownload);
+      await showRowIn(tester, row, width: 320, screenWidth: 1280);
+      final words = placeOf(tester, 'Unsupported codec');
+      expect(typedOnRow(tester), contains('3:21'));
+      final length = placeOf(tester, '3:21');
+      expect(words.right, lessThan(length.left));
+
+      final explanation = find.textContaining(
+        'can’t play Opus',
+        findRichText: true,
+      );
+      final mouse = await mouseAt(tester, belowRow);
+      addTearDown(mouse.removePointer);
+      Future<void> restOn(Offset place) async {
+        await mouse.moveTo(place);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+      }
+
+      await restOn(placeOf(tester, 'Dune').center);
+      expect(explanation, findsNothing);
+      await restOn(words.center);
+      expect(explanation, findsWidgets);
+    });
+  }
 }
 
 /// An action that notes in [reads] each time its label is asked for.

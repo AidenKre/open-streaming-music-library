@@ -42,6 +42,7 @@ typedef TagSuggestions = ({String key, List<String> texts});
 class TagForm extends StatefulWidget {
   const TagForm({
     super.key,
+    required this.subject,
     required this.fields,
     required this.stored,
     required this.edit,
@@ -52,6 +53,11 @@ class TagForm extends StatefulWidget {
     this.suggestions,
     this.isReadOnly = false,
   });
+
+  /// What the tags are of: the ID of a track or a file, or the scope of many.
+  /// With another one, by `==`, every field starts anew, without the focus and
+  /// with nothing to undo.
+  final Object subject;
 
   /// What can be edited, as the server lists it. One that is not
   /// [FieldDescriptor.editable] is shown and cannot be typed in.
@@ -97,6 +103,12 @@ class _TagFormState extends State<TagForm> {
   /// By the key of the field. With them a field keeps its text, its caret and
   /// the focus when it moves to another line.
   final _places = <String, GlobalKey>{};
+
+  @override
+  void didUpdateWidget(TagForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.subject != oldWidget.subject) _places.clear();
+  }
 
   @override
   Widget build(BuildContext context) => OsmlLayoutBuilder(
@@ -152,7 +164,7 @@ class _TagFormState extends State<TagForm> {
           ? suggestions.texts
           : const [],
       enabled: field.editable || widget.isReadOnly,
-      isReadOnly: widget.isReadOnly,
+      isReadOnly: widget.isReadOnly || !field.editable,
       onChanged: (value) => widget.onChanged(key, value),
     );
   }
