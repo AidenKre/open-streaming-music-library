@@ -186,6 +186,17 @@ void _filesLeftTests(_App app, _Server on) {
       'are, without those that are written later', () async {
     final (h, server) = (app(), on());
     await _makeWav(h, server, ['c', 's']);
+    final album = await h.editAll(
+      firstAlbum,
+      ['b', 'a'],
+      {'genre': 'Folk'},
+      mode: EditWriteMode.dbAndMaster,
+    );
+    server.filesLeft[album] = 2;
+    await h.outbox.flush();
+    expect(await _saidByNow(h), isEmpty);
+    expect(server.asked, contains(album));
+
     final id = await _editBand(h, {'genre': 'Jazz'});
     server.filesLeft[id] = 1;
     await h.outbox.flush();
@@ -193,7 +204,7 @@ void _filesLeftTests(_App app, _Server on) {
 
     server.filesLeft[id] = 0;
     expect(await _saidByNow(h), [_twoFiles]);
-    expect(server.asked, hasLength(greaterThan(1)));
+    expect(server.asked.where((asked) => asked == id).length, greaterThan(1));
   });
 }
 

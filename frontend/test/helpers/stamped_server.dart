@@ -22,9 +22,9 @@ class StampedServer {
   /// The stamp of the next answers.
   String? stamp = boundInstance;
 
-  /// The page that a proxy in front of the server answers every request with,
-  /// as plain text with status 404, as while the server restarts. Null: the
-  /// server answers.
+  /// The page that a proxy in front of the server answers [proxiedRequests]
+  /// with, as plain text with status 404, as while the server restarts. Null:
+  /// the server answers.
   String? proxyPage;
 
   /// How the requests start that get [proxyPage], as in [requests]. Empty: all
