@@ -18,6 +18,10 @@ final class LibraryShuffle extends ValueEqual {
   /// Whether the queue is being made.
   final bool isBusy;
 
+  /// What a screen reader says for the button: its [label], and the
+  /// [offReason].
+  String get spokenText => [label, ?offReason].join('\n');
+
   LibraryShuffle withBusy(bool isBusy) =>
       LibraryShuffle(label: label, offReason: offReason, isBusy: isBusy);
 

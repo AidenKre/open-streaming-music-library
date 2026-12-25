@@ -1,3 +1,5 @@
+import 'package:frontend/models/count_text.dart';
+
 /// [seconds] as a [Duration], to the millisecond. Unknown stays null, never
 /// zero.
 Duration? durationOfSeconds(double? seconds) =>
@@ -20,16 +22,24 @@ String formatTrackDuration(double seconds) {
   return '$minutes:$ss';
 }
 
+const _belowOneMinute = 'Under 1 min';
+
 /// [seconds] as hours and minutes, rounded down: '41 min', '1 h 5 min'.
 String formatListeningTime(double seconds) {
   if (seconds <= 0) return '0 min';
-  if (seconds < 60) return 'Under 1 min';
+  if (seconds < 60) return _belowOneMinute;
   final minutes = seconds ~/ 60;
   final h = minutes ~/ 60;
   final m = minutes % 60;
   if (h == 0) return '$m min';
   return m == 0 ? '$h h' : '$h h $m min';
 }
+
+/// [seconds] in minutes only, rounded to the nearest one: '202 min'. Less than
+/// one is 'Under 1 min'.
+String formatInMinutes(double seconds) => seconds < 60
+    ? _belowOneMinute
+    : '${formatCount((seconds / 60).round())} min';
 
 /// A total listening time: "5 h 12 m" under 100 hours, "4 d 6 h" under 100
 /// days, then "0.27 years" of 365 days. Hours and minutes are rounded down.

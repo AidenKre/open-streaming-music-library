@@ -154,10 +154,17 @@ Future<Size> _ringOf(
   InkTest ink,
   RoundButtonSize size, {
   double textScale = 1,
+  double largestRingScale = double.infinity,
 }) async {
   await pumpPiece(
     tester,
-    RoundButton(sign: sign, label: 'Start', size: size, onTap: () {}),
+    RoundButton(
+      sign: sign,
+      label: 'Start',
+      size: size,
+      largestRingScale: largestRingScale,
+      onTap: () {},
+    ),
     textScale: textScale,
     tokens: plainInks,
   );
@@ -187,6 +194,31 @@ void _ringTests() {
           expect(ring.width, across, reason: reason);
           expect(ring.height, across, reason: reason);
         }
+      }
+    }
+  });
+
+  testWidgets('the ring of a round button grows with the text no further than '
+      'it may', (tester) async {
+    for (final (sign, ink) in const [
+      (OsmlSign.play, greenInk),
+      (OsmlSign.shuffle, yellowInk),
+    ]) {
+      final plain = await _ringOf(tester, sign, ink, .regular);
+      for (final (textScale, grown) in [(1.0, 1.0), (1.3, 1.15)]) {
+        final ring = await _ringOf(
+          tester,
+          sign,
+          ink,
+          .regular,
+          textScale: textScale,
+          largestRingScale: 1.15,
+        );
+
+        final reason = '${sign.name} at $textScale';
+        // Whole pixels are counted.
+        expect(ring.width, closeTo(plain.width * grown, 2), reason: reason);
+        expect(ring.height, closeTo(plain.height * grown, 2), reason: reason);
       }
     }
   });

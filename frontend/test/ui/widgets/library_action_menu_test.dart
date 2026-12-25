@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/download_manager.dart' show DownloadResult;
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 
 import '../../helpers/fake_library_actions.dart';
@@ -34,13 +35,16 @@ PlaybackAvailability _a(bool offline, int downloaded, int total) =>
 /// database error does.
 class _FailingActions extends FakeLibraryActions {
   @override
-  Future<void> download(LibraryScope scope) async {
+  Future<DownloadResult?> download(LibraryScope scope) async {
     await super.download(scope);
     throw StateError('database is locked');
   }
 
   @override
-  Future<void> downloadAtQuality(LibraryScope scope, String quality) async {
+  Future<DownloadResult?> downloadAtQuality(
+    LibraryScope scope,
+    String quality,
+  ) async {
     await super.downloadAtQuality(scope, quality);
     throw StateError('database is locked');
   }
