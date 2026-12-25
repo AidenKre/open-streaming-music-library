@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/common/track_row.dart';
+import 'package:frontend/ui/design/tick_box.dart';
 
 import '../../helpers/app_fonts.dart';
 import 'track_row_stage.dart';
@@ -14,6 +15,7 @@ TrackRow _row({
   String? album,
   RowDownload download = const NotDownloaded(),
   bool isPlaying = false,
+  TickBoxLook? tickBox,
 }) => TrackRow(
   id: 't7',
   number: 7,
@@ -24,6 +26,7 @@ TrackRow _row({
   length: const Duration(minutes: 3, seconds: 21),
   isPlaying: isPlaying,
   download: download,
+  tickBox: tickBox,
   onTap: (_) {},
   onMore: (_, _) {},
 );
@@ -41,6 +44,7 @@ void main() {
   _nameColumnTests();
   _emptyCellTest();
   _missingColumnTests();
+  _pickingTest();
 }
 
 void _stateColumnTest() {
@@ -152,4 +156,31 @@ void _missingColumnTests() {
     );
     expect(tester.takeException(), isAssertionError);
   });
+}
+
+void _pickingTest() {
+  testWidgets(
+    'while tracks are picked a saved one is only spoken as saved, and '
+    'a damaged one still typed as damaged',
+    (tester) async {
+      for (final look in TickBoxLook.values) {
+        await showRow(
+          tester,
+          _row(columns: const {.state}, download: _saved, tickBox: look),
+        );
+        expect(typedOnRow(tester), isNot(contains('Saved')), reason: '$look');
+        expect(spokenRow(tester, 'Salt Line').label, contains('Saved'));
+      }
+
+      await showRow(
+        tester,
+        _row(
+          columns: const {.state},
+          download: const DownloadDamaged(),
+          tickBox: .empty,
+        ),
+      );
+      expect(typedOnRow(tester), contains('Damaged'));
+    },
+  );
 }

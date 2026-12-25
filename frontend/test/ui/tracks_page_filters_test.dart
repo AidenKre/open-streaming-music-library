@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
@@ -83,11 +82,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  const root = Scaffold(body: TracksPage(browseAll: true));
-  const detail = Scaffold(
-    body: TracksPage.album(AlbumScope(artistId: 1, albumId: 10)),
-  );
-
+  const root = Scaffold(body: TracksPage());
   CursorPaginationMixin<TrackUI> pageState(WidgetTester tester) =>
       tester.state(find.byType(TracksPage)) as CursorPaginationMixin<TrackUI>;
 
@@ -186,32 +181,6 @@ void main() {
     });
   });
 
-  group('album-detail sub-route (unchanged)', () {
-    testWidgets('offline: no FilterBar; streaming-only rows stay, dimmed', (
-      tester,
-    ) async {
-      await pump(tester, detail, offline: true);
-
-      expect(find.byType(FilterBar), findsNothing);
-      expect(find.text('Remote Song'), findsOneWidget);
-      expect(tileFor(tester, 'Remote Song').isDimmed, isTrue);
-      expect(tileFor(tester, 'Kept Song').isDimmed, isFalse);
-      await teardownTree(tester);
-    });
-
-    testWidgets('a row tap never forces a downloaded-only queue', (
-      tester,
-    ) async {
-      await pump(tester, detail);
-
-      await tester.tap(find.text('Remote Song'));
-      await tester.pumpAndSettle();
-      expect(h.audio.calls.single, containsPair('uuids', ['d1', 's1']));
-      expect(h.audio.calls.single, containsPair('sourceType', 'album'));
-      await teardownTree(tester);
-    });
-  });
-
   group('filtered empty state', () {
     const message = 'No downloaded tracks yet.';
 
@@ -245,28 +214,12 @@ void main() {
       expect(find.text(message), findsNothing);
       await teardownTree(tester);
     });
-
-    testWidgets('detail: never shown (it dims rather than filters)', (
-      tester,
-    ) async {
-      await clearAllDownloads();
-      await pump(tester, detail, offline: true);
-      expect(find.text(message), findsNothing);
-      expect(find.text('Remote Song'), findsOneWidget);
-      await teardownTree(tester);
-    });
   });
 
   group('in-page search', () {
     testWidgets('root shows a search field', (tester) async {
       await pump(tester, root);
       expect(find.widgetWithText(TextField, 'Search tracks'), findsOneWidget);
-      await teardownTree(tester);
-    });
-
-    testWidgets('album detail shows no search field', (tester) async {
-      await pump(tester, detail);
-      expect(find.byType(TextField), findsNothing);
       await teardownTree(tester);
     });
 

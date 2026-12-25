@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/player/player.dart';
-import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
@@ -136,12 +136,12 @@ void main() {
   ) async {
     await pumpShell(tester);
     final before = tester.element(find.byType(FrameTabs));
-    openAlbumDetail(
+    openArtistDetail(
       tester.element(find.byType(HomePage)),
-      const AlbumUI(id: 10, artistId: 1),
+      const ArtistUI(id: 1, name: 'Ann'),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(AlbumDetailPage), findsOneWidget);
+    expect(find.byType(ArtistDetailPage), findsOneWidget);
     expect(tester.element(find.byType(FrameTabs)), same(before));
     await tester.pageBack();
     await tester.pumpAndSettle();

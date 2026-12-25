@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
@@ -113,6 +114,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FilterBar), findsNothing);
     expect(find.byType(TextField), findsNothing);
+    expect(find.byType(AlbumPage), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Song'), 100);
     expect(find.text('Song'), findsOneWidget);
     await teardownTree(tester);
   });

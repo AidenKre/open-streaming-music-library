@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -74,25 +73,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('album detail row tap plays the album query', (tester) async {
-    await pump(
-      tester,
-      const Scaffold(
-        body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-      ),
-    );
-    await tester.tap(find.text('Kite Two'));
-    expect(actions.calls, ['playFrom k2']);
-    expect(actions.lists, [
-      QueryList(ListQuery.album(const AlbumScope(artistId: 1, albumId: 2))),
-    ]);
-    await teardownTree(tester);
-  });
-
   testWidgets('root Tracks row tap plays the library query with the chip', (
     tester,
   ) async {
-    await pump(tester, const Scaffold(body: TracksPage(browseAll: true)));
+    await pump(tester, const Scaffold(body: TracksPage()));
     await tester.tap(find.text('Downloaded'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kite One'));
@@ -104,7 +88,7 @@ void main() {
   testWidgets('root Tracks search row tap plays the result list', (
     tester,
   ) async {
-    await pump(tester, const Scaffold(body: TracksPage(browseAll: true)));
+    await pump(tester, const Scaffold(body: TracksPage()));
     await searchFor(tester, 'kite');
     await tester.tap(find.text('Kite Two'));
     expect(actions.calls, ['playFromList k1,k2 @1 search']);

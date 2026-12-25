@@ -67,8 +67,8 @@ void main() {
       h.wrap(
         Scaffold(
           body: selectionMode
-              ? TracksPage(browseAll: true, selection: selection)
-              : const TracksPage(browseAll: true),
+              ? TracksPage(selection: selection)
+              : const TracksPage(),
         ),
         offline: offline,
         overrides: [libraryActionsProvider.overrideWithValue(actions)],

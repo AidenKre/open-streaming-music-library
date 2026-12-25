@@ -154,11 +154,18 @@ class _States extends StatelessWidget {
     return _row(words);
   }
 
+  /// While the user picks tracks, '[√]' stands for a picked one only.
+  bool get _hidesSaved => row.tickBox != null && row.download is DownloadSaved;
+
   /// [hasDownload] is whether they tell how the download stands.
   List<RowWord> _words({required bool isBrief, bool hasDownload = true}) => [
     if (row.isPlaying)
       const RowWord.state('Playing', ink: .firstInk, isInCapitals: true),
-    ...row.states(isBrief: isBrief, hasTick: true, hasDownload: hasDownload),
+    ...row.states(
+      isBrief: isBrief,
+      hasTick: true,
+      hasDownload: hasDownload && !_hidesSaved,
+    ),
   ];
 
   /// The bars stand before the number where there is one.
