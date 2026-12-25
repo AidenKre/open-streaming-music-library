@@ -18,8 +18,6 @@ import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'browse_search_driver.dart';
 
-/// Every row tap on today's pages goes to LibraryActionControls
-/// (never to the queue player), with the right scope, list and filter.
 final _downloads = QueryList(
   ListQuery(
     kind: MediaKind.tracks,
@@ -28,6 +26,8 @@ final _downloads = QueryList(
   ),
 );
 
+/// Every row tap on today's pages goes to LibraryActionControls
+/// (never to the queue player), with the right scope, list and filter.
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;

@@ -1523,7 +1523,7 @@ void main() {
 
   // The current item, the sticky-shuffle block and the "prepared"
   // registration, with and without a given play order.
-  group('the two session-creation paths end the same way', () {
+  group('a created session', () {
     const uuids = ['a', 'b', 'c', 'd', 'e', 'f'];
     Future<int> create(
       QueueRepository r, {

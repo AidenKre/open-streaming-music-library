@@ -11,6 +11,8 @@ void main() {
   _addedTests();
   _failsAgainTests();
   _endedTests();
+  _startRefusedTests();
+  _removedTests();
 }
 
 final _failures = <String, void Function(RunningQueue queue)>{
@@ -89,4 +91,42 @@ void _endedTests() {
       await queue.expectLoadedAsStored();
     });
   }
+}
+
+void _startRefusedTests() {
+  test('of two tracks added after the queue has ended the first stays the '
+      'current one although a read and then its start failed', () async {
+    final queue = await RunningQueue.create(['a', 'x', 'y']);
+    await queue.start(['a'], at: 'a');
+    await queue.playToTheEnd();
+    final issues = queue.collectIssues();
+    queue.failMetadataReadAfterAdd();
+    queue.engine.playError = StateError('no start');
+
+    await queue.moved(() => queue.addToQueue(['x', 'y']));
+    expect(await queue.uuids(), ['a', 'x', 'y']);
+    expect(queue.engine.currentUuid, 'x');
+    expect(issues, hasLength(2));
+    await queue.expectLoadedAsStored();
+  });
+}
+
+void _removedTests() {
+  test('a removed track is not loaded any more although the engine refused to '
+      'drop it at first', () async {
+    final queue = await RunningQueue.create(['a', 'b', 'c']);
+    await queue.start(['a', 'b', 'c'], at: 'a');
+    final issues = queue.collectIssues();
+    queue.engine.removeItemError = StateError('no removal');
+
+    await queue.player.removeFromQueue((await queue.itemIds())[1]);
+    await turnsUntil(
+      () => queue.state.queue.totalCount == 2,
+      reason: 'the second try',
+    );
+    expect(await queue.uuids(), ['a', 'c']);
+    expect(queue.engine.loadedItemIds, await queue.itemIds());
+    expect(issues, [isA<PlaybackTaskFailed>()]);
+    await queue.expectLoadedAsStored();
+  });
 }

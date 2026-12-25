@@ -319,6 +319,11 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   @override
   Future<void> removeItem(int itemId) async {
+    final error = removeItemError;
+    if (error != null) {
+      removeItemError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     final index = _loadedEntries.indexWhere((entry) => entry.itemId == itemId);
     if (index < 0) return;
     playlistRevision++;
@@ -485,6 +490,11 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   Future<void> play() async {
     playCalls++;
+    final error = playError;
+    if (error != null) {
+      playError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     wantsPlaying = true;
     _lastTransport = EngineTransportState(true, _processing);
   }
@@ -575,6 +585,12 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   /// When set, the next [seekToItem] fails with it (one shot).
   Object? seekToItemError;
+
+  /// When set, the next [play] fails with it (one shot).
+  Object? playError;
+
+  /// When set, the next [removeItem] fails with it (one shot).
+  Object? removeItemError;
 
   /// The engine moved to [itemId] but its item-change event has not been
   /// processed yet (it is still in flight).

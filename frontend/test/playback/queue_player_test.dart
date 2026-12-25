@@ -4066,7 +4066,7 @@ void main() {
     });
   });
 
-  test('playFromQueue seeds only a bounded initial player queue', () async {
+  test('a tap in an album seeds only a bounded initial player queue', () async {
     await fixture.insertAlbum(
       artist: 'Artist',
       album: 'Album',

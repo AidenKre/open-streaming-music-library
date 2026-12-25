@@ -312,8 +312,7 @@ class QueueRepository {
     });
   }
 
-  /// The emptiness check both creation paths share: a session with no
-  /// items is deleted and refused. Returns the item count.
+  /// Deletes and refuses a session with no items. Returns the item count.
   Future<int> _requireItems(int sessionId) async {
     final count = await _countItems(sessionId);
     if (count == 0) {
@@ -325,7 +324,7 @@ class QueueRepository {
     return count;
   }
 
-  /// The ending both creation paths share: [currentItemId] becomes current
+  /// Ends the creation of a session: [currentItemId] becomes current
   /// (null: the current track was not inserted, refused); with
   /// [shuffleFuture] the main items after it are shuffled (sticky shuffle);
   /// a session created inactive is registered as prepared.

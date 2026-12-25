@@ -673,8 +673,9 @@ class QueuePlayer extends Notifier<AudioState>
       },
       again: () async {
         await _loadStoredFuture(sessionId);
-        // Null once a seek or a move has left the end.
-        if (_queueEnd != null) await moveOn?.call();
+        // A seek or a move, also one of the first try, has left the end.
+        if (_queueEnd?.itemId != state.queue.currentItemId) return;
+        await moveOn?.call();
       },
     );
     return added;
