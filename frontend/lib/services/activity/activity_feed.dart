@@ -25,8 +25,9 @@ abstract interface class ActivityFeedCommands {
 /// - One whose id is in `activityWithdrawnIdsProvider` leaves at once.
 /// - A cleared item that is reported again is no longer cleared, and one that
 ///   had left is a new item. The banner of neither is dismissed.
-/// - A dismissed item whose report is more severe than before, or counts more
-///   problems, shows its banner again: the user has not seen the new one.
+/// - A dismissed item whose report is more severe than before, counts more
+///   problems, or is the first to be an [ActivityItem.isOutcome], shows its
+///   banner again: the user has not seen the new one.
 class ActivityFeed extends Notifier<List<ActivityItem>>
     implements ActivityFeedCommands {
   @override
@@ -57,12 +58,19 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
   ];
 
   @override
-  void dismissFromBanner(String id) => _set([
-    for (final item in state)
-      item.id == id && !item.cleared
-          ? item.flagged(cleared: false, dismissedFromBanner: true)
-          : item,
-  ]);
+  void dismissFromBanner(String id) {
+    final closed = state
+        .where((item) => item.id == id && !item.cleared)
+        .firstOrNull;
+    if (closed == null) return;
+    _set([
+      for (final item in state)
+        item.id == id
+            ? item.flagged(cleared: false, dismissedFromBanner: true)
+            : item,
+    ]);
+    ref.read(activityBannerClosedProvider)(closed);
+  }
 
   @override
   void removeEnded(Iterable<String> ids) {
@@ -104,6 +112,7 @@ List<ActivityItem> _merge(
 bool _isWorse(ActivityItem report, ActivityItem old) {
   final (now, before) = (report.problemCount, old.problemCount);
   return report.severity.index > old.severity.index ||
+      (report.isOutcome && !old.isOutcome) ||
       (now != null && before != null && now > before);
 }
 

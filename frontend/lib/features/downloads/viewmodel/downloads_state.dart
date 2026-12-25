@@ -2,14 +2,14 @@ import 'package:frontend/features/downloads/viewmodel/track_change.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 
 /// Shown in place of the three lists of jobs while all are empty: that there
 /// are no downloads only once the device is known to have none.
 const noDownloadsMessage = 'No downloads yet.';
 const nothingDownloadingMessage = 'Nothing is downloading.';
 
-/// Shown on the page while [DownloadsState.isOffline], whether or not anything
-/// waits.
+/// The [DownloadsState.waitMessage] while offline.
 const downloadsOfflineMessage =
     'Offline. Downloads wait until the server can be reached.';
 
@@ -17,6 +17,7 @@ final class DownloadsState extends ValueEqual {
   DownloadsState({
     required this.status,
     required this.isOffline,
+    required this.isWaitingForServer,
     required this.quality,
     required List<ActiveDownloadRow> active,
     required List<QueuedDownloadRow> queued,
@@ -36,9 +37,20 @@ final class DownloadsState extends ValueEqual {
   /// [ReadyStatus].
   final LoadStatus status;
 
-  /// True too while the server gives this device nothing. What waits stays
-  /// queued meanwhile.
+  /// What waits to download stays queued meanwhile.
   final bool isOffline;
+
+  /// The app is online, but the server could not be checked: it gives this
+  /// device nothing until it answers, and what waits stays queued.
+  final bool isWaitingForServer;
+
+  /// Why nothing is downloaded now, shown whether or not anything waits. Null
+  /// while the server can be used.
+  String? get waitMessage => isOffline
+      ? downloadsOfflineMessage
+      : isWaitingForServer
+      ? unavailableUntilServerAnswersMessage
+      : null;
 
   /// The quality set for new downloads, as a person reads it ('Original',
   /// '192 kbps').
@@ -89,6 +101,7 @@ final class DownloadsState extends ValueEqual {
   List<Object?> get fields => [
     status,
     isOffline,
+    isWaitingForServer,
     quality,
     active,
     queued,
@@ -287,7 +300,7 @@ final class FailedDownloadRow extends FinishedDownloadRow {
   /// The server's own sentence when it refused for good, else a general one.
   final String message;
 
-  /// Online, unless the server refused for good.
+  /// While the server can be used, unless it refused for good.
   final bool offersTryAgain;
 
   @override
@@ -315,7 +328,7 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   /// Whether a new download of it waits or runs.
   final bool isRedownloading;
 
-  /// Online, unless [isRedownloading].
+  /// While the server can be used, unless [isRedownloading].
   final bool offersRedownload;
 
   @override
@@ -346,7 +359,7 @@ final class DamagedDownloadRow extends TrackDownloadRow {
   /// Whether a new download of it waits or runs.
   final bool isRedownloading;
 
-  /// Online, unless [isRedownloading].
+  /// While the server can be used, unless [isRedownloading].
   final bool offersRedownload;
 
   @override
