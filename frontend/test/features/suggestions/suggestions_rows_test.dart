@@ -14,6 +14,7 @@ const _ofArtists = SuggestionsHarness.firstOfArtists;
 
 void main() {
   _replaceTests();
+  _duringReplaceTests();
   _lastRowTests();
   _tapTests();
   _deletedTests();
@@ -48,6 +49,29 @@ void _replaceTests() {
     expect(h.loads, 1);
   });
 
+  test('a replacement that cannot be read leaves its row out and offers Try '
+      'again', () async {
+    final h = await SuggestionsHarness.opened();
+    h.reads.areTracksByUuidFailing = true;
+    await h.startElsewhere(oldId(5));
+    final state = await h.showsNames({
+      rediscover: [...old(1, 4), ...old(6, 20)],
+      moreFromArtists: _ofArtists,
+    });
+    expect(state.of(rediscover)!.updateStatus, isA<ErrorStatus>());
+    expect(state.of(moreFromArtists)!.updateStatus, const ReadyStatus());
+
+    h
+      ..reads.areTracksByUuidFailing = false
+      ..commands.retry();
+    await h.showsNames({
+      rediscover: [...old(1, 4), ...old(6, 21)],
+      moreFromArtists: _ofArtists,
+    });
+  });
+}
+
+void _duringReplaceTests() {
   test('two that start one after the other, before the first is replaced, both '
       'go', () async {
     final h = await SuggestionsHarness.opened();
@@ -122,27 +146,6 @@ void _replaceTests() {
     await h.shows(
       (state) => '${state.names[rediscover]}' == '[Old 09, Old 10]',
     );
-  });
-
-  test('a replacement that cannot be read leaves its row out and offers Try '
-      'again', () async {
-    final h = await SuggestionsHarness.opened();
-    h.reads.areTracksByUuidFailing = true;
-    await h.startElsewhere(oldId(5));
-    final state = await h.showsNames({
-      rediscover: [...old(1, 4), ...old(6, 20)],
-      moreFromArtists: _ofArtists,
-    });
-    expect(state.of(rediscover)!.updateStatus, isA<ErrorStatus>());
-    expect(state.of(moreFromArtists)!.updateStatus, const ReadyStatus());
-
-    h
-      ..reads.areTracksByUuidFailing = false
-      ..commands.retry();
-    await h.showsNames({
-      rediscover: [...old(1, 4), ...old(6, 21)],
-      moreFromArtists: _ofArtists,
-    });
   });
 }
 

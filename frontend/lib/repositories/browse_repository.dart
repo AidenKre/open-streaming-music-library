@@ -525,10 +525,7 @@ class BrowseRepository {
   }
 
   /// Tracks for [uuids], order preserved, missing dropped.
-  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) =>
-      _tracksByUuids(uuids);
-
-  Future<List<TrackUI>> _tracksByUuids(List<String> uuids) async {
+  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
     final rows = await _db.getTracksByUuids(uuids);
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
@@ -537,7 +534,7 @@ class BrowseRepository {
   Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) => watchTables(
     _db,
     [_db.tracks, _db.trackmetadata],
-    () => _tracksByUuids(uuids),
+    () => getTracksByUuids(uuids),
     quietTime: burstQuietTime,
   );
 
