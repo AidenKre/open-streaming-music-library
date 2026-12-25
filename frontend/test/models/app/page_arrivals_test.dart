@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:riverpod/riverpod.dart';
@@ -15,6 +16,14 @@ class _Arrivals extends Notifier<int> {
   }
 }
 
+/// The arrivals that a provider kept while its page is open has heard of.
+int _keptArrivals = 0;
+
+final _keptArrivalsProvider = Provider.autoDispose<void>((ref) {
+  keepWhileOpen(ref, albumDestination(9));
+  listenForArrivals(ref, albumDestination(9), () => _keptArrivals++);
+});
+
 final _arrivalsProvider = NotifierProvider<_Arrivals, int>(_Arrivals.new);
 
 late ProviderContainer _container;
@@ -24,6 +33,7 @@ int _arrivals() => _container.read(_arrivalsProvider);
 
 void main() {
   setUp(() {
+    _keptArrivals = 0;
     _container = ProviderContainer.test();
     _navigation = _container.read(navigationCommandsProvider);
   });
@@ -56,6 +66,21 @@ void _openedTests() {
 }
 
 void _frontTests() {
+  test('a page that comes back counts also when its provider was invalidated '
+      'while nothing listened to it', () async {
+    final drawn = _container.listen(_keptArrivalsProvider, (_, _) {});
+    _navigation
+      ..open(albumDestination(9))
+      ..open(albumDestination(8));
+    drawn.close();
+    _container.invalidate(_keptArrivalsProvider);
+    await _container.pump();
+    closeTopPage(_container);
+    _container.listen(_keptArrivalsProvider, (_, _) {});
+    await _container.pump();
+    expect(_keptArrivals, 1);
+  });
+
   test('a page that comes back to the front counts, and another one does '
       'not', () {
     _navigation.open(albumDestination(9));

@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Calls [onArrival] each time [page] comes back to the front or is opened once
 /// more, on whatever tab. The first time it is opened does not count: what
-/// [ref] provides is read for the first time then anyway.
+/// [ref] provides is read for the first time then anyway. Called in every
+/// `build`.
 void listenForArrivals(Ref ref, Destination page, void Function() onArrival) {
   ({int opened, int inFront}) countsIn(NavigationState navigation) => (
     opened: [
@@ -25,5 +28,13 @@ void listenForArrivals(Ref ref, Destination page, void Function() onArrival) {
     before = now;
     wasEverOpen = wasEverOpen || now.opened > 0;
     if (hasArrived) onArrival();
+  });
+  ref.onDispose(() {
+    // As in [keepWhileOpen]: a change of what the provider watches ends this
+    // listener, and without a listener of its own no build follows that would
+    // take a new one before the page comes back.
+    scheduleMicrotask(() {
+      if (ref.mounted) listenForArrivals(ref, page, onArrival);
+    });
   });
 }
