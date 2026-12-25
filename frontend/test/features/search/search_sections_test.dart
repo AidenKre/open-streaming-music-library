@@ -46,7 +46,7 @@ Future<void> _seedMatches(
       id,
       artistId: id,
       name: isAlbum ? name : null,
-      single: !isAlbum,
+      single: !isAlbum && kind != MediaKind.tracks,
     );
     await seed.track(
       'u$id',

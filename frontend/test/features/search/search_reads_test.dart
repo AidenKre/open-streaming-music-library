@@ -140,10 +140,8 @@ void _failureTests() {
       h.reads.areListsFailing = false;
       h.commands.retry();
       final state = await h.shows((state) => state.isRead);
-      expect(
-        (state.searchText, state.names(MediaKind.artists)),
-        ('bo', ['Bo']),
-      );
+      expect(state.searchText, 'bo');
+      expect(state.names(MediaKind.artists), ['Bo']);
     }),
   );
 }

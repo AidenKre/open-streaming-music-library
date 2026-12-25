@@ -47,6 +47,8 @@ DECLARATION_ONLY = (
     "frontend/lib/features/recently_added/viewmodel/recently_added_commands.dart",
     "frontend/lib/features/recently_played/recently_played_viewmodel.dart",
     "frontend/lib/features/recently_played/viewmodel/recently_played_commands.dart",
+    "frontend/lib/features/search/search_viewmodel.dart",
+    "frontend/lib/features/search/viewmodel/search_commands.dart",
     "frontend/lib/features/settings/settings.dart",
     "frontend/lib/features/top_bar/top_bar.dart",
     "frontend/lib/features/top_bar/top_bar_viewmodel.dart",

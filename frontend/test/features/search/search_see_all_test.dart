@@ -79,10 +79,8 @@ void _pageTests() {
         _swarm,
         (state) => state.moreStatus == failure,
       );
-      expect(
-        (failed.names, failed.status),
-        (_swarmed(1, 50), const ReadyStatus()),
-      );
+      expect(failed.names, _swarmed(1, 50));
+      expect(failed.status, const ReadyStatus());
       h.reads.areListsFailing = false;
       h.on(_swarm).retry();
       await h.pageShows(_swarm, (state) => state.rows.length == 100);
