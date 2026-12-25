@@ -10,6 +10,7 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/artist_merge_preview.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 
@@ -171,14 +172,17 @@ class EditOutboxHarness {
     writeMode: mode,
   ))!;
 
-  /// Queues the new name of an artist; the batch's id.
-  Future<String> rename(ArtistScope artist, String newName) async =>
-      (await outbox.enqueueBatch(
-        target: artist,
-        tracks: await outbox.tracksToRename(artist),
-        edit: const MetadataEdit.empty().set(newArtistNameField, newName),
-        writeMode: EditWriteMode.dbOnly,
-      ))!;
+  /// Queues the new name of an artist; the batch's id. The person agrees to the
+  /// merge that this device says it is.
+  Future<String> rename(ArtistScope artist, String newName) async {
+    final previews = container.read(artistMergePreviewsProvider);
+    return (await outbox.enqueueArtistRename(
+      artist,
+      newName,
+      mergeWith: (await previews.read(artist, newName))?.into,
+      writeMode: EditWriteMode.dbOnly,
+    ))!;
+  }
 
   /// A library sync that brings [tracks] as the server has them, in a change
   /// stream that has got to [revision].
@@ -199,6 +203,10 @@ class EditOutboxHarness {
 
   Future<PendingEdit> batchEntry(String batchId) async =>
       (await entries()).singleWhere((e) => e.batchId == batchId);
+
+  /// What the edits wait for, as the person reads it.
+  Future<List<String>> waitingSentences() =>
+      db.watchEditSentences(PendingEditStatus.pending).first;
 
   /// What a batch asks of each of its tracks: (base, server's revision).
   Future<Map<String, (int?, int?)>> revisionsOf(String batchId) async {

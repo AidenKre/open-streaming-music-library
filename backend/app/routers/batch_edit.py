@@ -51,7 +51,8 @@ def batch_edit_tracks(
 ) -> BatchEditResponse | JSONResponse:
     """Apply one edit to every track of one album or one artist, all or nothing.
     With ``new_artist_name`` the edit renames the artist, on every track that has the
-    old name as Artist or Album artist; a name another artist has merges the two.
+    old name as Artist or Album artist; a name another artist has merges the two,
+    which ``expected_merge_artist_id`` must name.
     Holds the lock of every listed track that is the caller's,
     taken within ``TAG_EDIT_WAIT_S``, around ``TrackEditor.apply_batch_edit``;
     a batch that writes files holds one ``tag_edit_slot`` around the locks.
@@ -72,6 +73,9 @@ def batch_edit_tracks(
       "current_revision"}, ...]}``, ordered by uuid;
     - 409 ``operation_conflict`` (not retryable): the batch id was used for a
       different request;
+    - 409 ``unexpected_artist_merge`` (not retryable), with the ``artist_id`` and
+      ``artist_name`` of the artist who has the new name: the request does not expect
+      a merge with that one;
     - 409 ``album_name_in_use`` (not retryable): in a merge both artists have an
       album of one name, and the name it would get is taken too;
     - 409 ``name_in_use`` (not retryable): a file no track names is already where

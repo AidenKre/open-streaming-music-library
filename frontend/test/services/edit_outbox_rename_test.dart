@@ -124,7 +124,7 @@ void _shownTests() {
   test('a plain rename shows at once in the lists and in search and keeps the '
       'ids; a refusal takes it back', () async {
     final h = await _app();
-    expect(await h.outbox.tracksToRename(theBand), const [
+    expect(await h.db.tracksNamingArtist(7), const [
       BatchEditTrack(uuidId: 'a', baseRevision: 1),
       BatchEditTrack(uuidId: 'b', baseRevision: 1),
       BatchEditTrack(uuidId: 'c', baseRevision: 1),
@@ -215,10 +215,10 @@ void _shownTests() {
       containsPair(3, 'Morning by THE band'),
     );
 
-    final blank = await h.outbox.enqueueBatch(
-      target: theBand,
-      tracks: await h.outbox.tracksToRename(theBand),
-      edit: const MetadataEdit.empty().set(newArtistNameField, ' '),
+    final blank = await h.outbox.enqueueArtistRename(
+      theBand,
+      ' ',
+      mergeWith: null,
       writeMode: EditWriteMode.dbAndMaster,
     );
     expect(blank, isNull);
@@ -254,6 +254,7 @@ void _refusalTests() {
       'batch_id': id,
       'artist_id': 7,
       'new_artist_name': 'Quintet',
+      'expected_merge_artist_id': 4,
       'write_mode': 'db_only',
       'tracks': [
         for (final uuid in ['a', 'b', 'c', 's', 't'])
@@ -290,12 +291,18 @@ void _refusalTests() {
     expect(await h.catalog(), before);
   });
 
-  for (final (what, edit) in [
-    ('rename', (EditOutboxHarness h) => h.rename(theBand, 'Octet')),
+  for (final (what, edit, status) in [
+    // With the refusal the old name is taken again: a merge nobody agreed to.
+    (
+      'rename',
+      (EditOutboxHarness h) => h.rename(theBand, 'Octet'),
+      PendingEditStatus.conflicted,
+    ),
     (
       'album edit',
       (EditOutboxHarness h) =>
           h.editAll(firstAlbum, ['a', 'b'], {'album': 'Noon'}),
+      null,
     ),
   ]) {
     test('a rename is sent after an earlier $what that the server keeps '
@@ -316,8 +323,10 @@ void _refusalTests() {
         containsPair(1, 'morning (Quintet) by The Band'),
       );
       expect(await h.foundArtists('Octet'), isEmpty);
+      server.answerOnce(serverBusy);
       await h.outbox.flush();
-      expect(server.batches.last['batch_id'], second);
+      expect(server.batches, hasLength(status == null ? 2 : 1));
+      expect((await h.batchEntry(second)).status, status ?? 'pending');
     });
   }
 }
@@ -523,7 +532,9 @@ void _propertyTests() {
             );
             // A rename before this one can wait with new tags on the tracks
             // and the old rows, while it wants a name that is taken.
-            if ((await h.outbox.tracksToRename(artist)).isEmpty) continue;
+            if ((await h.db.tracksNamingArtist(artist.artistId)).isEmpty) {
+              continue;
+            }
             waiting.add(await h.rename(artist, pick(names)));
           case 3:
             final album = pick(
