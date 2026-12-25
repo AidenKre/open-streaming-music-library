@@ -95,6 +95,7 @@ class ChangedDownloadsSheet extends ConsumerWidget {
     onRedownload: () => commands.pressRedownloadChanged(row.id),
     other: Button(
       label: 'Dismiss',
+      spokenLabel: 'Dismiss ${row.title}',
       size: .low,
       onTap: () => commands.pressDismissChanged(row.id),
     ),

@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/section.dart';
+import 'package:frontend/ui/design/steady_columns.dart';
 
 /// The lists of the page that have a row, as one sliver. On a wide layout
 /// Finished has a column of its own, whether or not another list is there, so
@@ -34,7 +35,7 @@ class DownloadsLists extends StatelessWidget {
     return SliverPadding(
       padding: EdgeInsets.only(left: measures.left, right: measures.right),
       sliver: measures == .wide
-          ? SliverCrossAxisGroup(
+          ? SteadyColumns(
               slivers: [
                 SliverCrossAxisExpanded(
                   flex: 572,

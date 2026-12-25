@@ -15,6 +15,30 @@ class KeepsFocusWithin extends StatefulWidget {
 }
 
 class _KeepsFocusWithinState extends State<KeepsFocusWithin> {
+  final _place = FocusNode(skipTraversal: true);
+
   @override
-  Widget build(BuildContext context) => throw UnimplementedError();
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_focusMoved);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_focusMoved);
+    _place.dispose();
+    super.dispose();
+  }
+
+  /// Makes this the part that had the focus last before the one that has it.
+  void _focusMoved() {
+    if (!_place.hasFocus || _place.hasPrimaryFocus) return;
+    final focused = FocusManager.instance.primaryFocus!;
+    _place.requestFocus();
+    focused.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(focusNode: _place, includeSemantics: false, child: widget.child);
 }
