@@ -55,7 +55,8 @@ class AddedArtistTile extends StatelessWidget {
   static const _aboveWordsOnWide = 18.0;
   static const _aboveWhenOnWide = 2.0;
   static const _heightOnWide = 90.0;
-  static const _groundOnWide = EdgeInsets.only(right: 4);
+  static const _besideGroundOnWide = 4.0;
+  static const _groundOnWide = EdgeInsets.only(right: _besideGroundOnWide);
 
   @override
   Widget build(BuildContext context) => RowPress(

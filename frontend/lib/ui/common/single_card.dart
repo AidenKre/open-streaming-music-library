@@ -35,7 +35,8 @@ class SingleCard extends StatelessWidget {
   /// What is known of it, on one line: its artist, its year.
   final List<String> facts;
 
-  /// Whether there is more room between the title and the facts.
+  /// Whether there is more room between the title and the facts, and less
+  /// beside the cover.
   final bool hasLinesApart;
   final List<RowAction> actions;
 
@@ -52,6 +53,7 @@ class SingleCard extends StatelessWidget {
   static const _height = 68.0;
   static const _aroundCover = 6.0;
   static const _afterCover = 14.0;
+  static const _afterCoverApart = 12.0;
   static const _atEnd = 8.0;
   static const _aboveWords = 14.0;
   static const _betweenLines = 3.0;
@@ -110,7 +112,7 @@ class SingleCard extends StatelessWidget {
           ),
         ),
       ),
-      const SizedBox(width: _afterCover),
+      SizedBox(width: hasLinesApart ? _afterCoverApart : _afterCover),
       Expanded(child: _lines(context, input)),
       if (onMore != null &&
           input.showsMore(always: alwaysShowsMore, isPicking: false))
