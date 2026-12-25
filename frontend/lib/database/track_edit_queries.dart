@@ -65,12 +65,16 @@ mixin _TrackEditQueries
     required int? baseRevision,
     required int now,
   }) => transaction(() async {
-    final (:joined, :answered, :rejected) = await _takenInBy(uuid, edit);
-    if (answered != null) await takeBackEdit(answered);
+    final taken = await _takenInBy(uuid, edit);
+    final (:answered, :rejected, joined: _) = taken;
+    var joined = taken.joined;
+    final mode = Value(_modeWith(writeMode, [joined, answered]).wire);
+    if (answered != null) await _undoEdit(answered);
     for (final over in [?answered, ?rejected]) {
       await deleteEdit(over.id);
     }
-    final mode = Value(_modeWith(writeMode, [joined, answered]).wire);
+    // A later rename can have got the track back, and the edit goes behind it.
+    if (joined != null) joined = (await _takenInBy(uuid, edit)).joined;
     if (joined != null) {
       await _writeEntry(
         joined.id,

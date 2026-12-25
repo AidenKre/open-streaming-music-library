@@ -393,7 +393,7 @@ def _reconcile_inplace(
         # next start, which reads the file, may settle the row (every runtime path).
         raise _ConversionFileUnproven(f"journal entry {entry['id']} waits for startup recovery")
     mark_identity_stale(database, entry, identity_signal)
-    database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"])
+    database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"], late_file=not convert)
 
 
 def replay_staged_copy(temp: Path, target: Path) -> None:

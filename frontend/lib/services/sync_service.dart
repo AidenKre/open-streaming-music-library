@@ -209,7 +209,9 @@ class SyncService {
         upserted: [if (rebuildParentFts) ?dto],
       );
       if (dto != null) {
-        effects.parentRowsPruned += await _upsertTracks([dto]);
+        effects.parentRowsPruned += await _upsertTracks([
+          dto,
+        ], rebuildParentFts: rebuildParentFts);
         await _db.buildOnTakenServerVersion(uuidId, dto.revision);
       } else {
         await _removeFromQueues([uuidId], effects);
@@ -299,7 +301,10 @@ class SyncService {
   }
 
   /// Returns how many artist and album rows the orphan prune removed.
-  Future<int> _upsertTracks(List<ClientTrackDto> tracks) async {
+  Future<int> _upsertTracks(
+    List<ClientTrackDto> tracks, {
+    bool rebuildParentFts = true,
+  }) async {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
       await _db.buildOnUnansweredEdits(tracks);
@@ -362,7 +367,7 @@ class SyncService {
       });
       await _db.showWaitingEditsAgain({for (final dto in tracks) dto.uuidId});
       return _pruneOrphanParents();
-    });
+    }, rebuildParentFts: rebuildParentFts);
   }
 
   /// Returns how many artist and album rows it removed.

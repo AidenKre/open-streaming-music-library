@@ -3,7 +3,8 @@
 /// understands without round-tripping.
 library;
 
-import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
+import 'package:frontend/models/app_info.dart'
+    show isDownloadedAudioUnchanged, isLosslessCodec;
 import 'package:frontend/models/ui/track_ui.dart';
 
 const String originalQuality = 'original';
@@ -31,13 +32,18 @@ bool isValidQuality(String? quality) {
 }
 
 /// Whether the server sends its own file for [quality] and converts nothing:
-/// for Original, and for a preset that the file's bitrate, without its
-/// fraction, is not above. False while that bitrate is not known.
+/// for Original, and for a preset that the bitrate of an MP3 or AAC file,
+/// without its fraction, is not above. False while that bitrate is not known.
 bool sendsMasterFile({
   required String quality,
+  required String? masterCodec,
   required double? masterBitrateKbps,
 }) {
   if (quality == originalQuality) return true;
+  // The server takes a codec that is not known for a lossy one.
+  if (masterCodec != null && isLosslessCodec(masterCodec) != false) {
+    return false;
+  }
   final preset = int.tryParse(quality);
   final kbps = masterBitrateKbps?.truncate();
   // The server takes a bitrate of 0 for not known.
@@ -63,6 +69,7 @@ bool isKeptAudioCurrent(TrackUI track) {
       mayBeConverted(track) &&
       !sendsMasterFile(
         quality: quality,
+        masterCodec: track.codec,
         masterBitrateKbps: track.bitrateKbps,
       )) {
     return true;
@@ -82,9 +89,14 @@ int? expectedDownloadBytes({
   required String quality,
   required double? duration,
   required int? masterSizeBytes,
+  required String? masterCodec,
   required double? masterBitrateKbps,
 }) {
-  if (sendsMasterFile(quality: quality, masterBitrateKbps: masterBitrateKbps)) {
+  if (sendsMasterFile(
+    quality: quality,
+    masterCodec: masterCodec,
+    masterBitrateKbps: masterBitrateKbps,
+  )) {
     return masterSizeBytes;
   }
   final kbps = int.tryParse(quality);
