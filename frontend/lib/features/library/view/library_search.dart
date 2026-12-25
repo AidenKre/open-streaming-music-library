@@ -70,7 +70,6 @@ class _LibrarySearchState extends State<LibrarySearch> {
     text: _text,
     onChanged: _change,
     size: widget.isWide ? .low : .regular,
-    keyboard: .text,
     action: .search,
     onSubmit: widget.commands.submitSearchText,
     autocorrect: false,

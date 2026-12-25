@@ -2,9 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
-import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/ui/common/row_action.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/told_when_built.dart';
 
@@ -71,15 +70,12 @@ class AlbumTracks extends StatelessWidget {
       true => row.isSelected ? .ticked : .empty,
     },
     ruled: true,
-    actions: [
-      if (row.canPlay)
-        for (final (:kind, :label) in hoverActions)
-          RowAction(
-            label: label,
-            enabled: !state.isBusy,
-            onTap: () => commands.pressRowAction(row.id, kind),
-          ),
-    ],
+    actions: hoverRowActions(
+      row.id,
+      canPlay: row.canPlay,
+      isBusy: state.isBusy,
+      onPress: commands.pressRowAction,
+    ),
     onTap: commands.tapRow,
     onLongPress: commands.longPressRow,
     onRightClick: commands.rightClickRow,

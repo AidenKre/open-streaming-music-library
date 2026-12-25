@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/row_action.dart';
@@ -13,12 +13,9 @@ List<RowAction> libraryRowActions(
   LibraryRow row, {
   required LibraryState state,
   required LibraryCommands commands,
-}) => [
-  if (row.canPlay)
-    for (final (:kind, :label) in hoverActions)
-      RowAction(
-        label: label,
-        enabled: !state.isBusy,
-        onTap: () => commands.pressRowAction(row.id, kind),
-      ),
-];
+}) => hoverRowActions(
+  row.id,
+  canPlay: row.canPlay,
+  isBusy: state.isBusy,
+  onPress: commands.pressRowAction,
+);
