@@ -279,6 +279,33 @@ void _lostAnswerTests(_App app, _Server on) {
       expect(await _queue(h), ['conflicted {genre: Jazz}']);
     });
 
+    test("does not cover another device's later change of the date, which "
+        'leaves the year that was saved', () async {
+      final (h, server) = (app(), on());
+      await h.editTrack('a', {'year': 2000});
+      server.patches.loseAnswerOnce(saved: true);
+      await h.outbox.flush();
+      server.change('a', {'date': '2000-05-03'});
+      await h.editTrack('a', {'date': '2000-01-01'});
+      await h.outbox.flush();
+      expect(server.valuesOf('date')['a'], '2000-05-03');
+      expect(await _queue(h), ['conflicted {date: 2000-01-01}']);
+    });
+
+    test(
+      'is no conflict for the next one when it set the year alone',
+      () async {
+        final (h, server) = (app(), on());
+        await h.editTrack('a', {'year': 2000});
+        server.patches.loseAnswerOnce(saved: true);
+        await h.outbox.flush();
+        await h.editTrack('a', {'date': '2000-01-01'});
+        await h.outbox.flush();
+        expect(server.valuesOf('date')['a'], '2000-01-01');
+        expect(await h.entries(), isEmpty);
+      },
+    );
+
     for (final synced in [false, true]) {
       test("does not cover another device's later change of the field that is "
           'edited next (read by a sync: $synced)', () async {
