@@ -9,7 +9,6 @@
 //    in with "You have been logged out.", nothing sent, and no row is created
 //    (login creates it).
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -867,20 +866,7 @@ void main() {
       'signing in."; the sign-in is saved', () async {
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     server = (req) async => req.url.path == '/auth/login'
-        ? http.Response(
-            jsonEncode({
-              'token': 'tok',
-              'media_token': 'med',
-              'server_instance_id': 'inst-1',
-              'user': {
-                'id': testUserId,
-                'username': 'tester',
-                'is_admin': false,
-                'is_master_admin': false,
-              },
-            }),
-            200,
-          )
+        ? signedInAnswer()
         : http.Response('{"message":"Healthy"}', 200);
     final c = scope(
       onSessionChanged: () async => throw StateError('rebuild failed'),
