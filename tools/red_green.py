@@ -516,8 +516,15 @@ class Edited(NamedTuple):
 
 def compare(edited: Edited, old: Report, new: Report) -> list[Row]:
     """A row for each test on the new code, but the unchanged ones."""
+    # a file that was skipped as a whole has one result, without a test's name
+    whole = {test.file: kind for test, kind in old.tests.items() if not test.name}
     rows = [
-        Row(test, edited.change(test), old.tests.get(test, COULD_NOT_RUN), kind)
+        Row(
+            test,
+            edited.change(test),
+            old.tests.get(test, whole.get(test.file, COULD_NOT_RUN)),
+            kind,
+        )
         for test, kind in sorted(new.tests.items())
     ]
     return [row for row in rows if row.change != UNCHANGED]
@@ -598,10 +605,7 @@ def listed(title: str, names: Sequence[str]) -> list[str]:
 def counts(result: Result) -> list[str]:
     old: list[tuple[str, Callable[[Row], bool]]] = [
         ("Old code: ran and failed", lambda r: r.old == FAILED),
-        (
-            "Old code: could not run, the code they use did not exist",
-            lambda r: r.old == COULD_NOT_RUN,
-        ),
+        ("Old code: could not run", lambda r: r.old == COULD_NOT_RUN),
         ("Old code: passed", lambda r: r.old == PASSED),
     ]
     new: list[tuple[str, Callable[[Row], bool]]] = [

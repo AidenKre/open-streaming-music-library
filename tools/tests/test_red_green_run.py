@@ -81,7 +81,7 @@ def rows(page: str) -> dict[str, list[int]]:
 
 
 FAILED = "Old code: ran and failed"
-COULD_NOT = "Old code: could not run, the code they use did not exist"
+COULD_NOT = "Old code: could not run"
 PASSED = "Old code: passed"
 NEW_PASSED = "New code: passed"
 NEW_NOT = "New code: did not pass"
@@ -197,12 +197,24 @@ def test_a_test_skipped_on_the_new_code_is_named_and_not_red(change: Change) -> 
 def test_a_file_skipped_as_a_whole_is_named_and_not_red(change: Change) -> None:
     names = ["backend/tests/test_mac.py", "backend/tests/test_new.py"]
     change.commit({names[0]: py(a="1"), names[1]: py(b="1")})
-    change.runs.skipped_files = {"test_mac.py"}
+    change.runs.skipped_files = {("old", "test_mac.py"), ("new", "test_mac.py")}
     change.runs.outcomes = {("old", "test_b"): FAIL}
     code, page = change.run()
     assert code == 0
     assert (rows(page)["New code: skipped"], rows(page)[NEW_PASSED]) == ([1, 0], [1, 0])
     assert f"- `{names[0]}`" in page.splitlines()
+
+
+def test_the_tests_of_a_file_skipped_on_the_old_code_only_count_as_skipped_there(
+    change: Change,
+) -> None:
+    change.commit({"backend/tests/test_new.py": py(a="1", b="1")})
+    change.runs.skipped_files = {("old", "test_new.py")}
+    code, page = change.run()
+    assert code == 0
+    found = rows(page)
+    assert (found["Old code: skipped"], found[COULD_NOT]) == ([2, 0], [0, 0])
+    assert found[NEW_PASSED] == [2, 0]
 
 
 def test_a_file_that_lost_its_results_to_another_ones_compile_error_runs_alone(
