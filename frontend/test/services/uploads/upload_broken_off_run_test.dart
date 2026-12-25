@@ -24,16 +24,19 @@ Future<UploadRun> _run(
   return run;
 }
 
-UploadRunEnds _ends(UploadHarness h, {Set<String> stopped = const {}}) =>
-    UploadRunEnds(
-      intents: h.store,
-      runs: h.runs,
-      binding: h.binding,
-      isStopped: stopped.contains,
-      isCancelled: (_) => false,
-      requestPass: () {},
-      onRunDone: () {},
-    );
+UploadRunEnds _ends(
+  UploadHarness h, {
+  Set<String> stopped = const {},
+  void Function()? requestPass,
+}) => UploadRunEnds(
+  intents: h.store,
+  runs: h.runs,
+  binding: h.binding,
+  isStopped: stopped.contains,
+  isCancelled: (_) => false,
+  requestPass: requestPass ?? () {},
+  onRunDone: () {},
+);
 
 Future<String> _stateOf(UploadHarness h, UploadRun run) async =>
     (await h.runs.find(h.token, run.runId))!.state;
@@ -66,6 +69,37 @@ void _goingOnTests() {
   });
 }
 
+void _refusedTests() {
+  test('a state that could not be written is asked for again and written by '
+      'the next pass, unless the run was stopped meanwhile', () async {
+    final h = await UploadHarness.create();
+    addTearDown(h.dispose);
+    final folder = await _run(h);
+    final selection = await _run(h, kind: UploadRunKind.files);
+    final stopped = await _run(h);
+    final stops = <String>{};
+    var passes = 0;
+    final ends = _ends(h, stopped: stops, requestPass: () => passes++);
+    await h.db.customStatement(
+      'CREATE TRIGGER refuse_runs BEFORE UPDATE ON upload_runs '
+      "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    for (final run in [folder, selection, stopped]) {
+      await ends.preparationBrokeOff(h.token, run);
+    }
+    expect(passes, 3);
+    await expectLater(ends.endOwed(), throwsA(anything));
+
+    await h.db.customStatement('DROP TRIGGER refuse_runs');
+    stops.add(stopped.runId);
+    await ends.endOwed();
+
+    expect(await _stateOf(h, folder), UploadRunState.needsFolder);
+    expect(await _stateOf(h, selection), UploadRunState.cancelled);
+    expect(await _stateOf(h, stopped), UploadRunState.preparing);
+  });
+}
+
 void _stoppedTests() {
   for (final state in [
     UploadRunState.cancelled,
@@ -89,5 +123,6 @@ void _stoppedTests() {
 
 void main() {
   _goingOnTests();
+  _refusedTests();
   _stoppedTests();
 }
