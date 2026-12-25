@@ -3,8 +3,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/track_names.dart';
-import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';

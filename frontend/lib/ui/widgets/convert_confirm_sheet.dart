@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/conversion/conversion_warning.dart';
 import 'package:frontend/ui/session/session_host.dart';
 
@@ -29,6 +30,7 @@ Future<bool> showConvertConfirmSheet(
   final bitratePart = targetBitrateKbps != null
       ? ' at ${targetBitrateKbps}kbps'
       : '';
+  final target = AudioCodecFamily.nameOf(targetCodec);
   final warning = conversionWarning(
     sourceCodec: sourceCodec,
     sourceBitrateKbps: sourceBitrateKbps,
@@ -40,7 +42,7 @@ Future<bool> showConvertConfirmSheet(
         context: SessionHost.sheetContext(context),
         isScrollControlled: true,
         builder: (ctx) => _ConvertConfirmBody(
-          title: 'Convert to ${targetCodec.toUpperCase()}$bitratePart?',
+          title: 'Convert to $target$bitratePart?',
           warning: warning,
         ),
       ) ??

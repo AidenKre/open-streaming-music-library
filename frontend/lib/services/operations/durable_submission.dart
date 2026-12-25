@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show min;
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart'
     show
         BooleanExpressionOperators,
@@ -10,21 +10,24 @@ import 'package:drift/drift.dart'
         OrderingTerm,
         Value;
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/local_resettable.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Submission states: `prepared → sent → accepted | rejected |
 /// ambiguous`.
 enum SubmissionState { prepared, sent, accepted, rejected, ambiguous }
 
-/// The submission kind of a track deletion's request record; the delete jobs
-/// manager sends it and the upload record pruner reaches it.
+/// The kinds of the request records that more than one place names; those of
+/// the review are `ReviewActionKind`'s.
 const trackDeletionSubmissionKind = 'track_deletion';
+const uploadAllocationSubmissionKind = 'upload_allocation';
+const uploadContentSubmissionKind = 'upload_content';
 
 /// One persisted submission (a `durable_submissions` row).
 class SubmissionRecord {
@@ -622,8 +625,7 @@ class DurableSubmission implements Quiescable {
           if (!keep(uuid)) uuid,
       ];
       var deleted = 0;
-      for (var i = 0; i < going.length; i += 500) {
-        final chunk = going.sublist(i, min(i + 500, going.length));
+      for (final chunk in going.slices(idsPerStatement)) {
         deleted +=
             await (_db.delete(_db.durableSubmissions)..where(
                   (t) =>
