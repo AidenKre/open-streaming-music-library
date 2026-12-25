@@ -87,10 +87,13 @@ class DownloadJob {
   bool get isFailed => status is Failed;
 
   /// Whether the job has ended, well or not.
-  bool get isFinished => throw UnimplementedError();
+  bool get isFinished => switch (status) {
+    Queued() || Active() => false,
+    Completed() || Failed() => true,
+  };
 
   /// Whether the job has not ended.
-  bool get isPending => isQueued || isActive;
+  bool get isPending => !isFinished;
 
   /// The quality that was asked for: Original when the job fell back from it
   /// because of [unsupportedCodec], else [quality].
@@ -125,8 +128,7 @@ class DownloadQueueState {
 
   Iterable<DownloadJob> get active => jobs.where((j) => j.isActive);
   Iterable<DownloadJob> get queued => jobs.where((j) => j.isQueued);
-  Iterable<DownloadJob> get finished =>
-      jobs.where((j) => j.isCompleted || j.isFailed);
+  Iterable<DownloadJob> get finished => jobs.where((j) => j.isFinished);
 
   /// True iff [uuidId] has a queued or active (not yet finished) job.
   bool isPending(String uuidId) =>
@@ -248,9 +250,7 @@ class DownloadQueue extends ChangeNotifier {
   /// mutate the stale job instead of the live one.
   void removeFinishedJobsForUuids(Iterable<String> uuidIds) {
     final ids = uuidIds.toSet();
-    _removeWhere(
-      (job) => (job.isCompleted || job.isFailed) && ids.contains(job.uuidId),
-    );
+    _removeWhere((job) => job.isFinished && ids.contains(job.uuidId));
   }
 
   /// Clears the queue entirely. Used by the worker pool when resetting.

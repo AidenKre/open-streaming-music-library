@@ -1,5 +1,5 @@
-// The delete-jobs model in the app's shared lifecycles: recovery,
-// quiesce and the Disconnect loss copy.
+// The delete-jobs model in the app's shared lifecycles: recovery and the
+// Disconnect loss copy.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
@@ -72,22 +72,6 @@ class DeleteJobsRecoverable implements RecoverableService {
       trigger.name,
       bypassBackoff: trigger != RecoveryTrigger.coldStart,
     );
-  }
-}
-
-/// Quiesces the manager on reset or logout; never builds it.
-class DeleteJobsQuiescable implements Quiescable {
-  DeleteJobsQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'delete-jobs';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(deleteJobsManagerProvider)) {
-      await _ref.read(deleteJobsManagerProvider).quiesce();
-    }
   }
 }
 

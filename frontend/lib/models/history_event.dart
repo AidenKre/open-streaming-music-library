@@ -179,5 +179,7 @@ class HistoryUploadBatch {
   List<String> get eventUuids => [for (final e in events) e.eventUuid];
 
   /// The request body.
-  Map<String, Object?> toJson() => throw UnimplementedError();
+  Map<String, Object?> toJson() => {
+    'events': [for (final event in events) event.toJson()],
+  };
 }
