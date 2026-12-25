@@ -48,15 +48,20 @@ class SwitchRowGround extends StatelessWidget {
   final SwitchControl control;
   final Widget row;
 
+  static const _leftOfRow = 10.0;
+
+  /// Above the row, right of it, and inside its lower end.
+  static const _edge = 6.0;
+
   @override
   Widget build(BuildContext context) => RowGround(
     emphasis: control.standsOut ? .full : .none,
     // The line that says why a switch is locked ends lower than the others.
     insets: EdgeInsets.fromLTRB(
-      -10,
-      -6,
-      -6,
-      control.lockedReason == null ? 6 : 0,
+      -_leftOfRow,
+      -_edge,
+      -_edge,
+      control.lockedReason == null ? _edge : 0,
     ),
     seed: 12,
     child: row,

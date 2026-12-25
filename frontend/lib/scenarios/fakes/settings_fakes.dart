@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -7,7 +5,7 @@ import 'package:frontend/models/app/library_tool.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:frontend/services/settings_service.dart';
-import 'package:riverpod/riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Made-up settings of this device, and the rows that features would add to the
 /// Settings page for them.
@@ -15,20 +13,24 @@ import 'package:riverpod/riverpod.dart';
 /// A setting that is changed holds, and nothing is stored on the device. [rows]
 /// stands for the made-up rows where it is given.
 List<Override> settingsOverrides({Override? rows}) => [
-  settingsProvider.overrideWith(_SettingsInMemory.new),
-  sharedPreferencesProvider.overrideWith((_) => Completer<Never>().future),
+  settingsProvider.overrideWithBuild(
+    (_, _) => const AppSettings().withValue(Setting.downloadQuality, '192'),
+  ),
+  sharedPreferencesProvider.overrideWith((_) async => _UnkeptPreferences()),
   libraryToolsProvider.overrideWithValue(LibraryTool.values),
   rows ?? contributedSettingsRowsProvider.overrideWithValue(_rows),
 ];
 
-class _SettingsInMemory extends SettingsNotifier {
+/// Takes every write and keeps none: the settings hold their values themselves.
+class _UnkeptPreferences implements SharedPreferences {
   @override
-  Future<AppSettings> build() async =>
-      const AppSettings().withValue(Setting.downloadQuality, '192');
+  Future<bool> setBool(String key, bool value) async => true;
 
   @override
-  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
-      state = AsyncData(state.requireValue.withValue(setting, value));
+  Future<bool> setString(String key, String value) async => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void _ignore() {}
