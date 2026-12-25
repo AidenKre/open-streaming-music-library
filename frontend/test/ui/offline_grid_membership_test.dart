@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
-import 'fake_library_actions.dart';
 
 /// Page-level wiring of the model's offline grid rule, and the album card's
 /// scope through the REAL availability provider (only the network-bound

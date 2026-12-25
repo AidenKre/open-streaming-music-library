@@ -316,7 +316,7 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     """The same for a tag edit that relocates the master."""
     import sqlite3
 
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
@@ -368,7 +368,7 @@ def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
     the file at the destination is left alone), then stages its own temp."""
     import sqlite3
 
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
@@ -667,7 +667,7 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     """A is edited to ``first_artist``, then edited again; that second move
     commits but its row's delete hits a locked database. Track B lands at
     another spelling of A's first folder; the finisher finishes the row."""
-    from app.services.track_edit import WriteMode
+    from app.models.write_mode import WriteMode
     from tests.identity_editor_fixtures import _editor
     from tests.identity_editor_fixtures import _world as _editor_world
     from tests.track_editor_fixtures import _lib
@@ -805,8 +805,8 @@ def _owner_library(db: OwnedTestDatabase, tmp_path: Path) -> Library:
 def _a_tag_edit(
     db: OwnedTestDatabase, track: Track, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Exception:
+    from app.models.write_mode import WriteMode
     from app.services import track_editor
-    from app.services.track_edit import WriteMode
 
     def no_tool_runs(*args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("the edit went past the kept row")

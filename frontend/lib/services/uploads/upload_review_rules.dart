@@ -1,7 +1,7 @@
 // Pure review rules: what a review row offers, when the review advances, and
 // when newly ready items are announced. No I/O; nothing from ui/.
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'

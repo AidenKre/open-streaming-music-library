@@ -168,6 +168,25 @@ def test_a_release_frees_the_bytes_and_happens_exactly_once(
     ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=900, subject_ref="2")
 
 
+def test_a_lowered_reservation_leaves_the_rest_held_and_the_room_to_others(
+    db: OwnedTestDatabase, library_dir: Path
+) -> None:
+    ledger = _ledger(db, library_dir, FakeDisk(1000), floor=100)
+    other = ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=300, subject_ref="1")
+    lowered = ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=600, subject_ref="2")
+
+    ledger.lower(lowered, 250)
+
+    assert [(row[0], row[4]) for row in _rows(db)] == [(other, 300), (lowered, 350)]
+    with pytest.raises(InsufficientStorage):
+        ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=251, subject_ref="3")
+    ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=250, subject_ref="3")
+
+    ledger.lower(lowered, 351)
+
+    assert [row[4] for row in _rows(db)] == [300, 0, 250]
+
+
 def test_releasing_an_id_nobody_holds_touches_nothing(
     db: OwnedTestDatabase, library_dir: Path
 ) -> None:

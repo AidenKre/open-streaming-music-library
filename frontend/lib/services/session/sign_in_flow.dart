@@ -69,7 +69,7 @@ class _SignInFlow {
       case _PendingResetFailed(:final message):
         return SignInFailed(message);
       case _PendingResetUnknown():
-        return const SignInFailed(_PendingResetCheck.settingsUnreadable);
+        return const SignInFailed(settingsUnreadableMessage);
       case null:
       case _PendingResetDone():
         break;

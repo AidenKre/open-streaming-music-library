@@ -24,6 +24,20 @@ bool isValidQuality(String? quality) {
   return qualityPresets.contains(quality);
 }
 
+/// About how many bytes a download in [quality] takes: the size of the file on
+/// the server for Original, else the bitrate times the [duration] in seconds.
+/// Null while the value it needs is not known.
+int? expectedDownloadBytes({
+  required String quality,
+  required double? duration,
+  required int? masterSizeBytes,
+}) {
+  if (quality == originalQuality) return masterSizeBytes;
+  final kbps = int.tryParse(quality);
+  if (kbps == null || duration == null) return null;
+  return (kbps * 1000 / 8 * duration).round();
+}
+
 String qualityLabel(String quality) {
   if (quality == originalQuality) return 'Original';
   return '$quality kbps';

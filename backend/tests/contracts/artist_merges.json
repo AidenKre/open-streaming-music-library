@@ -1,0 +1,58 @@
+{
+  "names": [
+    {
+      "id": "case_and_spaces",
+      "there": "The Band",
+      "new_name": " the band ",
+      "after": ["The Band"]
+    },
+    {
+      "id": "ascii_case",
+      "there": "Émile",
+      "new_name": "ÉMILE",
+      "after": ["Émile"]
+    },
+    {
+      "id": "decomposed",
+      "there": "Émile",
+      "new_name": "E\u0301mile",
+      "after": ["Émile"]
+    },
+    {
+      "id": "accented_case",
+      "there": "Émile",
+      "new_name": "émile",
+      "after": ["Émile", "émile"]
+    },
+    {
+      "id": "accent",
+      "there": "Beyonce",
+      "new_name": "Beyoncé",
+      "after": ["Beyonce", "Beyoncé"]
+    }
+  ],
+  "merge": {
+    "renamed": "Old",
+    "new_name": "New",
+    "library": [
+      { "title": "One", "artist": "New", "album": "Greatest Hits" },
+      { "title": "Two", "artist": "New", "album": "Live" },
+      { "title": "Three", "artist": "Old", "album": "greatest hits" },
+      { "title": "Four", "artist": "Old", "album": "Greatest Hits" },
+      { "title": "Five", "artist": "Old", "album": "Live" },
+      { "title": "Six", "artist": "Old", "album": "Demos" },
+      { "title": "Seven", "artist": "Old", "album_artist": "Trio", "album": "Live" },
+      { "title": "Eight", "artist": "Old" },
+      { "title": "Nine", "artist": "New", "album_artist": "Old", "album": "Duets" },
+      { "title": "Ten", "artist": "Old", "album_artist": "New", "album": "Live" }
+    ],
+    "changed_tracks": ["Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],
+    "moved_albums": 4,
+    "moved_singles": 1,
+    "tracks_afterwards": 9,
+    "renamed_albums": [
+      ["greatest hits", "greatest hits (Old)"],
+      ["Live", "Live (Old)"]
+    ]
+  }
+}
