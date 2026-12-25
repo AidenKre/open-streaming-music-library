@@ -11,10 +11,8 @@ import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
-import 'package:frontend/ui/shell/glass.dart';
+import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/widgets/convert_confirm_sheet.dart';
 import 'package:frontend/ui/widgets/convert_target_sheet.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
@@ -25,15 +23,17 @@ import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
+import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 
 /// Keyboard reserve and state, every tab-content sheet above the chrome,
 /// Home/Search feeds' ends, the notifications count and its transitions, a
-/// strict stack order, the full player above the chrome, the opaque
-/// reduced-effects tint, the Downloaded empty state.
+/// strict stack order, the full player above the chrome, the Downloaded empty
+/// state.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -81,7 +81,7 @@ void main() {
     }
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         offline: offline,
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
@@ -96,13 +96,7 @@ void main() {
       (await tester.runAsync(() => BrowseRepository(db).getTrack('d1')))!;
 
   Future<void> typeSearch(WidgetTester tester, String q) async {
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text('Search'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await tapFrameTab(tester, 'Search');
     await tester.enterText(
       find.descendant(
         of: find.byType(SearchPage),
@@ -114,14 +108,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('#1 keyboard: the inset is reserved once; the stack returns '
+  testWidgets('keyboard: the inset is reserved once; the stack returns '
       'with the tab, query and results kept', (tester) async {
     await pumpShell(tester, size: const Size(800, 600));
     await typeSearch(tester, 'Zed');
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
-    expect(find.byKey(AppShell.bottomStackKey), findsNothing);
+    expect(frameTab('Search'), findsNothing);
     final feed = tester.getRect(
       find.descendant(
         of: find.byType(SearchPage),
@@ -132,14 +126,8 @@ void main() {
     expect(feed.bottom, closeTo(300, 0.5));
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
-    expect(find.byKey(AppShell.bottomStackKey), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(AppShell.topBarKey),
-        matching: find.text('Search'),
-      ),
-      findsOneWidget,
-    );
+    expect(frameTab('Search').hitTestable(), findsOneWidget);
+    expect(frameTopBar, findsOneWidget);
     expect(
       tester
           .widget<TextField>(
@@ -180,14 +168,14 @@ void main() {
       ),
     ),
   ]) {
-    testWidgets('#2 the $name sheet from tab content sits above the chrome', (
+    testWidgets('the $name sheet from tab content sits above the chrome', (
       tester,
     ) async {
       await pumpShell(tester);
       unawaited(open(tester.element(find.byType(HomePage))));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsOneWidget);
-      expect(find.byType(NavigationBar).hitTestable(), findsNothing);
+      expect(frameTab('Home').hitTestable(), findsNothing);
       final sheet = tester.getRect(find.byType(BottomSheet));
       expect(find.byType(BottomSheet).hitTestable(), findsOneWidget);
       expect(sheet.bottom, 600);
@@ -197,7 +185,7 @@ void main() {
     });
   }
 
-  testWidgets('#3 Home and Search feeds end above the chrome', (tester) async {
+  testWidgets('Home and Search feeds end above the chrome', (tester) async {
     await pumpShell(tester, size: const Size(800, 420));
     h.audio.showTrack(await track(tester));
     await tester.pumpAndSettle();
@@ -211,9 +199,7 @@ void main() {
       final last = tester.getRect(
         find.descendant(of: within, matching: items).last,
       );
-      final chromeTop = tester
-          .getTopLeft(find.byKey(AppShell.bottomStackKey))
-          .dy;
+      final chromeTop = topOfFrameBottom(tester);
       expect(last.bottom, lessThanOrEqualTo(chromeTop + 0.5));
     }
 
@@ -229,13 +215,13 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('#4 notifications count follows the banners shown; the label '
+  testWidgets('notifications count follows the banners shown; the label '
       'goes when they do', (tester) async {
     final stale = StreamController<List<TrackUI>>.broadcast();
     addTearDown(stale.close);
     await pumpShell(
       tester,
-      size: const Size(800, 300),
+      size: const Size(800, 200),
       offline: true,
       overrides: [staleDownloadsProvider.overrideWith((ref) => stale.stream)],
     );
@@ -253,9 +239,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('#5 stack order with every surface shown (strict)', (
-    tester,
-  ) async {
+  testWidgets('stack order with every surface shown (strict)', (tester) async {
     final t = await track(tester);
     await pumpShell(
       tester,
@@ -270,10 +254,7 @@ void main() {
     );
     h.audio.showTrack(t);
     await tester.pumpAndSettle();
-    final stack = find.byKey(AppShell.bottomStackKey);
-    double top(Type type) => tester
-        .getTopLeft(find.descendant(of: stack, matching: find.byType(type)))
-        .dy;
+    double top(Type type) => tester.getTopLeft(find.byType(type)).dy;
     for (final type in [
       PendingEditsBanner,
       StaleDownloadsBanner,
@@ -281,9 +262,7 @@ void main() {
       MiniPlayer,
     ]) {
       expect(
-        tester
-            .getSize(find.descendant(of: stack, matching: find.byType(type)))
-            .height,
+        tester.getSize(find.byType(type)).height,
         greaterThan(0),
         reason: '$type shown',
       );
@@ -291,7 +270,7 @@ void main() {
     expect(top(PendingEditsBanner), lessThan(top(StaleDownloadsBanner)));
     expect(top(StaleDownloadsBanner), lessThan(top(OfflineBanner)));
     expect(top(OfflineBanner), lessThan(top(MiniPlayer)));
-    expect(top(MiniPlayer), lessThan(top(NavigationBar)));
+    expect(top(MiniPlayer), lessThan(top(FrameTabs)));
     await teardownTree(tester);
   });
 
@@ -302,26 +281,10 @@ void main() {
     await tester.tap(find.byType(MiniPlayer));
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsOneWidget);
-    expect(find.byType(NavigationBar).hitTestable(), findsNothing);
-    expect(find.byKey(AppShell.topBarKey).hitTestable(), findsNothing);
+    expect(frameTab('Home').hitTestable(), findsNothing);
+    expect(find.byTooltip('Settings').hitTestable(), findsNothing);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
-    await teardownTree(tester);
-  });
-
-  testWidgets('reduced effects: the tint is opaque', (tester) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(highContrast: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await pumpShell(tester);
-    final tints = tester.widgetList<ColoredBox>(
-      find.descendant(
-        of: find.byType(GlassSurface),
-        matching: find.byType(ColoredBox),
-      ),
-    );
-    expect(tints, isNotEmpty);
-    expect(tints.every((c) => c.color.a == 1.0), isTrue);
     await teardownTree(tester);
   });
 
@@ -341,8 +304,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final msg = tester.getRect(find.text('No downloaded tracks yet.'));
-    final chromeTop = tester.getTopLeft(find.byKey(AppShell.bottomStackKey)).dy;
-    expect(msg.bottom, lessThanOrEqualTo(chromeTop));
+    expect(msg.bottom, lessThanOrEqualTo(topOfFrameBottom(tester)));
     await teardownTree(tester);
   });
 }

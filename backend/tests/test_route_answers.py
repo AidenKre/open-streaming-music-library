@@ -591,7 +591,15 @@ def test_get_track_ok(client: AppClient) -> None:
 
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"uuid_id", "metadata", "created_at", "last_updated", "revision"}
+    assert set(body) == {
+        "uuid_id",
+        "metadata",
+        "created_at",
+        "last_updated",
+        "revision",
+        "master_size",
+        "bits_per_sample",
+    }
     assert body["uuid_id"] == track.uuid_id
     stored = client.app.state.admin_library.get_track_by_uuid(track.uuid_id)
     assert body["revision"] == stored.revision
@@ -672,11 +680,11 @@ def test_patch_name_in_use_answers_409_with_its_own_code(
     assert set(r.json()["detail"]) == {"error", "message", "retryable"}
 
 
-def test_patch_unrelated_file_at_the_new_path_still_answers_500(
+def test_patch_unrelated_file_at_the_new_path_is_refused_for_good(
     client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The real editor: an unrelated file (no track's row names it) stands where
-    # the edit would put the master, so the move is refused as "not placed".
+    # the edit would put the master. An answer worth repeating would be repeated forever.
     monkeypatch.setattr(
         "app.services.track_editor.write_metadata_tags", bound_to(write_metadata_tags)(copying_tags)
     )
@@ -707,9 +715,11 @@ def test_patch_unrelated_file_at_the_new_path_still_answers_500(
         json={"base_revision": 1, "write_mode": "db_and_master", "artist": "New"},
     )
 
-    assert r.status_code == 500
-    assert r.json() == {
-        "detail": "Master file write failed: could not place the master at its new location"
+    assert r.status_code == 409
+    assert r.json()["detail"] == {
+        "error": "name_in_use",
+        "message": "A file is already where a track's file would go. Nothing was changed.",
+        "retryable": False,
     }
     assert occupied.read_bytes() == b"someone else's file"
     assert audio.read_bytes() == master_bytes

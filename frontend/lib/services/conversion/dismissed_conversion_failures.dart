@@ -1,6 +1,5 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/providers/providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The failed conversion jobs the person dismissed from the Conversions
 /// page, kept on this device so a dismissed failure is not shown again after

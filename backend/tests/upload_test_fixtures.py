@@ -30,6 +30,7 @@ class PostOptions(TypedDict, total=False):
 
 class BatchFlags(TypedDict, total=False):
     auto_import: bool
+    import_duplicates: bool
 
 
 class AppClient(Protocol):

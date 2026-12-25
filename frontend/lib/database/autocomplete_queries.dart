@@ -12,7 +12,7 @@ mixin _AutocompleteQueries on _$AppDatabase {
   /// Suggestions for the `artist` and `album_artist` fields.
   Future<List<String>> artistSuggestions(String prefix, {int limit = 8}) {
     return _prefixSuggestions(
-      "SELECT name FROM artists WHERE name_lower LIKE ? ESCAPE '\\' "
+      "SELECT DISTINCT name FROM artists WHERE name_lower LIKE ? ESCAPE '\\' "
       'ORDER BY name LIMIT ?',
       column: 'name',
       pattern: '${_escapeLike(prefix.trim().toLowerCase())}%',

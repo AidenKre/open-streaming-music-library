@@ -6,9 +6,9 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 
 /// Browse-all routes (Home's entry points): each owns a single
-/// back AppBar with the top-bar actions and reuses its page body in
-/// browse-all mode (Downloaded chip + in-page search). Chrome ownership is
-/// here; the bodies own no Scaffold.
+/// back AppBar with the top-bar actions, and reuses its page body in browse-all
+/// mode (Downloaded chip + in-page search).
+/// Chrome ownership is here; the bodies own no Scaffold.
 class _BrowseRoute extends ConsumerWidget {
   const _BrowseRoute({required this.title, required this.body});
 
@@ -27,13 +27,15 @@ class _BrowseRoute extends ConsumerWidget {
   }
 }
 
-/// Every artist, with the chip and artist-only search.
+/// Every artist, with the chip and artist-only search. The root of a tab: it
+/// has no bar of its own, and stands below that of the frame.
 class ArtistsBrowsePage extends StatelessWidget {
   const ArtistsBrowsePage({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const _BrowseRoute(title: 'Artists', body: ArtistsPage(browseAll: true));
+  Widget build(BuildContext context) => const Scaffold(
+    body: SafeArea(bottom: false, child: ArtistsPage(browseAll: true)),
+  );
 }
 
 /// Every album (all artists), with the chip and album-only search.

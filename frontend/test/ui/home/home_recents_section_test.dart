@@ -18,7 +18,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_home_controls.dart';
-import '../../helpers/test_database.dart';
+import '../../helpers/library_seed.dart' show databaseWithAlbum;
 import '../browse_harness.dart';
 
 TrackUI _track(String uuid) => TrackUI(
@@ -52,7 +52,7 @@ void main() {
   late BrowseHarness harness;
 
   setUp(() async {
-    db = testDatabase(closeAtEnd: false);
+    db = await databaseWithAlbum(_album, closeAtEnd: false);
     harness = await BrowseHarness.create(db);
   });
   tearDown(() async {
@@ -70,7 +70,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      harness.wrap(
+      harness.wrapSignedIn(
         inScaffold ? const Scaffold(body: HomePage()) : const HomePage(),
         overrides: [homeControlsProvider.overrideWithValue(fake)],
       ),
@@ -88,7 +88,7 @@ void main() {
   });
 
   group('states', () {
-    testWidgets('settled empty hides the title; the chip stays (O6)', (
+    testWidgets('settled empty hides the title; the chip stays', (
       tester,
     ) async {
       await pumpHome(
@@ -224,7 +224,7 @@ void main() {
     });
   });
 
-  testWidgets('the rail keeps its anchor and offers New activity (O7)', (
+  testWidgets('the rail keeps its anchor and offers New activity', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 10; i++) 't$i'];
