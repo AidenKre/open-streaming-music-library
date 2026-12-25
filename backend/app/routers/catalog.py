@@ -246,9 +246,12 @@ def get_cover_art(
     return FileResponse(
         path,
         media_type=media_type,
-        # The full picture standing in for a thumbnail must not be kept as one.
+        # The full picture standing in for a thumbnail must not be kept as one. The app's
+        # cache stores every answer, and asks again only for one with no-cache.
         headers={
-            "Cache-Control": "private, max-age=31536000, immutable" if size is None else "no-store"
+            "Cache-Control": (
+                "private, max-age=31536000, immutable" if size is None else "no-store, no-cache"
+            )
         },
     )
 

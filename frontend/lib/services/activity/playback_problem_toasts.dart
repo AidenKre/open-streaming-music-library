@@ -38,9 +38,11 @@ class _PlaybackProblemToasts {
       case LocalFileMissing(:final trackUuid):
         _missing.add(trackUuid);
         _window ??= Timer(_missingFilesWindow, _tellMissing);
-      case PlaybackSourceFailed(:final trackUuid, :final kind):
-        unawaited(_tell(trackUuid, (name) => _failureText(kind, name)));
-      case PlaybackTaskFailed() || PlaybackEngineCommandFailed():
+      case PlaybackSourceFailed(trackUuid: final uuid?, :final kind):
+        unawaited(_tell(uuid, (name) => _failureText(kind, name)));
+      case PlaybackSourceFailed() ||
+          PlaybackTaskFailed() ||
+          PlaybackEngineCommandFailed():
         break;
     }
   }
@@ -95,17 +97,19 @@ class _PlaybackProblemToasts {
 }
 
 /// What is said of a failed source of the track [name]. Null for a missing
-/// file: [LocalFileMissing] is published with it.
+/// file: [LocalFileMissing] is published with it. The track may have played for
+/// a while, so no text says that it did not play.
 String? _failureText(SourceFailureKind kind, String? name) {
-  final track = name ?? 'A track';
+  final track = name ?? 'a track';
   return switch (kind) {
     SourceFailureKind.missingLocalFile => null,
     SourceFailureKind.damagedLocalFile =>
-      'The downloaded file of ${name ?? 'a track'} could not be played',
+      'Playback of the downloaded file of $track failed',
     SourceFailureKind.gone =>
-      "$track didn't play. It is no longer on the server.",
+      'Playback of $track failed. It is no longer on the server.',
     SourceFailureKind.transient =>
-      "$track didn't play. It could not be loaded from the server.",
-    SourceFailureKind.unknown => "$track didn't play. The reason is not known.",
+      'Playback of $track failed. It could not be loaded from the server.',
+    SourceFailureKind.unknown =>
+      'Playback of $track failed. The reason is not known.',
   };
 }

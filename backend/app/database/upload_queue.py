@@ -34,6 +34,7 @@ _CLAIM_COLUMNS = (
     "review_version",
     "detected_metadata",
     "auto_import",
+    "import_duplicates",
 )
 
 

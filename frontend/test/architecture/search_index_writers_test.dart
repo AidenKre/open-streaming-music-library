@@ -66,8 +66,7 @@ const _known = {
   // withRowEditsLifted rebuilds the parent indexes when a row changed. The
   // rename changes only the artist and the album of a track, which its entry
   // does not hold; the tags are written by the optimistic edit above.
-  'lib/database/album_edit_rows.dart: UPDATE OR REPLACE albums':
-      'parent rebuild',
+  'lib/database/album_edit_rows.dart: UPDATE albums': 'parent rebuild',
   'lib/database/artist_rename_queries.dart: UPDATE trackmetadata':
       'no indexed column',
   'lib/database/artist_rename_queries.dart: delete(albums': 'parent rebuild',

@@ -145,7 +145,12 @@ var _isNotedHere = false;
 
 Uint8List _noteHere(CoverPrintJob job) {
   _isNotedHere = true;
-  return Uint8List.fromList([job.seed, job.masks.startOf(('b', 400))]);
+  final CoverInks(:text, :first, :second) = job.inks;
+  return Uint8List.fromList([
+    job.seed,
+    job.masks.startOf(('b', 400)),
+    for (final ink in [text, first, second]) (ink.r * 255).round(),
+  ]);
 }
 
 void _runnerTests() {
@@ -163,7 +168,11 @@ void _runnerTests() {
           height: 3,
           ink: Uint8List(12),
         ),
-        paper: const Color(0xFF000000),
+        inks: (
+          text: const Color(0xFF010000),
+          first: const Color(0xFF020000),
+          second: const Color(0xFF030000),
+        ),
         seed: 7,
       );
 
@@ -172,7 +181,7 @@ void _runnerTests() {
         job,
       );
 
-      expect(print, [7, 6]);
+      expect(print, [7, 6, 1, 2, 3]);
       expect(_isNotedHere, isFalse);
     },
   );

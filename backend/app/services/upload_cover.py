@@ -8,6 +8,7 @@ from app.services.cover_art_manager import open_cover_art
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.media_input import demuxer_for
 from app.services.metadata import CoverArtTooLarge, extract_cover_art_bytes, tool_options
+from app.services.upload_errors import upload_cover_unread
 from app.services.uploads import open_review_source
 from app.services.work_pool import Slot
 
@@ -17,12 +18,23 @@ class UploadCover(NamedTuple):
     mime: str
 
 
+def has_no_cover(library: Library, item_uuid: str, uploads_root: Path) -> bool:
+    """Whether the check of the caller's own review_ready item found no picture in it;
+    False too when that is unknown. An item that ``open_preview`` does not serve is
+    the same ``upload_item_not_found``."""
+    source, detected = open_review_source(library, item_uuid, uploads_root)
+    source.close()
+    return detected.get("has_album_art") is False
+
+
 def read_upload_cover(
     library: Library, item_uuid: str, uploads_root: Path, slot: Slot
 ) -> UploadCover | None:
     """The picture of the caller's own review_ready item, read under ``slot`` and
     not stored; None when the file has none that an import would keep. An item that
-    ``open_preview`` does not serve is the same ``upload_item_not_found``."""
+    ``open_preview`` does not serve is the same ``upload_item_not_found``, also when it
+    left the review during the read; any other read that failed is the retryable
+    ``upload_cover_unread``."""
     source, detected = open_review_source(library, item_uuid, uploads_root)
     with source:
         container = detected.get("container")
@@ -34,6 +46,9 @@ def read_upload_cover(
                 data = extract_cover_art_bytes(Path(source.name), input_format=demuxer)
         except CoverArtTooLarge:
             return None
+    if data is None:
+        open_review_source(library, item_uuid, uploads_root)[0].close()
+        raise upload_cover_unread()
     if not data:
         return None
     try:
