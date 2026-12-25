@@ -6,6 +6,8 @@ import 'osml_theme.dart';
 import 'rough_cut.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 const _barWidth = 13.0;
 const _thumbWidth = 5.0;
 const _trackWidth = 3.0;

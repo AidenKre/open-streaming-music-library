@@ -10,8 +10,11 @@ import 'menu_paper.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
+import 'tokens.dart';
 import 'typed_frame.dart';
 import 'window_margins.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// The open [suggestions] below each other on a piece of paper, over the whole
 /// window. It stands below [frame] and is as wide with its marks, or above it
@@ -136,7 +139,7 @@ class _SuggestionState extends State<_Suggestion> {
                         .type(.body)
                         .copyWith(
                           color: context.osml.color(.text),
-                          fontWeight: isHot ? HotGround.wordWeight : null,
+                          fontWeight: isHot ? OsmlWeight.strong : null,
                         ),
                   ),
                 ),

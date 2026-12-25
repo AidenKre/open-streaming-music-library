@@ -9,6 +9,8 @@ import 'osml_theme.dart';
 import 'press.dart';
 import 'printed_box.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The paper of a printed cover that is pasted on the page, and the marks of a
 /// careless press on it: the [print] once in each plate ink, a few pixels out
 /// of place, and a soft glow. All lie under [child], which draws the print

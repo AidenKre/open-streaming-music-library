@@ -7,6 +7,8 @@ import 'rough_cut.dart';
 import 'typed_frame.dart';
 import 'under_print.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 enum _Look { loose, doubleLined, fromBottom, failure }
 
 /// A sheet of paper under [child] that lies over the page, cut along the sides,

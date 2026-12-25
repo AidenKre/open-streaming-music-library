@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'button.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
@@ -7,6 +8,8 @@ import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tick_box.dart';
 import 'tokens.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// Narrows a list to one kind of thing: a tick box and its name,
 /// '[ ] Downloaded', pressed as a whole.
@@ -53,7 +56,7 @@ class Chip extends StatelessWidget {
           child: PressedGround(
             isPressed: states.contains(WidgetState.pressed),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: BoxConstraints(minHeight: Button.leastSize.height),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: _boxAndWords(context.osml, words),

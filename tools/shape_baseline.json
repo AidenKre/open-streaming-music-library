@@ -1010,11 +1010,6 @@
    "source-lines-of-code": 97
   }
  },
- "frontend/lib/ui/widgets/mini_player.dart": {
-  "MiniPlayer.build": {
-   "source-lines-of-code": 139
-  }
- },
  "frontend/lib/ui/widgets/track_tile.dart": {
   "TrackTile.build": {
    "cyclomatic-complexity": 20,

@@ -10,6 +10,8 @@ import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// How much a [NoticeBanner] matters. Each has a sign and an ink of its own,
 /// and a word that a screen reader says before the title.
 enum NoticeSeverity {
@@ -114,7 +116,7 @@ class NoticeBanner extends StatelessWidget {
         ),
         NoticeLines(
           title: title,
-          titleStyle: const TextStyle(fontWeight: FontWeight(650)),
+          titleStyle: const TextStyle(fontWeight: OsmlWeight.strong),
           detail: detail,
           spokenFirst: word,
           left: signsLeft + 38,

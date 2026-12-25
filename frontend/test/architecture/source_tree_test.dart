@@ -21,6 +21,7 @@ void main() {
   _classTests();
   _valueTests();
   _nameTests();
+  _methodTests();
   _numberTests();
   _lengthTests();
   _typeTests();
@@ -204,6 +205,29 @@ set j(int k) {}
     }
   });
 
+  test('a number on either side of a sum is found, one that is compared is '
+      'not', () {
+    for (final number in [
+      'x + 1',
+      'x - 1',
+      'x * 1',
+      'x ~/ 1',
+      'x * (y + 1)',
+      'x << 1',
+      'x ?? 1',
+    ]) {
+      expect(values('final a = $number;'), {
+        'a': {'int'},
+      }, reason: number);
+    }
+    expect(values('final a = x / 1.5;'), {
+      'a': {'double'},
+    });
+    for (final other in ['x > 1', '1 < x', 'x == 1', 'x ?? y']) {
+      expect(values('final a = $other;'), {'a': isEmpty}, reason: other);
+    }
+  });
+
   test('a number handed to a constructor or function is not', () {
     for (final other in ['Coin(1)', 'const Coin(value: 1)', 'mint(1)']) {
       expect(values('final a = $other;'), {'a': isEmpty}, reason: other);
@@ -253,6 +277,42 @@ mixin Coin { Coin operator +(Coin a) => a + b; }
       'Money.operator ==',
       'Coin.operator +',
     ]);
+  });
+}
+
+void _methodTests() {
+  test('a method is read with its type and the names in it, up to its end', () {
+    final file = _file('''
+abstract class Till {
+  final int coins = first();
+  Till() { made(); }
+  @marked
+  int open(Coin a) { return a.count(); }
+  Tray _tray() => second();
+  int get sum;
+  static void close() {}
+  bool operator ==(Object b) => third(b);
+}
+mixin Lock { void lock() => turn(); }
+enum Size { small; int next() => index; }
+void outside() => fourth();
+''');
+
+    expect(
+      [
+        for (final (:type, :name, :names) in file.methods)
+          '$type.$name: ${names.join(' ')}',
+      ],
+      [
+        'Till.open: open Coin a a a.count',
+        'Till._tray: _tray second',
+        'Till.sum: sum',
+        'Till.close: close',
+        'Till.==: Till.operator == Object b third b',
+        'Lock.lock: lock turn',
+        'Size.next: next index',
+      ],
+    );
   });
 }
 

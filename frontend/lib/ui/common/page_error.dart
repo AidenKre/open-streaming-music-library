@@ -50,14 +50,14 @@ class PageError extends StatelessWidget {
       top: 80,
       width: 200,
       height: 200,
-      child: Smudge(strokes: .slanted, place: Offset(200, 240)),
+      child: Smudge(shape: .errorPageTop),
     ),
     Positioned(
       right: 120,
       bottom: 58,
       width: 240,
       height: 240,
-      child: Smudge(place: Offset(1040, 560), seed: -2),
+      child: Smudge(shape: .errorPageFoot),
     ),
   ];
 }

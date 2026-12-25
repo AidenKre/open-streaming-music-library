@@ -6140,7 +6140,7 @@ void main() {
   });
 
   group('PlayCollection', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
     const albumScope = AlbumScope(artistId: 1, albumId: 1);
 
     Future<List<HistoryEvent>> clicks() =>
@@ -6260,9 +6260,9 @@ void main() {
         final outcome = await c
             .read(playbackRequestsProvider)
             .submit(
-              const PlayCollection(
+              PlayCollection(
                 albumScope,
-                [],
+                const [],
                 shuffle: ShuffleStart.random,
                 intent: albumIntent,
               ),
@@ -6297,9 +6297,9 @@ void main() {
         final outcome = await c
             .read(playbackRequestsProvider)
             .submit(
-              const PlayCollection(
+              PlayCollection(
                 albumScope,
-                ['a', 'b'],
+                const ['a', 'b'],
                 shuffle: ShuffleStart.canonical,
                 intent: albumIntent,
               ),
@@ -6337,9 +6337,9 @@ void main() {
       final c = createContainer();
       final requests = c.read(playbackRequestsProvider);
       final collection = requests.submit(
-        const PlayCollection(
+        PlayCollection(
           albumScope,
-          ['a', 'b'],
+          const ['a', 'b'],
           shuffle: ShuffleStart.random,
           intent: albumIntent,
         ),
@@ -6372,9 +6372,9 @@ void main() {
       final outcome = await c
           .read(playbackRequestsProvider)
           .submit(
-            const PlayCollection(
+            PlayCollection(
               albumScope,
-              ['a', 'b'],
+              const ['a', 'b'],
               shuffle: ShuffleStart.canonical,
               intent: albumIntent,
             ),
@@ -6392,7 +6392,7 @@ void main() {
   });
 
   group('PlayCollection random start', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
 
     Future<AlbumScope> album(List<String> uuids) async {
       await fixture.insertAlbum(artist: 'Artist', album: 'Album', uuids: uuids);
@@ -7642,7 +7642,7 @@ void main() {
   });
 
   group('a prepared session gone before activation', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
 
     Future<List<HistoryEvent>> clicks() => (db.select(
       db.historyEvents,
@@ -7660,9 +7660,9 @@ void main() {
       ),
       (
         'PlayCollection',
-        const PlayCollection(
-          AlbumScope(artistId: 1, albumId: 1),
-          ['a', 'b'],
+        PlayCollection(
+          const AlbumScope(artistId: 1, albumId: 1),
+          const ['a', 'b'],
           shuffle: ShuffleStart.canonical,
           intent: albumIntent,
         ),
@@ -7724,9 +7724,9 @@ void main() {
       final outcome = await c
           .read(playbackRequestsProvider)
           .submit(
-            const PlayCollection(
-              AlbumScope(artistId: 1, albumId: 1),
-              ['a', 'b'],
+            PlayCollection(
+              const AlbumScope(artistId: 1, albumId: 1),
+              const ['a', 'b'],
               shuffle: ShuffleStart.canonical,
               intent: albumIntent,
             ),
@@ -7763,7 +7763,7 @@ void main() {
 
   group('catalog removal between prepare '
       'and activation', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
 
     Future<List<HistoryEvent>> clicks() => (db.select(
       db.historyEvents,

@@ -10,6 +10,8 @@ import 'spoken_heading.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 enum SectionHeading {
   /// Small spaced capitals in the first ink.
   plain,
@@ -25,7 +27,7 @@ enum SeeAllInk {
   muted(OsmlColor.textMuted, FontWeight.w400),
 
   /// The ink of a plain heading, slightly bolder than running text.
-  firstInk(OsmlColor.firstInk, FontWeight(520));
+  firstInk(OsmlColor.firstInk, OsmlWeight.medium);
 
   const SeeAllInk(this._color, this._weight);
 

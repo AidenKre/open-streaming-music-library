@@ -4,6 +4,8 @@ import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// A line typed from the left to the right edge of the room it is given, with
 /// a mark missing here and there. It is 12 pixels high, the line in the middle.
 /// A press on it reaches what is behind.
@@ -31,7 +33,7 @@ class _RulePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) =>
-      InkMarks(canvas, weight: FontWeight.w400)
+      InkMarks.kept(canvas, weight: FontWeight.w400)
         ..strikeLine(
           const MarkLine(
             '--------=---~--_-',

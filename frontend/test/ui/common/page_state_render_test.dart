@@ -202,9 +202,9 @@ void _expectSmudges(WidgetTester tester, List<DrawnSmudge> drawn) {
     for (var i = 0; i < drawn.length; i++)
       (tester.widget<Smudge>(found.at(i)), tester.getRect(found.at(i))),
   ]..sort((a, b) => a.$2.center.dx.compareTo(b.$2.center.dx));
-  for (final (index, (:strokes, :middle, :size)) in drawn.indexed) {
+  for (final (index, (:shape, :middle, :size)) in drawn.indexed) {
     final (smudge, at) = smudges[index];
-    expect(smudge.strokes, strokes);
+    expect(smudge.shape, shape);
     expect((at.center - middle).distance, lessThan(12), reason: '$middle');
     expect(at.size.shortestSide, closeTo(size, 12), reason: '$middle');
   }

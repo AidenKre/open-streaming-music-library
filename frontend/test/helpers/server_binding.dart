@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart' show Fake, fail;
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/history_intent.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
@@ -61,6 +63,20 @@ Future<String> seedTestBinding(
   }
   return binding.localBindingId;
 }
+
+/// A click on the album [albumId] of a session that [seedTestBinding] has
+/// bound and reconciled.
+HistoryIntent albumIntentOf(int albumId) => HistoryIntent.forScope(
+  AlbumScope(artistId: 1, albumId: albumId),
+  const ServerBindingRecord(
+    instanceId: testInstanceId,
+    localBindingId: 'token',
+    lastBaseUrl: 'http://test',
+    boundAtMs: 0,
+    catalogReconciled: true,
+    userId: testUserId,
+  ),
+)!;
 
 /// One probe the gate asked a [ControlledGate] for, held until the test
 /// answers it.
