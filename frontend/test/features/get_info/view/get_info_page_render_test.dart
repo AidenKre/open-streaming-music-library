@@ -28,6 +28,7 @@ void main() {
 
   _approvedTests();
   _withoutBellTests();
+  _narrowTests();
   _scrolledTests();
   _factTests();
   _editingTests();
@@ -94,6 +95,20 @@ void _withoutBellTests() {
         'Cancel': Rect.fromLTWH(180, 4, 100, 44),
         'Edit': Rect.fromLTWH(288, 4, 88, 44),
       }),
+    );
+  });
+}
+
+void _narrowTests() {
+  testWidgets('where the buttons only just miss the room beside the bell, the '
+      'title stands as high as on the approved page', (tester) async {
+    await _draw(
+      tester,
+      infoState(),
+      name: 'narrow',
+      windows: const [Size(368, 844)],
+      expectDrawn: (_) =>
+          expectTextsAt(tester, const {'Night Drive': Offset(18, 108)}),
     );
   });
 }

@@ -44,7 +44,8 @@ class PageHeader {
 
   /// Whether [buttons] have room as the [PageSpec.headerButtons] of a page with
   /// a compact [layout], as wide as the window, with a bell that is [bellWidth]
-  /// wide. The [context] is below an [OsmlTextScaleCap].
+  /// wide and the title on a line of its own. The [context] is below an
+  /// [OsmlTextScaleCap].
   static bool hasRoomFor(
     List<Button> buttons,
     BuildContext context,
@@ -54,8 +55,12 @@ class PageHeader {
   }) {
     final (:left, :right) = _compactExitMargins;
     final back = Button(label: exit.label, sign: exit.sign, onTap: () {});
+    // The place of the title is empty there, but has its own gap.
+    const title = 0.0;
     final needed = PageFirstLine.widthOf([
-      for (final button in [back, ...buttons]) button.widthAt(context, layout),
+      back.widthAt(context, layout),
+      title,
+      for (final button in buttons) button.widthAt(context, layout),
       bellWidth,
     ]);
     final window = MediaQuery.sizeOf(context).width;
