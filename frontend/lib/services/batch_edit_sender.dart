@@ -11,6 +11,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
+import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
@@ -193,7 +194,11 @@ class BatchEditSender {
           return RefusedBatch.waits;
         case final BatchEditSaved saved:
           await recordSaved(next.entryId, saved, token);
-          if (await _mayHaveFilesLeft(batch, saved)) onFilesLeft(batch.batchId);
+          if (batch.writeMode == EditWriteMode.dbAndMaster) {
+            await _mayHaveFilesLeft(saved)
+                ? onFilesLeft(batch.batchId)
+                : tellUnchangedFiles(saved, filesLeft: 0);
+          }
           return null;
       }
     } on ServerInstanceChangedException {
@@ -208,7 +213,12 @@ class BatchEditSender {
       // request.
       final isAnswered = e.statusCode < 500 || e.errorCode != null;
       return recordRefusal(
-        (entryId: next.entryId, batchId: batch.batchId, target: batch.target),
+        (
+          entryId: next.entryId,
+          batchId: batch.batchId,
+          target: batch.target,
+          writeMode: batch.writeMode,
+        ),
         e,
         token,
         maybeSaved: next.sentBefore || !isAnswered,
@@ -283,10 +293,19 @@ class BatchEditSender {
     return RefusedBatch.waits;
   }
 
-  /// Whether a file of [batch] that [saved] does not call written may still be:
-  /// the server never writes tags to a WAV file.
-  Future<bool> _mayHaveFilesLeft(BatchEdit batch, BatchEditSaved saved) async {
-    if (batch.writeMode != EditWriteMode.dbAndMaster) return false;
+  /// Tells the person of the files that a batch was to change and never will,
+  /// now that [saved] and the number of [filesLeft] to write are known.
+  void tellUnchangedFiles(BatchEditSaved saved, {required int filesLeft}) {
+    if (!ref.mounted) return;
+    ref.read(unchangedFilesToastProvider)(
+      saved.unwritten,
+      stillToWrite: filesLeft,
+    );
+  }
+
+  /// Whether a file that [saved] does not call written may still be: the server
+  /// never writes tags to a WAV file.
+  Future<bool> _mayHaveFilesLeft(BatchEditSaved saved) async {
     final codecs = await db.codecsOf(saved.unwritten);
     return codecs.any((c) => AudioCodecFamily.of(c) != AudioCodecFamily.pcm);
   }

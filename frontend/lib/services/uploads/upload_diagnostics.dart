@@ -3,6 +3,7 @@
 // their folder, plus rows left by an earlier sign-in, which are never sent.
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -34,6 +35,39 @@ class UploadDiagnostics {
 
   /// Rows of any other binding.
   final int earlierSignIn;
+
+  /// The counts in one line: the one that a person most needs to see.
+  String get summary {
+    if (quarantined > 0) {
+      return countText(
+        quarantined,
+        '1 upload needs your attention',
+        'uploads need your attention',
+      );
+    }
+    if (pending > 0) {
+      return countText(
+        pending,
+        '1 upload waiting to send',
+        'uploads waiting to send',
+      );
+    }
+    if (waitingForFolder > 0) {
+      return countText(
+        waitingForFolder,
+        '1 upload waiting for its folder',
+        'uploads waiting for their folders',
+      );
+    }
+    if (preparing > 0) {
+      return countText(
+        preparing,
+        '1 upload being prepared',
+        'uploads being prepared',
+      );
+    }
+    return 'Nothing waiting to send';
+  }
 }
 
 /// Emits on every change to the upload intents; zeros without a binding.

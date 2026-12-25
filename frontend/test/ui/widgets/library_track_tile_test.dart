@@ -2,11 +2,11 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 

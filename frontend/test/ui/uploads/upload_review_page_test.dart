@@ -6,7 +6,7 @@
 // `Skip edits and import`, `Confirm and import` (confirmation shows the
 // tag-write mode), `Cancel this item`; `More items ready — Refresh`
 // (NewActivityNotice); `View track` only once the UUID resolves, through
-// `openTrackInfo`. The write-tags toggle is disabled when the server says
+// `askForDestination`. The write-tags toggle is disabled when the server says
 // the file can't take tags; unknown support is worded as unknown and left
 // to the server's check (null ≠ false).
 import 'dart:io';
@@ -16,7 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -696,8 +696,10 @@ void main() {
   });
 }
 
-/// The pages that are open on the shown tab.
-List<Destination> _openedPages(WidgetTester tester) =>
-    ProviderScope.containerOf(
-      tester.element(find.byType(UploadReviewPage)),
-    ).read(navigationProvider).pages;
+/// The pages that were asked for through the effects queue.
+List<Destination> _openedPages(WidgetTester tester) => [
+  for (final QueuedEffect(:effect) in ProviderScope.containerOf(
+    tester.element(find.byType(UploadReviewPage)),
+  ).read(effectsQueueProvider))
+    if (effect is DestinationEffect) effect.destination,
+];

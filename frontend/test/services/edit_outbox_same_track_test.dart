@@ -26,6 +26,7 @@ void main() {
   });
 
   _conflictTests(() => h, () => server);
+  _yearOrDateConflictTests(() => h, () => server);
   _ownVersionTests(() => h, () => server);
   _lostAnswerTests(() => h, () => server);
   _yearAndDateTests(() => h, () => server);
@@ -124,6 +125,42 @@ void _conflictTests(_App app, _Server on) {
       expect(await h.entries(), isEmpty);
     });
   });
+}
+
+void _yearOrDateConflictTests(_App app, _Server on) {
+  for (final (name, mine, answer, (year, date)) in [
+    ('year', {'year': 2000}, {'date': '2001-05-01'}, (2001, '2001-05-01')),
+    ('date', {'date': '2000-03-04'}, {'year': 2001}, (2001, '2001')),
+  ]) {
+    test('a $name in conflict is answered by ${answer.keys.single}, which '
+        'replaces both, but not when a title is in conflict too', () async {
+      final (h, server) = (app(), on());
+      await h.editTrack('b', {...mine, 'title': 'Mine'});
+      await h.editTrack('a', mine, mode: EditWriteMode.dbAndMaster);
+      for (final uuid in ['b', 'a']) {
+        server.change(uuid, {'title': 'Theirs'});
+      }
+      await h.outbox.flush();
+      expect(server.conflicts, 2);
+
+      await h.editTrack('b', answer);
+      await h.editTrack('a', answer);
+      expect(await _queue(h), [
+        'conflicted ${{...mine, 'title': 'Mine'}}',
+        'pending $answer',
+        'pending $answer',
+      ]);
+      expect((await h.entries()).last.writeMode, 'db_and_master');
+      await h.outbox.flush();
+      expect([for (final e in await h.entries()) e.uuidId], ['b', 'b']);
+      expect(server.conflicts, 2);
+      expect(server.tracks['a']!.fields, containsPair('title', 'Theirs'));
+      expect(server.valuesOf('year')['a'], year);
+      expect(server.valuesOf('date')['a'], date);
+      expect(await h.shown('a', 'year'), year);
+      expect(await h.shown('a', 'date'), date);
+    });
+  }
 }
 
 void _ownVersionTests(_App app, _Server on) {

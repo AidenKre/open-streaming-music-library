@@ -21,7 +21,7 @@ class HistoryProtocolException implements Exception {
 
 /// A downloaded page holds a different payload for events this device
 /// already has: the page is not applied and the cursor does not move until
-/// the user resolves it ("Keep server version").
+/// the user resolves it ("Keep the server's version").
 class HistoryPayloadConflict implements Exception {
   HistoryPayloadConflict(this.events);
   final List<HistoryServerEvent> events;
@@ -375,9 +375,9 @@ class HistoryRepository {
     }
   });
 
-  /// "Keep server version": archive the local payload, replace it in place
-  /// with [server] (UPDATE, so local_id is kept and history_content bumps),
-  /// clear pending and any failure record, in one transaction.
+  /// "Keep the server's version": archive the local payload, replace it in
+  /// place with [server] (UPDATE, so local_id is kept and history_content
+  /// bumps), clear pending and any failure record, in one transaction.
   Future<void> keepServerVersion(
     String bindingToken,
     HistoryServerEvent server,
@@ -429,7 +429,7 @@ class HistoryRepository {
     String? detail,
   }) async {
     // Only a still-pending event is held back: a response handled after the
-    // event was resolved meanwhile (Keep server version, an echo) would
+    // event was resolved meanwhile (Keep the server's version, an echo) would
     // otherwise leave a failure nothing can clear.
     final pending =
         await (_db.select(_db.historyEvents)..where(
@@ -494,7 +494,7 @@ class HistoryRepository {
     return row == null ? null : _payload(row);
   }
 
-  /// Clears every quarantine except conflicts (only "Keep server version"
+  /// Clears every quarantine except conflicts (only "Keep the server's version"
   /// resolves those), so the events upload again.
   Future<void> clearRetryableFailures(String bindingToken) =>
       _binding.runFenced(bindingToken, () async {

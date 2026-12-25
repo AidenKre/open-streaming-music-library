@@ -5,12 +5,10 @@ import 'package:frontend/ui/session/session_host.dart';
 
 /// Irreversible-confirm bottom sheet for starting a conversion. This is NEW
 /// UI, not a mirror of an existing widget -- the codebase has no
-/// checkbox-gated confirm anywhere (the only other "irreversible action"
-/// dialog, `master_write_confirm_dialog.dart`, is a plain `AlertDialog` with
-/// no checkbox). It borrows the outer shell from `_confirmDisconnect`
-/// (`settings_dialog.dart`) -- a bottom sheet, not a nested `AlertDialog`, so
-/// a back-gesture dismissal can't accidentally pop the parent route -- and
-/// adds a stateful `CheckboxListTile` gate on top (the "I
+/// checkbox-gated confirm anywhere. It borrows the outer shell from
+/// `_confirmDisconnect` (`settings_dialog.dart`) -- a bottom sheet, not a
+/// nested `AlertDialog`, so a back-gesture dismissal can't accidentally pop the
+/// parent route -- and adds a stateful `CheckboxListTile` gate on top (the "I
 /// understand" checkbox).
 ///
 /// The warning copy is chosen from the format matrix (lossless/lossy source

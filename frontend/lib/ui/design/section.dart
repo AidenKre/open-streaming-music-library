@@ -38,12 +38,12 @@ enum SeeAllInk {
 typedef SeeAll = ({String spokenLabel, VoidCallback onTap});
 
 /// The head of a section of a page: its [title], 'See all >' at the right edge
-/// when there is a [seeAll], and a [Rule] below.
+/// when there is a [seeAll], or a [note] there, and a [Rule] below.
 ///
 /// It is as wide as the room it is given. The heading stands in the same place
-/// with and without [seeAll]; at a text scale of 100% its middle is 24 pixels
+/// with and without them; at a text scale of 100% its middle is 24 pixels
 /// below the top, and the rule is 16 pixels below that. A title that is too
-/// long wraps beside 'See all >', and the section grows with it.
+/// long wraps beside them, and the section grows with it.
 ///
 /// A screen reader reads [title] as it is written, as a heading.
 class Section extends StatelessWidget {
@@ -53,13 +53,20 @@ class Section extends StatelessWidget {
     this.heading = SectionHeading.plain,
     this.seeAll,
     this.seeAllInk = SeeAllInk.muted,
+    this.note,
     this.ruled = true,
-  });
+  }) : assert(
+         note == null || seeAll == null,
+         'Only one of the two stands at the right end.',
+       );
 
   final String title;
   final SectionHeading heading;
   final SeeAll? seeAll;
   final SeeAllInk seeAllInk;
+
+  /// A detail at the right end, such as the order of the rows: 'Largest first'.
+  final String? note;
 
   /// Whether the [Rule] is there.
   final bool ruled;
@@ -106,6 +113,13 @@ class Section extends StatelessWidget {
               ),
               if (seeAll case final seeAll?)
                 _SeeAllAction(seeAll, ink: seeAllInk),
+              if (note case final note?)
+                Text(
+                  note,
+                  style: context.osml
+                      .type(.detail)
+                      .copyWith(color: context.osml.color(.textMuted)),
+                ),
             ],
           ),
         ),

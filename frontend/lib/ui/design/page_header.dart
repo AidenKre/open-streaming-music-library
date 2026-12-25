@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'button.dart';
+import 'layout.dart';
 import 'osml_theme.dart';
 import 'page_first_line.dart';
 import 'page_head_line.dart';
@@ -7,6 +9,7 @@ import 'page_spec.dart';
 import 'page_title_block.dart';
 import 'refresh_button.dart';
 import 'rule.dart';
+import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 /// Keep the state of the parts that have another place on a wide layout, such
@@ -35,6 +38,35 @@ class PageHeader {
     required this.onExit,
     required this.keys,
   });
+
+  /// The margins of the first line of a compact page with a [PageSpec.exit].
+  static const _compactExitMargins = (left: 10.0, right: 16.0);
+
+  /// Whether [buttons] have room as the [PageSpec.headerButtons] of a page with
+  /// a compact [layout], as wide as the window, with a bell that is [bellWidth]
+  /// wide and the title on a line of its own. The [context] is below an
+  /// [OsmlTextScaleCap].
+  static bool hasRoomFor(
+    List<Button> buttons,
+    BuildContext context,
+    OsmlLayout layout, {
+    required PageExit exit,
+    required double bellWidth,
+  }) {
+    final (:left, :right) = _compactExitMargins;
+    final back = Button(label: exit.label, sign: exit.sign, onTap: () {});
+    // The place of the title is empty there, but has its own gap.
+    const title = 0.0;
+    final needed = PageFirstLine.widthOf([
+      back.widthAt(context, layout),
+      title,
+      for (final button in buttons) button.widthAt(context, layout),
+      bellWidth,
+    ]);
+    final window = MediaQuery.sizeOf(context).width;
+    final safeAreas = MediaQuery.paddingOf(context).horizontal;
+    return left + needed + right <= window - safeAreas;
+  }
 
   final PageSpec _spec;
   final bool isWide;
@@ -190,7 +222,7 @@ class PageHeader {
     child: Rule(color: .borderStrong, seed: 14),
   );
 
-  double get _right => isWide ? 40 : 16;
+  double get _right => isWide ? 40 : _compactExitMargins.right;
 
   Widget _line(Widget child, {double? left, double? right, double after = 4}) =>
       Padding(
@@ -245,7 +277,11 @@ class PageHeader {
     true when _title != null && _tabs != null => (left: 40, top: 0, height: 56),
     // The words of the tabs begin 12 pixels after their edge.
     true => (left: _title == null ? 28 : 40, top: 4, height: 60),
-    false when _spec.exit != null => (left: 10, top: 2, height: 56),
+    false when _spec.exit != null => (
+      left: _compactExitMargins.left,
+      top: 2,
+      height: 56,
+    ),
     false when _leading != null => (left: 16, top: 4, height: 56),
     false => (left: 18, top: 6, height: 60),
   };

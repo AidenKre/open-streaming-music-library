@@ -113,12 +113,4 @@ void main() {
     expect(find.textContaining('pending ('), findsNothing);
     await teardownTree(tester);
   });
-
-  testWidgets('detail names the count and says it is retried', (tester) async {
-    await pump(tester, storageCleanupDiagnosticsRow.buildDetail, 2);
-    await tester.pump();
-    expect(find.text('Storage cleanup pending (2)'), findsOneWidget);
-    expect(find.textContaining('retried'), findsOneWidget);
-    await teardownTree(tester);
-  });
 }

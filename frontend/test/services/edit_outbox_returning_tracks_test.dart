@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/services/edit_outbox.dart';
+import 'package:frontend/services/track_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -40,6 +41,7 @@ void main() {
   _readOnceTests(() => h, () => server);
   _rebuildTests();
   _stoppedRunTests(() => h, () => server);
+  _stoppedSearchTests(() => h, () => server);
   _propertyTests(() => h, () => server);
 }
 
@@ -502,64 +504,145 @@ void _rebuildTests() {
 
   test(
     "taking the server's version of more tracks than are finished together "
-    'rebuilds the search entries of artists and albums as often as of 5',
+    'rebuilds the search entries of artists and albums once for each group',
     () async {
       expect(
         await _rebuildsOfTakeServer(2 * EditOutbox.takeServerChunk + 1),
-        await _rebuildsOfTakeServer(5),
+        // Two groups more, each with a statement for artists and one for
+        // albums.
+        await _rebuildsOfTakeServer(5) + 2 * 2,
       );
     },
   );
 }
 
+const _longAlbum = AlbumScope(artistId: 8, albumId: 20);
+
+/// The person's genre 'Jazz' for [_longAlbum] with the tracks [uuids], each of
+/// which another device gave [theirs]: in conflict. The batch's id.
+Future<String> _longAlbumConflict(
+  EditOutboxHarness h,
+  EditServer server,
+  List<String> uuids,
+  Map<String, Object?> theirs,
+) async {
+  for (final uuid in uuids) {
+    server.add(placedTrack(uuid, (8, 'Big'), (20, 'Long')));
+  }
+  await h.sync();
+  await h.outbox.sendBatches();
+  final edit = await h.editAll(
+    _longAlbum,
+    uuids,
+    {'genre': 'Jazz'},
+    revisions: {for (final u in uuids) u: (await h.track(u)).revision!},
+  );
+  for (final uuid in uuids) {
+    server.change(uuid, theirs);
+  }
+  await h.outbox.flush();
+  return edit;
+}
+
+/// Takes the server's version of the batch [edit], and the app is gone while
+/// the first track after a whole group is read. The app started again.
+Future<EditOutboxHarness> _stopAfterFirstGroup(
+  EditOutboxHarness h,
+  EditServer server,
+  String edit,
+) async {
+  final http = server.http;
+  final read = http.onGetTrack;
+  http.onGetTrack = (uuid) {
+    if (http.requestsMatching('GET /tracks/t').length >
+        EditOutbox.takeServerChunk) {
+      h.container.dispose();
+    }
+    return read(uuid);
+  };
+  final id = (await h.batchEntry(edit)).id;
+  await expectLater(
+    h.outbox.resolveTakeServer(id),
+    throwsA(anything),
+    reason: 'the app is gone while the answer comes',
+  );
+  http.onGetTrack = read;
+  http.requests.clear();
+  return EditOutboxHarness.online(h.db, server);
+}
+
 void _stoppedRunTests(_App app, _Server server) {
   test("an app that is stopped while it takes the server's version of many "
       'tracks does not read those it has finished again', () async {
-    const chunk = EditOutbox.takeServerChunk;
-    final uuids = [for (var i = 0; i < chunk + 3; i++) 't$i'];
-    for (final uuid in uuids) {
-      server().add(placedTrack(uuid, (8, 'Big'), (20, 'Long')));
-    }
     final h = app();
-    await h.sync();
-    await h.outbox.sendBatches();
-    final edit = await h.editAll(
-      const AlbumScope(artistId: 8, albumId: 20),
-      uuids,
-      {'genre': 'Jazz'},
-      revisions: {for (final u in uuids) u: (await h.track(u)).revision!},
-    );
-    for (final uuid in uuids) {
-      server().change(uuid, {'title': 'Theirs'});
-    }
-    await h.outbox.flush();
+    final uuids = [
+      for (var i = 0; i < EditOutbox.takeServerChunk + 3; i++) 't$i',
+    ];
+    final edit = await _longAlbumConflict(h, server(), uuids, {
+      'title': 'Theirs',
+    });
+    final restarted = await _stopAfterFirstGroup(h, server(), edit);
+    expect(await restarted.revisionsOf(edit), hasLength(3));
 
-    final http = server().http;
-    final read = http.onGetTrack;
-    http.onGetTrack = (uuid) {
-      if (http.requestsMatching('GET /tracks/t').length > chunk) {
-        h.container.dispose();
-      }
-      return read(uuid);
-    };
-    final id = (await h.batchEntry(edit)).id;
-    await expectLater(
-      h.outbox.resolveTakeServer(id),
-      throwsA(anything),
-      reason: 'the app is gone while the answer comes',
-    );
-    expect(await h.revisionsOf(edit), hasLength(3));
-
-    http.onGetTrack = read;
-    http.requests.clear();
-    final restarted = EditOutboxHarness.online(h.db, server());
     await restarted.outbox.retryTakeServerResolutions();
-    expect(http.requestsMatching('GET /tracks/t'), hasLength(3));
+    expect(server().http.requestsMatching('GET /tracks/t'), hasLength(3));
     expect(await restarted.entries(), isEmpty);
     for (final uuid in [uuids.first, uuids.last]) {
       expect(await restarted.shown(uuid, 'title'), 'Theirs');
       expect(await restarted.shown(uuid, 'genre'), isNull);
     }
+  });
+}
+
+void _stoppedSearchTests(_App app, _Server server) {
+  test('the search finds the album and artist that the server moved many '
+      "tracks to, also when the app is stopped while it takes the server's "
+      'version of them', () async {
+    final h = app();
+    final uuids = [
+      for (var i = 0; i < EditOutbox.takeServerChunk + 1; i++) 't$i',
+    ];
+    final edit = await _longAlbumConflict(h, server(), uuids, {
+      'artist': 'Fresh',
+      'album_artist': 'Fresh',
+      'album': 'Newer',
+    });
+    final restarted = await _stopAfterFirstGroup(h, server(), edit);
+    final moved = server().tracks[uuids.first]!;
+    expect(await restarted.foundAlbums('Newer'), {moved.albumId});
+    expect(await restarted.foundArtists('Fresh'), {moved.artistId});
+
+    await restarted.outbox.retryTakeServerResolutions();
+    expect(await restarted.entries(), isEmpty);
+    expect(await restarted.foundAlbums('Newer'), {moved.albumId});
+    expect(await restarted.foundAlbums('Long'), isEmpty);
+    expect(await restarted.foundArtists('Fresh'), {moved.artistId});
+  });
+
+  test('the search finds the album of a last track that a stopped app had '
+      'stored and not finished', () async {
+    final h = app();
+    final uuids = [
+      for (var i = 0; i < EditOutbox.takeServerChunk + 1; i++) 't$i',
+    ];
+    // They are read in the order of their ids.
+    final last = ([...uuids]..sort()).last;
+    final edit = await _longAlbumConflict(h, server(), uuids, {
+      'album': 'Newer',
+    });
+    server().change(last, {'album': 'Alone'});
+    final restarted = await _stopAfterFirstGroup(h, server(), edit);
+    expect((await restarted.revisionsOf(edit)).keys, [last]);
+    // What the stopped run writes of a track before it finishes its group.
+    await restarted.container
+        .read(trackSyncProvider.notifier)
+        .refreshTrack(last, rebuildParentFts: false);
+
+    await restarted.outbox.retryTakeServerResolutions();
+    expect(await restarted.entries(), isEmpty);
+    expect(await restarted.foundAlbums('Alone'), {
+      server().tracks[last]!.albumId,
+    });
   });
 }
 

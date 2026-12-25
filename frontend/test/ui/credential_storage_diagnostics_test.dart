@@ -59,7 +59,7 @@ void main() {
   testWidgets('says the fallback file is in use, and why', (tester) async {
     secure.makeUnusable();
     await tester.runAsync(() => store.save(_alice));
-    await pump(tester, credentialStorageDiagnosticsRow.buildDetail);
+    await pump(tester, credentialStorageDiagnosticsRow.buildSummary);
     expect(find.textContaining('owner-only file'), findsOneWidget);
     expect(find.textContaining('-34018'), findsOneWidget);
     expect(find.textContaining('api-token-A'), findsNothing);
@@ -76,7 +76,7 @@ void main() {
 
   testWidgets('follows the store when its status changes', (tester) async {
     await tester.runAsync(() => store.save(_alice));
-    await pump(tester, credentialStorageDiagnosticsRow.buildDetail);
+    await pump(tester, credentialStorageDiagnosticsRow.buildSummary);
     expect(find.textContaining('owner-only file'), findsNothing);
     secure.makeUnusable();
     await tester.runAsync(() => store.save(_alice));

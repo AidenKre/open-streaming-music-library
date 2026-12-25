@@ -25,6 +25,7 @@ void main() {
   _savedTests(() => rig);
   _refusedTests(() => rig);
   _unreadTests(() => rig);
+  _proxyTests(() => rig);
   _openAnswerTest(() => rig);
   _filesTests(() => rig);
   _filesIntervalTests(() => rig);
@@ -428,6 +429,28 @@ void _filesIntervalTests(_GetRig get) {
 
     await rig.askAgain();
     expect(rig.server.asked.skip(before + 6), [running, saved]);
+  });
+}
+
+void _proxyTests(_GetRig get) {
+  test('a batch the server saves in the background is still asked about, and '
+      'not sent again, after a proxy answered that it is not found', () async {
+    final rig = get();
+    final (id, background) = await rig.sendAccepted();
+    rig.server.http
+      ..proxyPage = '{"detail": "Not Found"}'
+      ..proxiedRequests = 'GET /tracks/batch-edit/';
+    await rig.app.outbox.sendBatches();
+    expect((await rig.app.batchEntry(id)).status, 'sent');
+    expect(await rig.app.shown('b', 'genre'), 'Jazz');
+
+    rig.server.http.proxyPage = null;
+    background.save();
+    await rig.app.outbox.sendBatches();
+    await rig.app.outbox.flush();
+    expect(rig.server.batches, hasLength(1));
+    expect(rig.server.saved, [id]);
+    expect(await rig.app.entries(), isEmpty);
   });
 }
 

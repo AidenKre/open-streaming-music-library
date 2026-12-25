@@ -99,6 +99,7 @@ final class GetInfoFacts extends ValueEqual {
     required this.deviceBytes,
     required this.deviceQuality,
     required this.path,
+    this.isDownloadDamaged = false,
   });
 
   /// As a person reads it: 'FLAC'.
@@ -114,8 +115,11 @@ final class GetInfoFacts extends ValueEqual {
   /// The size of the file on the server.
   final int? serverBytes;
 
-  /// Whether the track is downloaded.
+  /// Whether the track is downloaded, and plays from this device.
   final bool isOnDevice;
+
+  /// Whether there is a download that does not play.
+  final bool isDownloadDamaged;
 
   /// The size of the download. Null too when there is none.
   final int? deviceBytes;
@@ -137,6 +141,7 @@ final class GetInfoFacts extends ValueEqual {
     channels,
     serverBytes,
     isOnDevice,
+    isDownloadDamaged,
     deviceBytes,
     deviceQuality,
     path,

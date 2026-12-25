@@ -37,3 +37,7 @@ final ownedFileCleanupPendingCountProvider = StreamProvider<int>((ref) {
       .watchSingle()
       .map((row) => row.read<int>('n'));
 });
+
+/// How the clean-up stands while [pending] rows are waiting.
+String storageCleanupText(int pending) =>
+    pending > 0 ? 'Storage cleanup pending ($pending)' : 'Nothing pending';

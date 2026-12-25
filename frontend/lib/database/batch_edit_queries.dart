@@ -36,7 +36,12 @@ final class UnagreedMerge extends NextBatch {
 }
 
 /// A batch the server accepted and saves in the background.
-typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
+typedef SentBatch = ({
+  int entryId,
+  String batchId,
+  CollectionScope target,
+  EditWriteMode writeMode,
+});
 
 /// Which queued edit is sent next, and what each answer to a batch does with it
 /// and with the edits behind it.
@@ -305,7 +310,12 @@ mixin _BatchEditQueries
   /// The batches the server saves in the background, in their order.
   Future<List<SentBatch>> sentBatches() async => [
     for (final entry in await _sentBatches().get())
-      (entryId: entry.id, batchId: entry.batchId!, target: _targetOf(entry)),
+      (
+        entryId: entry.id,
+        batchId: entry.batchId!,
+        target: _targetOf(entry),
+        writeMode: EditWriteMode.fromWire(entry.writeMode),
+      ),
   ];
 
   /// Live form of [sentBatches], as the entries of the queue.
@@ -622,29 +632,21 @@ mixin _BatchEditQueries
 
   /// [uuids] show what the server has. Does nothing when entry [entryId] is not
   /// a "take server". Returns whether the entry is finished, with no track
-  /// left. Without [rebuildParentFts] the caller rebuilds the search entries of
-  /// artists and albums.
-  Future<bool> finishTakeServer(
-    int entryId,
-    Set<String> uuids, {
-    bool rebuildParentFts = true,
-  }) => transaction(() async {
-    final entry =
-        await (select(pendingEdits)
-              ..where((t) => t.id.equals(entryId))
-              ..where((t) => t.status.equals(PendingEditStatus.takeServer)))
-            .getSingleOrNull();
-    if (entry == null) return false;
-    await _alignLaterBatches(
-      entry,
-      only: uuids,
-      rebuildParentFts: rebuildParentFts,
-    );
-    await _removeFromBatch(entryId, uuids);
-    if (await _hasTracks(entryId)) return false;
-    await deleteEdit(entryId);
-    return true;
-  });
+  /// left. The caller rebuilds the search entries of artists and albums.
+  Future<bool> finishTakeServer(int entryId, Set<String> uuids) =>
+      transaction(() async {
+        final entry =
+            await (select(pendingEdits)
+                  ..where((t) => t.id.equals(entryId))
+                  ..where((t) => t.status.equals(PendingEditStatus.takeServer)))
+                .getSingleOrNull();
+        if (entry == null) return false;
+        await _alignLaterBatches(entry, only: uuids, rebuildParentFts: false);
+        await _removeFromBatch(entryId, uuids);
+        if (await _hasTracks(entryId)) return false;
+        await deleteEdit(entryId);
+        return true;
+      });
 
   /// The person took the server's version of [uuid], which is [revision]: the
   /// edits of it made after the one they gave up build on that version.

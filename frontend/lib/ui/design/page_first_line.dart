@@ -40,6 +40,10 @@ class PageFirstLine
     this.end = const [],
   });
 
+  /// How wide parts of these [widths] are beside each other.
+  static double widthOf(List<double> widths) =>
+      widths.fold(-_gap, (sum, width) => sum + _gap + width);
+
   final FirstLineMeasures measures;
   final List<Widget> start;
   final Widget title;

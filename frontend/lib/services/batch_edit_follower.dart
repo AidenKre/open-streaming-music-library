@@ -6,6 +6,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_permission_text.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
@@ -180,6 +181,10 @@ class BatchEditFollower {
       if (!sender.mayAsk(token)) return again;
       final answer = await _read(() => sender.api.batchEditStatus(batchId));
       if (answer case BatchEditSaved(:final filesLeft?)) {
+        final isFirstNumber = _told.filesLeft[batchId] == null;
+        if (isFirstNumber) {
+          sender.tellUnchangedFiles(answer, filesLeft: filesLeft);
+        }
         _tellFiles(batchId, filesLeft);
       } else {
         isUnread = true;
@@ -234,7 +239,12 @@ class BatchEditFollower {
       case BatchEditSaved(:final filesLeft):
         await sender.recordSaved(batch.entryId, answer, token);
         _tellEnded(batchId);
-        if (filesLeft != null) _tellFiles(batchId, filesLeft);
+        if (filesLeft != null) {
+          if (batch.writeMode == EditWriteMode.dbAndMaster) {
+            sender.tellUnchangedFiles(answer, filesLeft: filesLeft);
+          }
+          _tellFiles(batchId, filesLeft);
+        }
         onOutOfTheWay();
         return true;
     }
@@ -262,6 +272,7 @@ class BatchEditFollower {
   /// Whether [e] is how the server ended the batch. Any other answer, such as
   /// a proxy's or that of a busy database, is about the question alone.
   static bool _isRefusal(ApiException e) =>
+      e.servedBy != null &&
       (e.details != null || e.hasStringDetail) &&
       !const {401, 403, 408, 429}.contains(e.statusCode) &&
       e.errorCode != databaseBusyCode;

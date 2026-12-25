@@ -1,5 +1,16 @@
 import 'dart:async';
 
+import 'package:riverpod/riverpod.dart';
+
+/// The search text of a provider that holds nothing else: it tells the
+/// listeners of the provider each time the text became another one, and ends
+/// with it.
+SearchText startSearchText(Ref ref) {
+  final searchText = SearchText(onChanged: (_) => ref.notifyListeners());
+  ref.onDispose(searchText.dispose);
+  return searchText;
+}
+
 /// The search text of a list: what is typed counts once the typing pauses for
 /// [wait].
 class SearchText {

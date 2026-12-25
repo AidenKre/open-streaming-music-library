@@ -61,6 +61,7 @@ GetInfoFacts _factsOf(TrackUI track) => GetInfoFacts(
   channels: track.channels,
   serverBytes: track.masterSizeBytes,
   isOnDevice: track.isDownloaded,
+  isDownloadDamaged: track.isDownloadDamaged,
   deviceBytes: track.fileSizeBytes,
   deviceQuality: qualityLabelOrNull(track.downloadedQuality),
   path: track.localPathLabel,

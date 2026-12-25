@@ -250,9 +250,9 @@ class ScenarioItems {
   }
 }
 
-/// Reads an artist, the tracks of an album and the lists of the library from
-/// [ScenarioItems]. Anything else fails: the scenarios have it from the
-/// providers that [ScenarioItems] overrides.
+/// Reads an artist, a track, the tracks of an album and the lists of the
+/// library from [ScenarioItems]. Anything else fails: the scenarios have it
+/// from the providers that [ScenarioItems] overrides.
 class _ScenarioLibrary implements BrowseRepository {
   _ScenarioLibrary(this._items);
 
@@ -312,6 +312,9 @@ class _ScenarioLibrary implements BrowseRepository {
     LibraryScope scope, {
     required bool offline,
   }) async => _items.tracksOf(scope);
+
+  @override
+  Future<TrackUI?> getTrack(String uuidId) async => _items._trackNow(uuidId);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
