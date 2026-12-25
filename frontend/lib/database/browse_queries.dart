@@ -26,10 +26,10 @@ mixin _BrowseQueries on _$AppDatabase {
     if (withAlbums || singlesOnly) {
       from += ' LEFT JOIN albums AS a ON tm.album_id = a.id';
     }
-    final ftsQuery = prepareFtsQuery(filter.text);
-    if (ftsQuery.isNotEmpty) {
-      from += _foundJoin('fts_tracks', 'tm.rowid');
-      vars.add(Variable.withString(ftsQuery));
+    if (_SearchTable.tracks.matches(filter.text)
+        case (final rows, final text)?) {
+      from += _foundJoin(rows, 'tm.rowid');
+      vars.add(text);
     }
 
     for (final param in filter.searchParams) {
@@ -243,7 +243,7 @@ mixin _BrowseQueries on _$AppDatabase {
     required int? limit,
     required int offset,
   }) {
-    final column = _parentOf(query.kind).trackColumn;
+    final column = _parentOf(query.kind).index.trackColumn;
     final joins = _OrderJoin.ofAll(orderColumns);
     final withAddedAt = joins.contains(_OrderJoin.newest);
     final (rows, vars) = _parentRows(
@@ -285,12 +285,13 @@ mixin _BrowseQueries on _$AppDatabase {
     final parent = _parentOf(query.kind);
     var from = 'FROM $source AS a$joins';
     final vars = <Variable>[];
-    final whereClauses = [_hasTrack(parent.trackColumn, 'a.id', query.filters)];
+    final whereClauses = [
+      _hasTrack(parent.index.trackColumn, 'a.id', query.filters),
+    ];
 
-    final ftsQuery = prepareFtsQuery(query.searchText);
-    if (ftsQuery.isNotEmpty) {
-      from += _foundJoin(parent.index, 'a.id');
-      vars.add(Variable.withString(ftsQuery));
+    if (parent.index.matches(query.searchText) case (final rows, final text)?) {
+      from += _foundJoin(rows, 'a.id');
+      vars.add(text);
     }
     if (query.artistId case final artistId?) {
       whereClauses.add('a.${parent.artistColumn} = ?');
@@ -302,18 +303,17 @@ mixin _BrowseQueries on _$AppDatabase {
     return ('$from WHERE ${whereClauses.join(' AND ')}', vars);
   }
 
-  static ({String table, String index, String trackColumn, String artistColumn})
-  _parentOf(MediaKind kind) => switch (kind) {
+  static ({String table, _SearchTable index, String artistColumn}) _parentOf(
+    MediaKind kind,
+  ) => switch (kind) {
     MediaKind.artists => (
       table: 'artists',
-      index: 'fts_artists',
-      trackColumn: 'artist_id',
+      index: _SearchTable.artists,
       artistColumn: 'id',
     ),
     MediaKind.albums => (
       table: 'albums',
-      index: 'fts_albums',
-      trackColumn: 'album_id',
+      index: _SearchTable.albums,
       artistColumn: 'artist_id',
     ),
     MediaKind.singles ||
@@ -641,10 +641,47 @@ mixin _BrowseQueries on _$AppDatabase {
     ).watch();
   }
 
-  /// The best [limitPerType] matches per requested kind, in FTS rank order.
-  /// Each ranked query reads ONE row beyond the limit: the extra row is never
-  /// returned, it only sets that kind's `more…` flag (more matches exist than
-  /// are returned).
+  /// The rowids of the best [limit] matches of [text] in [table], the best
+  /// first, and whether there are more: it reads one row beyond the limit. The
+  /// Downloaded filter counts before the limit, or a downloaded match ranked
+  /// below it would be missed.
+  Future<({List<int> ids, bool more})> _bestMatches(
+    _SearchTable table,
+    String text, {
+    required int limit,
+    required bool downloadedOnly,
+  }) async {
+    final matches = table.matches(text);
+    if (matches == null) return (ids: const <int>[], more: false);
+    final (rows, asked) = matches;
+    final downloaded = downloadedOnly
+        ? 'WHERE ${hasDownloadedTrack(table.trackColumn, 'found.match_id')} '
+        : '';
+    final found = await customSelect(
+      'SELECT match_id FROM ($rows) AS found $downloaded'
+      'ORDER BY match_rank, match_id LIMIT ?',
+      variables: [asked, Variable.withInt(limit + 1)],
+      readsFrom: {},
+    ).map((row) => row.read<int>('match_id')).get();
+    return (ids: found.take(limit).toList(), more: found.length > limit);
+  }
+
+  Future<List<QueryRow>> _getTracksByRowids(List<int> rowids) async {
+    if (rowids.isEmpty) return const [];
+    final rows = await customSelect(
+      'SELECT $trackSelectColumns, tm.rowid AS _tm_rowid '
+      'FROM trackmetadata AS tm '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'WHERE tm.rowid IN (${_placeholders(rowids.length)})',
+      variables: rowids.map(Variable.withInt).toList(),
+      readsFrom: {trackmetadata, tracks},
+    ).get();
+    final byRowid = {for (final row in rows) row.read<int>('_tm_rowid'): row};
+    return [for (final rowid in rowids) ?byRowid[rowid]];
+  }
+
+  /// The best [limitPerType] matches per requested kind, the best first, and
+  /// per kind whether more match.
   Future<
     ({
       List<QueryRow> tracks,
@@ -663,122 +700,31 @@ mixin _BrowseQueries on _$AppDatabase {
     int limitPerType = 10,
     bool downloadedOnly = false,
   }) async {
-    final ftsQuery = prepareFtsQuery(query);
-    if (ftsQuery.isEmpty) {
-      return (
-        tracks: <QueryRow>[],
-        artists: <QueryRow>[],
-        albums: <QueryRow>[],
-        moreTracks: false,
-        moreArtists: false,
-        moreAlbums: false,
-      );
-    }
-
-    final resultTracks = <QueryRow>[];
-    final resultArtists = <QueryRow>[];
-    final resultAlbums = <QueryRow>[];
-    var moreTracks = false;
-    var moreArtists = false;
-    var moreAlbums = false;
-
-    // When downloadedOnly, the filter is applied INSIDE the FTS query, before
-    // LIMIT — otherwise a downloaded match ranked below limitPerType would be
-    // dropped before we ever see it.
-    final trackDownloadedFilter = downloadedOnly
-        ? ' AND ${hasDownloadedTrack('rowid', 'fts_tracks.rowid')}'
-        : '';
-    final artistDownloadedFilter = downloadedOnly
-        ? ' AND ${hasDownloadedTrack('artist_id', 'fts_artists.rowid')}'
-        : '';
-    final albumDownloadedFilter = downloadedOnly
-        ? ' AND ${hasDownloadedTrack('album_id', 'fts_albums.rowid')}'
-        : '';
-
-    if (searchTracks) {
-      final ftsRows = await customSelect(
-        'SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ?'
-        '$trackDownloadedFilter ORDER BY rank, rowid LIMIT ?',
-        variables: [
-          Variable.withString(ftsQuery),
-          Variable.withInt(limitPerType + 1),
-        ],
-        readsFrom: {},
-      ).get();
-      moreTracks = ftsRows.length > limitPerType;
-      final shownRows = ftsRows.take(limitPerType).toList();
-      if (shownRows.isNotEmpty) {
-        final trackIds = shownRows.map((r) => r.read<int>('rowid')).toList();
-        final placeholders = List.filled(trackIds.length, '?').join(', ');
-        final vars = trackIds.map(Variable.withInt).toList();
-        final fullRows = await customSelect(
-          'SELECT $trackSelectColumns, tm.rowid AS _tm_rowid '
-          'FROM trackmetadata AS tm '
-          'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
-          'WHERE tm.rowid IN ($placeholders)',
-          variables: vars,
-          readsFrom: {trackmetadata, tracks},
-        ).get();
-        final idOrder = {
-          for (var i = 0; i < trackIds.length; i++) trackIds[i]: i,
-        };
-        final sorted = List<QueryRow>.from(fullRows)
-          ..sort(
-            (a, b) => (idOrder[a.read<int>('_tm_rowid')] ?? 999).compareTo(
-              idOrder[b.read<int>('_tm_rowid')] ?? 999,
-            ),
-          );
-        resultTracks.addAll(sorted);
-      }
-    }
-
-    if (searchArtists) {
-      final ftsRows = await customSelect(
-        'SELECT rowid FROM fts_artists WHERE fts_artists MATCH ?'
-        '$artistDownloadedFilter ORDER BY rank, rowid LIMIT ?',
-        variables: [
-          Variable.withString(ftsQuery),
-          Variable.withInt(limitPerType + 1),
-        ],
-        readsFrom: {},
-      ).get();
-      moreArtists = ftsRows.length > limitPerType;
-      final shownRows = ftsRows.take(limitPerType).toList();
-      if (shownRows.isNotEmpty) {
-        final artistIds = shownRows.map((r) => r.read<int>('rowid')).toList();
-        resultArtists.addAll(
-          await getArtistsByIds(artistIds, downloadedArtOnly: downloadedOnly),
-        );
-      }
-    }
-
-    if (searchAlbums) {
-      final ftsRows = await customSelect(
-        'SELECT rowid FROM fts_albums WHERE fts_albums MATCH ?'
-        '$albumDownloadedFilter ORDER BY rank, rowid LIMIT ?',
-        variables: [
-          Variable.withString(ftsQuery),
-          Variable.withInt(limitPerType + 1),
-        ],
-        readsFrom: {},
-      ).get();
-      moreAlbums = ftsRows.length > limitPerType;
-      final shownRows = ftsRows.take(limitPerType).toList();
-      if (shownRows.isNotEmpty) {
-        final albumIds = shownRows.map((r) => r.read<int>('rowid')).toList();
-        resultAlbums.addAll(
-          await getAlbumsByIds(albumIds, downloadedArtOnly: downloadedOnly),
-        );
-      }
-    }
-
+    Future<({List<int> ids, bool more})> best(
+      _SearchTable table, {
+      required bool asked,
+    }) => _bestMatches(
+      table,
+      asked ? query : '',
+      limit: limitPerType,
+      downloadedOnly: downloadedOnly,
+    );
+    final tracks = await best(_SearchTable.tracks, asked: searchTracks);
+    final artists = await best(_SearchTable.artists, asked: searchArtists);
+    final albums = await best(_SearchTable.albums, asked: searchAlbums);
     return (
-      tracks: resultTracks,
-      artists: resultArtists,
-      albums: resultAlbums,
-      moreTracks: moreTracks,
-      moreArtists: moreArtists,
-      moreAlbums: moreAlbums,
+      tracks: await _getTracksByRowids(tracks.ids),
+      artists: await getArtistsByIds(
+        artists.ids,
+        downloadedArtOnly: downloadedOnly,
+      ),
+      albums: await getAlbumsByIds(
+        albums.ids,
+        downloadedArtOnly: downloadedOnly,
+      ),
+      moreTracks: tracks.more,
+      moreArtists: artists.more,
+      moreAlbums: albums.more,
     );
   }
 }

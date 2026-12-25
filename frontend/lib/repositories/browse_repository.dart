@@ -551,12 +551,12 @@ class BrowseRepository {
 
   // ── Search ──────────────────────────────────────────────────────────────
 
-  /// The one FTS search used by every search surface: the global Search page
+  /// The one search used by every search surface: the global Search page
   /// asks for all [types], an in-page browse search for just its own, and
-  /// Home reuses the same call. [downloadedOnly] is applied inside
-  /// the FTS query (before the per-type LIMIT), so a low-ranked downloaded
-  /// match is never cut off. [limitPerType] is at most
-  /// [idsPerStatement]: one statement reads the rows of the hits.
+  /// Home reuses the same call. [downloadedOnly] is applied inside the query
+  /// of the matches (before the per-type LIMIT), so a low-ranked downloaded
+  /// match is never cut off. [limitPerType] is at most [idsPerStatement]: one
+  /// statement reads the rows of the hits.
   Future<LibrarySearchResults> search(
     String query, {
     Set<ItemKind> types = const {

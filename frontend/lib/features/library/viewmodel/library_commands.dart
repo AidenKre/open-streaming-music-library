@@ -74,7 +74,8 @@ abstract interface class LibraryCommands {
   void pressRowMore(String id, Rect anchor);
 
   /// Play next or Add to queue for the row [id], which it offers while the
-  /// pointer is over it. Any other [action] does nothing.
+  /// pointer is over it; with the Downloaded filter on only what is on this
+  /// device of it. Any other [action] does nothing.
   void pressRowAction(String id, ItemActionKind action);
 
   /// Downloads the track or single [id] in the default quality.

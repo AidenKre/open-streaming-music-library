@@ -114,15 +114,11 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     // Null while the server's changes were not asked for.
     SyncRun? pull;
     // Flush pending edits, then pull once none is left to send, in the same
-    // hold of the mutex: no edit is queued between the two, and every edit the
-    // flush delivered is on the server before the pull's blind full-row upsert
-    // reads the track back. An edit still unsent when the pull runs (the flush
-    // stopped or skipped it, or it is in conflict or rejected) stays in the
-    // outbox; if the pull carries a newer server version of that track, the
-    // upsert replaces the edit's optimistic local values, and the outbox still
-    // holds them to send or resolve later. Only the values of a queued batch,
-    // and of the other edits of its tracks, stay on top of what the pull
-    // writes.
+    // hold of the mutex: every edit the flush delivered is on the server before
+    // the pull reads the track back. An edit still open when the pull writes a
+    // track (the flush stopped or skipped it, it is in conflict, or it was made
+    // since) stays on top of what the pull writes, and undoing it goes back to
+    // that.
     final end = await _runGuarded((service) async {
       final pulled = await ref.read(editOutboxProvider).flushTrackEditsThen(
         service.bindingToken,

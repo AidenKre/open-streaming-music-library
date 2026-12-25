@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +31,7 @@ import '../helpers/test_database.dart';
 /// parent-FTS rebuild so a test can assert it runs once per batch, not
 /// once per row.
 class _CountingDb extends AppDatabase {
-  _CountingDb() : super(NativeDatabase.memory());
+  _CountingDb() : super(memoryExecutor());
   int parentFtsRebuilds = 0;
 
   @override
@@ -1972,7 +1971,7 @@ void main() {
 
       // The new edit must not resurrect the discarded values, inherit the
       // discarded edit's write mode, or coalesce onto its stale base.
-      final row = await db.select(db.pendingEdits).getSingle();
+      final [_, row] = await db.select(db.pendingEdits).get();
       expect(row.status, 'pending');
       expect(
         jsonDecode(row.valuesJson),
@@ -2056,15 +2055,12 @@ void main() {
       );
       final outbox = _container(
         db,
+        offline: true,
         onPatch: (_) async => _ok(),
-        onGetTrack: (_) async => _trackResponse(title: 'Server', revision: 9),
       ).read(editOutboxProvider);
 
-      // Fire both without awaiting between them: resolveTakeServer's marker
-      // write and enqueue's read-modify-write both go through the shared
-      // mutex, so enqueue's mutex.run() call (issued second, in this
-      // synchronous order) is queued behind resolveTakeServer's, and so must
-      // observe the marker already written.
+      // Fire both without awaiting between them: each is one transaction, so
+      // the enqueue, issued second, must observe the marker already written.
       final resolve = outbox.resolveTakeServer(1);
       final enqueueFuture = outbox.enqueue(
         uuidId: 'u1',
@@ -2076,16 +2072,16 @@ void main() {
       await resolve;
 
       final rows = await db.select(db.pendingEdits).get();
-      expect(rows, hasLength(1));
+      expect(rows.map((r) => r.status), ['take_server', 'pending']);
       expect(
-        jsonDecode(rows.single.valuesJson),
+        jsonDecode(rows.last.valuesJson),
         {'album': 'NewAlbum'},
         reason:
             'enqueue coalesced onto the pre-marker conflicted row '
             'instead of observing the take_server marker already written',
       );
       expect(
-        rows.single.baseRevision,
+        rows.last.baseRevision,
         9,
         reason:
             'enqueue rebased onto the stale conflicted edit instead of '
@@ -2141,8 +2137,7 @@ void main() {
         '(\'u1\', \'{"title":"Mine"}\', \'db_only\', 5, \'take_server\', '
         '\'{"title":"Old"}\', 0)',
       );
-      // Gate the single-track GET so the refetch holds the edit-sync mutex
-      // while we queue a concurrent enqueue behind it.
+      // Gate the single-track GET so the row changes while it runs.
       final getArrived = Completer<void>();
       final releaseGet = Completer<void>();
       final container = _container(
@@ -2159,12 +2154,8 @@ void main() {
       // The post-sync retry starts the refetch (mutex held during the GET)...
       final retry = outbox.retryTakeServerResolutions();
       await getArrived.future;
-      // ...and the user re-edits the same track meanwhile. A real enqueue
-      // queues behind the mutex and can land in the microtask window between
-      // the refetch releasing the mutex and the marker delete executing —
-      // which side wins is scheduler-dependent, so pin the losing-side state
-      // directly: by the time the reap runs, the row is a fresh pending edit,
-      // not the marker anymore.
+      // ...and by the time the reap runs, the row is a waiting edit, not the
+      // marker anymore.
       await db.customStatement(
         'UPDATE pending_edits SET values_json = \'{"artist":"NewArtist"}\', '
         'write_mode = \'db_only\', base_revision = 9, status = \'pending\' '
@@ -2420,8 +2411,6 @@ void main() {
       },
     );
 
-    // A flush waiting for a verified connection never holds the edit mutex, so
-    // editing keeps working meanwhile.
     test(
       'editing is not blocked while a flush waits for verification',
       () async {

@@ -146,46 +146,37 @@ class LibraryViewModel extends ViewModel<LibraryState>
   @override
   void pressPlayArtist(String id) => _startArtist(
     id,
-    whole: (actions, artist) => actions.play(artist),
-    downloaded: (actions, list) => actions.playList(list),
+    (actions, artist, {required downloadedOnly}) =>
+        actions.play(artist, downloadedOnly: downloadedOnly),
   );
 
   @override
   void pressShuffleArtist(String id) => _startArtist(
     id,
-    whole: (actions, artist) => actions.shuffle(artist),
-    downloaded: (actions, list) => actions.shuffleList(list),
+    (actions, artist, {required downloadedOnly}) =>
+        actions.shuffle(artist, downloadedOnly: downloadedOnly),
   );
 
-  /// Runs [whole] on the artist [id], or with the Downloaded filter on
-  /// [downloaded] on what is on this device of them.
   void _startArtist(
-    String id, {
-    required Future<PlaybackOutcome> Function(
+    String id,
+    Future<PlaybackOutcome> Function(
       LibraryActionControls actions,
-      ArtistScope artist,
-    )
-    whole,
-    required _ListAction downloaded,
-  }) {
+      ArtistScope artist, {
+      required bool downloadedOnly,
+    })
+    action,
+  ) {
     final found = _find(id);
     if (found == null || !found.row.canPlay) return;
     final item = found.item;
     if (item is! ArtistItem) return;
-    final artist = item.scope;
-    if (!state.isDownloadedOnly) {
-      unawaited(_runner.run((actions) => whole(actions, artist)));
-      return;
-    }
-    final list = QueryList(
-      ListQuery(
-        kind: MediaKind.tracks,
-        artistId: artist.artistId,
-        sort: LibrarySort.album,
-        filter: LibraryFilter.downloaded,
+    final isDownloadedOnly = state.isDownloadedOnly;
+    unawaited(
+      _runner.run(
+        (actions) =>
+            action(actions, item.scope, downloadedOnly: isDownloadedOnly),
       ),
     );
-    unawaited(_runner.run((actions) => downloaded(actions, list)));
   }
 
   @override
@@ -256,8 +247,14 @@ class LibraryViewModel extends ViewModel<LibraryState>
     final found = _find(id);
     if (found == null || !found.row.canPlay) return;
     final scope = found.item.scope;
+    final isDownloadedOnly = state.isDownloadedOnly;
     if (action.enqueue case final enqueue?) {
-      unawaited(_runner.run((actions) => enqueue(actions, scope)));
+      unawaited(
+        _runner.run(
+          (actions) =>
+              enqueue(actions, scope, downloadedOnly: isDownloadedOnly),
+        ),
+      );
     }
   }
 
