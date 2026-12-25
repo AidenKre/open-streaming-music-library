@@ -9,6 +9,7 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -19,6 +20,7 @@ import '../../helpers/library_harness.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/steered_reads.dart';
 import '../../helpers/test_sync_service.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -56,6 +58,7 @@ class GetInfoHarness extends LibraryHarness {
 
   final FutureOr<AppInfo>? _info;
   final server = EditServer();
+  late final reads = SteeredReads(db);
   late final TrackScope opened;
   ProviderSubscription<GetInfoState>? _page;
 
@@ -63,6 +66,7 @@ class GetInfoHarness extends LibraryHarness {
   List<Override> get overrides => [
     apiClientProvider.overrideWithValue(server.http.client),
     autoVerifiedGateOverride(),
+    browseRepositoryProvider.overrideWithValue(reads),
     if (_info case final info?) appInfoProvider.overrideWith((ref) => info),
   ];
 
@@ -145,6 +149,7 @@ class GetInfoHarness extends LibraryHarness {
             artist: 'The Band',
             albumId: 3,
             album: 'Morning',
+            revision: revision,
           ),
           revision: revision,
         ),

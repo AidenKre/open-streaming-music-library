@@ -3,7 +3,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/edit_outbox.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
@@ -55,12 +54,15 @@ void _standingTests() {
       'known to be the right one', () async {
     final server = EditServer();
     final db = testDatabase();
+    // No connection is started, so none is ever verified.
+    final gate = ControlledGate(db);
+    addTearDown(gate.dispose);
     final h = await EditOutboxHarness.seeded(
       db,
       container: testContainer(
         db: db,
         api: server.http.client,
-        gate: FixedGate(const BindingIdle()),
+        gate: gate.gate,
         offline: false,
       ),
     );

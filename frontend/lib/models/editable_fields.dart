@@ -14,14 +14,14 @@ const List<FieldDescriptor> defaultEditableTrackFields = [
   FieldDescriptor(key: 'album', label: 'Album', valueType: 'text'),
   FieldDescriptor(
     key: 'album_artist',
-    label: 'Album Artist',
+    label: 'Album artist',
     valueType: 'text',
   ),
   FieldDescriptor(key: 'year', label: 'Year', valueType: 'year'),
-  FieldDescriptor(key: 'date', label: 'Date', valueType: 'text'),
+  FieldDescriptor(key: 'date', label: 'Release date', valueType: 'text'),
   FieldDescriptor(key: 'genre', label: 'Genre', valueType: 'text'),
-  FieldDescriptor(key: 'track_number', label: 'Track Number', valueType: 'int'),
-  FieldDescriptor(key: 'disc_number', label: 'Disc Number', valueType: 'int'),
+  FieldDescriptor(key: 'track_number', label: 'Track number', valueType: 'int'),
+  FieldDescriptor(key: 'disc_number', label: 'Disc number', valueType: 'int'),
 ];
 
 /// Track tag columns a user may edit, derived from the descriptors above.

@@ -23,8 +23,9 @@ final class GetInfoState extends ValueEqual {
   }) : tags = List.unmodifiable(tags),
        stored = Map.unmodifiable(stored);
 
-  /// Loading until it is known what can be edited. An [EmptyStatus] with a
-  /// message when the library does not have the track any more.
+  /// Loading until the track is read and it is known what can be edited. An
+  /// [EmptyStatus] with a message when the library does not have the track any
+  /// more.
   final LoadStatus status;
 
   /// The name of the tab that is shown.

@@ -1,5 +1,8 @@
 // Editing a track on its Get info page: what is saved, what is asked first and
 // what the user is told.
+import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -33,6 +36,24 @@ void _savedTests() {
       'date': '1971-03-08',
     });
     expect(h.server.patched, isEmpty);
+  });
+
+  test('the new values stand on the page before the library tells of them, and '
+      'make way for what a later sync brings', () async {
+    final h = await GetInfoHarness.create(offline: true);
+    await h.edit({'title': 'Midday'});
+    final gate = Completer<void>();
+    h.reads.trackGate = gate.future;
+    await h.save();
+    expect(h.state.isEditing, isFalse);
+    expect(h.state.title, 'Midday');
+    expect(h.state.stored['title'], 'Midday');
+    gate.complete();
+    await h.writeMetadata(
+      'a',
+      const TrackmetadataCompanion(title: Value('Theirs')),
+    );
+    await h.shows((state) => state.stored['title'] == 'Theirs');
   });
 
   test('online, "Saved" is said once the server has the edit', () async {

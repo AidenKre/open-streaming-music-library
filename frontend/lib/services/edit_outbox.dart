@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:collection/collection.dart';
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -159,8 +160,10 @@ class EditOutbox implements LossReporter {
       await db.pendingWriteMode(uuidId) == EditWriteMode.dbAndMaster.wire;
 
   /// [hasPendingMasterWrite], live.
-  Stream<bool> watchPendingMasterWrite(String uuidId) =>
-      throw UnimplementedError();
+  Stream<bool> watchPendingMasterWrite(String uuidId) => db
+      .watchPendingEditCounts()
+      .asyncMap((_) => hasPendingMasterWrite(uuidId))
+      .distinct();
 
   /// Autocomplete values for an editable field (empty for free-text fields).
   Future<List<String>> fieldSuggestions(String fieldKey, String prefix) {
@@ -301,10 +304,30 @@ class EditOutbox implements LossReporter {
   });
 
   /// Tries to send what waits, and tells where the newest edit of the track
-  /// [uuidId] stands after that. While the server is not known to be the right
-  /// one, which can last, it does not wait for that.
-  Future<TrackEditStanding> sendTrackEdit(String uuidId) =>
-      throw UnimplementedError();
+  /// [uuidId] stands after that. Where the server could not be verified, which
+  /// can last, the edit is said to wait.
+  Future<TrackEditStanding> sendTrackEdit(String uuidId) async {
+    if (!ref.mounted) return TrackEditStanding.waiting;
+    final sending = flush();
+    final gate = ref.read(serverBindingGateProvider);
+    await gate.verdictSettled();
+    if (!gate.isVerifiedNow) {
+      unawaited(sending);
+      return TrackEditStanding.waiting;
+    }
+    await sending;
+    final newest =
+        await (db.select(db.pendingEdits)
+              ..where((t) => t.uuidId.equals(uuidId))
+              ..orderBy([(t) => OrderingTerm.desc(t.id)])
+              ..limit(1))
+            .getSingleOrNull();
+    return switch (newest?.status) {
+      null => TrackEditStanding.saved,
+      PendingEditStatus.pending => TrackEditStanding.waiting,
+      _ => TrackEditStanding.unresolved,
+    };
+  }
 
   /// Whether anything further may be sent.
   Future<bool> _flushTrackEdits(String token) async =>

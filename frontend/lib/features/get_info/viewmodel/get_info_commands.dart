@@ -22,8 +22,8 @@ abstract interface class GetInfoCommands {
   /// Opens the choice of a format for the track.
   void pressConvert();
 
-  /// Answers whether the page stays for now: when there are unsaved changes,
-  /// which it asks about first, and while a save runs. After a yes to the
-  /// question the page closes itself.
+  /// Answers true where the page must stay: while a save runs, and with unsaved
+  /// changes, which it asks about first. A yes to that question closes the
+  /// page.
   bool pressBack();
 }
